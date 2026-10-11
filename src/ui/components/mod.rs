@@ -4,10 +4,12 @@ mod avatar;
 mod brand;
 mod footer;
 mod post_card;
+mod search_box;
 mod top_bar;
 
 pub use avatar::Avatar;
 pub use brand::Brand;
 pub use footer::Footer;
 pub use post_card::PostCard;
+pub use search_box::SearchBox;
 pub use top_bar::TopBar;

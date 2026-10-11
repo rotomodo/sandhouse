@@ -1,4 +1,5 @@
 //! The sticky bar on top of the feed: brand, search, and who's signed in.
+//! On wide screens search moves to the feed's side panel instead.
 
 use dioxus::prelude::*;
 
@@ -6,7 +7,7 @@ use crate::{
     api,
     ui::{
         Route,
-        components::{Avatar, Brand},
+        components::{Avatar, Brand, SearchBox},
         pages::FeedQuery,
     },
 };
@@ -16,44 +17,10 @@ pub fn TopBar(query: FeedQuery) -> Element {
     rsx! {
         header { class: "topbar",
             Brand {}
-            SearchBox { query }
+            // Keyed so it shows the new text after navigating, say on
+            // "Clear search and filters".
+            SearchBox { key: "{query.text}", query }
             AccountMenu {}
-        }
-    }
-}
-
-#[component]
-fn SearchBox(query: FeedQuery) -> Element {
-    let mut text = use_signal(|| query.text.clone());
-
-    rsx! {
-        // A plain GET form: works before the wasm loads. Once it has, submit
-        // goes through the router instead of reloading the page.
-        form {
-            class: "search",
-            role: "search",
-            method: "get",
-            action: "/",
-            onsubmit: move |evt| {
-                evt.prevent_default();
-                navigator().push(Route::Feed {
-                    query: FeedQuery { text: text(), ..query.clone() },
-                });
-            },
-            input {
-                r#type: "search",
-                name: "q",
-                placeholder: "Search ambitions, skills, places…",
-                "aria-label": "Search posts",
-                value: "{text}",
-                oninput: move |evt| text.set(evt.value()),
-            }
-            if let Some(kind) = query.kind {
-                input { r#type: "hidden", name: "kind", value: kind.slug() }
-            }
-            if query.funded {
-                input { r#type: "hidden", name: "funded", value: "1" }
-            }
         }
     }
 }

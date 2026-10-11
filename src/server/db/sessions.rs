@@ -47,3 +47,19 @@ pub async fn delete_others(db: &PgPool, user_id: Uuid, keep_token_hash: &[u8]) -
     .await?;
     Ok(result.rows_affected())
 }
+
+/// Whether the session started (that is, its user signed in) within the
+/// last `minutes`.
+pub async fn is_recent(db: &PgPool, token_hash: &[u8], minutes: i32) -> sqlx::Result<bool> {
+    let row = sqlx::query!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM sessions
+               WHERE token_hash = $1 AND created_at > now() - make_interval(mins => $2)
+           ) AS "recent!""#,
+        token_hash,
+        minutes,
+    )
+    .fetch_one(db)
+    .await?;
+    Ok(row.recent)
+}

@@ -166,3 +166,28 @@ pub async fn set_avatar_url(db: &PgPool, id: Uuid, url: Option<&str>) -> sqlx::R
         .fetch_one(db)
         .await
 }
+
+/// Deletes the user and everything that's theirs: the foreign keys cascade
+/// to sessions, identities, password, settings, avatar, posts (with their
+/// comments, likes and responses), comments, likes, responses, uploaded
+/// images and messages. Direct conversations go too, so the other person
+/// isn't left with a thread missing half its messages. False if there was
+/// no such user.
+pub async fn delete(db: &PgPool, id: Uuid) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    sqlx::query!(
+        "DELETE FROM conversations c
+         WHERE c.direct_key IS NOT NULL
+           AND EXISTS (SELECT 1 FROM conversation_members m
+                       WHERE m.conversation_id = c.id AND m.user_id = $1)",
+        id,
+    )
+    .execute(&mut *tx)
+    .await?;
+    let deleted = sqlx::query!("DELETE FROM users WHERE id = $1", id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    tx.commit().await?;
+    Ok(deleted > 0)
+}

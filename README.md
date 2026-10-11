@@ -1,7 +1,7 @@
 # SandHouse
 SandHouse brings together two or more people who share a big goal, so they can go after it together: a long trip, a startup, a research project, a game, an album, anything worth doing with someone else.
 
-It's a social site, not a SaaS product. There's no landing page: you arrive in a feed of what people want to do, with search and filters. Most posts are non-monetary, but posts can say they have funding behind them.
+It's a social site, not a SaaS product. There's no landing page: you arrive in a feed of what people want to do, with search and filters. It's built for non-monetary projects: people joining because they want the thing to exist, not for pay.
 
 # Start
 To start the dev application run the `./build.sh all` script and visit http://localhost:8035

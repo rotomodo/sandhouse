@@ -11,8 +11,6 @@ use crate::models::{
 #[derive(Debug, Default)]
 pub struct PostFilter {
     pub kind: Option<PostKind>,
-    /// Only posts with (true) or without (false) money behind them.
-    pub funded: Option<bool>,
     /// Full-text search over title and description.
     pub text: Option<String>,
     /// One author's posts, closed ones included.
@@ -31,7 +29,6 @@ struct PostRow {
     title: String,
     body: String,
     looking_for: Vec<String>,
-    funded: bool,
     image_url: Option<String>,
     like_count: i64,
     comment_count: i64,
@@ -53,7 +50,6 @@ impl From<PostRow> for Post {
             title: row.title,
             body: row.body,
             looking_for: row.looking_for,
-            funded: row.funded,
             image_url: row.image_url,
             like_count: row.like_count,
             comment_count: row.comment_count,
@@ -78,7 +74,7 @@ async fn select(
         PostRow,
         r#"SELECT p.id, p.author_id, u.username AS author_username,
                   p.kind AS "kind: PostKind", p.status AS "status: PostStatus",
-                  p.title, p.body, p.looking_for, p.funded, p.image_url,
+                  p.title, p.body, p.looking_for, p.image_url,
                   (SELECT count(*) FROM post_likes l WHERE l.post_id = p.id) AS "like_count!",
                   (SELECT count(*) FROM post_comments c WHERE c.post_id = p.id) AS "comment_count!",
                   EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1) AS "liked!",
@@ -90,16 +86,14 @@ async fn select(
              AND ($4::post_kind IS NULL OR p.kind = $4)
              AND ($5::text IS NULL OR p.search @@ websearch_to_tsquery('english', $5))
              AND ($6::timestamptz IS NULL OR p.created_at < $6)
-             AND ($7::bool IS NULL OR p.funded = $7)
            ORDER BY p.created_at DESC
-           LIMIT $8"#,
+           LIMIT $7"#,
         viewer,
         id,
         filter.author,
         filter.kind as Option<PostKind>,
         filter.text,
         filter.before,
-        filter.funded,
         limit,
     )
     .fetch_all(db)
@@ -135,15 +129,14 @@ pub async fn author_and_status(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(Uu
 
 pub async fn create(db: &PgPool, author: Uuid, input: &PostInput) -> sqlx::Result<Uuid> {
     sqlx::query_scalar!(
-        "INSERT INTO posts (author_id, kind, title, body, looking_for, funded, image_url)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "INSERT INTO posts (author_id, kind, title, body, looking_for, image_url)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id",
         author,
         input.kind as PostKind,
         input.title,
         input.body,
         &input.looking_for,
-        input.funded,
         input.image_url,
     )
     .fetch_one(db)
@@ -155,7 +148,7 @@ pub async fn create(db: &PgPool, author: Uuid, input: &PostInput) -> sqlx::Resul
 
 pub async fn update(db: &PgPool, id: Uuid, author: Uuid, input: &PostInput) -> sqlx::Result<bool> {
     let result = sqlx::query!(
-        "UPDATE posts SET kind = $3, title = $4, body = $5, looking_for = $6, funded = $7, image_url = $8
+        "UPDATE posts SET kind = $3, title = $4, body = $5, looking_for = $6, image_url = $7
          WHERE id = $1 AND author_id = $2",
         id,
         author,
@@ -163,7 +156,6 @@ pub async fn update(db: &PgPool, id: Uuid, author: Uuid, input: &PostInput) -> s
         input.title,
         input.body,
         &input.looking_for,
-        input.funded,
         input.image_url,
     )
     .execute(db)

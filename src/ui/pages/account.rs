@@ -1,4 +1,5 @@
-//! `/account`: your photo, username, email, password, theme and devices.
+//! `/account`: your photo, username, email, password, theme and devices, and
+//! deleting the account.
 //! New accounts land here after signing up, since they start without a
 //! username.
 //!
@@ -69,6 +70,7 @@ fn Settings(details: AccountDetails, notice: Option<AvatarNotice>) -> Element {
         SignInSection { user, has_password, google_linked: details.google_linked }
         AppearanceSection {}
         DevicesSection {}
+        DeleteSection { user, has_password }
     }
 }
 
@@ -459,6 +461,117 @@ fn DevicesSection() -> Element {
                 // A form, like the nav's: works before the wasm loads.
                 form { class: "nav-form", method: "post", action: "/api/auth/logout",
                     button { class: "button button-ghost", r#type: "submit", "Sign out" }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Deleting the account
+// ---------------------------------------------------------------------------
+
+#[component]
+fn DeleteSection(user: Signal<User>, has_password: Signal<bool>) -> Element {
+    // Folded away until asked for, so it's never filled in by accident.
+    let mut open = use_signal(|| false);
+    let mut confirm_email = use_signal(String::new);
+    let mut current_password = use_signal(String::new);
+    let mut status = use_signal(|| FormStatus::Idle);
+
+    let email = user.read().email.clone();
+    let matches = confirm_email.read().trim().eq_ignore_ascii_case(&email);
+    let deleting = status() == FormStatus::Saving;
+
+    let submit = move |evt: FormEvent| {
+        evt.prevent_default();
+        let confirm = confirm_email.read().trim().to_owned();
+        let password = has_password().then(|| current_password.read().clone());
+        status.set(FormStatus::Saving);
+        spawn(async move {
+            match api::account::delete_account(confirm, password).await {
+                // A full load rather than a route change, so nothing on the
+                // page still thinks someone's signed in.
+                Ok(()) => {
+                    document::eval("window.location.replace('/')");
+                }
+                Err(err) => {
+                    current_password.set(String::new());
+                    status.set(FormStatus::Failed(error_text(&err)));
+                }
+            }
+        });
+    };
+
+    rsx! {
+        section { class: "card account-danger", "aria-labelledby": "delete-heading",
+            h2 { id: "delete-heading", "Delete account" }
+            p { class: "form-hint account-methods",
+                "Deletes your profile, posts, comments, responses, messages and photos for good. This can't be undone."
+            }
+            if !open() {
+                div { class: "account-actions",
+                    button {
+                        class: "button button-danger",
+                        r#type: "button",
+                        onclick: move |_| open.set(true),
+                        "Delete my account…"
+                    }
+                }
+            } else {
+                form { class: "form", onsubmit: submit,
+                    label { r#for: "delete-email", "Type your email, {email}, to confirm" }
+                    input {
+                        id: "delete-email",
+                        r#type: "email",
+                        autocomplete: "off",
+                        maxlength: "{EMAIL_MAX_CHARS}",
+                        required: true,
+                        value: "{confirm_email}",
+                        oninput: move |evt| {
+                            confirm_email.set(evt.value());
+                            status.set(FormStatus::Idle);
+                        },
+                    }
+                    if has_password() {
+                        label { r#for: "delete-password", "Current password" }
+                        input {
+                            id: "delete-password",
+                            r#type: "password",
+                            autocomplete: "current-password",
+                            maxlength: "{PASSWORD_MAX_CHARS}",
+                            required: true,
+                            value: "{current_password}",
+                            oninput: move |evt| current_password.set(evt.value()),
+                        }
+                    } else {
+                        p { class: "form-hint",
+                            "You'll need to have signed in with Google in the last {api::account::DELETE_SIGN_IN_MINUTES} minutes. "
+                            a { href: "/api/auth/google/login", "Sign in again" }
+                            " if it's been longer, then come back here."
+                        }
+                    }
+                    StatusLine { status }
+                    div { class: "account-actions",
+                        button {
+                            class: "button button-danger",
+                            r#type: "submit",
+                            disabled: deleting || !matches,
+                            if deleting { "Deleting…" } else { "Delete my account forever" }
+                        }
+                        button {
+                            class: "button button-ghost",
+                            r#type: "button",
+                            disabled: deleting,
+                            onclick: move |_| {
+                                open.set(false);
+                                confirm_email.set(String::new());
+                                current_password.set(String::new());
+                                status.set(FormStatus::Idle);
+                            },
+                            "Cancel"
+                        }
+                    }
                 }
             }
         }

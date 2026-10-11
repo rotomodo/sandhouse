@@ -20,12 +20,17 @@ pub enum PostKind {
     Game,
     Travel,
     Startup,
+    /// Paid work. Not offered for now (see `OFFERED`), while the site sticks
+    /// to non-monetary projects; kept so existing posts still load.
     Contract,
     Other,
 }
 
 impl PostKind {
-    pub const ALL: [PostKind; 10] = [
+    /// The kinds people can post and filter by, in display order. A kind left
+    /// out still exists in the database (sqlx needs a variant for every value
+    /// a row can hold), so turning one off is just dropping it from here.
+    pub const OFFERED: [PostKind; 9] = [
         PostKind::Passion,
         PostKind::School,
         PostKind::Research,
@@ -34,7 +39,6 @@ impl PostKind {
         PostKind::Game,
         PostKind::Travel,
         PostKind::Startup,
-        PostKind::Contract,
         PostKind::Other,
     ];
 
@@ -70,8 +74,13 @@ impl PostKind {
         }
     }
 
+    /// Only offered kinds, so a URL or form can't pick one that's off.
     pub fn from_slug(slug: &str) -> Option<PostKind> {
-        PostKind::ALL.into_iter().find(|kind| kind.slug() == slug)
+        PostKind::OFFERED.into_iter().find(|kind| kind.slug() == slug)
+    }
+
+    pub fn is_offered(self) -> bool {
+        PostKind::OFFERED.contains(&self)
     }
 }
 
@@ -98,7 +107,6 @@ pub struct Post {
     pub title: String,
     pub body: String,
     pub looking_for: Vec<String>,
-    pub funded: bool,
     pub image_url: Option<String>,
     pub like_count: i64,
     pub comment_count: i64,
@@ -115,7 +123,6 @@ pub struct PostInput {
     pub title: String,
     pub body: String,
     pub looking_for: Vec<String>,
-    pub funded: bool,
     pub image_url: Option<String>,
 }
 
@@ -146,9 +153,12 @@ impl PostInput {
             .map(str::to_owned);
     }
 
-    /// The same limits the database enforces, checked here so the browser
-    /// can show them before a round trip.
+    /// The same limits the database enforces, plus only offered kinds,
+    /// checked here so the browser can show them before a round trip.
     pub fn validate(&self) -> Result<(), String> {
+        if !self.kind.is_offered() {
+            return Err(format!("{} posts are turned off for now", self.kind.label().to_lowercase()));
+        }
         check_len(&self.title, Self::MAX_TITLE, "title")?;
         check_len(&self.body, Self::MAX_BODY, "description")?;
         if self.looking_for.len() > Self::MAX_TAGS {
@@ -231,7 +241,6 @@ mod tests {
             title: "Mural".into(),
             body: "A big wall.".into(),
             looking_for: vec![],
-            funded: false,
             image_url: Some(image_url.into()),
         }
     }
@@ -240,6 +249,15 @@ mod tests {
     fn accepts_uploaded_pictures_and_https_links() {
         assert!(input(&post_image_url(Uuid::nil())).validate().is_ok());
         assert!(input("https://example.com/a.jpg").validate().is_ok());
+    }
+
+    #[test]
+    fn kinds_that_are_off_cant_be_picked_or_posted() {
+        assert_eq!(PostKind::from_slug("contract"), None);
+        assert_eq!(PostKind::from_slug("travel"), Some(PostKind::Travel));
+        let mut post = input("https://example.com/a.jpg");
+        post.kind = PostKind::Contract;
+        assert!(post.validate().is_err());
     }
 
     #[test]

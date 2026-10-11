@@ -104,6 +104,48 @@ pub async fn sign_out_other_devices() -> Result<u64, HttpError> {
     sign_out_others(&state, user.0.id, &jar).await
 }
 
+/// How recently an account without a password must have signed in to
+/// delete itself; signing in again stands in for typing the password.
+pub const DELETE_SIGN_IN_MINUTES: i32 = 10;
+
+/// Deletes the signed-in account and everything in it, for good. Only the
+/// account's own session can, and it has to prove it's still its owner:
+/// `confirm_email` must be the account's email (so it can't happen by
+/// accident), and the password must be given when there is one. Accounts
+/// that sign in with Google only must have signed in within
+/// `DELETE_SIGN_IN_MINUTES` instead, so a session left open on a shared
+/// computer isn't enough.
+///
+/// The session cookie isn't cleared here, but its session is gone with the
+/// account, so it no longer signs anyone in.
+#[post("/api/auth/account/delete", user: CurrentUser, state: Extension<AppState>, jar: CookieJar)]
+pub async fn delete_account(confirm_email: String, current_password: Option<String>) -> Result<(), HttpError> {
+    let user = user.0;
+    if !confirm_email.trim().eq_ignore_ascii_case(&user.email) {
+        return Err(bad_request("type your account's email to confirm".into()));
+    }
+
+    if db::account::has_password(&state.db, user.id).await.or_internal()? {
+        confirm_password(&state, user.id, current_password).await?;
+    } else {
+        // CurrentUser already found this cookie's session, so it's there.
+        let token = jar.get(SESSION_COOKIE).map(|c| c.value().to_owned()).unwrap_or_default();
+        let recent = db::sessions::is_recent(&state.db, &session::hash_token(&token), DELETE_SIGN_IN_MINUTES)
+            .await
+            .or_internal()?;
+        if !recent {
+            return Err(HttpError::new(
+                StatusCode::FORBIDDEN,
+                "for your security, sign in with Google again, then delete your account",
+            ));
+        }
+    }
+
+    db::users::delete(&state.db, user.id).await.or_internal()?;
+    tracing::info!(user_id = %user.id, "deleted account");
+    Ok(())
+}
+
 #[cfg(feature = "server")]
 fn internal() -> HttpError {
     HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")

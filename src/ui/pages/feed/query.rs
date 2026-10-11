@@ -1,5 +1,5 @@
 //! The feed's search text and filters live in the URL
-//! (`/?q=…&kind=…&funded=1`), so results are rendered on the server, links to
+//! (`/?q=…&kind=…`), so results are rendered on the server, links to
 //! a search work, and the search form and filter chips work before the wasm
 //! has loaded.
 
@@ -12,16 +12,11 @@ use crate::models::post::PostKind;
 pub struct FeedQuery {
     pub text: String,
     pub kind: Option<PostKind>,
-    pub funded: bool,
 }
 
 impl FeedQuery {
     pub(super) fn with_kind(&self, kind: Option<PostKind>) -> Self {
         Self { kind, ..self.clone() }
-    }
-
-    pub(super) fn with_funded(&self, funded: bool) -> Self {
-        Self { funded, ..self.clone() }
     }
 
     pub(super) fn is_filtered(&self) -> bool {
@@ -42,7 +37,6 @@ impl From<&str> for FeedQuery {
                     continue;
                 }
                 Some(("kind", kind)) => feed.kind = PostKind::from_slug(kind),
-                Some(("funded", funded)) => feed.funded = matches!(funded, "1" | "true" | "on"),
                 // The router percent-decodes the whole query before we see
                 // it, so an `&` typed into the search box splits the text;
                 // glue the pieces back on.
@@ -65,9 +59,6 @@ impl fmt::Display for FeedQuery {
         if let Some(kind) = self.kind {
             pairs.push(format!("kind={}", kind.slug()));
         }
-        if self.funded {
-            pairs.push("funded=1".to_owned());
-        }
         // Last, so an `&` in it can only swallow the end of the query.
         let text = self.text.trim();
         if !text.is_empty() {
@@ -86,19 +77,17 @@ mod tests {
         let query = FeedQuery {
             text: "rust audio".into(),
             kind: Some(PostKind::Travel),
-            funded: true,
         };
-        assert_eq!(query.to_string(), "kind=travel&funded=1&q=rust audio");
+        assert_eq!(query.to_string(), "kind=travel&q=rust audio");
         assert_eq!(FeedQuery::from(query.to_string().as_str()), query);
         assert_eq!(FeedQuery::from(""), FeedQuery::default());
     }
 
     #[test]
     fn query_reads_form_submissions() {
-        let query = FeedQuery::from("q=rock+climbing&kind=nope&funded=on");
+        let query = FeedQuery::from("q=rock+climbing&kind=nope");
         assert_eq!(query.text, "rock climbing");
         assert_eq!(query.kind, None);
-        assert!(query.funded);
     }
 
     #[test]

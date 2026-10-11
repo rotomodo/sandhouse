@@ -17,6 +17,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/forms.css"),
     asset!("/assets/styles/avatar.css"),
     asset!("/assets/styles/brand.css"),
+    asset!("/assets/styles/search_box.css"),
     asset!("/assets/styles/top_bar.css"),
     asset!("/assets/styles/footer.css"),
     asset!("/assets/styles/post_card.css"),

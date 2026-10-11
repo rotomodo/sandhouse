@@ -1,38 +1,114 @@
 .feed { max-width: 680px; margin: 0 auto; padding: 20px 0 48px; }
 
-.filters { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; }
-/* One scrolling row of chips rather than a wall of them. */
+.filters { margin-bottom: 16px; }
+/* Wraps onto more rows rather than scrolling chips out of sight. */
 .chips {
   display: flex;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-wrap: wrap;
+  gap: 6px;
   list-style: none;
   margin: 0;
-  padding: 2px 0;
+  padding: 0;
 }
-.chips::-webkit-scrollbar { display: none; }
 .chip {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   white-space: nowrap;
-  padding: 6px 14px;
+  height: 28px;
+  padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
 }
-.chip:hover { color: var(--text); border-color: var(--muted); }
-.chip-active, .chip-active:hover { background: var(--text); border-color: var(--text); color: var(--bg); }
+.chip:hover { color: var(--text); background: var(--layer-hover); }
+.chip-active, .chip-active:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
 
-.posts { display: flex; flex-direction: column; gap: 14px; }
+.posts { display: flex; flex-direction: column; gap: 12px; }
 
 /* feed-note / feed-error are also borrowed by the account and 404 pages. */
 .feed-note { color: var(--muted); text-align: center; margin: 32px 0; }
 .feed-error { color: var(--down); }
 .feed-empty { text-align: center; padding: 48px 0; color: var(--muted); }
-.feed-empty a { color: var(--accent); font-weight: 550; }
+.feed-empty a { color: var(--accent); font-weight: 500; }
 .feed-more { display: block; margin: 20px auto 0; }
 .feed-more:disabled { opacity: 0.6; }
+
+/* ---- Wide screens: a side panel for search and filters ----
+   Fixed to the window's right edge under the top bar, above the page, so
+   the feed stays centered on the window whether the panel is open or folded
+   to a thin rail. It only shows once the window is wide enough that it
+   can't cover the feed: half the feed (340px) + a gap + the panel (280px).
+   Narrower, the top bar's search and the chips above the feed take over;
+   the same breakpoint is in top_bar.css. */
+.feed-side { display: none; }
+
+@media (min-width: 1280px) {
+  .filters { display: none; }
+
+  .feed-side {
+    display: block;
+    position: fixed;
+    top: var(--topbar-h);
+    right: 0;
+    bottom: 0;
+    z-index: 5;
+    width: 280px;
+    overflow-y: auto;
+    background: var(--bg);
+    border-left: 1px solid var(--border);
+    padding: 16px 16px 24px;
+  }
+  .feed-layout-collapsed .feed-side { width: 48px; padding: 16px 0; }
+}
+
+.feed-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+.feed-layout-collapsed .feed-side-head { justify-content: center; }
+.feed-side-title { font-size: 14px; font-weight: 600; color: var(--muted); }
+
+.side-toggle {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--placeholder);
+  cursor: pointer;
+}
+.side-toggle:hover { background: var(--layer-hover); color: var(--text); }
+.side-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.side-toggle-icon { transition: transform 0.15s ease; }
+.feed-layout-collapsed .side-toggle-icon { transform: rotate(180deg); }
+.side-toggle-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.feed-side-body { display: flex; flex-direction: column; gap: 20px; }
+.feed-side-body[hidden] { display: none; }
+
+.side-heading { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--placeholder); margin: 0 0 6px 8px; }
+.side-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.side-item {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  color: var(--text-2);
+}
+.side-item:hover { background: var(--layer-hover); color: var(--text); }
+.side-item-active, .side-item-active:hover { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.side-clear { font-size: 13px; color: var(--accent); padding: 0 8px; }
+.side-clear:hover { text-decoration: underline; }

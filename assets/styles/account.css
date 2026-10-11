@@ -21,16 +21,16 @@
 .account-photo { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
 .account-photo-actions { flex: 1; min-width: 220px; }
 .account-photo-form { display: flex; flex-direction: column; gap: 8px; }
-.account-photo-form label { font-size: 14px; font-weight: 550; }
+.account-photo-form label { font-size: 13px; font-weight: 500; color: var(--text-2); }
 .account-photo-form input[type="file"] { font: inherit; font-size: 14px; color: var(--muted); max-width: 100%; }
 .account-photo-form input[type="file"]::file-selector-button {
   font: inherit;
   margin-right: 10px;
   padding: 6px 14px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   background: var(--surface);
-  color: var(--text);
+  color: var(--text-2);
   cursor: pointer;
 }
 .account-photo-form .form-hint { margin: 0; }
@@ -54,11 +54,11 @@
   gap: 8px;
   padding: 10px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius);
   font-size: 14px;
   cursor: pointer;
 }
-.theme-option:hover { border-color: var(--muted); }
+.theme-option:hover { border-color: var(--border-strong); background: var(--layer); }
 .theme-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .theme-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Hidden but still focusable and announced; the card is the control. */
@@ -66,7 +66,7 @@
 
 /* Each half pins a scheme with data-scheme (see base.css), so the previews
    use the site's own tokens and can't drift from them. */
-.theme-swatch { display: flex; height: 52px; border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px var(--border); }
+.theme-swatch { display: flex; height: 52px; border-radius: var(--radius-sm); overflow: hidden; box-shadow: 0 0 0 1px var(--border); }
 .theme-swatch-half {
   flex: 1;
   display: flex;
@@ -81,3 +81,6 @@
 @media (max-width: 420px) {
   .theme-options { grid-template-columns: 1fr; }
 }
+
+.account-danger { border-color: var(--down); }
+.account-danger h2 { color: var(--down); }

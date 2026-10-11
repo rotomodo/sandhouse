@@ -1,0 +1,15 @@
+/* The search field itself; where it sits is up to the top bar or the
+   feed's side panel. */
+.search input {
+  width: 100%;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--layer);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.search input::placeholder { color: var(--placeholder); }
+.search input:hover { border-color: var(--border-strong); }
+.search input:focus { outline: none; background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }

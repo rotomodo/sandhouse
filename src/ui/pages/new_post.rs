@@ -50,7 +50,6 @@ fn Composer(user: User) -> Element {
     let mut kind = use_signal(|| None::<PostKind>);
     let mut title = use_signal(String::new);
     let mut body = use_signal(String::new);
-    let mut funded = use_signal(|| false);
     let tags = use_signal(Vec::<String>::new);
     // A tag still being typed; `submit` counts it too.
     let tag_draft = use_signal(String::new);
@@ -81,7 +80,6 @@ fn Composer(user: User) -> Element {
             title: title(),
             body: body(),
             looking_for: tags(),
-            funded: funded(),
             image_url: image_url(),
         };
         // Same checks as the server, to answer without a round trip.
@@ -122,7 +120,7 @@ fn Composer(user: User) -> Element {
                 required: true,
                 onchange: move |evt| kind.set(PostKind::from_slug(&evt.value())),
                 option { value: "", disabled: true, selected: kind().is_none(), "Pick one" }
-                for option in PostKind::ALL {
+                for option in PostKind::OFFERED {
                     option {
                         key: "{option.slug()}",
                         value: option.slug(),
@@ -158,17 +156,6 @@ fn Composer(user: User) -> Element {
             TagField { tags, draft: tag_draft }
 
             ImageField { image_url, uploading, enabled: hydrated() }
-
-            label { class: "compose-check",
-                input {
-                    r#type: "checkbox",
-                    name: "funded",
-                    checked: funded(),
-                    onchange: move |evt| funded.set(evt.checked()),
-                }
-                "There's money behind it"
-            }
-            p { class: "form-hint", "A budget, a grant, or pay for whoever joins. Funded posts get a badge." }
 
             if let Some(err) = error() {
                 p { class: "form-error", role: "alert", "{err}" }

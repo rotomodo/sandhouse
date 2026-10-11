@@ -5,8 +5,10 @@ use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 
 mod query;
+mod side;
 
 pub use query::FeedQuery;
+use side::SidePanel;
 
 use crate::{
     api::{self, posts::PAGE_SIZE},
@@ -19,18 +21,28 @@ use crate::{
 
 #[component]
 pub fn Feed(query: FeedQuery) -> Element {
+    // Only the wide layout shows the side panel; it starts open on every
+    // visit.
+    let side_open = use_signal(|| true);
+
     rsx! {
         TopBar { query: query.clone() }
-        main { class: "feed",
-            Filters { query: query.clone() }
-            // Keyed on the query, so a new search starts from a fresh first
-            // page instead of appending to the old one.
-            PostList { key: "{query}", query }
+        // The side panel is fixed to the window's edge (see feed.css), so the
+        // feed stays centered either way; the class only folds the panel.
+        div { class: if side_open() { "feed-layout" } else { "feed-layout feed-layout-collapsed" },
+            main { class: "feed",
+                Filters { query: query.clone() }
+                // Keyed on the query, so a new search starts from a fresh
+                // first page instead of appending to the old one.
+                PostList { key: "{query}", query: query.clone() }
+            }
+            Footer {}
+            SidePanel { query, open: side_open }
         }
-        Footer {}
     }
 }
 
+/// The kind chips above the feed, for screens too narrow for the side panel.
 #[component]
 fn Filters(query: FeedQuery) -> Element {
     rsx! {
@@ -43,7 +55,7 @@ fn Filters(query: FeedQuery) -> Element {
                         label: "Everything",
                     }
                 }
-                for kind in PostKind::ALL {
+                for kind in PostKind::OFFERED {
                     li { key: "{kind.slug()}",
                         Chip {
                             to: query.with_kind(Some(kind)),
@@ -52,11 +64,6 @@ fn Filters(query: FeedQuery) -> Element {
                         }
                     }
                 }
-            }
-            Chip {
-                to: query.with_funded(!query.funded),
-                active: query.funded,
-                label: "Funded only",
             }
         }
     }
@@ -145,8 +152,7 @@ fn PostList(query: FeedQuery) -> Element {
 
 async fn fetch_page(query: FeedQuery, before: Option<DateTime<Utc>>) -> Result<Vec<Post>, String> {
     let text = Some(query.text.trim().to_owned()).filter(|t| !t.is_empty());
-    let funded = query.funded.then_some(true);
-    api::posts::list_posts(query.kind, funded, text, None, before)
+    api::posts::list_posts(query.kind, text, None, before)
         .await
         .map_err(|err| err.to_string())
 }

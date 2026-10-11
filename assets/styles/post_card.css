@@ -1,58 +1,68 @@
+/* A post in the feed, after Plane's project card: cover image bleeding to
+   the edges, the text below it, and a footer row of property pills. */
 .post {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 20px;
+  overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
-.post-head { display: flex; align-items: center; gap: 12px; }
-.avatar {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 650;
-}
-.post-meta { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.3; }
-.post-author { font-weight: 600; font-size: 15px; }
-.post-sub { color: var(--muted); font-size: 13px; }
-.post-title { font-size: 19px; margin-top: 4px; }
-.post-body {
-  margin: 0;
-  color: var(--muted);
-  font-size: 15px;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
+.post:hover { border-color: var(--border-strong); box-shadow: var(--shadow-raised); }
+
 .post-image {
+  display: block;
   width: 100%;
   aspect-ratio: 1200 / 630;
   object-fit: cover;
-  border-radius: calc(var(--radius) - 4px);
-  border: 1px solid var(--border);
-  background: var(--bg);
+  background: var(--layer);
+  border-bottom: 1px solid var(--border);
 }
-.post-wants { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.post-wants-label { font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
-.post-foot { display: flex; gap: 18px; padding-top: 4px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.post-main { display: flex; flex-direction: column; gap: 8px; padding: 16px 16px 14px; }
+.post-head { display: flex; align-items: center; gap: 10px; }
+.post-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1; line-height: 1.3; }
+.post-author { font-weight: 500; font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-sub { flex: none; color: var(--placeholder); font-size: 12px; }
+.post-title { font-size: 17px; margin-top: 2px; }
+.post-body {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.post-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+}
+.post-props { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.post-wants-label { font-size: 12px; color: var(--placeholder); margin-left: 4px; }
+.post-counts { display: flex; gap: 14px; flex: none; font-size: 13px; color: var(--placeholder); font-variant-numeric: tabular-nums; }
 .count-liked { color: var(--accent); }
 
-.funded {
-  flex: none;
+/* Plane's property buttons: small, bordered, square-ish. */
+.prop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
   font-size: 12px;
-  font-weight: 600;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--text-2);
+  white-space: nowrap;
 }
+.prop-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+/* Also the composer's chips (see compose.css). */
 .tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
-.tag { font-size: 12px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); }
+.tag { font-size: 12px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); background: var(--layer); }

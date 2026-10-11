@@ -1,21 +1,23 @@
 /* Stacked label / input forms: sign-in, sign-up, account, new post. */
 .form { display: flex; flex-direction: column; gap: 6px; }
-.form label { font-size: 14px; font-weight: 550; }
+.form label { font-size: 13px; font-weight: 500; color: var(--text-2); }
 .form input,
 .form textarea,
 .form select {
   font: inherit;
-  padding: 9px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg);
+  font-size: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
   color: var(--text);
   margin-bottom: 8px;
 }
 .form textarea { resize: vertical; line-height: 1.5; }
 .form input:focus,
 .form textarea:focus,
-.form select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.form select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.form ::placeholder { color: var(--placeholder); }
 .form .button { margin-top: 4px; }
 
 .form-hint { margin: -6px 0 8px; color: var(--muted); font-size: 13px; }
@@ -25,7 +27,7 @@
   margin: 0;
   padding: 10px 14px;
   border: 1px solid var(--down);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   color: var(--down);
   font-size: 15px;
 }
