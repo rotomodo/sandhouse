@@ -7,12 +7,12 @@ use dioxus::prelude::*;
 
 use crate::models::{
     account::{AccountDetails, Theme},
-    user::User,
+    user::{ProfileInput, User},
 };
 
 #[cfg(feature = "server")]
 use crate::{
-    models::auth,
+    models::{auth, user::link_domain},
     server::{
         auth::{
             password,
@@ -66,6 +66,18 @@ pub async fn set_username(username: String) -> Result<User, HttpError> {
 
     let updated = db::users::set_username(&state.db, user.0.id, username).await.or_internal()?;
     updated.ok_or_else(|| HttpError::new(StatusCode::CONFLICT, "that username is taken"))
+}
+
+/// Replace your bio and links. Returns the updated user.
+#[post("/api/account/profile", user: CurrentUser, state: Extension<AppState>)]
+pub async fn set_profile(mut input: ProfileInput) -> Result<User, HttpError> {
+    input.normalize();
+    input.validate().map_err(bad_request)?;
+    // validate checked every link has one.
+    let domains: Vec<String> = input.social_links.iter().filter_map(|link| link_domain(link)).collect();
+    db::users::set_profile(&state.db, user.0.id, input.bio(), &input.social_links, &domains)
+        .await
+        .or_internal()
 }
 
 /// Change your email. Accounts with a password confirm it first, since the

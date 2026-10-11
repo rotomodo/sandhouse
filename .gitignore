@@ -26,3 +26,6 @@ build/*/env/.env
 # local secrets (Google OAuth client etc.)
 build/*/env/.env.local
 
+
+# embedding model, downloaded by build/dev/fetch-model.sh
+/models

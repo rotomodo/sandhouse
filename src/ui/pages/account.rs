@@ -1,5 +1,5 @@
-//! `/account`: your photo, username, email, password, theme and devices, and
-//! deleting the account.
+//! `/account`: your photo, username, bio and links, email, password, theme
+//! and devices, and deleting the account.
 //! New accounts land here after signing up, since they start without a
 //! username.
 //!
@@ -14,11 +14,11 @@ use crate::{
     models::{
         account::{AVATAR_MAX_BYTES, AccountDetails, AvatarNotice, Theme},
         auth::{EMAIL_MAX_CHARS, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS},
-        user::User,
+        user::{ProfileInput, User, link_domain},
     },
     ui::{
         Route,
-        components::{Avatar, Brand},
+        components::{Avatar, Brand, LinkIcon},
         error_text,
         pages::FeedQuery,
         use_theme,
@@ -131,6 +131,8 @@ fn ProfileSection(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
             }
             hr { class: "account-divider" }
             UsernameForm { user }
+            hr { class: "account-divider" }
+            AboutForm { user }
         }
     }
 }
@@ -190,6 +192,122 @@ fn UsernameForm(user: Signal<User>) -> Element {
             }
             StatusLine { status }
             SubmitButton { status, disabled: unchanged, label: "Save username" }
+        }
+    }
+}
+
+/// The bio and links, saved together.
+#[component]
+fn AboutForm(user: Signal<User>) -> Element {
+    let mut bio = use_signal(|| user.read().bio.clone().unwrap_or_default());
+    let mut links = use_signal(|| user.read().social_links.clone());
+    let mut status = use_signal(|| FormStatus::Idle);
+
+    let draft = move || {
+        let mut input = ProfileInput { bio: bio(), social_links: links() };
+        input.normalize();
+        input
+    };
+    let saved = {
+        let user = user.read();
+        (user.bio.clone(), user.social_links.clone())
+    };
+    let unchanged = {
+        let draft = draft();
+        (draft.bio().map(str::to_owned), draft.social_links) == saved
+    };
+    let bio_len = bio.read().trim().chars().count();
+    let full = links.read().len() >= ProfileInput::MAX_LINKS;
+
+    let submit = move |evt: FormEvent| {
+        evt.prevent_default();
+        let input = draft();
+        if let Err(err) = input.validate() {
+            status.set(FormStatus::Failed(err));
+            return;
+        }
+        status.set(FormStatus::Saving);
+        spawn(async move {
+            match api::account::set_profile(input).await {
+                Ok(updated) => {
+                    bio.set(updated.bio.clone().unwrap_or_default());
+                    links.set(updated.social_links.clone());
+                    user.set(updated);
+                    status.set(FormStatus::Saved("Saved."));
+                }
+                Err(err) => status.set(FormStatus::Failed(error_text(&err))),
+            }
+        });
+    };
+
+    rsx! {
+        form { class: "form", onsubmit: submit,
+            label { r#for: "bio", "Bio" }
+            textarea {
+                id: "bio",
+                name: "bio",
+                rows: "4",
+                maxlength: "{ProfileInput::MAX_BIO}",
+                placeholder: "What you're into, what you're good at, what you'd like to build.",
+                "aria-describedby": "bio-hint",
+                value: "{bio}",
+                oninput: move |evt| {
+                    bio.set(evt.value());
+                    status.set(FormStatus::Idle);
+                },
+            }
+            p { id: "bio-hint", class: "form-hint", "{bio_len} / {ProfileInput::MAX_BIO}" }
+
+            span { class: "compose-label", id: "links-label", "Links" }
+            ul { class: "profile-links", "aria-labelledby": "links-label",
+                for (i, link) in links.read().iter().cloned().enumerate() {
+                    li { key: "{i}", class: "profile-link",
+                        // Icons show once a link is saved: that's what puts
+                        // its site on the list the icon lookup serves.
+                        LinkIcon {
+                            domain: user.read().social_links.contains(&link).then(|| link_domain(&link)).flatten(),
+                            size: 20,
+                        }
+                        input {
+                            r#type: "text",
+                            inputmode: "url",
+                            autocomplete: "url",
+                            maxlength: "{ProfileInput::MAX_LINK}",
+                            placeholder: "github.com/you",
+                            "aria-label": "Link {i + 1}",
+                            value: "{link}",
+                            oninput: move |evt| {
+                                links.write()[i] = evt.value();
+                                status.set(FormStatus::Idle);
+                            },
+                        }
+                        button {
+                            class: "tag-remove",
+                            r#type: "button",
+                            title: "Remove link",
+                            "aria-label": "Remove link {i + 1}",
+                            onclick: move |_| {
+                                links.write().remove(i);
+                                status.set(FormStatus::Idle);
+                            },
+                            "×"
+                        }
+                    }
+                }
+            }
+            button {
+                class: "button button-ghost profile-add-link",
+                r#type: "button",
+                disabled: full,
+                onclick: move |_| links.write().push(String::new()),
+                "Add a link"
+            }
+            p { class: "form-hint profile-links-hint",
+                "Your GitHub, LinkedIn, portfolio or anything else, up to {ProfileInput::MAX_LINKS}. Each shows with its site's icon."
+            }
+
+            StatusLine { status }
+            SubmitButton { status, disabled: unchanged, label: "Save bio and links" }
         }
     }
 }

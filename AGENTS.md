@@ -24,3 +24,16 @@
   migration changes a table it fills.
 - When a change needs a rebuild or restart to take effect (Dockerfile, compose
   file, entrypoint, env files), say so and leave it to the maintainer.
+
+## Docs
+
+- `docs/` holds what spans many files; code comments hold the rest. It's one
+  folder per kind of doc, one Markdown file per topic, indexed by
+  `docs/README.md`:
+  - `docs/guides/`: checklists for recurring changes.
+    `model-changes.md` covers migrations, wire types, queries, `.sqlx/` and
+    the seed.
+- Read the relevant guide before that kind of change. If a change makes a
+  guide wrong, or teaches something the next person would trip on, update it
+  in the same change. New docs go in an existing folder when one fits, and
+  get a line in `docs/README.md`.

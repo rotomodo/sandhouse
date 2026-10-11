@@ -3,6 +3,7 @@
 mod avatar;
 mod brand;
 mod footer;
+mod link_icon;
 mod post_card;
 mod search_box;
 mod top_bar;
@@ -10,6 +11,7 @@ mod top_bar;
 pub use avatar::Avatar;
 pub use brand::Brand;
 pub use footer::Footer;
+pub use link_icon::LinkIcon;
 pub use post_card::PostCard;
 pub use search_box::SearchBox;
 pub use top_bar::TopBar;

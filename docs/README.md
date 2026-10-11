@@ -1,0 +1,16 @@
+# Docs
+
+Notes for working on SandHouse, for people and agents alike. The code's own
+comments explain *why* a piece is the way it is; these docs cover what spans
+many files, like the steps of a change.
+
+## Layout
+
+One folder per kind of doc, one file per topic. Add a folder only when a
+second doc of a new kind shows up.
+
+- `guides/`: step-by-step checklists for recurring changes.
+  - [Model changes](guides/model-changes.md): adding or changing a table,
+    column, enum or wire type, end to end.
+
+When you add a doc, link it here.

@@ -37,6 +37,14 @@
 .account-photo + .form-error,
 .account-photo + .form-saved { margin-top: 12px; }
 
+/* Bio and links: one row per link, its site's icon in front. */
+.profile-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.profile-links:not(:empty) { margin: 6px 0 2px; }
+.profile-link { display: flex; align-items: center; gap: 10px; }
+.form .profile-link input { flex: 1; min-width: 0; margin: 0; }
+.profile-add-link { align-self: flex-start; margin-top: 6px; }
+.form-hint.profile-links-hint { margin: 6px 0 8px; }
+
 /* Theme picker: three cards, each with a tiny preview page. */
 .theme-options {
   display: grid;

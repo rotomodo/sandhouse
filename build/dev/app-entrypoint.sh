@@ -20,6 +20,16 @@ if [ -f /app/seed.sql ]; then
         || echo "[entrypoint] WARNING: seed.sql failed; starting without it"
 fi
 
+# The embedding model (build/dev/fetch-model.sh, mounted in by the compose
+# file), into ./models on the host, so the host and the container share one
+# copy and it survives rebuilds. Instant once it's there. Without it the app
+# still runs, with keyword search only, so failures only warn.
+if [ -x /usr/local/bin/fetch-model.sh ]; then
+    echo "[entrypoint] checking the embedding model..."
+    /usr/local/bin/fetch-model.sh \
+        || echo "[entrypoint] WARNING: couldn't fetch the embedding model; starting without it"
+fi
+
 # Listens where the app always has; nginx proxies to it, websockets (hot
 # reload) included.
 echo "[entrypoint] starting dx serve..."

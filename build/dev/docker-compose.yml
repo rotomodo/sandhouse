@@ -57,6 +57,8 @@ services:
       # committed .sqlx/ is only used where no database is reachable.
       DATABASE_URL: postgres://${POSTGRES_USER:-ant}:${POSTGRES_PASSWORD:-ant}@db:5432/${POSTGRES_DB:-ant}
       RUST_LOG: ${RUST_LOG:-debug}
+      # Where the entrypoint puts the embedding model, and the server loads it.
+      EMBED_MODEL_DIR: /models/embeddinggemma-300m
     # No `ports:` on purpose — reachable only through nginx.
     expose:
       - "6353"
@@ -69,6 +71,10 @@ services:
       - ../../migrations:/app/migrations
       # Dev example data, run by the entrypoint after migrations.
       - ./seed.sql:/app/seed.sql:ro
+      # Embedding model: the entrypoint runs the script, which downloads into
+      # the repo's (gitignored) models/ once, shared with the host.
+      - ./fetch-model.sh:/usr/local/bin/fetch-model.sh:ro
+      - ../../models:/models
       # Writable, so `cargo sqlx prepare` in here updates the committed copy.
       - ../../.sqlx:/app/.sqlx
       - cargo_target:/build-target

@@ -1,5 +1,5 @@
--- Dev-only example data: users, posts, comments, likes, responses and the
--- conversations that accepted responses opened.
+-- Dev-only example data: users (with bios and links), posts, comments,
+-- likes, responses and the conversations that accepted responses opened.
 --
 -- Not a migration: sqlx would record it in _sqlx_migrations, the app's
 -- embedded migrator (which only knows migrations/) would then refuse to
@@ -9,7 +9,9 @@
 -- freely; to see an edit to an existing row, delete the row (or the whole
 -- database volume) first.
 --
--- Run by hand: docker exec ant_dev_app psql "$DATABASE_URL" -f /app/seed.sql
+-- Run by hand (piped in, since the container's mounted copy can lag behind
+-- edits that replace the file, like `sed -i`, until it restarts):
+--   docker exec -i ant_dev_app sh -c 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1' < build/dev/seed.sql
 --
 -- Ids are fixed so they're recognisable, and grouped by table:
 --   users 5eed0000-…, posts 5eed0001-…, responses 5eed0002-…,
@@ -21,14 +23,29 @@
 
 BEGIN;
 
-INSERT INTO users (id, username, email, created_at) VALUES
-    ('5eed0000-0000-4000-8000-000000000001', 'maya',  'maya@ant.test',  now() - interval '40 days'),
-    ('5eed0000-0000-4000-8000-000000000002', 'jonah', 'jonah@ant.test', now() - interval '35 days'),
-    ('5eed0000-0000-4000-8000-000000000003', 'priya', 'priya@ant.test', now() - interval '30 days'),
-    ('5eed0000-0000-4000-8000-000000000004', 'leo',   'leo@ant.test',   now() - interval '25 days'),
-    ('5eed0000-0000-4000-8000-000000000005', 'sam',   'sam@ant.test',   now() - interval '20 days'),
+INSERT INTO users (id, username, email, bio, social_links, created_at) VALUES
+    ('5eed0000-0000-4000-8000-000000000001', 'maya',  'maya@ant.test',
+     'Makes small strange games in Godot. Happiest with a co-op idea and someone to argue level design with.',
+     '{"https://github.com/maya-makes","https://maya-makes.itch.io"}', now() - interval '40 days'),
+    ('5eed0000-0000-4000-8000-000000000002', 'jonah', 'jonah@ant.test',
+     'Senior in civil engineering. Buses, open data and charts that city folks can read.',
+     '{"https://www.linkedin.com/in/jonah-transit"}', now() - interval '35 days'),
+    ('5eed0000-0000-4000-8000-000000000003', 'priya', 'priya@ant.test',
+     'Builds offline-first apps. Looking for people who care about the boring parts done well.',
+     '{"https://github.com/priya-builds","https://www.linkedin.com/in/priya-builds","https://priya.example/notes"}',
+     now() - interval '30 days'),
+    ('5eed0000-0000-4000-8000-000000000004', 'leo',   'leo@ant.test',   NULL,
+     '{"https://soundcloud.com/leo-field"}', now() - interval '25 days'),
+    ('5eed0000-0000-4000-8000-000000000005', 'sam',   'sam@ant.test',   NULL, '{}', now() - interval '20 days'),
     -- Hasn't picked a username: shows as "someone".
-    ('5eed0000-0000-4000-8000-000000000006', NULL,    'quiet@ant.test', now() - interval '10 days')
+    ('5eed0000-0000-4000-8000-000000000006', NULL,    'quiet@ant.test', NULL, '{}', now() - interval '10 days')
+ON CONFLICT DO NOTHING;
+
+-- The sites those links point at, as saving a profile would list them (see
+-- db::users::set_profile). Icons are looked up on first view.
+-- priya.example has none, so it shows the generic link icon.
+INSERT INTO link_sites (domain) VALUES
+    ('github.com'), ('maya-makes.itch.io'), ('linkedin.com'), ('priya.example'), ('soundcloud.com')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO posts (id, author_id, kind, status, title, body, looking_for, image_url, created_at, updated_at) VALUES

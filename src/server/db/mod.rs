@@ -5,6 +5,7 @@
 pub mod account;
 pub mod comments;
 pub mod conversations;
+pub mod link_sites;
 pub mod passwords;
 pub mod post_images;
 pub mod posts;

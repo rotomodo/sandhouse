@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO link_sites (domain) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "87ddccb79dfe288d7c1e1ba5c18c780b401f291b8052ba52252f4f60c05540d5"
+}

@@ -4,7 +4,7 @@ use axum::extract::FromRef;
 use axum_extra::extract::cookie::Key;
 use sqlx::PgPool;
 
-use crate::server::auth::google::Google;
+use crate::server::{auth::google::Google, link_icons::IconClient};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -17,6 +17,8 @@ pub struct AppState {
     pub cookie_key: Key,
     /// Mark cookies `Secure`; set when PUBLIC_URL is https.
     pub secure_cookies: bool,
+    /// Looks up the icons of sites linked from profiles.
+    pub link_icons: IconClient,
 }
 
 // Lets PrivateCookieJar find the key in the state.

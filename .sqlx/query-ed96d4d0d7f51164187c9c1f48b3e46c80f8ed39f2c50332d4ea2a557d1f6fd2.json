@@ -42,6 +42,16 @@
         "ordinal": 7,
         "name": "avatar_url",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "bio",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "social_links",
+        "type_info": "TextArray"
       }
     ],
     "parameters": {
@@ -58,7 +68,9 @@
       false,
       false,
       false,
-      true
+      true,
+      true,
+      false
     ]
   },
   "hash": "ed96d4d0d7f51164187c9c1f48b3e46c80f8ed39f2c50332d4ea2a557d1f6fd2"

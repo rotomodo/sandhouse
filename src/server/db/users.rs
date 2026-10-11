@@ -142,6 +142,30 @@ pub async fn set_username(db: &PgPool, id: Uuid, username: &str) -> sqlx::Result
     }
 }
 
+/// Replaces the bio and links, and lists the links' sites in `link_sites`
+/// so their icons can be fetched. `domains` are the links' `link_domain`s.
+pub async fn set_profile(
+    db: &PgPool,
+    id: Uuid,
+    bio: Option<&str>,
+    links: &[String],
+    domains: &[String],
+) -> sqlx::Result<User> {
+    let mut tx = db.begin().await?;
+    let user = sqlx::query_as!(
+        User,
+        "UPDATE users SET bio = $2, social_links = $3 WHERE id = $1 RETURNING *",
+        id,
+        bio,
+        links,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    super::link_sites::add(&mut *tx, domains).await?;
+    tx.commit().await?;
+    Ok(user)
+}
+
 /// Changes the email. The new one is unverified unless only its case changed.
 /// `None` if another account has it.
 pub async fn set_email(db: &PgPool, id: Uuid, email: &str) -> sqlx::Result<Option<User>> {

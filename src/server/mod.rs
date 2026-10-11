@@ -3,6 +3,7 @@ pub mod auth;
 pub mod images;
 pub mod db;
 pub mod error;
+pub mod link_icons;
 pub mod routes;
 pub mod state;
 
@@ -13,7 +14,7 @@ use axum_extra::extract::cookie::Key;
 use sqlx::postgres::PgPoolOptions;
 use tower_http::trace::TraceLayer;
 
-use crate::server::{auth::google::Google, state::AppState};
+use crate::server::{auth::google::Google, link_icons::IconClient, state::AppState};
 
 /// Connects to postgres, applies migrations and assembles the app state.
 pub async fn state() -> anyhow::Result<AppState> {
@@ -41,6 +42,7 @@ pub async fn state() -> anyhow::Result<AppState> {
         google: Google::from_env(&public_url).await,
         cookie_key: Key::generate(),
         secure_cookies: public_url.starts_with("https://"),
+        link_icons: IconClient::new()?,
     })
 }
 

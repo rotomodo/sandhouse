@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use url::{Host, Url};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -14,6 +15,12 @@ pub struct User {
     pub email_verified: bool,
     /// The Google photo or an uploaded one; `None` shows a default insect.
     pub avatar_url: Option<String>,
+    /// A few lines about themselves; `None` until they write one.
+    pub bio: Option<String>,
+    /// Links to their other profiles (GitHub, LinkedIn, a site…), in the
+    /// order they chose. Always https; see `ProfileInput`. Each shows with
+    /// its site's icon, looked up by `link_domain`.
+    pub social_links: Vec<String>,
 }
 
 impl User {
@@ -46,6 +53,101 @@ impl User {
         }
         Ok(())
     }
+}
+
+/// What the account page's profile form sends: the bio and links, replacing
+/// the old ones.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProfileInput {
+    pub bio: String,
+    pub social_links: Vec<String>,
+}
+
+impl ProfileInput {
+    pub const MAX_BIO: usize = 500;
+    pub const MAX_LINKS: usize = 6;
+    pub const MAX_LINK: usize = 300;
+
+    /// Trims everything, drops blank and repeated links, and adds `https://`
+    /// to links pasted without a scheme (`github.com/maya`). Call before
+    /// `validate`.
+    pub fn normalize(&mut self) {
+        self.bio = self.bio.trim().to_owned();
+        let mut links: Vec<String> = Vec::new();
+        for link in &self.social_links {
+            let link = link.trim();
+            if link.is_empty() {
+                continue;
+            }
+            let link = if link.contains("://") { link.to_owned() } else { format!("https://{link}") };
+            if !links.contains(&link) {
+                links.push(link);
+            }
+        }
+        self.social_links = links;
+    }
+
+    /// The same limits the database enforces, plus well-formed links.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.bio.chars().count() > Self::MAX_BIO {
+            return Err(format!("your bio is too long (at most {} characters)", Self::MAX_BIO));
+        }
+        if self.social_links.len() > Self::MAX_LINKS {
+            return Err(format!("at most {} links", Self::MAX_LINKS));
+        }
+        for link in &self.social_links {
+            if link.chars().count() > Self::MAX_LINK {
+                return Err(format!("links are at most {} characters", Self::MAX_LINK));
+            }
+            if link_domain(link).is_none() {
+                return Err(format!("{link} doesn't look like a web address (they start with https://)"));
+            }
+        }
+        Ok(())
+    }
+
+    /// The bio as stored: `None` when blank.
+    pub fn bio(&self) -> Option<&str> {
+        Some(self.bio.as_str()).filter(|bio| !bio.is_empty())
+    }
+}
+
+/// The site a profile link points at, for its label and icon: the host,
+/// lowercased and without `www.`, e.g. `github.com` for
+/// `https://www.GitHub.com/maya`. International names come back in their
+/// ASCII (punycode) form, so a lookalike can't pass for a familiar site.
+/// `None` unless the link is https to a real domain name (no IP addresses,
+/// no `localhost`).
+pub fn link_domain(link: &str) -> Option<String> {
+    let url = Url::parse(link).ok()?;
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    let Some(Host::Domain(host)) = url.host() else {
+        return None;
+    };
+    let host = host.trim_end_matches('.');
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    is_link_domain(host).then(|| host.to_owned())
+}
+
+/// Whether `domain` is shaped like what `link_domain` returns: dotted
+/// labels of lowercase letters, digits and `-`.
+pub fn is_link_domain(domain: &str) -> bool {
+    domain.len() <= 253
+        && domain.contains('.')
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+/// Where a link's site icon is served (see `server::link_icons`).
+pub fn link_icon_url(domain: &str) -> String {
+    format!("/api/link-icons/{domain}")
 }
 
 /// Names that would pass for the site or a staff account, or clash with our
@@ -89,5 +191,40 @@ mod tests {
         for bad in ["", "ab", &"x".repeat(31), "has space", "émile", "a.b", "Admin", "someone"] {
             assert!(User::validate_username(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn link_domains() {
+        assert_eq!(link_domain("https://www.GitHub.com/maya").as_deref(), Some("github.com"));
+        assert_eq!(link_domain("https://uk.linkedin.com/in/maya?x=1").as_deref(), Some("uk.linkedin.com"));
+        assert_eq!(link_domain("https://bücher.example/").as_deref(), Some("xn--bcher-kva.example"));
+        for bad in [
+            "http://github.com/maya",
+            "javascript:alert(1)",
+            "https://localhost/x",
+            "https://127.0.0.1/x",
+            "https://[::1]/x",
+            "https://user:pw@github.com/",
+            "github.com/maya",
+        ] {
+            assert_eq!(link_domain(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn profile_links_get_tidied() {
+        let mut input = ProfileInput {
+            bio: "  hi  ".into(),
+            social_links: vec![" github.com/maya ".into(), "".into(), "https://github.com/maya".into()],
+        };
+        input.normalize();
+        assert_eq!(input.bio(), Some("hi"));
+        assert_eq!(input.social_links, ["https://github.com/maya"]);
+        assert!(input.validate().is_ok());
+
+        input.social_links = vec!["http://example.com".into()];
+        assert!(input.validate().is_err());
+        input.social_links = vec!["https://a.test".into(); ProfileInput::MAX_LINKS + 1];
+        assert!(input.validate().is_err());
     }
 }

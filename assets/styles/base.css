@@ -43,6 +43,9 @@
   --on-accent:    light-dark(oklch(1 0 0), oklch(0.9851 0 0));
   --ok:           light-dark(oklch(0.4965 0.1172 149.18), oklch(0.7785 0.1398 151.07));
   --down:         light-dark(oklch(0.4754 0.1647 28.98), oklch(0.791 0.0874 23.59));
+  /* Behind other sites' icons: light in both themes, since most favicons
+     are drawn for a white page. */
+  --icon-tile:    light-dark(oklch(1 0 0), oklch(0.9235 0.0017 230.69));
   --shadow-tint:  light-dark(rgb(41 47 61 / 0.07), rgb(0 0 0 / 0.35));
 
   /* Plane's shadow-raised-200, for hovered cards. */
