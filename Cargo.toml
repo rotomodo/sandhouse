@@ -15,6 +15,9 @@ rust-version = "1.90"
 [features]
 default = ["web", "server"]
 web = ["dioxus/web"]
+# Builds the database tests (tests/db/), which need a Postgres to make
+# throwaway databases in; see docs/guides/testing.md.
+db-tests = ["server"]
 server = [
     "dioxus/server",
     "dep:anyhow",
@@ -82,3 +85,10 @@ tokio = { version = "1.53", features = ["rt", "sync", "time"], optional = true }
 tower-http = { version = "0.6", features = ["trace"], optional = true }
 tracing = { version = "0.1", optional = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
+
+# Each test gets a fresh database with every migration applied
+# (#[sqlx::test]), so this only builds with `--features db-tests`.
+[[test]]
+name = "db"
+path = "tests/db/main.rs"
+required-features = ["db-tests"]

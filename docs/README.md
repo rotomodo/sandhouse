@@ -12,5 +12,7 @@ second doc of a new kind shows up.
 - `guides/`: step-by-step checklists for recurring changes.
   - [Model changes](guides/model-changes.md): adding or changing a table,
     column, enum or wire type, end to end.
+  - [Testing](guides/testing.md): unit tests, and database tests against
+    throwaway Postgres databases.
 
 When you add a doc, link it here.

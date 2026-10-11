@@ -44,11 +44,14 @@ or a type the browser sees.
    stay empty on an existing dev database. To run it now:
    `docker exec -i ant_dev_app sh -c 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1' < build/dev/seed.sql`
    (piped in: the container's mounted copy can be stale until it restarts).
-8. **Verify on the host:**
+8. **Test it.** New or changed queries get a database test in `tests/db/`
+   (see [Testing](testing.md)); validation gets unit tests next to it.
+9. **Verify on the host:**
    ```sh
    cargo clippy --all-targets
    cargo clippy --no-default-features --features web --target wasm32-unknown-unknown
    cargo test
+   DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests
    ```
 
 ## Rules of thumb

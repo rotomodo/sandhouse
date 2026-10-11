@@ -2,11 +2,23 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 /// For users without a photo; each user always gets the same one.
-const INSECTS: [Asset; 4] = [
+const INSECTS: [Asset; 16] = [
     asset!("/assets/avatars/ant.svg"),
-    asset!("/assets/avatars/ladybug.svg"),
     asset!("/assets/avatars/bee.svg"),
-    asset!("/assets/avatars/beetle.svg"),
+    asset!("/assets/avatars/blue-moth.svg"),
+    asset!("/assets/avatars/chafer-beetle.svg"),
+    asset!("/assets/avatars/dragonfly.svg"),
+    asset!("/assets/avatars/fly.svg"),
+    asset!("/assets/avatars/grasshopper.svg"),
+    asset!("/assets/avatars/ladybug.svg"),
+    asset!("/assets/avatars/longhorn-beetle.svg"),
+    asset!("/assets/avatars/red-butterfly.svg"),
+    asset!("/assets/avatars/rhinoceros-beetle.svg"),
+    asset!("/assets/avatars/stag-beetle.svg"),
+    asset!("/assets/avatars/swallowtail-butterfly.svg"),
+    asset!("/assets/avatars/wasp.svg"),
+    asset!("/assets/avatars/weevil.svg"),
+    asset!("/assets/avatars/yellow-butterfly.svg"),
 ];
 
 fn insect(user_id: Uuid) -> Asset {

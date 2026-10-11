@@ -11,6 +11,10 @@
   With no database reachable, sqlx checks queries against the committed
   `.sqlx/`; after adding or changing a query, regenerate it with the stack up:
   `docker exec ant_dev_app cargo sqlx prepare`.
+- Database tests (`tests/db/`) run against the dev stack's Postgres, each in
+  a throwaway database:
+  `DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests`.
+  Add one when adding or changing a query (see `docs/guides/testing.md`).
 
 ## Code layout
 
@@ -33,6 +37,7 @@
   - `docs/guides/`: checklists for recurring changes.
     `model-changes.md` covers migrations, wire types, queries, `.sqlx/` and
     the seed.
+    `testing.md` covers unit and database tests.
 - Read the relevant guide before that kind of change. If a change makes a
   guide wrong, or teaches something the next person would trip on, update it
   in the same change. New docs go in an existing folder when one fits, and
