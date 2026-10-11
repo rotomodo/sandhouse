@@ -1,15 +1,40 @@
-/* The account page: a column of cards, one per section. */
-.account-page {
-  max-width: 560px;
-  margin: 0 auto;
-  padding: 40px 0 64px;
+/* The account area: a sidebar of sections (Profile, Account, Preferences)
+   beside the one on screen. On narrow screens the sidebar becomes a row of
+   tabs above it. */
+.account-page { max-width: 920px; margin: 0 auto; padding: 28px 0 64px; }
+.account-shell { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; align-items: start; }
+.account-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 640px; }
+
+.account-nav { position: sticky; top: calc(var(--topbar-h) + 20px); }
+.account-nav-title { margin: 0 0 6px 10px; font-size: 12px; font-weight: 500; color: var(--placeholder); }
+.account-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.account-nav-item {
   display: flex;
-  flex-direction: column;
-  gap: 20px;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  color: var(--text-2);
 }
-.account-page > .brand { align-self: center; }
-.account-page > h1 { font-size: clamp(26px, 5vw, 32px); }
-.account-back { align-self: center; }
+.account-nav-item:hover { background: var(--layer-hover); color: var(--text); }
+.account-nav-item-active, .account-nav-item-active:hover { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.account-nav-icon { flex: none; }
+
+.account-section-head h1 { font-size: 22px; }
+.account-section-head p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+
+@media (max-width: 720px) {
+  .account-page { padding-top: 16px; }
+  .account-shell { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .account-nav { position: static; border-bottom: 1px solid var(--border); }
+  .account-nav-title { display: none; }
+  .account-nav ul { flex-direction: row; gap: 4px; overflow-x: auto; }
+  .account-nav-item { height: 36px; border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+  .account-nav-item-active, .account-nav-item-active:hover { background: none; box-shadow: inset 0 -2px 0 var(--accent); }
+}
+
 .account-signed-out { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .account-signed-out p { margin: 0; }
 
@@ -17,33 +42,9 @@
 .account-methods { margin: -4px 0 16px; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 
-/* Photo next to its upload form; stacked on narrow screens. */
-.account-photo { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
-.account-photo-actions { flex: 1; min-width: 220px; }
-.account-photo-form { display: flex; flex-direction: column; gap: 8px; }
-.account-photo-form label { font-size: 13px; font-weight: 500; color: var(--text-2); }
-.account-photo-form input[type="file"] { font: inherit; font-size: 14px; color: var(--muted); max-width: 100%; }
-.account-photo-form input[type="file"]::file-selector-button {
-  font: inherit;
-  margin-right: 10px;
-  padding: 6px 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-2);
-  cursor: pointer;
-}
-.account-photo-form .form-hint { margin: 0; }
-.account-photo + .form-error,
-.account-photo + .form-saved { margin-top: 12px; }
-
-/* Bio and links: one row per link, its site's icon in front. */
-.profile-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.profile-links:not(:empty) { margin: 6px 0 2px; }
-.profile-link { display: flex; align-items: center; gap: 10px; }
-.form .profile-link input { flex: 1; min-width: 0; margin: 0; }
-.profile-add-link { align-self: flex-start; margin-top: 6px; }
-.form-hint.profile-links-hint { margin: 6px 0 8px; }
+/* Under the profile editor: hints and the photo's remove button. */
+.profile-editor-foot { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; }
+.profile-editor-foot .form-hint { margin: 0; }
 
 /* Theme picker: three cards, each with a tiny preview page. */
 .theme-options {

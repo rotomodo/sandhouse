@@ -1,0 +1,4 @@
+/* The public profile page (/u/<handle>): the card, then their posts. */
+.profile-page { max-width: 680px; margin: 0 auto; padding: 24px 0 48px; display: flex; flex-direction: column; gap: 24px; }
+.profile-posts > h2 { font-size: 15px; font-weight: 600; color: var(--muted); margin-bottom: 12px; }
+.profile-posts-empty { margin: 0; color: var(--placeholder); font-size: 14px; }

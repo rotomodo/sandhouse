@@ -1,0 +1,182 @@
+//! `/account/…`: your settings, split into sections behind a sidebar.
+//!
+//! - Profile (`/account`, the landing one): your public profile as others
+//!   see it, but editable: photo, username, bio and links.
+//! - Account (`/account/info`): email, password, devices, and deleting
+//!   the account.
+//! - Preferences (`/account/preferences`): theme.
+//!
+//! New accounts land on Profile after signing up, since they start without a
+//! username.
+//!
+//! The account is loaded once by the layout and shared with the sections
+//! (see `AccountContext`), so moving between them doesn't reload it, and a
+//! change in one (say, the email) shows up everywhere.
+
+use dioxus::prelude::*;
+
+mod details;
+mod preferences;
+mod profile;
+
+pub use details::AccountInfo;
+pub use preferences::Preferences;
+pub use profile::Account;
+
+use crate::{
+    api,
+    models::{account::AccountDetails, user::User},
+    ui::{Route, components::TopBar, error_text, pages::FeedQuery},
+};
+
+/// The signed-in account, for the section on screen.
+#[derive(Clone, Copy)]
+struct AccountContext {
+    user: Signal<User>,
+    has_password: Signal<bool>,
+    google_linked: bool,
+}
+
+fn use_account() -> AccountContext {
+    use_context()
+}
+
+/// Wraps every `/account/…` page: the top bar, the sidebar, and the section.
+#[component]
+pub fn AccountLayout() -> Element {
+    // Resolved during server rendering, like the nav, so a signed-out visit
+    // gets the sign-in link straight away.
+    let details = use_server_future(|| async {
+        api::account::account_details().await.map_err(|err| error_text(&err))
+    })?;
+
+    let body = match &*details.read() {
+        None => rsx! { p { class: "feed-note", "Loading…" } },
+        Some(Ok(Some(details))) => rsx! { AccountShell { details: details.clone() } },
+        Some(Ok(None)) => rsx! {
+            div { class: "card account-signed-out",
+                p { "You're signed out." }
+                Link { class: "button button-primary", to: Route::SignIn { error: String::new() }, "Sign in" }
+            }
+        },
+        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load your account: {err}" } },
+    };
+
+    rsx! {
+        document::Title { "Your account · SandHouse" }
+        TopBar { query: FeedQuery::default() }
+        div { class: "account-page", {body} }
+    }
+}
+
+#[component]
+fn AccountShell(details: AccountDetails) -> Element {
+    let user = use_signal(|| details.user.clone());
+    let has_password = use_signal(|| details.has_password);
+    use_context_provider(|| AccountContext { user, has_password, google_linked: details.google_linked });
+
+    rsx! {
+        div { class: "account-shell",
+            AccountNav {}
+            main { class: "account-main", Outlet::<Route> {} }
+        }
+    }
+}
+
+/// The sidebar; a row of tabs on narrow screens.
+#[component]
+fn AccountNav() -> Element {
+    let route = use_route::<Route>();
+    let items = [
+        (Route::Account { notice: String::new() }, "Profile", Icon::Person),
+        (Route::AccountInfo {}, "Account", Icon::Lock),
+        (Route::Preferences {}, "Preferences", Icon::Sliders),
+    ];
+
+    rsx! {
+        nav { class: "account-nav", "aria-label": "Settings",
+            p { class: "account-nav-title", "Settings" }
+            ul {
+                for (to, label, icon) in items {
+                    li { key: "{label}",
+                        Link {
+                            // Profile's notice is part of its route, so match
+                            // on the section, not the whole route.
+                            class: if std::mem::discriminant(&route) == std::mem::discriminant(&to) { "account-nav-item account-nav-item-active" } else { "account-nav-item" },
+                            to,
+                            NavIcon { icon }
+                            "{label}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Icon {
+    Person,
+    Lock,
+    Sliders,
+}
+
+#[component]
+fn NavIcon(icon: Icon) -> Element {
+    let paths: &[&str] = match icon {
+        Icon::Person => &["M8 8a2.75 2.75 0 1 0 0-5.5A2.75 2.75 0 0 0 8 8Z", "M2.75 13.5c.6-2.4 2.7-3.75 5.25-3.75s4.65 1.35 5.25 3.75"],
+        Icon::Lock => &["M4 7h8a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z", "M5.5 7V5a2.5 2.5 0 0 1 5 0v2"],
+        Icon::Sliders => &["M2.5 4.5h6M11.5 4.5h2", "M2.5 11.5h2M7.5 11.5h6", "M10 3v3", "M6 10v3"],
+    };
+    rsx! {
+        svg {
+            class: "account-nav-icon",
+            width: "16",
+            height: "16",
+            view_box: "0 0 16 16",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.4",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            "aria-hidden": "true",
+            for d in paths {
+                path { d: *d }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Form plumbing, shared by the sections
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+enum FormStatus {
+    Idle,
+    Saving,
+    Saved(&'static str),
+    Failed(String),
+}
+
+#[component]
+fn StatusLine(status: Signal<FormStatus>) -> Element {
+    match status() {
+        FormStatus::Saved(message) => rsx! { p { class: "form-saved", role: "status", "{message}" } },
+        FormStatus::Failed(message) => rsx! { p { class: "form-error", role: "alert", "{message}" } },
+        FormStatus::Idle | FormStatus::Saving => rsx! {},
+    }
+}
+
+#[component]
+fn SubmitButton(status: Signal<FormStatus>, disabled: bool, label: &'static str) -> Element {
+    let saving = status() == FormStatus::Saving;
+    rsx! {
+        button {
+            class: "button button-primary",
+            r#type: "submit",
+            disabled: saving || disabled,
+            if saving { "Saving…" } else { "{label}" }
+        }
+    }
+}

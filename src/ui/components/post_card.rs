@@ -1,11 +1,15 @@
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 
-use crate::{models::post::Post, ui::components::Avatar};
+use crate::{
+    models::post::Post,
+    ui::{Route, components::Avatar},
+};
 
 #[component]
 pub fn PostCard(post: Post) -> Element {
     let author = post.author.display_name().to_owned();
+    let profile = Route::Profile { handle: post.author.handle() };
 
     rsx! {
         article { class: "post",
@@ -14,9 +18,13 @@ pub fn PostCard(post: Post) -> Element {
             }
             div { class: "post-main",
                 header { class: "post-head",
-                    Avatar { user_id: post.author.id, url: None::<String>, size: 28 }
+                    // The photo and the name both go to their profile; the
+                    // photo is skipped by screen readers, so it's said once.
+                    Link { class: "post-author-photo", to: profile.clone(), tabindex: "-1", "aria-hidden": "true",
+                        Avatar { user_id: post.author.id, url: post.author.avatar_url.clone(), size: 28 }
+                    }
                     div { class: "post-meta",
-                        span { class: "post-author", "{author}" }
+                        Link { class: "post-author", to: profile, "{author}" }
                         time { class: "post-sub", datetime: "{post.created_at.to_rfc3339()}",
                             "{ago(post.created_at)}"
                         }

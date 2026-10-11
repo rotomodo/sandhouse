@@ -16,7 +16,9 @@ use dioxus::prelude::*;
 
 pub mod account;
 pub mod conversations;
+pub mod events;
 pub mod posts;
+pub mod profiles;
 pub mod responses;
 
 use crate::models::{health::Health, user::User};

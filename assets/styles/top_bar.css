@@ -32,11 +32,11 @@
   .topbar .search { order: 3; flex-basis: 100%; max-width: none; }
 }
 
-/* Wide screens: search lives in the feed's side panel (see feed.css, which
-   has the same breakpoint), and the bar has a fixed height for that panel
-   to sit under. */
+/* Wide screens: the bar has a fixed height for sticky things to sit under,
+   and on the feed, search moves to its side panel (see feed.css, which has
+   the same breakpoint). */
 @media (min-width: 1280px) {
   .topbar { height: var(--topbar-h); padding-block: 0; }
-  .topbar .search { display: none; }
-  .nav-account { margin-left: auto; }
+  :root:has(.feed-side) .topbar .search { display: none; }
+  :root:has(.feed-side) .nav-account { margin-left: auto; }
 }

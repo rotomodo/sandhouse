@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.author_id, u.username AS author_username,\n                  p.kind AS \"kind: PostKind\", p.status AS \"status: PostStatus\",\n                  p.title, p.body, p.looking_for, p.image_url,\n                  (SELECT count(*) FROM post_likes l WHERE l.post_id = p.id) AS \"like_count!\",\n                  (SELECT count(*) FROM post_comments c WHERE c.post_id = p.id) AS \"comment_count!\",\n                  EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1) AS \"liked!\",\n                  p.created_at, p.updated_at\n           FROM posts p JOIN users u ON u.id = p.author_id\n           WHERE ($2::uuid IS NULL OR p.id = $2)\n             AND ($3::uuid IS NULL OR p.author_id = $3)\n             AND (p.status = 'open' OR $2 IS NOT NULL OR $3 IS NOT NULL)\n             AND ($4::post_kind IS NULL OR p.kind = $4)\n             AND ($5::text IS NULL OR p.search @@ websearch_to_tsquery('english', $5))\n             AND ($6::timestamptz IS NULL OR p.created_at < $6)\n           ORDER BY p.created_at DESC\n           LIMIT $7",
+  "query": "SELECT p.id, p.author_id, u.username AS author_username,\n                  u.avatar_url AS author_avatar_url,\n                  p.kind AS \"kind: PostKind\", p.status AS \"status: PostStatus\",\n                  p.title, p.body, p.looking_for, p.image_url,\n                  (SELECT count(*) FROM post_likes l WHERE l.post_id = p.id) AS \"like_count!\",\n                  (SELECT count(*) FROM post_comments c WHERE c.post_id = p.id) AS \"comment_count!\",\n                  EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1) AS \"liked!\",\n                  p.created_at, p.updated_at\n           FROM posts p JOIN users u ON u.id = p.author_id\n           WHERE ($2::uuid IS NULL OR p.id = $2)\n             AND ($3::uuid IS NULL OR p.author_id = $3)\n             AND (p.status = 'open' OR $2 IS NOT NULL OR $3 IS NOT NULL)\n             AND ($4::post_kind IS NULL OR p.kind = $4)\n             AND ($5::text IS NULL OR p.search @@ websearch_to_tsquery('english', $5))\n             AND ($6::timestamptz IS NULL OR p.created_at < $6)\n             AND ($8::uuid[] IS NULL OR p.id = ANY($8))\n           ORDER BY p.created_at DESC\n           LIMIT $7",
   "describe": {
     "columns": [
       {
@@ -20,6 +20,11 @@
       },
       {
         "ordinal": 3,
+        "name": "author_avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
         "name": "kind: PostKind",
         "type_info": {
           "Custom": {
@@ -42,7 +47,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "status: PostStatus",
         "type_info": {
           "Custom": {
@@ -57,47 +62,47 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "title",
         "type_info": "Text"
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "body",
         "type_info": "Text"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "looking_for",
         "type_info": "TextArray"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "image_url",
         "type_info": "Text"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "like_count!",
         "type_info": "Int8"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "comment_count!",
         "type_info": "Int8"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "liked!",
         "type_info": "Bool"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "updated_at",
         "type_info": "Timestamptz"
       }
@@ -128,12 +133,14 @@
         },
         "Text",
         "Timestamptz",
-        "Int8"
+        "Int8",
+        "UuidArray"
       ]
     },
     "nullable": [
       false,
       false,
+      true,
       true,
       false,
       false,
@@ -148,5 +155,5 @@
       false
     ]
   },
-  "hash": "d85bd2318d1d910fb32480d262bff6eacc9c11a3357637105792fda1ea65ac73"
+  "hash": "b38fa718c81913fac75f3a92b0cda8cbcbacc85851c39052eb3e4521379e46db"
 }

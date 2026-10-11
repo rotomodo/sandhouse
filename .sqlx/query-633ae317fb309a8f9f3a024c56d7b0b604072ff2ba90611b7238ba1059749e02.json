@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM user_embeddings WHERE user_id = $1 AND model = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "633ae317fb309a8f9f3a024c56d7b0b604072ff2ba90611b7238ba1059749e02"
+}

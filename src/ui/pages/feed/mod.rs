@@ -3,6 +3,7 @@
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
+use uuid::Uuid;
 
 mod query;
 mod side;
@@ -12,7 +13,10 @@ use side::SidePanel;
 
 use crate::{
     api::{self, posts::PAGE_SIZE},
-    models::post::{Post, PostKind},
+    models::{
+        event::{EventInput, EventKind, Surface},
+        post::{Post, PostKind},
+    },
     ui::{
         Route,
         components::{Footer, PostCard, TopBar},
@@ -109,8 +113,14 @@ fn PostList(query: FeedQuery) -> Element {
         };
     }
 
-    let has_more = first.len() as i64 == PAGE_SIZE && !exhausted();
+    // A search comes back as one page, best match first: there's no "next"
+    // after a ranking.
+    let searching = !query.text.trim().is_empty();
+    let surface = if searching { Surface::Search } else { Surface::Feed };
+    let has_more = !searching && first.len() as i64 == PAGE_SIZE && !exhausted();
     let first_cursor = first.last().map(|post| post.created_at);
+    let first_ids: Vec<Uuid> = first.iter().map(|post| post.id).collect();
+    let first_len = first.len();
     let show_more = move |_| {
         let cursor = more.read().last().map(|post| post.created_at).or(first_cursor);
         let query = query.clone();
@@ -121,6 +131,8 @@ fn PostList(query: FeedQuery) -> Element {
                     if (page.len() as i64) < PAGE_SIZE {
                         exhausted.set(true);
                     }
+                    let shown_before = first_len + more.read().len();
+                    report_shown(page.iter().map(|post| post.id), surface, shown_before);
                     more.write().extend(page);
                     error.set(None);
                 }
@@ -131,6 +143,7 @@ fn PostList(query: FeedQuery) -> Element {
     };
 
     rsx! {
+        ReportShown { ids: first_ids, surface }
         div { class: "posts",
             for post in first.iter().chain(more.read().iter()) {
                 PostCard { key: "{post.id}", post: post.clone() }
@@ -155,4 +168,34 @@ async fn fetch_page(query: FeedQuery, before: Option<DateTime<Utc>>) -> Result<V
     api::posts::list_posts(query.kind, text, None, before)
         .await
         .map_err(|err| err.to_string())
+}
+
+/// Reports the first page as shown. Effects only run in the browser, once
+/// the page is on screen, never during server rendering.
+#[component]
+fn ReportShown(ids: Vec<Uuid>, surface: Surface) -> Element {
+    use_effect(move || report_shown(ids.iter().copied(), surface, 0));
+    rsx! {}
+}
+
+/// Tells the server which posts were shown where (for recommendations to
+/// learn from), numbering them from `offset`. Fire and forget: losing a
+/// batch only loses a little history. Signed out, the server ignores it.
+fn report_shown(ids: impl Iterator<Item = Uuid>, surface: Surface, offset: usize) {
+    let events: Vec<EventInput> = ids
+        .enumerate()
+        .map(|(i, id)| EventInput {
+            kind: EventKind::Impression,
+            post_id: Some(id),
+            subject_id: None,
+            surface,
+            position: i16::try_from(offset + i).ok(),
+        })
+        .collect();
+    if events.is_empty() {
+        return;
+    }
+    spawn(async move {
+        let _ = api::events::log_events(events).await;
+    });
 }

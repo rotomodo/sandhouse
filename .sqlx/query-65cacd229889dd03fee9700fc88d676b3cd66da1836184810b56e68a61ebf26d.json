@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.id, r.post_id, r.responder_id, u.username AS responder_username,\n                  r.message, r.attachment_url, r.status AS \"status: ResponseStatus\",\n                  r.created_at, r.updated_at\n           FROM post_responses r JOIN users u ON u.id = r.responder_id\n           WHERE ($1::uuid IS NULL OR r.id = $1)\n             AND ($2::uuid IS NULL OR r.post_id = $2)\n             AND ($3::uuid IS NULL OR r.responder_id = $3)\n             AND ($4::response_status IS NULL OR r.status = $4)\n             AND ($5::bool IS NULL OR (r.attachment_url IS NOT NULL) = $5)\n             AND ($6::text IS NULL OR r.search @@ websearch_to_tsquery('english', $6))\n           ORDER BY r.created_at DESC\n           LIMIT 500",
+  "query": "SELECT r.id, r.post_id, r.responder_id, u.username AS responder_username,\n                  u.avatar_url AS responder_avatar_url,\n                  r.message, r.attachment_url, r.status AS \"status: ResponseStatus\",\n                  r.created_at, r.updated_at\n           FROM post_responses r JOIN users u ON u.id = r.responder_id\n           WHERE ($1::uuid IS NULL OR r.id = $1)\n             AND ($2::uuid IS NULL OR r.post_id = $2)\n             AND ($3::uuid IS NULL OR r.responder_id = $3)\n             AND ($4::response_status IS NULL OR r.status = $4)\n             AND ($5::bool IS NULL OR (r.attachment_url IS NOT NULL) = $5)\n             AND ($6::text IS NULL OR r.search @@ websearch_to_tsquery('english', $6))\n           ORDER BY r.created_at DESC\n           LIMIT 500",
   "describe": {
     "columns": [
       {
@@ -25,16 +25,21 @@
       },
       {
         "ordinal": 4,
-        "name": "message",
+        "name": "responder_avatar_url",
         "type_info": "Text"
       },
       {
         "ordinal": 5,
-        "name": "attachment_url",
+        "name": "message",
         "type_info": "Text"
       },
       {
         "ordinal": 6,
+        "name": "attachment_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
         "name": "status: ResponseStatus",
         "type_info": {
           "Custom": {
@@ -50,12 +55,12 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "updated_at",
         "type_info": "Timestamptz"
       }
@@ -86,6 +91,7 @@
       false,
       false,
       true,
+      true,
       false,
       true,
       false,
@@ -93,5 +99,5 @@
       false
     ]
   },
-  "hash": "25ae03a32b8ecf53ff16da06e921545e9a9862cc31f9bb7e854bef6ed5f39b76"
+  "hash": "65cacd229889dd03fee9700fc88d676b3cd66da1836184810b56e68a61ebf26d"
 }

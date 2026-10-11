@@ -14,6 +14,7 @@ struct ResponseRow {
     post_id: Uuid,
     responder_id: Uuid,
     responder_username: Option<String>,
+    responder_avatar_url: Option<String>,
     message: String,
     attachment_url: Option<String>,
     status: ResponseStatus,
@@ -29,6 +30,7 @@ impl From<ResponseRow> for PostResponse {
             responder: PublicUser {
                 id: row.responder_id,
                 username: row.responder_username,
+                avatar_url: row.responder_avatar_url,
             },
             message: row.message,
             attachment_url: row.attachment_url,
@@ -51,6 +53,7 @@ async fn select(
     let rows = sqlx::query_as!(
         ResponseRow,
         r#"SELECT r.id, r.post_id, r.responder_id, u.username AS responder_username,
+                  u.avatar_url AS responder_avatar_url,
                   r.message, r.attachment_url, r.status AS "status: ResponseStatus",
                   r.created_at, r.updated_at
            FROM post_responses r JOIN users u ON u.id = r.responder_id

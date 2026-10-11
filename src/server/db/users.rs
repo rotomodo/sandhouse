@@ -1,4 +1,5 @@
-use crate::models::user::User;
+use crate::models::user::{Profile, PublicUser, User};
+use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
 // Every users column is safe to expose, so rows are read straight into the
@@ -9,6 +10,56 @@ pub async fn find_by_id(db: &PgPool, id: Uuid) -> sqlx::Result<Option<User>> {
     sqlx::query_as!(User, "SELECT * FROM users WHERE id = $1", id)
         .fetch_optional(db)
         .await
+}
+
+/// Just the columns a `Profile` shows, so the email is never read into one.
+struct ProfileRow {
+    id: Uuid,
+    username: Option<String>,
+    avatar_url: Option<String>,
+    bio: Option<String>,
+    social_links: Vec<String>,
+    created_at: DateTime<Utc>,
+}
+
+impl From<ProfileRow> for Profile {
+    fn from(row: ProfileRow) -> Self {
+        Profile {
+            user: PublicUser { id: row.id, username: row.username, avatar_url: row.avatar_url },
+            bio: row.bio,
+            social_links: row.social_links,
+            joined_at: row.created_at,
+        }
+    }
+}
+
+/// Someone's public profile by `handle` (see `PublicUser::handle`): their id
+/// if it parses as one, otherwise their username in any case. Usernames are
+/// too short to parse as an id, so the two can't be confused.
+pub async fn find_profile(db: &PgPool, handle: &str) -> sqlx::Result<Option<Profile>> {
+    let row = match handle.parse::<Uuid>() {
+        Ok(id) => {
+            sqlx::query_as!(
+                ProfileRow,
+                "SELECT id, username, avatar_url, bio, social_links, created_at FROM users WHERE id = $1",
+                id,
+            )
+            .fetch_optional(db)
+            .await?
+        }
+        // Served by the users_username_key index on lower(username).
+        Err(_) => {
+            sqlx::query_as!(
+                ProfileRow,
+                "SELECT id, username, avatar_url, bio, social_links, created_at FROM users
+                 WHERE lower(username) = lower($1)",
+                handle,
+            )
+            .fetch_optional(db)
+            .await?
+        }
+    };
+    Ok(row.map(Profile::from))
 }
 
 /// Resolves a sign-in from an external provider to a user, creating the user

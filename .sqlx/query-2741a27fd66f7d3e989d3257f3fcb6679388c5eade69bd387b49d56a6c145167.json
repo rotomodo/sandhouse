@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id\n           FROM posts p, websearch_to_tsquery('english', $1) q\n           WHERE p.status = 'open'\n             AND p.search @@ q\n             AND ($2::post_kind IS NULL OR p.kind = $2)\n           ORDER BY ts_rank_cd(p.search, q) DESC, p.created_at DESC\n           LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        {
+          "Custom": {
+            "name": "post_kind",
+            "kind": {
+              "Enum": [
+                "passion",
+                "school",
+                "research",
+                "art",
+                "music",
+                "game",
+                "travel",
+                "startup",
+                "contract",
+                "other"
+              ]
+            }
+          }
+        },
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2741a27fd66f7d3e989d3257f3fcb6679388c5eade69bd387b49d56a6c145167"
+}

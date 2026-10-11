@@ -163,6 +163,8 @@ const RESERVED_USERNAMES: &[&str] = &[
 pub struct PublicUser {
     pub id: Uuid,
     pub username: Option<String>,
+    /// Their photo, as on `User`; `None` shows their default insect.
+    pub avatar_url: Option<String>,
 }
 
 impl PublicUser {
@@ -171,12 +173,30 @@ impl PublicUser {
     pub fn display_name(&self) -> &str {
         self.username.as_deref().unwrap_or("someone")
     }
+
+    /// What goes in their profile URL (`/u/<handle>`): the username, or the id
+    /// for users who haven't picked one.
+    pub fn handle(&self) -> String {
+        match &self.username {
+            Some(username) => username.clone(),
+            None => self.id.to_string(),
+        }
+    }
 }
 
 impl From<User> for PublicUser {
     fn from(user: User) -> Self {
-        Self { id: user.id, username: user.username }
+        Self { id: user.id, username: user.username, avatar_url: user.avatar_url }
     }
+}
+
+/// What anyone can see on someone's profile page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Profile {
+    pub user: PublicUser,
+    pub bio: Option<String>,
+    pub social_links: Vec<String>,
+    pub joined_at: DateTime<Utc>,
 }
 
 #[cfg(test)]
@@ -226,5 +246,15 @@ mod tests {
         assert!(input.validate().is_err());
         input.social_links = vec!["https://a.test".into(); ProfileInput::MAX_LINKS + 1];
         assert!(input.validate().is_err());
+    }
+
+    #[test]
+    fn handles() {
+        let id = Uuid::from_u128(0x1234);
+        let mut user = PublicUser { id, username: Some("Maya_2".into()), avatar_url: None };
+        assert_eq!(user.handle(), "Maya_2");
+        user.username = None;
+        assert_eq!(user.handle(), id.to_string());
+        assert!(user.handle().parse::<Uuid>().is_ok());
     }
 }

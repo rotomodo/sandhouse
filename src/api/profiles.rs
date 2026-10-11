@@ -1,0 +1,23 @@
+//! Public profiles, which anyone can see, signed in or not.
+
+use dioxus::prelude::*;
+
+use crate::models::user::Profile;
+
+#[cfg(feature = "server")]
+use crate::server::{db, error::OrInternal, state::AppState};
+#[cfg(feature = "server")]
+use axum::Extension;
+
+/// Someone's public profile, by username or id. `None` if there's no such user.
+#[get("/api/profiles/{handle}", state: Extension<AppState>)]
+pub async fn profile(handle: String) -> Result<Option<Profile>, HttpError> {
+    // Longer than any username or id, so not worth a query.
+    const MAX_HANDLE: usize = 64;
+
+    let handle = handle.trim();
+    if handle.is_empty() || handle.len() > MAX_HANDLE {
+        return Ok(None);
+    }
+    db::users::find_profile(&state.db, handle).await.or_internal()
+}

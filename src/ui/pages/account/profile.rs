@@ -1,0 +1,290 @@
+//! The Profile section, where `/account` lands: your public profile as
+//! others see it (`ProfileCard`), with every part editable in place.
+//!
+//! The photo is a plain multipart post (file bytes don't fit server
+//! functions), which comes back as `/account?notice=<slug>`. The username,
+//! bio and links save together through server functions.
+
+use dioxus::prelude::*;
+
+use super::{AccountContext, FormStatus, StatusLine, use_account};
+use crate::{
+    api,
+    models::{
+        account::{AVATAR_MAX_BYTES, AvatarNotice},
+        user::{ProfileInput, PublicUser, User, link_domain},
+    },
+    ui::{
+        Route,
+        components::{Avatar, LinkIcon, ProfileCard, joined},
+        error_text,
+    },
+};
+
+#[component]
+pub fn Account(notice: String) -> Element {
+    let AccountContext { user, .. } = use_account();
+
+    rsx! {
+        header { class: "account-section-head",
+            h1 { "Profile" }
+            p { "This is how others see you. Click your photo, name, bio or links to change them." }
+        }
+        ProfileEditor { user, notice: AvatarNotice::from_slug(&notice) }
+    }
+}
+
+#[component]
+fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
+    let mut username = use_signal(|| user.read().username.clone().unwrap_or_default());
+    let mut bio = use_signal(|| user.read().bio.clone().unwrap_or_default());
+    let mut links = use_signal(|| user.read().social_links.clone());
+    let mut status = use_signal(|| FormStatus::Idle);
+
+    let draft = move || {
+        let mut input = ProfileInput { bio: bio(), social_links: links() };
+        input.normalize();
+        input
+    };
+    // What would change on save, against what's saved.
+    let changes = move || {
+        let saved = user.read();
+        let name = username.read().trim().to_owned();
+        let name_changed = name != saved.username.as_deref().unwrap_or("");
+        let input = draft();
+        let about_changed = (input.bio().map(str::to_owned), &input.social_links) != (saved.bio.clone(), &saved.social_links);
+        (name_changed.then_some(name), about_changed.then_some(input))
+    };
+
+    let current = user.read().clone();
+    let unchanged = changes() == (None, None);
+    let saving = status() == FormStatus::Saving;
+    let bio_len = bio.read().trim().chars().count();
+    let full = links.read().len() >= ProfileInput::MAX_LINKS;
+    let max_mb = AVATAR_MAX_BYTES / (1024 * 1024);
+
+    let save = move |_| {
+        let (name, about) = changes();
+        // Checked here too so typos get an answer without a round trip; the
+        // server has the final say (and knows which names are taken).
+        if let Some(name) = &name
+            && let Err(err) = User::validate_username(name)
+        {
+            status.set(FormStatus::Failed(err));
+            return;
+        }
+        if let Some(input) = &about
+            && let Err(err) = input.validate()
+        {
+            status.set(FormStatus::Failed(err));
+            return;
+        }
+        status.set(FormStatus::Saving);
+        spawn(async move {
+            if let Some(name) = name {
+                match api::account::set_username(name).await {
+                    Ok(updated) => {
+                        username.set(updated.username.clone().unwrap_or_default());
+                        user.set(updated);
+                    }
+                    Err(err) => return status.set(FormStatus::Failed(error_text(&err))),
+                }
+            }
+            if let Some(input) = about {
+                match api::account::set_profile(input).await {
+                    Ok(updated) => {
+                        bio.set(updated.bio.clone().unwrap_or_default());
+                        links.set(updated.social_links.clone());
+                        user.set(updated);
+                    }
+                    Err(err) => return status.set(FormStatus::Failed(error_text(&err))),
+                }
+            }
+            status.set(FormStatus::Saved("Saved."));
+        });
+    };
+
+    let mut edited = move || status.set(FormStatus::Idle);
+
+    // Server rendering writes a textarea's value as an attribute, which
+    // browsers ignore, and hydrating doesn't set it either; so once the page
+    // is live, put the saved bio in.
+    use_effect(move || {
+        let eval = document::eval(
+            "const bio = await dioxus.recv(); const el = document.getElementById('bio'); if (el && !el.value) el.value = bio;",
+        );
+        let _ = eval.send(bio.peek().clone());
+    });
+    let handle = PublicUser::from(current.clone()).handle();
+
+    rsx! {
+        ProfileCard {
+            avatar: rsx! {
+                // Picking a file uploads it straight away.
+                form {
+                    id: "avatar-form",
+                    method: "post",
+                    action: "/api/account/avatar",
+                    enctype: "multipart/form-data",
+                    label {
+                        class: "profile-photo-edit",
+                        r#for: "avatar-file",
+                        title: "Change your photo",
+                        Avatar { user_id: current.id, url: current.avatar_url.clone(), size: 96 }
+                        span { class: "profile-photo-overlay", "Change" }
+                    }
+                    input {
+                        id: "avatar-file",
+                        class: "profile-photo-input",
+                        r#type: "file",
+                        name: "avatar",
+                        accept: "image/jpeg,image/png,image/webp,image/gif",
+                        "aria-label": "Change your photo",
+                        onchange: move |_| {
+                            document::eval("document.getElementById('avatar-form').requestSubmit()");
+                        },
+                    }
+                }
+            },
+            name: rsx! {
+                input {
+                    id: "username",
+                    class: "profile-name-input",
+                    name: "username",
+                    autocomplete: "username",
+                    placeholder: "Pick a username",
+                    "aria-label": "Username",
+                    title: "{User::MIN_USERNAME} to {User::MAX_USERNAME} letters, numbers, _ or -",
+                    minlength: "{User::MIN_USERNAME}",
+                    maxlength: "{User::MAX_USERNAME}",
+                    pattern: "[A-Za-z0-9_\\-]+",
+                    value: "{username}",
+                    oninput: move |evt| {
+                        username.set(evt.value());
+                        edited();
+                    },
+                }
+            },
+            meta: rsx! {
+                span { "{joined(current.created_at)}" }
+            },
+            bio: rsx! {
+                textarea {
+                    id: "bio",
+                    class: "profile-bio-input",
+                    name: "bio",
+                    rows: "3",
+                    maxlength: "{ProfileInput::MAX_BIO}",
+                    placeholder: "Add a bio: what you're into, what you're good at, what you'd like to build.",
+                    "aria-label": "Bio",
+                    value: "{bio}",
+                    oninput: move |evt| {
+                        bio.set(evt.value());
+                        edited();
+                    },
+                }
+                span { class: "profile-bio-count", "{bio_len} / {ProfileInput::MAX_BIO}" }
+            },
+            links: rsx! {
+                ul { class: "profile-links profile-links-edit", "aria-label": "Links",
+                    for (i, link) in links.read().iter().cloned().enumerate() {
+                        li { key: "{i}", class: "profile-link-edit",
+                            // Icons show once a link is saved: that's what
+                            // puts its site on the list icons are looked up for.
+                            LinkIcon {
+                                domain: current.social_links.contains(&link).then(|| link_domain(&link)).flatten(),
+                                size: 16,
+                            }
+                            input {
+                                r#type: "text",
+                                inputmode: "url",
+                                autocomplete: "url",
+                                maxlength: "{ProfileInput::MAX_LINK}",
+                                placeholder: "github.com/you",
+                                "aria-label": "Link {i + 1}",
+                                value: "{link}",
+                                oninput: move |evt| {
+                                    links.write()[i] = evt.value();
+                                    edited();
+                                },
+                            }
+                            button {
+                                class: "tag-remove",
+                                r#type: "button",
+                                title: "Remove link",
+                                "aria-label": "Remove link {i + 1}",
+                                onclick: move |_| {
+                                    links.write().remove(i);
+                                    edited();
+                                },
+                                "×"
+                            }
+                        }
+                    }
+                    li {
+                        button {
+                            class: "profile-link-add",
+                            r#type: "button",
+                            disabled: full,
+                            title: if full { "That's the most links a profile can have" } else { "Add a link" },
+                            "aria-label": "Add a link",
+                            onclick: move |_| {
+                                links.write().push(String::new());
+                                edited();
+                            },
+                            span { "aria-hidden": "true", "+" }
+                            if links.read().is_empty() { " Add a link" }
+                        }
+                    }
+                }
+            },
+            actions: rsx! {
+                Link { class: "button button-ghost button-small", to: Route::Profile { handle }, "View as others see it" }
+            },
+        }
+
+        if let Some(notice) = notice {
+            p {
+                class: if notice.is_error() { "form-error" } else { "form-saved" },
+                role: if notice.is_error() { "alert" } else { "status" },
+                "{notice.message()}"
+            }
+        }
+
+        div { class: "profile-editor-foot",
+            p { class: "form-hint",
+                "Photos: JPEG, PNG, WebP or GIF, up to {max_mb} MB, cropped to a square. Links: your GitHub, LinkedIn, portfolio or anything else, up to {ProfileInput::MAX_LINKS}."
+            }
+            if current.avatar_url.is_some() {
+                // A plain post, like the upload; the server redirects back.
+                form { method: "post", action: "/api/account/avatar/remove",
+                    button { class: "button button-ghost button-small", r#type: "submit", "Remove photo" }
+                }
+            }
+        }
+        StatusLine { status }
+        div { class: "account-actions",
+            button {
+                class: "button button-primary",
+                r#type: "button",
+                disabled: saving || unchanged,
+                onclick: save,
+                if saving { "Saving…" } else { "Save profile" }
+            }
+            if !unchanged && !saving {
+                button {
+                    class: "button button-ghost",
+                    r#type: "button",
+                    onclick: move |_| {
+                        let saved = user.read().clone();
+                        username.set(saved.username.unwrap_or_default());
+                        bio.set(saved.bio.unwrap_or_default());
+                        links.set(saved.social_links);
+                        edited();
+                    },
+                    "Discard changes"
+                }
+            }
+        }
+    }
+}

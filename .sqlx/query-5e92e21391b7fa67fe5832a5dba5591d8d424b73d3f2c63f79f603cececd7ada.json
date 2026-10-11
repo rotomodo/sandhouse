@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO events (user_id, kind, post_id, subject_id, surface, position)\n         SELECT $1, t.kind, t.post_id, t.subject_id, t.surface, t.position\n         FROM unnest($2::event_kind[], $3::uuid[], $4::uuid[], $5::event_surface[], $6::int2[])\n              AS t(kind, post_id, subject_id, surface, position)\n         WHERE (t.post_id IS NULL OR EXISTS (SELECT 1 FROM posts WHERE id = t.post_id))\n           AND (t.subject_id IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = t.subject_id))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "event_kind[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "event_kind",
+                  "kind": {
+                    "Enum": [
+                      "impression",
+                      "open",
+                      "like",
+                      "respond",
+                      "accept",
+                      "decline"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "UuidArray",
+        "UuidArray",
+        {
+          "Custom": {
+            "name": "event_surface[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "event_surface",
+                  "kind": {
+                    "Enum": [
+                      "feed",
+                      "search",
+                      "similar",
+                      "recommended",
+                      "people",
+                      "responses"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5e92e21391b7fa67fe5832a5dba5591d8d424b73d3f2c63f79f603cececd7ada"
+}

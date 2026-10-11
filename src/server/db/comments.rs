@@ -8,6 +8,7 @@ struct CommentRow {
     post_id: Uuid,
     author_id: Uuid,
     author_username: Option<String>,
+    author_avatar_url: Option<String>,
     body: String,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -21,6 +22,7 @@ impl From<CommentRow> for Comment {
             author: PublicUser {
                 id: row.author_id,
                 username: row.author_username,
+                avatar_url: row.author_avatar_url,
             },
             body: row.body,
             created_at: row.created_at,
@@ -35,7 +37,7 @@ pub async fn list(db: &PgPool, post: Uuid) -> sqlx::Result<Vec<Comment>> {
     let rows = sqlx::query_as!(
         CommentRow,
         "SELECT c.id, c.post_id, c.author_id, u.username AS author_username,
-                c.body, c.created_at, c.updated_at
+                u.avatar_url AS author_avatar_url, c.body, c.created_at, c.updated_at
          FROM post_comments c JOIN users u ON u.id = c.author_id
          WHERE c.post_id = $1
          ORDER BY c.created_at
@@ -55,7 +57,7 @@ pub async fn create(db: &PgPool, post: Uuid, author: Uuid, body: &str) -> sqlx::
                RETURNING *
            )
            SELECT c.id, c.post_id, c.author_id, u.username AS author_username,
-                  c.body, c.created_at, c.updated_at
+                  u.avatar_url AS author_avatar_url, c.body, c.created_at, c.updated_at
            FROM c JOIN users u ON u.id = c.author_id"#,
         post,
         author,

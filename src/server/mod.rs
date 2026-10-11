@@ -2,6 +2,8 @@
 pub mod auth;
 pub mod images;
 pub mod db;
+pub mod discovery;
+pub mod embed;
 pub mod error;
 pub mod link_icons;
 pub mod routes;
@@ -14,7 +16,7 @@ use axum_extra::extract::cookie::Key;
 use sqlx::postgres::PgPoolOptions;
 use tower_http::trace::TraceLayer;
 
-use crate::server::{auth::google::Google, link_icons::IconClient, state::AppState};
+use crate::server::{auth::google::Google, embed::Embedder, link_icons::IconClient, state::AppState};
 
 /// Connects to postgres, applies migrations and assembles the app state.
 pub async fn state() -> anyhow::Result<AppState> {
@@ -37,13 +39,34 @@ pub async fn state() -> anyhow::Result<AppState> {
 
     auth::password::warm_up();
 
+    let embedder = Embedder::from_env().await;
+    if let Some(embedder) = &embedder {
+        embed::worker::spawn(db.clone(), embedder.clone());
+    }
+    spawn_event_pruning(db.clone());
+
     Ok(AppState {
         db,
         google: Google::from_env(&public_url).await,
         cookie_key: Key::generate(),
         secure_cookies: public_url.starts_with("https://"),
         link_icons: IconClient::new()?,
+        embedder,
     })
+}
+
+/// Deletes events past their retention, once a day.
+fn spawn_event_pruning(db: sqlx::PgPool) {
+    tokio::spawn(async move {
+        loop {
+            match db::events::prune(&db).await {
+                Ok(0) => {}
+                Ok(count) => tracing::info!(count, "pruned old events"),
+                Err(err) => tracing::warn!("pruning events: {err}"),
+            }
+            tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
+        }
+    });
 }
 
 /// Wraps the Dioxus router (SSR, assets, server functions) with our own

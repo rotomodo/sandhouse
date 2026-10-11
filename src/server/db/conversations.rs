@@ -43,6 +43,7 @@ struct SummaryRow {
     last_message_at: DateTime<Utc>,
     other_id: Uuid,
     other_username: Option<String>,
+    other_avatar_url: Option<String>,
     last_id: Option<Uuid>,
     last_sender_id: Option<Uuid>,
     last_body: Option<String>,
@@ -67,6 +68,7 @@ impl From<SummaryRow> for ConversationSummary {
             with: PublicUser {
                 id: row.other_id,
                 username: row.other_username,
+                avatar_url: row.other_avatar_url,
             },
             post_id: row.post_id,
             last_message,
@@ -83,6 +85,7 @@ async fn summaries(db: &PgPool, user: Uuid, id: Option<Uuid>) -> sqlx::Result<Ve
         SummaryRow,
         r#"SELECT c.id, c.post_id, c.last_message_at,
                   o.user_id AS other_id, ou.username AS other_username,
+                  ou.avatar_url AS other_avatar_url,
                   lm.id AS "last_id?", lm.sender_id AS "last_sender_id?",
                   lm.body AS "last_body?", lm.created_at AS "last_created_at?",
                   (SELECT count(*) FROM messages m

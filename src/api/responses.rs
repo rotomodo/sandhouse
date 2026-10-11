@@ -8,7 +8,7 @@ use crate::models::response::{PostResponse, ResponseInput, ResponseStatus};
 
 #[cfg(feature = "server")]
 use crate::{
-    models::{post::PostStatus, response::ResponseFilter},
+    models::{event::EventKind, post::PostStatus, response::ResponseFilter},
     server::{
         auth::session::CurrentUser,
         db,
@@ -31,6 +31,7 @@ pub async fn respond(id: Uuid, mut input: ResponseInput) -> Result<PostResponse,
 
     let created = db::responses::create(&state.db, id, user.0.id, &input).await.or_internal()?;
     let response_id = created.or_http_error(StatusCode::CONFLICT, "you've already responded to this post")?;
+    db::events::log(&state.db, user.0.id, EventKind::Respond, Some(id), None).await;
     let response = db::responses::find(&state.db, response_id).await.or_internal()?;
     response.or_internal_server_error("response vanished after insert")
 }
@@ -68,7 +69,9 @@ pub async fn my_responses() -> Result<Vec<PostResponse>, HttpError> {
 #[post("/api/responses/{id}/accept", user: CurrentUser, state: Extension<AppState>)]
 pub async fn accept_response(id: Uuid) -> Result<Uuid, HttpError> {
     ensure_post_author(&state, id, user.0.id).await?;
-    db::responses::accept(&state.db, id).await.or_internal()
+    let conversation = db::responses::accept(&state.db, id).await.or_internal()?;
+    log_answer(&state, id, user.0.id, EventKind::Accept).await;
+    Ok(conversation)
 }
 
 /// Decline a response to your post. The responder sees it as declined.
@@ -77,7 +80,9 @@ pub async fn decline_response(id: Uuid) -> Result<(), HttpError> {
     ensure_post_author(&state, id, user.0.id).await?;
     db::responses::set_status(&state.db, id, ResponseStatus::Declined)
         .await
-        .or_internal()
+        .or_internal()?;
+    log_answer(&state, id, user.0.id, EventKind::Decline).await;
+    Ok(())
 }
 
 /// Take back a response you sent.
@@ -95,4 +100,15 @@ async fn ensure_post_author(state: &AppState, response: Uuid, user: Uuid) -> Res
         .filter(|(author, _)| *author == user)
         .or_not_found("no such response to your posts")?;
     Ok(())
+}
+
+/// Records how a post's author answered a response: which post, and who the
+/// responder was.
+#[cfg(feature = "server")]
+async fn log_answer(state: &AppState, response: Uuid, author: Uuid, kind: EventKind) {
+    match db::responses::find(&state.db, response).await {
+        Ok(Some(r)) => db::events::log(&state.db, author, kind, Some(r.post_id), Some(r.responder.id)).await,
+        Ok(None) => {}
+        Err(err) => tracing::warn!(%response, "couldn't log a response's answer: {err}"),
+    }
 }

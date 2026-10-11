@@ -5,6 +5,7 @@ mod brand;
 mod footer;
 mod link_icon;
 mod post_card;
+mod profile_card;
 mod search_box;
 mod top_bar;
 
@@ -13,5 +14,6 @@ pub use brand::Brand;
 pub use footer::Footer;
 pub use link_icon::LinkIcon;
 pub use post_card::PostCard;
+pub use profile_card::{ProfileCard, ProfileLinks, joined};
 pub use search_box::SearchBox;
 pub use top_bar::TopBar;

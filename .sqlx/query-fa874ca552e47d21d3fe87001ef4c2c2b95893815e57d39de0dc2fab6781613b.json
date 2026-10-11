@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, (e.embedding <=> $2) AS \"distance!\"\n           FROM post_embeddings e JOIN posts p ON p.id = e.post_id\n           WHERE e.model = $1\n             AND p.status = 'open'\n             AND ($3::post_kind IS NULL OR p.kind = $3)\n             AND ($4::uuid IS NULL OR p.id <> $4)\n             AND ($5::uuid IS NULL OR p.author_id <> $5)\n           ORDER BY e.embedding <=> $2\n           LIMIT $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "distance!",
+        "type_info": "Float8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        {
+          "Custom": {
+            "name": "halfvec",
+            "kind": "Simple"
+          }
+        },
+        {
+          "Custom": {
+            "name": "post_kind",
+            "kind": {
+              "Enum": [
+                "passion",
+                "school",
+                "research",
+                "art",
+                "music",
+                "game",
+                "travel",
+                "startup",
+                "contract",
+                "other"
+              ]
+            }
+          }
+        },
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "fa874ca552e47d21d3fe87001ef4c2c2b95893815e57d39de0dc2fab6781613b"
+}

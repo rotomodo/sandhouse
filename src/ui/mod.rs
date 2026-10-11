@@ -6,7 +6,7 @@ mod components;
 mod pages;
 
 use crate::{api, models::account::Theme};
-use pages::{Account, Feed, FeedQuery, NewPost, NotFound, SignIn};
+use pages::{Account, AccountInfo, AccountLayout, Feed, FeedQuery, NewPost, NotFound, Preferences, Profile, SignIn};
 
 /// Every stylesheet, loaded once for the whole app rather than by the page
 /// that uses it, so client-side navigation never shows a page unstyled.
@@ -22,9 +22,11 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/top_bar.css"),
     asset!("/assets/styles/footer.css"),
     asset!("/assets/styles/post_card.css"),
+    asset!("/assets/styles/profile_card.css"),
     asset!("/assets/styles/feed.css"),
     asset!("/assets/styles/auth.css"),
     asset!("/assets/styles/account.css"),
+    asset!("/assets/styles/profile.css"),
     asset!("/assets/styles/compose.css"),
     asset!("/assets/styles/not_found.css"),
 ];
@@ -35,8 +37,16 @@ enum Route {
     Feed { query: FeedQuery },
     #[route("/post")]
     NewPost {},
-    #[route("/account?:notice")]
-    Account { notice: String },
+    #[route("/u/:handle")]
+    Profile { handle: String },
+    #[layout(AccountLayout)]
+        #[route("/account?:notice")]
+        Account { notice: String },
+        #[route("/account/info")]
+        AccountInfo {},
+        #[route("/account/preferences")]
+        Preferences {},
+    #[end_layout]
     #[route("/signin?:error")]
     SignIn { error: String },
     #[route("/:..segments")]

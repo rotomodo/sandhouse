@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.post_id, c.author_id, u.username AS author_username,\n                c.body, c.created_at, c.updated_at\n         FROM post_comments c JOIN users u ON u.id = c.author_id\n         WHERE c.post_id = $1\n         ORDER BY c.created_at\n         LIMIT 500",
+  "query": "SELECT c.id, c.post_id, c.author_id, u.username AS author_username,\n                u.avatar_url AS author_avatar_url, c.body, c.created_at, c.updated_at\n         FROM post_comments c JOIN users u ON u.id = c.author_id\n         WHERE c.post_id = $1\n         ORDER BY c.created_at\n         LIMIT 500",
   "describe": {
     "columns": [
       {
@@ -25,16 +25,21 @@
       },
       {
         "ordinal": 4,
-        "name": "body",
+        "name": "author_avatar_url",
         "type_info": "Text"
       },
       {
         "ordinal": 5,
+        "name": "body",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "updated_at",
         "type_info": "Timestamptz"
       }
@@ -49,10 +54,11 @@
       false,
       false,
       true,
+      true,
       false,
       false,
       false
     ]
   },
-  "hash": "e72abdd40a7050732e7540f64d5a0cdc7d7bae3ca73cac3b6e2a66d14a75b8d9"
+  "hash": "03a7005b67efd36bd464172299d67458fbc7fd49f08e56bddb647d0977b8bcdf"
 }

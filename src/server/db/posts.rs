@@ -24,6 +24,7 @@ struct PostRow {
     id: Uuid,
     author_id: Uuid,
     author_username: Option<String>,
+    author_avatar_url: Option<String>,
     kind: PostKind,
     status: PostStatus,
     title: String,
@@ -44,6 +45,7 @@ impl From<PostRow> for Post {
             author: PublicUser {
                 id: row.author_id,
                 username: row.author_username,
+                avatar_url: row.author_avatar_url,
             },
             kind: row.kind,
             status: row.status,
@@ -67,12 +69,14 @@ async fn select(
     db: &PgPool,
     viewer: Option<Uuid>,
     id: Option<Uuid>,
+    ids: Option<&[Uuid]>,
     filter: &PostFilter,
     limit: i64,
 ) -> sqlx::Result<Vec<Post>> {
     let rows = sqlx::query_as!(
         PostRow,
         r#"SELECT p.id, p.author_id, u.username AS author_username,
+                  u.avatar_url AS author_avatar_url,
                   p.kind AS "kind: PostKind", p.status AS "status: PostStatus",
                   p.title, p.body, p.looking_for, p.image_url,
                   (SELECT count(*) FROM post_likes l WHERE l.post_id = p.id) AS "like_count!",
@@ -86,6 +90,7 @@ async fn select(
              AND ($4::post_kind IS NULL OR p.kind = $4)
              AND ($5::text IS NULL OR p.search @@ websearch_to_tsquery('english', $5))
              AND ($6::timestamptz IS NULL OR p.created_at < $6)
+             AND ($8::uuid[] IS NULL OR p.id = ANY($8))
            ORDER BY p.created_at DESC
            LIMIT $7"#,
         viewer,
@@ -95,6 +100,7 @@ async fn select(
         filter.text,
         filter.before,
         limit,
+        ids,
     )
     .fetch_all(db)
     .await?;
@@ -102,7 +108,7 @@ async fn select(
 }
 
 pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<Option<Post>> {
-    Ok(select(db, viewer, Some(id), &PostFilter::default(), 1)
+    Ok(select(db, viewer, Some(id), None, &PostFilter::default(), 1)
         .await?
         .pop())
 }
@@ -113,7 +119,42 @@ pub async fn list(
     filter: &PostFilter,
     limit: i64,
 ) -> sqlx::Result<Vec<Post>> {
-    select(db, viewer, None, filter, limit).await
+    select(db, viewer, None, None, filter, limit).await
+}
+
+/// The open ones among `ids`, in the order given (a ranking from search or
+/// discovery).
+pub async fn find_many(db: &PgPool, viewer: Option<Uuid>, ids: &[Uuid]) -> sqlx::Result<Vec<Post>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut posts = select(db, viewer, None, Some(ids), &PostFilter::default(), ids.len() as i64).await?;
+    posts.sort_by_key(|post| ids.iter().position(|id| *id == post.id));
+    Ok(posts)
+}
+
+/// Open posts matching `text` by keyword, best match first: the keyword half
+/// of search, ranked for fusing with the semantic half.
+pub async fn keyword_ranked(
+    db: &PgPool,
+    text: &str,
+    kind: Option<PostKind>,
+    limit: i64,
+) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar!(
+        r#"SELECT p.id
+           FROM posts p, websearch_to_tsquery('english', $1) q
+           WHERE p.status = 'open'
+             AND p.search @@ q
+             AND ($2::post_kind IS NULL OR p.kind = $2)
+           ORDER BY ts_rank_cd(p.search, q) DESC, p.created_at DESC
+           LIMIT $3"#,
+        text,
+        kind as Option<PostKind>,
+        limit,
+    )
+    .fetch_all(db)
+    .await
 }
 
 /// Who wrote a post and whether it's open, for permission checks.

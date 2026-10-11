@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT embedding AS \"embedding: HalfVector\" FROM user_embeddings WHERE user_id = $1 AND model = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "embedding: HalfVector",
+        "type_info": {
+          "Custom": {
+            "name": "halfvec",
+            "kind": "Simple"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e0bbc9c3b1a09f19ddf98a827c12d2754229900b5b6e09d5a67080f0c7811490"
+}

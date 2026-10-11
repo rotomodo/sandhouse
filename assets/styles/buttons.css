@@ -22,3 +22,15 @@ button.button { font-family: inherit; cursor: pointer; }
 /* Irreversible actions: account deletion. */
 .button-danger { border-color: var(--down); color: var(--down); background: var(--surface); }
 .button-danger:hover:not(:disabled) { background: var(--down); color: var(--on-accent); }
+.button-small { padding: 5px 10px; font-size: 13px; }
+/* "Soon" on a control for something not built yet. */
+.soon {
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--layer-hover);
+  color: var(--muted);
+}
+.button-primary .soon { background: color-mix(in srgb, var(--on-accent) 22%, transparent); color: var(--on-accent); }

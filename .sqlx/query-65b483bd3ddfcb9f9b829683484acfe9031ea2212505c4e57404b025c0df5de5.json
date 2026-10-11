@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT avg(e.embedding) AS \"taste: HalfVector\"\n           FROM events ev\n           JOIN post_embeddings e ON e.post_id = ev.post_id AND e.model = $1\n           WHERE ev.user_id = $2\n             AND ev.kind IN ('open', 'like', 'respond')\n             AND ev.created_at > now() - make_interval(days => $3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "taste: HalfVector",
+        "type_info": {
+          "Custom": {
+            "name": "halfvec",
+            "kind": "Simple"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "65b483bd3ddfcb9f9b829683484acfe9031ea2212505c4e57404b025c0df5de5"
+}

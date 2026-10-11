@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE post_embeddings SET source_version = $3 WHERE post_id = $1 AND model = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0ea6fc557e16deae6dc0d32652363bd5e46070a0c04fcb8ebba30e7928463a21"
+}

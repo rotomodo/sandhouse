@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO events (user_id, kind, post_id, subject_id) VALUES ($1, $2, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "event_kind",
+            "kind": {
+              "Enum": [
+                "impression",
+                "open",
+                "like",
+                "respond",
+                "accept",
+                "decline"
+              ]
+            }
+          }
+        },
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "095e845e81fda62d75674a140dc50a29ed03f42235b103e3c4d3d9ecdc216709"
+}
