@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\" FROM friendships\n           WHERE (user_low = $1 OR user_high = $1) AND requested_by <> $1 AND accepted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9ed750313b53b9b761a4aa9c6bee25f5a5a237b2de31e3c8e605205f0ea7f1a5"
+}

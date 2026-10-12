@@ -10,7 +10,7 @@ use crate::{
     models::user::Profile as ProfileData,
     ui::{
         Route,
-        components::{Avatar, Footer, PostCard, ProfileCard, ProfileLinks, TopBar, joined},
+        components::{Avatar, Footer, FriendButton, PostCard, ProfileCard, ProfileLinks, TopBar, joined},
         error_text,
         pages::FeedQuery,
     },
@@ -40,7 +40,7 @@ pub fn Profile(handle: String) -> Element {
             }
         },
         Some(Ok(Some(profile))) => rsx! {
-            PublicProfile { profile: profile.clone(), mine: my_id == Some(profile.user.id) }
+            PublicProfile { profile: profile.clone(), mine: my_id == Some(profile.user.id), signed_in: my_id.is_some() }
         },
     };
 
@@ -52,7 +52,7 @@ pub fn Profile(handle: String) -> Element {
 }
 
 #[component]
-fn PublicProfile(profile: ProfileData, mine: bool) -> Element {
+fn PublicProfile(profile: ProfileData, mine: bool, signed_in: bool) -> Element {
     let name = profile.user.display_name().to_owned();
 
     rsx! {
@@ -74,12 +74,14 @@ fn PublicProfile(profile: ProfileData, mine: bool) -> Element {
                 if mine {
                     Link { class: "button button-ghost button-small", to: Route::Account { notice: String::new() }, "Edit profile" }
                 } else {
-                    // Where messaging and inviting will go; shown now so
-                    // the page has its final shape.
-                    button { class: "button button-primary button-small", r#type: "button", disabled: true,
-                        "Message"
-                        span { class: "soon", "Soon" }
+                    if signed_in {
+                        Link { class: "button button-primary button-small", to: Route::NewMessage { handle: profile.user.handle() }, "Message" }
+                    } else {
+                        Link { class: "button button-primary button-small", to: Route::SignIn { error: String::new() }, "Message" }
                     }
+                    FriendButton { user_id: profile.user.id, signed_in }
+                    // Where inviting will go; shown now so the page has its
+                    // final shape.
                     button { class: "button button-ghost button-small", r#type: "button", disabled: true,
                         "Invite to a board"
                         span { class: "soon", "Soon" }

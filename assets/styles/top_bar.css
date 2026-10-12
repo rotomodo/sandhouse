@@ -32,6 +32,13 @@
   .topbar .search { order: 3; flex-basis: 100%; max-width: none; }
 }
 
+/* Narrow phones: keep the brand and buttons on one row. Sign-out is also
+   in Account settings. */
+@media (max-width: 480px) {
+  .nav-account { gap: 4px; }
+  .nav-account .nav-form button { display: none; }
+}
+
 /* Wide screens: the bar has a fixed height for sticky things to sit under,
    and on the feed, search moves to its side panel (see feed.css, which has
    the same breakpoint). */
@@ -39,4 +46,33 @@
   .topbar { height: var(--topbar-h); padding-block: 0; }
   :root:has(.feed-side) .topbar .search { display: none; }
   :root:has(.feed-side) .nav-account { margin-left: auto; }
+}
+
+/* Messages and Friends: icons with a count of what's waiting. */
+.nav-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--text-2);
+}
+.nav-icon:hover { background: var(--layer-hover); color: var(--text); }
+.nav-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nav-badge {
+  position: absolute;
+  top: 1px;
+  right: -2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--down);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--bg);
 }

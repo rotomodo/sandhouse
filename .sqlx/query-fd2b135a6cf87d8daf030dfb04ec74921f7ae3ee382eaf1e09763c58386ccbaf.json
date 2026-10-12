@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO friendships (user_low, user_high, requested_by) VALUES ($1, $2, $3)\n         ON CONFLICT (user_low, user_high) DO UPDATE SET accepted_at = now()\n         WHERE friendships.accepted_at IS NULL AND friendships.requested_by <> EXCLUDED.requested_by",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fd2b135a6cf87d8daf030dfb04ec74921f7ae3ee382eaf1e09763c58386ccbaf"
+}

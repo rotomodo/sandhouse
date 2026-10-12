@@ -11,6 +11,8 @@
 //! See docs/guides/testing.md. One module per `server::db` module; shared
 //! setup lives here.
 
+mod conversations;
+mod friends;
 mod link_sites;
 mod posts;
 mod users;

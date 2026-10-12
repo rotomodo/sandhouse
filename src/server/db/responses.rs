@@ -154,6 +154,9 @@ pub async fn accept(db: &PgPool, id: Uuid) -> sqlx::Result<Uuid> {
     let conversation =
         conversations::find_or_create_direct(&mut tx, row.author_id, row.responder_id, Some(row.post_id))
             .await?;
+    // Both asked for it: the responder by responding, the author now.
+    conversations::accept_in(&mut tx, conversation, row.author_id).await?;
+    conversations::accept_in(&mut tx, conversation, row.responder_id).await?;
     tx.commit().await?;
     Ok(conversation)
 }

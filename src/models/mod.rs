@@ -5,6 +5,7 @@ pub mod auth;
 pub mod conversation;
 pub mod discovery;
 pub mod event;
+pub mod friend;
 pub mod health;
 pub mod post;
 pub mod response;

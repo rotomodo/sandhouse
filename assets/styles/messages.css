@@ -1,0 +1,148 @@
+/* Direct messages (/messages/…): the inbox list on the left, the open
+   conversation on the right, in one card that fills the window under the
+   top bar. On phones it's one or the other (data-view on .dm-shell). */
+.dm-page { max-width: 1040px; margin: 0 auto; padding: 20px 0 24px; }
+.dm-shell {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  height: calc(100dvh - var(--topbar-h) - 44px);
+  min-height: 420px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+/* ---- The list ---- */
+.dm-side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
+.dm-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px 10px; }
+.dm-side-head h1 { font-size: 18px; }
+.dm-tabs { display: flex; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+.dm-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.dm-tab:hover { color: var(--text); }
+.dm-tab-active { color: var(--text); font-weight: 500; box-shadow: inset 0 -2px 0 var(--accent); }
+.dm-side-note { margin: 0; padding: 10px 16px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); background: var(--layer); }
+.dm-empty { margin: 0; padding: 20px 16px; font-size: 14px; color: var(--placeholder); }
+
+.dm-rows { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
+.dm-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+.dm-row:hover { background: var(--layer-hover); }
+.dm-row-active, .dm-row-active:hover { background: var(--accent-soft); }
+.dm-row .avatar-img { flex: none; }
+.dm-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dm-row-top, .dm-row-bottom { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.dm-row-name { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-row-time { flex: none; font-size: 12px; color: var(--placeholder); }
+.dm-row-preview { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-row-unread .dm-row-name, .dm-row-unread .dm-row-preview { color: var(--text); font-weight: 600; }
+
+/* An unread or waiting count. */
+.dm-count {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* ---- The conversation ---- */
+.dm-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.dm-placeholder { margin: auto; padding: 24px; max-width: 360px; text-align: center; color: var(--muted); font-size: 14px; }
+.dm-placeholder p { margin: 0 0 8px; }
+
+.dm-thread-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.dm-back { display: none; font-size: 26px; line-height: 1; padding: 0 6px 2px 0; color: var(--muted); }
+.dm-thread-who { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--text); }
+.dm-thread-who:hover .dm-thread-name { text-decoration: underline; }
+.dm-thread-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-friend-tag, .friend-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dm-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 16px; }
+.dm-older { align-self: center; margin-bottom: 12px; }
+.dm-thread-empty { margin: auto; max-width: 380px; text-align: center; color: var(--muted); font-size: 14px; }
+.dm-thread-empty p { margin: 0 0 6px; }
+
+.dm-msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 72%; }
+.dm-msg-mine { align-self: flex-end; align-items: flex-end; }
+.dm-bubble {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: var(--layer-hover);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dm-msg-mine .dm-bubble { background: var(--accent); color: var(--on-accent); }
+.dm-msg-time { margin: 2px 6px 10px; font-size: 11px; color: var(--placeholder); }
+
+/* A request to you, or yours waiting on them. */
+.dm-request { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--layer); }
+.dm-request p { flex: 1 1 260px; margin: 0; font-size: 13px; color: var(--text-2); }
+.dm-request-actions { display: flex; gap: 8px; }
+.dm-waiting { margin: 0; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--layer); font-size: 13px; color: var(--muted); }
+.dm-error { margin: 0; padding: 8px 16px 0; }
+
+.dm-composer { display: flex; align-items: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
+.dm-input {
+  flex: 1;
+  min-height: 38px;
+  max-height: 160px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 19px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+}
+.dm-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.dm-input:disabled { background: var(--layer); cursor: not-allowed; }
+.dm-composer .button { border-radius: 19px; height: 38px; }
+
+/* Phones: the list or the conversation, full width. */
+@media (max-width: 720px) {
+  .dm-page { padding: 8px 0 12px; }
+  .dm-shell { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 140px); }
+  .dm-shell[data-view="list"] .dm-main { display: none; }
+  .dm-shell[data-view="thread"] .dm-side { display: none; }
+  .dm-side { border-right: 0; }
+  .dm-back { display: block; }
+  .dm-msg { max-width: 85%; }
+}

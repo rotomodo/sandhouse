@@ -7,6 +7,7 @@ pub mod comments;
 pub mod conversations;
 pub mod embeddings;
 pub mod events;
+pub mod friends;
 pub mod link_sites;
 pub mod passwords;
 pub mod post_images;

@@ -9,8 +9,9 @@
   `cargo test` (server + shared code), and for the wasm half
   `cargo clippy --no-default-features --features web --target wasm32-unknown-unknown`.
   With no database reachable, sqlx checks queries against the committed
-  `.sqlx/`; after adding or changing a query, regenerate it with the stack up:
-  `docker exec ant_dev_app cargo sqlx prepare`.
+  `.sqlx/`; after adding or changing a query, regenerate it on the host with
+  the stack up (see step 5 of `docs/guides/model-changes.md`; not
+  `cargo sqlx prepare` in the container, which fails).
 - Database tests (`tests/db/`) run against the dev stack's Postgres, each in
   a throwaway database:
   `DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests`.

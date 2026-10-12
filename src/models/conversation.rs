@@ -1,4 +1,9 @@
 //! Direct messages between two people.
+//!
+//! Anyone signed in can message anyone. A conversation sits in one of two
+//! folders for each member: Messages, or Requests while it's from someone who
+//! isn't their friend and they haven't accepted it yet. Whoever sent a
+//! request can't send more until it's accepted.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -18,6 +23,40 @@ pub struct ConversationSummary {
     pub last_message_at: DateTime<Utc>,
     /// Messages from the other person since this user last read it.
     pub unread_count: i64,
+    /// Where it shows for this user.
+    pub folder: Folder,
+    /// Whether the two are friends.
+    pub friends: bool,
+    /// This user sent a message request the other hasn't accepted, so they
+    /// can't send another yet.
+    pub request_pending: bool,
+}
+
+impl ConversationSummary {
+    /// Whether this user can send a message now.
+    pub fn can_send(&self) -> bool {
+        !self.request_pending
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Folder {
+    /// Friends, and conversations this user started or accepted.
+    Messages,
+    /// From people who aren't their friends, until accepted.
+    Requests,
+}
+
+/// What the top bar's badges count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InboxCounts {
+    /// Conversations in Messages with something unread.
+    pub unread: i64,
+    /// Message requests waiting for an answer.
+    pub requests: i64,
+    /// Friend requests waiting for an answer.
+    pub friend_requests: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

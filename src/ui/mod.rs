@@ -6,7 +6,11 @@ mod components;
 mod pages;
 
 use crate::{api, models::account::Theme};
-use pages::{Account, AccountInfo, AccountLayout, Feed, FeedQuery, NewPost, NotFound, Preferences, Profile, SignIn};
+use pages::{
+    Account, AccountInfo, AccountLayout, Feed, FeedQuery, Friends, Inbox, MessagesLayout, NewMessage, NewPost, NotFound,
+    Preferences, Profile, Requests, SignIn, Thread,
+};
+use uuid::Uuid;
 
 /// Every stylesheet, loaded once for the whole app rather than by the page
 /// that uses it, so client-side navigation never shows a page unstyled.
@@ -28,6 +32,8 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/account.css"),
     asset!("/assets/styles/profile.css"),
     asset!("/assets/styles/compose.css"),
+    asset!("/assets/styles/messages.css"),
+    asset!("/assets/styles/friends.css"),
     asset!("/assets/styles/not_found.css"),
 ];
 
@@ -47,6 +53,19 @@ enum Route {
         #[route("/account/preferences")]
         Preferences {},
     #[end_layout]
+    // Static segments before `:id`, so they aren't read as an id.
+    #[layout(MessagesLayout)]
+        #[route("/messages")]
+        Inbox {},
+        #[route("/messages/requests")]
+        Requests {},
+        #[route("/messages/new/:handle")]
+        NewMessage { handle: String },
+        #[route("/messages/:id")]
+        Thread { id: Uuid },
+    #[end_layout]
+    #[route("/friends")]
+    Friends {},
     #[route("/signin?:error")]
     SignIn { error: String },
     #[route("/:..segments")]
@@ -87,6 +106,19 @@ fn Themed(children: Element) -> Element {
 /// The theme picked on the account page; set it to restyle the whole app.
 pub fn use_theme() -> Signal<Theme> {
     use_context()
+}
+
+/// Waits `ms` milliseconds, for polling. Only the browser ever wakes up:
+/// on the server (where effects and futures don't outlive the render) it
+/// never finishes.
+async fn sleep(ms: u32) {
+    #[cfg(all(feature = "web", target_arch = "wasm32"))]
+    gloo_timers::future::TimeoutFuture::new(ms).await;
+    #[cfg(not(all(feature = "web", target_arch = "wasm32")))]
+    {
+        let _ = ms;
+        std::future::pending::<()>().await;
+    }
 }
 
 /// What a server function's error says, for showing under a form.

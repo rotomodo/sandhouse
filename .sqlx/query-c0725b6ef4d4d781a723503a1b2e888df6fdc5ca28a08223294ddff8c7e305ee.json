@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE friendships SET accepted_at = now()\n         WHERE user_low = $1 AND user_high = $2 AND requested_by = $3 AND accepted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c0725b6ef4d4d781a723503a1b2e888df6fdc5ca28a08223294ddff8c7e305ee"
+}

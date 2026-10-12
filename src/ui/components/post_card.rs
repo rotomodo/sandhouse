@@ -60,7 +60,7 @@ pub fn PostCard(post: Post) -> Element {
 }
 
 /// "5m", "3h", "2d", then the date.
-fn ago(at: DateTime<Utc>) -> String {
+pub fn ago(at: DateTime<Utc>) -> String {
     let secs = (Utc::now() - at).num_seconds().max(0);
     match secs {
         0..60 => "just now".to_owned(),

@@ -1,6 +1,8 @@
 //! One module per route in `ui::Route`.
 mod account;
 mod feed;
+mod friends;
+mod messages;
 mod new_post;
 mod not_found;
 mod profile;
@@ -8,6 +10,9 @@ mod signin;
 
 pub use account::{Account, AccountInfo, AccountLayout, Preferences};
 pub use feed::{Feed, FeedQuery};
+pub use friends::Friends;
+pub use messages::{Inbox, MessagesLayout, NewMessage, Requests, Thread};
+pub(crate) use messages::try_use_inbox;
 pub use new_post::NewPost;
 pub use not_found::NotFound;
 pub use profile::Profile;

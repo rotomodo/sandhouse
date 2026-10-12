@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (o.accepted_at IS NOT NULL OR f.accepted_at IS NOT NULL OR NOT EXISTS (\n                      SELECT 1 FROM messages m WHERE m.conversation_id = me.conversation_id AND m.sender_id = me.user_id\n                  )) AS \"allowed!\"\n           FROM conversation_members me\n           JOIN conversation_members o ON o.conversation_id = me.conversation_id AND o.user_id <> me.user_id\n           LEFT JOIN friendships f\n               ON f.user_low = LEAST(me.user_id, o.user_id) AND f.user_high = GREATEST(me.user_id, o.user_id)\n           WHERE me.conversation_id = $1 AND me.user_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "allowed!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "458e6aafea84ceb01cc293f5705070d11bf117a5ce0020e2a1a09c5aaf5a91da"
+}

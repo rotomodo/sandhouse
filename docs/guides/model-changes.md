@@ -34,9 +34,18 @@ or a type the browser sees.
 4. **Update the queries** in `src/server/db/`. Rows read with `SELECT *`
    (like `User`) fail to compile until every column has a field and vice
    versa. Elsewhere, add the column to the `SELECT` list and the row struct.
-5. **Regenerate the query cache:**
-   `docker exec ant_dev_app cargo sqlx prepare`, then commit what changed in
-   `.sqlx/` (old files deleted, new ones added).
+5. **Regenerate the query cache** on the host, with the stack up:
+   ```sh
+   rm -f .sqlx/*.json && touch src/lib.rs &&
+     SQLX_OFFLINE_DIR="$PWD/.sqlx" DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant \
+     cargo check --all-targets --features db-tests
+   ```
+   Compiling against a live database with `SQLX_OFFLINE_DIR` set makes the
+   query macros write one file per query there; the `touch` makes them all
+   run again. Commit what changed in `.sqlx/` (old files deleted, new ones
+   added). `cargo sqlx prepare` in the app container doesn't work: it tries
+   to delete the target directory, which there is a mounted volume, and
+   fails after it has already emptied `.sqlx/`.
 6. **Update server functions and UI**: `src/api/`, then `src/ui/`.
 7. **Update the seed** if the table is one `build/dev/seed.sql` fills: new
    `NOT NULL` columns without a default need a value there, and any example

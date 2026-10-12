@@ -1,0 +1,101 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.post_id, c.last_message_at,\n                  o.user_id AS other_id, ou.username AS other_username,\n                  ou.avatar_url AS other_avatar_url,\n                  lm.id AS \"last_id?\", lm.sender_id AS \"last_sender_id?\",\n                  lm.body AS \"last_body?\", lm.created_at AS \"last_created_at?\",\n                  (SELECT count(*) FROM messages m\n                   WHERE m.conversation_id = c.id AND m.sender_id <> me.user_id\n                     AND (me.last_read_at IS NULL OR m.created_at > me.last_read_at)) AS \"unread_count!\",\n                  (me.accepted_at IS NOT NULL OR f.accepted_at IS NOT NULL) AS \"in_messages!\",\n                  (f.accepted_at IS NOT NULL) AS \"friends!\",\n                  (o.accepted_at IS NULL AND f.accepted_at IS NULL AND EXISTS (\n                      SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.sender_id = me.user_id\n                  )) AS \"request_pending!\"\n           FROM conversation_members me\n           JOIN conversations c ON c.id = me.conversation_id\n           JOIN conversation_members o ON o.conversation_id = c.id AND o.user_id <> me.user_id\n           JOIN users ou ON ou.id = o.user_id\n           LEFT JOIN friendships f\n               ON f.user_low = LEAST(me.user_id, o.user_id) AND f.user_high = GREATEST(me.user_id, o.user_id)\n           LEFT JOIN LATERAL (\n               SELECT id, sender_id, body, created_at FROM messages\n               WHERE conversation_id = c.id ORDER BY created_at DESC LIMIT 1\n           ) lm ON true\n           WHERE me.user_id = $1\n             AND ($2::uuid IS NULL OR c.id = $2)\n             AND ($2::uuid IS NOT NULL OR me.declined_at IS NULL)\n           ORDER BY c.last_message_at DESC\n           LIMIT 200",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "post_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "last_message_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "other_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "other_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "other_avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "last_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "last_sender_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "last_body?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "last_created_at?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "unread_count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 11,
+        "name": "in_messages!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 12,
+        "name": "friends!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 13,
+        "name": "request_pending!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "f461f59b6612138a211edc3cdee6761af49eb98e80dad79787ae0edaad2d0e18"
+}

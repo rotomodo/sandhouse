@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversation_members SET accepted_at = COALESCE(accepted_at, now()), declined_at = NULL\n         WHERE conversation_id = $1 AND user_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1cd41cc2acc476e0bef55902529ed5836de1fd4f07fce88de553b8e38ca4070f"
+}

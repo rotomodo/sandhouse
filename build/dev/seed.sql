@@ -1,5 +1,6 @@
 -- Dev-only example data: users (with bios and links), posts, comments,
--- likes, responses and the conversations that accepted responses opened.
+-- likes, responses, conversations (two from accepted responses, one message
+-- request) and friendships.
 --
 -- Not a migration: sqlx would record it in _sqlx_migrations, the app's
 -- embedded migrator (which only knows migrations/) would then refuse to
@@ -185,7 +186,10 @@ FROM (VALUES
     ('5eed0004-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000001',
      '5eed0001-0000-4000-8000-000000000003', interval '18 hours'),
     ('5eed0004-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000004', '5eed0000-0000-4000-8000-000000000001',
-     '5eed0001-0000-4000-8000-000000000006', interval '14 days')
+     '5eed0001-0000-4000-8000-000000000006', interval '14 days'),
+    -- A message request: sam wrote to maya, who isn't a friend.
+    ('5eed0004-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000005', '5eed0000-0000-4000-8000-000000000001',
+     NULL, interval '5 hours')
 ) AS c (id, a, b, post_id, age)
 ON CONFLICT DO NOTHING;
 
@@ -203,15 +207,22 @@ INSERT INTO messages (id, conversation_id, sender_id, body, created_at) VALUES
     ('5eed0005-0000-4000-8000-000000000006', '5eed0004-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000001',
      'First pass on all four is up. Pulled the field recordings back a bit on two.', now() - interval '9 days'),
     ('5eed0005-0000-4000-8000-000000000007', '5eed0004-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000004',
-     'These sound great. Closing the post, thank you!', now() - interval '6 days')
+     'These sound great. Closing the post, thank you!', now() - interval '6 days'),
+    ('5eed0005-0000-4000-8000-000000000008', '5eed0004-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000005',
+     'Hi Maya! I play a lot of co-op puzzlers and would happily playtest yours. I can also do some level design if you''re still looking.',
+     now() - interval '5 hours')
 ON CONFLICT DO NOTHING;
 
 -- Maya hasn't read priya's latest message, so her inbox shows one unread.
-INSERT INTO conversation_members (conversation_id, user_id, joined_at, last_read_at) VALUES
-    ('5eed0004-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', now() - interval '18 hours', now() - interval '2 hours'),
-    ('5eed0004-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001', now() - interval '18 hours', now() - interval '15 hours'),
-    ('5eed0004-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000004', now() - interval '14 days', now() - interval '6 days'),
-    ('5eed0004-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000001', now() - interval '14 days', now() - interval '6 days')
+-- Both sides accepted the response conversations; sam's request to maya is
+-- accepted only on sam's side, so it's in maya's Requests.
+INSERT INTO conversation_members (conversation_id, user_id, joined_at, last_read_at, accepted_at) VALUES
+    ('5eed0004-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', now() - interval '18 hours', now() - interval '2 hours', now() - interval '18 hours'),
+    ('5eed0004-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001', now() - interval '18 hours', now() - interval '15 hours', now() - interval '18 hours'),
+    ('5eed0004-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000004', now() - interval '14 days', now() - interval '6 days', now() - interval '14 days'),
+    ('5eed0004-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000001', now() - interval '14 days', now() - interval '6 days', now() - interval '14 days'),
+    ('5eed0004-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000005', now() - interval '5 hours', now() - interval '5 hours', now() - interval '5 hours'),
+    ('5eed0004-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000001', now() - interval '5 hours', NULL, NULL)
 ON CONFLICT DO NOTHING;
 
 -- Inbox order follows the newest message, as db::conversations::send keeps it.
@@ -221,5 +232,16 @@ FROM (SELECT conversation_id, max(created_at) AS latest FROM messages GROUP BY c
 WHERE m.conversation_id = c.id
   AND c.id::text LIKE '5eed0004-%'
   AND c.last_message_at IS DISTINCT FROM m.latest;
+
+-- Maya is friends with priya and leo, and jonah has asked her. Pairs go
+-- lower id first, as db::friends keys them.
+INSERT INTO friendships (user_low, user_high, requested_by, created_at, accepted_at) VALUES
+    ('5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003',
+     now() - interval '20 days', now() - interval '19 days'),
+    ('5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000004', '5eed0000-0000-4000-8000-000000000001',
+     now() - interval '13 days', now() - interval '13 days'),
+    ('5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000002',
+     now() - interval '1 day', NULL)
+ON CONFLICT DO NOTHING;
 
 COMMIT;

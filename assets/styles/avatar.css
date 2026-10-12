@@ -5,6 +5,6 @@
   border-radius: 50%;
   object-fit: cover;
   /* Near-white in both themes: the insects are drawn for a light ground. */
-  background: oklch(0.96 0 0);
+  background: oklch(0.92 0 0);
   box-shadow: 0 0 0 1px var(--border);
 }
