@@ -22,8 +22,6 @@
 .nav-avatar:hover .avatar-img,
 .nav-avatar:focus-visible .avatar-img { box-shadow: 0 0 0 2px var(--accent); }
 .nav-avatar:focus-visible { outline: none; }
-/* Sign-out is a plain form post; keep its button in the flex row. */
-.nav-form { display: contents; }
 
 /* Phones: search gets its own row under the brand and buttons. */
 @media (max-width: 640px) {
@@ -32,18 +30,20 @@
   .topbar .search { order: 3; flex-basis: 100%; max-width: none; }
 }
 
-/* Narrow phones: keep the brand and buttons on one row. Sign-out is also
-   in Account settings. */
+/* Narrow phones: keep the brand and buttons on one row. */
 @media (max-width: 480px) {
   .nav-account { gap: 4px; }
-  .nav-account .nav-form button { display: none; }
 }
 
-/* Wide screens: the bar has a fixed height for sticky things to sit under,
-   and on the feed, search moves to its side panel (see feed.css, which has
-   the same breakpoint). */
-@media (min-width: 1360px) {
+/* With the rail showing (shell.css), the bar has a fixed height, to line
+   up with the rail's corner and for sticky things to sit under. */
+@media (min-width: 721px) {
   .topbar { height: var(--topbar-h); padding-block: 0; }
+}
+
+/* Wide screens: on the feed, search moves to its side panel (see feed.css,
+   which has the same breakpoint). */
+@media (min-width: 1360px) {
   :root:has(.feed-side) .topbar .search { display: none; }
   :root:has(.feed-side) .nav-account { margin-left: auto; }
 }

@@ -1,11 +1,15 @@
-//! The frame around every page: the Discover | Boards switch, which is the
-//! biggest thing on screen after the page itself. On wide screens it's a
-//! rail down the left, Discord style: the switch on top, then a tile per
-//! board you're on, then all boards. On phones it's a bar along the bottom.
+//! The frame around every page: getting between Discover and your boards.
 //!
 //! - Discover is the feed: posts, people, search.
 //! - Boards opens the board you were last in, or the list of your boards
 //!   (`/boards`) if you aren't on one yet.
+//!
+//! On wide screens it's a rail down the left, Discord style, with a tile per
+//! board you're on and one to start a board. Its top cell meets the top bar
+//! to make a corner, boxed in by both their borders, and holds one button to
+//! the other half: Discover while you're in your boards, Boards everywhere
+//! else. On phones it's a Discover | Boards switch along
+//! the bottom, and the board page's switcher stands in for the tiles.
 //!
 //! `/` picks between them (see `server::routes::home`): your last board if
 //! you're on any, Discover if not.
@@ -76,13 +80,13 @@ pub(crate) fn use_my_boards() -> MyBoardsState {
     use_context()
 }
 
-/// Which half of the switch a page belongs to.
+/// Which half a page belongs to.
 #[derive(Clone, Copy, PartialEq)]
 enum Side {
     Discover,
     Boards,
-    /// Messages, account pages and the like: both halves stay clickable and
-    /// neither is lit.
+    /// Messages, account pages and the like: neither half of the phone
+    /// switch is lit, and the corner offers Boards.
     Neither,
 }
 
@@ -109,12 +113,12 @@ pub fn Shell() -> Element {
     }
 }
 
-/// Wide screens: the switch, your boards, all boards.
+/// Wide screens: the corner button, then your boards, then a button to
+/// start one.
 #[component]
 fn Rail() -> Element {
     let state = use_my_boards();
     let route = use_route::<Route>();
-    let side = side(&route);
     let open = match route {
         Route::BoardPage { id } => Some(id),
         _ => None,
@@ -123,9 +127,26 @@ fn Rail() -> Element {
 
     rsx! {
         nav { class: "rail", "aria-label": "Discover and your boards",
-            Switch { side, boards_to: state.target(), pending: 0 }
-            if !boards.is_empty() {
-                div { class: "rail-sep" }
+            div { class: "rail-corner",
+                if side(&route) == Side::Boards {
+                    Link {
+                        class: "rail-corner-button",
+                        to: Route::Feed { query: FeedQuery::default() },
+                        title: "Discover",
+                        "aria-label": "Discover",
+                        Icon { paths: icon::PEOPLE, size: 24 }
+                    }
+                } else {
+                    Link {
+                        class: "rail-corner-button",
+                        to: state.target(),
+                        title: "Boards",
+                        "aria-label": "Boards",
+                        Icon { paths: icon::BOARDS, size: 24 }
+                    }
+                }
+            }
+            div { class: "rail-list",
                 ul { class: "rail-boards",
                     for board in boards {
                         li { key: "{board.id}",
@@ -143,14 +164,18 @@ fn Rail() -> Element {
                             }
                         }
                     }
+                    // Boards start from a post (see `pages::new_post`), like
+                    // the boards list's "Start a board".
+                    li {
+                        Link {
+                            class: if route == (Route::NewPost {}) { "rail-new rail-new-open" } else { "rail-new" },
+                            to: Route::NewPost {},
+                            title: "Start a board",
+                            "aria-label": "Start a board",
+                            Icon { paths: icon::PLUS }
+                        }
+                    }
                 }
-            }
-            Link {
-                class: if route == (Route::Boards {}) { "rail-all rail-all-open" } else { "rail-all" },
-                to: Route::Boards {},
-                title: "All your boards",
-                "aria-label": "All your boards",
-                Icon { paths: icon::GRID }
             }
         }
     }

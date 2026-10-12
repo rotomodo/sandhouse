@@ -1,5 +1,5 @@
-//! `/boards`: every board you're on. Where the Boards switch goes before
-//! you've opened one, and the rail's "all boards" button.
+//! `/boards`: every board you're on. Where the Boards button goes before
+//! you've opened one, and the board page's "All boards".
 
 use dioxus::prelude::*;
 

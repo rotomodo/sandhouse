@@ -1,5 +1,5 @@
-//! The Account section: how you sign in (email, password), your devices,
-//! and deleting the account.
+//! The Account section: how you sign in (email, password), signing out
+//! (here or everywhere else), and deleting the account.
 
 use dioxus::prelude::*;
 
@@ -20,10 +20,10 @@ pub fn AccountInfo() -> Element {
     rsx! {
         header { class: "account-section-head",
             h1 { "Account" }
-            p { "How you sign in, where you're signed in, and leaving for good." }
+            p { "How you sign in, signing out, and leaving for good." }
         }
         SignInSection { user, has_password, google_linked }
-        DevicesSection {}
+        SignOutSection {}
         DeleteSection { user, has_password }
     }
 }
@@ -191,11 +191,11 @@ fn PasswordForm(has_password: Signal<bool>) -> Element {
 }
 
 // ---------------------------------------------------------------------------
-// Devices
+// Signing out
 // ---------------------------------------------------------------------------
 
 #[component]
-fn DevicesSection() -> Element {
+fn SignOutSection() -> Element {
     let mut status = use_signal(|| FormStatus::Idle);
 
     let sign_out_others = move |_| {
@@ -210,10 +210,16 @@ fn DevicesSection() -> Element {
     };
 
     rsx! {
-        section { class: "card", "aria-labelledby": "devices-heading",
-            h2 { id: "devices-heading", "Devices" }
+        section { class: "card", "aria-labelledby": "signout-heading",
+            h2 { id: "signout-heading", "Sign out" }
+            // A form, not a fetch: works before the wasm loads, and the
+            // server's redirect home refreshes everything that depends on it.
+            form { class: "account-actions", method: "post", action: "/api/auth/logout",
+                button { class: "button button-primary", r#type: "submit", "Sign out" }
+            }
+            hr { class: "account-divider" }
             p { class: "form-hint account-methods",
-                "Signed in on a computer you don't use anymore? Sign it out from here."
+                "Signed in on a computer you don't use anymore? Sign out everywhere but here."
             }
             StatusLine { status }
             div { class: "account-actions",
@@ -223,10 +229,6 @@ fn DevicesSection() -> Element {
                     disabled: status() == FormStatus::Saving,
                     onclick: sign_out_others,
                     "Sign out other devices"
-                }
-                // A form, like the nav's: works before the wasm loads.
-                form { class: "nav-form", method: "post", action: "/api/auth/logout",
-                    button { class: "button button-ghost", r#type: "submit", "Sign out" }
                 }
             }
         }

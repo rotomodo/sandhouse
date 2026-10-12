@@ -1,7 +1,8 @@
 //! The sticky bar on top of the feed: brand, search, messages, and who's
-//! signed in. On wide screens search moves to the feed's side panel
-//! instead. Friends are reached from Messages; the two-people icon is the
-//! rail's Discover switch (see `ui::shell`).
+//! signed in (signing out is on the Account page). On wide screens search
+//! moves to the feed's side panel instead. Friends are reached from
+//! Messages. The rail's corner button sits at this bar's left end (see
+//! `ui::shell`).
 
 use dioxus::prelude::*;
 
@@ -51,11 +52,6 @@ fn AccountMenu() -> Element {
                 title: "Your account",
                 "aria-label": "Your account ({user.display_name()})",
                 Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 36 }
-            }
-            // A form, not a fetch: works before the wasm loads, and the
-            // server's redirect home refreshes everything that depends on it.
-            form { class: "nav-form", method: "post", action: "/api/auth/logout",
-                button { class: "button button-ghost", r#type: "submit", "Sign out" }
             }
         },
         Some(_) => rsx! {

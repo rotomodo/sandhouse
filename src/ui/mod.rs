@@ -44,8 +44,8 @@ const STYLESHEETS: &[Asset] = &[
 
 #[derive(Clone, Debug, PartialEq, Routable)]
 enum Route {
-    // Every page sits in the shell: the Discover | Boards switch (see
-    // `shell`).
+    // Every page sits in the shell: the rail of your boards, or the phone
+    // switch (see `shell`).
     #[layout(Shell)]
         #[route("/")]
         Home {},

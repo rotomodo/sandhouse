@@ -2,8 +2,8 @@
 //!
 //! - Profile (`/account`, the landing one): your public profile as others
 //!   see it, but editable: photo, username, bio and links.
-//! - Account (`/account/info`): email, password, devices, and deleting
-//!   the account.
+//! - Account (`/account/info`): email, password, signing out, and
+//!   deleting the account.
 //! - Preferences (`/account/preferences`): theme.
 //!
 //! New accounts land on Profile after signing up, since they start without a
