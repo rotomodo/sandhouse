@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN m.user_id IS NULL THEN NULL\n                       WHEN m.joined_at IS NULL THEN 'requested'\n                       WHEN m.user_id = b.owner_id THEN 'owner'\n                       ELSE 'member' END AS membership\n           FROM boards b\n           LEFT JOIN board_members m ON m.board_id = b.id AND m.user_id = $2\n           WHERE b.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "membership",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6b0d2bdc7e659861c51cfe128de92fb2f147b311f4d1f93fc5d6526062c9ab54"
+}

@@ -1,5 +1,7 @@
 //! One module per route in `ui::Route`.
 mod account;
+mod board;
+mod boards;
 mod feed;
 mod friends;
 mod messages;
@@ -9,6 +11,8 @@ mod profile;
 mod signin;
 
 pub use account::{Account, AccountInfo, AccountLayout, Preferences};
+pub use board::BoardPage;
+pub use boards::Boards;
 pub use feed::{Feed, FeedQuery};
 pub use friends::Friends;
 pub use messages::{Inbox, MessagesLayout, NewMessage, Requests, Thread};

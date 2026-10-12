@@ -166,11 +166,13 @@ pub async fn get_post(id: Uuid) -> Result<Post, HttpError> {
     post.or_not_found("no such post")
 }
 
+/// With `with_board`, also makes a board for the project, named after the
+/// post, that people can ask to join from it.
 #[post("/api/posts", user: CurrentUser, state: Extension<AppState>)]
-pub async fn create_post(mut input: PostInput) -> Result<Post, HttpError> {
+pub async fn create_post(mut input: PostInput, with_board: bool) -> Result<Post, HttpError> {
     input.normalize();
     input.validate().map_err(bad_request)?;
-    let id = db::posts::create(&state.db, user.0.id, &input).await.or_internal()?;
+    let id = db::posts::create(&state.db, user.0.id, &input, with_board).await.or_internal()?;
     let post = db::posts::find(&state.db, Some(user.0.id), id).await.or_internal()?;
     post.or_internal_server_error("post vanished after insert")
 }

@@ -4,12 +4,14 @@ use dioxus::prelude::*;
 
 mod components;
 mod pages;
+mod shell;
 
 use crate::{api, models::account::Theme};
 use pages::{
-    Account, AccountInfo, AccountLayout, Feed, FeedQuery, Friends, Inbox, MessagesLayout, NewMessage, NewPost, NotFound,
+    Account, AccountInfo, AccountLayout, BoardPage, Boards, Feed, FeedQuery, Friends, Inbox, MessagesLayout, NewMessage, NewPost, NotFound,
     Preferences, Profile, Requests, SignIn, Thread,
 };
+use shell::{Home, Shell};
 use uuid::Uuid;
 
 /// Every stylesheet, loaded once for the whole app rather than by the page
@@ -20,6 +22,8 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/buttons.css"),
     asset!("/assets/styles/forms.css"),
     asset!("/assets/styles/avatar.css"),
+    asset!("/assets/styles/board_tile.css"),
+    asset!("/assets/styles/shell.css"),
     asset!("/assets/styles/link_icon.css"),
     asset!("/assets/styles/brand.css"),
     asset!("/assets/styles/search_box.css"),
@@ -34,42 +38,52 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/compose.css"),
     asset!("/assets/styles/messages.css"),
     asset!("/assets/styles/friends.css"),
+    asset!("/assets/styles/board.css"),
     asset!("/assets/styles/not_found.css"),
 ];
 
 #[derive(Clone, Debug, PartialEq, Routable)]
 enum Route {
-    #[route("/?:..query")]
-    Feed { query: FeedQuery },
-    #[route("/post")]
-    NewPost {},
-    #[route("/u/:handle")]
-    Profile { handle: String },
-    #[layout(AccountLayout)]
-        #[route("/account?:notice")]
-        Account { notice: String },
-        #[route("/account/info")]
-        AccountInfo {},
-        #[route("/account/preferences")]
-        Preferences {},
-    #[end_layout]
-    // Static segments before `:id`, so they aren't read as an id.
-    #[layout(MessagesLayout)]
-        #[route("/messages")]
-        Inbox {},
-        #[route("/messages/requests")]
-        Requests {},
-        #[route("/messages/new/:handle")]
-        NewMessage { handle: String },
-        #[route("/messages/:id")]
-        Thread { id: Uuid },
-    #[end_layout]
-    #[route("/friends")]
-    Friends {},
-    #[route("/signin?:error")]
-    SignIn { error: String },
-    #[route("/:..segments")]
-    NotFound { segments: Vec<String> },
+    // Every page sits in the shell: the Discover | Boards switch (see
+    // `shell`).
+    #[layout(Shell)]
+        #[route("/")]
+        Home {},
+        #[route("/discover?:..query")]
+        Feed { query: FeedQuery },
+        #[route("/post")]
+        NewPost {},
+        #[route("/u/:handle")]
+        Profile { handle: String },
+        #[layout(AccountLayout)]
+            #[route("/account?:notice")]
+            Account { notice: String },
+            #[route("/account/info")]
+            AccountInfo {},
+            #[route("/account/preferences")]
+            Preferences {},
+        #[end_layout]
+        // Static segments before `:id`, so they aren't read as an id.
+        #[layout(MessagesLayout)]
+            #[route("/messages")]
+            Inbox {},
+            #[route("/messages/requests")]
+            Requests {},
+            #[route("/messages/new/:handle")]
+            NewMessage { handle: String },
+            #[route("/messages/:id")]
+            Thread { id: Uuid },
+        #[end_layout]
+        #[route("/friends")]
+        Friends {},
+        #[route("/boards")]
+        Boards {},
+        #[route("/boards/:id")]
+        BoardPage { id: Uuid },
+        #[route("/signin?:error")]
+        SignIn { error: String },
+        #[route("/:..segments")]
+        NotFound { segments: Vec<String> },
 }
 
 #[component]

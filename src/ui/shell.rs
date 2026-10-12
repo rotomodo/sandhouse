@@ -1,0 +1,213 @@
+//! The frame around every page: the Discover | Boards switch, which is the
+//! biggest thing on screen after the page itself. On wide screens it's a
+//! rail down the left, Discord style: the switch on top, then a tile per
+//! board you're on, then all boards. On phones it's a bar along the bottom.
+//!
+//! - Discover is the feed: posts, people, search.
+//! - Boards opens the board you were last in, or the list of your boards
+//!   (`/boards`) if you aren't on one yet.
+//!
+//! `/` picks between them (see `server::routes::home`): your last board if
+//! you're on any, Discover if not.
+//!
+//! The boards you're on are loaded once here and shared (`MyBoardsState`),
+//! for the rail, the board page's switcher and the boards list.
+
+use dioxus::prelude::*;
+use uuid::Uuid;
+
+use crate::{
+    api,
+    models::board::MyBoards,
+    ui::{
+        Route,
+        components::{
+            BoardTile,
+            icon::{self, Icon},
+        },
+        pages::FeedQuery,
+    },
+};
+
+/// The boards the signed-in user is on; `None` when signed out.
+#[derive(Clone, Copy)]
+pub(crate) struct MyBoardsState {
+    pub boards: Signal<Option<MyBoards>>,
+}
+
+impl MyBoardsState {
+    /// Refetches, after something that changes the list: a new board, a
+    /// request answered.
+    pub fn refresh(self) {
+        let mut boards = self.boards;
+        spawn(async move {
+            if let Ok(fresh) = api::boards::my_boards().await {
+                boards.set(fresh);
+            }
+        });
+    }
+
+    /// Notes the board just opened as the one to come back to, as the server
+    /// did. One that isn't in the list yet (just joined) means the list is
+    /// stale, so it's refetched instead.
+    pub fn visited(self, id: Uuid) {
+        let mut boards = self.boards;
+        let known = boards.peek().as_ref().is_some_and(|mine| mine.boards.iter().any(|board| board.id == id));
+        if known {
+            if let Some(mine) = boards.write().as_mut() {
+                mine.last_visited = Some(id);
+            }
+        } else {
+            self.refresh();
+        }
+    }
+
+    /// Where the Boards switch goes: the last board you were in, or the
+    /// list.
+    pub fn target(self) -> Route {
+        match self.boards.read().as_ref().and_then(|mine| mine.last_visited) {
+            Some(id) => Route::BoardPage { id },
+            None => Route::Boards {},
+        }
+    }
+}
+
+pub(crate) fn use_my_boards() -> MyBoardsState {
+    use_context()
+}
+
+/// Which half of the switch a page belongs to.
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Discover,
+    Boards,
+    /// Messages, account pages and the like: both halves stay clickable and
+    /// neither is lit.
+    Neither,
+}
+
+fn side(route: &Route) -> Side {
+    match route {
+        Route::Feed { .. } | Route::Profile { .. } | Route::Home {} => Side::Discover,
+        Route::Boards {} | Route::BoardPage { .. } => Side::Boards,
+        _ => Side::Neither,
+    }
+}
+
+#[component]
+pub fn Shell() -> Element {
+    // Resolved during server rendering, so the rail arrives filled in.
+    let loaded = use_server_future(|| async { api::boards::my_boards().await.ok().flatten() })?;
+    let initial = loaded.read().clone().flatten();
+    let boards = use_signal(|| initial);
+    use_context_provider(|| MyBoardsState { boards });
+
+    rsx! {
+        Rail {}
+        Outlet::<Route> {}
+        SpaceBar {}
+    }
+}
+
+/// Wide screens: the switch, your boards, all boards.
+#[component]
+fn Rail() -> Element {
+    let state = use_my_boards();
+    let route = use_route::<Route>();
+    let side = side(&route);
+    let open = match route {
+        Route::BoardPage { id } => Some(id),
+        _ => None,
+    };
+    let boards = state.boards.read().as_ref().map(|mine| mine.boards.clone()).unwrap_or_default();
+
+    rsx! {
+        nav { class: "rail", "aria-label": "Discover and your boards",
+            Switch { side, boards_to: state.target(), pending: 0 }
+            if !boards.is_empty() {
+                div { class: "rail-sep" }
+                ul { class: "rail-boards",
+                    for board in boards {
+                        li { key: "{board.id}",
+                            Link {
+                                class: if open == Some(board.id) { "rail-board rail-board-open" } else { "rail-board" },
+                                to: Route::BoardPage { id: board.id },
+                                title: "{board.name}",
+                                "aria-label": "{board.name}",
+                                BoardTile { id: board.id, name: board.name.clone(), size: 44 }
+                                if board.pending_count > 0 {
+                                    span { class: "rail-badge", "aria-label": "{board.pending_count} asking to join",
+                                        "{board.pending_count}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Link {
+                class: if route == (Route::Boards {}) { "rail-all rail-all-open" } else { "rail-all" },
+                to: Route::Boards {},
+                title: "All your boards",
+                "aria-label": "All your boards",
+                Icon { paths: icon::GRID }
+            }
+        }
+    }
+}
+
+/// Phones: just the switch, along the bottom. The board page's switcher
+/// stands in for the rail's tiles.
+#[component]
+fn SpaceBar() -> Element {
+    let state = use_my_boards();
+    let route = use_route::<Route>();
+    let pending = state.boards.read().as_ref().map_or(0, MyBoards::pending_count);
+    rsx! {
+        nav { class: "spacebar", "aria-label": "Discover and your boards",
+            Switch { side: side(&route), boards_to: state.target(), pending }
+        }
+    }
+}
+
+/// The two big buttons. `pending` puts a count of join requests on Boards
+/// (the rail shows them per board instead).
+#[component]
+fn Switch(side: Side, boards_to: Route, pending: i64) -> Element {
+    rsx! {
+        div { class: "switch",
+            Link {
+                class: if side == Side::Discover { "switch-item switch-item-on" } else { "switch-item" },
+                to: Route::Feed { query: FeedQuery::default() },
+                "aria-current": if side == Side::Discover { "page" },
+                Icon { paths: icon::PEOPLE, size: 22 }
+                span { "Discover" }
+            }
+            Link {
+                class: if side == Side::Boards { "switch-item switch-item-on" } else { "switch-item" },
+                to: boards_to,
+                "aria-current": if side == Side::Boards { "page" },
+                Icon { paths: icon::BOARDS, size: 22 }
+                span { "Boards" }
+                if pending > 0 {
+                    span { class: "rail-badge", "aria-label": "{pending} asking to join", "{pending}" }
+                }
+            }
+        }
+    }
+}
+
+/// `/` inside the app. Loading `/` from the server redirects before this
+/// renders (see `server::routes::home`); this covers in-app links to it.
+#[component]
+pub fn Home() -> Element {
+    let state = use_my_boards();
+    use_effect(move || {
+        let target = match state.boards.peek().as_ref().and_then(|mine| mine.last_visited) {
+            Some(id) => Route::BoardPage { id },
+            None => Route::Feed { query: FeedQuery::default() },
+        };
+        navigator().replace(target);
+    });
+    rsx! {}
+}

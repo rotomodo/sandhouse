@@ -1,0 +1,18 @@
+/* A board's square of initials (BoardTile). Size comes inline. */
+.board-tile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 28%;
+  color: var(--on-tile);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+.board-tile-0 { background: var(--tile-0); }
+.board-tile-1 { background: var(--tile-1); }
+.board-tile-2 { background: var(--tile-2); }
+.board-tile-3 { background: var(--tile-3); }
+.board-tile-4 { background: var(--tile-4); }
+.board-tile-5 { background: var(--tile-5); }

@@ -1,5 +1,6 @@
-//! The front page: a feed of open posts with search and filters. No landing
-//! page; you arrive in the middle of what people want to do.
+//! `/discover`: a feed of open posts with search and filters, the Discover
+//! half of the app (see `ui::shell`). No landing page: someone new arrives
+//! here, in the middle of what people want to do.
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;

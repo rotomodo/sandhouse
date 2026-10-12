@@ -1,5 +1,5 @@
 //! The feed's search text and filters live in the URL
-//! (`/?q=…&kind=…`), so results are rendered on the server, links to
+//! (`/discover?q=…&kind=…`), so results are rendered on the server, links to
 //! a search work, and the search form and filter chips work before the wasm
 //! has loaded.
 

@@ -47,7 +47,7 @@
 }
 .post-props { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .post-wants-label { font-size: 12px; color: var(--placeholder); margin-left: 4px; }
-.post-counts { display: flex; gap: 14px; flex: none; font-size: 13px; color: var(--placeholder); font-variant-numeric: tabular-nums; }
+.post-counts { display: flex; align-items: center; gap: 14px; flex: none; font-size: 13px; color: var(--placeholder); font-variant-numeric: tabular-nums; }
 .count-liked { color: var(--accent); }
 
 /* Plane's property buttons: small, bordered, square-ish. */
@@ -68,3 +68,43 @@
 /* Also the composer's chips (see compose.css). */
 .tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .tag { font-size: 12px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); background: var(--layer); }
+
+/* The post's board (name, members) and what you can do: Ask to join, and
+   message the author. */
+.post-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0 16px 14px;
+}
+.post-board {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 200px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--layer);
+  font-size: 13px;
+}
+.post-board:hover { border-color: var(--border-strong); background: var(--layer-hover); }
+.post-board .icon { flex: none; color: var(--muted); }
+.post-board-name { font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-board-count { flex: none; color: var(--placeholder); }
+.post-board-count::before { content: "·"; margin-right: 8px; }
+.post-actions-buttons { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.post-message {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--text-2);
+}
+.post-message:hover { background: var(--layer-hover); color: var(--text); }
+.join-error { font-size: 12px; }
+/* In the footer (posts without a board): no taller than the counts. */
+.post-counts .post-message { width: 28px; height: 28px; margin: -4px -6px -4px -4px; }

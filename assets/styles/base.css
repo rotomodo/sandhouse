@@ -47,6 +47,15 @@
      are drawn for a white page. */
   --icon-tile:    light-dark(oklch(1 0 0), oklch(0.9235 0.0017 230.69));
   --shadow-tint:  light-dark(rgb(41 47 61 / 0.07), rgb(0 0 0 / 0.35));
+  /* Board tiles: each board gets one of these by its id, white letters on
+     top in both themes. */
+  --tile-0:       oklch(0.6 0.15 30);
+  --tile-1:       oklch(0.56 0.12 160);
+  --tile-2:       oklch(0.55 0.14 280);
+  --tile-3:       oklch(0.6 0.13 70);
+  --tile-4:       oklch(0.55 0.12 230);
+  --tile-5:       oklch(0.58 0.15 340);
+  --on-tile:      oklch(1 0 0);
 
   /* Plane's shadow-raised-200, for hovered cards. */
   --shadow-raised: 0 1px 2px -1px var(--shadow-tint), 0 1px 3px 0 var(--shadow-tint);
@@ -58,6 +67,10 @@
   /* The top bar's height on wide screens, where the feed's side panel
      sticks just under it. */
   --topbar-h: 58px;
+  /* The rail down the left on wide screens (see shell.css), and the bar
+     that replaces it at the bottom on phones; 0 where it isn't shown. */
+  --rail-w: 76px;
+  --spacebar-h: 0px;
 }
 
 :root:has(.app[data-theme="light"]) { color-scheme: light; }

@@ -3,13 +3,20 @@ use dioxus::prelude::*;
 
 use crate::{
     models::post::Post,
-    ui::{Route, components::Avatar},
+    ui::{
+        Route,
+        components::{
+            Avatar, JoinButton,
+            icon::{self, Icon},
+        },
+    },
 };
 
 #[component]
 pub fn PostCard(post: Post) -> Element {
     let author = post.author.display_name().to_owned();
     let profile = Route::Profile { handle: post.author.handle() };
+    let message = Route::NewMessage { handle: post.author.handle() };
 
     rsx! {
         article { class: "post",
@@ -33,6 +40,26 @@ pub fn PostCard(post: Post) -> Element {
                 h2 { class: "post-title", "{post.title}" }
                 p { class: "post-body", "{post.body}" }
             }
+            // The board, with Ask to join, and a message to the author (a
+            // message request, unless you're friends). Without a board the
+            // message button sits in the footer instead.
+            if let Some(board) = &post.board {
+                div { class: "post-actions",
+                    Link { class: "post-board", to: Route::BoardPage { id: board.id },
+                        Icon { paths: icon::BOARDS, size: 16 }
+                        span { class: "post-board-name", "{board.name}" }
+                        span { class: "post-board-count",
+                            if board.member_count == 1 { "1 member" } else { "{board.member_count} members" }
+                        }
+                    }
+                    div { class: "post-actions-buttons",
+                        JoinButton { board_id: board.id, membership: board.membership, pending_count: board.pending_count }
+                        if !post.mine {
+                            MessageLink { to: message.clone(), name: author.clone() }
+                        }
+                    }
+                }
+            }
             footer { class: "post-foot",
                 div { class: "post-props",
                     span { class: "prop",
@@ -53,8 +80,22 @@ pub fn PostCard(post: Post) -> Element {
                         "♥ {post.like_count}"
                     }
                     span { class: "count", "💬 {post.comment_count}" }
+                    if post.board.is_none() && !post.mine {
+                        MessageLink { to: message, name: author.clone() }
+                    }
                 }
             }
+        }
+    }
+}
+
+/// Message the author: a first message from their profile's Message
+/// button, or straight to your conversation if there is one.
+#[component]
+fn MessageLink(to: Route, name: String) -> Element {
+    rsx! {
+        Link { class: "post-message", to, title: "Message {name}", "aria-label": "Message {name}",
+            Icon { paths: icon::CHAT, size: 18 }
         }
     }
 }

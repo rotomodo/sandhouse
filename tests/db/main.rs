@@ -11,6 +11,7 @@
 //! See docs/guides/testing.md. One module per `server::db` module; shared
 //! setup lives here.
 
+mod boards;
 mod conversations;
 mod friends;
 mod link_sites;
@@ -57,5 +58,5 @@ pub fn post_input(kind: PostKind, title: &str) -> PostInput {
 
 /// An open post by `author`.
 pub async fn post(db: &PgPool, author: Uuid, kind: PostKind, title: &str) -> Uuid {
-    db::posts::create(db, author, &post_input(kind, title)).await.unwrap()
+    db::posts::create(db, author, &post_input(kind, title), false).await.unwrap()
 }

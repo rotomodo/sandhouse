@@ -139,7 +139,7 @@
 /* Phones: the list or the conversation, full width. */
 @media (max-width: 720px) {
   .dm-page { padding: 8px 0 12px; }
-  .dm-shell { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 140px); }
+  .dm-shell { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 140px - var(--spacebar-h)); }
   .dm-shell[data-view="list"] .dm-main { display: none; }
   .dm-shell[data-view="thread"] .dm-side { display: none; }
   .dm-side { border-right: 0; }

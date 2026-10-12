@@ -1,0 +1,76 @@
+/* A board's page (/boards/<id>): its head card, then requests and members;
+   and the list of your boards (/boards). */
+.board-page { max-width: 680px; margin: 0 auto; padding: 24px 0 48px; display: flex; flex-direction: column; gap: 16px; }
+
+.board-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.board-title { flex: 1; min-width: 0; }
+.board-title h1 { font-size: 22px; overflow-wrap: anywhere; }
+.board-sub { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.board-sub a { color: var(--text-2); font-weight: 500; }
+.board-sub a:hover { text-decoration: underline; }
+.board-head-actions { display: flex; align-items: center; gap: 8px; }
+
+.board-section h2 { font-size: 15px; }
+.board-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.board-people li + li { border-top: 1px solid var(--border); }
+.board-person { display: flex; align-items: center; gap: 10px; padding: 8px 0; flex-wrap: wrap; }
+.board-person-link { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+a.board-person:hover .board-person-name,
+.board-person-link:hover .board-person-name { text-decoration: underline; }
+.board-person-name { font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-role { margin-left: auto; font-size: 12px; color: var(--muted); }
+.board-when { font-size: 12px; color: var(--placeholder); }
+.board-soon { margin: 0; text-align: center; color: var(--placeholder); font-size: 13px; }
+
+/* The board's name, opening a menu of your boards (a <details>). */
+.board-switch { position: relative; }
+.board-switch summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: -4px -8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  list-style: none;
+  cursor: pointer;
+}
+.board-switch summary::-webkit-details-marker { display: none; }
+.board-switch summary:hover { background: var(--layer-hover); }
+.board-switch summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.board-switch summary .icon { flex: none; color: var(--muted); transition: transform 0.15s ease; }
+.board-switch[open] summary .icon { transform: rotate(180deg); }
+.board-switch-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: -8px;
+  z-index: 20;
+  width: min(300px, calc(100vw - 32px));
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-raised);
+}
+.board-switch-label { margin: 4px 8px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--placeholder); }
+.board-switch-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--radius-sm); font-size: 14px; color: var(--text-2); }
+.board-switch-item:hover, .board-switch-item-on { background: var(--layer-hover); color: var(--text); }
+.board-switch-item .icon { color: var(--muted); margin: 0 3px; }
+.board-switch-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-switch-sep { height: 1px; margin: 6px 0; background: var(--border); }
+
+/* /boards */
+.boards-page { max-width: 760px; margin: 0 auto; padding: 24px 0 48px; display: flex; flex-direction: column; gap: 16px; }
+.boards-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.boards-head h1 { font-size: 22px; }
+.boards-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.board-card { display: flex; align-items: center; gap: 12px; padding: 16px; flex-wrap: wrap; height: 100%; }
+.board-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-raised); }
+.board-card-text { flex: 1; min-width: 0; }
+.board-card-text h2 { font-size: 15px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-card-sub { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.board-card-pending { flex-basis: 100%; font-size: 12px; font-weight: 500; color: var(--accent); }
+.boards-empty { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 24px; }
+.boards-empty h2 { font-size: 17px; margin: 0; }
+.boards-empty p { margin: 0; max-width: 420px; color: var(--muted); }
+.boards-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }

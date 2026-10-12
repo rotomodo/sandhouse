@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::user::PublicUser;
+use super::{board::BoardSummary, user::PublicUser};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -112,6 +112,10 @@ pub struct Post {
     pub comment_count: i64,
     /// Whether the user asking has liked it; false when signed out.
     pub liked: bool,
+    /// Whether the user asking wrote it; false when signed out.
+    pub mine: bool,
+    /// The board it's about, if any: people ask to join it from the post.
+    pub board: Option<BoardSummary>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

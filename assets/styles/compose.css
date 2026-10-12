@@ -81,3 +81,8 @@
   border: 1px solid var(--border);
   background: var(--bg);
 }
+
+/* "Create a board": a checkbox with its words beside it, not above. */
+.form .compose-check { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 14px; color: var(--text); cursor: pointer; }
+.form .compose-check input { width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--accent); box-shadow: none; }
+.compose-check + .form-hint { margin: 0 0 8px 24px; }

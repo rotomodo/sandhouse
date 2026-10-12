@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO posts (author_id, kind, title, body, looking_for, image_url)\n         VALUES ($1, $2, $3, $4, $5, $6)\n         RETURNING id",
+  "query": "INSERT INTO posts (author_id, kind, title, body, looking_for, image_url, board_id)\n         VALUES ($1, $2, $3, $4, $5, $6, $7)\n         RETURNING id",
   "describe": {
     "columns": [
       {
@@ -34,12 +34,13 @@
         "Text",
         "Text",
         "TextArray",
-        "Text"
+        "Text",
+        "Uuid"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "03ffeba1610ff483362a6b43127a1f3280b7a42c89ede00fff89a29ecabe5836"
+  "hash": "ed9c1b1bb527cc25a5357e0019b2aca473d71d73734848f4710ab0516b78135b"
 }

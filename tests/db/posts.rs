@@ -64,6 +64,7 @@ async fn keyword_ranking_puts_the_best_match_first_and_skips_closed_posts(pool: 
         &pool,
         maya.id,
         &PostInput { body: "A concept album about rivers, and an album tour after.".into(), ..post_input(PostKind::Music, "Album recording") },
+        false,
     )
     .await
     .unwrap();

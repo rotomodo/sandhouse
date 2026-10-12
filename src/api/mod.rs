@@ -15,6 +15,7 @@
 use dioxus::prelude::*;
 
 pub mod account;
+pub mod boards;
 pub mod conversations;
 pub mod events;
 pub mod friends;

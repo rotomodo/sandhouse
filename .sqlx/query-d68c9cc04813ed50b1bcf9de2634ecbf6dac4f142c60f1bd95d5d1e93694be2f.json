@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_members m SET declined_at = now()\n         FROM boards b\n         WHERE m.board_id = $1 AND m.user_id = $3 AND m.joined_at IS NULL AND m.declined_at IS NULL\n           AND b.id = m.board_id AND b.owner_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d68c9cc04813ed50b1bcf9de2634ecbf6dac4f142c60f1bd95d5d1e93694be2f"
+}

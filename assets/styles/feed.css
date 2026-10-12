@@ -37,14 +37,16 @@
 
 /* ---- Wide screens: a side panel for search and filters ----
    Fixed to the window's right edge under the top bar, above the page, so
-   the feed stays centered on the window whether the panel is open or folded
+   the feed stays put whether the panel is open or folded
    to a thin rail. It only shows once the window is wide enough that it
-   can't cover the feed: half the feed (340px) + a gap + the panel (280px).
+   can't cover the feed, which is centered right of the shell's rail: the
+   rail (76px) + half of what's left + half the feed (340px) + a gap + the
+   panel (280px).
    Narrower, the top bar's search and the chips above the feed take over;
    the same breakpoint is in top_bar.css. */
 .feed-side { display: none; }
 
-@media (min-width: 1280px) {
+@media (min-width: 1360px) {
   .filters { display: none; }
 
   .feed-side {

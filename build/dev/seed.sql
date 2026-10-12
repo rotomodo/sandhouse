@@ -1,6 +1,6 @@
 -- Dev-only example data: users (with bios and links), posts, comments,
 -- likes, responses, conversations (two from accepted responses, one message
--- request) and friendships.
+-- request), friendships and boards.
 --
 -- Not a migration: sqlx would record it in _sqlx_migrations, the app's
 -- embedded migrator (which only knows migrations/) would then refuse to
@@ -16,7 +16,8 @@
 --
 -- Ids are fixed so they're recognisable, and grouped by table:
 --   users 5eed0000-…, posts 5eed0001-…, responses 5eed0002-…,
---   comments 5eed0003-…, conversations 5eed0004-…, messages 5eed0005-…
+--   comments 5eed0003-…, conversations 5eed0004-…, messages 5eed0005-…,
+--   boards 5eed0006-…
 -- Times are relative to the first run, so the data looks recent.
 --
 -- The seeded users have no linked Google identity and can't sign in; they're
@@ -243,5 +244,38 @@ INSERT INTO friendships (user_low, user_high, requested_by, created_at, accepted
     ('5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000002',
      now() - interval '1 day', NULL)
 ON CONFLICT DO NOTHING;
+
+-- Boards for three of the posts, as posting with "Create a board" makes
+-- them (named after the post, owner as first member). Maya's has priya on
+-- it and two people asking to join; maya is on jonah's. Leo's post has
+-- none, to show a post without one.
+INSERT INTO boards (id, owner_id, name, created_at, updated_at) VALUES
+    ('5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001',
+     'Co-op puzzle game for two', now() - interval '2 days', now() - interval '2 days'),
+    ('5eed0006-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000002',
+     'Senior capstone: transit delay model', now() - interval '6 days', now() - interval '6 days'),
+    ('5eed0006-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003',
+     'Local-first invoicing for freelancers', now() - interval '3 days', now() - interval '3 days')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO board_members (board_id, user_id, requested_at, joined_at) VALUES
+    ('5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001', now() - interval '2 days', now() - interval '2 days'),
+    ('5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', now() - interval '40 hours', now() - interval '36 hours'),
+    ('5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000005', now() - interval '5 hours', NULL),
+    ('5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000002', now() - interval '2 hours', NULL),
+    ('5eed0006-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000002', now() - interval '6 days', now() - interval '6 days'),
+    ('5eed0006-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000001', now() - interval '4 days', now() - interval '4 days'),
+    ('5eed0006-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003', now() - interval '3 days', now() - interval '3 days')
+ON CONFLICT DO NOTHING;
+
+-- An update rather than a column in the posts insert above, so existing dev
+-- databases (whose posts that insert skips) get the links too.
+UPDATE posts p SET board_id = b.board_id
+FROM (VALUES
+    ('5eed0001-0000-4000-8000-000000000001'::uuid, '5eed0006-0000-4000-8000-000000000001'::uuid),
+    ('5eed0001-0000-4000-8000-000000000002'::uuid, '5eed0006-0000-4000-8000-000000000002'::uuid),
+    ('5eed0001-0000-4000-8000-000000000003'::uuid, '5eed0006-0000-4000-8000-000000000003'::uuid)
+) AS b (post_id, board_id)
+WHERE p.id = b.post_id AND p.board_id IS NULL;
 
 COMMIT;

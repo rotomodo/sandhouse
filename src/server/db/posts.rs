@@ -1,9 +1,13 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
-use crate::models::{
-    post::{Post, PostInput, PostKind, PostStatus},
-    user::PublicUser,
+use crate::{
+    models::{
+        board::{self, BoardSummary},
+        post::{Post, PostInput, PostKind, PostStatus},
+        user::PublicUser,
+    },
+    server::db::boards,
 };
 
 /// Which posts `list` returns. The default is the browse page: every open
@@ -34,6 +38,12 @@ struct PostRow {
     like_count: i64,
     comment_count: i64,
     liked: bool,
+    mine: bool,
+    board_id: Option<Uuid>,
+    board_name: Option<String>,
+    board_member_count: i64,
+    board_membership: Option<String>,
+    board_pending_count: i64,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -56,6 +66,14 @@ impl From<PostRow> for Post {
             like_count: row.like_count,
             comment_count: row.comment_count,
             liked: row.liked,
+            mine: row.mine,
+            board: row.board_id.zip(row.board_name).map(|(id, name)| BoardSummary {
+                id,
+                name,
+                member_count: row.board_member_count,
+                membership: boards::membership_from(row.board_membership.as_deref()),
+                pending_count: row.board_pending_count,
+            }),
             created_at: row.created_at,
             updated_at: row.updated_at,
         }
@@ -82,8 +100,21 @@ async fn select(
                   (SELECT count(*) FROM post_likes l WHERE l.post_id = p.id) AS "like_count!",
                   (SELECT count(*) FROM post_comments c WHERE c.post_id = p.id) AS "comment_count!",
                   EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1) AS "liked!",
+                  COALESCE(p.author_id = $1, false) AS "mine!",
+                  p.board_id, b.name AS "board_name?",
+                  (SELECT count(*) FROM board_members m
+                   WHERE m.board_id = p.board_id AND m.joined_at IS NOT NULL) AS "board_member_count!",
+                  (SELECT CASE WHEN m.joined_at IS NULL THEN 'requested'
+                               WHEN m.user_id = b.owner_id THEN 'owner' ELSE 'member' END FROM board_members m
+                   WHERE m.board_id = p.board_id AND m.user_id = $1) AS board_membership,
+                  CASE WHEN b.owner_id = $1
+                       THEN (SELECT count(*) FROM board_members m
+                             WHERE m.board_id = p.board_id AND m.joined_at IS NULL AND m.declined_at IS NULL)
+                       ELSE 0 END AS "board_pending_count!",
                   p.created_at, p.updated_at
-           FROM posts p JOIN users u ON u.id = p.author_id
+           FROM posts p
+           JOIN users u ON u.id = p.author_id
+           LEFT JOIN boards b ON b.id = p.board_id
            WHERE ($2::uuid IS NULL OR p.id = $2)
              AND ($3::uuid IS NULL OR p.author_id = $3)
              AND (p.status = 'open' OR $2 IS NOT NULL OR $3 IS NOT NULL)
@@ -168,10 +199,17 @@ pub async fn author_and_status(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(Uu
     Ok(row.map(|r| (r.author_id, r.status)))
 }
 
-pub async fn create(db: &PgPool, author: Uuid, input: &PostInput) -> sqlx::Result<Uuid> {
-    sqlx::query_scalar!(
-        "INSERT INTO posts (author_id, kind, title, body, looking_for, image_url)
-         VALUES ($1, $2, $3, $4, $5, $6)
+/// With `with_board`, also makes a board named after the post, owned by its
+/// author, and links the two.
+pub async fn create(db: &PgPool, author: Uuid, input: &PostInput, with_board: bool) -> sqlx::Result<Uuid> {
+    let mut tx = db.begin().await?;
+    let board = match with_board {
+        true => Some(boards::create(&mut tx, author, &board::name_from_title(&input.title)).await?),
+        false => None,
+    };
+    let id = sqlx::query_scalar!(
+        "INSERT INTO posts (author_id, kind, title, body, looking_for, image_url, board_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING id",
         author,
         input.kind as PostKind,
@@ -179,9 +217,12 @@ pub async fn create(db: &PgPool, author: Uuid, input: &PostInput) -> sqlx::Resul
         input.body,
         &input.looking_for,
         input.image_url,
+        board,
     )
-    .fetch_one(db)
-    .await
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(id)
 }
 
 // Writes below match on the author too, so they're no-ops (false) on someone

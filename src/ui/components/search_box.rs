@@ -15,7 +15,7 @@ pub fn SearchBox(query: FeedQuery) -> Element {
             class: "search",
             role: "search",
             method: "get",
-            action: "/",
+            action: "/discover",
             onsubmit: move |evt| {
                 evt.prevent_default();
                 navigator().push(Route::Feed {

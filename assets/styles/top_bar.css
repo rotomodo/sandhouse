@@ -42,7 +42,7 @@
 /* Wide screens: the bar has a fixed height for sticky things to sit under,
    and on the feed, search moves to its side panel (see feed.css, which has
    the same breakpoint). */
-@media (min-width: 1280px) {
+@media (min-width: 1360px) {
   .topbar { height: var(--topbar-h); padding-block: 0; }
   :root:has(.feed-side) .topbar .search { display: none; }
   :root:has(.feed-side) .nav-account { margin-left: auto; }

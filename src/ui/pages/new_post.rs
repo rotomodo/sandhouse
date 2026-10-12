@@ -1,6 +1,7 @@
 //! `/post`: write a post. What kind it is, a title, the description, tags
-//! for who you're looking for, and optionally a picture; "Post" sends it and
-//! goes back to the feed, where it's now on top.
+//! for who you're looking for, optionally a picture, and whether to make a
+//! board for the project (on unless unticked); "Post" sends it and goes back
+//! to the feed, where it's now on top.
 //!
 //! The picture uploads as soon as it's picked, so the preview is what the
 //! server made of it and posting doesn't wait on it. Unlike the account
@@ -15,7 +16,7 @@ use crate::{
         post::{POST_IMAGE_MAX_BYTES, PostInput, PostKind},
         user::User,
     },
-    ui::{Route, components::Brand, error_text, pages::FeedQuery},
+    ui::{Route, components::Brand, error_text, pages::FeedQuery, shell::use_my_boards},
 };
 
 #[component]
@@ -54,6 +55,8 @@ fn Composer(user: User) -> Element {
     // A tag still being typed; `submit` counts it too.
     let tag_draft = use_signal(String::new);
     let image_url = use_signal(|| None::<String>);
+    let mut with_board = use_signal(|| true);
+    let my_boards = use_my_boards();
     let uploading = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let mut posting = use_signal(|| false);
@@ -92,8 +95,11 @@ fn Composer(user: User) -> Element {
         error.set(None);
         posting.set(true);
         spawn(async move {
-            match api::posts::create_post(input).await {
-                Ok(_) => {
+            match api::posts::create_post(input, with_board()).await {
+                Ok(post) => {
+                    if post.board.is_some() {
+                        my_boards.refresh();
+                    }
                     navigator().push(Route::Feed { query: FeedQuery::default() });
                 }
                 Err(err) => {
@@ -156,6 +162,20 @@ fn Composer(user: User) -> Element {
             TagField { tags, draft: tag_draft }
 
             ImageField { image_url, uploading, enabled: hydrated() }
+
+            label { class: "compose-check",
+                input {
+                    r#type: "checkbox",
+                    name: "with_board",
+                    checked: with_board(),
+                    "aria-describedby": "post-board-hint",
+                    onchange: move |evt| with_board.set(evt.checked()),
+                }
+                "Create a board for this project"
+            }
+            p { id: "post-board-hint", class: "form-hint",
+                "People can ask to join it from your post, and you choose who gets in."
+            }
 
             if let Some(err) = error() {
                 p { class: "form-error", role: "alert", "{err}" }

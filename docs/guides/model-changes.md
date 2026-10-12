@@ -50,7 +50,9 @@ or a type the browser sees.
 7. **Update the seed** if the table is one `build/dev/seed.sql` fills: new
    `NOT NULL` columns without a default need a value there, and any example
    data is worth adding. Its inserts skip rows that exist, so new columns
-   stay empty on an existing dev database. To run it now:
+   stay empty on an existing dev database; to fill one on seeded rows, add
+   an `UPDATE` that only touches rows still empty (see how the seed links
+   posts to their boards). To run it now:
    `docker exec -i ant_dev_app sh -c 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1' < build/dev/seed.sql`
    (piped in: the container's mounted copy can be stale until it restarts).
 8. **Test it.** New or changed queries get a database test in `tests/db/`

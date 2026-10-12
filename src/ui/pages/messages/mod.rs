@@ -175,7 +175,7 @@ fn InboxList(folder: Folder) -> Element {
         aside { class: "dm-side", "aria-label": "Conversations",
             div { class: "dm-side-head",
                 h1 { "Messages" }
-                Link { class: "button button-ghost button-small", to: Route::Friends {}, "Friends" }
+                FriendsLink {}
             }
             nav { class: "dm-tabs", "aria-label": "Folders",
                 Link {
@@ -213,6 +213,22 @@ fn InboxList(folder: Folder) -> Element {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Friends live behind Messages now, so friend requests are counted here
+/// (and in the top bar's Messages badge).
+#[component]
+fn FriendsLink() -> Element {
+    let counts = use_server_future(|| async { api::conversations::inbox_counts().await.ok().flatten() })?;
+    let waiting = counts.read().flatten().map_or(0, |counts| counts.friend_requests);
+    rsx! {
+        Link { class: "button button-ghost button-small", to: Route::Friends {},
+            "Friends"
+            if waiting > 0 {
+                span { class: "dm-count", "aria-label": "{waiting} friend requests", "{waiting}" }
             }
         }
     }

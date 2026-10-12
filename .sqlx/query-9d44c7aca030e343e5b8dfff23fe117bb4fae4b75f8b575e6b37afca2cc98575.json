@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.author_id, u.username AS author_username,\n                  u.avatar_url AS author_avatar_url,\n                  p.kind AS \"kind: PostKind\", p.status AS \"status: PostStatus\",\n                  p.title, p.body, p.looking_for, p.image_url,\n                  (SELECT count(*) FROM post_likes l WHERE l.post_id = p.id) AS \"like_count!\",\n                  (SELECT count(*) FROM post_comments c WHERE c.post_id = p.id) AS \"comment_count!\",\n                  EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1) AS \"liked!\",\n                  p.created_at, p.updated_at\n           FROM posts p JOIN users u ON u.id = p.author_id\n           WHERE ($2::uuid IS NULL OR p.id = $2)\n             AND ($3::uuid IS NULL OR p.author_id = $3)\n             AND (p.status = 'open' OR $2 IS NOT NULL OR $3 IS NOT NULL)\n             AND ($4::post_kind IS NULL OR p.kind = $4)\n             AND ($5::text IS NULL OR p.search @@ websearch_to_tsquery('english', $5))\n             AND ($6::timestamptz IS NULL OR p.created_at < $6)\n             AND ($8::uuid[] IS NULL OR p.id = ANY($8))\n           ORDER BY p.created_at DESC\n           LIMIT $7",
+  "query": "SELECT p.id, p.author_id, u.username AS author_username,\n                  u.avatar_url AS author_avatar_url,\n                  p.kind AS \"kind: PostKind\", p.status AS \"status: PostStatus\",\n                  p.title, p.body, p.looking_for, p.image_url,\n                  (SELECT count(*) FROM post_likes l WHERE l.post_id = p.id) AS \"like_count!\",\n                  (SELECT count(*) FROM post_comments c WHERE c.post_id = p.id) AS \"comment_count!\",\n                  EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1) AS \"liked!\",\n                  COALESCE(p.author_id = $1, false) AS \"mine!\",\n                  p.board_id, b.name AS \"board_name?\",\n                  (SELECT count(*) FROM board_members m\n                   WHERE m.board_id = p.board_id AND m.joined_at IS NOT NULL) AS \"board_member_count!\",\n                  (SELECT CASE WHEN m.joined_at IS NULL THEN 'requested'\n                               WHEN m.user_id = b.owner_id THEN 'owner' ELSE 'member' END FROM board_members m\n                   WHERE m.board_id = p.board_id AND m.user_id = $1) AS board_membership,\n                  CASE WHEN b.owner_id = $1\n                       THEN (SELECT count(*) FROM board_members m\n                             WHERE m.board_id = p.board_id AND m.joined_at IS NULL AND m.declined_at IS NULL)\n                       ELSE 0 END AS \"board_pending_count!\",\n                  p.created_at, p.updated_at\n           FROM posts p\n           JOIN users u ON u.id = p.author_id\n           LEFT JOIN boards b ON b.id = p.board_id\n           WHERE ($2::uuid IS NULL OR p.id = $2)\n             AND ($3::uuid IS NULL OR p.author_id = $3)\n             AND (p.status = 'open' OR $2 IS NOT NULL OR $3 IS NOT NULL)\n             AND ($4::post_kind IS NULL OR p.kind = $4)\n             AND ($5::text IS NULL OR p.search @@ websearch_to_tsquery('english', $5))\n             AND ($6::timestamptz IS NULL OR p.created_at < $6)\n             AND ($8::uuid[] IS NULL OR p.id = ANY($8))\n           ORDER BY p.created_at DESC\n           LIMIT $7",
   "describe": {
     "columns": [
       {
@@ -98,11 +98,41 @@
       },
       {
         "ordinal": 13,
+        "name": "mine!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 14,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 15,
+        "name": "board_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 16,
+        "name": "board_member_count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 17,
+        "name": "board_membership",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 18,
+        "name": "board_pending_count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 19,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 14,
+        "ordinal": 20,
         "name": "updated_at",
         "type_info": "Timestamptz"
       }
@@ -151,9 +181,15 @@
       null,
       null,
       null,
+      null,
+      true,
+      false,
+      null,
+      null,
+      null,
       false,
       false
     ]
   },
-  "hash": "b38fa718c81913fac75f3a92b0cda8cbcbacc85851c39052eb3e4521379e46db"
+  "hash": "9d44c7aca030e343e5b8dfff23fe117bb4fae4b75f8b575e6b37afca2cc98575"
 }
