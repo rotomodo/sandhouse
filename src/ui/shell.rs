@@ -43,12 +43,15 @@ impl MyBoardsState {
     /// Refetches, after something that changes the list: a new board, a
     /// request answered.
     pub fn refresh(self) {
+        spawn(self.fetch());
+    }
+
+    /// `refresh`, for callers that wait on it.
+    pub async fn fetch(self) {
         let mut boards = self.boards;
-        spawn(async move {
-            if let Ok(fresh) = api::boards::my_boards().await {
-                boards.set(fresh);
-            }
-        });
+        if let Ok(fresh) = api::boards::my_boards().await {
+            boards.set(fresh);
+        }
     }
 
     /// Notes the board just opened as the one to come back to, as the server
@@ -164,12 +167,10 @@ fn Rail() -> Element {
                             }
                         }
                     }
-                    // Boards start from a post (see `pages::new_post`), like
-                    // the boards list's "Start a board".
                     li {
                         Link {
-                            class: if route == (Route::NewPost {}) { "rail-new rail-new-open" } else { "rail-new" },
-                            to: Route::NewPost {},
+                            class: if route == (Route::NewBoard {}) { "rail-new rail-new-open" } else { "rail-new" },
+                            to: Route::NewBoard {},
                             title: "Start a board",
                             "aria-label": "Start a board",
                             Icon { paths: icon::PLUS }

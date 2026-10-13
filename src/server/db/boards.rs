@@ -1,30 +1,31 @@
 //! Boards and their members. A `board_members` row with no `joined_at` is a
 //! request to join; the owner has a row like everyone else.
 
-use sqlx::{PgConnection, PgPool, types::Uuid};
+use sqlx::{PgPool, types::Uuid};
 
 use crate::models::{
     board::{Board, BoardSummary, JoinRequest, Membership, MyBoards},
     user::PublicUser,
 };
 
-/// Makes a board with `owner` as its first member. Takes a connection so it
-/// can share a transaction with the post it's made for.
-pub async fn create(db: &mut PgConnection, owner: Uuid, name: &str) -> sqlx::Result<Uuid> {
+/// Makes a board with `owner` as its first member.
+pub async fn create(db: &PgPool, owner: Uuid, name: &str) -> sqlx::Result<Uuid> {
+    let mut tx = db.begin().await?;
     let id = sqlx::query_scalar!(
         "INSERT INTO boards (owner_id, name) VALUES ($1, $2) RETURNING id",
         owner,
         name,
     )
-    .fetch_one(&mut *db)
+    .fetch_one(&mut *tx)
     .await?;
     sqlx::query!(
         "INSERT INTO board_members (board_id, user_id, joined_at) VALUES ($1, $2, now())",
         id,
         owner,
     )
-    .execute(&mut *db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(id)
 }
 

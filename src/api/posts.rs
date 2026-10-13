@@ -13,6 +13,7 @@ use crate::models::{
 #[cfg(feature = "server")]
 use crate::{
     models::{
+        board::Membership,
         event::EventKind,
         post::{POST_IMAGE_HOURLY_LIMIT, POST_IMAGE_MAX_BYTES, POST_IMAGE_SIDE, post_image_url},
     },
@@ -166,13 +167,17 @@ pub async fn get_post(id: Uuid) -> Result<Post, HttpError> {
     post.or_not_found("no such post")
 }
 
-/// With `with_board`, also makes a board for the project, named after the
-/// post, that people can ask to join from it.
+/// With `board`, links the post to a board of yours, which people can then
+/// ask to join from it.
 #[post("/api/posts", user: CurrentUser, state: Extension<AppState>)]
-pub async fn create_post(mut input: PostInput, with_board: bool) -> Result<Post, HttpError> {
+pub async fn create_post(mut input: PostInput, board: Option<Uuid>) -> Result<Post, HttpError> {
     input.normalize();
     input.validate().map_err(bad_request)?;
-    let id = db::posts::create(&state.db, user.0.id, &input, with_board).await.or_internal()?;
+    if let Some(board) = board {
+        let membership = db::boards::membership(&state.db, board, user.0.id).await.or_internal()?;
+        (membership == Some(Membership::Owner)).or_bad_request("you can only link a board you own")?;
+    }
+    let id = db::posts::create(&state.db, user.0.id, &input, board).await.or_internal()?;
     let post = db::posts::find(&state.db, Some(user.0.id), id).await.or_internal()?;
     post.or_internal_server_error("post vanished after insert")
 }

@@ -58,5 +58,5 @@ pub fn post_input(kind: PostKind, title: &str) -> PostInput {
 
 /// An open post by `author`.
 pub async fn post(db: &PgPool, author: Uuid, kind: PostKind, title: &str) -> Uuid {
-    db::posts::create(db, author, &post_input(kind, title), false).await.unwrap()
+    db::posts::create(db, author, &post_input(kind, title), None).await.unwrap()
 }

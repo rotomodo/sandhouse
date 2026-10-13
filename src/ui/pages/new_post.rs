@@ -1,7 +1,8 @@
 //! `/post`: write a post. What kind it is, a title, the description, tags
-//! for who you're looking for, optionally a picture, and whether to make a
-//! board for the project (on unless unticked); "Post" sends it and goes back
-//! to the feed, where it's now on top.
+//! for who you're looking for, optionally a picture, and optionally a board
+//! of yours for people to ask to join; "Post" sends it and goes back to the
+//! feed, where it's now on top. "Create board" opens `/boards/new` in a new
+//! tab, so the draft stays put.
 //!
 //! The picture uploads as soon as it's picked, so the preview is what the
 //! server made of it and posting doesn't wait on it. Unlike the account
@@ -9,14 +10,22 @@
 //! until it has loaded.
 
 use dioxus::prelude::*;
+use uuid::Uuid;
 
 use crate::{
     api,
     models::{
+        board::{Membership, MyBoards},
         post::{POST_IMAGE_MAX_BYTES, PostInput, PostKind},
         user::User,
     },
-    ui::{Route, components::Brand, error_text, pages::FeedQuery, shell::use_my_boards},
+    ui::{
+        Route,
+        components::Brand,
+        error_text,
+        pages::FeedQuery,
+        shell::use_my_boards,
+    },
 };
 
 #[component]
@@ -38,7 +47,6 @@ pub fn NewPost() -> Element {
     rsx! {
         document::Title { "New post · SandHouse" }
         main { class: "compose-page",
-            Brand {}
             h1 { "New post" }
             {body}
             Link { class: "button button-ghost compose-back", to: Route::Feed { query: FeedQuery::default() }, "Back to the feed" }
@@ -55,8 +63,7 @@ fn Composer(user: User) -> Element {
     // A tag still being typed; `submit` counts it too.
     let tag_draft = use_signal(String::new);
     let image_url = use_signal(|| None::<String>);
-    let mut with_board = use_signal(|| true);
-    let my_boards = use_my_boards();
+    let board = use_signal(|| None::<Uuid>);
     let uploading = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let mut posting = use_signal(|| false);
@@ -95,11 +102,8 @@ fn Composer(user: User) -> Element {
         error.set(None);
         posting.set(true);
         spawn(async move {
-            match api::posts::create_post(input, with_board()).await {
-                Ok(post) => {
-                    if post.board.is_some() {
-                        my_boards.refresh();
-                    }
+            match api::posts::create_post(input, board()).await {
+                Ok(_) => {
                     navigator().push(Route::Feed { query: FeedQuery::default() });
                 }
                 Err(err) => {
@@ -163,19 +167,7 @@ fn Composer(user: User) -> Element {
 
             ImageField { image_url, uploading, enabled: hydrated() }
 
-            label { class: "compose-check",
-                input {
-                    r#type: "checkbox",
-                    name: "with_board",
-                    checked: with_board(),
-                    "aria-describedby": "post-board-hint",
-                    onchange: move |evt| with_board.set(evt.checked()),
-                }
-                "Create a board for this project"
-            }
-            p { id: "post-board-hint", class: "form-hint",
-                "People can ask to join it from your post, and you choose who gets in."
-            }
+            BoardField { board }
 
             if let Some(err) = error() {
                 p { class: "form-error", role: "alert", "{err}" }
@@ -188,6 +180,60 @@ fn Composer(user: User) -> Element {
             }
         }
     }
+}
+
+/// Which of your boards the post links, if any, and a button that starts
+/// one in a new tab. Coming back to this tab refetches your boards, and picks
+/// the one you just made if none is picked yet.
+#[component]
+fn BoardField(board: Signal<Option<Uuid>>) -> Element {
+    let mut board = board;
+    let my_boards = use_my_boards();
+    let owned = owned_boards(my_boards.boards.read().as_ref());
+
+    use_future(move || async move {
+        let mut shown = document::eval(
+            "document.addEventListener('visibilitychange', () => { if (!document.hidden) dioxus.send(true); });",
+        );
+        while shown.recv::<bool>().await.is_ok() {
+            let before = owned_boards(my_boards.boards.peek().as_ref());
+            my_boards.fetch().await;
+            let after = owned_boards(my_boards.boards.peek().as_ref());
+            if board.peek().is_none()
+                && let Some((id, _)) = after.into_iter().rev().find(|new| !before.contains(new))
+            {
+                board.set(Some(id));
+            }
+        }
+    });
+
+    rsx! {
+        label { r#for: "post-board", "Board (optional)" }
+        div { class: "compose-board",
+            select {
+                id: "post-board",
+                name: "board",
+                onchange: move |evt| board.set(evt.value().parse().ok()),
+                option { value: "", selected: board().is_none(), "None" }
+                for (id, name) in owned {
+                    option { key: "{id}", value: "{id}", selected: board() == Some(id), "{name}" }
+                }
+            }
+            Link { class: "button button-ghost", to: Route::NewBoard {}, new_tab: true, "Create board" }
+        }
+    }
+}
+
+/// The boards you own, the only ones a post can link, oldest first.
+fn owned_boards(mine: Option<&MyBoards>) -> Vec<(Uuid, String)> {
+    let Some(mine) = mine else {
+        return Vec::new();
+    };
+    mine.boards
+        .iter()
+        .filter(|board| board.membership == Membership::Owner)
+        .map(|board| (board.id, board.name.clone()))
+        .collect()
 }
 
 /// Tags as chips, plus a box for the next one: Enter or a comma adds it,

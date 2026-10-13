@@ -1,5 +1,5 @@
-/* The new-post page: one card holding the composer. Laid out like the
-   account page; its signed-out card borrows .account-signed-out. */
+/* The new-post and new-board pages: one card holding the form. Laid out
+   like the account page; the signed-out card borrows .account-signed-out. */
 .compose-page {
   max-width: 640px;
   margin: 0 auto;
@@ -10,6 +10,8 @@
 }
 .compose-page > .brand { align-self: center; }
 .compose-page > h1 { font-size: clamp(26px, 5vw, 32px); }
+/* Under the heading, pulled up against it. */
+.compose-intro { margin: -12px 0 0; color: var(--muted); }
 .compose-back { align-self: center; }
 
 .compose-note { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
@@ -83,6 +85,7 @@
 }
 
 /* "Create a board": a checkbox with its words beside it, not above. */
-.form .compose-check { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 14px; color: var(--text); cursor: pointer; }
-.form .compose-check input { width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--accent); box-shadow: none; }
-.compose-check + .form-hint { margin: 0 0 8px 24px; }
+/* The board picker, with "Create board" beside it. */
+.compose-board { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.form .compose-board select { flex: 1; min-width: 0; margin: 0; }
+.form .compose-board .button { flex: none; margin: 0; }

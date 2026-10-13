@@ -37,11 +37,11 @@ pub fn Boards() -> Element {
             div { class: "card boards-empty",
                 h2 { "No boards yet" }
                 p {
-                    "A board is where a project's people work together. Post about something you're making "
-                    "to start one, or ask to join someone else's."
+                    "A board is a place to collaborate: take notes, assign tasks, and more. Start one for "
+                    "something you're making, or ask to join someone else's."
                 }
                 div { class: "boards-empty-actions",
-                    Link { class: "button button-primary", to: Route::NewPost {}, "Start a board" }
+                    Link { class: "button button-primary", to: Route::NewBoard {}, "Start a board" }
                     Link { class: "button button-ghost", to: Route::Feed { query: FeedQuery::default() }, "Find a board to join" }
                 }
             }
@@ -62,7 +62,7 @@ pub fn Boards() -> Element {
             div { class: "boards-head",
                 h1 { "Your boards" }
                 if has_boards {
-                    Link { class: "button button-ghost button-small", to: Route::NewPost {}, "Start a board" }
+                    Link { class: "button button-ghost button-small", to: Route::NewBoard {}, "Start a board" }
                 }
             }
             {body}

@@ -8,7 +8,7 @@ mod shell;
 
 use crate::{api, models::account::Theme};
 use pages::{
-    Account, AccountInfo, AccountLayout, BoardPage, Boards, Feed, FeedQuery, Friends, Inbox, MessagesLayout, NewMessage, NewPost, NotFound,
+    Account, AccountInfo, AccountLayout, BoardPage, Boards, Feed, FeedQuery, Friends, Inbox, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound,
     Preferences, Profile, Requests, SignIn, Thread,
 };
 use shell::{Home, Shell};
@@ -78,6 +78,8 @@ enum Route {
         Friends {},
         #[route("/boards")]
         Boards {},
+        #[route("/boards/new")]
+        NewBoard {},
         #[route("/boards/:id")]
         BoardPage { id: Uuid },
         #[route("/signin?:error")]

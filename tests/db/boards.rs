@@ -1,5 +1,5 @@
-//! `db::boards`, and boards as posts show them: made with a post, asking to
-//! join, and the owner letting people in or not.
+//! `db::boards`, and boards as posts show them: starting one, linking it
+//! from a post, asking to join, and the owner letting people in or not.
 
 use ant::{
     models::{
@@ -12,10 +12,11 @@ use sqlx::{PgPool, types::Uuid};
 
 use crate::{post_input, user};
 
-/// A post by `author` with a board, and the board's id.
+/// A board by `author` and a post linking it, named alike: the post's id,
+/// then the board's.
 async fn post_with_board(pool: &PgPool, author: Uuid, title: &str) -> (Uuid, Uuid) {
-    let post = db::posts::create(pool, author, &post_input(PostKind::Game, title), true).await.unwrap();
-    let board = seen_by(pool, None, post).await.board.expect("made with a board").id;
+    let board = boards::create(pool, author, title).await.unwrap();
+    let post = db::posts::create(pool, author, &post_input(PostKind::Game, title), Some(board)).await.unwrap();
     (post, board)
 }
 
@@ -28,7 +29,22 @@ async fn page(pool: &PgPool, viewer: Uuid, board: Uuid) -> Board {
 }
 
 #[sqlx::test]
-async fn a_post_can_come_with_a_board_its_author_owns(pool: PgPool) {
+async fn a_new_board_has_its_owner_as_its_only_member(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+
+    let page = page(&pool, maya.id, board).await;
+    assert_eq!(page.name, "Co-op puzzle game");
+    assert_eq!(page.owner.id, maya.id);
+    assert_eq!(page.members.iter().map(|m| m.id).collect::<Vec<_>>(), [maya.id]);
+    assert_eq!(page.membership, Membership::Owner);
+
+    let mine = boards::mine(&pool, maya.id).await.unwrap();
+    assert_eq!(mine.boards.iter().map(|b| b.id).collect::<Vec<_>>(), [board]);
+}
+
+#[sqlx::test]
+async fn a_post_can_link_a_board(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let (post, board) = post_with_board(&pool, maya.id, "Co-op puzzle game").await;
 
@@ -41,7 +57,7 @@ async fn a_post_can_come_with_a_board_its_author_owns(pool: PgPool) {
     assert_eq!(page.owner.id, maya.id);
     assert_eq!(page.members.len(), 1);
 
-    let plain = db::posts::create(&pool, maya.id, &post_input(PostKind::Art, "Mural"), false).await.unwrap();
+    let plain = db::posts::create(&pool, maya.id, &post_input(PostKind::Art, "Mural"), None).await.unwrap();
     assert!(seen_by(&pool, Some(maya.id), plain).await.board.is_none());
 }
 
@@ -120,7 +136,7 @@ async fn members_can_leave_but_owners_cant(pool: PgPool) {
 async fn posts_know_whose_they_are(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
-    let post = db::posts::create(&pool, maya.id, &post_input(PostKind::Art, "Mural"), false).await.unwrap();
+    let post = db::posts::create(&pool, maya.id, &post_input(PostKind::Art, "Mural"), None).await.unwrap();
 
     assert!(seen_by(&pool, Some(maya.id), post).await.mine);
     assert!(!seen_by(&pool, Some(jonah.id), post).await.mine);

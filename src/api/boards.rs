@@ -1,5 +1,6 @@
-//! Boards: see one, ask to join, and (for the owner) let people in. Boards
-//! are made along with a post for now (`posts::create_post`).
+//! Boards: start one, see one, ask to join, and (for the owner) let people
+//! in. A post can link a board of yours (`posts::create_post`), so people
+//! can ask to join from it.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -7,10 +8,12 @@ use uuid::Uuid;
 use crate::models::board::{Board, Membership, MyBoards};
 
 #[cfg(feature = "server")]
+use crate::models::board::validate_name;
+#[cfg(feature = "server")]
 use crate::server::{
     auth::session::{CurrentUser, MaybeUser},
     db,
-    error::OrInternal,
+    error::{OrInternal, bad_request},
     state::AppState,
 };
 #[cfg(feature = "server")]
@@ -23,6 +26,14 @@ pub async fn my_boards() -> Result<Option<MyBoards>, HttpError> {
         Some(user) => db::boards::mine(&state.db, user.id).await.or_internal().map(Some),
         None => Ok(None),
     }
+}
+
+/// Starts a board with you as its owner, and returns its id.
+#[post("/api/boards", user: CurrentUser, state: Extension<AppState>)]
+pub async fn create_board(name: String) -> Result<Uuid, HttpError> {
+    let name = name.trim();
+    validate_name(name).map_err(bad_request)?;
+    db::boards::create(&state.db, user.0.id, name).await.or_internal()
 }
 
 /// A board's page. For a member, opening it also makes it the board the

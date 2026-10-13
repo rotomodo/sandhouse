@@ -1,6 +1,6 @@
 //! Boards: where a project's people work together. For now, a name, an
-//! owner and members. People ask to join (usually from a post about the
-//! board) and the owner lets them in.
+//! owner and members. Anyone can start one; people ask to join (usually
+//! from a post the owner linked it to) and the owner lets them in.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -81,10 +81,16 @@ pub struct JoinRequest {
 
 pub const MAX_NAME: usize = 120;
 
-/// A name for a board made along with a post: the post's title, which fits
-/// already (titles are shorter), trimmed.
-pub fn name_from_title(title: &str) -> String {
-    title.trim().chars().take(MAX_NAME).collect()
+/// Checks a new board's name, already trimmed. The browser and the server
+/// both run it.
+pub fn validate_name(name: &str) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("give the board a name".into());
+    }
+    if name.chars().count() > MAX_NAME {
+        return Err(format!("names are at most {MAX_NAME} characters"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -92,9 +98,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_fit() {
-        assert_eq!(name_from_title("  Co-op puzzle game "), "Co-op puzzle game");
-        assert_eq!(name_from_title(&"x".repeat(200)).chars().count(), MAX_NAME);
+    fn names_need_something_and_must_fit() {
+        assert!(validate_name("Co-op puzzle game").is_ok());
+        assert!(validate_name("").is_err());
+        assert!(validate_name(&"x".repeat(MAX_NAME)).is_ok());
+        assert!(validate_name(&"x".repeat(MAX_NAME + 1)).is_err());
     }
 
     #[test]

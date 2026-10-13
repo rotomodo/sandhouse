@@ -227,7 +227,7 @@ fn BoardSwitcher(id: Uuid, name: String) -> Element {
                     Icon { paths: icon::GRID, size: 18 }
                     span { class: "board-switch-name", "All boards" }
                 }
-                Link { class: "board-switch-item", to: Route::NewPost {},
+                Link { class: "board-switch-item", to: Route::NewBoard {},
                     Icon { paths: icon::PLUS, size: 18 }
                     span { class: "board-switch-name", "Start a board" }
                 }

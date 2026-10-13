@@ -3,7 +3,7 @@ use sqlx::{PgPool, types::Uuid};
 
 use crate::{
     models::{
-        board::{self, BoardSummary},
+        board::BoardSummary,
         post::{Post, PostInput, PostKind, PostStatus},
         user::PublicUser,
     },
@@ -199,14 +199,8 @@ pub async fn author_and_status(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(Uu
     Ok(row.map(|r| (r.author_id, r.status)))
 }
 
-/// With `with_board`, also makes a board named after the post, owned by its
-/// author, and links the two.
-pub async fn create(db: &PgPool, author: Uuid, input: &PostInput, with_board: bool) -> sqlx::Result<Uuid> {
-    let mut tx = db.begin().await?;
-    let board = match with_board {
-        true => Some(boards::create(&mut tx, author, &board::name_from_title(&input.title)).await?),
-        false => None,
-    };
+/// Links the post to `board` if given; callers check the author owns it.
+pub async fn create(db: &PgPool, author: Uuid, input: &PostInput, board: Option<Uuid>) -> sqlx::Result<Uuid> {
     let id = sqlx::query_scalar!(
         "INSERT INTO posts (author_id, kind, title, body, looking_for, image_url, board_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -219,9 +213,8 @@ pub async fn create(db: &PgPool, author: Uuid, input: &PostInput, with_board: bo
         input.image_url,
         board,
     )
-    .fetch_one(&mut *tx)
+    .fetch_one(db)
     .await?;
-    tx.commit().await?;
     Ok(id)
 }
 
