@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO email_verifications (token_hash, user_id, email, expires_at)\n         VALUES ($1, $2, $3, now() + make_interval(hours => $4))\n         ON CONFLICT (user_id) DO UPDATE\n         SET token_hash = EXCLUDED.token_hash, email = EXCLUDED.email,\n             created_at = now(), expires_at = EXCLUDED.expires_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2cdd74720d91e4eb30bc06250d77b3c8a0b9286e00ea3f2cf1f3c73377aa5d33"
+}
