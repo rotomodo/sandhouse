@@ -50,10 +50,12 @@ pub async fn state() -> anyhow::Result<AppState> {
     Ok(AppState {
         db,
         google: Google::from_env(&public_url).await,
+        mailer: Mailer::from_env(),
         cookie_key: Key::generate(),
         secure_cookies: public_url.starts_with("https://"),
         link_icons: IconClient::new()?,
         embedder,
+        public_url,
     })
 }
 
