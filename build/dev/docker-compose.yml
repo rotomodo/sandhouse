@@ -96,7 +96,7 @@ services:
   # Dev SMTP server: accepts every email the app sends and keeps it in a web
   # inbox instead of delivering it, so sign-ups work with any made-up address.
   mailpit:
-    image: axllent/mailpit:v1.27
+    image: axllent/mailpit:v1.31
     container_name: ant_dev_mailpit
     restart: unless-stopped
     ports:

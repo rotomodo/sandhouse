@@ -58,8 +58,8 @@ enum Route {
         #[layout(AccountLayout)]
             #[route("/account?:notice")]
             Account { notice: String },
-            #[route("/account/info")]
-            AccountInfo {},
+            #[route("/account/info?:notice")]
+            AccountInfo { notice: String },
             #[route("/account/preferences")]
             Preferences {},
         #[end_layout]
