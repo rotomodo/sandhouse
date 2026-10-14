@@ -24,12 +24,12 @@ use sqlx::types::Uuid;
 use crate::{
     models::{
         account::EmailNotice,
-        auth::{self, AuthError, PASSWORD_MAX_CHARS},
+        auth::{self, AuthError, PASSWORD_MAX_CHARS, ResetError},
         user::User,
     },
     server::{
         auth::{
-            password,
+            password, reset,
             session::{self, SESSION_COOKIE},
             verification,
         },
@@ -52,6 +52,8 @@ pub fn router() -> Router<AppState> {
         .route("/login", post(login))
         .route("/logout", post(logout))
         .route("/verify", get(verify))
+        .route("/password/forgot", post(forgot_password))
+        .route("/password/reset", post(reset_password))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -268,6 +270,63 @@ async fn verify(State(state): State<AppState>, Query(params): Query<VerifyParams
         None => EmailNotice::LinkDead,
     };
     Ok(Redirect::to(&format!("/account/info?notice={}", notice.slug())))
+}
+
+#[derive(Deserialize)]
+struct ForgotForm {
+    email: String,
+}
+
+/// The "Forgot password?" form. Always lands on the same "check your inbox"
+/// page, so it can't be used to find out who has an account.
+async fn forgot_password(State(state): State<AppState>, Form(form): Form<ForgotForm>) -> Result<Redirect, ApiError> {
+    let sent = Redirect::to("/forgot?sent=1");
+    let email = form.email.trim();
+    if auth::check_email(email).is_err() {
+        return Ok(sent);
+    }
+    if let Some(user) = db::password_resets::find_user_by_email(&state.db, email).await? {
+        reset::send_link(&state, &user).await?;
+    }
+    Ok(sent)
+}
+
+#[derive(Deserialize)]
+struct ResetForm {
+    token: String,
+    password: String,
+}
+
+/// The form on the page a reset link opens. Sets the new password, signs out
+/// every session (see `db::password_resets::consume`), and signs this browser
+/// in.
+async fn reset_password(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Form(form): Form<ResetForm>,
+) -> Result<(CookieJar, Redirect), ApiError> {
+    let token = form.token.trim();
+    // Ours are 43 characters of URL-safe base64; anything else can't be live,
+    // and must not be echoed into the redirect below.
+    let well_formed = token.len() <= 64 && token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if !well_formed {
+        return Ok((jar, Redirect::to(&format!("/reset?error={}", ResetError::LinkDead.slug()))));
+    }
+    if auth::check_password(&form.password).is_err() {
+        // Back to the form with the token, which is still unused.
+        let back = format!("/reset?token={token}&error={}", ResetError::BadPassword.slug());
+        return Ok((jar, Redirect::to(&back)));
+    }
+
+    let hash = password::hash(form.password).await?;
+    let token_hash = session::hash_token(token);
+    let Some(user) = db::password_resets::consume(&state.db, &token_hash, &hash).await? else {
+        return Ok((jar, Redirect::to(&format!("/reset?error={}", ResetError::LinkDead.slug()))));
+    };
+    let jar = start_session(&state, jar, user.id).await?;
+    tracing::info!(user_id = %user.id, "reset password");
+
+    Ok((jar, Redirect::to(landing(&user))))
 }
 
 async fn login(
