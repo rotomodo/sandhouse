@@ -111,6 +111,9 @@ fn EmailForm(user: Signal<User>, has_password: Signal<bool>, note: &'static str)
                 },
             }
             p { id: "email-hint", class: "form-hint", "{note}" }
+            if !user.read().email_verified && unchanged {
+                ResendLink {}
+            }
             // Only when it's about to change, to keep the form short.
             if has_password() && !unchanged {
                 label { r#for: "email-password", "Current password" }
