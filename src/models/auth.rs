@@ -46,6 +46,37 @@ impl AuthError {
     }
 }
 
+/// Why the reset-password form was turned away. The server redirects to
+/// `/reset?error=<slug>` (plus the token, when it's still good), so only
+/// these fixed messages reach the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResetError {
+    BadPassword,
+    /// Unknown, used, expired, or sent to an address the account has since
+    /// changed. The fix is the same for all: ask for another.
+    LinkDead,
+}
+
+impl ResetError {
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::BadPassword => "password",
+            Self::LinkDead => "link",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        [Self::BadPassword, Self::LinkDead].into_iter().find(|err| err.slug() == slug)
+    }
+
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::BadPassword => AuthError::BadPassword.message(),
+            Self::LinkDead => "That link has expired or was already used. Ask for a new one below.",
+        }
+    }
+}
+
 /// A plausible address: something@something, no spaces. Whether it's real is
 /// for a verification email to find out.
 pub fn check_email(email: &str) -> Result<(), AuthError> {
