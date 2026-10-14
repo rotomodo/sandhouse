@@ -39,8 +39,11 @@ pub(super) fn SidePanel(query: FeedQuery, open: Signal<bool>) -> Element {
             }
             div { id: "feed-side-body", class: "feed-side-body", hidden: !open(),
                 // Keyed so it shows the new text after navigating, say on
-                // "Clear search and filters".
-                SearchBox { key: "{query.text}", query: query.clone() }
+                // "Clear search and filters". In a list of one, since Dioxus
+                // ignores the key of a lone component.
+                for query in [query.clone()] {
+                    SearchBox { key: "{query.text}", query }
+                }
 
                 section { class: "side-section",
                     h3 { class: "side-heading", "Kind" }

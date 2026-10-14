@@ -33,8 +33,11 @@ pub fn TopBar(query: FeedQuery) -> Element {
         header { class: "topbar",
             Brand {}
             // Keyed so it shows the new text after navigating, say on
-            // "Clear search and filters".
-            SearchBox { key: "{query.text}", query }
+            // "Clear search and filters". In a list of one, since Dioxus
+            // ignores the key of a lone component.
+            for query in [query] {
+                SearchBox { key: "{query.text}", query }
+            }
             AccountMenu {}
         }
         VerifyEmailBanner {}

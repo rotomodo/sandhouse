@@ -38,8 +38,13 @@ pub fn Feed(query: FeedQuery) -> Element {
             main { class: "feed",
                 Filters { query: query.clone() }
                 // Keyed on the query, so a new search starts from a fresh
-                // first page instead of appending to the old one.
-                PostList { key: "{query}", query: query.clone() }
+                // first page instead of appending to the old one. Dioxus
+                // only looks at keys among a list's items, hence the list of
+                // one; a key on a lone component is ignored, and the old
+                // results would stay.
+                for query in [query.clone()] {
+                    PostList { key: "{query}", query }
+                }
             }
             Footer {}
             SidePanel { query, open: side_open }

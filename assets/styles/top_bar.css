@@ -18,7 +18,7 @@
 .nav-account { display: flex; align-items: center; gap: 10px; flex: none; }
 .nav-account .button { padding: 6px 12px; font-size: 13px; }
 /* The avatar, linking to /account. */
-.nav-avatar { display: flex; border-radius: 50%; }
+.nav-avatar { display: flex; border-radius: 50%; margin-left: 4px; }
 .nav-avatar:hover .avatar-img,
 .nav-avatar:focus-visible .avatar-img { box-shadow: 0 0 0 2px var(--accent); }
 .nav-avatar:focus-visible { outline: none; }
