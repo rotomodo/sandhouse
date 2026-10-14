@@ -236,8 +236,29 @@ async fn register(
     };
     let jar = start_session(&state, jar, user.id).await?;
     tracing::info!(user_id = %user.id, "signed up with a password");
+    verification::send_link(&state, &user).await?;
 
     Ok((jar, Redirect::to(landing(&user))))
+}
+
+#[derive(Deserialize)]
+struct VerifyParams {
+    token: Option<String>,
+}
+
+/// The link in a verification email. Works signed in or out (it may be
+/// opened on another device); either way it lands on the account page with
+/// how it went.
+async fn verify(State(state): State<AppState>, Query(params): Query<VerifyParams>) -> Result<Redirect, ApiError> {
+    let token = params.token.unwrap_or_default();
+    let notice = match db::email_verifications::consume(&state.db, &session::hash_token(&token)).await? {
+        Some(user) => {
+            tracing::info!(user_id = %user.id, "verified email");
+            EmailNotice::Verified
+        }
+        None => EmailNotice::LinkDead,
+    };
+    Ok(Redirect::to(&format!("/account/info?notice={}", notice.slug())))
 }
 
 async fn login(
