@@ -236,7 +236,11 @@ async fn register(
     };
     let jar = start_session(&state, jar, user.id).await?;
     tracing::info!(user_id = %user.id, "signed up with a password");
-    verification::send_link(&state, &user).await?;
+    // The account exists either way; a link that failed can be resent from
+    // the account page.
+    if let Err(err) = verification::send_link(&state, &user).await {
+        tracing::error!(user_id = %user.id, "storing a verification link failed: {err}");
+    }
 
     Ok((jar, Redirect::to(landing(&user))))
 }
