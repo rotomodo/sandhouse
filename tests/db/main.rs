@@ -18,6 +18,7 @@ mod email_verifications;
 mod friends;
 mod link_sites;
 mod pages;
+mod password_resets;
 mod posts;
 mod users;
 mod work_items;
