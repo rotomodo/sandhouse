@@ -45,9 +45,10 @@ pub fn AccountInfo(notice: String) -> Element {
 #[component]
 fn SignInSection(user: Signal<User>, has_password: Signal<bool>, google_linked: bool) -> Element {
     let email_note = match (user.read().email_verified, google_linked) {
-        (true, _) => "Verified by Google.",
-        (false, true) => "Not verified. Signing in with Google under this address will verify it.",
-        (false, false) => "Not verified yet.",
+        (true, true) => "Confirmed.",
+        (true, false) => "Confirmed.",
+        (false, true) => "Not confirmed yet. Open the link we emailed you, or sign in with Google under this address.",
+        (false, false) => "Not confirmed yet. Open the link we emailed you.",
     };
 
     rsx! {
