@@ -1,0 +1,12 @@
+# LF everywhere, whatever the checkout's platform. Windows checkouts
+# otherwise get CRLF, which breaks the shell scripts the dev containers run
+# (`bash\r: not found`) and changes migration checksums, so sqlx refuses a
+# database those migrations were applied to.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.onnx binary

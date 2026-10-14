@@ -23,6 +23,18 @@
 .nav-avatar:focus-visible .avatar-img { box-shadow: 0 0 0 2px var(--accent); }
 .nav-avatar:focus-visible { outline: none; }
 
+/* Under the bar while the account's email is unverified. */
+.verify-banner {
+  margin: 0 calc(-1 * var(--gutter));
+  padding: 8px var(--gutter);
+  font-size: 13px;
+  text-align: center;
+  color: var(--text-2);
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border);
+}
+.verify-banner a { color: var(--accent); font-weight: 500; }
+
 /* Phones: search gets its own row under the brand and buttons. */
 @media (max-width: 640px) {
   .topbar { flex-wrap: wrap; }

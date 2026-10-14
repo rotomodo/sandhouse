@@ -29,6 +29,7 @@ pub fn SignIn(error: String) -> Element {
                     maxlength: "{PASSWORD_MAX_CHARS}",
                     required: true,
                 }
+                Link { class: "auth-forgot", to: Route::ForgotPassword { sent: String::new() }, "Forgot password?" }
                 button { class: "button button-primary auth-submit", r#type: "submit", "Sign in" }
             }
             p { class: "auth-switch",

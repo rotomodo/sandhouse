@@ -1,6 +1,8 @@
 //! Sign-in: Google, or email and password, both ending in a server-side
-//! session; and verifying the emails Google doesn't vouch for.
+//! session; verifying the emails Google doesn't vouch for; and resetting
+//! forgotten passwords.
 pub mod google;
 pub mod password;
+pub mod reset;
 pub mod session;
 pub mod verification;

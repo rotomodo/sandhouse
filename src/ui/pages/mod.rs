@@ -8,6 +8,7 @@ mod messages;
 mod new_board;
 mod new_post;
 mod not_found;
+mod password_reset;
 mod profile;
 mod signin;
 
@@ -21,5 +22,6 @@ pub(crate) use messages::try_use_inbox;
 pub use new_board::NewBoard;
 pub use new_post::NewPost;
 pub use not_found::NotFound;
+pub use password_reset::{ForgotPassword, ResetPassword};
 pub use profile::Profile;
 pub use signin::{SignIn, SignUp};

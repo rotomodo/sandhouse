@@ -171,6 +171,7 @@ pub async fn get_post(id: Uuid) -> Result<Post, HttpError> {
 /// ask to join from it.
 #[post("/api/posts", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_post(mut input: PostInput, board: Option<Uuid>) -> Result<Post, HttpError> {
+    user.require_verified()?;
     input.normalize();
     input.validate().map_err(bad_request)?;
     if let Some(board) = board {
@@ -187,6 +188,7 @@ pub async fn create_post(mut input: PostInput, board: Option<Uuid>) -> Result<Po
 /// it (see `server::images`), so what's stored is never what was sent.
 #[post("/api/post-images", user: CurrentUser, state: Extension<AppState>)]
 pub async fn upload_post_image(file: FileStream) -> Result<String, HttpError> {
+    user.require_verified()?;
     let recent = db::post_images::uploaded_last_hour(&state.db, user.0.id).await.or_internal()?;
     if recent >= POST_IMAGE_HOURLY_LIMIT {
         return Err(HttpError::new(
@@ -282,6 +284,7 @@ pub async fn list_comments(id: Uuid) -> Result<Vec<Comment>, HttpError> {
 
 #[post("/api/posts/{id}/comments", user: CurrentUser, state: Extension<AppState>)]
 pub async fn add_comment(id: Uuid, body: String) -> Result<Comment, HttpError> {
+    user.require_verified()?;
     let body = body.trim();
     Comment::validate_body(body).map_err(bad_request)?;
     let exists = db::posts::author_and_status(&state.db, id).await.or_internal()?;

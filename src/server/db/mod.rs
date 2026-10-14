@@ -13,6 +13,7 @@ pub mod events;
 pub mod friends;
 pub mod link_sites;
 pub mod pages;
+pub mod password_resets;
 pub mod passwords;
 pub mod post_images;
 pub mod posts;

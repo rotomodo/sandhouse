@@ -47,6 +47,7 @@ pub async fn list_messages(id: Uuid, before: Option<DateTime<Utc>>) -> Result<Ve
 
 #[post("/api/conversations/{id}/messages", user: CurrentUser, state: Extension<AppState>)]
 pub async fn send_message(id: Uuid, body: String) -> Result<Message, HttpError> {
+    user.require_verified()?;
     let body = body.trim();
     Message::validate_body(body).map_err(bad_request)?;
     send_checked(&state, id, user.0.id, body).await
@@ -56,6 +57,7 @@ pub async fn send_message(id: Uuid, body: String) -> Result<Message, HttpError> 
 /// Returns the conversation's id.
 #[post("/api/conversations/start", user: CurrentUser, state: Extension<AppState>)]
 pub async fn start_conversation(to: Uuid, body: String) -> Result<Uuid, HttpError> {
+    user.require_verified()?;
     let body = body.trim();
     Message::validate_body(body).map_err(bad_request)?;
     (to != user.0.id).or_bad_request("that's you")?;

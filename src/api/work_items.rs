@@ -36,6 +36,7 @@ pub async fn get_work_item(board: Uuid, number: i32) -> Result<WorkItem, HttpErr
 /// Adds an item with the board's next number.
 #[post("/api/boards/{board}/items", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_work_item(board: Uuid, input: WorkItemInput) -> Result<WorkItem, HttpError> {
+    user.require_verified()?;
     let input = checked(&state, board, user.0.id, input).await?;
     let number = db::work_items::create(&state.db, board, user.0.id, &input).await.or_internal()?;
     let item = db::work_items::find(&state.db, board, number).await.or_internal()?;

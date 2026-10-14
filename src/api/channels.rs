@@ -33,6 +33,7 @@ pub const PAGE_SIZE: i64 = 50;
 /// (see `Channel::normalize_name`).
 #[post("/api/boards/{board}/channels", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_channel(board: Uuid, kind: ChannelKind, name: String) -> Result<Channel, HttpError> {
+    user.require_verified()?;
     let membership = ensure_member(&state, board, user.0.id).await?;
     (membership == Membership::Owner).or_forbidden("only the board's owner can add channels")?;
     let name = Channel::normalize_name(kind, &name);
@@ -65,6 +66,7 @@ pub async fn list_channel_messages(
 
 #[post("/api/boards/{board}/channels/{channel}/messages", user: CurrentUser, state: Extension<AppState>)]
 pub async fn send_channel_message(board: Uuid, channel: Uuid, body: String) -> Result<ChannelMessage, HttpError> {
+    user.require_verified()?;
     let body = body.trim();
     ChannelMessage::validate_body(body).map_err(bad_request)?;
     ensure_text_channel(&state, board, channel, user.0.id).await?;
@@ -82,6 +84,7 @@ pub async fn delete_channel_message(board: Uuid, channel: Uuid, message: Uuid) -
 /// Puts you in a voice channel, and out of any other you're in.
 #[post("/api/boards/{board}/channels/{channel}/voice/join", user: CurrentUser, state: Extension<AppState>)]
 pub async fn join_voice(board: Uuid, channel: Uuid) -> Result<(), HttpError> {
+    user.require_verified()?;
     ensure_member(&state, board, user.0.id).await?;
     let found = db::channels::find(&state.db, board, channel).await.or_internal()?;
     let found = found.or_not_found("no such channel")?;

@@ -32,6 +32,7 @@ pub async fn my_boards() -> Result<Option<MyBoards>, HttpError> {
 /// Starts a board with you as its owner, and returns its id.
 #[post("/api/boards", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_board(name: String) -> Result<Uuid, HttpError> {
+    user.require_verified()?;
     let name = name.trim();
     validate_name(name).map_err(bad_request)?;
     db::boards::create(&state.db, user.0.id, name).await.or_internal()
@@ -55,6 +56,7 @@ pub async fn get_board(id: Uuid) -> Result<Board, HttpError> {
 /// it, or already asked, it changes nothing.
 #[post("/api/boards/{id}/join", user: CurrentUser, state: Extension<AppState>)]
 pub async fn join_board(id: Uuid) -> Result<Membership, HttpError> {
+    user.require_verified()?;
     let membership = db::boards::membership(&state.db, id, user.0.id).await.or_internal()?;
     match membership.or_not_found("no such board")? {
         Membership::None => {

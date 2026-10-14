@@ -37,6 +37,7 @@ pub async fn get_page(board: Uuid, page: Uuid) -> Result<Page, HttpError> {
 /// Adds an empty page, under `parent` if given, and returns its id.
 #[post("/api/boards/{board}/pages", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_page(board: Uuid, parent: Option<Uuid>, title: String) -> Result<Uuid, HttpError> {
+    user.require_verified()?;
     ensure_member(&state, board, user.0.id).await?;
     let title = title.trim();
     Page::validate(title, "").map_err(bad_request)?;

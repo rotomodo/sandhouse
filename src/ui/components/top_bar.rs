@@ -33,6 +33,27 @@ pub fn TopBar(query: FeedQuery) -> Element {
             SearchBox { key: "{query.text}", query }
             AccountMenu {}
         }
+        VerifyEmailBanner {}
+    }
+}
+
+/// A strip under the bar for signed-in users whose email isn't verified yet:
+/// posting, messaging, friending and boards wait on it (see
+/// `CurrentUser::require_verified`), so say so before they try.
+#[component]
+fn VerifyEmailBanner() -> Element {
+    // Resolved during server rendering, like `AccountMenu`, so it never
+    // pops in after the page loads.
+    let user = use_server_future(api::current_user)?;
+    let unverified = matches!(&*user.read(), Some(Ok(Some(user))) if !user.email_verified);
+    if !unverified {
+        return rsx! {};
+    }
+    rsx! {
+        p { class: "verify-banner", role: "status",
+            "Confirm your email to post, message and join boards. "
+            Link { to: Route::AccountInfo { notice: String::new() }, "Resend the link" }
+        }
     }
 }
 

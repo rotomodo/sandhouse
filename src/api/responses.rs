@@ -21,6 +21,7 @@ use axum::Extension;
 
 #[post("/api/posts/{id}/responses", user: CurrentUser, state: Extension<AppState>)]
 pub async fn respond(id: Uuid, mut input: ResponseInput) -> Result<PostResponse, HttpError> {
+    user.require_verified()?;
     input.normalize();
     input.validate().map_err(bad_request)?;
 

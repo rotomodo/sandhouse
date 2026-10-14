@@ -9,8 +9,8 @@ mod voice;
 
 use crate::{api, models::account::Theme};
 use pages::{
-    Account, AccountInfo, AccountLayout, BoardLayout, BoardPage, Boards, Feed, FeedQuery, Friends, Inbox, MessagesLayout, NewBoard, NewMessage, NewPost,
-    NotFound, Preferences, Profile, Requests, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Wiki, WikiPage, WorkItemPage, WorkItems,
+    Account, AccountInfo, AccountLayout, BoardLayout, BoardPage, Boards, Feed, FeedQuery, ForgotPassword, Friends, Inbox, MessagesLayout, NewBoard, NewMessage, NewPost,
+    NotFound, Preferences, Profile, Requests, ResetPassword, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Wiki, WikiPage, WorkItemPage, WorkItems,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
@@ -111,6 +111,10 @@ enum Route {
         SignIn { error: String },
         #[route("/signup?:error")]
         SignUp { error: String },
+        #[route("/forgot?:sent")]
+        ForgotPassword { sent: String },
+        #[route("/reset?:token&:error")]
+        ResetPassword { token: String, error: String },
         #[route("/:..segments")]
         NotFound { segments: Vec<String> },
 }

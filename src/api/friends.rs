@@ -34,6 +34,7 @@ pub async fn friendship(other: Uuid) -> Result<Option<Friendship>, HttpError> {
 /// Sends a friend request, or accepts theirs if they'd already sent one.
 #[post("/api/friends/{other}/request", user: CurrentUser, state: Extension<AppState>)]
 pub async fn add_friend(other: Uuid) -> Result<Friendship, HttpError> {
+    user.require_verified()?;
     (other != user.0.id).or_bad_request("that's you")?;
     let exists = db::users::find_by_id(&state.db, other).await.or_internal()?.is_some();
     exists.or_not_found("no such user")?;
