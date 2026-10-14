@@ -27,6 +27,7 @@ server = [
     "dep:base64",
     "dep:futures-util",
     "dep:image",
+    "dep:lettre",
     "dep:openidconnect",
     "dep:ort",
     "dep:pgvector",
