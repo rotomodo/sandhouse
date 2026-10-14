@@ -51,6 +51,7 @@ pub fn router() -> Router<AppState> {
         .route("/register", post(register))
         .route("/login", post(login))
         .route("/logout", post(logout))
+        .route("/verify", get(verify))
 }
 
 #[derive(Serialize, Deserialize)]
