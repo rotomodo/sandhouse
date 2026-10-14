@@ -133,6 +133,34 @@ fn EmailForm(user: Signal<User>, has_password: Signal<bool>, note: &'static str)
     }
 }
 
+/// "Send the link again", for an unconfirmed email. A plain button rather
+/// than a form: it sits inside the email form.
+#[component]
+fn ResendLink() -> Element {
+    let mut status = use_signal(|| FormStatus::Idle);
+
+    let resend = move |_| {
+        status.set(FormStatus::Saving);
+        spawn(async move {
+            match api::account::resend_verification().await {
+                Ok(()) => status.set(FormStatus::Saved("Sent. Check your inbox (and spam folder).")),
+                Err(err) => status.set(FormStatus::Failed(error_text(&err))),
+            }
+        });
+    };
+
+    rsx! {
+        button {
+            class: "button button-ghost",
+            r#type: "button",
+            disabled: status() == FormStatus::Saving,
+            onclick: resend,
+            if status() == FormStatus::Saving { "Sending…" } else { "Send the link again" }
+        }
+        StatusLine { status }
+    }
+}
+
 #[component]
 fn PasswordForm(has_password: Signal<bool>) -> Element {
     let mut current_password = use_signal(String::new);
