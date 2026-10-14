@@ -93,6 +93,18 @@ services:
     networks:
       - ant_dev_default
 
+  # Dev SMTP server: accepts every email the app sends and keeps it in a web
+  # inbox instead of delivering it, so sign-ups work with any made-up address.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    container_name: ant_dev_mailpit
+    restart: unless-stopped
+    ports:
+      # The inbox UI, loopback only. SMTP (1025) stays on the compose network.
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    networks:
+      - ant_dev_default
+
   nginx:
     build:
       context: .
