@@ -6,6 +6,7 @@ pub mod account;
 pub mod boards;
 pub mod comments;
 pub mod conversations;
+pub mod email_verifications;
 pub mod embeddings;
 pub mod events;
 pub mod friends;
