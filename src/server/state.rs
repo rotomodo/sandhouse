@@ -4,13 +4,17 @@ use axum::extract::FromRef;
 use axum_extra::extract::cookie::Key;
 use sqlx::PgPool;
 
-use crate::server::{auth::google::Google, embed::Embedder, link_icons::IconClient};
+use crate::server::{auth::google::Google, embed::Embedder, link_icons::IconClient, mail::Mailer};
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
+    /// Where browsers reach us (PUBLIC_URL), for links in emails.
+    pub public_url: String,
     /// `None` when Google sign-in isn't configured.
     pub google: Option<Arc<Google>>,
+    /// `None` when SMTP isn't configured; emails are logged instead.
+    pub mailer: Option<Arc<Mailer>>,
     /// Encrypts the short-lived cookie that carries sign-in state across the
     /// round trip to Google. Generated per process: a restart only interrupts
     /// sign-ins in flight. Multiple instances would need a shared key.
