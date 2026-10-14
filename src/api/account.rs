@@ -17,6 +17,7 @@ use crate::{
         auth::{
             password,
             session::{self, CurrentUser, MaybeUser, SESSION_COOKIE},
+            verification,
         },
         db,
         error::{OrInternal, bad_request},
