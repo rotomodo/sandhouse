@@ -25,4 +25,4 @@ pub use markdown::Markdown;
 pub use post_card::{PostCard, ago};
 pub use profile_card::{ProfileCard, ProfileLinks, joined};
 pub use search_box::SearchBox;
-pub use top_bar::TopBar;
+pub use top_bar::{BoardBar, TopBar};

@@ -90,14 +90,19 @@ pub async fn decline_member(id: Uuid, member: Uuid) -> Result<(), HttpError> {
     declined.or_not_found("no request to join a board of yours from them")
 }
 
-/// What goes down the side of a board: channels, who's in voice, pages.
+/// What goes down the side of a board (channels, who's in voice, pages) and
+/// who's active along its top. The board's open while it's being fetched
+/// (the browser refetches it every few seconds), so it also counts you as
+/// active.
 #[get("/api/boards/{id}/nav", user: CurrentUser, state: Extension<AppState>)]
 pub async fn board_nav(id: Uuid) -> Result<BoardNav, HttpError> {
     ensure_member(&state, id, user.0.id).await?;
+    db::boards::seen(&state.db, id, user.0.id).await.or_internal()?;
     Ok(BoardNav {
         channels: db::channels::list(&state.db, id).await.or_internal()?,
         voice: db::channels::voice_members(&state.db, id).await.or_internal()?,
         pages: db::pages::list(&state.db, id).await.or_internal()?,
+        active: db::boards::active(&state.db, id).await.or_internal()?,
     })
 }
 

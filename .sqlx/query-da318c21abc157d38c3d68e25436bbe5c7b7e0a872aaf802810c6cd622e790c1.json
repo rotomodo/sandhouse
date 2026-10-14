@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_members SET last_seen_at = now()\n         WHERE board_id = $1 AND user_id = $2 AND joined_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "da318c21abc157d38c3d68e25436bbe5c7b7e0a872aaf802810c6cd622e790c1"
+}
