@@ -105,6 +105,43 @@ impl AvatarNotice {
     }
 }
 
+/// How opening an email verification link went. The server redirects to
+/// `/account/info?notice=<slug>`; as with `AvatarNotice`, only these fixed
+/// messages are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmailNotice {
+    Verified,
+    /// Unknown, used, expired, or sent to an address the account has since
+    /// changed. One message for all, since the fix is the same: send another.
+    LinkDead,
+}
+
+impl EmailNotice {
+    const ALL: [EmailNotice; 2] = [EmailNotice::Verified, EmailNotice::LinkDead];
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Verified => "email-verified",
+            Self::LinkDead => "email-link-dead",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|notice| notice.slug() == slug)
+    }
+
+    pub fn is_error(self) -> bool {
+        self == Self::LinkDead
+    }
+
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Verified => "Your email is confirmed. Thanks!",
+            Self::LinkDead => "That link has expired or was already used. Send a new one below.",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,5 +152,9 @@ mod tests {
             assert_eq!(AvatarNotice::from_slug(notice.slug()), Some(notice));
         }
         assert_eq!(AvatarNotice::from_slug("<b>hi</b>"), None);
+        for notice in EmailNotice::ALL {
+            assert_eq!(EmailNotice::from_slug(notice.slug()), Some(notice));
+        }
+        assert_eq!(EmailNotice::from_slug("avatar-saved"), None);
     }
 }
