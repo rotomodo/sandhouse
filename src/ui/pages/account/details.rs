@@ -7,6 +7,7 @@ use super::{AccountContext, FormStatus, StatusLine, SubmitButton, use_account};
 use crate::{
     api,
     models::{
+        account::EmailNotice,
         auth::{EMAIL_MAX_CHARS, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS},
         user::User,
     },
@@ -14,13 +15,22 @@ use crate::{
 };
 
 #[component]
-pub fn AccountInfo() -> Element {
+pub fn AccountInfo(notice: String) -> Element {
     let AccountContext { user, has_password, google_linked } = use_account();
+    // Unknown slugs show nothing: the page never echoes the query string.
+    let notice = EmailNotice::from_slug(&notice);
 
     rsx! {
         header { class: "account-section-head",
             h1 { "Account" }
             p { "How you sign in, signing out, and leaving for good." }
+        }
+        if let Some(notice) = notice {
+            p {
+                class: if notice.is_error() { "form-error" } else { "form-saved" },
+                role: if notice.is_error() { "alert" } else { "status" },
+                "{notice.message()}"
+            }
         }
         SignInSection { user, has_password, google_linked }
         SignOutSection {}

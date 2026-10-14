@@ -89,7 +89,7 @@ fn AccountNav() -> Element {
     let route = use_route::<Route>();
     let items = [
         (Route::Account { notice: String::new() }, "Profile", Icon::Person),
-        (Route::AccountInfo {}, "Account", Icon::Lock),
+        (Route::AccountInfo { notice: String::new() }, "Account", Icon::Lock),
         (Route::Preferences {}, "Preferences", Icon::Sliders),
     ];
 
@@ -100,8 +100,8 @@ fn AccountNav() -> Element {
                 for (to, label, icon) in items {
                     li { key: "{label}",
                         Link {
-                            // Profile's notice is part of its route, so match
-                            // on the section, not the whole route.
+                            // Notices are part of some routes, so match on the
+                            // section, not the whole route.
                             class: if std::mem::discriminant(&route) == std::mem::discriminant(&to) { "account-nav-item account-nav-item-active" } else { "account-nav-item" },
                             to,
                             NavIcon { icon }
