@@ -46,13 +46,35 @@ async fn messages_page_back_newest_first_and_only_their_author_deletes_them(pool
 
     let page = channels::messages(&pool, general, None, 50).await.unwrap();
     assert_eq!(page.iter().map(|m| m.body.as_str()).collect::<Vec<_>>(), ["second", "first"]);
-    let older = channels::messages(&pool, general, Some(second.created_at), 50).await.unwrap();
+    let older = channels::messages(&pool, general, Some((second.created_at, second.id)), 50).await.unwrap();
     assert_eq!(older.iter().map(|m| m.id).collect::<Vec<_>>(), [first.id]);
     assert_eq!(channels::messages(&pool, general, None, 1).await.unwrap().len(), 1);
 
     assert!(!channels::delete_message(&pool, general, first.id, jonah.id).await.unwrap());
     assert!(channels::delete_message(&pool, general, first.id, maya.id).await.unwrap());
     assert_eq!(channels::messages(&pool, general, None, 50).await.unwrap().len(), 1);
+}
+
+#[sqlx::test]
+async fn paging_back_doesnt_skip_messages_sent_at_the_same_moment(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    // A state the app can't reach on its own: three messages at one time.
+    sqlx::query(
+        "INSERT INTO channel_messages (channel_id, author_id, body, created_at)
+         SELECT $1, $2, 'same time', now() FROM generate_series(1, 3)",
+    )
+    .bind(general)
+    .bind(maya.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let first = channels::messages(&pool, general, None, 2).await.unwrap();
+    let last = first.last().unwrap();
+    let rest = channels::messages(&pool, general, Some((last.created_at, last.id)), 2).await.unwrap();
+    assert_eq!(first.len() + rest.len(), 3);
 }
 
 #[sqlx::test]
@@ -78,7 +100,10 @@ async fn people_are_in_one_voice_channel_at_a_time(pool: PgPool) {
     assert_eq!(channels::voice_members(&pool, zine).await.unwrap().len(), 1);
     assert!(!channels::voice_heartbeat(&pool, puzzle_lounge, maya.id, false).await.unwrap());
 
-    channels::leave_voice(&pool, maya.id).await.unwrap();
+    // A late leave for the channel she's moved from leaves her where she is.
+    channels::leave_voice(&pool, puzzle_lounge, maya.id).await.unwrap();
+    assert_eq!(channels::voice_members(&pool, zine).await.unwrap().len(), 1);
+    channels::leave_voice(&pool, zine_lounge, maya.id).await.unwrap();
     assert!(channels::voice_members(&pool, zine).await.unwrap().is_empty());
 }
 

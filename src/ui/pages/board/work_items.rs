@@ -12,7 +12,10 @@
 //! other members' changes, but never over a change still being saved here.
 
 use chrono::{NaiveDate, Utc};
-use dioxus::prelude::*;
+use dioxus::{
+    core::{Runtime, ScopeId, current_scope_id},
+    prelude::*,
+};
 use uuid::Uuid;
 
 use super::{PaneHeader, use_board};
@@ -65,6 +68,10 @@ pub fn WorkItems(id: Uuid, layout: String) -> Element {
 #[derive(Clone, Copy)]
 struct ItemsCtx {
     board: Uuid,
+    /// `ItemsView`'s, which saves run in (`spawn_here`): a row is remade
+    /// when its item moves to another group, and a save spawned from the
+    /// row itself would be dropped with it, unsent.
+    scope: ScopeId,
     /// Newest first, as the server sends them.
     items: Signal<Vec<WorkItem>>,
     /// Saves still in flight; polls leave the list alone until they're done.
@@ -96,13 +103,20 @@ impl ItemsCtx {
         }
     }
 
-    fn begin_save(mut self) {
+    /// Counts a save as in flight until the guard is dropped, which happens
+    /// even if the task saving is cancelled, so polls can't stay stopped.
+    fn begin_save(mut self) -> SaveGuard {
         *self.saving.write() += 1;
         *self.changes.write() += 1;
+        SaveGuard(self)
     }
 
-    fn end_save(mut self) {
-        *self.saving.write() -= 1;
+    /// Spawns `fut` in `ItemsView`'s scope, so it outlives the row or card
+    /// that started it.
+    fn spawn_here(self, fut: impl Future<Output = ()> + 'static) {
+        Runtime::current().in_scope(self.scope, || {
+            spawn(fut);
+        });
     }
 
     fn fail(mut self, err: &HttpError) {
@@ -126,8 +140,9 @@ impl ItemsCtx {
             return;
         }
         self.replace(WorkItem { state: to, ..item });
-        self.begin_save();
-        spawn(async move {
+        let guard = self.begin_save();
+        self.spawn_here(async move {
+            let _guard = guard;
             if let Err(err) = api::work_items::set_work_item_state(self.board, number, to).await {
                 // Unless it's been moved again since.
                 if let Some(now) = self.item(number).filter(|now| now.state == to) {
@@ -135,7 +150,6 @@ impl ItemsCtx {
                 }
                 self.fail(&err);
             }
-            self.end_save();
         });
     }
 
@@ -152,8 +166,9 @@ impl ItemsCtx {
         }
         let input = WorkItemInput::from_item(&after);
         self.replace(after.clone());
-        self.begin_save();
-        spawn(async move {
+        let guard = self.begin_save();
+        self.spawn_here(async move {
+            let _guard = guard;
             let saved = api::work_items::update_work_item(self.board, number, input).await;
             // Either way, only if nothing's changed it again since.
             let untouched = self.item(number).as_ref() == Some(&after);
@@ -167,7 +182,6 @@ impl ItemsCtx {
                     self.fail(&err);
                 }
             }
-            self.end_save();
         });
     }
 
@@ -175,12 +189,25 @@ impl ItemsCtx {
     async fn create(mut self, title: String, state: WorkItemState) -> Result<(), String> {
         let input = WorkItemInput::new(title, state).trimmed();
         input.validate()?;
-        self.begin_save();
+        let guard = self.begin_save();
         let created = api::work_items::create_work_item(self.board, input).await;
-        self.end_save();
+        drop(guard);
         let item = created.map_err(|err| error_text(&err))?;
         self.items.write().insert(0, item);
         Ok(())
+    }
+}
+
+/// A save in flight (`ItemsCtx::begin_save`).
+struct SaveGuard(ItemsCtx);
+
+impl Drop for SaveGuard {
+    fn drop(&mut self) {
+        // `try_`: the whole view may be going away too.
+        let mut saving = self.0.saving;
+        if let Ok(mut saving) = saving.try_write() {
+            *saving -= 1;
+        }
     }
 }
 
@@ -188,6 +215,7 @@ impl ItemsCtx {
 fn ItemsView(board: Uuid, items: Vec<WorkItem>, kanban: bool) -> Element {
     let ctx = use_context_provider(|| ItemsCtx {
         board,
+        scope: current_scope_id(),
         items: Signal::new(items),
         saving: Signal::new(0),
         changes: Signal::new(0),
@@ -574,7 +602,9 @@ fn QuickAdd(state: WorkItemState) -> Element {
                 },
                 oninput: move |event| draft.set(event.value()),
                 onkeydown: move |event| {
-                    if event.key() == Key::Escape {
+                    // Not while adding: closing would drop the item on
+                    // its way in.
+                    if event.key() == Key::Escape && !busy() {
                         adding.set(None);
                     }
                 },

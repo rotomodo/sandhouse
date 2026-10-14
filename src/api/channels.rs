@@ -50,14 +50,16 @@ pub async fn delete_channel(board: Uuid, channel: Uuid) -> Result<(), HttpError>
 }
 
 /// Newest first. For older messages, pass the oldest one's `created_at` as
-/// `before`.
-#[get("/api/boards/{board}/channels/{channel}/messages?before", user: CurrentUser, state: Extension<AppState>)]
+/// `before` and its id as `before_id`.
+#[get("/api/boards/{board}/channels/{channel}/messages?before&before_id", user: CurrentUser, state: Extension<AppState>)]
 pub async fn list_channel_messages(
     board: Uuid,
     channel: Uuid,
     before: Option<DateTime<Utc>>,
+    before_id: Option<Uuid>,
 ) -> Result<Vec<ChannelMessage>, HttpError> {
     ensure_text_channel(&state, board, channel, user.0.id).await?;
+    let before = before.zip(before_id);
     db::channels::messages(&state.db, channel, before, PAGE_SIZE).await.or_internal()
 }
 
@@ -97,10 +99,10 @@ pub async fn voice_heartbeat(channel: Uuid, muted: bool) -> Result<bool, HttpErr
     db::channels::voice_heartbeat(&state.db, channel, user.0.id, muted).await.or_internal()
 }
 
-/// Takes you out of whatever voice channel you're in.
-#[post("/api/voice/leave", user: CurrentUser, state: Extension<AppState>)]
-pub async fn leave_voice() -> Result<(), HttpError> {
-    db::channels::leave_voice(&state.db, user.0.id).await.or_internal()
+/// Takes you out of a voice channel (joining another already did).
+#[post("/api/voice/{channel}/leave", user: CurrentUser, state: Extension<AppState>)]
+pub async fn leave_voice(channel: Uuid) -> Result<(), HttpError> {
+    db::channels::leave_voice(&state.db, channel, user.0.id).await.or_internal()
 }
 
 /// 404 unless `channel` is a text channel on `board`; 403 unless `user` is

@@ -196,7 +196,16 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
     rsx! {
         div { class: "bw", "data-view": view,
             BoardSidebar {}
-            main { class: "bw-main", Outlet::<Route> {} }
+            main { class: "bw-main",
+                // Panes load their own data; while one does, only the pane
+                // waits, not the whole app (the root boundary blanks it all).
+                SuspenseBoundary {
+                    fallback: |_| rsx! {
+                        div { class: "bw-scroll", p { class: "feed-note", "Loading…" } }
+                    },
+                    Outlet::<Route> {}
+                }
+            }
         }
     }
 }
@@ -375,6 +384,7 @@ fn ChannelSection(kind: ChannelKind) -> Element {
                         Link {
                             class: if open == Some(channel.id) { "bw-link bw-link-on" } else { "bw-link" },
                             to: channel_route(&channel),
+                            "aria-current": if open == Some(channel.id) { "page" },
                             Icon { paths: if kind == ChannelKind::Text { icon::HASH } else { icon::SPEAKER }, size: 16 }
                             span { class: "bw-link-label", "{channel.name}" }
                             if kind == ChannelKind::Voice && voice.is_in(channel.id) {
@@ -465,8 +475,9 @@ fn PageTreeItem(page: PageSummary, depth: u32) -> Element {
         let holds_open = open_page.is_some_and(|open| open != page.id && is_ancestor(&nav.pages, page.id, open));
         (children, holds_open)
     };
-    let mut expanded = use_signal(|| false);
-    let shown = expanded() || holds_open;
+    // Open on the way down to the open page until toggled by hand.
+    let mut expanded = use_signal(|| None::<bool>);
+    let shown = expanded().unwrap_or(holds_open);
     let indent = depth * 14;
 
     rsx! {
@@ -480,13 +491,14 @@ fn PageTreeItem(page: PageSummary, depth: u32) -> Element {
                         r#type: "button",
                         "aria-label": if shown { "Hide pages under this one" } else { "Show pages under this one" },
                         "aria-expanded": shown,
-                        onclick: move |_| expanded.set(!shown),
+                        onclick: move |_| expanded.set(Some(!shown)),
                         Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
                     }
                 }
                 Link {
                     class: if open_page == Some(page.id) { "bw-link bw-link-on" } else { "bw-link" },
                     to: Route::WikiPage { id: ctx.id(), page: page.id },
+                    "aria-current": if open_page == Some(page.id) { "page" },
                     Icon { paths: icon::PAGE, size: 16 }
                     span { class: "bw-link-label", "{page.display_title()}" }
                 }

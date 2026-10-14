@@ -57,6 +57,13 @@ macro_rules! scroller_js {
 /// Down to the newest message, once it's on screen.
 const SCROLL_TO_END: &str = scroller_js!("if (el) requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });");
 
+/// The same, but only for a reader already at (or near) the end: someone
+/// else's new message shouldn't pull you out of older ones.
+const FOLLOW_END: &str = scroller_js!(
+    "if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 240)
+        requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });"
+);
+
 /// Notes how far from the end the reader is, before older messages go in
 /// above; `KEEP_PLACE` puts them back there once they have.
 const NOTE_PLACE: &str = scroller_js!("if (el) list.dataset.fromEnd = el.scrollHeight - el.scrollTop;");
@@ -83,7 +90,9 @@ pub fn TextChannel(id: Uuid, channel: Uuid) -> Element {
         let Some(me) = api::current_user().await.map_err(|err| err.to_string())? else {
             return Err("Sign in to read this channel.".to_owned());
         };
-        let messages = api::channels::list_channel_messages(id, channel, None).await.map_err(|err| error_text(&err))?;
+        let messages = api::channels::list_channel_messages(id, channel, None, None)
+            .await
+            .map_err(|err| error_text(&err))?;
         Ok::<_, String>((channel, me.id, messages))
     }))?;
 
@@ -126,14 +135,25 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
     let mut hydrated = use_signal(|| false);
     use_effect(move || hydrated.set(true));
 
-    // Down to the newest message on open and when one arrives; older ones
-    // added above keep your place instead. Memos, so each effect only runs
-    // when its end of the list changes.
-    let newest = use_memo(move || messages.read().last().map(|message| message.id));
+    // Messages deleted here, so a check for new ones that set off before
+    // the delete can't bring one back.
+    let mut gone = use_signal(Vec::<Uuid>::new);
+
+    // Down to the newest message on open and when you send one; someone
+    // else's only if you're already at the end. Older ones added above keep
+    // your place instead. Memos, so each effect only runs when its end of
+    // the list changes.
+    let newest = use_memo(move || messages.read().last().map(|message| (message.id, message.author.id == me)));
     let oldest = use_memo(move || messages.read().first().map(|message| message.id));
+    let mut opened = use_signal(|| false);
     use_effect(move || {
-        let _ = newest();
-        document::eval(SCROLL_TO_END);
+        let mine = newest().is_some_and(|(_, mine)| mine);
+        if mine || !*opened.peek() {
+            opened.set(true);
+            document::eval(SCROLL_TO_END);
+        } else {
+            document::eval(FOLLOW_END);
+        }
     });
     use_effect(move || {
         let _ = oldest();
@@ -155,9 +175,10 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
     use_future(move || async move {
         loop {
             sleep(POLL_MS).await;
-            let Ok(latest) = api::channels::list_channel_messages(board, id, None).await else {
+            let Ok(mut latest) = api::channels::list_channel_messages(board, id, None, None).await else {
                 continue;
             };
+            latest.retain(|message| !gone.peek().contains(&message.id));
             let merged = merge_latest(&messages.peek(), latest);
             if let Some(merged) = merged {
                 messages.set(merged);
@@ -166,12 +187,12 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
     });
 
     let load_older = move |_| {
-        let Some(oldest) = messages.read().first().map(|message| message.created_at) else {
+        let Some((before, before_id)) = messages.read().first().map(|message| (message.created_at, message.id)) else {
             return;
         };
         loading_older.set(true);
         spawn(async move {
-            match api::channels::list_channel_messages(board, id, Some(oldest)).await {
+            match api::channels::list_channel_messages(board, id, Some(before), Some(before_id)).await {
                 Ok(page) => {
                     has_older.set(page.len() as i64 == PAGE_SIZE);
                     let older: Vec<ChannelMessage> = {
@@ -216,7 +237,10 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
         });
     };
 
-    let deleted = move |message: Uuid| messages.write().retain(|seen| seen.id != message);
+    let deleted = move |message: Uuid| {
+        gone.write().push(message);
+        messages.write().retain(|seen| seen.id != message);
+    };
     let failed = move |err: String| error.set(Some(err));
 
     let offset = offset();

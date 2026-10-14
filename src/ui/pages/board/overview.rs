@@ -5,7 +5,7 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::use_board;
+use super::{BoardCtx, use_board};
 use crate::{
     api,
     models::{
@@ -47,9 +47,21 @@ pub(super) fn BoardView(board: Board) -> Element {
     let owner = board.owner.display_name().to_owned();
     let count = members.read().len();
     let my_boards = use_my_boards();
+    // Only members have one; the owner, who answers requests, always does.
+    let shared = try_use_context::<BoardCtx>();
 
     let answered = move |(request, accepted): (JoinRequest, bool)| {
         requests.write().retain(|r| r.user.id != request.user.id);
+        // The board everything else inside it reads too (assignee pickers,
+        // and this page when it's opened again).
+        if let Some(shared) = shared {
+            let mut board = shared.board;
+            let mut board = board.write();
+            board.requests.retain(|r| r.user.id != request.user.id);
+            if accepted {
+                board.members.push(request.user.clone());
+            }
+        }
         if accepted {
             members.write().push(request.user);
         }

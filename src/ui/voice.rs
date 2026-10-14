@@ -9,7 +9,10 @@
 //! the server stops hearing from it (`VOICE_TIMEOUT_SECS`). Reloading the
 //! page drops you too, as it would a call.
 
-use dioxus::prelude::*;
+use dioxus::{
+    core::{Runtime, ScopeId, current_scope_id},
+    prelude::*,
+};
 use uuid::Uuid;
 
 use crate::{api, ui::{error_text, sleep}};
@@ -34,6 +37,9 @@ pub(crate) struct VoiceState {
     /// Bumped whenever you join, leave or (un)mute, for lists of who's in
     /// to refetch (the board's side panel watches it).
     pub changed: Signal<u64>,
+    /// The shell's, which leave and mute requests run in: whatever asked
+    /// (the voice channel's page, say) may be gone before they're sent.
+    scope: ScopeId,
 }
 
 impl VoiceState {
@@ -54,9 +60,11 @@ impl VoiceState {
 
     pub fn leave(self) {
         let (mut current, mut changed) = (self.current, self.changed);
-        current.set(None);
-        spawn(async move {
-            let _ = api::channels::leave_voice().await;
+        let Some(conn) = current.take() else {
+            return;
+        };
+        self.spawn_here(async move {
+            let _ = api::channels::leave_voice(conn.channel_id).await;
             changed += 1;
         });
     }
@@ -69,7 +77,7 @@ impl VoiceState {
         }) else {
             return;
         };
-        spawn(async move {
+        self.spawn_here(async move {
             // Tell the server now rather than at the next check-in, so the
             // others see it soon.
             if let Ok(true) = api::channels::voice_heartbeat(channel, muted).await {
@@ -79,12 +87,20 @@ impl VoiceState {
     }
 }
 
+impl VoiceState {
+    fn spawn_here(self, fut: impl Future<Output = ()> + 'static) {
+        Runtime::current().in_scope(self.scope, || {
+            spawn(fut);
+        });
+    }
+}
+
 /// Makes the voice state for the shell, and checks in while you're in a
 /// channel.
 pub(crate) fn use_voice_provider() -> VoiceState {
     let current = use_signal(|| None::<VoiceConnection>);
     let changed = use_signal(|| 0u64);
-    let state = use_context_provider(|| VoiceState { current, changed });
+    let state = use_context_provider(|| VoiceState { current, changed, scope: current_scope_id() });
 
     use_future(move || async move {
         loop {

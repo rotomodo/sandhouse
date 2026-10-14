@@ -58,21 +58,24 @@ pub async fn delete(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
     Ok(result.rows_affected() == 1)
 }
 
-/// Up to `limit` messages, newest first, from before `before` if given.
+/// Up to `limit` messages, newest first, from before `before` (a message's
+/// `created_at` and id) if given. Both, since messages can share a time.
 pub async fn messages(
     db: &PgPool,
     channel: Uuid,
-    before: Option<DateTime<Utc>>,
+    before: Option<(DateTime<Utc>, Uuid)>,
     limit: i64,
 ) -> sqlx::Result<Vec<ChannelMessage>> {
+    let (before_at, before_id) = before.unzip();
     let rows = sqlx::query!(
         r#"SELECT m.id, m.channel_id, m.body, m.created_at, u.id AS user_id, u.username, u.avatar_url
            FROM channel_messages m JOIN users u ON u.id = m.author_id
-           WHERE m.channel_id = $1 AND ($2::timestamptz IS NULL OR m.created_at < $2)
+           WHERE m.channel_id = $1 AND ($2::timestamptz IS NULL OR (m.created_at, m.id) < ($2, $3::uuid))
            ORDER BY m.created_at DESC, m.id DESC
-           LIMIT $3"#,
+           LIMIT $4"#,
         channel,
-        before,
+        before_at,
+        before_id,
         limit,
     )
     .fetch_all(db)
@@ -182,8 +185,12 @@ pub async fn voice_heartbeat(db: &PgPool, channel: Uuid, user: Uuid, muted: bool
     Ok(result.rows_affected() == 1)
 }
 
-/// Takes `user` out of whatever voice channel they're in.
-pub async fn leave_voice(db: &PgPool, user: Uuid) -> sqlx::Result<()> {
-    sqlx::query!("DELETE FROM voice_presence WHERE user_id = $1", user).execute(db).await?;
+/// Takes `user` out of `channel`. Only that one: a leave that lands after
+/// they've joined another (leaving and rejoining quickly) mustn't drop them
+/// from the new one.
+pub async fn leave_voice(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query!("DELETE FROM voice_presence WHERE user_id = $1 AND channel_id = $2", user, channel)
+        .execute(db)
+        .await?;
     Ok(())
 }
