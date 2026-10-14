@@ -13,6 +13,7 @@
 
 mod boards;
 mod conversations;
+mod email_verifications;
 mod friends;
 mod link_sites;
 mod posts;
