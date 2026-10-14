@@ -65,6 +65,16 @@ base64 = { version = "0.23.1", optional = true }
 futures-util = { version = "0.3.34", default-features = false, optional = true }
 # Avatar uploads: only the formats we accept, decoded and re-encoded.
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"], optional = true }
+# Outgoing email (server::mail) over SMTP, TLS by rustls with ring like sqlx.
+lettre = { version = "0.11.23", default-features = false, features = [
+    "builder",
+    "pool",
+    "smtp-transport",
+    "tokio1",
+    "tokio1-rustls",
+    "ring",
+    "webpki-roots",
+], optional = true }
 openidconnect = { version = "4.0.1", optional = true }
 # The embedding model (server::embed): ONNX Runtime, statically linked from
 # prebuilt binaries fetched at build time, and the model's own tokenizer.
