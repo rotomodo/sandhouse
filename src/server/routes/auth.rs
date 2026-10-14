@@ -23,6 +23,7 @@ use sqlx::types::Uuid;
 
 use crate::{
     models::{
+        account::EmailNotice,
         auth::{self, AuthError, PASSWORD_MAX_CHARS},
         user::User,
     },
@@ -30,6 +31,7 @@ use crate::{
         auth::{
             password,
             session::{self, SESSION_COOKIE},
+            verification,
         },
         db,
         error::ApiError,
