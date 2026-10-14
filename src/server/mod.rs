@@ -35,7 +35,8 @@ pub async fn state() -> anyhow::Result<AppState> {
     sqlx::migrate!("./migrations").run(&db).await?;
     tracing::info!("migrations applied");
 
-    // Where browsers reach us (nginx in dev); Google redirects back here.
+    // Where browsers reach us (nginx in dev); Google redirects back here, and
+    // email links point here.
     let public_url = env::var("PUBLIC_URL").unwrap_or_else(|_| "http://localhost:8035".to_string());
 
     auth::password::warm_up();
