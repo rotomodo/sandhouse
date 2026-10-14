@@ -3,8 +3,9 @@
 
 use ant::{
     models::{
-        board::{Board, Membership, MyBoards},
+        board::{ACTIVE_TIMEOUT_SECS, Board, Membership, MyBoards},
         post::{Post, PostKind},
+        user::PublicUser,
     },
     server::db::{self, boards},
 };
@@ -178,4 +179,38 @@ async fn your_boards_keep_their_order_and_remember_the_last_one_open(pool: PgPoo
     // Visiting a board you only asked to join counts for nothing.
     boards::visit(&pool, puzzle, sam.id).await.unwrap();
     assert_eq!(boards::mine(&pool, sam.id).await.unwrap().last_visited, None);
+}
+
+#[sqlx::test]
+async fn members_with_the_board_open_lately_are_active(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let sam = user(&pool, "sam").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    boards::request(&pool, board, jonah.id).await.unwrap();
+    boards::accept(&pool, board, maya.id, jonah.id).await.unwrap();
+    boards::request(&pool, board, sam.id).await.unwrap();
+
+    assert!(boards::active(&pool, board).await.unwrap().is_empty());
+
+    // Listed in the order they joined, not the order they showed up; someone
+    // who's only asked to join doesn't count.
+    boards::seen(&pool, board, jonah.id).await.unwrap();
+    boards::seen(&pool, board, maya.id).await.unwrap();
+    boards::seen(&pool, board, sam.id).await.unwrap();
+    let ids = |active: Vec<PublicUser>| active.into_iter().map(|u| u.id).collect::<Vec<_>>();
+    assert_eq!(ids(boards::active(&pool, board).await.unwrap()), [maya.id, jonah.id]);
+
+    // Gone quiet for longer than the timeout.
+    sqlx::query("UPDATE board_members SET last_seen_at = now() - make_interval(secs => $1) WHERE user_id = $2")
+        .bind((ACTIVE_TIMEOUT_SECS + 1) as f64)
+        .bind(jonah.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(ids(boards::active(&pool, board).await.unwrap()), [maya.id]);
+
+    // Active on one board isn't active on another.
+    let other = boards::create(&pool, jonah.id, "Album").await.unwrap();
+    assert!(boards::active(&pool, other).await.unwrap().is_empty());
 }

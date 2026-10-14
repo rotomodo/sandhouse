@@ -90,7 +90,15 @@ pub struct BoardNav {
     /// Every page, parents and children mixed, oldest first; `parent_id`
     /// makes the tree.
     pub pages: Vec<PageSummary>,
+    /// Members with the board open lately, the one asking included, in the
+    /// order they joined it.
+    pub active: Vec<PublicUser>,
 }
+
+/// How long, in seconds, a member counts as active after their browser last
+/// fetched the board's side panel. It refetches well inside this (see
+/// `NAV_POLL_MS` in `ui::pages::board`).
+pub const ACTIVE_TIMEOUT_SECS: i64 = 30;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct JoinRequest {

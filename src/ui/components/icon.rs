@@ -122,3 +122,12 @@ pub const CALENDAR: &[&str] = &[
 pub const PERSON: &[&str] = &["M10 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "M4.5 16.5c.6-2.6 2.8-4.25 5.5-4.25s4.9 1.65 5.5 4.25"];
 
 pub const CLOSE: &[&str] = &["M5.5 5.5l9 9", "M14.5 5.5l-9 9"];
+
+/// Two chain links: copy a link.
+pub const LINK: &[&str] = &[
+    "M8.33 10.83a4.17 4.17 0 0 0 6.28.45l2.5-2.5a4.17 4.17 0 0 0-5.89-5.89l-1.43 1.43",
+    "M11.67 9.17a4.17 4.17 0 0 0-6.28-.45l-2.5 2.5a4.17 4.17 0 0 0 5.89 5.89l1.42-1.42",
+];
+
+/// A tick: done, copied.
+pub const CHECK: &[&str] = &["M4.5 10.5 8 14l7.5-8"];

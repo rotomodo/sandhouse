@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id, u.username, u.avatar_url\n           FROM board_members m JOIN users u ON u.id = m.user_id\n           WHERE m.board_id = $1 AND m.joined_at IS NOT NULL\n             AND m.last_seen_at > now() - make_interval(secs => $2)\n           ORDER BY m.joined_at, u.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "be99b4e3bd32f90ee14e8cfa9cd76bb5e95dd9a51e45f4245f5a8b1ce733aa24"
+}

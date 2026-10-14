@@ -14,8 +14,9 @@
 //!
 //! The board and its side panel's contents (`BoardNav`) are loaded once by
 //! the layout and shared (`BoardCtx`), so moving between channels, items and
-//! pages doesn't reload them; who's in voice is refetched every so often,
-//! since there's no push yet. Non-members only ever get the overview, with
+//! pages doesn't reload them; who's in voice and who's active (the faces
+//! in the top bar, `bar.rs`) are refetched every so often, since there's
+//! no push yet. Non-members only ever get the overview, with
 //! Ask to join.
 //!
 //! On phones there's no room for both: the overview shows the side panel
@@ -25,6 +26,7 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+mod bar;
 mod channel;
 mod overview;
 mod voice;
@@ -41,6 +43,7 @@ pub use wiki_page::WikiPage;
 pub use work_item::WorkItemPage;
 pub use work_items::WorkItems;
 
+use bar::BoardTopBar;
 use overview::BoardView;
 
 use crate::{
@@ -65,7 +68,8 @@ use crate::{
 };
 
 /// How often the side panel checks who's in voice (and for new channels
-/// and pages), in milliseconds.
+/// and pages), and the top bar who's active, in milliseconds. Well inside
+/// `ACTIVE_TIMEOUT_SECS`, since fetching is what keeps you active.
 const NAV_POLL_MS: u32 = 10_000;
 
 /// The open board and its side panel's contents, for everything inside it.
@@ -136,9 +140,15 @@ pub fn BoardLayout(id: Uuid) -> Element {
         Ok::<_, (bool, String)>((board, nav))
     }))?;
 
-    let body = match &*loaded.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
+    // Members get the board's own top bar (`BoardFrame`); everyone else the
+    // usual one.
+    match &*loaded.read() {
+        None => rsx! {
+            TopBar { query: FeedQuery::default() }
+            p { class: "feed-note", "Loading…" }
+        },
         Some(Err((true, _))) => rsx! {
+            TopBar { query: FeedQuery::default() }
             document::Title { "No such board · SandHouse" }
             main { class: "board-page",
                 div { class: "feed-empty",
@@ -147,20 +157,19 @@ pub fn BoardLayout(id: Uuid) -> Element {
                 }
             }
         },
-        Some(Err((_, err))) => rsx! { p { class: "feed-note feed-error", "Couldn't load this board: {err}" } },
+        Some(Err((_, err))) => rsx! {
+            TopBar { query: FeedQuery::default() }
+            p { class: "feed-note feed-error", "Couldn't load this board: {err}" }
+        },
         // Keyed, so moving to another board starts fresh.
         Some(Ok((board, Some(nav)))) => rsx! {
             BoardFrame { key: "{board.id}", board: board.clone(), nav: nav.clone() }
         },
         Some(Ok((board, None))) => rsx! {
+            TopBar { query: FeedQuery::default() }
             main { class: "board-page", BoardView { key: "{board.id}", board: board.clone() } }
             Footer {}
         },
-    };
-
-    rsx! {
-        TopBar { query: FeedQuery::default() }
-        {body}
     }
 }
 
@@ -194,6 +203,7 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
     let view = if matches!(route, Route::BoardPage { .. }) { "overview" } else { "pane" };
 
     rsx! {
+        BoardTopBar {}
         div { class: "bw", "data-view": view,
             BoardSidebar {}
             main { class: "bw-main",

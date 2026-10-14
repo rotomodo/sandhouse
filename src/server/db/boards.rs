@@ -4,7 +4,7 @@
 use sqlx::{PgPool, types::Uuid};
 
 use crate::models::{
-    board::{Board, BoardSummary, JoinRequest, Membership, MyBoards},
+    board::{ACTIVE_TIMEOUT_SECS, Board, BoardSummary, JoinRequest, Membership, MyBoards},
     user::PublicUser,
 };
 
@@ -233,4 +233,38 @@ pub async fn visit(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<()> {
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Notes that `user` has the board open right now. Does nothing unless
+/// they're on it.
+pub async fn seen(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query!(
+        "UPDATE board_members SET last_seen_at = now()
+         WHERE board_id = $1 AND user_id = $2 AND joined_at IS NOT NULL",
+        board,
+        user,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Members who've had the board open lately (see `ACTIVE_TIMEOUT_SECS`), in
+/// the order they joined it.
+pub async fn active(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<PublicUser>> {
+    let rows = sqlx::query!(
+        r#"SELECT u.id, u.username, u.avatar_url
+           FROM board_members m JOIN users u ON u.id = m.user_id
+           WHERE m.board_id = $1 AND m.joined_at IS NOT NULL
+             AND m.last_seen_at > now() - make_interval(secs => $2)
+           ORDER BY m.joined_at, u.id"#,
+        board,
+        ACTIVE_TIMEOUT_SECS as f64,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| PublicUser { id: row.id, username: row.username, avatar_url: row.avatar_url })
+        .collect())
 }

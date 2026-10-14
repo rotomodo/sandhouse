@@ -3,6 +3,10 @@
 //! moves to the feed's side panel instead. Friends are reached from
 //! Messages. The rail's corner button sits at this bar's left end (see
 //! `ui::shell`).
+//!
+//! Inside a board (for its members) it's `BoardBar` instead: no search or
+//! Post, and the board's own things (who's active, an invite link) in their
+//! place.
 
 use dioxus::prelude::*;
 
@@ -36,13 +40,39 @@ pub fn TopBar(query: FeedQuery) -> Element {
     }
 }
 
+/// The bar inside a board: `children` go on the right, before Messages and
+/// your account.
+#[component]
+pub fn BoardBar(children: Element) -> Element {
+    rsx! {
+        header { class: "topbar topbar-board",
+            Brand {}
+            nav { class: "nav-account",
+                div { class: "nav-board", {children} }
+                AccountLinks {}
+            }
+        }
+    }
+}
+
 #[component]
 fn AccountMenu() -> Element {
+    rsx! {
+        nav { class: "nav-account",
+            Link { class: "button button-primary", to: "/post", "Post" }
+            AccountLinks {}
+        }
+    }
+}
+
+/// Messages and your avatar, or Sign in.
+#[component]
+fn AccountLinks() -> Element {
     // Resolved during server rendering (the session cookie comes along), so
     // the page arrives already showing the right account state.
     let user = use_server_future(api::current_user)?;
 
-    let account = match &*user.read() {
+    match &*user.read() {
         None => rsx! {},
         Some(Ok(Some(user))) => rsx! {
             InboxLinks {}
@@ -57,13 +87,6 @@ fn AccountMenu() -> Element {
         Some(_) => rsx! {
             Link { class: "button button-ghost", to: Route::SignIn { error: String::new() }, "Sign in" }
         },
-    };
-
-    rsx! {
-        nav { class: "nav-account",
-            Link { class: "button button-primary", to: "/post", "Post" }
-            {account}
-        }
     }
 }
 
