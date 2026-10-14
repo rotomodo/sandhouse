@@ -1,4 +1,11 @@
-/* The sign-in page: narrow and centered. */
-.auth { max-width: 400px; margin: 0 auto; padding: 48px 0 64px; display: flex; flex-direction: column; gap: 20px; }
-.auth .brand { align-self: center; margin-bottom: 8px; }
-.auth-link { text-align: center; }
+/* The sign-in and sign-up pages: one narrow centered column, Google first,
+   then "or" and the form, then a link to the other page. */
+.auth { max-width: 360px; margin: 0 auto; padding: 56px 0 64px; display: flex; flex-direction: column; gap: 16px; }
+.auth .brand { align-self: center; }
+.auth-title { margin: 8px 0; font-size: 26px; text-align: center; }
+.auth-google { width: 100%; padding-block: 10px; }
+.auth-or { margin: 0; text-align: center; font-size: 13px; color: var(--muted); }
+.auth .form { gap: 8px; }
+.auth-submit { width: 100%; margin-top: 8px; padding-block: 10px; }
+.auth-switch { margin: 8px 0 0; text-align: center; font-size: 14px; color: var(--muted); }
+.auth-switch a { color: var(--accent); font-weight: 500; }
