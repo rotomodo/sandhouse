@@ -107,6 +107,10 @@ mod tests {
             assert_eq!(AuthError::from_slug(err.slug()), Some(err));
         }
         assert_eq!(AuthError::from_slug("<script>"), None);
+        for err in [ResetError::BadPassword, ResetError::LinkDead] {
+            assert_eq!(ResetError::from_slug(err.slug()), Some(err));
+        }
+        assert_eq!(ResetError::from_slug("invalid"), None);
     }
 
     #[test]
