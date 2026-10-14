@@ -22,4 +22,4 @@ pub use new_board::NewBoard;
 pub use new_post::NewPost;
 pub use not_found::NotFound;
 pub use profile::Profile;
-pub use signin::SignIn;
+pub use signin::{SignIn, SignUp};

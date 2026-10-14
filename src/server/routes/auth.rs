@@ -220,6 +220,11 @@ fn back_to_signin(err: AuthError) -> Redirect {
     Redirect::to(&format!("/signin?error={}", err.slug()))
 }
 
+/// Back to the sign-up page, likewise.
+fn back_to_signup(err: AuthError) -> Redirect {
+    Redirect::to(&format!("/signup?error={}", err.slug()))
+}
+
 async fn register(
     State(state): State<AppState>,
     jar: CookieJar,
@@ -227,12 +232,12 @@ async fn register(
 ) -> Result<(CookieJar, Redirect), ApiError> {
     let email = form.email.trim();
     if let Err(err) = auth::check_email(email).and(auth::check_password(&form.password)) {
-        return Ok((jar, back_to_signin(err)));
+        return Ok((jar, back_to_signup(err)));
     }
 
     let hash = password::hash(form.password).await?;
     let Some(user) = db::passwords::create_user(&state.db, email, &hash).await? else {
-        return Ok((jar, back_to_signin(AuthError::EmailTaken)));
+        return Ok((jar, back_to_signup(AuthError::EmailTaken)));
     };
     let jar = start_session(&state, jar, user.id).await?;
     tracing::info!(user_id = %user.id, "signed up with a password");

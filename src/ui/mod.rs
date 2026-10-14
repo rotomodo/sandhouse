@@ -9,7 +9,7 @@ mod shell;
 use crate::{api, models::account::Theme};
 use pages::{
     Account, AccountInfo, AccountLayout, BoardPage, Boards, Feed, FeedQuery, Friends, Inbox, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound,
-    Preferences, Profile, Requests, SignIn, Thread,
+    Preferences, Profile, Requests, SignIn, SignUp, Thread,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
@@ -84,6 +84,8 @@ enum Route {
         BoardPage { id: Uuid },
         #[route("/signin?:error")]
         SignIn { error: String },
+        #[route("/signup?:error")]
+        SignUp { error: String },
         #[route("/:..segments")]
         NotFound { segments: Vec<String> },
 }
