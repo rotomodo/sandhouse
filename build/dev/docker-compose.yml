@@ -3,6 +3,7 @@
 #   nginx  -> published on the host, rate limits, proxies to app
 #   app    -> `dx serve` (Dioxus fullstack on axum) on 6353, container-network only
 #   db     -> postgres + pgvector
+#   mailpit -> catches the app's emails; read them at http://localhost:8025
 # The app image builds from the repo root (it needs Cargo.toml); db and nginx
 # build from this directory.
 # ---------------------------------------------------------------------------
