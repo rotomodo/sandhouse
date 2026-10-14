@@ -82,7 +82,8 @@ pub async fn set_profile(mut input: ProfileInput) -> Result<User, HttpError> {
 }
 
 /// Change your email. Accounts with a password confirm it first, since the
-/// email is what signs them in. The new address counts as unverified.
+/// email is what signs them in. The new address counts as unverified, and
+/// gets a verification link.
 #[post("/api/auth/email", user: CurrentUser, state: Extension<AppState>)]
 pub async fn change_email(email: String, current_password: Option<String>) -> Result<User, HttpError> {
     let email = email.trim();
@@ -94,7 +95,31 @@ pub async fn change_email(email: String, current_password: Option<String>) -> Re
         HttpError::new(StatusCode::CONFLICT, "another account already uses that email")
     })?;
     tracing::info!(user_id = %updated.id, "changed email");
+    // Only the case changed: still verified, nothing to send.
+    if !updated.email_verified {
+        verification::send_link(&state, &updated).await.or_internal()?;
+    }
     Ok(updated)
+}
+
+/// Mail a new verification link to your (unverified) email, replacing the
+/// last one. At most one per `RESEND_SECONDS`.
+#[post("/api/auth/email/verify", user: CurrentUser, state: Extension<AppState>)]
+pub async fn resend_verification() -> Result<(), HttpError> {
+    let user = user.0;
+    if user.email_verified {
+        return Err(bad_request("your email is already confirmed".into()));
+    }
+    let recent = db::email_verifications::sent_within(&state.db, user.id, verification::RESEND_SECONDS)
+        .await
+        .or_internal()?;
+    if recent {
+        return Err(HttpError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "we just sent one; give it a minute, and check your spam folder",
+        ));
+    }
+    verification::send_link(&state, &user).await.or_internal()
 }
 
 /// Change your password, or set one on an account that signs in with Google
