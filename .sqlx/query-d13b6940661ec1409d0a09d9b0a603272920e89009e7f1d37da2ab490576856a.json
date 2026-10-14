@@ -1,0 +1,139 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id, w.board_id, w.number, w.title, w.description,\n                  w.state AS \"state: WorkItemState\", w.priority AS \"priority: Priority\",\n                  w.due_on, w.created_at, w.updated_at,\n                  a.id AS \"a_id?\", a.username AS a_username, a.avatar_url AS a_avatar_url,\n                  c.id AS \"c_id?\", c.username AS c_username, c.avatar_url AS c_avatar_url\n           FROM work_items w\n           LEFT JOIN users a ON a.id = w.assignee_id\n           LEFT JOIN users c ON c.id = w.created_by\n           WHERE w.board_id = $1 AND w.number = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "number",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "state: WorkItemState",
+        "type_info": {
+          "Custom": {
+            "name": "work_item_state",
+            "kind": {
+              "Enum": [
+                "backlog",
+                "todo",
+                "in_progress",
+                "done",
+                "cancelled"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "priority: Priority",
+        "type_info": {
+          "Custom": {
+            "name": "work_item_priority",
+            "kind": {
+              "Enum": [
+                "urgent",
+                "high",
+                "medium",
+                "low",
+                "none"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "due_on",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "a_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 11,
+        "name": "a_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "a_avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "c_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 14,
+        "name": "c_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 15,
+        "name": "c_avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "d13b6940661ec1409d0a09d9b0a603272920e89009e7f1d37da2ab490576856a"
+}

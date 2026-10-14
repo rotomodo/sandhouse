@@ -47,6 +47,9 @@ server = [
 # Shared by both builds.
 chrono = { version = "0.4.45", features = ["serde"] }
 dioxus = { version = "0.7.10", features = ["fullstack", "router"] }
+# Markdown in board pages and work items, rendered on both sides (see
+# ui::components::markdown).
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 serde = { version = "1.0.229", features = ["derive"] }
 # Reading the domain out of profile links, on both sides.
 url = "2.5.8"

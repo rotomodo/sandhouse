@@ -1,0 +1,123 @@
+//! `db::channels`: the channels a board starts with, messages, and who's in
+//! voice.
+
+use ant::{
+    models::channel::{ChannelKind, VOICE_TIMEOUT_SECS},
+    server::db::{boards, channels},
+};
+use sqlx::{PgPool, types::Uuid};
+
+use crate::user;
+
+/// The voice channel a new board starts with.
+async fn lounge(pool: &PgPool, board: Uuid) -> Uuid {
+    let all = channels::list(pool, board).await.unwrap();
+    all.into_iter().find(|channel| channel.kind == ChannelKind::Voice).unwrap().id
+}
+
+#[sqlx::test]
+async fn a_new_board_has_general_and_a_voice_channel(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+
+    let all = channels::list(&pool, board).await.unwrap();
+    let kinds: Vec<_> = all.iter().map(|channel| (channel.kind, channel.name.as_str())).collect();
+    assert_eq!(kinds, [(ChannelKind::Text, "general"), (ChannelKind::Voice, "Lounge")]);
+
+    // Added ones come after, and only show on their own board.
+    let art = channels::create(&pool, board, ChannelKind::Text, "art").await.unwrap();
+    assert_eq!(channels::list(&pool, board).await.unwrap().last().unwrap().id, art.id);
+    let other = boards::create(&pool, maya.id, "Zine").await.unwrap();
+    assert!(channels::find(&pool, other, art.id).await.unwrap().is_none());
+    assert!(!channels::delete(&pool, other, art.id).await.unwrap());
+    assert!(channels::delete(&pool, board, art.id).await.unwrap());
+}
+
+#[sqlx::test]
+async fn messages_page_back_newest_first_and_only_their_author_deletes_them(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+
+    let first = channels::send(&pool, general, maya.id, "first").await.unwrap();
+    assert_eq!(first.author.id, maya.id);
+    let second = channels::send(&pool, general, jonah.id, "second").await.unwrap();
+
+    let page = channels::messages(&pool, general, None, 50).await.unwrap();
+    assert_eq!(page.iter().map(|m| m.body.as_str()).collect::<Vec<_>>(), ["second", "first"]);
+    let older = channels::messages(&pool, general, Some((second.created_at, second.id)), 50).await.unwrap();
+    assert_eq!(older.iter().map(|m| m.id).collect::<Vec<_>>(), [first.id]);
+    assert_eq!(channels::messages(&pool, general, None, 1).await.unwrap().len(), 1);
+
+    assert!(!channels::delete_message(&pool, general, first.id, jonah.id).await.unwrap());
+    assert!(channels::delete_message(&pool, general, first.id, maya.id).await.unwrap());
+    assert_eq!(channels::messages(&pool, general, None, 50).await.unwrap().len(), 1);
+}
+
+#[sqlx::test]
+async fn paging_back_doesnt_skip_messages_sent_at_the_same_moment(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    // A state the app can't reach on its own: three messages at one time.
+    sqlx::query(
+        "INSERT INTO channel_messages (channel_id, author_id, body, created_at)
+         SELECT $1, $2, 'same time', now() FROM generate_series(1, 3)",
+    )
+    .bind(general)
+    .bind(maya.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let first = channels::messages(&pool, general, None, 2).await.unwrap();
+    let last = first.last().unwrap();
+    let rest = channels::messages(&pool, general, Some((last.created_at, last.id)), 2).await.unwrap();
+    assert_eq!(first.len() + rest.len(), 3);
+}
+
+#[sqlx::test]
+async fn people_are_in_one_voice_channel_at_a_time(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let puzzle = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
+    let (puzzle_lounge, zine_lounge) = (lounge(&pool, puzzle).await, lounge(&pool, zine).await);
+
+    channels::join_voice(&pool, puzzle_lounge, maya.id).await.unwrap();
+    let inside = channels::voice_members(&pool, puzzle).await.unwrap();
+    assert_eq!(inside.iter().map(|m| (m.channel_id, m.user.id)).collect::<Vec<_>>(), [(puzzle_lounge, maya.id)]);
+    assert!(!inside[0].muted);
+
+    // Muting shows; checking in for a channel you're not in says so.
+    assert!(channels::voice_heartbeat(&pool, puzzle_lounge, maya.id, true).await.unwrap());
+    assert!(channels::voice_members(&pool, puzzle).await.unwrap()[0].muted);
+    assert!(!channels::voice_heartbeat(&pool, zine_lounge, maya.id, false).await.unwrap());
+
+    // Joining another moves you, even on another board.
+    channels::join_voice(&pool, zine_lounge, maya.id).await.unwrap();
+    assert!(channels::voice_members(&pool, puzzle).await.unwrap().is_empty());
+    assert_eq!(channels::voice_members(&pool, zine).await.unwrap().len(), 1);
+    assert!(!channels::voice_heartbeat(&pool, puzzle_lounge, maya.id, false).await.unwrap());
+
+    // A late leave for the channel she's moved from leaves her where she is.
+    channels::leave_voice(&pool, puzzle_lounge, maya.id).await.unwrap();
+    assert_eq!(channels::voice_members(&pool, zine).await.unwrap().len(), 1);
+    channels::leave_voice(&pool, zine_lounge, maya.id).await.unwrap();
+    assert!(channels::voice_members(&pool, zine).await.unwrap().is_empty());
+}
+
+#[sqlx::test]
+async fn a_tab_that_stops_checking_in_drops_out(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    channels::join_voice(&pool, lounge(&pool, board).await, maya.id).await.unwrap();
+
+    // A state the app only reaches by waiting.
+    sqlx::query("UPDATE voice_presence SET seen_at = now() - make_interval(secs => $1)")
+        .bind((VOICE_TIMEOUT_SECS + 1) as f64)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(channels::voice_members(&pool, board).await.unwrap().is_empty());
+}

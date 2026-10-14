@@ -108,6 +108,16 @@ CREATE TRIGGER <table>_set_updated_at
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 ```
 
+### Rows a migration also makes
+
+A migration that backfills rows for existing data (every board gets
+`#general` and a voice channel) runs before the seed on a fresh database,
+when there's nothing to backfill, and after it on an existing one, where it
+already made those rows with random ids. So the seed can't rely on fixed ids
+for them. Match them by what makes them unique instead: insert only where
+`NOT EXISTS` a row with that natural key, and have child rows join on it to
+find their parent (see the board channels and their messages in the seed).
+
 ### Lists of plain values
 
 A `TEXT[]` column maps to `Vec<String>` with no wrapper, so it works on

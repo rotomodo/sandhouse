@@ -47,3 +47,78 @@ pub const CHAT: &[&str] =
 pub const CHEVRON_DOWN: &[&str] = &["M5.5 8 10 12.5 14.5 8"];
 
 pub const PLUS: &[&str] = &["M10 4.5v11", "M4.5 10h11"];
+
+pub const CHEVRON_RIGHT: &[&str] = &["M8 5.5 12.5 10 8 14.5"];
+
+/// A house: a board's overview.
+pub const HOME: &[&str] = &["M3.5 8.5 10 3.5l6.5 5", "M5 7.5v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-8", "M8.5 16.5v-4.5h3v4.5"];
+
+/// A ringed check: work items, Plane's "Work items" nav icon.
+pub const WORK_ITEMS: &[&str] = &["M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z", "M7 10.2 9 12.2 13 8"];
+
+/// A page with a folded corner: pages.
+pub const PAGE: &[&str] = &[
+    "M5.5 2.5h6l3.5 3.5v10a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 16V4a1.5 1.5 0 0 1 1.5-1.5Z",
+    "M11.5 2.5V6H15",
+    "M7 10h6",
+    "M7 13h4",
+];
+
+/// `#`: a text channel.
+pub const HASH: &[&str] = &["M8 3.5 6.5 16.5", "M13.5 3.5 12 16.5", "M4 7.5h12.5", "M3.5 12.5H16"];
+
+/// A speaker: a voice channel.
+pub const SPEAKER: &[&str] = &[
+    "M3.5 8v4a1 1 0 0 0 1 1h2.5l4 3.5v-13L7 7H4.5a1 1 0 0 0-1 1Z",
+    "M14 7.5a3.5 3.5 0 0 1 0 5",
+    "M16 5.5a6.5 6.5 0 0 1 0 9",
+];
+
+pub const MIC: &[&str] = &[
+    "M10 12.5a2.5 2.5 0 0 0 2.5-2.5V5a2.5 2.5 0 0 0-5 0v5a2.5 2.5 0 0 0 2.5 2.5Z",
+    "M5 9.5a5 5 0 0 0 10 0",
+    "M10 14.5V17",
+];
+
+/// A crossed-out microphone: muted.
+pub const MIC_OFF: &[&str] = &[
+    "M12.5 8.5V5a2.5 2.5 0 0 0-4.9-.7",
+    "M7.5 7.5V10a2.5 2.5 0 0 0 4 2",
+    "M5 9.5a5 5 0 0 0 8.4 3.7",
+    "M15 9.5a5 5 0 0 1-.3 1.7",
+    "M10 14.5V17",
+    "M3.5 3.5l13 13",
+];
+
+/// A hung-up handset: leave the voice channel.
+pub const HANG_UP: &[&str] = &[
+    "M2.8 11.6c-.4-.9-.1-1.9.8-2.4C5.5 8.1 7.7 7.5 10 7.5s4.5.6 6.4 1.7c.9.5 1.2 1.5.8 2.4l-.5 1a1.2 1.2 0 0 1-1.5.6l-2.3-.9a1.2 1.2 0 0 1-.7-1.1V10a8 8 0 0 0-4.4 0v1.2c0 .5-.3.9-.7 1.1l-2.3.9a1.2 1.2 0 0 1-1.5-.6Z",
+];
+
+/// Rows: the list layout.
+pub const LIST: &[&str] = &["M7 5.5h9.5", "M7 10h9.5", "M7 14.5h9.5", "M3.5 5.5h.01", "M3.5 10h.01", "M3.5 14.5h.01"];
+
+/// Columns of cards: the kanban layout.
+pub const KANBAN: &[&str] = &["M3.5 3.5h3.5v13H3.5Z", "M8.25 3.5h3.5v9h-3.5Z", "M13 3.5h3.5v6H13Z"];
+
+pub const TRASH: &[&str] = &[
+    "M3.5 5.5h13",
+    "M8 5.5V4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5",
+    "M5 5.5l.8 10.1a1.5 1.5 0 0 0 1.5 1.4h5.4a1.5 1.5 0 0 0 1.5-1.4L15 5.5",
+];
+
+/// A pencil: edit.
+pub const PENCIL: &[&str] = &["M12.5 4.5l3 3L7 16H4v-3Z", "M10.5 6.5l3 3"];
+
+/// A calendar: due dates.
+pub const CALENDAR: &[&str] = &[
+    "M4.5 4.5h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z",
+    "M3.5 8.5h13",
+    "M7 3v3",
+    "M13 3v3",
+];
+
+/// A person outline: no one assigned.
+pub const PERSON: &[&str] = &["M10 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "M4.5 16.5c.6-2.6 2.8-4.25 5.5-4.25s4.9 1.65 5.5 4.25"];
+
+pub const CLOSE: &[&str] = &["M5.5 5.5l9 9", "M14.5 5.5l-9 9"];

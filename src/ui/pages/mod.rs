@@ -12,7 +12,7 @@ mod profile;
 mod signin;
 
 pub use account::{Account, AccountInfo, AccountLayout, Preferences};
-pub use board::BoardPage;
+pub use board::{BoardLayout, BoardPage, TextChannel, VoiceChannel, Wiki, WikiPage, WorkItemPage, WorkItems};
 pub use boards::Boards;
 pub use feed::{Feed, FeedQuery};
 pub use friends::Friends;

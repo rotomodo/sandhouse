@@ -8,7 +8,8 @@ use crate::models::{
     user::PublicUser,
 };
 
-/// Makes a board with `owner` as its first member.
+/// Makes a board with `owner` as its first member, and the channels every
+/// board starts with: `#general` and a voice channel.
 pub async fn create(db: &PgPool, owner: Uuid, name: &str) -> sqlx::Result<Uuid> {
     let mut tx = db.begin().await?;
     let id = sqlx::query_scalar!(
@@ -22,6 +23,15 @@ pub async fn create(db: &PgPool, owner: Uuid, name: &str) -> sqlx::Result<Uuid> 
         "INSERT INTO board_members (board_id, user_id, joined_at) VALUES ($1, $2, now())",
         id,
         owner,
+    )
+    .execute(&mut *tx)
+    .await?;
+    // Voice a moment after text, so the two keep their order (channels list
+    // oldest first).
+    sqlx::query!(
+        "INSERT INTO board_channels (board_id, kind, name, created_at)
+         VALUES ($1, 'text', 'general', now()), ($1, 'voice', 'Lounge', now() + interval '1 microsecond')",
+        id,
     )
     .execute(&mut *tx)
     .await?;

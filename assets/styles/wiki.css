@@ -1,0 +1,284 @@
+/* Board pages, wiki style (ui::pages::board::wiki, wiki_page). Plane's
+   look: a list of rows for the tree, and one page as a centered column
+   with a big borderless title. The rendered body is markdown.css. */
+
+/* ---- The header: breadcrumbs and actions ---- */
+
+.wk-count {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.wk-crumb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.wk-crumb-label { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-crumb-here { color: var(--text); }
+.wk-crumb-here .wk-crumb-label { max-width: 320px; }
+.wk-crumb-step { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex-shrink: 1; }
+.wk-sep { flex: none; color: var(--placeholder); }
+/* Stands in for the pages between "Pages" and the parent, on narrow
+   screens. */
+.wk-crumb-more { display: none; align-items: center; gap: 6px; color: var(--placeholder); }
+
+@media (max-width: 1000px) {
+  .wk-crumb-mid { display: none; }
+  .wk-crumb-more { display: inline-flex; }
+  .wk-crumb-label { max-width: 140px; }
+}
+
+.wk-icon-button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.wk-icon-button:hover { background: var(--layer-hover); color: var(--text); }
+.wk-icon-button:focus-visible { outline: 2px solid var(--accent); }
+.wk-delete:hover { color: var(--down); }
+.wk-confirm {
+  min-width: 0;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* ---- The list ---- */
+
+.wk-list { list-style: none; margin: 0; padding: 0; }
+.wk-row { position: relative; display: flex; align-items: center; border-bottom: 1px solid var(--border); }
+.wk-row:hover { background: var(--layer-hover); }
+.wk-row-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding-right: 52px;
+  font-size: 13px;
+}
+.wk-row-link .icon { flex: none; color: var(--muted); }
+.wk-row-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wk-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text); }
+.wk-row-when { flex: none; font-size: 12px; color: var(--muted); }
+.wk-untitled { color: var(--placeholder); }
+/* The + for a page inside, shown on hover (and always on touch). */
+.wk-row-add {
+  position: absolute;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+}
+.wk-row:hover .wk-row-add, .wk-row-add:focus-visible { opacity: 1; }
+.wk-row-add:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.wk-row-add:focus-visible { outline: 2px solid var(--accent); }
+@media (hover: none) { .wk-row-add { opacity: 1; } }
+.wk-list-error { margin: 12px 20px; }
+
+.wk-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 440px;
+  margin: 72px auto;
+  padding: 0 20px;
+  text-align: center;
+}
+.wk-empty h2 { font-size: 16px; }
+.wk-empty p { margin: 0 0 6px; font-size: 14px; color: var(--muted); }
+.wk-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius);
+  background: var(--layer);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+/* ---- One page ---- */
+
+.wk-doc { max-width: 720px; margin: 0 auto; padding: 40px 32px 96px; }
+
+.wk-title {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+.wk-title::placeholder { color: var(--placeholder); opacity: 1; }
+
+.wk-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 28px;
+  margin: 8px 0 20px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.wk-status { color: var(--placeholder); }
+.wk-status-failed { color: var(--down); }
+.wk-meta .wk-text-button { margin-left: auto; }
+
+/* Small text buttons: Edit, Preview, Add a page inside. */
+.wk-text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.wk-text-button:hover { background: var(--layer-hover); color: var(--text); }
+.wk-text-button:focus-visible { outline: 2px solid var(--accent); }
+.wk-text-button:disabled { opacity: 0.5; cursor: default; }
+.wk-text-button-on, .wk-text-button-on:hover { background: var(--accent-soft); color: var(--accent); }
+
+/* The formatting toolbar, stuck to the top of the pane as you scroll. */
+.wk-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 -8px 12px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+}
+.wk-tool-group { display: flex; align-items: center; gap: 2px; }
+.wk-tool-group + .wk-tool-group { padding-left: 4px; border-left: 1px solid var(--border); }
+.wk-tool {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.wk-tool:hover:not(:disabled) { background: var(--layer-hover); color: var(--text); }
+.wk-tool:focus-visible { outline: 2px solid var(--accent); }
+.wk-tool:disabled { opacity: 0.4; cursor: default; }
+.wk-tool-text { font-size: 12px; font-weight: 700; }
+.wk-toolbar-end { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+
+.wk-body { min-height: 160px; }
+
+/* The textarea, sized to its text (wiki_page.rs grows it by script where
+   field-sizing isn't supported). Sized like the rendered body, so
+   switching modes doesn't jump. */
+.wk-editor {
+  display: block;
+  width: 100%;
+  min-height: 320px;
+  padding: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.7;
+  tab-size: 4;
+}
+.wk-editor::placeholder { color: var(--placeholder); opacity: 1; }
+
+/* An empty page, in view mode: click anywhere to start. */
+.wk-start {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--placeholder);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: text;
+}
+.wk-start:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
+
+.wk-children { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); }
+.wk-children h2 { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--placeholder); }
+.wk-children-list { list-style: none; margin: 0 0 4px; padding: 0; }
+.wk-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+.wk-child .icon { flex: none; color: var(--muted); }
+.wk-child:hover { background: var(--layer-hover); }
+.wk-child:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wk-child-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-add-inside { color: var(--muted); }
+
+/* Phones: the window scrolls, under the sticky top bar. */
+@media (max-width: 720px) {
+  .wk-doc { padding: 24px var(--gutter) 64px; }
+  .wk-title { font-size: 26px; }
+  .wk-toolbar { top: var(--topbar-h); margin: 0 0 12px; }
+  .wk-head-label { display: none; }
+  .wk-confirm { max-width: 120px; }
+  .wk-row-link { min-height: 48px; }
+  .wk-row-when { display: none; }
+  .wk-crumb-label { max-width: 96px; }
+}

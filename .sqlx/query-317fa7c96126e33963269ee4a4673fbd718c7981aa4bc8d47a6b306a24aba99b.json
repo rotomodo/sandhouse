@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE boards SET work_item_seq = work_item_seq + 1 WHERE id = $1 RETURNING work_item_seq",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "work_item_seq",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "317fa7c96126e33963269ee4a4673fbd718c7981aa4bc8d47a6b306a24aba99b"
+}

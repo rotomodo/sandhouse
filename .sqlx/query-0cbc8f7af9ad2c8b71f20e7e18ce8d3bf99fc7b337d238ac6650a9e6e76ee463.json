@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.channel_id, p.muted, p.joined_at, u.id, u.username, u.avatar_url\n           FROM voice_presence p\n           JOIN board_channels c ON c.id = p.channel_id\n           JOIN users u ON u.id = p.user_id\n           WHERE c.board_id = $1 AND p.seen_at > now() - make_interval(secs => $2)\n           ORDER BY p.joined_at, u.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "channel_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "muted",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "joined_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "0cbc8f7af9ad2c8b71f20e7e18ce8d3bf99fc7b337d238ac6650a9e6e76ee463"
+}

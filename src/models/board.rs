@@ -1,12 +1,17 @@
-//! Boards: where a project's people work together. For now, a name, an
-//! owner and members. Anyone can start one; people ask to join (usually
-//! from a post the owner linked it to) and the owner lets them in.
+//! Boards: where a project's people work together. A name, an owner and
+//! members; anyone can start one, and people ask to join (usually from a
+//! post the owner linked it to) and the owner lets them in. Inside, members
+//! get channels (`channel`), work items (`work_item`) and pages (`page`).
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::user::PublicUser;
+use super::{
+    channel::{Channel, VoiceMember},
+    page::PageSummary,
+    user::PublicUser,
+};
 
 /// Where the person asking stands with a board.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +76,20 @@ impl MyBoards {
     pub fn pending_count(&self) -> i64 {
         self.boards.iter().map(|board| board.pending_count).sum()
     }
+}
+
+/// What a member sees down the side of a board: its channels, who's in its
+/// voice channels and its page tree. Fetched again every so often, for who's
+/// in voice.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BoardNav {
+    /// Text and voice together, oldest first.
+    pub channels: Vec<Channel>,
+    /// Everyone in one of the board's voice channels, by when they joined.
+    pub voice: Vec<VoiceMember>,
+    /// Every page, parents and children mixed, oldest first; `parent_id`
+    /// makes the tree.
+    pub pages: Vec<PageSummary>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
