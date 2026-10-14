@@ -42,6 +42,22 @@ pub fn clear_session_cookie() -> Cookie<'static> {
 /// answers 401 otherwise.
 pub struct CurrentUser(pub User);
 
+impl CurrentUser {
+    /// For actions that reach other people (posting, messaging, friending,
+    /// boards and what's on them): only accounts whose email is verified, so
+    /// a throwaway address can't be used to spam. A 403 the browser shows
+    /// as-is otherwise.
+    pub fn require_verified(&self) -> Result<(), HttpError> {
+        if self.0.email_verified {
+            return Ok(());
+        }
+        Err(HttpError::new(
+            StatusCode::FORBIDDEN,
+            "confirm your email first: open the link we sent you, or send a new one from Settings → Account",
+        ))
+    }
+}
+
 /// The signed-in user, if any. Never rejects for being signed out.
 pub struct MaybeUser(pub Option<User>);
 
