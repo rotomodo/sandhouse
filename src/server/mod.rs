@@ -6,6 +6,7 @@ pub mod discovery;
 pub mod embed;
 pub mod error;
 pub mod link_icons;
+pub mod mail;
 pub mod routes;
 pub mod state;
 
