@@ -1,11 +1,12 @@
 //! Boards: start one, see one, ask to join, and (for the owner) let people
 //! in. A post can link a board of yours (`posts::create_post`), so people
-//! can ask to join from it.
+//! can ask to join from it. What's inside a board is in `channels`,
+//! `work_items` and `pages`, for members only (`ensure_member`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use crate::models::board::{Board, Membership, MyBoards};
+use crate::models::board::{Board, BoardNav, Membership, MyBoards};
 
 #[cfg(feature = "server")]
 use crate::models::board::validate_name;
@@ -85,4 +86,26 @@ pub async fn accept_member(id: Uuid, member: Uuid) -> Result<(), HttpError> {
 pub async fn decline_member(id: Uuid, member: Uuid) -> Result<(), HttpError> {
     let declined = db::boards::decline(&state.db, id, user.0.id, member).await.or_internal()?;
     declined.or_not_found("no request to join a board of yours from them")
+}
+
+/// What goes down the side of a board: channels, who's in voice, pages.
+#[get("/api/boards/{id}/nav", user: CurrentUser, state: Extension<AppState>)]
+pub async fn board_nav(id: Uuid) -> Result<BoardNav, HttpError> {
+    ensure_member(&state, id, user.0.id).await?;
+    Ok(BoardNav {
+        channels: db::channels::list(&state.db, id).await.or_internal()?,
+        voice: db::channels::voice_members(&state.db, id).await.or_internal()?,
+        pages: db::pages::list(&state.db, id).await.or_internal()?,
+    })
+}
+
+/// 404 if there's no such board, 403 unless `user` is on it. Everything
+/// inside a board goes through this first; returns where they stand, for
+/// the things only the owner may do.
+#[cfg(feature = "server")]
+pub(crate) async fn ensure_member(state: &AppState, board: Uuid, user: Uuid) -> Result<Membership, HttpError> {
+    let membership = db::boards::membership(&state.db, board, user).await.or_internal()?;
+    let membership = membership.or_not_found("no such board")?;
+    membership.is_member().or_forbidden("only the board's members can see inside it")?;
+    Ok(membership)
 }

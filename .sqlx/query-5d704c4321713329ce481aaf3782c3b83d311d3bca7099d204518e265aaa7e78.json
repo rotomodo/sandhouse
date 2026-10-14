@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_pages SET title = $3, body = $4, updated_by = $5 WHERE board_id = $1 AND id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5d704c4321713329ce481aaf3782c3b83d311d3bca7099d204518e265aaa7e78"
+}

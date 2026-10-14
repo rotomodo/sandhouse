@@ -16,12 +16,15 @@ use dioxus::prelude::*;
 
 pub mod account;
 pub mod boards;
+pub mod channels;
 pub mod conversations;
 pub mod events;
 pub mod friends;
+pub mod pages;
 pub mod posts;
 pub mod profiles;
 pub mod responses;
+pub mod work_items;
 
 use crate::models::{health::Health, user::User};
 

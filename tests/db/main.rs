@@ -12,11 +12,14 @@
 //! setup lives here.
 
 mod boards;
+mod channels;
 mod conversations;
 mod friends;
 mod link_sites;
+mod pages;
 mod posts;
 mod users;
+mod work_items;
 
 use ant::{
     models::{

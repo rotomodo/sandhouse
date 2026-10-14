@@ -5,11 +5,12 @@ use dioxus::prelude::*;
 mod components;
 mod pages;
 mod shell;
+mod voice;
 
 use crate::{api, models::account::Theme};
 use pages::{
-    Account, AccountInfo, AccountLayout, BoardPage, Boards, Feed, FeedQuery, Friends, Inbox, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound,
-    Preferences, Profile, Requests, SignIn, Thread,
+    Account, AccountInfo, AccountLayout, BoardLayout, BoardPage, Boards, Feed, FeedQuery, Friends, Inbox, MessagesLayout, NewBoard, NewMessage, NewPost,
+    NotFound, Preferences, Profile, Requests, SignIn, TextChannel, Thread, VoiceChannel, Wiki, WikiPage, WorkItemPage, WorkItems,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
@@ -39,6 +40,10 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/messages.css"),
     asset!("/assets/styles/friends.css"),
     asset!("/assets/styles/board.css"),
+    asset!("/assets/styles/markdown.css"),
+    asset!("/assets/styles/channel.css"),
+    asset!("/assets/styles/work_items.css"),
+    asset!("/assets/styles/wiki.css"),
     asset!("/assets/styles/not_found.css"),
 ];
 
@@ -80,12 +85,48 @@ enum Route {
         Boards {},
         #[route("/boards/new")]
         NewBoard {},
-        #[route("/boards/:id")]
-        BoardPage { id: Uuid },
+        // Inside a board: its side panel (channels, work items, pages) and
+        // what's open next to it. Non-members only ever see the overview.
+        #[nest("/boards/:id")]
+            #[layout(BoardLayout)]
+                #[route("/")]
+                BoardPage { id: Uuid },
+                #[route("/c/:channel")]
+                TextChannel { id: Uuid, channel: Uuid },
+                #[route("/v/:channel")]
+                VoiceChannel { id: Uuid, channel: Uuid },
+                // `layout` is "kanban" for the kanban, anything else for
+                // the list.
+                #[route("/items?:layout")]
+                WorkItems { id: Uuid, layout: String },
+                #[route("/items/:number")]
+                WorkItemPage { id: Uuid, number: i32 },
+                #[route("/pages")]
+                Wiki { id: Uuid },
+                #[route("/pages/:page")]
+                WikiPage { id: Uuid, page: Uuid },
+            #[end_layout]
+        #[end_nest]
         #[route("/signin?:error")]
         SignIn { error: String },
         #[route("/:..segments")]
         NotFound { segments: Vec<String> },
+}
+
+impl Route {
+    /// The board a page is inside, if any.
+    fn board_id(&self) -> Option<Uuid> {
+        match *self {
+            Route::BoardPage { id }
+            | Route::TextChannel { id, .. }
+            | Route::VoiceChannel { id, .. }
+            | Route::WorkItems { id, .. }
+            | Route::WorkItemPage { id, .. }
+            | Route::Wiki { id }
+            | Route::WikiPage { id, .. } => Some(id),
+            _ => None,
+        }
+    }
 }
 
 #[component]

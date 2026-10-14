@@ -1,72 +1,52 @@
-//! `/boards/<id>`: a board. For now its name, owner and members, Ask to join
-//! for everyone else, and for the owner, the requests waiting on them. For
-//! members its name opens a list of their other boards, the phone's stand-in
-//! for the rail (see `ui::shell`).
+//! `/boards/<id>`: a board's overview. Its name, owner and members, Ask to
+//! join for everyone else, and for the owner, the requests waiting on them;
+//! members also get cards for the board's chat, work items and pages.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+use super::use_board;
 use crate::{
     api,
     models::{
         board::{Board, JoinRequest},
+        channel::ChannelKind,
         user::PublicUser,
     },
     ui::{
         Route,
         components::{
-            Avatar, BoardTile, Footer, JoinButton, TopBar, ago,
+            Avatar, BoardTile, JoinButton, ago,
             icon::{self, Icon},
         },
         error_text,
-        pages::FeedQuery,
         shell::use_my_boards,
     },
 };
 
+/// What a member sees first: the board's head, then requests (for the
+/// owner) and members, and where to go from here.
 #[component]
 pub fn BoardPage(id: Uuid) -> Element {
-    // Rendered on the server, so a shared link arrives filled in.
-    let board = use_server_future(use_reactive!(|id| async move {
-        api::boards::get_board(id).await.map_err(|err| (err.status == StatusCode::NOT_FOUND, error_text(&err)))
-    }))?;
-
-    let body = match &*board.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err((true, _))) => rsx! {
-            document::Title { "No such board · SandHouse" }
-            div { class: "feed-empty",
-                p { "There's no board here. It may have been deleted." }
-                Link { to: Route::Feed { query: FeedQuery::default() }, "Back to the feed" }
-            }
-        },
-        Some(Err((_, err))) => rsx! { p { class: "feed-note feed-error", "Couldn't load this board: {err}" } },
-        Some(Ok(board)) => rsx! { BoardView { key: "{board.id}", board: board.clone() } },
-    };
-
+    let ctx = use_board();
+    let board = ctx.board.read().clone();
     rsx! {
-        TopBar { query: FeedQuery::default() }
-        main { class: "board-page", {body} }
-        Footer {}
+        div { class: "bw-scroll",
+            div { class: "board-page", BoardView { key: "{id}", board } }
+        }
     }
 }
 
+/// The overview itself. Non-members get only this (from `BoardLayout`),
+/// with Ask to join.
 #[component]
-fn BoardView(board: Board) -> Element {
+pub(super) fn BoardView(board: Board) -> Element {
     // Members and requests change as the owner answers requests.
     let mut members = use_signal(|| board.members.clone());
     let mut requests = use_signal(|| board.requests.clone());
     let owner = board.owner.display_name().to_owned();
     let count = members.read().len();
     let my_boards = use_my_boards();
-
-    // Opening it made it the board to come back to (see `get_board`).
-    let (id, member) = (board.id, board.membership.is_member());
-    use_effect(move || {
-        if member {
-            my_boards.visited(id);
-        }
-    });
 
     let answered = move |(request, accepted): (JoinRequest, bool)| {
         requests.write().retain(|r| r.user.id != request.user.id);
@@ -82,11 +62,7 @@ fn BoardView(board: Board) -> Element {
         section { class: "card board-head",
             BoardTile { id: board.id, name: board.name.clone(), size: 52 }
             div { class: "board-title",
-                if member {
-                    BoardSwitcher { id: board.id, name: board.name.clone() }
-                } else {
-                    h1 { "{board.name}" }
-                }
+                h1 { "{board.name}" }
                 p { class: "board-sub",
                     "Started by "
                     Link { to: Route::Profile { handle: board.owner.handle() }, "{owner}" }
@@ -127,7 +103,7 @@ fn BoardView(board: Board) -> Element {
         }
 
         if board.membership.is_member() {
-            p { class: "board-soon", "Tasks, updates and chat for the board are on their way." }
+            QuickLinks { id: board.id }
         }
     }
 }
@@ -195,41 +171,40 @@ fn RequestRow(board_id: Uuid, request: JoinRequest, onanswer: EventHandler<(Join
     }
 }
 
-/// The board's name, which opens a menu of your boards: a `details`, so it
-/// works before the wasm has loaded.
+/// Where to go from the overview: the side panel's main stops, as cards.
 #[component]
-fn BoardSwitcher(id: Uuid, name: String) -> Element {
-    let my_boards = use_my_boards();
-    let boards = my_boards.boards.read().as_ref().map(|mine| mine.boards.clone()).unwrap_or_default();
-
+fn QuickLinks(id: Uuid) -> Element {
+    let ctx = use_board();
+    let nav = ctx.nav.read();
+    let general = nav.channels.iter().find(|channel| channel.kind == ChannelKind::Text).cloned();
+    let pages = nav.pages.len();
     rsx! {
-        details { class: "board-switch",
-            summary { "aria-label": "{name}: switch board",
-                h1 { "{name}" }
-                Icon { paths: icon::CHEVRON_DOWN }
-            }
-            div { class: "board-switch-menu",
-                p { class: "board-switch-label", "Your boards" }
-                for board in boards {
-                    Link {
-                        key: "{board.id}",
-                        class: if board.id == id { "board-switch-item board-switch-item-on" } else { "board-switch-item" },
-                        to: Route::BoardPage { id: board.id },
-                        BoardTile { id: board.id, name: board.name.clone(), size: 24 }
-                        span { class: "board-switch-name", "{board.name}" }
-                        if board.pending_count > 0 {
-                            span { class: "dm-count", "{board.pending_count}" }
-                        }
+        div { class: "board-quick",
+            if let Some(channel) = general {
+                Link { class: "card board-quick-card", to: Route::TextChannel { id, channel: channel.id },
+                    span { class: "board-quick-icon", Icon { paths: icon::HASH } }
+                    span { class: "board-quick-text",
+                        strong { "Chat" }
+                        span { "#{channel.name} and the board's other channels" }
                     }
                 }
-                div { class: "board-switch-sep" }
-                Link { class: "board-switch-item", to: Route::Boards {},
-                    Icon { paths: icon::GRID, size: 18 }
-                    span { class: "board-switch-name", "All boards" }
+            }
+            Link { class: "card board-quick-card", to: Route::WorkItems { id, layout: String::new() },
+                span { class: "board-quick-icon", Icon { paths: icon::WORK_ITEMS } }
+                span { class: "board-quick-text",
+                    strong { "Work items" }
+                    span { "What needs doing, who's on it, and how far along it is" }
                 }
-                Link { class: "board-switch-item", to: Route::NewBoard {},
-                    Icon { paths: icon::PLUS, size: 18 }
-                    span { class: "board-switch-name", "Start a board" }
+            }
+            Link { class: "card board-quick-card", to: Route::Wiki { id },
+                span { class: "board-quick-icon", Icon { paths: icon::PAGE } }
+                span { class: "board-quick-text",
+                    strong { "Pages" }
+                    span {
+                        if pages == 0 { "Notes, plans and docs, written together" }
+                        else if pages == 1 { "1 page of notes, plans and docs" }
+                        else { "{pages} pages of notes, plans and docs" }
+                    }
                 }
             }
         }

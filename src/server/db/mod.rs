@@ -4,15 +4,18 @@
 //! from postgres without a build error.
 pub mod account;
 pub mod boards;
+pub mod channels;
 pub mod comments;
 pub mod conversations;
 pub mod embeddings;
 pub mod events;
 pub mod friends;
 pub mod link_sites;
+pub mod pages;
 pub mod passwords;
 pub mod post_images;
 pub mod posts;
 pub mod responses;
 pub mod sessions;
 pub mod users;
+pub mod work_items;

@@ -15,7 +15,9 @@
 //! you're on any, Discover if not.
 //!
 //! The boards you're on are loaded once here and shared (`MyBoardsState`),
-//! for the rail, the board page's switcher and the boards list.
+//! for the rail, the board page's switcher and the boards list. So is the
+//! voice channel you're in (`ui::voice`), so you stay in it as you move
+//! around.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -30,6 +32,7 @@ use crate::{
             icon::{self, Icon},
         },
         pages::FeedQuery,
+        voice::use_voice_provider,
     },
 };
 
@@ -96,7 +99,8 @@ enum Side {
 fn side(route: &Route) -> Side {
     match route {
         Route::Feed { .. } | Route::Profile { .. } | Route::Home {} => Side::Discover,
-        Route::Boards {} | Route::BoardPage { .. } => Side::Boards,
+        Route::Boards {} => Side::Boards,
+        _ if route.board_id().is_some() => Side::Boards,
         _ => Side::Neither,
     }
 }
@@ -108,6 +112,7 @@ pub fn Shell() -> Element {
     let initial = loaded.read().clone().flatten();
     let boards = use_signal(|| initial);
     use_context_provider(|| MyBoardsState { boards });
+    use_voice_provider();
 
     rsx! {
         Rail {}
@@ -122,10 +127,7 @@ pub fn Shell() -> Element {
 fn Rail() -> Element {
     let state = use_my_boards();
     let route = use_route::<Route>();
-    let open = match route {
-        Route::BoardPage { id } => Some(id),
-        _ => None,
-    };
+    let open = route.board_id();
     let boards = state.boards.read().as_ref().map(|mine| mine.boards.clone()).unwrap_or_default();
 
     rsx! {

@@ -1,6 +1,7 @@
 -- Dev-only example data: users (with bios and links), posts, comments,
 -- likes, responses, conversations (two from accepted responses, one message
--- request), friendships and boards.
+-- request), friendships and boards, with what's inside two of them:
+-- channels and their messages, work items and pages.
 --
 -- Not a migration: sqlx would record it in _sqlx_migrations, the app's
 -- embedded migrator (which only knows migrations/) would then refuse to
@@ -17,7 +18,8 @@
 -- Ids are fixed so they're recognisable, and grouped by table:
 --   users 5eed0000-…, posts 5eed0001-…, responses 5eed0002-…,
 --   comments 5eed0003-…, conversations 5eed0004-…, messages 5eed0005-…,
---   boards 5eed0006-…
+--   boards 5eed0006-…, channels 5eed0007-…, channel messages 5eed0008-…,
+--   work items 5eed0009-…, board pages 5eed000a-…
 -- Times are relative to the first run, so the data looks recent.
 --
 -- The seeded users have no linked Google identity and can't sign in; they're
@@ -277,5 +279,113 @@ FROM (VALUES
     ('5eed0001-0000-4000-8000-000000000003'::uuid, '5eed0006-0000-4000-8000-000000000003'::uuid)
 ) AS b (post_id, board_id)
 WHERE p.id = b.post_id AND p.board_id IS NULL;
+
+-- Inside maya's and jonah's boards. Every board gets #general and a voice
+-- channel when it's made, and the migration that added channels gave them
+-- to boards that already existed; a fresh database runs that migration
+-- before this file, when there are no boards yet. So channels are matched
+-- by board and name, not id: added here only if missing, and messages find
+-- theirs the same way.
+INSERT INTO board_channels (id, board_id, kind, name, created_at)
+SELECT v.id, v.board_id, v.kind::channel_kind, v.name, v.created_at
+FROM (VALUES
+    ('5eed0007-0000-4000-8000-000000000001'::uuid, '5eed0006-0000-4000-8000-000000000001'::uuid, 'text', 'general', now() - interval '2 days'),
+    ('5eed0007-0000-4000-8000-000000000002'::uuid, '5eed0006-0000-4000-8000-000000000001'::uuid, 'voice', 'Lounge', now() - interval '2 days' + interval '1 second'),
+    ('5eed0007-0000-4000-8000-000000000003'::uuid, '5eed0006-0000-4000-8000-000000000001'::uuid, 'text', 'level-design', now() - interval '30 hours'),
+    ('5eed0007-0000-4000-8000-000000000004'::uuid, '5eed0006-0000-4000-8000-000000000002'::uuid, 'text', 'general', now() - interval '6 days'),
+    ('5eed0007-0000-4000-8000-000000000005'::uuid, '5eed0006-0000-4000-8000-000000000002'::uuid, 'voice', 'Lounge', now() - interval '6 days' + interval '1 second'),
+    ('5eed0007-0000-4000-8000-000000000006'::uuid, '5eed0006-0000-4000-8000-000000000003'::uuid, 'text', 'general', now() - interval '3 days'),
+    ('5eed0007-0000-4000-8000-000000000007'::uuid, '5eed0006-0000-4000-8000-000000000003'::uuid, 'voice', 'Lounge', now() - interval '3 days' + interval '1 second')
+) AS v (id, board_id, kind, name, created_at)
+WHERE NOT EXISTS (SELECT 1 FROM board_channels c WHERE c.board_id = v.board_id AND c.name = v.name)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO channel_messages (id, channel_id, author_id, body, created_at)
+SELECT v.id, c.id, v.author_id, v.body, v.created_at
+FROM (VALUES
+    ('5eed0008-0000-4000-8000-000000000001'::uuid, '5eed0006-0000-4000-8000-000000000001'::uuid, 'general',
+     '5eed0000-0000-4000-8000-000000000001'::uuid, 'Welcome aboard, priya! The work items have what''s next; grab anything.',
+     now() - interval '35 hours'),
+    ('5eed0008-0000-4000-8000-000000000002'::uuid, '5eed0006-0000-4000-8000-000000000001'::uuid, 'general',
+     '5eed0000-0000-4000-8000-000000000003'::uuid, 'Thanks! I''ll take the title screen.',
+     now() - interval '34 hours'),
+    ('5eed0008-0000-4000-8000-000000000003'::uuid, '5eed0006-0000-4000-8000-000000000001'::uuid, 'general',
+     '5eed0000-0000-4000-8000-000000000003'::uuid, 'Palette question: are we keeping the four-colour limit for the rooms?',
+     now() - interval '34 hours' + interval '2 minutes'),
+    ('5eed0008-0000-4000-8000-000000000004'::uuid, '5eed0006-0000-4000-8000-000000000001'::uuid, 'general',
+     '5eed0000-0000-4000-8000-000000000001'::uuid, 'Yes for rooms, the rules screen can have more. It''s in the Art direction page.',
+     now() - interval '3 hours'),
+    ('5eed0008-0000-4000-8000-000000000005'::uuid, '5eed0006-0000-4000-8000-000000000001'::uuid, 'level-design',
+     '5eed0000-0000-4000-8000-000000000001'::uuid, 'Level 3 idea: the rules player can see a door the room player can''t.',
+     now() - interval '28 hours'),
+    ('5eed0008-0000-4000-8000-000000000006'::uuid, '5eed0006-0000-4000-8000-000000000002'::uuid, 'general',
+     '5eed0000-0000-4000-8000-000000000002'::uuid, 'Baseline model is up in the repo. Next is the feature list for the bunching labels.',
+     now() - interval '3 days')
+) AS v (id, board_id, channel, author_id, body, created_at)
+JOIN board_channels c ON c.board_id = v.board_id AND c.name = v.channel
+ON CONFLICT DO NOTHING;
+
+INSERT INTO work_items (id, board_id, number, title, description, state, priority, assignee_id, due_on, created_by, created_at, updated_at) VALUES
+    ('5eed0009-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', 1,
+     'Prototype the two-screen split', 'Room view on one screen, rules on the other. Godot, local co-op first.',
+     'done', 'high', '5eed0000-0000-4000-8000-000000000001', NULL, '5eed0000-0000-4000-8000-000000000001',
+     now() - interval '2 days', now() - interval '40 hours'),
+    ('5eed0009-0000-4000-8000-000000000002', '5eed0006-0000-4000-8000-000000000001', 2,
+     'Draw the title screen', 'Pixel art, **four colours**. See the Art direction page.',
+     'in_progress', 'medium', '5eed0000-0000-4000-8000-000000000003', (now() + interval '5 days')::date,
+     '5eed0000-0000-4000-8000-000000000001', now() - interval '40 hours', now() - interval '30 hours'),
+    ('5eed0009-0000-4000-8000-000000000003', '5eed0006-0000-4000-8000-000000000001', 3,
+     'Level 3: the hidden door', '', 'todo', 'medium', '5eed0000-0000-4000-8000-000000000001', NULL,
+     '5eed0000-0000-4000-8000-000000000001', now() - interval '28 hours', now() - interval '28 hours'),
+    ('5eed0009-0000-4000-8000-000000000004', '5eed0006-0000-4000-8000-000000000001', 4,
+     'Fix the crash when both players press reset', 'Happens about one time in five. Probably the scene reload racing the input handler.',
+     'todo', 'urgent', NULL, (now() - interval '1 day')::date, '5eed0000-0000-4000-8000-000000000003',
+     now() - interval '20 hours', now() - interval '20 hours'),
+    ('5eed0009-0000-4000-8000-000000000005', '5eed0006-0000-4000-8000-000000000001', 5,
+     'Online co-op', 'Later, if local co-op plays well.', 'backlog', 'low', NULL, NULL,
+     '5eed0000-0000-4000-8000-000000000001', now() - interval '10 hours', now() - interval '10 hours'),
+    ('5eed0009-0000-4000-8000-000000000006', '5eed0006-0000-4000-8000-000000000001', 6,
+     'Controller support', '', 'cancelled', 'none', NULL, NULL,
+     '5eed0000-0000-4000-8000-000000000001', now() - interval '9 hours', now() - interval '8 hours'),
+    ('5eed0009-0000-4000-8000-000000000007', '5eed0006-0000-4000-8000-000000000002', 1,
+     'Label bunching events in the GTFS feed', '', 'in_progress', 'high', '5eed0000-0000-4000-8000-000000000002', NULL,
+     '5eed0000-0000-4000-8000-000000000002', now() - interval '5 days', now() - interval '4 days'),
+    ('5eed0009-0000-4000-8000-000000000008', '5eed0006-0000-4000-8000-000000000002', 2,
+     'Charts for the transit office', '', 'todo', 'medium', '5eed0000-0000-4000-8000-000000000001', NULL,
+     '5eed0000-0000-4000-8000-000000000002', now() - interval '4 days', now() - interval '4 days')
+ON CONFLICT DO NOTHING;
+
+-- So the next item added gets the next number.
+UPDATE boards b SET work_item_seq = n.max
+FROM (SELECT board_id, max(number) AS max FROM work_items GROUP BY board_id) AS n
+WHERE n.board_id = b.id AND b.work_item_seq < n.max;
+
+INSERT INTO board_pages (id, board_id, parent_id, title, body, created_by, updated_by, created_at, updated_at) VALUES
+    ('5eed000a-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', NULL,
+     'Game design',
+     E'# The idea\n\nTwo players, two screens. One sees **the room**, the other sees **the rules**. ' ||
+     E'Neither can solve a level alone.\n\n## Principles\n\n- Every level needs both players to talk\n' ||
+     E'- No timers in the first world\n- Fail fast, retry instantly\n\n## Open questions\n\n' ||
+     E'- [x] Local co-op first?\n- [ ] Should the rules player ever see the room?\n',
+     '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001',
+     now() - interval '2 days', now() - interval '30 hours'),
+    ('5eed000a-0000-4000-8000-000000000002', '5eed0006-0000-4000-8000-000000000001', '5eed000a-0000-4000-8000-000000000001',
+     'Levels',
+     E'| # | Name | Trick |\n|---|---|---|\n| 1 | Two keys | Colours only the rules player sees |\n' ||
+     E'| 2 | The mirror | Left is right |\n| 3 | Hidden door | A door only one of you can see |\n',
+     '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001',
+     now() - interval '30 hours', now() - interval '28 hours'),
+    ('5eed000a-0000-4000-8000-000000000003', '5eed0006-0000-4000-8000-000000000001', NULL,
+     'Art direction',
+     E'Four colours per room, picked from the palette below. The rules screen can use more.\n\n' ||
+     E'> Keep it readable on a phone held sideways.\n\nReference boards are in `art/refs/`.\n',
+     '5eed0000-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003',
+     now() - interval '36 hours', now() - interval '20 hours'),
+    ('5eed000a-0000-4000-8000-000000000004', '5eed0006-0000-4000-8000-000000000002', NULL,
+     'Data sources',
+     E'- GTFS-realtime vehicle positions, every 30 s\n- Static GTFS for stop sequences\n',
+     '5eed0000-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000002',
+     now() - interval '5 days', now() - interval '5 days')
+ON CONFLICT DO NOTHING;
 
 COMMIT;
