@@ -1,0 +1,13 @@
+# Advisories `cargo audit` (CI's dependency audit) skips, each with why it
+# doesn't apply. Re-check them when the dependency changes, and drop the line
+# once a fixed version is in Cargo.lock.
+
+[advisories]
+ignore = [
+    # rsa "Marvin Attack": timing leaks in RSA *private-key* operations
+    # (decryption, signing). rsa comes in only through openidconnect, which
+    # uses it to verify the RSA signatures on Google's ID tokens: public-key
+    # operations, with no private key of ours involved. No fixed rsa release
+    # exists yet.
+    "RUSTSEC-2023-0071",
+]
