@@ -17,6 +17,9 @@ concurrency:
 permissions:
   contents: read
 
+# Runners are pinned to ubuntu-24.04, not -latest: the image job's binary links
+# against the runner's glibc (2.39), which must not be newer than the prod
+# image's (debian trixie, 2.41). Bump this and build/prod/Dockerfile together.
 env:
   CARGO_TERM_COLOR: always
   # Query macros check against the committed .sqlx/, never a live database,
@@ -26,7 +29,7 @@ env:
 jobs:
   check:
     name: Lint and test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       # Same image as build/dev/Dockerfile.db: the database tests make a
       # throwaway database per test here, with every migration applied.
@@ -44,7 +47,7 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       # Installs what rust-toolchain.toml pins (version, clippy, wasm target).
       - name: Rust toolchain
@@ -68,9 +71,9 @@ jobs:
 
   audit:
     name: Dependency audit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: taiki-e/install-action@v2
         with:
@@ -86,12 +89,12 @@ jobs:
     name: Production image
     needs: [check, audit]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Rust toolchain
         run: rustup toolchain install
