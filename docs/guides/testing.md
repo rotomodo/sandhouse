@@ -1,6 +1,8 @@
 # Testing
 
-Two kinds of tests, both run with `cargo test`.
+Two kinds of tests, both run with `cargo test`. CI runs both on every push
+and pull request, with the embedding model present, so its test runs
+there too (see [CI and deploying](ci-and-deploy.md)).
 
 | Kind | Where | Needs | Run |
 |---|---|---|---|

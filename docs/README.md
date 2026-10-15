@@ -14,5 +14,7 @@ second doc of a new kind shows up.
     column, enum or wire type, end to end.
   - [Testing](guides/testing.md): unit tests, and database tests against
     throwaway Postgres databases.
+  - [CI and deploying](guides/ci-and-deploy.md): what CI checks, the
+    production image it pushes to GHCR, and running that image.
 
 When you add a doc, link it here.

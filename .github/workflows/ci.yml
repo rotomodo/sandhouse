@@ -1,10 +1,11 @@
 name: CI
 
-# Every push: lint both builds, run the unit and database tests, and check
-# dependencies for known vulnerabilities. Pushes to main that pass also build
-# the production image (build/prod/Dockerfile) and push it to
-# ghcr.io/<owner>/sandhouse, so the server pulls it instead of building: the
-# droplet doesn't have the RAM to compile the app.
+# Every push: lint both builds, check .sqlx/ is current, run the unit and
+# database tests, and check dependencies for known vulnerabilities. Pushes to
+# main that pass also build the production image (build/prod/Dockerfile),
+# smoke test it, and push it to ghcr.io/<owner>/sandhouse, so the server
+# pulls it instead of building: the droplet doesn't have the RAM to compile
+# the app. See docs/guides/ci-and-deploy.md.
 on:
   push:
   workflow_dispatch:
@@ -46,6 +47,8 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
+    env:
+      DATABASE_URL: postgres://ant:ant@localhost:5432/ant
     steps:
       - uses: actions/checkout@v6
 
@@ -61,12 +64,47 @@ jobs:
       - name: Lint (browser build)
         run: cargo clippy --no-default-features --features web --target wasm32-unknown-unknown -- -D warnings
 
+      # The schema the .sqlx/ check below compiles against. Plain psql, as
+      # the files are plain SQL; the database tests get fresh databases with
+      # migrations applied by #[sqlx::test].
+      - name: Apply migrations
+        run: |
+          for f in migrations/*.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$f"
+          done
+
+      # Regenerates .sqlx/ against the live schema, as step 5 of
+      # docs/guides/model-changes.md does, and fails if it differs from what's
+      # committed: a query or migration changed without regenerating it.
+      # (SQLX_OFFLINE alone only catches queries missing from .sqlx/, not
+      # entries gone stale against a changed schema.)
+      - name: Check .sqlx/ is up to date
+        env:
+          SQLX_OFFLINE: "false"
+        run: |
+          rm -f .sqlx/*.json
+          touch src/lib.rs
+          SQLX_OFFLINE_DIR="$PWD/.sqlx" cargo check --all-targets --features db-tests
+          if [ -n "$(git status --porcelain -- .sqlx)" ]; then
+            git status --short -- .sqlx
+            echo "::error::.sqlx/ is out of date; regenerate it (docs/guides/model-changes.md, step 5) and commit the result"
+            exit 1
+          fi
+
+      # So the embedding test runs instead of skipping. Pinned and
+      # checksummed by the script, so the cache key is the script itself.
+      - name: Cache the embedding model
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: embed-model-${{ hashFiles('build/dev/fetch-model.sh') }}
+      - name: Fetch the embedding model
+        run: build/dev/fetch-model.sh
+
       - name: Unit tests
         run: cargo test
 
       - name: Database tests
-        env:
-          DATABASE_URL: postgres://ant:ant@localhost:5432/ant
         run: cargo test --features db-tests --test db
 
   audit:
@@ -124,6 +162,24 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
+      # Into the local docker first, so the smoke test runs the exact image
+      # that gets pushed.
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: build/prod/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: sandhouse:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Starts it against an empty database: migrations apply, /api/health
+      # answers, pages, CSS and wasm are served. A failure stops the push.
+      - name: Smoke test
+        run: build/prod/smoke-test.sh sandhouse:ci
+
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -138,7 +194,10 @@ jobs:
             type=raw,value=latest
             type=sha
 
-      - uses: docker/build-push-action@v6
+      # Every layer is cached from the build above, so this only adds the
+      # tags and labels and uploads.
+      - name: Push
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: build/prod/Dockerfile
@@ -147,4 +206,3 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max

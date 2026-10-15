@@ -43,7 +43,8 @@ or a type the browser sees.
    Compiling against a live database with `SQLX_OFFLINE_DIR` set makes the
    query macros write one file per query there; the `touch` makes them all
    run again. Commit what changed in `.sqlx/` (old files deleted, new ones
-   added). `cargo sqlx prepare` in the app container doesn't work: it tries
+   added); CI regenerates it the same way and fails if the result differs
+   from what's committed. `cargo sqlx prepare` in the app container doesn't work: it tries
    to delete the target directory, which there is a mounted volume, and
    fails after it has already emptied `.sqlx/`.
 6. **Update server functions and UI**: `src/api/`, then `src/ui/`.

@@ -1,0 +1,69 @@
+# CI and deploying
+
+`.github/workflows/ci.yml` checks every push, and on `main` builds the
+production image that the droplet pulls from GHCR: the droplet doesn't have
+the RAM to compile the app itself.
+
+## What CI runs
+
+| Job | Does | Fails when |
+|---|---|---|
+| Lint and test | `cargo clippy` for the server (tests included) and for wasm, `-D warnings`; regenerates `.sqlx/` against a Postgres with every migration applied; unit tests with the embedding model present; database tests | Any warning; `.sqlx/` differs from what's committed; any test fails |
+| Dependency audit | `cargo audit` on `Cargo.lock` | A crate has a RustSec advisory not ignored, with its reason, in `.cargo/audit.toml` |
+| Production image | Main only, after both above: `dx bundle` on the runner, packages it with `build/prod/Dockerfile`, runs `build/prod/smoke-test.sh` on it, pushes it | The image doesn't come up healthy against an empty database and serve its pages, CSS and wasm |
+
+To see a run fail before you push, run the same things on the host:
+
+```sh
+cargo clippy --all-targets --features db-tests -- -D warnings
+cargo clippy --no-default-features --features web --target wasm32-unknown-unknown -- -D warnings
+DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests
+```
+
+`Cargo.lock` is committed, so a `Cargo.toml` change needs its `Cargo.lock`
+change alongside.
+
+## The image
+
+`ghcr.io/retomodo/sandhouse`, tagged `latest` and `sha-<short commit>` from
+every push to `main` that passes. Deploy a `sha-` tag rather than `latest`,
+so a rollback is deploying the previous tag.
+
+The app is compiled on the runner (ubuntu-24.04), not in Docker, and
+`build/prod/Dockerfile` only packages `dist/` onto `debian:trixie-slim`. So
+the runner's glibc must not be newer than trixie's: bump the runner and the
+base image together. The image also carries the embedding model, so it
+needs no volume and no download on start. It runs as uid 10001, serves on
+8080, and applies migrations on startup; `/api/health` answers 503 until the
+database is reachable, and the image's `HEALTHCHECK` uses it.
+
+To build and check it by hand (slow: a full release build):
+
+```sh
+dx bundle --web --release --out-dir dist
+docker build -f build/prod/Dockerfile -t sandhouse .
+build/prod/smoke-test.sh sandhouse
+```
+
+## Running it on prod
+
+The package is private unless you make it public in the org's package
+settings, so log the server in once with a personal access token (classic)
+that has `read:packages`:
+
+```sh
+echo "$TOKEN" | docker login ghcr.io -u <github user> --password-stdin
+```
+
+Run it next to a `pgvector/pgvector:pg17` database, behind a reverse proxy
+(it has no TLS or rate limiting of its own; see `build/dev/nginx/`).
+
+Environment (`build/dev/env/.env.example` explains each one):
+
+| Variable | Needed | Notes |
+|---|---|---|
+| `DATABASE_URL` | Yes | `postgres://user:pass@db:5432/ant` |
+| `PUBLIC_URL` | Yes | Where browsers reach the site, `https://…`. It sets `Secure` cookies and the links in emails |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | For email | Without `SMTP_HOST`, emails are only logged |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google sign-in | Off without them |
+| `RUST_LOG` | No | Default `info` |
