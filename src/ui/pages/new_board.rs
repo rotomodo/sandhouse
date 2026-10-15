@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use crate::{
     api,
     models::board::{MAX_NAME, validate_name},
-    ui::{Route, components::Brand, error_text, shell::use_my_boards},
+    ui::{Route, error_text, shell::use_my_boards},
 };
 
 #[component]

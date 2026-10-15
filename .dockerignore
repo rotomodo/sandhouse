@@ -9,3 +9,6 @@ build-target/
 .vscode/
 .DS_Store
 build/dev/env/.env
+build/*/env/.env.local
+# The embedding model: the prod image downloads its own pinned copy.
+models/

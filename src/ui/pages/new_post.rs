@@ -21,7 +21,6 @@ use crate::{
     },
     ui::{
         Route,
-        components::Brand,
         error_text,
         pages::FeedQuery,
         shell::use_my_boards,

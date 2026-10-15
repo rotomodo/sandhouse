@@ -16,8 +16,8 @@ target
 # Added by cargo
 /target
 
-# lock files
-*.lock
+# Cargo.lock is committed: this is an app, so builds (CI, Docker, every
+# machine) use the exact dependency versions that were tested.
 
 # env files
 .env
@@ -29,3 +29,6 @@ build/*/env/.env.local
 
 # embedding model, downloaded by build/dev/fetch-model.sh
 /models
+
+# dx bundle output (CI packages it into the prod image).
+/dist
