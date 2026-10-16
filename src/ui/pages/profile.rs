@@ -7,10 +7,13 @@ use uuid::Uuid;
 
 use crate::{
     api,
-    models::user::Profile as ProfileData,
+    models::{safety::ReportTarget, user::Profile as ProfileData},
     ui::{
         Route,
-        components::{Avatar, Footer, FriendButton, PostCard, ProfileCard, ProfileLinks, TopBar, joined},
+        components::{
+            Avatar, BlockButton, Footer, FriendButton, PostCard, ProfileCard, ProfileLinks, ReportButton, TopBar,
+            joined,
+        },
         error_text,
         pages::FeedQuery,
     },
@@ -54,6 +57,14 @@ pub fn Profile(handle: String) -> Element {
 #[component]
 fn PublicProfile(profile: ProfileData, mine: bool, signed_in: bool) -> Element {
     let name = profile.user.display_name().to_owned();
+    let user_id = profile.user.id;
+    // Whether you've blocked them: loaded with the page, then whatever the
+    // Block button last set.
+    let loaded = use_server_future(use_reactive!(|user_id| async move {
+        api::safety::has_blocked(user_id).await.unwrap_or(false)
+    }))?;
+    let mut changed = use_signal(|| None::<bool>);
+    let blocked = changed().or_else(|| *loaded.read()).unwrap_or(false);
 
     rsx! {
         document::Title { "{name} · SandHouse" }
@@ -73,6 +84,8 @@ fn PublicProfile(profile: ProfileData, mine: bool, signed_in: bool) -> Element {
             actions: rsx! {
                 if mine {
                     Link { class: "button button-ghost button-small", to: Route::Account { notice: String::new() }, "Edit profile" }
+                } else if blocked {
+                    BlockButton { user_id, name: name.clone(), blocked, on_change: move |now| changed.set(Some(now)) }
                 } else {
                     if signed_in {
                         Link { class: "button button-primary button-small", to: Route::NewMessage { handle: profile.user.handle() }, "Message" }
@@ -86,12 +99,24 @@ fn PublicProfile(profile: ProfileData, mine: bool, signed_in: bool) -> Element {
                         "Invite to a board"
                         span { class: "soon", "Soon" }
                     }
+                    if signed_in {
+                        BlockButton { user_id, name: name.clone(), blocked, on_change: move |now| changed.set(Some(now)) }
+                    }
                 }
             },
         }
-        section { class: "profile-posts", "aria-labelledby": "profile-posts-heading",
-            h2 { id: "profile-posts-heading", if mine { "Your posts" } else { "Posts" } }
-            ProfilePosts { author: profile.user.id }
+        if !mine && signed_in && !blocked {
+            div { class: "profile-report",
+                ReportButton { kind: ReportTarget::User, target: user_id }
+            }
+        }
+        if blocked {
+            p { class: "profile-blocked", "You blocked {name}. Their posts are hidden, and neither of you can message or friend the other." }
+        } else {
+            section { class: "profile-posts", "aria-labelledby": "profile-posts-heading",
+                h2 { id: "profile-posts-heading", if mine { "Your posts" } else { "Posts" } }
+                ProfilePosts { author: profile.user.id }
+            }
         }
     }
 }

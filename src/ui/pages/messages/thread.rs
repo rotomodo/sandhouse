@@ -14,11 +14,12 @@ use crate::{
     api::{self, conversations::PAGE_SIZE},
     models::{
         conversation::{ConversationSummary, Folder, Message},
+        safety::ReportTarget,
         user::PublicUser,
     },
     ui::{
         Route,
-        components::{Avatar, ago},
+        components::{Avatar, ReportButton, ago},
         error_text, sleep,
     },
 };
@@ -257,6 +258,11 @@ fn MessageBubble(message: Message, mine: bool, last_of_run: bool) -> Element {
             p { class: "dm-bubble", title: "{sent}", "{message.body}" }
             if last_of_run {
                 span { class: "dm-msg-time", "{ago(message.created_at)}" }
+            }
+            if !mine {
+                div { class: "dm-msg-report",
+                    ReportButton { kind: ReportTarget::Message, target: message.id }
+                }
             }
         }
     }
