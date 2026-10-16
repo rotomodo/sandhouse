@@ -22,6 +22,9 @@ pub struct User {
     /// order they chose. Always https; see `ProfileInput`. Each shows with
     /// its site's icon, looked up by `link_domain`.
     pub social_links: Vec<String>,
+    /// When an admin suspended the account; `None` in good standing.
+    /// Suspended accounts can't sign in, so their owners never see this set.
+    pub suspended_at: Option<DateTime<Utc>>,
 }
 
 impl User {
