@@ -22,7 +22,7 @@ pub async fn find_user(db: &PgPool, token_hash: &[u8]) -> sqlx::Result<Option<Us
     sqlx::query_as!(
         User,
         "SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
-         WHERE s.token_hash = $1 AND s.expires_at > now()",
+         WHERE s.token_hash = $1 AND s.expires_at > now() AND u.suspended_at IS NULL",
         token_hash,
     )
     .fetch_optional(db)

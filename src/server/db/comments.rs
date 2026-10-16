@@ -31,18 +31,25 @@ impl From<CommentRow> for Comment {
     }
 }
 
-/// Oldest first, like a conversation.
+/// Oldest first, like a conversation. Leaves out suspended authors and,
+/// for `viewer`, anyone they blocked or who blocked them.
 // TODO: paginate once posts collect enough comments to need it.
-pub async fn list(db: &PgPool, post: Uuid) -> sqlx::Result<Vec<Comment>> {
+pub async fn list(db: &PgPool, viewer: Option<Uuid>, post: Uuid) -> sqlx::Result<Vec<Comment>> {
     let rows = sqlx::query_as!(
         CommentRow,
         "SELECT c.id, c.post_id, c.author_id, u.username AS author_username,
                 u.avatar_url AS author_avatar_url, c.body, c.created_at, c.updated_at
          FROM post_comments c JOIN users u ON u.id = c.author_id
          WHERE c.post_id = $1
+           AND u.suspended_at IS NULL
+           AND NOT EXISTS (
+               SELECT 1 FROM user_blocks ub
+               WHERE (ub.blocker_id = $2 AND ub.blocked_id = c.author_id)
+                  OR (ub.blocker_id = c.author_id AND ub.blocked_id = $2))
          ORDER BY c.created_at
          LIMIT 500",
         post,
+        viewer,
     )
     .fetch_all(db)
     .await?;

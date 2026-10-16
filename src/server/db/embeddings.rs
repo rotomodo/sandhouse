@@ -264,8 +264,10 @@ pub async fn nearest_posts(
     Ok(rows.into_iter().map(|r| (r.id, r.distance)).collect())
 }
 
-/// People nearest to `query`, nearest first, leaving out `exclude` and
-/// anyone without a username (there'd be nothing to call them).
+/// People nearest to `query`, nearest first, leaving out `exclude`, anyone
+/// blocked by or blocking someone in `exclude` (callers put the viewer
+/// there), suspended accounts, and anyone without a username (there'd be
+/// nothing to call them).
 pub async fn nearest_people(
     db: &PgPool,
     model: &str,
@@ -279,6 +281,11 @@ pub async fn nearest_people(
            WHERE e.model = $1
              AND u.username IS NOT NULL
              AND NOT (u.id = ANY($3))
+             AND u.suspended_at IS NULL
+             AND NOT EXISTS (
+                 SELECT 1 FROM user_blocks ub
+                 WHERE (ub.blocker_id = ANY($3) AND ub.blocked_id = u.id)
+                    OR (ub.blocker_id = u.id AND ub.blocked_id = ANY($3)))
            ORDER BY e.embedding <=> $2
            LIMIT $4"#,
         model,

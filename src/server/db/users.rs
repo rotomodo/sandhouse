@@ -41,7 +41,8 @@ pub async fn find_profile(db: &PgPool, handle: &str) -> sqlx::Result<Option<Prof
         Ok(id) => {
             sqlx::query_as!(
                 ProfileRow,
-                "SELECT id, username, avatar_url, bio, social_links, created_at FROM users WHERE id = $1",
+                "SELECT id, username, avatar_url, bio, social_links, created_at FROM users
+                 WHERE id = $1 AND suspended_at IS NULL",
                 id,
             )
             .fetch_optional(db)
@@ -52,7 +53,7 @@ pub async fn find_profile(db: &PgPool, handle: &str) -> sqlx::Result<Option<Prof
             sqlx::query_as!(
                 ProfileRow,
                 "SELECT id, username, avatar_url, bio, social_links, created_at FROM users
-                 WHERE lower(username) = lower($1)",
+                 WHERE lower(username) = lower($1) AND suspended_at IS NULL",
                 handle,
             )
             .fetch_optional(db)

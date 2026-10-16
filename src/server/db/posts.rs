@@ -82,7 +82,8 @@ impl From<PostRow> for Post {
 
 /// The one query that reads posts, so `find` and `list` can't disagree on
 /// what a post looks like. `viewer` decides `liked`. Closed posts only show
-/// up when asked for by id or by author.
+/// up when asked for by id or by author. Posts by suspended accounts never
+/// show, nor posts between the viewer and someone either of them blocked.
 async fn select(
     db: &PgPool,
     viewer: Option<Uuid>,
@@ -115,7 +116,12 @@ async fn select(
            FROM posts p
            JOIN users u ON u.id = p.author_id
            LEFT JOIN boards b ON b.id = p.board_id
-           WHERE ($2::uuid IS NULL OR p.id = $2)
+           WHERE u.suspended_at IS NULL
+             AND NOT EXISTS (
+                 SELECT 1 FROM user_blocks ub
+                 WHERE (ub.blocker_id = $1 AND ub.blocked_id = p.author_id)
+                    OR (ub.blocker_id = p.author_id AND ub.blocked_id = $1))
+             AND ($2::uuid IS NULL OR p.id = $2)
              AND ($3::uuid IS NULL OR p.author_id = $3)
              AND (p.status = 'open' OR $2 IS NOT NULL OR $3 IS NOT NULL)
              AND ($4::post_kind IS NULL OR p.kind = $4)
