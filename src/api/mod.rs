@@ -21,6 +21,7 @@ pub mod channels;
 pub mod conversations;
 pub mod events;
 pub mod friends;
+pub mod onboarding;
 pub mod pages;
 pub mod posts;
 pub mod profiles;

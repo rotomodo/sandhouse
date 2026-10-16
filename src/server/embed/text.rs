@@ -38,14 +38,22 @@ pub struct OwnPost {
     pub looking_for: Vec<String>,
 }
 
-/// A person: their bio and what their open posts are about. `None` when
-/// there's neither, rather than a vector of their username alone.
-pub fn person(bio: Option<&str>, posts: &[OwnPost]) -> Option<String> {
+/// A person: their bio, what they said they're into when they signed up
+/// (post kinds and tags), and what their open posts are about. `None` when
+/// there's none of that, rather than a vector of their username alone.
+pub fn person(bio: Option<&str>, kinds: &[PostKind], tags: &[String], posts: &[OwnPost]) -> Option<String> {
     let bio = bio.map(str::trim).filter(|bio| !bio.is_empty());
-    if bio.is_none() && posts.is_empty() {
+    if bio.is_none() && kinds.is_empty() && tags.is_empty() && posts.is_empty() {
         return None;
     }
     let mut text = bio.unwrap_or_default().to_owned();
+    if !kinds.is_empty() || !tags.is_empty() {
+        let interests: Vec<&str> = kinds.iter().map(|kind| kind.label()).chain(tags.iter().map(String::as_str)).collect();
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(&format!("Into: {}.", interests.join(", ")));
+    }
     if !posts.is_empty() {
         let projects: Vec<String> = posts
             .iter()
@@ -91,13 +99,24 @@ mod tests {
 
     #[test]
     fn people_without_anything_to_say_get_no_vector() {
-        assert_eq!(person(None, &[]), None);
-        assert_eq!(person(Some("  "), &[]), None);
+        assert_eq!(person(None, &[], &[], &[]), None);
+        assert_eq!(person(Some("  "), &[], &[], &[]), None);
         let posts = [OwnPost { title: "Zine".into(), looking_for: vec!["Illustration".into()] }];
         assert_eq!(
-            person(Some("I print things."), &posts).unwrap(),
+            person(Some("I print things."), &[], &[], &posts).unwrap(),
             "title: none | text: I print things. Working on: Zine (looking for Illustration)."
         );
+    }
+
+    #[test]
+    fn interests_go_between_the_bio_and_the_posts() {
+        let posts = [OwnPost { title: "Zine".into(), looking_for: vec![] }];
+        assert_eq!(
+            person(Some("I print things."), &[PostKind::Art, PostKind::Travel], &["Risograph".into()], &posts).unwrap(),
+            "title: none | text: I print things. Into: Art, Travel, Risograph. Working on: Zine."
+        );
+        // Interests alone are enough for a vector.
+        assert_eq!(person(None, &[PostKind::Music], &[], &[]).unwrap(), "title: none | text: Into: Music.");
     }
 
     #[test]

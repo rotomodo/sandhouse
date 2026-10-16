@@ -90,26 +90,35 @@ pub async fn check_post(db: &PgPool, post: Uuid, model: &str, version: DateTime<
 pub struct UserSource {
     pub id: Uuid,
     pub bio: Option<String>,
-    /// The newest of their own and their posts' `updated_at`.
+    /// Their interests (see `db::interests`); empty without any.
+    pub kinds: Vec<PostKind>,
+    pub tags: Vec<String>,
+    /// The newest of their own, their interests' and their posts'
+    /// `updated_at`.
     pub version: DateTime<Utc>,
     pub content_hash: Option<Vec<u8>>,
 }
 
-/// People with something to embed (a bio or an open post) but no vector
+/// People with something to embed (a bio, interests or an open post) but no vector
 /// from `model`; people whose profile or posts changed since theirs was
 /// checked; and anyone not checked for a day, which catches what the version
 /// can't see, like a deleted post.
 pub async fn stale_users(db: &PgPool, model: &str, limit: i64) -> sqlx::Result<Vec<UserSource>> {
     sqlx::query_as!(
         UserSource,
-        r#"SELECT u.id, u.bio, v.version AS "version!", e.content_hash AS "content_hash?"
+        r#"SELECT u.id, u.bio,
+                  COALESCE(i.kinds, '{}') AS "kinds!: Vec<PostKind>", COALESCE(i.tags, '{}') AS "tags!",
+                  v.version AS "version!", e.content_hash AS "content_hash?"
            FROM users u
+           LEFT JOIN user_interests i ON i.user_id = u.id
            CROSS JOIN LATERAL (
-               SELECT GREATEST(u.updated_at, (SELECT max(p.updated_at) FROM posts p WHERE p.author_id = u.id)) AS version
+               SELECT GREATEST(u.updated_at, i.updated_at,
+                               (SELECT max(p.updated_at) FROM posts p WHERE p.author_id = u.id)) AS version
            ) v
            LEFT JOIN user_embeddings e ON e.user_id = u.id AND e.model = $1
-           WHERE (e.user_id IS NULL AND (u.bio IS NOT NULL OR EXISTS (
-                     SELECT 1 FROM posts p WHERE p.author_id = u.id AND p.status = 'open')))
+           WHERE (e.user_id IS NULL AND (u.bio IS NOT NULL
+                     OR cardinality(i.kinds) > 0 OR cardinality(i.tags) > 0
+                     OR EXISTS (SELECT 1 FROM posts p WHERE p.author_id = u.id AND p.status = 'open')))
               OR e.source_version < v.version
               OR e.checked_at < now() - interval '1 day'
            ORDER BY v.version

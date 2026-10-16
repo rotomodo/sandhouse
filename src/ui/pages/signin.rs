@@ -3,8 +3,9 @@
 //! shows one choice: Google or the form.
 //!
 //! Plain forms posting to `/api/auth/*`, like sign-out: they work before the
-//! wasm loads, and the server's redirect (home, or back to the page with
-//! `?error=<slug>`) refreshes everything that depends on who's signed in.
+//! wasm loads, and the server's redirect (home, `/welcome` for a new
+//! account, or back to the page with `?error=<slug>`) refreshes everything
+//! that depends on who's signed in.
 
 use dioxus::prelude::*;
 

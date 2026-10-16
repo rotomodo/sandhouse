@@ -10,7 +10,7 @@ mod voice;
 use crate::{api, models::account::Theme};
 use pages::{
     Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, Boards, Feed, FeedQuery, ForgotPassword, Friends, Inbox, MessagesLayout, NewBoard, NewMessage, NewPost,
-    NotFound, Preferences, Profile, Requests, ResetPassword, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Wiki, WikiPage, WorkItemPage, WorkItems,
+    NotFound, Preferences, Profile, Requests, ResetPassword, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Welcome, Wiki, WikiPage, WorkItemPage, WorkItems,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
@@ -29,6 +29,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/brand.css"),
     asset!("/assets/styles/search_box.css"),
     asset!("/assets/styles/top_bar.css"),
+    asset!("/assets/styles/tag_field.css"),
     asset!("/assets/styles/footer.css"),
     asset!("/assets/styles/post_card.css"),
     asset!("/assets/styles/profile_card.css"),
@@ -38,6 +39,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/account.css"),
     asset!("/assets/styles/profile.css"),
     asset!("/assets/styles/compose.css"),
+    asset!("/assets/styles/welcome.css"),
     asset!("/assets/styles/messages.css"),
     asset!("/assets/styles/friends.css"),
     asset!("/assets/styles/board.css"),
@@ -114,6 +116,9 @@ enum Route {
         SignIn { error: String },
         #[route("/signup?:error")]
         SignUp { error: String },
+        // Where a new account lands; outside the shell, like signing up.
+        #[route("/welcome")]
+        Welcome {},
         #[route("/forgot?:sent")]
         ForgotPassword { sent: String },
         #[route("/reset?:token&:error")]

@@ -74,6 +74,12 @@ or a type the browser sees.
 column on `users` must be safe to show its owner and decodable without a
 wrapper type. Secrets and settings live in side tables instead
 (`user_passwords`, `user_settings`, `user_avatars`), keyed by `user_id`.
+
+That rules out Postgres enum columns on `users` too: the query macros only
+decode one with a type override in the `SELECT` list
+(`kinds AS "kinds: Vec<PostKind>"`), which `SELECT *` can't carry. That's
+why `user_interests` holds its `post_kind[]` next to `users` rather than on
+it.
 Anything other people may see goes on `PublicUser`, never the email.
 
 ### Postgres enums must match the Rust enum

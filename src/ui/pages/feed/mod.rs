@@ -1,6 +1,10 @@
 //! `/discover`: a feed of open posts with search and filters, the Discover
 //! half of the app (see `ui::shell`). No landing page: someone new arrives
-//! here, in the middle of what people want to do.
+//! here, in the middle of what people want to do. Signed in and unfiltered,
+//! it opens on what's picked for you (see `PostList`), which what you told
+//! `/welcome` feeds.
+
+use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
@@ -90,22 +94,29 @@ fn Chip(to: FeedQuery, active: bool, label: &'static str) -> Element {
     }
 }
 
+/// The posts, a page at a time. Unfiltered, the first page is picked for
+/// you (`api::posts::recommended_posts`); when it's ranked rather than the
+/// newest few, "Show more" starts again from the newest, skipping what's
+/// already shown.
 #[component]
 fn PostList(query: FeedQuery) -> Element {
     let first = {
         let query = query.clone();
-        use_server_future(move || fetch_page(query.clone(), None))?
+        use_server_future(move || fetch_first(query.clone()))?
     };
     // Pages after the first, fetched in the browser by "Show more".
     let mut more = use_signal(Vec::<Post>::new);
+    // Where the next newest-first page starts: the oldest post of the last
+    // one fetched. `None` until "Show more" has fetched one.
+    let mut cursor = use_signal(|| None::<DateTime<Utc>>);
     let mut exhausted = use_signal(|| false);
     let mut loading = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
 
-    let first = match &*first.read() {
+    let (first, ranked) = match &*first.read() {
         None => return rsx! { p { class: "feed-note", "Loading…" } },
         Some(Err(err)) => return rsx! { p { class: "feed-note feed-error", "Couldn't load posts: {err}" } },
-        Some(Ok(posts)) => posts.clone(),
+        Some(Ok(page)) => page.clone(),
     };
 
     if first.is_empty() {
@@ -120,36 +131,63 @@ fn PostList(query: FeedQuery) -> Element {
     }
 
     // A search comes back as one page, best match first: there's no "next"
-    // after a ranking.
+    // after a ranking. A ranked first page can be short and still have the
+    // whole feed after it.
     let searching = !query.text.trim().is_empty();
-    let surface = if searching { Surface::Search } else { Surface::Feed };
-    let has_more = !searching && first.len() as i64 == PAGE_SIZE && !exhausted();
-    let first_cursor = first.last().map(|post| post.created_at);
+    let surface = if searching {
+        Surface::Search
+    } else if ranked {
+        Surface::Recommended
+    } else {
+        Surface::Feed
+    };
+    let has_more = !searching && (ranked || first.len() as i64 == PAGE_SIZE) && !exhausted();
+    // Ranked, the feed proper hasn't started yet. Otherwise it's the newest
+    // page, though maybe reordered (picked kinds first), hence the oldest
+    // rather than the last.
+    let first_cursor = if ranked { None } else { first.iter().map(|post| post.created_at).min() };
     let first_ids: Vec<Uuid> = first.iter().map(|post| post.id).collect();
-    let first_len = first.len();
     let show_more = move |_| {
-        let cursor = more.read().last().map(|post| post.created_at).or(first_cursor);
         let query = query.clone();
+        let mut shown: HashSet<Uuid> = first_ids.iter().copied().collect();
+        shown.extend(more.read().iter().map(|post| post.id));
         loading.set(true);
         spawn(async move {
-            match fetch_page(query, cursor).await {
-                Ok(page) => {
-                    if (page.len() as i64) < PAGE_SIZE {
-                        exhausted.set(true);
+            let mut before = cursor().or(first_cursor);
+            // Pages can be all posts already shown at the top; keep going
+            // until something's new or the feed runs out.
+            loop {
+                let page = match fetch_page(query.clone(), before).await {
+                    Ok(page) => page,
+                    Err(err) => {
+                        error.set(Some(err));
+                        break;
                     }
-                    let shown_before = first_len + more.read().len();
-                    report_shown(page.iter().map(|post| post.id), surface, shown_before);
-                    more.write().extend(page);
-                    error.set(None);
+                };
+                error.set(None);
+                let done = (page.len() as i64) < PAGE_SIZE;
+                if done {
+                    exhausted.set(true);
                 }
-                Err(err) => error.set(Some(err)),
+                if let Some(last) = page.last() {
+                    before = Some(last.created_at);
+                    cursor.set(before);
+                }
+                let fresh: Vec<Post> = page.into_iter().filter(|post| !shown.contains(&post.id)).collect();
+                if fresh.is_empty() && !done {
+                    continue;
+                }
+                let shown_before = shown.len();
+                report_shown(fresh.iter().map(|post| post.id), Surface::Feed, shown_before);
+                more.write().extend(fresh);
+                break;
             }
             loading.set(false);
         });
     };
 
     rsx! {
-        ReportShown { ids: first_ids, surface }
+        ReportShown { ids: first.iter().map(|post| post.id).collect::<Vec<_>>(), surface }
         div { class: "posts",
             for post in first.iter().chain(more.read().iter()) {
                 PostCard { key: "{post.id}", post: post.clone() }
@@ -167,6 +205,15 @@ fn PostList(query: FeedQuery) -> Element {
             }
         }
     }
+}
+
+/// The first page, and whether it's ranked (see `PostList`).
+async fn fetch_first(query: FeedQuery) -> Result<(Vec<Post>, bool), String> {
+    if query.is_filtered() {
+        return fetch_page(query, None).await.map(|posts| (posts, false));
+    }
+    let page = api::posts::recommended_posts().await.map_err(|err| err.to_string())?;
+    Ok((page.posts, page.ranked))
 }
 
 async fn fetch_page(query: FeedQuery, before: Option<DateTime<Utc>>) -> Result<Vec<Post>, String> {

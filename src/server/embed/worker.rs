@@ -68,7 +68,7 @@ async fn people(db: &PgPool, embedder: &Arc<Embedder>) -> anyhow::Result<usize> 
     let mut changed = Vec::new();
     for user in &stale {
         let posts = db::embeddings::open_posts_of(db, user.id, PERSON_POSTS).await?;
-        let Some(doc) = text::person(user.bio.as_deref(), &posts) else {
+        let Some(doc) = text::person(user.bio.as_deref(), &user.kinds, &user.tags, &posts) else {
             db::embeddings::delete_user(db, user.id, MODEL_ID).await?;
             continue;
         };

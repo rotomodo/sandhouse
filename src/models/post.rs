@@ -141,14 +141,7 @@ impl PostInput {
     pub fn normalize(&mut self) {
         self.title = self.title.trim().to_owned();
         self.body = self.body.trim().to_owned();
-        let mut tags: Vec<String> = Vec::new();
-        for tag in &self.looking_for {
-            let tag = tag.trim();
-            if !tag.is_empty() && !tags.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
-                tags.push(tag.to_owned());
-            }
-        }
-        self.looking_for = tags;
+        self.looking_for = normalize_tags(&self.looking_for);
         self.image_url = self
             .image_url
             .as_deref()
@@ -217,6 +210,19 @@ impl Comment {
 }
 
 /// Errors unless `text` is non-empty and at most `max` characters.
+/// Tags trimmed, without blanks or repeats (ignoring case), in the order
+/// given.
+pub(crate) fn normalize_tags(tags: &[String]) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for tag in tags {
+        let tag = tag.trim();
+        if !tag.is_empty() && !kept.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
+            kept.push(tag.to_owned());
+        }
+    }
+    kept
+}
+
 pub(crate) fn check_len(text: &str, max: usize, what: &str) -> Result<(), String> {
     match text.chars().count() {
         0 => Err(format!("{what} can't be empty")),

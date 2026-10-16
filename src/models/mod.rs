@@ -9,6 +9,7 @@ pub mod discovery;
 pub mod event;
 pub mod friend;
 pub mod health;
+pub mod onboarding;
 pub mod page;
 pub mod post;
 pub mod response;

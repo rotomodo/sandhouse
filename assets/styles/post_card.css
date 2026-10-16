@@ -65,7 +65,7 @@
 }
 .prop-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
-/* Also the composer's chips (see compose.css). */
+/* Also the tag field's chips (see tag_field.css). */
 .tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .tag { font-size: 12px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); background: var(--layer); }
 

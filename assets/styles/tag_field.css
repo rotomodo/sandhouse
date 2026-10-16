@@ -1,0 +1,42 @@
+/* The tag field (components::TagField), for a post's "Looking for" and the
+   welcome page's interests: chips so far, then the box for the next tag,
+   dressed as one field. */
+.tag-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  margin-bottom: 8px;
+}
+.tag-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tag-field .tags { display: contents; }
+.tag-field .tag { display: inline-flex; align-items: center; gap: 4px; padding-right: 4px; color: var(--text); background: var(--layer); }
+.form .tag-field input {
+  flex: 1;
+  min-width: 140px;
+  margin: 0;
+  padding: 3px 4px;
+  border: 0;
+  background: transparent;
+}
+.form .tag-field input:focus { outline: none; box-shadow: none; }
+.tag-remove {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.tag-remove:hover { background: var(--layer-hover); color: var(--text); }

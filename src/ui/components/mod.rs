@@ -15,6 +15,7 @@ mod profile_card;
 mod redirect;
 mod report_button;
 mod search_box;
+mod tag_field;
 mod top_bar;
 
 pub use avatar::Avatar;
@@ -31,4 +32,5 @@ pub use profile_card::{ProfileCard, ProfileLinks, joined};
 pub use redirect::Redirect;
 pub use report_button::ReportButton;
 pub use search_box::SearchBox;
+pub use tag_field::{TagField, finish_tag_draft};
 pub use top_bar::{BoardBar, TopBar};

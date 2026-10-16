@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kinds AS \"kinds: Vec<PostKind>\" FROM user_interests WHERE user_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kinds: Vec<PostKind>",
+        "type_info": {
+          "Custom": {
+            "name": "post_kind[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "post_kind",
+                  "kind": {
+                    "Enum": [
+                      "passion",
+                      "school",
+                      "research",
+                      "art",
+                      "music",
+                      "game",
+                      "travel",
+                      "startup",
+                      "contract",
+                      "other"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "501fc30908322800433e3370a161a4766ff696f4297af5f85c043f6dd8e7fc06"
+}

@@ -195,7 +195,7 @@ async fn google_callback(
     let session_jar = start_session(&state, session_jar, user.id).await?;
     tracing::info!(user_id = %user.id, "signed in with Google");
 
-    Ok((flow_jar, session_jar, Redirect::to(landing(&user))))
+    Ok((flow_jar, session_jar, Redirect::to(landing(&state, &user).await?)))
 }
 
 /// A fresh session for `user_id`, replacing whatever cookie the browser had,
@@ -206,10 +206,14 @@ async fn start_session(state: &AppState, jar: CookieJar, user_id: Uuid) -> Resul
     Ok(jar.add(session::session_cookie(token, state.secure_cookies)))
 }
 
-/// Where a sign-in ends up: home, or the account page for users who haven't
-/// picked a username yet.
-fn landing(user: &User) -> &'static str {
-    if user.username.is_some() { "/" } else { "/account" }
+/// Where a sign-up or a sign-in from a link ends up: `/welcome` for accounts
+/// that haven't been through onboarding, then home, or the account page for
+/// users who haven't picked a username yet.
+async fn landing(state: &AppState, user: &User) -> Result<&'static str, ApiError> {
+    if !db::interests::onboarded(&state.db, user.id).await? {
+        return Ok("/welcome");
+    }
+    Ok(if user.username.is_some() { "/" } else { "/account" })
 }
 
 /// Posted by the plain forms on `/signin`, so both work before the wasm has
@@ -252,7 +256,7 @@ async fn register(
         tracing::error!(user_id = %user.id, "storing a verification link failed: {err}");
     }
 
-    Ok((jar, Redirect::to(landing(&user))))
+    Ok((jar, Redirect::to(landing(&state, &user).await?)))
 }
 
 #[derive(Deserialize)]
@@ -331,7 +335,7 @@ async fn reset_password(
     let jar = start_session(&state, jar, user.id).await?;
     tracing::info!(user_id = %user.id, "reset password");
 
-    Ok((jar, Redirect::to(landing(&user))))
+    Ok((jar, Redirect::to(landing(&state, &user).await?)))
 }
 
 async fn login(
@@ -361,7 +365,9 @@ async fn login(
 
     let jar = start_session(&state, jar, user_id).await?;
     tracing::info!(%user_id, "signed in with a password");
-    Ok((jar, Redirect::to("/")))
+    // Someone who signed up and left before finishing onboarding gets it now.
+    let to = if db::interests::onboarded(&state.db, user_id).await? { "/" } else { "/welcome" };
+    Ok((jar, Redirect::to(to)))
 }
 
 /// Posted by a plain form, so sign-out works before the wasm has loaded;

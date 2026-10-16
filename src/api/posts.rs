@@ -6,7 +6,7 @@ use dioxus::{fullstack::FileStream, prelude::*};
 use uuid::Uuid;
 
 use crate::models::{
-    discovery::PersonMatch,
+    discovery::{PersonMatch, RecommendedPosts},
     post::{Comment, Post, PostInput, PostKind, PostStatus},
 };
 
@@ -118,29 +118,44 @@ pub async fn similar_posts(id: Uuid) -> Result<Vec<Post>, HttpError> {
     db::posts::find_many(&state.db, viewer, &ids).await.or_internal()
 }
 
-/// Open posts picked for you, by others: near what your profile says and
-/// what you've been opening, liking and responding to lately. Newest posts
-/// until there's anything to go on.
-#[get("/api/posts/recommended", user: CurrentUser, state: Extension<AppState>)]
-pub async fn recommended_posts() -> Result<Vec<Post>, HttpError> {
+/// Discover's first page, unfiltered: open posts picked for you, by others,
+/// near what your profile and interests say and what you've been opening,
+/// liking and responding to lately. Until there's anything to go on, the
+/// newest posts, with the kinds you picked at sign-up first. Signed out,
+/// just the newest.
+#[get("/api/posts/recommended", user: MaybeUser, state: Extension<AppState>)]
+pub async fn recommended_posts() -> Result<RecommendedPosts, HttpError> {
     // How far back clicks count, and how much they count against the
     // profile once there are any: what people do says more than what they
     // write about themselves.
     const TASTE_DAYS: i32 = 90;
     const PROFILE_WEIGHT: f32 = 0.4;
 
-    let me = user.0.id;
+    let Some(me) = user.0.map(|user| user.id) else {
+        let posts = db::posts::list(&state.db, None, &PostFilter::default(), PAGE_SIZE).await.or_internal()?;
+        return Ok(RecommendedPosts { posts, ranked: false });
+    };
     let profile = db::embeddings::user_vector(&state.db, MODEL_ID, me).await.or_internal()?;
     let taste = db::embeddings::taste_vector(&state.db, MODEL_ID, me, TASTE_DAYS).await.or_internal()?;
     let query = match (profile, taste) {
-        (Some(profile), Some(taste)) => discovery::blend(&profile, &taste, PROFILE_WEIGHT),
-        (Some(vector), None) | (None, Some(vector)) => vector,
-        (None, None) => return db::posts::list(&state.db, Some(me), &PostFilter::default(), PAGE_SIZE).await.or_internal(),
+        (Some(profile), Some(taste)) => Some(discovery::blend(&profile, &taste, PROFILE_WEIGHT)),
+        (Some(vector), None) | (None, Some(vector)) => Some(vector),
+        (None, None) => None,
     };
-    let filter = NearestFilter { exclude_author: Some(me), ..Default::default() };
-    let hits = db::embeddings::nearest_posts(&state.db, MODEL_ID, &query, &filter, PAGE_SIZE).await.or_internal()?;
-    let ids: Vec<Uuid> = hits.into_iter().map(|(id, _)| id).collect();
-    db::posts::find_many(&state.db, Some(me), &ids).await.or_internal()
+    if let Some(query) = query {
+        let filter = NearestFilter { exclude_author: Some(me), ..Default::default() };
+        let hits = db::embeddings::nearest_posts(&state.db, MODEL_ID, &query, &filter, PAGE_SIZE).await.or_internal()?;
+        let ids: Vec<Uuid> = hits.into_iter().map(|(id, _)| id).collect();
+        let posts = db::posts::find_many(&state.db, Some(me), &ids).await.or_internal()?;
+        // None embedded yet (or all blocked): fall through to the newest.
+        if !posts.is_empty() {
+            return Ok(RecommendedPosts { posts, ranked: true });
+        }
+    }
+    let mut posts = db::posts::list(&state.db, Some(me), &PostFilter::default(), PAGE_SIZE).await.or_internal()?;
+    let kinds = db::interests::kinds(&state.db, me).await.or_internal()?;
+    discovery::kinds_first(&mut posts, &kinds);
+    Ok(RecommendedPosts { posts, ranked: false })
 }
 
 /// People whose profile and projects are close to what your post is looking

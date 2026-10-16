@@ -12,6 +12,7 @@ mod not_found;
 mod password_reset;
 mod profile;
 mod signin;
+mod welcome;
 
 pub use account::{Account, AccountInfo, AccountLayout, Preferences};
 pub use admin::Admin;
@@ -27,3 +28,4 @@ pub use not_found::NotFound;
 pub use password_reset::{ForgotPassword, ResetPassword};
 pub use profile::Profile;
 pub use signin::{SignIn, SignUp};
+pub use welcome::Welcome;

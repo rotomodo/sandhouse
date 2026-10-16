@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use pgvector::HalfVector;
 use uuid::Uuid;
 
+use crate::models::post::{Post, PostKind};
+
 /// Reciprocal rank fusion: merges rankings (keyword hits, nearest vectors)
 /// into one, by each item's rank in each list rather than their scores,
 /// which aren't comparable. Something near the top of both lists beats
@@ -60,6 +62,13 @@ pub fn blend(a: &HalfVector, b: &HalfVector, weight: f32) -> HalfVector {
     HalfVector::from_f32_slice(&unit)
 }
 
+/// Moves posts of `kinds` ahead of the rest, each group keeping its order:
+/// how the kinds someone picked at sign-up rank their feed before there's a
+/// vector to rank it by.
+pub fn kinds_first(posts: &mut [Post], kinds: &[PostKind]) {
+    posts.sort_by_key(|post| !kinds.contains(&post.kind));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,6 +97,36 @@ mod tests {
         assert_eq!(matches(&hits, 0.72, 0.06), [id(1), id(2)]);
         assert!(matches(&[(id(1), 0.74), (id(2), 0.75)], 0.72, 0.06).is_empty());
         assert!(matches(&[], 0.72, 0.06).is_empty());
+    }
+
+    #[test]
+    fn picked_kinds_go_first_in_order() {
+        use crate::models::{post::PostStatus, user::PublicUser};
+
+        let post = |n, kind| Post {
+            id: id(n),
+            author: PublicUser { id: id(100), username: None, avatar_url: None },
+            kind,
+            status: PostStatus::Open,
+            title: String::new(),
+            body: String::new(),
+            looking_for: vec![],
+            image_url: None,
+            like_count: 0,
+            comment_count: 0,
+            liked: false,
+            mine: false,
+            board: None,
+            created_at: chrono::DateTime::UNIX_EPOCH,
+            updated_at: chrono::DateTime::UNIX_EPOCH,
+        };
+        let mut posts = [post(1, PostKind::Game), post(2, PostKind::Music), post(3, PostKind::Art), post(4, PostKind::Music)];
+        kinds_first(&mut posts, &[PostKind::Music, PostKind::Art]);
+        let ids: Vec<Uuid> = posts.iter().map(|post| post.id).collect();
+        assert_eq!(ids, [id(2), id(3), id(4), id(1)]);
+
+        kinds_first(&mut posts, &[]);
+        assert_eq!(posts.iter().map(|post| post.id).collect::<Vec<_>>(), ids);
     }
 
     #[test]

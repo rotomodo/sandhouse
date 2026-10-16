@@ -16,6 +16,7 @@ mod channels;
 mod conversations;
 mod email_verifications;
 mod friends;
+mod interests;
 mod link_sites;
 mod pages;
 mod password_resets;
