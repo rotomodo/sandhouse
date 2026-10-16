@@ -9,7 +9,7 @@ mod voice;
 
 use crate::{api, models::account::Theme};
 use pages::{
-    Account, AccountInfo, AccountLayout, BoardLayout, BoardPage, Boards, Feed, FeedQuery, ForgotPassword, Friends, Inbox, MessagesLayout, NewBoard, NewMessage, NewPost,
+    Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, Boards, Feed, FeedQuery, ForgotPassword, Friends, Inbox, MessagesLayout, NewBoard, NewMessage, NewPost,
     NotFound, Preferences, Profile, Requests, ResetPassword, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Wiki, WikiPage, WorkItemPage, WorkItems,
 };
 use shell::{Home, Shell};
@@ -34,6 +34,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/profile_card.css"),
     asset!("/assets/styles/feed.css"),
     asset!("/assets/styles/auth.css"),
+    asset!("/assets/styles/safety.css"),
     asset!("/assets/styles/account.css"),
     asset!("/assets/styles/profile.css"),
     asset!("/assets/styles/compose.css"),
@@ -79,6 +80,8 @@ enum Route {
             #[route("/messages/:id")]
             Thread { id: Uuid },
         #[end_layout]
+        #[route("/admin")]
+        Admin {},
         #[route("/friends")]
         Friends {},
         #[route("/boards")]

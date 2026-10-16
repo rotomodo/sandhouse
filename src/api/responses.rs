@@ -8,6 +8,7 @@ use crate::models::response::{PostResponse, ResponseInput, ResponseStatus};
 
 #[cfg(feature = "server")]
 use crate::{
+    api::safety::ensure_not_blocked,
     models::{event::EventKind, post::PostStatus, response::ResponseFilter},
     server::{
         auth::session::CurrentUser,
@@ -28,6 +29,7 @@ pub async fn respond(id: Uuid, mut input: ResponseInput) -> Result<PostResponse,
     let post = db::posts::author_and_status(&state.db, id).await.or_internal()?;
     let (author, status) = post.or_not_found("no such post")?;
     (author != user.0.id).or_bad_request("you can't respond to your own post")?;
+    ensure_not_blocked(&state, user.0.id, author).await?;
     (status == PostStatus::Open).or_bad_request("this post isn't taking responses")?;
 
     let created = db::responses::create(&state.db, id, user.0.id, &input).await.or_internal()?;

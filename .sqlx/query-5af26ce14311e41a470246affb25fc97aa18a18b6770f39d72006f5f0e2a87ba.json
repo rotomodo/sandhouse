@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, username, avatar_url, bio, social_links, created_at FROM users WHERE id = $1",
+  "query": "SELECT id, username, avatar_url, bio, social_links, created_at FROM users\n                 WHERE lower(username) = lower($1) AND suspended_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -36,7 +36,7 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Text"
       ]
     },
     "nullable": [
@@ -48,5 +48,5 @@
       false
     ]
   },
-  "hash": "9f2292cdb32ea15680334b609feef46d0ec829ce112e12911a6161b7f12ead5c"
+  "hash": "5af26ce14311e41a470246affb25fc97aa18a18b6770f39d72006f5f0e2a87ba"
 }

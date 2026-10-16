@@ -60,6 +60,8 @@ pub async fn join_board(id: Uuid) -> Result<Membership, HttpError> {
     let membership = db::boards::membership(&state.db, id, user.0.id).await.or_internal()?;
     match membership.or_not_found("no such board")? {
         Membership::None => {
+            let blocked = db::blocks::with_board_owner(&state.db, id, user.0.id).await.or_internal()?;
+            (!blocked).or_forbidden("you can't join this board")?;
             db::boards::request(&state.db, id, user.0.id).await.or_internal()?;
             Ok(Membership::Requested)
         }

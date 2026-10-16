@@ -12,5 +12,6 @@ pub mod health;
 pub mod page;
 pub mod post;
 pub mod response;
+pub mod safety;
 pub mod user;
 pub mod work_item;

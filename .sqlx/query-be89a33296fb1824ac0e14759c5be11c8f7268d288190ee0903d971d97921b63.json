@@ -52,6 +52,11 @@
         "ordinal": 9,
         "name": "social_links",
         "type_info": "TextArray"
+      },
+      {
+        "ordinal": 10,
+        "name": "suspended_at",
+        "type_info": "Timestamptz"
       }
     ],
     "parameters": {
@@ -70,7 +75,8 @@
       false,
       true,
       true,
-      false
+      false,
+      true
     ]
   },
   "hash": "be89a33296fb1824ac0e14759c5be11c8f7268d288190ee0903d971d97921b63"

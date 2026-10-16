@@ -15,6 +15,7 @@
 use dioxus::prelude::*;
 
 pub mod account;
+pub mod admin;
 pub mod boards;
 pub mod channels;
 pub mod conversations;
@@ -24,6 +25,7 @@ pub mod pages;
 pub mod posts;
 pub mod profiles;
 pub mod responses;
+pub mod safety;
 pub mod work_items;
 
 use crate::models::{health::Health, user::User};

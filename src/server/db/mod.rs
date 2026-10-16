@@ -3,6 +3,7 @@
 //! against the live schema at compile time, so the structs here can't drift
 //! from postgres without a build error.
 pub mod account;
+pub mod blocks;
 pub mod boards;
 pub mod channels;
 pub mod comments;
@@ -17,6 +18,7 @@ pub mod password_resets;
 pub mod passwords;
 pub mod post_images;
 pub mod posts;
+pub mod reports;
 pub mod responses;
 pub mod sessions;
 pub mod users;

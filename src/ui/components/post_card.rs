@@ -2,11 +2,11 @@ use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 
 use crate::{
-    models::post::Post,
+    models::{post::Post, safety::ReportTarget},
     ui::{
         Route,
         components::{
-            Avatar, JoinButton,
+            Avatar, JoinButton, ReportButton,
             icon::{self, Icon},
         },
     },
@@ -83,6 +83,11 @@ pub fn PostCard(post: Post) -> Element {
                     if post.board.is_none() && !post.mine {
                         MessageLink { to: message, name: author.clone() }
                     }
+                }
+            }
+            if !post.mine {
+                div { class: "post-report",
+                    ReportButton { kind: ReportTarget::Post, target: post.id }
                 }
             }
         }

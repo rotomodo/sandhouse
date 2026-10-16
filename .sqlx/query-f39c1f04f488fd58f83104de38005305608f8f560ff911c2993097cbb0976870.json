@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.post_id, c.author_id, u.username AS author_username,\n                u.avatar_url AS author_avatar_url, c.body, c.created_at, c.updated_at\n         FROM post_comments c JOIN users u ON u.id = c.author_id\n         WHERE c.post_id = $1\n         ORDER BY c.created_at\n         LIMIT 500",
+  "query": "SELECT c.id, c.post_id, c.author_id, u.username AS author_username,\n                u.avatar_url AS author_avatar_url, c.body, c.created_at, c.updated_at\n         FROM post_comments c JOIN users u ON u.id = c.author_id\n         WHERE c.post_id = $1\n           AND u.suspended_at IS NULL\n           AND NOT EXISTS (\n               SELECT 1 FROM user_blocks ub\n               WHERE (ub.blocker_id = $2 AND ub.blocked_id = c.author_id)\n                  OR (ub.blocker_id = c.author_id AND ub.blocked_id = $2))\n         ORDER BY c.created_at\n         LIMIT 500",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,7 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -60,5 +61,5 @@
       false
     ]
   },
-  "hash": "03a7005b67efd36bd464172299d67458fbc7fd49f08e56bddb647d0977b8bcdf"
+  "hash": "f39c1f04f488fd58f83104de38005305608f8f560ff911c2993097cbb0976870"
 }

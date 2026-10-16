@@ -189,6 +189,9 @@ async fn google_callback(
 
     let user =
         db::users::find_or_create_from_identity(&state.db, "google", &subject, &email, picture).await?;
+    if user.suspended_at.is_some() {
+        return Ok((flow_jar, session_jar, back_to_signin(AuthError::Suspended)));
+    }
     let session_jar = start_session(&state, session_jar, user.id).await?;
     tracing::info!(user_id = %user.id, "signed in with Google");
 
@@ -285,7 +288,9 @@ async fn forgot_password(State(state): State<AppState>, Form(form): Form<ForgotF
     if auth::check_email(email).is_err() {
         return Ok(sent);
     }
-    if let Some(user) = db::password_resets::find_user_by_email(&state.db, email).await? {
+    // Suspended accounts get nothing; a reset can't sign them back in.
+    let user = db::password_resets::find_user_by_email(&state.db, email).await?;
+    if let Some(user) = user.filter(|user| user.suspended_at.is_none()) {
         reset::send_link(&state, &user).await?;
     }
     Ok(sent)
@@ -348,6 +353,11 @@ async fn login(
     let (true, Some(user_id)) = (matches, user_id) else {
         return Ok((jar, back_to_signin(AuthError::Invalid)));
     };
+    // Only said after the right password, so it doesn't reveal accounts.
+    let suspended = db::users::find_by_id(&state.db, user_id).await?.is_some_and(|u| u.suspended_at.is_some());
+    if suspended {
+        return Ok((jar, back_to_signin(AuthError::Suspended)));
+    }
 
     let jar = start_session(&state, jar, user_id).await?;
     tracing::info!(%user_id, "signed in with a password");

@@ -7,6 +7,8 @@ use uuid::Uuid;
 use crate::models::friend::{FriendLists, Friendship};
 
 #[cfg(feature = "server")]
+use crate::api::safety::ensure_not_blocked;
+#[cfg(feature = "server")]
 use crate::server::{
     auth::session::{CurrentUser, MaybeUser},
     db,
@@ -38,11 +40,13 @@ pub async fn add_friend(other: Uuid) -> Result<Friendship, HttpError> {
     (other != user.0.id).or_bad_request("that's you")?;
     let exists = db::users::find_by_id(&state.db, other).await.or_internal()?.is_some();
     exists.or_not_found("no such user")?;
+    ensure_not_blocked(&state, user.0.id, other).await?;
     db::friends::request(&state.db, user.0.id, other).await.or_internal()
 }
 
 #[post("/api/friends/{other}/accept", user: CurrentUser, state: Extension<AppState>)]
 pub async fn accept_friend(other: Uuid) -> Result<Friendship, HttpError> {
+    ensure_not_blocked(&state, user.0.id, other).await?;
     let accepted = db::friends::accept(&state.db, user.0.id, other).await.or_internal()?;
     accepted.or_not_found("no friend request from them")?;
     Ok(Friendship::Friends)

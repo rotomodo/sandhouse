@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM conversation_members m\n               JOIN user_blocks b\n                 ON (b.blocker_id = $2 AND b.blocked_id = m.user_id)\n                 OR (b.blocker_id = m.user_id AND b.blocked_id = $2)\n               WHERE m.conversation_id = $1 AND m.user_id <> $2\n           ) AS \"blocked!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blocked!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ccfadda8bba9e186acbe234a5bb8b05675834eab6b333248e7ba688f6767d1ba"
+}

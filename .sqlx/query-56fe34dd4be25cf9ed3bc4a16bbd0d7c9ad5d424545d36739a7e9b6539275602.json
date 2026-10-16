@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT author_id AS \"subject!\", left(body, 2000) AS \"excerpt!\"\n                   FROM post_comments WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "excerpt!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "56fe34dd4be25cf9ed3bc4a16bbd0d7c9ad5d424545d36739a7e9b6539275602"
+}

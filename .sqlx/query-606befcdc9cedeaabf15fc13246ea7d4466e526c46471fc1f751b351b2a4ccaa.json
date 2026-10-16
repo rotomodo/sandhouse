@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE reports o SET status = $2, resolved_at = now(), resolved_by = $3\n         FROM reports r\n         WHERE r.id = $1 AND o.status = 'open'\n           AND o.target_kind = r.target_kind AND o.target_id = r.target_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "report_status",
+            "kind": {
+              "Enum": [
+                "open",
+                "dismissed",
+                "actioned"
+              ]
+            }
+          }
+        },
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "606befcdc9cedeaabf15fc13246ea7d4466e526c46471fc1f751b351b2a4ccaa"
+}

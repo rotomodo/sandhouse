@@ -14,6 +14,8 @@ second doc of a new kind shows up.
     column, enum or wire type, end to end.
   - [Testing](guides/testing.md): unit tests, and database tests against
     throwaway Postgres databases.
+  - [Admins and moderation](guides/admin.md): making someone an admin,
+    reviewing reports, suspending accounts, and what blocking covers.
   - [CI and deploying](guides/ci-and-deploy.md): what CI checks, the
     production image it pushes to GHCR, and running that image.
 

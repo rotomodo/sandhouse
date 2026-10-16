@@ -1,0 +1,131 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id, r.target_kind AS \"target_kind: ReportTarget\", r.target_id,\n                  r.reason AS \"reason: ReportReason\", r.note, r.excerpt, r.created_at,\n                  rep.id AS reporter_id, rep.username AS reporter_username,\n                  rep.avatar_url AS reporter_avatar_url,\n                  s.id AS \"subject_id?\", s.username AS \"subject_username?\",\n                  s.avatar_url AS \"subject_avatar_url?\",\n                  (s.suspended_at IS NOT NULL) AS \"subject_suspended?\",\n                  (SELECT count(*) FROM reports o\n                   WHERE o.target_kind = r.target_kind AND o.target_id = r.target_id\n                     AND o.status = 'open') AS \"same_target_count!\"\n           FROM reports r\n           JOIN users rep ON rep.id = r.reporter_id\n           LEFT JOIN users s ON s.id = r.subject_id\n           WHERE r.status = 'open'\n           ORDER BY r.created_at\n           LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "target_kind: ReportTarget",
+        "type_info": {
+          "Custom": {
+            "name": "report_target",
+            "kind": {
+              "Enum": [
+                "user",
+                "post",
+                "comment",
+                "message"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "target_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "reason: ReportReason",
+        "type_info": {
+          "Custom": {
+            "name": "report_reason",
+            "kind": {
+              "Enum": [
+                "spam",
+                "harassment",
+                "inappropriate",
+                "impersonation",
+                "other"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "note",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "excerpt",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "reporter_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "reporter_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "reporter_avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "subject_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 11,
+        "name": "subject_username?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "subject_avatar_url?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "subject_suspended?",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 14,
+        "name": "same_target_count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "9e8b2db49c971bfc949868d483cd8d2013e17c459121b307fecb008b58083dfb"
+}

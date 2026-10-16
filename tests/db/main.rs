@@ -20,6 +20,7 @@ mod link_sites;
 mod pages;
 mod password_resets;
 mod posts;
+mod safety;
 mod users;
 mod work_items;
 

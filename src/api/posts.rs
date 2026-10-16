@@ -12,6 +12,7 @@ use crate::models::{
 
 #[cfg(feature = "server")]
 use crate::{
+    api::safety::ensure_not_blocked,
     models::{
         board::Membership,
         event::EventKind,
@@ -277,9 +278,10 @@ pub async fn unlike_post(id: Uuid) -> Result<(), HttpError> {
     db::posts::unlike(&state.db, id, user.0.id).await.or_internal()
 }
 
-#[get("/api/posts/{id}/comments", state: Extension<AppState>)]
+#[get("/api/posts/{id}/comments", user: MaybeUser, state: Extension<AppState>)]
 pub async fn list_comments(id: Uuid) -> Result<Vec<Comment>, HttpError> {
-    db::comments::list(&state.db, id).await.or_internal()
+    let viewer = user.0.map(|user| user.id);
+    db::comments::list(&state.db, viewer, id).await.or_internal()
 }
 
 #[post("/api/posts/{id}/comments", user: CurrentUser, state: Extension<AppState>)]
@@ -288,7 +290,8 @@ pub async fn add_comment(id: Uuid, body: String) -> Result<Comment, HttpError> {
     let body = body.trim();
     Comment::validate_body(body).map_err(bad_request)?;
     let exists = db::posts::author_and_status(&state.db, id).await.or_internal()?;
-    exists.or_not_found("no such post")?;
+    let (author, _) = exists.or_not_found("no such post")?;
+    ensure_not_blocked(&state, user.0.id, author).await?;
     db::comments::create(&state.db, id, user.0.id, body).await.or_internal()
 }
 

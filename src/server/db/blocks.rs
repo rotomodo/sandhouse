@@ -18,7 +18,7 @@ pub async fn block(db: &PgPool, me: Uuid, other: Uuid) -> sqlx::Result<()> {
     .execute(&mut *tx)
     .await?;
     sqlx::query!(
-        "DELETE FROM friendships WHERE user_low = LEAST($1, $2) AND user_high = GREATEST($1, $2)",
+        "DELETE FROM friendships WHERE user_low = LEAST($1::uuid, $2::uuid) AND user_high = GREATEST($1::uuid, $2::uuid)",
         me,
         other,
     )
@@ -73,6 +73,24 @@ pub async fn in_conversation(db: &PgPool, conversation: Uuid, user: Uuid) -> sql
                WHERE m.conversation_id = $1 AND m.user_id <> $2
            ) AS "blocked!""#,
         conversation,
+        user,
+    )
+    .fetch_one(db)
+    .await
+}
+
+/// Whether `user` and the owner of `board` have blocked each other, either
+/// way.
+pub async fn with_board_owner(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM boards bo
+               JOIN user_blocks b
+                 ON (b.blocker_id = $2 AND b.blocked_id = bo.owner_id)
+                 OR (b.blocker_id = bo.owner_id AND b.blocked_id = $2)
+               WHERE bo.id = $1
+           ) AS "blocked!""#,
+        board,
         user,
     )
     .fetch_one(db)

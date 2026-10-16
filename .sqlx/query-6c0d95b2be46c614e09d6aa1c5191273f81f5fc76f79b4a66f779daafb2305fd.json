@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"subject!\",\n                          left(coalesce(username, '(no username)') || coalesce(E'\\n' || bio, ''), 2000) AS \"excerpt!\"\n                   FROM users WHERE id = $1 AND suspended_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "excerpt!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "6c0d95b2be46c614e09d6aa1c5191273f81f5fc76f79b4a66f779daafb2305fd"
+}

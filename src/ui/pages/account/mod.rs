@@ -15,6 +15,7 @@
 
 use dioxus::prelude::*;
 
+mod blocked;
 mod details;
 mod preferences;
 mod profile;
@@ -87,6 +88,7 @@ fn AccountShell(details: AccountDetails) -> Element {
 #[component]
 fn AccountNav() -> Element {
     let route = use_route::<Route>();
+    let is_admin = use_account().user.read().is_superuser;
     let items = [
         (Route::Account { notice: String::new() }, "Profile", Icon::Person),
         (Route::AccountInfo { notice: String::new() }, "Account", Icon::Lock),
@@ -109,6 +111,14 @@ fn AccountNav() -> Element {
                         }
                     }
                 }
+                if is_admin {
+                    li {
+                        Link { class: "account-nav-item", to: Route::Admin {},
+                            NavIcon { icon: Icon::Shield }
+                            "Admin"
+                        }
+                    }
+                }
             }
         }
     }
@@ -119,6 +129,7 @@ enum Icon {
     Person,
     Lock,
     Sliders,
+    Shield,
 }
 
 #[component]
@@ -127,6 +138,7 @@ fn NavIcon(icon: Icon) -> Element {
         Icon::Person => &["M8 8a2.75 2.75 0 1 0 0-5.5A2.75 2.75 0 0 0 8 8Z", "M2.75 13.5c.6-2.4 2.7-3.75 5.25-3.75s4.65 1.35 5.25 3.75"],
         Icon::Lock => &["M4 7h8a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z", "M5.5 7V5a2.5 2.5 0 0 1 5 0v2"],
         Icon::Sliders => &["M2.5 4.5h6M11.5 4.5h2", "M2.5 11.5h2M7.5 11.5h6", "M10 3v3", "M6 10v3"],
+        Icon::Shield => &["M8 1.75 13 3.5v4c0 3-2.1 5.4-5 6.75C5.1 12.9 3 10.5 3 7.5v-4L8 1.75Z", "M5.75 8l1.6 1.6L10.5 6.5"],
     };
     rsx! {
         svg {

@@ -10,6 +10,8 @@ use uuid::Uuid;
 use crate::models::conversation::{ConversationSummary, InboxCounts, Message};
 
 #[cfg(feature = "server")]
+use crate::api::safety::ensure_not_blocked;
+#[cfg(feature = "server")]
 use crate::server::{
     auth::session::{CurrentUser, MaybeUser},
     db,
@@ -63,6 +65,7 @@ pub async fn start_conversation(to: Uuid, body: String) -> Result<Uuid, HttpErro
     (to != user.0.id).or_bad_request("that's you")?;
     let exists = db::users::find_by_id(&state.db, to).await.or_internal()?.is_some();
     exists.or_not_found("no such user")?;
+    ensure_not_blocked(&state, user.0.id, to).await?;
 
     let id = db::conversations::open_direct(&state.db, user.0.id, to).await.or_internal()?;
     send_checked(&state, id, user.0.id, body).await?;
@@ -113,6 +116,8 @@ pub async fn mark_read(id: Uuid) -> Result<(), HttpError> {
 async fn send_checked(state: &AppState, conversation: Uuid, sender: Uuid, body: &str) -> Result<Message, HttpError> {
     let allowed = db::conversations::can_send(&state.db, conversation, sender).await.or_internal()?;
     let allowed = allowed.or_not_found("no such conversation")?;
+    let blocked = db::blocks::in_conversation(&state.db, conversation, sender).await.or_internal()?;
+    (!blocked).or_forbidden("you can't message this person")?;
     allowed.or_forbidden("your message request hasn't been accepted yet")?;
     db::conversations::send(&state.db, conversation, sender, body).await.or_internal()
 }

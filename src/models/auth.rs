@@ -18,6 +18,8 @@ pub enum AuthError {
     EmailTaken,
     BadEmail,
     BadPassword,
+    /// An admin suspended the account.
+    Suspended,
 }
 
 impl AuthError {
@@ -27,11 +29,12 @@ impl AuthError {
             Self::EmailTaken => "taken",
             Self::BadEmail => "email",
             Self::BadPassword => "password",
+            Self::Suspended => "suspended",
         }
     }
 
     pub fn from_slug(slug: &str) -> Option<Self> {
-        [Self::Invalid, Self::EmailTaken, Self::BadEmail, Self::BadPassword]
+        [Self::Invalid, Self::EmailTaken, Self::BadEmail, Self::BadPassword, Self::Suspended]
             .into_iter()
             .find(|err| err.slug() == slug)
     }
@@ -42,6 +45,7 @@ impl AuthError {
             Self::EmailTaken => "There's already an account with that email. Sign in instead.",
             Self::BadEmail => "That doesn't look like an email address.",
             Self::BadPassword => "Passwords need 8 to 128 characters.",
+            Self::Suspended => "This account has been suspended. If you think that's a mistake, reply to any email from us.",
         }
     }
 }
@@ -103,7 +107,7 @@ mod tests {
 
     #[test]
     fn slugs_round_trip() {
-        for err in [AuthError::Invalid, AuthError::EmailTaken, AuthError::BadEmail, AuthError::BadPassword] {
+        for err in [AuthError::Invalid, AuthError::EmailTaken, AuthError::BadEmail, AuthError::BadPassword, AuthError::Suspended] {
             assert_eq!(AuthError::from_slug(err.slug()), Some(err));
         }
         assert_eq!(AuthError::from_slug("<script>"), None);

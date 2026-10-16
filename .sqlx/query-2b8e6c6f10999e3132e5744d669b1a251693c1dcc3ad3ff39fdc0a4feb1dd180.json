@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.avatar_url, u.bio\n           FROM user_embeddings e JOIN users u ON u.id = e.user_id\n           WHERE e.model = $1\n             AND u.username IS NOT NULL\n             AND NOT (u.id = ANY($3))\n           ORDER BY e.embedding <=> $2\n           LIMIT $4",
+  "query": "SELECT id, username, avatar_url, bio, social_links, created_at FROM users\n                 WHERE id = $1 AND suspended_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -22,27 +22,31 @@
         "ordinal": 3,
         "name": "bio",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "social_links",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at",
+        "type_info": "Timestamptz"
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
-        {
-          "Custom": {
-            "name": "halfvec",
-            "kind": "Simple"
-          }
-        },
-        "UuidArray",
-        "Int8"
+        "Uuid"
       ]
     },
     "nullable": [
       false,
       true,
       true,
-      true
+      true,
+      false,
+      false
     ]
   },
-  "hash": "4c10b9079677cfa8819bde6eca90cf732cb42146813f60bbec05f9769d5708f9"
+  "hash": "2b8e6c6f10999e3132e5744d669b1a251693c1dcc3ad3ff39fdc0a4feb1dd180"
 }

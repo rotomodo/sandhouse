@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 
-use super::{AccountContext, FormStatus, StatusLine, SubmitButton, use_account};
+use super::{AccountContext, FormStatus, StatusLine, SubmitButton, blocked::BlockedSection, use_account};
 use crate::{
     api,
     models::{
@@ -23,7 +23,7 @@ pub fn AccountInfo(notice: String) -> Element {
     rsx! {
         header { class: "account-section-head",
             h1 { "Account" }
-            p { "How you sign in, signing out, and leaving for good." }
+            p { "How you sign in, signing out, who you've blocked, and leaving for good." }
         }
         if let Some(notice) = notice {
             p {
@@ -34,6 +34,7 @@ pub fn AccountInfo(notice: String) -> Element {
         }
         SignInSection { user, has_password, google_linked }
         SignOutSection {}
+        BlockedSection {}
         DeleteSection { user, has_password }
     }
 }

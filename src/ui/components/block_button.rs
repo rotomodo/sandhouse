@@ -4,20 +4,13 @@ use uuid::Uuid;
 use crate::{api, ui::error_text};
 
 /// On someone's profile: Block (with a confirm step saying what it does), or
-/// Unblock once blocked. `on_change` gets whether they're blocked now.
+/// Unblock once blocked. The page owns `blocked`; `on_change` gets the new
+/// value after the server agrees.
 #[component]
-pub fn BlockButton(user_id: Uuid, name: String, on_change: EventHandler<bool>) -> Element {
-    let loaded = use_server_future(use_reactive!(|user_id| async move {
-        api::safety::has_blocked(user_id).await.unwrap_or(false)
-    }))?;
-    let mut changed = use_signal(|| None::<bool>);
+pub fn BlockButton(user_id: Uuid, name: String, blocked: bool, on_change: EventHandler<bool>) -> Element {
     let mut confirming = use_signal(|| false);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-
-    let Some(blocked) = changed().or_else(|| *loaded.read()) else {
-        return rsx! {};
-    };
 
     let mut set_blocked = move |block: bool| {
         busy.set(true);
@@ -29,7 +22,6 @@ pub fn BlockButton(user_id: Uuid, name: String, on_change: EventHandler<bool>) -
             };
             match result {
                 Ok(()) => {
-                    changed.set(Some(block));
                     confirming.set(false);
                     error.set(None);
                     on_change.call(block);
