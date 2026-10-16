@@ -209,7 +209,6 @@ impl Comment {
     }
 }
 
-/// Errors unless `text` is non-empty and at most `max` characters.
 /// Tags trimmed, without blanks or repeats (ignoring case), in the order
 /// given.
 pub(crate) fn normalize_tags(tags: &[String]) -> Vec<String> {
@@ -223,6 +222,7 @@ pub(crate) fn normalize_tags(tags: &[String]) -> Vec<String> {
     kept
 }
 
+/// Errors unless `text` is non-empty and at most `max` characters.
 pub(crate) fn check_len(text: &str, max: usize, what: &str) -> Result<(), String> {
     match text.chars().count() {
         0 => Err(format!("{what} can't be empty")),

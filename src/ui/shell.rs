@@ -31,7 +31,8 @@ use crate::{
             BoardTile, Redirect,
             icon::{self, Icon},
         },
-        pages::FeedQuery,
+        history::{RouteTrail, Trail},
+        pages::{FeedQuery, provide_feed_memory},
         voice::use_voice_provider,
     },
 };
@@ -98,7 +99,7 @@ enum Side {
 
 fn side(route: &Route) -> Side {
     match route {
-        Route::Feed { .. } | Route::Profile { .. } | Route::Home {} => Side::Discover,
+        Route::Feed { .. } | Route::PostPage { .. } | Route::Profile { .. } | Route::Home {} => Side::Discover,
         Route::Boards {} => Side::Boards,
         _ if route.board_id().is_some() => Side::Boards,
         _ => Side::Neither,
@@ -113,8 +114,13 @@ pub fn Shell() -> Element {
     let boards = use_signal(|| initial);
     use_context_provider(|| MyBoardsState { boards });
     use_voice_provider();
+    // Both outlive the page on screen: the feed as you left it, and the
+    // page you came from.
+    provide_feed_memory();
+    use_context_provider(|| Trail { prev: Signal::new(None) });
 
     rsx! {
+        RouteTrail {}
         Rail {}
         Outlet::<Route> {}
         SpaceBar {}

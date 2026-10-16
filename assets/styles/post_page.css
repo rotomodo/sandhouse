@@ -1,0 +1,55 @@
+/* A post's page (pages/post.rs): the post in full, its board, then the
+   comments, in one column like the feed. Borrows the card's header, pills
+   and tags from post_card.css. */
+.post-page { max-width: 680px; margin: 0 auto; padding: 16px 0 48px; display: flex; flex-direction: column; gap: 16px; }
+
+.post-full { padding: 0; overflow: hidden; }
+.post-full-image { display: block; width: 100%; max-height: 520px; object-fit: cover; background: var(--layer); border-bottom: 1px solid var(--border); }
+.post-full-main { display: flex; flex-direction: column; gap: 10px; padding: 20px 20px 16px; }
+.post-full-title { font-size: clamp(22px, 4vw, 26px); }
+.post-full-body { margin: 0; color: var(--text-2); font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.post-full-wants { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.post-full-wants .post-wants-label { margin-left: 0; }
+.post-full-closed { margin: 0; font-size: 13px; color: var(--muted); }
+.post-full-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--border); }
+.post-full-foot .button { display: inline-flex; align-items: center; gap: 6px; }
+.post-full-report { margin-left: auto; }
+.post-full-error { font-size: 13px; color: var(--down); }
+.like-button { font-variant-numeric: tabular-nums; }
+.like-button-on, .like-button-on:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+
+.post-full-board { display: flex; flex-direction: column; gap: 14px; }
+.post-full-board-head { display: flex; align-items: center; gap: 12px; }
+.post-full-board-tile { display: flex; flex: none; }
+.post-full-board-title { flex: 1; min-width: 0; }
+.post-full-board-name { font-size: 16px; font-weight: 600; color: var(--text); }
+.post-full-board-name:hover { text-decoration: underline; }
+.post-full-board-actions { flex: none; }
+.post-full-faces { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.post-full-faces a { display: flex; border-radius: 50%; }
+.post-full-faces-more { font-size: 13px; color: var(--muted); padding-left: 2px; }
+
+.post-full-comments { display: flex; flex-direction: column; gap: 14px; }
+.post-full-comments-title { font-size: 16px; margin: 0; }
+.post-full-quiet { margin: 0; color: var(--muted); font-size: 14px; }
+.post-full-quiet a { color: var(--accent); font-weight: 500; }
+.comments { display: flex; flex-direction: column; gap: 14px; list-style: none; margin: 0; padding: 0; }
+.comment { display: flex; gap: 10px; }
+.comment-photo { display: flex; flex: none; border-radius: 50%; align-self: flex-start; }
+.comment-main { flex: 1; min-width: 0; }
+.comment-head { display: flex; align-items: baseline; gap: 6px; }
+.comment-author { font-size: 14px; font-weight: 500; color: var(--text); }
+.comment-author:hover { text-decoration: underline; }
+.comment-body { margin: 2px 0 0; font-size: 14px; line-height: 1.5; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-delete {
+  display: grid; place-items: center; width: 24px; height: 24px; margin-left: auto; padding: 0;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--placeholder); cursor: pointer;
+}
+.comment-delete:hover { background: var(--layer-hover); color: var(--down); }
+.comment-form { align-items: flex-end; }
+.comment-form textarea { width: 100%; }
+
+@media (max-width: 720px) {
+  .post-page { padding: 12px 0 32px; }
+  .post-full-board-head { flex-wrap: wrap; }
+}

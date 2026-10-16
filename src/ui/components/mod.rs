@@ -1,6 +1,7 @@
 //! Pieces used by more than one page. Each has a stylesheet of the same name
 //! in `assets/styles/`.
 mod avatar;
+mod back_button;
 mod block_button;
 mod board_tile;
 mod brand;
@@ -19,6 +20,7 @@ mod tag_field;
 mod top_bar;
 
 pub use avatar::Avatar;
+pub use back_button::BackButton;
 pub use block_button::BlockButton;
 pub use board_tile::BoardTile;
 pub use brand::Brand;

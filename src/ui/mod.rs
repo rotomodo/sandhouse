@@ -3,13 +3,14 @@
 use dioxus::prelude::*;
 
 mod components;
+mod history;
 mod pages;
 mod shell;
 mod voice;
 
 use crate::{api, models::account::Theme};
 use pages::{
-    Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, Boards, Feed, FeedQuery, ForgotPassword, Friends, Inbox, MessagesLayout, NewBoard, NewMessage, NewPost,
+    Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, Boards, Feed, FeedQuery, ForgotPassword, Friends, Inbox, MessagesLayout, NewBoard, NewMessage, NewPost, PostPage,
     NotFound, Preferences, Profile, Requests, ResetPassword, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Welcome, Wiki, WikiPage, WorkItemPage, WorkItems,
 };
 use shell::{Home, Shell};
@@ -23,6 +24,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/buttons.css"),
     asset!("/assets/styles/forms.css"),
     asset!("/assets/styles/avatar.css"),
+    asset!("/assets/styles/back_button.css"),
     asset!("/assets/styles/board_tile.css"),
     asset!("/assets/styles/shell.css"),
     asset!("/assets/styles/link_icon.css"),
@@ -34,6 +36,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/post_card.css"),
     asset!("/assets/styles/profile_card.css"),
     asset!("/assets/styles/feed.css"),
+    asset!("/assets/styles/post_page.css"),
     asset!("/assets/styles/auth.css"),
     asset!("/assets/styles/safety.css"),
     asset!("/assets/styles/account.css"),
@@ -61,6 +64,8 @@ enum Route {
         Feed { query: FeedQuery },
         #[route("/post")]
         NewPost {},
+        #[route("/p/:id")]
+        PostPage { id: Uuid },
         #[route("/u/:handle")]
         Profile { handle: String },
         #[layout(AccountLayout)]

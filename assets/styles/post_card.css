@@ -1,6 +1,7 @@
 /* A post in the feed, after Plane's project card: cover image bleeding to
    the edges, the text below it, and a footer row of property pills. */
 .post {
+  position: relative;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -28,6 +29,12 @@
 .post-author { font-weight: 500; font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .post-sub { flex: none; color: var(--placeholder); font-size: 12px; }
 .post-title { font-size: 17px; margin-top: 2px; }
+/* The title's link covers the whole card, so a click anywhere opens the
+   post; the card's other links and buttons are lifted above it. */
+.post-link::after { content: ""; position: absolute; inset: 0; z-index: 0; }
+.post-link:focus-visible { outline: none; }
+.post:has(.post-link:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.post a:not(.post-link), .post button, .post input, .post select, .post textarea { position: relative; z-index: 1; }
 .post-body {
   margin: 0;
   color: var(--muted);

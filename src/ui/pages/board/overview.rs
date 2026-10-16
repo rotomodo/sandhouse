@@ -16,10 +16,12 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, BoardTile, JoinButton, ago,
+            Avatar, BackButton, BoardTile, JoinButton, ago,
             icon::{self, Icon},
         },
         error_text,
+        history::use_trail,
+        pages::FeedQuery,
         shell::use_my_boards,
     },
 };
@@ -49,6 +51,11 @@ pub(super) fn BoardView(board: Board) -> Element {
     let my_boards = use_my_boards();
     // Only members have one; the owner, who answers requests, always does.
     let shared = try_use_context::<BoardCtx>();
+    // A way back to where you came from (a post, the feed), but not for
+    // moving around inside the board, nor when the board is where you
+    // started.
+    let trail = use_trail();
+    let came_in = matches!(&*trail.prev.read(), Some(prev) if prev.board_id() != Some(board.id) && *prev != Route::Home {});
 
     let answered = move |(request, accepted): (JoinRequest, bool)| {
         requests.write().retain(|r| r.user.id != request.user.id);
@@ -71,6 +78,9 @@ pub(super) fn BoardView(board: Board) -> Element {
 
     rsx! {
         document::Title { "{board.name} · SandHouse" }
+        if came_in {
+            BackButton { fallback: Route::Feed { query: FeedQuery::default() } }
+        }
         section { class: "card board-head",
             BoardTile { id: board.id, name: board.name.clone(), size: 52 }
             div { class: "board-title",

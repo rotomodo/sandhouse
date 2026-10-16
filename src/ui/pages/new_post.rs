@@ -23,7 +23,7 @@ use crate::{
         Route,
         components::{Redirect, TagField, finish_tag_draft},
         error_text,
-        pages::FeedQuery,
+        pages::{FeedQuery, use_feed_memory},
         shell::use_my_boards,
     },
 };
@@ -66,6 +66,7 @@ fn Composer(user: User) -> Element {
     // can't upload or post.
     let mut hydrated = use_signal(|| false);
     use_effect(move || hydrated.set(true));
+    let memory = use_feed_memory();
 
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
@@ -98,7 +99,8 @@ fn Composer(user: User) -> Element {
         posting.set(true);
         spawn(async move {
             match api::posts::create_post(input, board()).await {
-                Ok(_) => {
+                Ok(post) => {
+                    memory.posted(post);
                     navigator().push(Route::Feed { query: FeedQuery::default() });
                 }
                 Err(err) => {

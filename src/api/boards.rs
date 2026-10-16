@@ -52,6 +52,14 @@ pub async fn get_board(id: Uuid) -> Result<Board, HttpError> {
     Ok(board)
 }
 
+/// A board as its page would show it, without counting as opening it: for
+/// a post's board, shown with the post.
+#[get("/api/boards/{id}/preview", user: MaybeUser, state: Extension<AppState>)]
+pub async fn board_preview(id: Uuid) -> Result<Board, HttpError> {
+    let viewer = user.0.map(|u| u.id);
+    db::boards::find(&state.db, viewer, id).await.or_internal()?.or_not_found("no such board")
+}
+
 /// Asks the owner to let you in, and returns where you stand now. Already on
 /// it, or already asked, it changes nothing.
 #[post("/api/boards/{id}/join", user: CurrentUser, state: Extension<AppState>)]

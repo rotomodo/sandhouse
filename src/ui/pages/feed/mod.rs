@@ -10,9 +10,11 @@ use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+mod memory;
 mod query;
 mod side;
 
+pub(crate) use memory::{SavedFeed, provide_feed_memory, use_feed_memory};
 pub use query::FeedQuery;
 use side::SidePanel;
 
@@ -25,6 +27,7 @@ use crate::{
     ui::{
         Route,
         components::{Footer, PostCard, TopBar},
+        history,
     },
 };
 
@@ -98,26 +101,65 @@ fn Chip(to: FeedQuery, active: bool, label: &'static str) -> Element {
 /// you (`api::posts::recommended_posts`); when it's ranked rather than the
 /// newest few, "Show more" starts again from the newest, skipping what's
 /// already shown.
+///
+/// Coming back with Back puts the feed back as you left it (see `memory`);
+/// anything else loads it fresh.
 #[component]
 fn PostList(query: FeedQuery) -> Element {
+    let memory = use_feed_memory();
+    // Only ever kept in the browser, so server rendering always goes fresh.
+    let kept = use_hook(|| memory.kept(&query));
+    dioxus::logger::tracing::info!("DEBUG PostList render kept={}", kept.is_some());
+    let mut restore = use_signal(|| if kept.is_some() { Restore::Checking } else { Restore::Fresh });
+    use_future(move || async move {
+        dioxus::logger::tracing::info!("DEBUG feed restore check: {:?}", restore() == Restore::Checking);
+        if restore() == Restore::Checking {
+            let r = history::returned_to().await;
+            dioxus::logger::tracing::info!("DEBUG returned_to {:?}", r);
+            restore.set(match r {
+                Some(y) => Restore::To(y),
+                None => Restore::Fresh,
+            });
+        }
+    });
+
+    match (restore(), kept) {
+        // A moment, while the browser says how we got here.
+        (Restore::Checking, _) => rsx! {},
+        (Restore::To(y), Some(kept)) => rsx! { Posts { initial: kept, scroll_to: y } },
+        _ => rsx! { FreshPosts { query } },
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Restore {
+    Checking,
+    /// Back: the kept feed, scrolled to `y`.
+    To(f64),
+    Fresh,
+}
+
+/// Loads the first page, then shows it.
+#[component]
+fn FreshPosts(query: FeedQuery) -> Element {
+    let memory = use_feed_memory();
     let first = {
         let query = query.clone();
         use_server_future(move || fetch_first(query.clone()))?
     };
-    // Pages after the first, fetched in the browser by "Show more".
-    let mut more = use_signal(Vec::<Post>::new);
-    // Where the next newest-first page starts: the oldest post of the last
-    // one fetched. `None` until "Show more" has fetched one.
-    let mut cursor = use_signal(|| None::<DateTime<Utc>>);
-    let mut exhausted = use_signal(|| false);
-    let mut loading = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    // Straight after posting, the new post goes on top.
+    let just_posted = use_hook(|| memory.just_posted());
+    use_effect(move || memory.shown_just_posted());
 
-    let (first, ranked) = match &*first.read() {
+    let (mut first, ranked) = match &*first.read() {
         None => return rsx! { p { class: "feed-note", "Loading…" } },
         Some(Err(err)) => return rsx! { p { class: "feed-note feed-error", "Couldn't load posts: {err}" } },
         Some(Ok(page)) => page.clone(),
     };
+    if let Some(post) = just_posted.filter(|_| !query.is_filtered()) {
+        first.retain(|other| other.id != post.id);
+        first.insert(0, post);
+    }
 
     if first.is_empty() {
         return rsx! {
@@ -129,6 +171,48 @@ fn PostList(query: FeedQuery) -> Element {
             }
         };
     }
+    rsx! {
+        Posts {
+            initial: SavedFeed { query, first, ranked, more: Vec::new(), cursor: None, exhausted: false },
+            scroll_to: None,
+        }
+    }
+}
+
+/// The first page and what "Show more" has added, kept in `memory` as it
+/// grows.
+#[component]
+fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
+    let memory = use_feed_memory();
+    let SavedFeed { query, first, ranked, .. } = initial.clone();
+    // Pages after the first, fetched in the browser by "Show more".
+    let mut more = use_signal(|| initial.more.clone());
+    // Where the next newest-first page starts: the oldest post of the last
+    // one fetched. `None` until "Show more" has fetched one.
+    let mut cursor = use_signal(|| initial.cursor);
+    let mut exhausted = use_signal(|| initial.exhausted);
+    let mut loading = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+
+    {
+        let (query, first) = (query.clone(), first.clone());
+        use_effect(move || {
+            dioxus::logger::tracing::info!("DEBUG keep");
+            memory.keep(SavedFeed {
+                query: query.clone(),
+                first: first.clone(),
+                ranked,
+                more: more(),
+                cursor: cursor(),
+                exhausted: exhausted(),
+            });
+        });
+    }
+    use_effect(move || {
+        if let Some(y) = scroll_to {
+            history::scroll_to(y);
+        }
+    });
 
     // A search comes back as one page, best match first: there's no "next"
     // after a ranking. A ranked first page can be short and still have the
@@ -147,50 +231,60 @@ fn PostList(query: FeedQuery) -> Element {
     // rather than the last.
     let first_cursor = if ranked { None } else { first.iter().map(|post| post.created_at).min() };
     let first_ids: Vec<Uuid> = first.iter().map(|post| post.id).collect();
-    let show_more = move |_| {
+    let show_more = {
         let query = query.clone();
-        let mut shown: HashSet<Uuid> = first_ids.iter().copied().collect();
-        shown.extend(more.read().iter().map(|post| post.id));
-        loading.set(true);
-        spawn(async move {
-            let mut before = cursor().or(first_cursor);
-            // Pages can be all posts already shown at the top; keep going
-            // until something's new or the feed runs out.
-            loop {
-                let page = match fetch_page(query.clone(), before).await {
-                    Ok(page) => page,
-                    Err(err) => {
-                        error.set(Some(err));
-                        break;
+        move |_| {
+            let query = query.clone();
+            let mut shown: HashSet<Uuid> = first_ids.iter().copied().collect();
+            shown.extend(more.read().iter().map(|post| post.id));
+            loading.set(true);
+            spawn(async move {
+                let mut before = cursor().or(first_cursor);
+                // Pages can be all posts already shown at the top; keep going
+                // until something's new or the feed runs out.
+                loop {
+                    let page = match fetch_page(query.clone(), before).await {
+                        Ok(page) => page,
+                        Err(err) => {
+                            error.set(Some(err));
+                            break;
+                        }
+                    };
+                    error.set(None);
+                    let done = (page.len() as i64) < PAGE_SIZE;
+                    if done {
+                        exhausted.set(true);
                     }
-                };
-                error.set(None);
-                let done = (page.len() as i64) < PAGE_SIZE;
-                if done {
-                    exhausted.set(true);
+                    if let Some(last) = page.last() {
+                        before = Some(last.created_at);
+                        cursor.set(before);
+                    }
+                    let fresh: Vec<Post> = page.into_iter().filter(|post| !shown.contains(&post.id)).collect();
+                    if fresh.is_empty() && !done {
+                        continue;
+                    }
+                    let shown_before = shown.len();
+                    report_shown(fresh.iter().map(|post| post.id), Surface::Feed, shown_before);
+                    more.write().extend(fresh);
+                    break;
                 }
-                if let Some(last) = page.last() {
-                    before = Some(last.created_at);
-                    cursor.set(before);
-                }
-                let fresh: Vec<Post> = page.into_iter().filter(|post| !shown.contains(&post.id)).collect();
-                if fresh.is_empty() && !done {
-                    continue;
-                }
-                let shown_before = shown.len();
-                report_shown(fresh.iter().map(|post| post.id), Surface::Feed, shown_before);
-                more.write().extend(fresh);
-                break;
-            }
-            loading.set(false);
-        });
+                loading.set(false);
+            });
+        }
     };
 
+    let first_len = first.len();
     rsx! {
-        ReportShown { ids: first.iter().map(|post| post.id).collect::<Vec<_>>(), surface }
+        // Already reported the first time round.
+        if scroll_to.is_none() {
+            ReportShown { ids: first.iter().map(|post| post.id).collect::<Vec<_>>(), surface }
+        }
         div { class: "posts",
-            for post in first.iter().chain(more.read().iter()) {
-                PostCard { key: "{post.id}", post: post.clone() }
+            for (i, post) in first.iter().enumerate() {
+                PostCard { key: "{post.id}", post: post.clone(), surface, position: i }
+            }
+            for (i, post) in more.read().iter().enumerate() {
+                PostCard { key: "{post.id}", post: post.clone(), surface: Surface::Feed, position: first_len + i }
             }
         }
         if let Some(err) = error() {

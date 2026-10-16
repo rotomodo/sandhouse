@@ -2,7 +2,12 @@ use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 
 use crate::{
-    models::{post::Post, safety::ReportTarget},
+    api,
+    models::{
+        event::{EventInput, EventKind, Surface},
+        post::Post,
+        safety::ReportTarget,
+    },
     ui::{
         Route,
         components::{
@@ -12,11 +17,31 @@ use crate::{
     },
 };
 
+/// A post in a list. The title links to the post's page and, stretched
+/// over the card (see post_card.css), makes the whole card a link; the
+/// links and buttons inside sit above it. With a `surface`, opening it is
+/// reported for recommendations to learn from, at `position` in the list.
 #[component]
-pub fn PostCard(post: Post) -> Element {
+pub fn PostCard(post: Post, surface: Option<Surface>, position: Option<usize>) -> Element {
     let author = post.author.display_name().to_owned();
     let profile = Route::Profile { handle: post.author.handle() };
     let message = Route::NewMessage { handle: post.author.handle() };
+    let id = post.id;
+    let report_open = move |_| {
+        let Some(surface) = surface else {
+            return;
+        };
+        let event = EventInput {
+            kind: EventKind::Open,
+            post_id: Some(id),
+            subject_id: None,
+            surface,
+            position: position.and_then(|position| i16::try_from(position).ok()),
+        };
+        spawn(async move {
+            let _ = api::events::log_events(vec![event]).await;
+        });
+    };
 
     rsx! {
         article { class: "post",
@@ -37,7 +62,9 @@ pub fn PostCard(post: Post) -> Element {
                         }
                     }
                 }
-                h2 { class: "post-title", "{post.title}" }
+                h2 { class: "post-title",
+                    Link { class: "post-link", to: Route::PostPage { id }, onclick: report_open, "{post.title}" }
+                }
                 p { class: "post-body", "{post.body}" }
             }
             // The board, with Ask to join, and a message to the author (a

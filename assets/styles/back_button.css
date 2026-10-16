@@ -1,0 +1,15 @@
+/* components::BackButton: a quiet "‹ Back" above a page's content. */
+.back-button {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 10px 0 4px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+.back-button:hover { background: var(--layer-hover); color: var(--text); }
+.back-button-icon { display: flex; transform: rotate(180deg); }
