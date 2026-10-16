@@ -1,13 +1,16 @@
 name: CI
 
-# Every push: lint both builds, check .sqlx/ is current, run the unit and
-# database tests, and check dependencies for known vulnerabilities. Pushes to
+# Every push to main: lint both builds, check .sqlx/ is current, run the unit
+# and database tests, and check dependencies for known vulnerabilities. Other
+# branches don't run it on push, to save Actions minutes; run it on one by hand
+# from the Actions tab ("Run workflow"). Pushes to
 # main that pass also build the production image (build/prod/Dockerfile),
 # smoke test it, and push it to ghcr.io/<owner>/sandhouse, so the server
 # pulls it instead of building: the droplet doesn't have the RAM to compile
 # the app. See docs/guides/ci-and-deploy.md.
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
 # A newer push to the same branch makes an older run moot.

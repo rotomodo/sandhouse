@@ -1,8 +1,10 @@
 # CI and deploying
 
-`.github/workflows/ci.yml` checks every push, and on `main` builds the
+`.github/workflows/ci.yml` checks every push to `main` and builds the
 production image that the droplet pulls from GHCR: the droplet doesn't have
-the RAM to compile the app itself.
+the RAM to compile the app itself. Other branches only run it by hand
+(Actions → CI → Run workflow), to save Actions minutes; run the checks
+locally before merging (docs/guides/testing.md).
 
 ## What CI runs
 
