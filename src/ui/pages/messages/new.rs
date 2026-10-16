@@ -3,7 +3,6 @@
 //! it goes there instead.
 
 use dioxus::prelude::*;
-use uuid::Uuid;
 
 use super::{
     thread::{Composer, ThreadHead},
@@ -12,7 +11,7 @@ use super::{
 use crate::{
     api,
     models::{conversation::Message, friend::Friendship, user::PublicUser},
-    ui::{Route, error_text},
+    ui::{Route, components::Redirect, error_text},
 };
 
 #[component]
@@ -35,20 +34,16 @@ pub fn NewMessage(handle: String) -> Element {
         Some(Ok(Some((user, _, _)))) if user.id == inbox.me => rsx! {
             div { class: "dm-placeholder", p { "That's you." } }
         },
-        Some(Ok(Some((_, Some(existing), _)))) => rsx! { OpenExisting { id: *existing } },
+        // Already talking: their conversation instead.
+        Some(Ok(Some((_, Some(existing), _)))) => rsx! {
+            Redirect { to: Route::Thread { id: *existing },
+                p { class: "feed-note", "Opening your conversation…" }
+            }
+        },
         Some(Ok(Some((user, None, friendship)))) => rsx! {
             FirstMessage { key: "{user.id}", to: user.clone(), friendship: *friendship }
         },
     }
-}
-
-/// Swaps in the conversation the two already have.
-#[component]
-fn OpenExisting(id: Uuid) -> Element {
-    use_effect(move || {
-        navigator().replace(Route::Thread { id });
-    });
-    rsx! { p { class: "feed-note", "Opening your conversation…" } }
 }
 
 #[component]

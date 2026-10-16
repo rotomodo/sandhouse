@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use crate::{
     api,
     models::board::{MAX_NAME, validate_name},
-    ui::{Route, error_text, shell::use_my_boards},
+    ui::{Route, components::Redirect, error_text, shell::use_my_boards},
 };
 
 #[component]
@@ -21,12 +21,7 @@ pub fn NewBoard() -> Element {
     let body = match &*user.read() {
         None => rsx! { p { class: "feed-note", "Loading…" } },
         Some(Ok(Some(_))) => rsx! { BoardForm {} },
-        Some(Ok(None)) => rsx! {
-            div { class: "card account-signed-out",
-                p { "Sign in to start a board." }
-                Link { class: "button button-primary", to: Route::SignIn { error: String::new() }, "Sign in" }
-            }
-        },
+        Some(Ok(None)) => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
         Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't check who's signed in: {err}" } },
     };
 

@@ -28,7 +28,7 @@ use crate::{
     models::conversation::{ConversationSummary, Folder},
     ui::{
         Route,
-        components::{Avatar, TopBar, ago},
+        components::{Avatar, Redirect, TopBar, ago},
         error_text,
         pages::FeedQuery,
         sleep,
@@ -106,12 +106,7 @@ pub fn MessagesLayout() -> Element {
         Some(Ok(Some((me, list)))) => rsx! { MessagesShell { me: *me, initial: list.clone() } },
         state => {
             let body = match state {
-                Some(Ok(None)) => rsx! {
-                    div { class: "card account-signed-out",
-                        p { "Sign in to see your messages." }
-                        Link { class: "button button-primary", to: Route::SignIn { error: String::new() }, "Sign in" }
-                    }
-                },
+                Some(Ok(None)) => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
                 Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load your messages: {err}" } },
                 _ => rsx! { p { class: "feed-note", "Loading…" } },
             };

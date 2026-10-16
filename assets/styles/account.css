@@ -35,9 +35,6 @@
   .account-nav-item-active, .account-nav-item-active:hover { background: none; box-shadow: inset 0 -2px 0 var(--accent); }
 }
 
-.account-signed-out { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.account-signed-out p { margin: 0; }
-
 .account-divider { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
 .account-methods { margin: -4px 0 16px; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }

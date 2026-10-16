@@ -21,6 +21,7 @@ use crate::{
     },
     ui::{
         Route,
+        components::Redirect,
         error_text,
         pages::FeedQuery,
         shell::use_my_boards,
@@ -34,12 +35,7 @@ pub fn NewPost() -> Element {
     let body = match &*user.read() {
         None => rsx! { p { class: "feed-note", "Loading…" } },
         Some(Ok(Some(user))) => rsx! { Composer { user: user.clone() } },
-        Some(Ok(None)) => rsx! {
-            div { class: "card account-signed-out",
-                p { "Sign in to post." }
-                Link { class: "button button-primary", to: Route::SignIn { error: String::new() }, "Sign in" }
-            }
-        },
+        Some(Ok(None)) => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
         Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't check who's signed in: {err}" } },
     };
 

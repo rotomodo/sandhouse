@@ -27,7 +27,12 @@ pub use profile::Account;
 use crate::{
     api,
     models::{account::AccountDetails, user::User},
-    ui::{Route, components::TopBar, error_text, pages::FeedQuery},
+    ui::{
+        Route,
+        components::{Redirect, TopBar},
+        error_text,
+        pages::FeedQuery,
+    },
 };
 
 /// The signed-in account, for the section on screen.
@@ -46,7 +51,7 @@ fn use_account() -> AccountContext {
 #[component]
 pub fn AccountLayout() -> Element {
     // Resolved during server rendering, like the nav, so a signed-out visit
-    // gets the sign-in link straight away.
+    // knows to redirect as soon as the wasm runs.
     let details = use_server_future(|| async {
         api::account::account_details().await.map_err(|err| error_text(&err))
     })?;
@@ -54,12 +59,7 @@ pub fn AccountLayout() -> Element {
     let body = match &*details.read() {
         None => rsx! { p { class: "feed-note", "Loading…" } },
         Some(Ok(Some(details))) => rsx! { AccountShell { details: details.clone() } },
-        Some(Ok(None)) => rsx! {
-            div { class: "card account-signed-out",
-                p { "You're signed out." }
-                Link { class: "button button-primary", to: Route::SignIn { error: String::new() }, "Sign in" }
-            }
-        },
+        Some(Ok(None)) => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
         Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load your account: {err}" } },
     };
 

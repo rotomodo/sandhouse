@@ -1,5 +1,5 @@
 /* The new-post and new-board pages: one card holding the form. Laid out
-   like the account page; the signed-out card borrows .account-signed-out. */
+   like the account page. */
 .compose-page {
   max-width: 640px;
   margin: 0 auto;

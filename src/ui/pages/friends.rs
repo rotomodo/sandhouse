@@ -9,7 +9,7 @@ use crate::{
     models::friend::{Friend, FriendLists},
     ui::{
         Route,
-        components::{Avatar, Footer, TopBar, ago},
+        components::{Avatar, Footer, Redirect, TopBar, ago},
         error_text,
         pages::FeedQuery,
     },
@@ -27,12 +27,7 @@ pub fn Friends() -> Element {
     let body = match &*loaded.read() {
         None => rsx! { p { class: "feed-note", "Loading…" } },
         Some(Ok(Some(lists))) => rsx! { FriendsLists { initial: lists.clone() } },
-        Some(Ok(None)) => rsx! {
-            div { class: "card account-signed-out",
-                p { "Sign in to see your friends." }
-                Link { class: "button button-primary", to: Route::SignIn { error: String::new() }, "Sign in" }
-            }
-        },
+        Some(Ok(None)) => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
         Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load your friends: {err}" } },
     };
 

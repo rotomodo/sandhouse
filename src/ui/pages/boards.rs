@@ -7,7 +7,7 @@ use crate::{
     models::board::{BoardSummary, Membership},
     ui::{
         Route,
-        components::{BoardTile, Footer, TopBar},
+        components::{BoardTile, Footer, Redirect, TopBar},
         pages::FeedQuery,
         shell::use_my_boards,
     },
@@ -27,12 +27,8 @@ pub fn Boards() -> Element {
         .as_ref()
         .is_some_and(|mine| !mine.boards.is_empty());
     let body = match &*state.boards.read() {
-        None => rsx! {
-            div { class: "card account-signed-out",
-                p { "Sign in to see your boards." }
-                Link { class: "button button-primary", to: Route::SignIn { error: String::new() }, "Sign in" }
-            }
-        },
+        // Signed out.
+        None => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
         Some(mine) if mine.boards.is_empty() => rsx! {
             div { class: "card boards-empty",
                 h2 { "No boards yet" }

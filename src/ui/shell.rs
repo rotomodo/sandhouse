@@ -28,7 +28,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            BoardTile,
+            BoardTile, Redirect,
             icon::{self, Icon},
         },
         pages::FeedQuery,
@@ -230,12 +230,9 @@ fn Switch(side: Side, boards_to: Route, pending: i64) -> Element {
 #[component]
 pub fn Home() -> Element {
     let state = use_my_boards();
-    use_effect(move || {
-        let target = match state.boards.peek().as_ref().and_then(|mine| mine.last_visited) {
-            Some(id) => Route::BoardPage { id },
-            None => Route::Feed { query: FeedQuery::default() },
-        };
-        navigator().replace(target);
-    });
-    rsx! {}
+    let to = match state.boards.peek().as_ref().and_then(|mine| mine.last_visited) {
+        Some(id) => Route::BoardPage { id },
+        None => Route::Feed { query: FeedQuery::default() },
+    };
+    rsx! { Redirect { to } }
 }
