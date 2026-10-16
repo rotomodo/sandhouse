@@ -26,7 +26,7 @@ pub async fn send_link(state: &AppState, user: &User) -> sqlx::Result<()> {
         return Ok(());
     };
     mailer.send(&user.email, "Confirm your email for SandHouse", body(&link));
-    tracing::info!(user_id = %user.id, "sent a verification email");
+    tracing::info!(user_id = %user.id, "queued a verification email");
     Ok(())
 }
 

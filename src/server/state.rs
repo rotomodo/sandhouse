@@ -4,7 +4,7 @@ use axum::extract::FromRef;
 use axum_extra::extract::cookie::Key;
 use sqlx::PgPool;
 
-use crate::server::{auth::google::Google, embed::Embedder, link_icons::IconClient, mail::Mailer};
+use crate::server::{auth::{admin_domain::AdminDomain, google::Google}, embed::Embedder, link_icons::IconClient, mail::Mailer};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -13,6 +13,8 @@ pub struct AppState {
     pub public_url: String,
     /// `None` when Google sign-in isn't configured.
     pub google: Option<Arc<Google>>,
+    /// `None` unless ADMIN_EMAIL_DOMAIN is set; see `auth::admin_domain`.
+    pub admin_domain: Option<AdminDomain>,
     /// `None` when SMTP isn't configured; emails are logged instead.
     pub mailer: Option<Arc<Mailer>>,
     /// Encrypts the short-lived cookie that carries sign-in state across the

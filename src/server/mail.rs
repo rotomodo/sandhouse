@@ -73,8 +73,9 @@ impl Mailer {
         };
         let mailer = self.clone();
         tokio::spawn(async move {
-            if let Err(err) = mailer.transport.send(message).await {
-                tracing::error!("sending email failed: {err}");
+            match mailer.transport.send(message).await {
+                Ok(_) => tracing::info!("email accepted by the SMTP server"),
+                Err(err) => tracing::error!("sending email failed: {err}"),
             }
         });
     }

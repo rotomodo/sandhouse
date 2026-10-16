@@ -64,6 +64,7 @@ Environment (`build/dev/env/.env.example` explains each one):
 |---|---|---|
 | `DATABASE_URL` | Yes | `postgres://user:pass@db:5432/ant` |
 | `PUBLIC_URL` | Yes | Where browsers reach the site, `https://…`. It sets `Secure` cookies and the links in emails |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | For email | Without `SMTP_HOST`, emails are only logged |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | For email | Without `SMTP_HOST`, emails are only logged. On DigitalOcean use `SMTP_PORT=2465`: 465 and 587 are blocked |
+| `ADMIN_EMAIL_DOMAIN` | No | Verified accounts at this domain become admins; see [admin.md](admin.md) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google sign-in | Off without them |
 | `RUST_LOG` | No | Default `info` |

@@ -5,7 +5,19 @@ Who can review reports and suspend accounts, and how.
 ## Making someone an admin
 
 Admins are accounts with `users.is_superuser`. There's no button for it, on
-purpose; set it in the database, against their sign-in email:
+purpose.
+
+**By email domain.** With `ADMIN_EMAIL_DOMAIN=rotomodo.com` in the server's
+environment (`.env.sandhouse` in production), every account whose email is at
+exactly that domain becomes an admin on its next signed-in request, once the
+email is verified (by the emailed link, or by signing in with Google). Only
+someone who can open that inbox gets in; `ray@notrotomodo.com` and
+`ray@mail.rotomodo.com` don't match. It only ever grants: someone who leaves,
+or moves their account to another address, stays an admin until removed by
+hand (below). See `src/server/auth/admin_domain.rs`.
+
+**By hand**, for anyone else, set it in the database against their sign-in
+email:
 
 ```sh
 # dev
@@ -17,6 +29,16 @@ In production, run the same `UPDATE` against the production database. They
 see **Admin** in the settings sidebar after their next page load, and the
 page is at `/admin`. Everyone else gets nothing there; the admin endpoints
 answer non-admins with 404 or `None` (see `src/api/admin.rs`).
+
+To take it away, set `is_superuser = false` the same way. An account whose
+verified email is still at `ADMIN_EMAIL_DOMAIN` would get it straight back on
+its next request, so for those also clear `email_verified`: they'd have to
+confirm the address again, which someone who no longer has the inbox can't.
+
+```sql
+UPDATE users SET is_superuser = false, email_verified = false
+ WHERE lower(email) = lower('them@rotomodo.com');
+```
 
 ## What admins can do
 

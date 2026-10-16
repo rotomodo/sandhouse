@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET is_superuser = true WHERE id = $1 AND email_verified",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "707dc8d4e4fe61110ed0e8517df6812d4077cecd6c8932f8f5a1a9e3692fc4c7"
+}

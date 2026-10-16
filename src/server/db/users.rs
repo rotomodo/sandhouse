@@ -218,6 +218,14 @@ pub async fn set_profile(
     Ok(user)
 }
 
+/// Makes a verified account an admin, for `auth::admin_domain`.
+pub async fn make_admin(db: &PgPool, id: Uuid) -> sqlx::Result<()> {
+    sqlx::query!("UPDATE users SET is_superuser = true WHERE id = $1 AND email_verified", id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Changes the email. The new one is unverified unless only its case changed.
 /// `None` if another account has it.
 pub async fn set_email(db: &PgPool, id: Uuid, email: &str) -> sqlx::Result<Option<User>> {

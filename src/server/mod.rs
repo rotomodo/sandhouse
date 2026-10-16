@@ -17,7 +17,7 @@ use axum_extra::extract::cookie::Key;
 use sqlx::postgres::PgPoolOptions;
 use tower_http::trace::TraceLayer;
 
-use crate::server::{auth::google::Google, embed::Embedder, link_icons::IconClient, mail::Mailer, state::AppState};
+use crate::server::{auth::{admin_domain::AdminDomain, google::Google}, embed::Embedder, link_icons::IconClient, mail::Mailer, state::AppState};
 
 /// Connects to postgres, applies migrations and assembles the app state.
 pub async fn state() -> anyhow::Result<AppState> {
@@ -50,6 +50,7 @@ pub async fn state() -> anyhow::Result<AppState> {
     Ok(AppState {
         db,
         google: Google::from_env(&public_url).await,
+        admin_domain: AdminDomain::from_env(),
         mailer: Mailer::from_env(),
         cookie_key: Key::generate(),
         secure_cookies: public_url.starts_with("https://"),

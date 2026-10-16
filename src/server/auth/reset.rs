@@ -28,7 +28,7 @@ pub async fn send_link(state: &AppState, user: &User) -> sqlx::Result<()> {
         return Ok(());
     };
     mailer.send(&user.email, "Reset your SandHouse password", body(&link));
-    tracing::info!(user_id = %user.id, "sent a password reset email");
+    tracing::info!(user_id = %user.id, "queued a password reset email");
     Ok(())
 }
 

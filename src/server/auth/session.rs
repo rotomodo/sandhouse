@@ -81,7 +81,14 @@ impl<S: Send + Sync> FromRequestParts<S> for MaybeUser {
             return Ok(MaybeUser(None));
         };
 
-        let user = db::sessions::find_user(&state.db, &hash_token(token.value())).await?;
+        let mut user = db::sessions::find_user(&state.db, &hash_token(token.value())).await?;
+        if let (Some(user), Some(domain)) = (&mut user, &state.admin_domain)
+            && domain.grants(user)
+        {
+            db::users::make_admin(&state.db, user.id).await?;
+            user.is_superuser = true;
+            tracing::info!(user_id = %user.id, "made an admin by email domain");
+        }
         Ok(MaybeUser(user))
     }
 }

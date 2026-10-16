@@ -80,3 +80,17 @@ async fn deleting_an_account_deletes_its_posts(pool: PgPool) {
     assert!(db::posts::find(&pool, None, post).await.unwrap().is_none());
     assert!(db::users::find_profile(&pool, "maya").await.unwrap().is_none());
 }
+
+#[sqlx::test]
+async fn only_verified_accounts_are_made_admins(pool: PgPool) {
+    let ray = user(&pool, "ray").await;
+    let reload = async || db::password_resets::find_user_by_email(&pool, &ray.email).await.unwrap().unwrap();
+
+    db::users::make_admin(&pool, ray.id).await.unwrap();
+    assert!(!reload().await.is_superuser, "unverified");
+
+    db::email_verifications::create(&pool, ray.id, &ray.email, b"token", 24).await.unwrap();
+    db::email_verifications::consume(&pool, b"token").await.unwrap().expect("verified");
+    db::users::make_admin(&pool, ray.id).await.unwrap();
+    assert!(reload().await.is_superuser);
+}
