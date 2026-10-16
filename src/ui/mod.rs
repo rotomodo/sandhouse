@@ -156,6 +156,8 @@ pub fn App() -> Element {
             name: "description",
             content: "SandHouse brings together people with the same ambitions, whether that's a trip, a startup, a research project or something else, so they can go after it together.",
         }
+        // The tab icon: the brand's ant, dark or light to suit the browser.
+        document::Link { rel: "icon", r#type: "image/svg+xml", href: components::LOGO }
         for href in STYLESHEETS {
             document::Stylesheet { href: *href }
         }

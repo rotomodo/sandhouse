@@ -109,14 +109,10 @@ fn PostList(query: FeedQuery) -> Element {
     let memory = use_feed_memory();
     // Only ever kept in the browser, so server rendering always goes fresh.
     let kept = use_hook(|| memory.kept(&query));
-    dioxus::logger::tracing::info!("DEBUG PostList render kept={}", kept.is_some());
     let mut restore = use_signal(|| if kept.is_some() { Restore::Checking } else { Restore::Fresh });
     use_future(move || async move {
-        dioxus::logger::tracing::info!("DEBUG feed restore check: {:?}", restore() == Restore::Checking);
         if restore() == Restore::Checking {
-            let r = history::returned_to().await;
-            dioxus::logger::tracing::info!("DEBUG returned_to {:?}", r);
-            restore.set(match r {
+            restore.set(match history::returned_to().await {
                 Some(y) => Restore::To(y),
                 None => Restore::Fresh,
             });
@@ -197,7 +193,6 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
     {
         let (query, first) = (query.clone(), first.clone());
         use_effect(move || {
-            dioxus::logger::tracing::info!("DEBUG keep");
             memory.keep(SavedFeed {
                 query: query.clone(),
                 first: first.clone(),

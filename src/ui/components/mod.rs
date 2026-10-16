@@ -23,7 +23,7 @@ pub use avatar::Avatar;
 pub use back_button::BackButton;
 pub use block_button::BlockButton;
 pub use board_tile::BoardTile;
-pub use brand::Brand;
+pub use brand::{Brand, LOGO};
 pub use footer::Footer;
 pub use friend_button::FriendButton;
 pub use join_button::JoinButton;

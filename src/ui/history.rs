@@ -59,10 +59,12 @@ fn install() {
                 nav.popped = false;
                 return push(...args);
             };
+            // Captured, so it runs before the router's own listener, which
+            // re-renders (and so asks `returned_to`) before it returns.
             window.addEventListener('popstate', () => {
                 nav.depth = Math.max(0, nav.depth - 1);
                 nav.popped = true;
-            });
+            }, { capture: true });
         }",
     );
 }
@@ -78,15 +80,15 @@ pub(crate) async fn can_go_back() -> bool {
 /// If this page was reached with Back (or Forward), where it was scrolled to
 /// when you left it.
 pub(crate) async fn returned_to() -> Option<f64> {
-    let r = document::eval(
+    document::eval(
         "if (!window.__shNav?.popped) return null;
          const state = history.state;
          return Array.isArray(state) && typeof state[1] === 'number' ? state[1] : 0;",
     )
     .join::<Option<f64>>()
-    .await;
-    dioxus::logger::tracing::info!("DEBUG returned_to raw {:?}", r);
-    r.ok().flatten()
+    .await
+    .ok()
+    .flatten()
 }
 
 /// Scrolls the window to `y`, once the page has laid out.
