@@ -12,7 +12,7 @@ mod voice;
 use crate::{api, models::account::Theme};
 use pages::{
     Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, Boards, Feed, FeedQuery, ForgotPassword, Friends, Inbox, InboxPage, MessagesLayout, NewBoard, NewMessage, NewPost, PostPage,
-    NotFound, Preferences, Profile, Requests, ResetPassword, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Welcome, Wiki, WikiPage, Trash, WorkItemPage, WorkItems,
+    NotFound, Preferences, Privacy, Profile, Requests, ResetPassword, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Welcome, Wiki, WikiPage, Trash, WorkItemPage, WorkItems,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
@@ -55,6 +55,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/work_items.css"),
     asset!("/assets/styles/wiki.css"),
     asset!("/assets/styles/not_found.css"),
+    asset!("/assets/styles/privacy.css"),
 ];
 
 #[derive(Clone, Debug, PartialEq, Routable)]
@@ -127,6 +128,8 @@ enum Route {
                 WikiPage { id: Uuid, page: Uuid },
             #[end_layout]
         #[end_nest]
+        #[route("/privacy")]
+        Privacy {},
         #[route("/signin?:error")]
         SignIn { error: String },
         #[route("/signup?:error")]

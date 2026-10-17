@@ -5,6 +5,7 @@ mod back_button;
 mod block_button;
 mod board_tile;
 mod brand;
+mod contact;
 mod dropdown;
 mod footer;
 mod friend_button;

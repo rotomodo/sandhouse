@@ -18,6 +18,7 @@ pub mod account;
 pub mod admin;
 pub mod boards;
 pub mod channels;
+pub mod contact;
 pub mod conversations;
 pub mod events;
 pub mod friends;

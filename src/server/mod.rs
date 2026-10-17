@@ -5,6 +5,7 @@ pub mod db;
 pub mod discovery;
 pub mod embed;
 pub mod error;
+pub mod hourly_limit;
 pub mod link_icons;
 pub mod mail;
 pub mod routes;
@@ -56,6 +57,7 @@ pub async fn state() -> anyhow::Result<AppState> {
         secure_cookies: public_url.starts_with("https://"),
         link_icons: IconClient::new()?,
         embedder,
+        contact_limit: Default::default(),
         public_url,
     })
 }

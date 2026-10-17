@@ -64,7 +64,16 @@ impl Mailer {
     /// server never holds up the request that asked for it. Failures go to
     /// the log.
     pub fn send(self: &Arc<Self>, to: &str, subject: &str, body: String) {
-        let message = match self.message(to, subject, body) {
+        self.send_message(self.message(to, None, subject, body));
+    }
+
+    /// `send`, with replies going to `reply_to` rather than to MAIL_FROM.
+    pub fn send_with_reply_to(self: &Arc<Self>, to: &str, reply_to: &str, subject: &str, body: String) {
+        self.send_message(self.message(to, Some(reply_to), subject, body));
+    }
+
+    fn send_message(self: &Arc<Self>, message: anyhow::Result<Message>) {
+        let message = match message {
             Ok(message) => message,
             Err(err) => {
                 tracing::warn!("couldn't build an email to send: {err}");
@@ -80,10 +89,12 @@ impl Mailer {
         });
     }
 
-    fn message(&self, to: &str, subject: &str, body: String) -> anyhow::Result<Message> {
-        Ok(Message::builder()
-            .from(self.from.clone())
-            .to(to.parse()?)
+    fn message(&self, to: &str, reply_to: Option<&str>, subject: &str, body: String) -> anyhow::Result<Message> {
+        let mut builder = Message::builder().from(self.from.clone()).to(to.parse()?);
+        if let Some(reply_to) = reply_to {
+            builder = builder.reply_to(reply_to.parse()?);
+        }
+        Ok(builder
             .subject(subject)
             .header(ContentType::TEXT_PLAIN)
             .body(body)?)

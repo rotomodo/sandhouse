@@ -3,8 +3,15 @@ use std::sync::Arc;
 use axum::extract::FromRef;
 use axum_extra::extract::cookie::Key;
 use sqlx::PgPool;
+use uuid::Uuid;
 
-use crate::server::{auth::{admin_domain::AdminDomain, google::Google}, embed::Embedder, link_icons::IconClient, mail::Mailer};
+use crate::server::{
+    auth::{admin_domain::AdminDomain, google::Google},
+    embed::Embedder,
+    hourly_limit::HourlyLimit,
+    link_icons::IconClient,
+    mail::Mailer,
+};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -28,6 +35,9 @@ pub struct AppState {
     /// The embedding model; `None` when its files aren't there, and then
     /// search is keywords only and nothing new gets a vector.
     pub embedder: Option<Arc<Embedder>>,
+    /// Contact form messages in the last hour, per signed-in sender, with
+    /// everyone signed out under `None` (see `api::contact`).
+    pub contact_limit: Arc<HourlyLimit<Option<Uuid>>>,
 }
 
 // Lets PrivateCookieJar find the key in the state.

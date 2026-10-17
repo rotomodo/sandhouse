@@ -1,24 +1,19 @@
 use dioxus::prelude::*;
 
-use crate::api;
+use super::contact::ContactLink;
+use crate::{api, ui::Route};
 
-/// Small dev affordance: proves the server, the wasm bundle and postgres are
-/// all actually talking to each other.
+/// Whether the server is up and can reach its database: a pill that's green
+/// when it is.
 #[component]
 fn BackendStatus() -> Element {
     let health = use_server_future(api::status)?;
 
     let (class, label) = match &*health.read() {
-        None => ("status status-pending", "checking backend…".to_string()),
-        Some(Ok(h)) if h.is_ok() => (
-            "status status-ok",
-            match &h.pgvector {
-                Some(version) => format!("api ok · postgres {} · pgvector {version}", h.database),
-                None => format!("api ok · postgres {} · pgvector missing", h.database),
-            },
-        ),
-        Some(Ok(h)) => ("status status-down", format!("api {} · postgres {}", h.status, h.database)),
-        Some(Err(err)) => ("status status-down", format!("api {err}")),
+        None => ("status status-pending", "checking…"),
+        Some(Ok(h)) if h.is_ok() => ("status status-ok", "api ok"),
+        Some(Ok(_)) => ("status status-down", "api degraded"),
+        Some(Err(_)) => ("status status-down", "api unreachable"),
     };
 
     rsx! {
@@ -30,9 +25,13 @@ fn BackendStatus() -> Element {
 pub fn Footer() -> Element {
     rsx! {
         footer { class: "footer",
-            span { "SandHouse: find people who want the same big thing" }
-            // Plain link: a JSON endpoint, not a page the router knows.
-            a { href: "/api/health", BackendStatus {} }
+            span { class: "footer-tagline", "SandHouse: find people who want the same big thing" }
+            nav { class: "footer-links", "aria-label": "About SandHouse",
+                Link { class: "footer-link", to: Route::Privacy {}, "Privacy" }
+                ContactLink {}
+                // Plain link: a JSON endpoint, not a page the router knows.
+                a { class: "footer-status", href: "/api/health", title: "Server status", BackendStatus {} }
+            }
         }
     }
 }
