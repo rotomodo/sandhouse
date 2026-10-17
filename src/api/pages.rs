@@ -1,5 +1,5 @@
 //! A board's pages: Markdown notes that nest. Any member can add, edit,
-//! duplicate and trash them, and empty the trash; the last save wins. The
+//! duplicate, move and trash them, and empty the trash; the last save wins. The
 //! page tree comes with the board's side panel (`boards::board_nav`).
 
 use dioxus::prelude::*;
@@ -76,6 +76,21 @@ pub async fn duplicate_page(board: Uuid, page: Uuid) -> Result<Uuid, HttpError> 
     ensure_member(&state, board, user.0.id).await?;
     let copy = db::pages::duplicate(&state.db, board, page, user.0.id).await.or_internal()?;
     copy.or_not_found("no such page")
+}
+
+/// Moves the page, with every page under it, where it was dragged: under
+/// `parent` (or to the top), just before page `before`, or last there if
+/// that's `None`.
+#[post("/api/boards/{board}/pages/{page}/move", user: CurrentUser, state: Extension<AppState>)]
+pub async fn move_page(board: Uuid, page: Uuid, parent: Option<Uuid>, before: Option<Uuid>) -> Result<(), HttpError> {
+    ensure_member(&state, board, user.0.id).await?;
+    let moved = db::pages::place(&state.db, board, page, parent, before).await.or_internal()?;
+    if !moved {
+        return Err(bad_request(
+            "it can't go there: it or the page it was going in is gone or in the trash, or that page is inside it".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Moves the page, with every page under it, to the trash.

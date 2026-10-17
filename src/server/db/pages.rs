@@ -7,22 +7,27 @@
 //! can't be edited; it can still be opened, put back or deleted for good.
 //! Pages trashed together share a `trashed_at`, which is how `restore`
 //! knows what to bring back with one.
+//!
+//! Pages beside each other (under the same parent) keep the order they were
+//! dragged into (`position`); a new one goes last, and a copy right after
+//! its original.
 
 use sqlx::{PgPool, types::Uuid};
 
 use crate::models::{
+    order::insert_before,
     page::{Page, PageSummary, TrashedPage},
     user::PublicUser,
 };
 
-/// Every page on the board but those in the trash, oldest first; the tree
-/// is built from `parent_id`.
+/// Every page on the board but those in the trash, each page's children in
+/// their order; the tree is built from `parent_id`.
 pub async fn list(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<PageSummary>> {
     sqlx::query_as!(
         PageSummary,
         "SELECT id, parent_id, title, updated_at FROM board_pages
          WHERE board_id = $1 AND trashed_at IS NULL
-         ORDER BY created_at, id",
+         ORDER BY position, created_at, id",
         board,
     )
     .fetch_all(db)
@@ -57,9 +62,9 @@ pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Pag
     }))
 }
 
-/// Adds a page, under `parent` if given, and returns its id. `None` if the
-/// parent isn't a page on this board, or is in the trash. `title` is
-/// already validated.
+/// Adds a page, under `parent` if given and after the pages already there,
+/// and returns its id. `None` if the parent isn't a page on this board, or
+/// is in the trash. `title` is already validated.
 pub async fn create(
     db: &PgPool,
     board: Uuid,
@@ -68,8 +73,10 @@ pub async fn create(
     title: &str,
 ) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar!(
-        "INSERT INTO board_pages (board_id, parent_id, title, created_by, updated_by)
-         SELECT $1, $2, $3, $4, $4
+        "INSERT INTO board_pages (board_id, parent_id, title, created_by, updated_by, position)
+         SELECT $1, $2, $3, $4, $4,
+                (SELECT COALESCE(max(position), -1) + 1 FROM board_pages
+                 WHERE board_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND trashed_at IS NULL)
          WHERE $2::uuid IS NULL
             OR EXISTS (SELECT 1 FROM board_pages WHERE id = $2 AND board_id = $1 AND trashed_at IS NULL)
          RETURNING id",
@@ -115,8 +122,8 @@ pub async fn rename(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, title: &str) -
     Ok(result.rows_affected() == 1)
 }
 
-/// Copies the page, and every page under it, next to it; the copy's title
-/// says it's one (`Page::copy_title`). Returns the copy's id, or `None` if
+/// Copies the page, and every page under it, right after it; the copy's
+/// title says it's one (`Page::copy_title`). Returns the copy's id, or `None` if
 /// there's no such page or it's in the trash.
 pub async fn duplicate(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<Option<Uuid>> {
     let mut tx = db.begin().await?;
@@ -125,38 +132,56 @@ pub async fn duplicate(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Re
     // case of a cycle.
     let pages = sqlx::query!(
         r#"WITH RECURSIVE sub AS (
-               SELECT id, parent_id, title, body, created_at, 0 AS depth
+               SELECT id, parent_id, title, body, position, created_at, 0 AS depth
                FROM board_pages WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL
                UNION ALL
-               SELECT p.id, p.parent_id, p.title, p.body, p.created_at, sub.depth + 1
+               SELECT p.id, p.parent_id, p.title, p.body, p.position, p.created_at, sub.depth + 1
                FROM board_pages p JOIN sub ON p.parent_id = sub.id
                WHERE p.trashed_at IS NULL AND sub.depth < 100
            )
-           SELECT id AS "id!", parent_id, title AS "title!", body AS "body!"
-           FROM sub ORDER BY depth, created_at, id"#,
+           SELECT id AS "id!", parent_id, title AS "title!", body AS "body!", position AS "position!"
+           FROM sub ORDER BY depth, position, created_at, id"#,
         board,
         id,
     )
     .fetch_all(&mut *tx)
     .await?;
 
+    // Room for the copy right after the original.
+    if let Some(original) = pages.first() {
+        sqlx::query!(
+            "UPDATE board_pages SET position = position + 1
+             WHERE board_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND position > $3",
+            board,
+            original.parent_id,
+            original.position,
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+
     let mut copies: Vec<(Uuid, Uuid)> = Vec::with_capacity(pages.len());
     for page in &pages {
-        let (parent, title) = match page.id == id {
-            true => (page.parent_id, Page::copy_title(&page.title)),
-            false => (copies.iter().find(|(old, _)| Some(*old) == page.parent_id).map(|(_, new)| *new), page.title.clone()),
+        let (parent, title, position) = match page.id == id {
+            true => (page.parent_id, Page::copy_title(&page.title), page.position + 1),
+            false => (
+                copies.iter().find(|(old, _)| Some(*old) == page.parent_id).map(|(_, new)| *new),
+                page.title.clone(),
+                page.position,
+            ),
         };
         // `clock_timestamp`, not the default `now()`, which is the same
         // all through a transaction and would lose the siblings' order.
         let copy = sqlx::query_scalar!(
-            "INSERT INTO board_pages (board_id, parent_id, title, body, created_by, updated_by, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $5, clock_timestamp(), clock_timestamp())
+            "INSERT INTO board_pages (board_id, parent_id, title, body, created_by, updated_by, position, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $5, $6, clock_timestamp(), clock_timestamp())
              RETURNING id",
             board,
             parent,
             title,
             page.body,
             by,
+            position,
         )
         .fetch_one(&mut *tx)
         .await?;
@@ -164,6 +189,71 @@ pub async fn duplicate(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Re
     }
     tx.commit().await?;
     Ok(copies.first().map(|(_, copy)| *copy))
+}
+
+/// Moves a page, with the pages under it, under `parent` (or to the top),
+/// just before page `before` there, or last if that's `None` (or isn't
+/// there). False if there's no such page, it's in the trash, or `parent`
+/// can't take it: not a page on this board, in the trash, or the page
+/// itself or one under it.
+pub async fn place(db: &PgPool, board: Uuid, id: Uuid, parent: Option<Uuid>, before: Option<Uuid>) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    // Moves on one board take turns, so they can't interleave their
+    // renumbering or, between them, make a cycle.
+    sqlx::query!("SELECT id FROM boards WHERE id = $1 FOR NO KEY UPDATE", board)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let fits = sqlx::query_scalar!(
+        r#"WITH RECURSIVE sub AS (
+               SELECT id FROM board_pages WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL
+               UNION
+               SELECT p.id FROM board_pages p JOIN sub ON p.parent_id = sub.id
+           )
+           SELECT EXISTS (SELECT 1 FROM sub)
+              AND ($3::uuid IS NULL OR (
+                  EXISTS (SELECT 1 FROM board_pages WHERE board_id = $1 AND id = $3 AND trashed_at IS NULL)
+                  AND $3 NOT IN (SELECT id FROM sub)
+              )) AS "fits!""#,
+        board,
+        id,
+        parent,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if !fits {
+        return Ok(false);
+    }
+
+    let mut order = sqlx::query_scalar!(
+        "SELECT id FROM board_pages
+         WHERE board_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND id <> $3 AND trashed_at IS NULL
+         ORDER BY position, created_at, id",
+        board,
+        parent,
+        id,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    insert_before(&mut order, id, |other| Some(*other) == before);
+
+    sqlx::query!(
+        "UPDATE board_pages SET parent_id = $2 WHERE id = $1 AND parent_id IS DISTINCT FROM $2",
+        id,
+        parent,
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE board_pages p SET position = o.position::int
+         FROM unnest($2::uuid[]) WITH ORDINALITY AS o (id, position)
+         WHERE p.board_id = $1 AND p.id = o.id AND p.position <> o.position",
+        board,
+        &order,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 /// Moves the page, and every page under it, to the trash. False if there's

@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO board_pages (board_id, parent_id, title, body, created_by, updated_by, position, created_at, updated_at)\n             VALUES ($1, $2, $3, $4, $5, $5, $6, clock_timestamp(), clock_timestamp())\n             RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ce2913160dd4ddddd7f1879b26853d24cc95791532a32be27e45d5f6680461c2"
+}

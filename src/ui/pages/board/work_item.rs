@@ -6,7 +6,9 @@
 //!
 //! Every change saves the whole item straight away (`update_work_item`)
 //! and says so quietly in the header; a failed save puts things back as
-//! they were last saved and says why.
+//! they were last saved and says why. "Move to trash" sends it to the
+//! board's trash; opened from there, it says so, with Restore and Delete
+//! for good, and can't be changed until it's put back.
 
 use chrono::NaiveDate;
 use dioxus::prelude::*;
@@ -14,6 +16,7 @@ use uuid::Uuid;
 
 use super::{
     PaneHeader, use_board,
+    wiki::when_edited,
     work_items::{AssigneeSelect, PrioritySelect, StateSelect, is_overdue, today},
 };
 use crate::{
@@ -58,7 +61,7 @@ pub fn WorkItemPage(id: Uuid, number: i32) -> Element {
                 div { class: "wi-empty",
                     span { class: "wi-empty-icon", Icon { paths: icon::WORK_ITEMS, size: 28 } }
                     h2 { "No such work item" }
-                    p { "There's no #{number} on this board. It may have been deleted." }
+                    p { "There's no #{number} on this board. It may have been deleted for good." }
                     Link { class: "button button-ghost button-small", to: Route::WorkItems { id, layout: String::new() },
                         "Back to the work items"
                     }
@@ -118,6 +121,10 @@ impl Editor {
     /// Changes the item and saves the whole of it. Returns whether it was
     /// sent: not if nothing changed, or the change doesn't pass the checks.
     fn save(mut self, change: impl FnOnce(&mut WorkItem)) -> bool {
+        if self.item.peek().trashed_at.is_some() {
+            self.status.set(SaveStatus::Failed("it's in the trash; restore it to change it".into()));
+            return false;
+        }
         let mut next = self.item.peek().clone();
         change(&mut next);
         if next == *self.item.peek() {
@@ -170,20 +177,18 @@ fn ItemView(item: WorkItem) -> Element {
         status: use_signal(|| SaveStatus::Idle),
     };
     let mut status = editor.status;
-    let mut confirming = use_signal(|| false);
-    let mut deleting = use_signal(|| false);
+    let mut busy = use_signal(|| false);
 
-    let delete = move |_| {
-        deleting.set(true);
+    let trash = move |_| {
+        busy.set(true);
         spawn(async move {
-            match api::work_items::delete_work_item(board, number).await {
+            match api::work_items::trash_work_item(board, number).await {
                 Ok(()) => {
                     navigator().push(Route::WorkItems { id: board, layout: String::new() });
                 }
                 Err(err) => {
                     status.set(SaveStatus::Failed(error_text(&err)));
-                    deleting.set(false);
-                    confirming.set(false);
+                    busy.set(false);
                 }
             }
         });
@@ -195,40 +200,28 @@ fn ItemView(item: WorkItem) -> Element {
         SaveStatus::Saving => "Saving…",
         SaveStatus::Saved => "Saved",
     };
-    let actions = match confirming() {
-        false => rsx! {
+    let actions = match current.trashed_at {
+        None => rsx! {
             span { class: "wi-saved", role: "status", "{note}" }
             button {
                 class: "button button-ghost button-small wi-delete",
                 r#type: "button",
-                onclick: move |_| confirming.set(true),
+                disabled: busy(),
+                onclick: trash,
                 Icon { paths: icon::TRASH, size: 16 }
-                "Delete"
+                "Move to trash"
             }
         },
-        true => rsx! {
-            span { class: "wi-confirm", "Delete #{number}?" }
-            button {
-                class: "button button-danger button-small",
-                r#type: "button",
-                disabled: deleting(),
-                onclick: delete,
-                if deleting() { "Deleting…" } else { "Delete" }
-            }
-            button {
-                class: "button button-ghost button-small",
-                r#type: "button",
-                disabled: deleting(),
-                onclick: move |_| confirming.set(false),
-                "Cancel"
-            }
-        },
+        Some(_) => rsx! {},
     };
     let title = if current.title.is_empty() { format!("#{number}") } else { format!("#{number} {}", current.title) };
 
     rsx! {
         document::Title { "{title} · Work items · SandHouse" }
         ItemHeader { number, actions }
+        if let Some(at) = current.trashed_at {
+            TrashedBanner { editor, when: when_edited(&ago(at)) }
+        }
         div { class: "bw-scroll wi-detail",
             div { class: "wi-detail-main",
                 span { class: "wi-detail-id", "#{number}" }
@@ -245,6 +238,69 @@ fn ItemView(item: WorkItem) -> Element {
                 Description { editor, source: current.description.clone() }
             }
             Properties { editor, item: current }
+        }
+    }
+}
+
+/// Atop an item in the trash: when it went, and Restore or Delete for good
+/// (which asks first).
+#[component]
+fn TrashedBanner(editor: Editor, when: String) -> Element {
+    let Editor { board, number, .. } = editor;
+    let mut status = editor.status;
+    let mut confirming = use_signal(|| false);
+    let mut busy = use_signal(|| false);
+
+    let restore = move |_| {
+        busy.set(true);
+        spawn(async move {
+            match api::work_items::restore_work_item(board, number).await {
+                Ok(()) => {
+                    let (mut item, mut saved) = (editor.item, editor.saved);
+                    item.write().trashed_at = None;
+                    saved.write().trashed_at = None;
+                    status.set(SaveStatus::Idle);
+                }
+                Err(err) => status.set(SaveStatus::Failed(error_text(&err))),
+            }
+            busy.set(false);
+        });
+    };
+    let delete = move |_| {
+        busy.set(true);
+        spawn(async move {
+            match api::work_items::delete_work_item(board, number).await {
+                Ok(()) => {
+                    navigator().replace(Route::Trash { id: board });
+                }
+                Err(err) => {
+                    status.set(SaveStatus::Failed(error_text(&err)));
+                    busy.set(false);
+                    confirming.set(false);
+                }
+            }
+        });
+    };
+
+    rsx! {
+        div { class: "wk-trashed-banner", role: "status",
+            Icon { paths: icon::TRASH, size: 16 }
+            span { class: "wk-trashed-text", "This work item was moved to the trash {when}." }
+            if confirming() {
+                span { class: "wk-confirm", "Delete #{number} for good?" }
+                button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
+                    if busy() { "Deleting…" } else { "Delete" }
+                }
+                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
+            } else {
+                button { class: "button button-primary button-small", r#type: "button", disabled: busy(), onclick: restore,
+                    Icon { paths: icon::RESTORE, size: 14 }
+                    "Restore"
+                }
+                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(true),
+                    "Delete for good"
+                }
+            }
         }
     }
 }

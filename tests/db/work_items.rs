@@ -1,5 +1,5 @@
-//! `db::work_items`: numbering, changes, and keeping each board's items to
-//! itself.
+//! `db::work_items`: numbering, changes, order, the trash, and keeping each
+//! board's items to itself.
 
 use ant::{
     models::work_item::{Priority, WorkItemInput, WorkItemState},
@@ -21,6 +21,7 @@ async fn items_are_numbered_per_board_and_numbers_arent_reused(pool: PgPool) {
     assert_eq!(work_items::create(&pool, puzzle, maya.id, &input("Level 1")).await.unwrap(), 2);
     assert_eq!(work_items::create(&pool, zine, maya.id, &input("Cover")).await.unwrap(), 1);
 
+    assert!(work_items::trash(&pool, puzzle, 2, maya.id).await.unwrap());
     assert!(work_items::delete(&pool, puzzle, 2).await.unwrap());
     assert_eq!(work_items::create(&pool, puzzle, maya.id, &input("Level 2")).await.unwrap(), 3);
 
@@ -70,6 +71,90 @@ async fn one_boards_items_cant_be_reached_through_another(pool: PgPool) {
     assert!(work_items::find(&pool, zine, number).await.unwrap().is_none());
     assert!(!work_items::update(&pool, zine, number, &input).await.unwrap());
     assert!(!work_items::set_state(&pool, zine, number, WorkItemState::Done).await.unwrap());
+    assert!(!work_items::place(&pool, zine, number, WorkItemState::Done, None).await.unwrap());
+    assert!(!work_items::trash(&pool, zine, number, maya.id).await.unwrap());
+    assert!(work_items::trash(&pool, puzzle, number, maya.id).await.unwrap());
+    assert!(!work_items::restore(&pool, zine, number).await.unwrap());
     assert!(!work_items::delete(&pool, zine, number).await.unwrap());
+    assert!(work_items::trashed(&pool, zine).await.unwrap().is_empty());
     assert!(work_items::find(&pool, puzzle, number).await.unwrap().is_some());
+}
+
+/// The numbers in `state`, in the order the board shows them.
+async fn order(pool: &PgPool, board: sqlx::types::Uuid, state: WorkItemState) -> Vec<i32> {
+    let listed = work_items::list(pool, board).await.unwrap();
+    listed.iter().filter(|item| item.state == state).map(|item| item.number).collect()
+}
+
+#[sqlx::test]
+async fn items_keep_the_order_theyre_dragged_into(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    for title in ["One", "Two", "Three"] {
+        work_items::create(&pool, board, maya.id, &WorkItemInput::new(title.into(), WorkItemState::Todo)).await.unwrap();
+    }
+    // New ones on top.
+    assert_eq!(order(&pool, board, WorkItemState::Todo).await, [3, 2, 1]);
+    let edited = work_items::find(&pool, board, 1).await.unwrap().unwrap().updated_at;
+
+    // Up to the top, within Todo: reordering isn't editing.
+    assert!(work_items::place(&pool, board, 1, WorkItemState::Todo, Some(3)).await.unwrap());
+    assert_eq!(order(&pool, board, WorkItemState::Todo).await, [1, 3, 2]);
+    assert_eq!(work_items::find(&pool, board, 1).await.unwrap().unwrap().updated_at, edited);
+
+    // Into Done, last (it's empty), then another on top of it by its menu.
+    assert!(work_items::place(&pool, board, 2, WorkItemState::Done, None).await.unwrap());
+    assert!(work_items::set_state(&pool, board, 3, WorkItemState::Done).await.unwrap());
+    assert_eq!(order(&pool, board, WorkItemState::Done).await, [3, 2]);
+    assert_eq!(order(&pool, board, WorkItemState::Todo).await, [1]);
+
+    // Just before an item that isn't there: last.
+    assert!(work_items::place(&pool, board, 3, WorkItemState::Done, Some(99)).await.unwrap());
+    assert_eq!(order(&pool, board, WorkItemState::Done).await, [2, 3]);
+
+    // A new state from the item's page puts it on top too.
+    let mut input = WorkItemInput::from_item(&work_items::find(&pool, board, 1).await.unwrap().unwrap());
+    input.state = WorkItemState::Done;
+    assert!(work_items::update(&pool, board, 1, &input).await.unwrap());
+    assert_eq!(order(&pool, board, WorkItemState::Done).await, [1, 2, 3]);
+
+    assert!(!work_items::place(&pool, board, 99, WorkItemState::Todo, None).await.unwrap());
+}
+
+#[sqlx::test]
+async fn trashed_items_leave_the_list_until_put_back(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let input = |title: &str| WorkItemInput::new(title.into(), WorkItemState::Todo);
+    work_items::create(&pool, board, maya.id, &input("Title screen")).await.unwrap();
+    work_items::create(&pool, board, maya.id, &input("Level 1")).await.unwrap();
+
+    assert!(work_items::trash(&pool, board, 1, maya.id).await.unwrap());
+    assert!(!work_items::trash(&pool, board, 1, maya.id).await.unwrap(), "already there");
+    assert_eq!(order(&pool, board, WorkItemState::Todo).await, [2]);
+
+    // Still opens, says so, and can't be changed or moved.
+    let item = work_items::find(&pool, board, 1).await.unwrap().unwrap();
+    assert!(item.trashed_at.is_some());
+    assert!(!work_items::update(&pool, board, 1, &input("Changed")).await.unwrap());
+    assert!(!work_items::set_state(&pool, board, 1, WorkItemState::Done).await.unwrap());
+    assert!(!work_items::place(&pool, board, 1, WorkItemState::Todo, None).await.unwrap());
+
+    let trashed = work_items::trashed(&pool, board).await.unwrap();
+    assert_eq!(trashed.len(), 1);
+    assert_eq!((trashed[0].number, trashed[0].title.as_str()), (1, "Title screen"));
+    assert_eq!(trashed[0].trashed_by.as_ref().map(|user| user.id), Some(maya.id));
+
+    // Back on top of its state's.
+    assert!(work_items::restore(&pool, board, 1).await.unwrap());
+    assert!(!work_items::restore(&pool, board, 1).await.unwrap(), "not in the trash any more");
+    assert_eq!(order(&pool, board, WorkItemState::Todo).await, [1, 2]);
+    assert!(work_items::find(&pool, board, 1).await.unwrap().unwrap().trashed_at.is_none());
+
+    // Deleted for good only from the trash.
+    assert!(!work_items::delete(&pool, board, 1).await.unwrap());
+    assert!(work_items::trash(&pool, board, 1, maya.id).await.unwrap());
+    assert!(work_items::delete(&pool, board, 1).await.unwrap());
+    assert!(work_items::find(&pool, board, 1).await.unwrap().is_none());
+    assert!(work_items::trashed(&pool, board).await.unwrap().is_empty());
 }

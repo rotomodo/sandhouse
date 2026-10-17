@@ -17,7 +17,7 @@ mod welcome;
 
 pub use account::{Account, AccountInfo, AccountLayout, Preferences};
 pub use admin::Admin;
-pub use board::{BoardLayout, BoardPage, TextChannel, VoiceChannel, Wiki, WikiPage, WikiTrash, WorkItemPage, WorkItems};
+pub use board::{BoardLayout, BoardPage, TextChannel, VoiceChannel, Wiki, WikiPage, Trash, WorkItemPage, WorkItems};
 pub use boards::Boards;
 pub use feed::{Feed, FeedQuery, FeedView};
 pub(crate) use feed::{provide_feed_memory, use_feed_memory};

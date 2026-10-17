@@ -12,7 +12,7 @@ mod voice;
 use crate::{api, models::account::Theme};
 use pages::{
     Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, Boards, Feed, FeedQuery, ForgotPassword, Friends, Inbox, InboxPage, MessagesLayout, NewBoard, NewMessage, NewPost, PostPage,
-    NotFound, Preferences, Profile, Requests, ResetPassword, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Welcome, Wiki, WikiPage, WikiTrash, WorkItemPage, WorkItems,
+    NotFound, Preferences, Profile, Requests, ResetPassword, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Welcome, Wiki, WikiPage, Trash, WorkItemPage, WorkItems,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
@@ -112,17 +112,17 @@ enum Route {
                 TextChannel { id: Uuid, channel: Uuid },
                 #[route("/v/:channel")]
                 VoiceChannel { id: Uuid, channel: Uuid },
-                // `layout` is "kanban" for the kanban, anything else for
-                // the list.
+                // `layout` is "list" or "kanban"; anything else (usually
+                // nothing) is the one you last used.
                 #[route("/items?:layout")]
                 WorkItems { id: Uuid, layout: String },
                 #[route("/items/:number")]
                 WorkItemPage { id: Uuid, number: i32 },
                 #[route("/pages")]
                 Wiki { id: Uuid },
-                // Before `:page`, so it isn't read as an id.
-                #[route("/pages/trash")]
-                WikiTrash { id: Uuid },
+                // Pages and work items in the trash.
+                #[route("/trash")]
+                Trash { id: Uuid },
                 #[route("/pages/:page")]
                 WikiPage { id: Uuid, page: Uuid },
             #[end_layout]
@@ -152,7 +152,7 @@ impl Route {
             | Route::WorkItems { id, .. }
             | Route::WorkItemPage { id, .. }
             | Route::Wiki { id }
-            | Route::WikiTrash { id }
+            | Route::Trash { id }
             | Route::WikiPage { id, .. } => Some(id),
             _ => None,
         }

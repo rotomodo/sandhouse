@@ -82,6 +82,15 @@ why `user_interests` holds its `post_kind[]` next to `users` rather than on
 it.
 Anything other people may see goes on `PublicUser`, never the email.
 
+### Per-user settings
+
+Preferences (the theme, whether work items open as a list or a kanban) are
+columns on `user_settings`, one row per user who has changed one; no row
+means defaults. To add one: a column with a `DEFAULT`, a getter that falls
+back to the default when there's no row, and a setter that upserts only its
+own column (`ON CONFLICT (user_id) DO UPDATE SET <col> = EXCLUDED.<col>`),
+so writing one setting never resets another. See `db::account`.
+
 ### Postgres enums must match the Rust enum
 
 sqlx decodes enums strictly: a row holding a value the Rust enum has no

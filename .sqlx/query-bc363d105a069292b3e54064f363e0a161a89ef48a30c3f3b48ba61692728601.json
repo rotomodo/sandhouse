@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT work_items_layout AS \"layout: WorkItemsLayout\" FROM user_settings WHERE user_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "layout: WorkItemsLayout",
+        "type_info": {
+          "Custom": {
+            "name": "work_items_layout",
+            "kind": {
+              "Enum": [
+                "list",
+                "kanban"
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bc363d105a069292b3e54064f363e0a161a89ef48a30c3f3b48ba61692728601"
+}

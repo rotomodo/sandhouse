@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE sub AS (\n               SELECT id FROM board_pages WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL\n               UNION\n               SELECT p.id FROM board_pages p JOIN sub ON p.parent_id = sub.id\n           )\n           SELECT EXISTS (SELECT 1 FROM sub)\n              AND ($3::uuid IS NULL OR (\n                  EXISTS (SELECT 1 FROM board_pages WHERE board_id = $1 AND id = $3 AND trashed_at IS NULL)\n                  AND $3 NOT IN (SELECT id FROM sub)\n              )) AS \"fits!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "fits!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "15eeeb3e7630c3596cbe03e5d3c16298f30aaa6809dbd8c57cbc4bd363fcf82e"
+}

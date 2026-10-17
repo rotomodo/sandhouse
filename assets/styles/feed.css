@@ -1,23 +1,53 @@
 .feed { max-width: 680px; margin: 0 auto; padding: 20px 0 48px; }
 .feed-people { max-width: 980px; }
 
-/* ---- The bar under the top bar: Posts | People, search, kinds ----
-   Full-bleed like the top bar, sticking under it, its content as wide as
-   the feed below. */
+/* ---- The bar under the top bar: Posts | People, search, kind ----
+   Full-bleed like the top bar, sticking under it. Its content is the same
+   width for posts and people, so the search box doesn't jump when
+   switching. */
 .discover-bar {
   position: sticky;
   top: var(--topbar-h);
   z-index: 9;
   margin: 0 calc(-1 * var(--gutter));
-  padding: 10px var(--gutter) 8px;
+  padding: 10px var(--gutter);
   background: color-mix(in srgb, var(--bg) 92%, transparent);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
-.discover-bar-inner { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
-:root:has(.feed-people) .discover-bar-inner { max-width: 980px; }
+.discover-bar-inner { max-width: 680px; margin: 0 auto; }
 .discover-row { display: flex; align-items: center; gap: 10px; }
 .discover-row .search { flex: 1; min-width: 0; }
+
+/* The kind menu's button, dressed like the search field. A fixed width, so
+   picking a kind doesn't resize the search box either. */
+.kind-filter {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 160px;
+  height: 36px;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--layer);
+  color: var(--text-2);
+  font-size: 14px;
+}
+.kind-filter:hover { border-color: var(--border-strong); color: var(--text); }
+.kind-filter[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.kind-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.kind-filter-on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); background: var(--accent-soft); }
+.kind-filter-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kind-filter .icon { flex: none; color: var(--muted); }
+
+/* Phones: the toggle and the kind on top, the search under them. */
+@media (max-width: 560px) {
+  .discover-row { flex-wrap: wrap; }
+  .discover-row .search { order: 1; flex-basis: 100%; }
+  .kind-filter { margin-left: auto; }
+}
 
 /* Two icon buttons in one pill, the current one raised. */
 .view-toggle {
@@ -46,7 +76,8 @@
 @media (max-width: 720px) {
   .discover-bar { position: static; }
 }
-/* One row, scrolling sideways when there are more than fit. */
+/* One row, scrolling sideways when there are more than fit. Discover's
+   used to filter by kind; now only the welcome page's kind picker. */
 .chips {
   display: flex;
   overflow-x: auto;
@@ -72,7 +103,6 @@
 .chip-active, .chip-active:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
 .chips::-webkit-scrollbar { display: none; }
 .chips li { flex: none; }
-.chip-clear { border-style: dashed; color: var(--accent); }
 
 .posts { display: flex; flex-direction: column; gap: 12px; }
 

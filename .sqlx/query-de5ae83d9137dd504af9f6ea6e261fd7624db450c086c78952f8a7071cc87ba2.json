@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE work_items SET trashed_at = now(), trashed_by = $3\n         WHERE board_id = $1 AND number = $2 AND trashed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "de5ae83d9137dd504af9f6ea6e261fd7624db450c086c78952f8a7071cc87ba2"
+}

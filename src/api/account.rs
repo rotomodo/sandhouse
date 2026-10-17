@@ -6,7 +6,7 @@
 use dioxus::prelude::*;
 
 use crate::models::{
-    account::{AccountDetails, Theme},
+    account::{AccountDetails, Theme, WorkItemsLayout},
     user::{ProfileInput, User},
 };
 
@@ -57,6 +57,17 @@ pub async fn theme() -> Result<Theme, HttpError> {
 #[post("/api/account/theme", user: CurrentUser, state: Extension<AppState>)]
 pub async fn set_theme(theme: Theme) -> Result<(), HttpError> {
     db::account::set_theme(&state.db, user.0.id, theme).await.or_internal()
+}
+
+/// How the user last laid out work items (list or kanban).
+#[get("/api/account/work-items-layout", user: CurrentUser, state: Extension<AppState>)]
+pub async fn work_items_layout() -> Result<WorkItemsLayout, HttpError> {
+    db::account::work_items_layout(&state.db, user.0.id).await.or_internal()
+}
+
+#[post("/api/account/work-items-layout", user: CurrentUser, state: Extension<AppState>)]
+pub async fn set_work_items_layout(layout: WorkItemsLayout) -> Result<(), HttpError> {
+    db::account::set_work_items_layout(&state.db, user.0.id, layout).await.or_internal()
 }
 
 /// Pick or change your username. Returns the updated user.

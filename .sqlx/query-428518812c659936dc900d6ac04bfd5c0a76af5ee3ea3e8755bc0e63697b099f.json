@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_settings (user_id, work_items_layout) VALUES ($1, $2)\n         ON CONFLICT (user_id) DO UPDATE SET work_items_layout = EXCLUDED.work_items_layout",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "work_items_layout",
+            "kind": {
+              "Enum": [
+                "list",
+                "kanban"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "428518812c659936dc900d6ac04bfd5c0a76af5ee3ea3e8755bc0e63697b099f"
+}

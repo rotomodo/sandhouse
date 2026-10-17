@@ -7,11 +7,18 @@
 //! - `/boards/<id>/c/<channel>`: a text channel (`channel.rs`).
 //! - `/boards/<id>/v/<channel>`: a voice channel (`voice.rs`), presence
 //!   only for now.
-//! - `/boards/<id>/items[?layout=kanban]`: work items as a list or a
-//!   kanban (`work_items.rs`); `/items/<number>` is one (`work_item.rs`).
+//! - `/boards/<id>/items[?layout=list|kanban]`: work items as a list or a
+//!   kanban, the one you last used if not given (`work_items.rs`);
+//!   `/items/<number>` is one (`work_item.rs`).
 //! - `/boards/<id>/pages`: the board's pages (`wiki.rs`); `/pages/<id>` is
-//!   one, to read and edit (`wiki_page.rs`), and `/pages/trash` the ones
-//!   in the trash (`wiki_trash.rs`).
+//!   one, to read and edit (`wiki_page.rs`).
+//! - `/boards/<id>/trash`: pages and work items in the trash (`trash.rs`).
+//!
+//! Pages in the side panel's tree and work items in their list or kanban
+//! drag into place, and either can be dragged onto the Trash at the bottom
+//! of the side panel. What's being dragged, and where it would land, are
+//! shared (`BoardCtx::drag`, `BoardCtx::target`), since a drag starts in
+//! one half of the screen and can end in the other.
 //!
 //! The board and its side panel's contents (`BoardNav`) are loaded once by
 //! the layout and shared (`BoardCtx`), so moving between channels, items and
@@ -24,7 +31,7 @@
 //! above it, and everything else fills the screen with a way back
 //! (`PaneHeader`).
 
-use dioxus::prelude::*;
+use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
 
 mod bar;
@@ -34,7 +41,7 @@ mod voice;
 mod wiki;
 mod page_actions;
 mod wiki_page;
-mod wiki_trash;
+mod trash;
 mod work_item;
 mod work_items;
 
@@ -43,11 +50,12 @@ pub use overview::BoardPage;
 pub use voice::VoiceChannel;
 pub use wiki::Wiki;
 pub use wiki_page::WikiPage;
-pub use wiki_trash::WikiTrash;
+pub use trash::Trash;
 pub use work_item::WorkItemPage;
 pub use work_items::WorkItems;
 
 use bar::BoardTopBar;
+use work_items::ItemsCtx;
 use page_actions::{PageActions, RenameField};
 use overview::BoardView;
 
@@ -56,7 +64,9 @@ use crate::{
     models::{
         board::{Board, BoardNav, Membership},
         channel::{Channel, ChannelKind},
+        order::insert_before,
         page::PageSummary,
+        work_item::WorkItemState,
     },
     ui::{
         Route,
@@ -83,6 +93,46 @@ const NAV_POLL_MS: u32 = 10_000;
 pub(crate) struct BoardCtx {
     pub board: Signal<Board>,
     pub nav: Signal<BoardNav>,
+    /// What's being dragged, if anything.
+    pub drag: Signal<Option<Drag>>,
+    /// Where it would land if let go now, for the drop targets to light up.
+    pub target: Signal<Option<DropTarget>>,
+    /// Bumped when something's dropped on the side panel's Trash, so the
+    /// trash's own page, if it's open, shows it.
+    pub trashed: Signal<u64>,
+}
+
+/// Something being dragged around the board.
+// `Item` is the bigger by a few signals; there's only ever one of these.
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone, Copy)]
+pub(crate) enum Drag {
+    /// A page from the side panel's tree.
+    Page(Uuid),
+    /// A work item from the list or kanban, which `view` shows (and does
+    /// what's done to it, so the list changes at once).
+    Item { number: i32, view: ItemsCtx },
+}
+
+/// Where a drag would land.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum DropTarget {
+    /// The Trash at the bottom of the side panel.
+    Trash,
+    /// Before, inside or after page `row` in the side panel's tree.
+    Page { row: Uuid, zone: Zone },
+    /// Into `state`'s items, just before item `before`, or last.
+    Item { state: WorkItemState, before: Option<i32> },
+}
+
+/// Which part of a page's row a page is dragged over: its top quarter puts
+/// the page just before it, its bottom quarter just after, and the middle
+/// inside it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Zone {
+    Before,
+    Inside,
+    After,
 }
 
 impl BoardCtx {
@@ -115,6 +165,44 @@ impl BoardCtx {
     pub fn channel(self, id: Uuid) -> Option<Channel> {
         self.nav.read().channels.iter().find(|channel| channel.id == id).cloned()
     }
+
+    /// Marks where the drag would land, if that's somewhere new.
+    pub fn aim(self, at: Option<DropTarget>) {
+        let mut target = self.target;
+        if *target.peek() != at {
+            target.set(at);
+        }
+    }
+
+    /// Forgets the drag: it was dropped or given up. Also on drop, not only
+    /// on `dragend`, since what was dragged may have moved by then (to
+    /// another group, say), and an element taken out mid-drag never hears
+    /// its `dragend`.
+    pub fn end_drag(self) {
+        let mut drag = self.drag;
+        if drag.peek().is_some() {
+            drag.set(None);
+        }
+        self.aim(None);
+    }
+}
+
+/// Starts dragging `what`. Browsers want some data on a drag before they'll
+/// start it (Firefox), and "move" says it's not a copy.
+fn start_drag(ctx: BoardCtx, event: &DragEvent, what: Drag, label: &str) {
+    let transfer = event.data_transfer();
+    let _ = transfer.set_data("text/plain", label);
+    transfer.set_effect_allowed("move");
+    let mut drag = ctx.drag;
+    drag.set(Some(what));
+}
+
+/// Says a drop is welcome here (both `dragenter` and `dragover` have to)
+/// and where it would land, and keeps the frame from saying otherwise.
+fn welcome_drop(ctx: BoardCtx, event: &DragEvent, at: DropTarget) {
+    event.prevent_default();
+    event.stop_propagation();
+    ctx.aim(Some(at));
 }
 
 pub(crate) fn use_board() -> BoardCtx {
@@ -183,7 +271,10 @@ pub fn BoardLayout(id: Uuid) -> Element {
 fn BoardFrame(board: Board, nav: BoardNav) -> Element {
     let board = use_signal(|| board);
     let nav = use_signal(|| nav);
-    let ctx = use_context_provider(|| BoardCtx { board, nav });
+    let drag = use_signal(|| None);
+    let target = use_signal(|| None);
+    let trashed = use_signal(|| 0);
+    let ctx = use_context_provider(|| BoardCtx { board, nav, drag, target, trashed });
     let my_boards = use_my_boards();
     let voice = use_voice();
 
@@ -209,7 +300,12 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
 
     rsx! {
         BoardTopBar {}
-        div { class: "bw", "data-view": view,
+        div {
+            class: "bw",
+            "data-view": view,
+            // Dragged over somewhere nothing can go: the drop targets stop
+            // their own events before they get here.
+            ondragover: move |_| ctx.aim(None),
             BoardSidebar {}
             main { class: "bw-main",
                 // Panes load their own data; while one does, only the pane
@@ -278,6 +374,7 @@ fn BoardSidebar() -> Element {
                 ChannelSection { kind: ChannelKind::Voice }
                 PageTree {}
             }
+            TrashLink {}
             VoiceBar {}
         }
     }
@@ -436,11 +533,11 @@ pub(crate) fn channel_route(channel: &Channel) -> Route {
 }
 
 /// The board's pages as a tree, Notion style, with a + for a new one at the
-/// top, a + and ⋯ on each (`PageActions`), and the trash at the bottom.
+/// top and a + and ⋯ on each (`PageActions`). Pages drag into place
+/// (`PageTreeItem`).
 #[component]
 fn PageTree() -> Element {
     let ctx = use_board();
-    let route = use_route::<Route>();
     let mut error = use_signal(|| None::<String>);
     let top: Vec<PageSummary> = ctx.nav.read().pages.iter().filter(|page| page.parent_id.is_none()).cloned().collect();
 
@@ -471,11 +568,64 @@ fn PageTree() -> Element {
                     PageTreeItem { key: "{page.id}", page, depth: 0, error }
                 }
             }
-            div { class: "bw-tree-row bw-tree-trash",
-                span { class: "bw-tree-toggle" }
-                SideLink { to: Route::WikiTrash { id: ctx.id() }, icon: icon::TRASH, label: "Trash",
-                    active: matches!(route, Route::WikiTrash { .. }),
+        }
+    }
+}
+
+/// The trash, along the bottom of the side panel: where pages and work
+/// items are dragged to throw them out, and what opens what's in there.
+#[component]
+fn TrashLink() -> Element {
+    let ctx = use_board();
+    let route = use_route::<Route>();
+    let mut error = use_signal(|| None::<String>);
+    let mut trashed = ctx.trashed;
+    let lit = *ctx.target.read() == Some(DropTarget::Trash);
+    let open = match route {
+        Route::WikiPage { page, .. } => Some(page),
+        _ => None,
+    };
+
+    let drop = move |event: DragEvent| {
+        event.prevent_default();
+        event.stop_propagation();
+        let dragged = *ctx.drag.peek();
+        ctx.end_drag();
+        match dragged {
+            Some(Drag::Page(id)) => {
+                error.set(None);
+                spawn(async move {
+                    match page_actions::trash(ctx, id, open).await {
+                        Ok(()) => *trashed.write() += 1,
+                        Err(err) => error.set(Some(format!("Couldn't move it to the trash: {err}"))),
+                    }
+                });
+            }
+            // Its own errors show over the list it was dragged from.
+            Some(Drag::Item { number, view }) => view.trash(number),
+            None => {}
+        }
+    };
+
+    rsx! {
+        div {
+            class: if lit { "bw-side-foot bw-side-foot-over" } else { "bw-side-foot" },
+            ondragenter: move |event| {
+                if ctx.drag.peek().is_some() {
+                    welcome_drop(ctx, &event, DropTarget::Trash);
                 }
+            },
+            ondragover: move |event| {
+                if ctx.drag.peek().is_some() {
+                    welcome_drop(ctx, &event, DropTarget::Trash);
+                }
+            },
+            ondrop: drop,
+            SideLink { to: Route::Trash { id: ctx.id() }, icon: icon::TRASH, label: "Trash",
+                active: matches!(route, Route::Trash { .. }),
+            }
+            if let Some(err) = error() {
+                p { class: "bw-add-error", role: "alert", "{err}" }
             }
         }
     }
@@ -489,13 +639,20 @@ fn PageTreeItem(page: PageSummary, depth: u32, error: Signal<Option<String>>) ->
         Route::WikiPage { page, .. } => Some(page),
         _ => None,
     };
-    let (children, holds_open) = {
+    // The page being dragged, if one is.
+    let dragging = match *ctx.drag.read() {
+        Some(Drag::Page(dragged)) => Some(dragged),
+        _ => None,
+    };
+    let (children, holds_open, takes) = {
         let nav = ctx.nav.read();
         let children: Vec<PageSummary> = nav.pages.iter().filter(|child| child.parent_id == Some(page.id)).cloned().collect();
         // Opened from elsewhere (a link, a new subpage): show the way down
         // to it.
         let holds_open = open_page.is_some_and(|open| open != page.id && is_ancestor(&nav.pages, page.id, open));
-        (children, holds_open)
+        // Somewhere the dragged page can go: not itself or a page under it.
+        let takes = dragging.is_some_and(|dragged| dragged != page.id && !is_ancestor(&nav.pages, dragged, page.id));
+        (children, holds_open, takes)
     };
     // Open on the way down to the open page until toggled by hand.
     let mut expanded = use_signal(|| None::<bool>);
@@ -503,12 +660,37 @@ fn PageTreeItem(page: PageSummary, depth: u32, error: Signal<Option<String>>) ->
     let shown = expanded().unwrap_or(holds_open);
     let indent = depth * 14;
     let on = open_page == Some(page.id);
+    let id = page.id;
+    let hint = match *ctx.target.read() {
+        Some(DropTarget::Page { row, zone }) if row == id => Some(zone),
+        _ => None,
+    };
+    let mut class = String::from("bw-tree-row");
+    if on {
+        class.push_str(" bw-tree-row-on");
+    }
+    if dragging == Some(id) {
+        class.push_str(" bw-tree-row-lifted");
+    }
+    if hint == Some(Zone::Inside) {
+        class.push_str(" bw-tree-row-drop-inside");
+    }
+    let title = page.display_title().to_owned();
 
     rsx! {
         li {
             div {
-                class: if on { "bw-tree-row bw-tree-row-on" } else { "bw-tree-row" },
+                class,
                 style: "padding-left: {indent}px;",
+                draggable: if renaming() { "false" } else { "true" },
+                ondragstart: move |event| start_drag(ctx, &event, Drag::Page(id), &title),
+                ondragend: move |_| ctx.end_drag(),
+                if let Some(zone @ (Zone::Before | Zone::After)) = hint {
+                    span {
+                        class: if zone == Zone::Before { "bw-drop-line bw-drop-line-before" } else { "bw-drop-line bw-drop-line-after" },
+                        style: "left: {indent + 20}px;",
+                    }
+                }
                 if children.is_empty() {
                     span { class: "bw-tree-toggle" }
                 } else {
@@ -531,12 +713,42 @@ fn PageTreeItem(page: PageSummary, depth: u32, error: Signal<Option<String>>) ->
                         class: if on { "bw-link bw-link-on" } else { "bw-link" },
                         to: Route::WikiPage { id: ctx.id(), page: page.id },
                         "aria-current": if on { "page" },
+                        // Not draggable itself, so dragging it drags the row.
+                        draggable: "false",
                         Icon { paths: icon::PAGE, size: 16 }
                         span { class: "bw-link-label", "{page.display_title()}" }
                     }
                     PageActions { page: page.clone(), place: "tree",
                         on_rename: move |_| renaming.set(true),
                         onerror: move |err| error.set(Some(err)),
+                    }
+                }
+                // While another page is dragged: its top, middle and bottom,
+                // laid over the row, say where it would go.
+                if takes {
+                    for zone in [Zone::Before, Zone::Inside, Zone::After] {
+                        div {
+                            key: "{zone:?}",
+                            class: match zone {
+                                Zone::Before => "bw-drop bw-drop-before",
+                                Zone::Inside => "bw-drop bw-drop-inside",
+                                Zone::After => "bw-drop bw-drop-after",
+                            },
+                            ondragenter: move |event| welcome_drop(ctx, &event, DropTarget::Page { row: id, zone }),
+                            ondragover: move |event| welcome_drop(ctx, &event, DropTarget::Page { row: id, zone }),
+                            ondrop: move |event| {
+                                event.prevent_default();
+                                event.stop_propagation();
+                                let dragged = *ctx.drag.peek();
+                                ctx.end_drag();
+                                if let Some(Drag::Page(dragged)) = dragged {
+                                    if zone == Zone::Inside {
+                                        expanded.set(Some(true));
+                                    }
+                                    drop_page(ctx, dragged, id, zone, error);
+                                }
+                            },
+                        }
                     }
                 }
             }
@@ -549,6 +761,60 @@ fn PageTreeItem(page: PageSummary, depth: u32, error: Signal<Option<String>>) ->
             }
         }
     }
+}
+
+/// Puts page `id` where it was dropped: just before page `row`, inside it
+/// (last), or just after it. The tree shows it there at once; the server's
+/// copy follows either way, which puts it back if the move failed.
+fn drop_page(ctx: BoardCtx, id: Uuid, row: Uuid, zone: Zone, mut error: Signal<Option<String>>) {
+    let mut nav = ctx.nav;
+    let before = nav.peek().pages.clone();
+    let Some((parent, next)) = drop_spot(&before, id, row, zone) else {
+        return;
+    };
+    let after = moved_page(&before, id, parent, next);
+    if after == before {
+        return;
+    }
+    nav.write().pages = after;
+    error.set(None);
+    let board = ctx.id();
+    // Not `spawn`: the row it was dropped on may be gone by the time this
+    // finishes (the page it was in no longer has pages under it, say).
+    spawn_forever(async move {
+        if let Err(err) = api::pages::move_page(board, id, parent, next).await {
+            error.set(Some(format!("Couldn't move it: {}", error_text(&err))));
+        }
+        ctx.fetch_nav().await;
+    });
+}
+
+/// Where page `id`, dropped on `zone` of page `row`, goes: the page it'll
+/// be in, and the page it'll be just before (`None` for last).
+fn drop_spot(pages: &[PageSummary], id: Uuid, row: Uuid, zone: Zone) -> Option<(Option<Uuid>, Option<Uuid>)> {
+    let target = pages.iter().find(|page| page.id == row)?;
+    Some(match zone {
+        Zone::Before => (target.parent_id, Some(row)),
+        Zone::Inside => (Some(row), None),
+        Zone::After => {
+            let mut siblings = pages.iter().filter(|page| page.parent_id == target.parent_id && page.id != id);
+            let next = siblings.by_ref().find(|page| page.id == row).and(siblings.next()).map(|page| page.id);
+            (target.parent_id, next)
+        }
+    })
+}
+
+/// The pages with `id` moved under `parent`, just before page `before` (or
+/// last), the way the server will put them.
+fn moved_page(pages: &[PageSummary], id: Uuid, parent: Option<Uuid>, before: Option<Uuid>) -> Vec<PageSummary> {
+    let mut pages = pages.to_vec();
+    let Some(at) = pages.iter().position(|page| page.id == id) else {
+        return pages;
+    };
+    let mut page = pages.remove(at);
+    page.parent_id = parent;
+    insert_before(&mut pages, page, |other| Some(other.id) == before);
+    pages
 }
 
 /// Whether `ancestor` is somewhere above `page` in the tree.
@@ -671,6 +937,35 @@ mod tests {
         assert!(!is_ancestor(&pages, id(3), id(1)));
         assert!(!is_ancestor(&pages, id(4), id(3)));
         assert!(!is_ancestor(&pages, id(1), id(1)));
+    }
+
+    fn order(pages: &[PageSummary]) -> Vec<(u128, Option<u128>)> {
+        pages.iter().map(|page| (page.id.as_u128(), page.parent_id.map(|id| id.as_u128()))).collect()
+    }
+
+    #[test]
+    fn pages_drop_before_inside_or_after_a_row() {
+        let id = Uuid::from_u128;
+        let pages = [page(1, None), page(2, Some(1)), page(3, Some(1)), page(4, None)];
+        assert_eq!(drop_spot(&pages, id(4), id(2), Zone::Before), Some((Some(id(1)), Some(id(2)))));
+        assert_eq!(drop_spot(&pages, id(4), id(2), Zone::After), Some((Some(id(1)), Some(id(3)))));
+        assert_eq!(drop_spot(&pages, id(4), id(3), Zone::After), Some((Some(id(1)), None)));
+        assert_eq!(drop_spot(&pages, id(4), id(2), Zone::Inside), Some((Some(id(2)), None)));
+        // Dragging 1 below 4 at the top: nothing after 4 but 1 itself.
+        assert_eq!(drop_spot(&pages, id(1), id(4), Zone::After), Some((None, None)));
+        assert_eq!(drop_spot(&pages, id(4), id(9), Zone::Before), None);
+    }
+
+    #[test]
+    fn moved_pages_land_where_dropped() {
+        let id = Uuid::from_u128;
+        let pages = [page(1, None), page(2, Some(1)), page(3, Some(1)), page(4, None)];
+        let moved = moved_page(&pages, id(4), Some(id(1)), Some(id(3)));
+        assert_eq!(order(&moved), [(1, None), (2, Some(1)), (4, Some(1)), (3, Some(1))]);
+        let moved = moved_page(&pages, id(2), None, None);
+        assert_eq!(order(&moved), [(1, None), (3, Some(1)), (4, None), (2, None)]);
+        // Back where it was: no change.
+        assert_eq!(moved_page(&pages, id(2), Some(id(1)), Some(id(3))), pages.to_vec());
     }
 
     #[test]

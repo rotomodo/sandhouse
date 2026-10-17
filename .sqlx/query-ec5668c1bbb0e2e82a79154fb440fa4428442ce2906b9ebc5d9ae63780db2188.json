@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE work_items\n         SET title = $3, description = $4, state = $5, priority = $6, assignee_id = $7, due_on = $8\n         WHERE board_id = $1 AND number = $2",
+  "query": "UPDATE work_items\n         SET title = $3, description = $4, state = $5, priority = $6, assignee_id = $7, due_on = $8,\n             position = CASE WHEN state = $5 THEN position ELSE (\n                 SELECT COALESCE(min(o.position), 0) - 1 FROM work_items o\n                 WHERE o.board_id = $1 AND o.state = $5 AND o.trashed_at IS NULL\n             ) END\n         WHERE board_id = $1 AND number = $2 AND trashed_at IS NULL",
   "describe": {
     "columns": [],
     "parameters": {
@@ -43,5 +43,5 @@
     },
     "nullable": []
   },
-  "hash": "56255edb4ac095857a4f1f83a027e917a6b95ebb56a341c2dc27f8a408b5293d"
+  "hash": "ec5668c1bbb0e2e82a79154fb440fa4428442ce2906b9ebc5d9ae63780db2188"
 }

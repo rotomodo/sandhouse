@@ -13,7 +13,7 @@ use chrono::{DateTime, Utc};
 use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
 
-use super::{PaneHeader, new_page, page_actions::trash, use_board, wiki::when_edited, wiki_trash::TrashedView};
+use super::{PaneHeader, new_page, page_actions::trash, use_board, wiki::when_edited, trash::TrashedView};
 use crate::{
     api,
     models::{

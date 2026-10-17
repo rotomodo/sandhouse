@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT w.id, w.board_id, w.number, w.title, w.description,\n                  w.state AS \"state: WorkItemState\", w.priority AS \"priority: Priority\",\n                  w.due_on, w.created_at, w.updated_at,\n                  a.id AS \"a_id?\", a.username AS a_username, a.avatar_url AS a_avatar_url,\n                  c.id AS \"c_id?\", c.username AS c_username, c.avatar_url AS c_avatar_url\n           FROM work_items w\n           LEFT JOIN users a ON a.id = w.assignee_id\n           LEFT JOIN users c ON c.id = w.created_by\n           WHERE w.board_id = $1\n           ORDER BY w.number DESC",
+  "query": "SELECT w.id, w.board_id, w.number, w.title, w.description,\n                  w.state AS \"state: WorkItemState\", w.priority AS \"priority: Priority\",\n                  w.due_on, w.created_at, w.updated_at, w.trashed_at,\n                  a.id AS \"a_id?\", a.username AS a_username, a.avatar_url AS a_avatar_url,\n                  c.id AS \"c_id?\", c.username AS c_username, c.avatar_url AS c_avatar_url\n           FROM work_items w\n           LEFT JOIN users a ON a.id = w.assignee_id\n           LEFT JOIN users c ON c.id = w.created_by\n           WHERE w.board_id = $1 AND w.trashed_at IS NULL\n           ORDER BY w.position, w.number DESC",
   "describe": {
     "columns": [
       {
@@ -81,31 +81,36 @@
       },
       {
         "ordinal": 10,
+        "name": "trashed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
         "name": "a_id?",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "a_username",
         "type_info": "Text"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "a_avatar_url",
         "type_info": "Text"
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "c_id?",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "c_username",
         "type_info": "Text"
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "c_avatar_url",
         "type_info": "Text"
       }
@@ -126,6 +131,7 @@
       true,
       false,
       false,
+      true,
       false,
       true,
       true,
@@ -134,5 +140,5 @@
       true
     ]
   },
-  "hash": "da69a3abcd85f05a9334b69aafad9ed220a02c0b52e5f865a1fb988b4521cd84"
+  "hash": "91892efb683181eafb9f4f639f57631480be8fa032616d8aa87c4c81394daf65"
 }

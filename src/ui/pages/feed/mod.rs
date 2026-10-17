@@ -1,5 +1,5 @@
 //! `/discover`: open posts, or people (`?view=people`, `people.rs`), with
-//! search and the kinds in a bar under the top bar; the Discover half of
+//! search and a menu of kinds in a bar under the top bar; the Discover half of
 //! the app (see `ui::shell`). No landing page: someone new arrives here, in
 //! the middle of what people want to do. Signed in and unfiltered, posts
 //! open on what's picked for you (see `PostList`), which what you told
@@ -28,7 +28,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            Footer, PostCard, SearchBox, TopBar,
+            Dropdown, DropdownLink, DropdownSeparator, Footer, PostCard, SearchBox, TopBar,
             icon::{self, Icon},
         },
         history,
@@ -61,7 +61,8 @@ pub fn Feed(query: FeedQuery) -> Element {
     }
 }
 
-/// Under the top bar: Posts or People, search, and the kinds.
+/// Under the top bar, in one row: Posts or People, search, and the kind to
+/// narrow to. On phones the search drops to a row of its own.
 #[component]
 fn DiscoverBar(query: FeedQuery) -> Element {
     rsx! {
@@ -78,8 +79,8 @@ fn DiscoverBar(query: FeedQuery) -> Element {
                     for query in [query.clone()] {
                         SearchBox { key: "{query.view:?}-{query.text}", query }
                     }
+                    KindFilter { query }
                 }
-                Filters { query }
             }
         }
     }
@@ -101,48 +102,32 @@ fn ViewButton(query: FeedQuery, view: FeedView, icon: &'static [&'static str], l
     }
 }
 
-/// The kinds, as chips, and Clear once anything's narrowed.
+/// The kind to narrow to, as a menu of links (`PostKind::OFFERED`, the same
+/// list the post form offers), so it works before the wasm has loaded.
 #[component]
-fn Filters(query: FeedQuery) -> Element {
-    let label = if query.view == FeedView::People { "Filter people" } else { "Filter posts" };
+fn KindFilter(query: FeedQuery) -> Element {
+    let what = if query.view == FeedView::People { "people" } else { "posts" };
+    let current = query.kind.map_or("All kinds", PostKind::label);
     rsx! {
-        nav { class: "filters", "aria-label": label,
-            ul { class: "chips",
-                li {
-                    Chip {
-                        to: query.with_kind(None),
-                        active: query.kind.is_none(),
-                        label: "Everything",
-                    }
-                }
-                for kind in PostKind::OFFERED {
-                    li { key: "{kind.slug()}",
-                        Chip {
-                            to: query.with_kind(Some(kind)),
-                            active: query.kind == Some(kind),
-                            label: kind.label(),
-                        }
-                    }
-                }
-                if query.is_filtered() {
-                    li {
-                        Link { class: "chip chip-clear", to: Route::Feed { query: FeedQuery { view: query.view, ..Default::default() } },
-                            "Clear"
-                        }
-                    }
+        Dropdown {
+            id: "discover-kind",
+            class: if query.kind.is_some() { "kind-filter kind-filter-on" } else { "kind-filter" },
+            label: format!("Filter {what} by kind: {current}"),
+            align_end: true,
+            trigger: rsx! {
+                span { class: "kind-filter-text", "{current}" }
+                Icon { paths: icon::CHEVRON_DOWN, size: 16 }
+            },
+            DropdownLink { to: Route::Feed { query: query.with_kind(None) }, selected: query.kind.is_none(),
+                span { class: "dropdown-item-text", "All kinds" }
+            }
+            DropdownSeparator {}
+            for kind in PostKind::OFFERED {
+                DropdownLink { key: "{kind.slug()}", to: Route::Feed { query: query.with_kind(Some(kind)) },
+                    selected: query.kind == Some(kind),
+                    span { class: "dropdown-item-text", "{kind.label()}" }
                 }
             }
-        }
-    }
-}
-
-#[component]
-fn Chip(to: FeedQuery, active: bool, label: &'static str) -> Element {
-    rsx! {
-        Link {
-            class: if active { "chip chip-active" } else { "chip" },
-            to: Route::Feed { query: to },
-            "{label}"
         }
     }
 }

@@ -1,5 +1,5 @@
-//! `db::pages`: the page tree, saving and renaming, duplicating, and the
-//! trash.
+//! `db::pages`: the page tree and its order, moving pages, saving and
+//! renaming, duplicating, and the trash.
 
 use ant::server::db::{boards, pages};
 use sqlx::PgPool;
@@ -130,4 +130,47 @@ async fn renaming_keeps_the_body(pool: PgPool) {
     let page = pages::find(&pool, board, design).await.unwrap().unwrap();
     assert_eq!((page.title.as_str(), page.body.as_str()), ("Game design", "# Rules"));
     assert_eq!(page.updated_by.unwrap().id, jonah.id);
+}
+
+#[sqlx::test]
+async fn pages_move_and_keep_their_order(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
+    let design = pages::create(&pool, board, None, maya.id, "Design").await.unwrap().unwrap();
+    let levels = pages::create(&pool, board, Some(design), maya.id, "Levels").await.unwrap().unwrap();
+    let art = pages::create(&pool, board, None, maya.id, "Art").await.unwrap().unwrap();
+    let notes = pages::create(&pool, board, None, maya.id, "Notes").await.unwrap().unwrap();
+    let cover = pages::create(&pool, zine, None, maya.id, "Cover").await.unwrap().unwrap();
+    let edited = pages::find(&pool, board, notes).await.unwrap().unwrap().updated_at;
+
+    let titles = |tree: &[ant::models::page::PageSummary], parent| {
+        tree.iter().filter(|p| p.parent_id == parent).map(|p| p.title.clone()).collect::<Vec<_>>()
+    };
+    let tree = pages::list(&pool, board).await.unwrap();
+    assert_eq!(titles(&tree, None), ["Design", "Art", "Notes"], "new pages go last");
+
+    // To the top, then under Design after Levels: moving isn't editing.
+    assert!(pages::place(&pool, board, notes, None, Some(design)).await.unwrap());
+    assert_eq!(titles(&pages::list(&pool, board).await.unwrap(), None), ["Notes", "Design", "Art"]);
+    assert!(pages::place(&pool, board, notes, Some(design), None).await.unwrap());
+    let tree = pages::list(&pool, board).await.unwrap();
+    assert_eq!(titles(&tree, None), ["Design", "Art"]);
+    assert_eq!(titles(&tree, Some(design)), ["Levels", "Notes"]);
+    assert_eq!(pages::find(&pool, board, notes).await.unwrap().unwrap().updated_at, edited);
+
+    // Not into itself or a page under it, another board's, or the trash.
+    assert!(!pages::place(&pool, board, design, Some(design), None).await.unwrap());
+    assert!(!pages::place(&pool, board, design, Some(levels), None).await.unwrap());
+    assert!(!pages::place(&pool, board, art, Some(cover), None).await.unwrap());
+    assert!(!pages::place(&pool, zine, art, None, None).await.unwrap());
+    assert!(pages::trash(&pool, board, levels, maya.id).await.unwrap());
+    assert!(!pages::place(&pool, board, art, Some(levels), None).await.unwrap());
+    assert!(!pages::place(&pool, board, levels, None, None).await.unwrap());
+
+    // A copy goes right after its original.
+    let copy = pages::duplicate(&pool, board, design, maya.id).await.unwrap().unwrap();
+    let tree = pages::list(&pool, board).await.unwrap();
+    assert_eq!(titles(&tree, None), ["Design", "Design (copy)", "Art"]);
+    assert_eq!(titles(&tree, Some(copy)), ["Notes"]);
 }

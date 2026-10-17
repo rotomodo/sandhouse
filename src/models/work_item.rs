@@ -1,6 +1,8 @@
 //! Work items, Plane style: something to do on a board, with a state, a
 //! priority, maybe someone on it and a due date. Numbered per board (#1, #2,
-//! …), never reused. Any member can add and change them.
+//! …), never reused. Any member can add, change, reorder and trash them.
+//! Each state's items are in the order people dragged them into; new ones
+//! go on top.
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -129,6 +131,21 @@ pub struct WorkItem {
     pub created_by: Option<PublicUser>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// When it went in the trash, if it's there. Only an item opened on its
+    /// own page can be; lists leave them out.
+    pub trashed_at: Option<DateTime<Utc>>,
+}
+
+/// A work item in the trash, as the board's trash lists it, to put back or
+/// delete for good.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrashedWorkItem {
+    pub number: i32,
+    pub title: String,
+    pub state: WorkItemState,
+    pub trashed_at: DateTime<Utc>,
+    /// `None` if they've since deleted their account.
+    pub trashed_by: Option<PublicUser>,
 }
 
 /// A work item as written: what adding one sends, and what saving a change

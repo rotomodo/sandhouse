@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE work_items SET state = $3 WHERE board_id = $1 AND number = $2",
+  "query": "UPDATE work_items SET state = $3 WHERE board_id = $1 AND number = $2 AND state <> $3",
   "describe": {
     "columns": [],
     "parameters": {
@@ -25,5 +25,5 @@
     },
     "nullable": []
   },
-  "hash": "b57c2ef7b8a837fcfa0886731797bf388e8d07b961f9e55df35c7d3147d3a58e"
+  "hash": "5be42c8dd5a91507cd3046d4c6655efeb9a4ec2d7039622c0cad47a1aa2c5fc3"
 }

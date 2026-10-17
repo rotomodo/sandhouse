@@ -18,6 +18,7 @@ pub enum PostKind {
     Art,
     Music,
     Game,
+    App,
     Travel,
     Startup,
     /// Paid work. Not offered for now (see `OFFERED`), while the site sticks
@@ -27,19 +28,19 @@ pub enum PostKind {
 }
 
 impl PostKind {
-    /// The kinds people can post and filter by, in display order. A kind left
-    /// out still exists in the database (sqlx needs a variant for every value
-    /// a row can hold), so turning one off is just dropping it from here.
-    pub const OFFERED: [PostKind; 9] = [
+    /// The kinds people can post and filter by, in display order: the one
+    /// list Discover's filter, the post form and the welcome page all offer.
+    /// A kind left out still exists in the database (sqlx needs a variant for
+    /// every value a row can hold), so turning one off is just dropping it
+    /// from here. For now the site sticks to a smaller set: projects people
+    /// build.
+    pub const OFFERED: [PostKind; 6] = [
         PostKind::Passion,
         PostKind::School,
         PostKind::Research,
-        PostKind::Art,
-        PostKind::Music,
-        PostKind::Game,
-        PostKind::Travel,
         PostKind::Startup,
-        PostKind::Other,
+        PostKind::Game,
+        PostKind::App,
     ];
 
     pub fn label(self) -> &'static str {
@@ -50,6 +51,7 @@ impl PostKind {
             PostKind::Art => "Art",
             PostKind::Music => "Music",
             PostKind::Game => "Game",
+            PostKind::App => "App",
             PostKind::Travel => "Travel",
             PostKind::Startup => "Startup",
             PostKind::Contract => "Contract position",
@@ -67,6 +69,7 @@ impl PostKind {
             PostKind::Art => "art",
             PostKind::Music => "music",
             PostKind::Game => "game",
+            PostKind::App => "app",
             PostKind::Travel => "travel",
             PostKind::Startup => "startup",
             PostKind::Contract => "contract",
@@ -247,7 +250,7 @@ mod tests {
 
     fn input(image_url: &str) -> PostInput {
         PostInput {
-            kind: PostKind::Art,
+            kind: PostKind::Game,
             title: "Mural".into(),
             body: "A big wall.".into(),
             looking_for: vec![],
@@ -264,7 +267,8 @@ mod tests {
     #[test]
     fn kinds_that_are_off_cant_be_picked_or_posted() {
         assert_eq!(PostKind::from_slug("contract"), None);
-        assert_eq!(PostKind::from_slug("travel"), Some(PostKind::Travel));
+        assert_eq!(PostKind::from_slug("travel"), None);
+        assert_eq!(PostKind::from_slug("app"), Some(PostKind::App));
         let mut post = input("https://example.com/a.jpg");
         post.kind = PostKind::Contract;
         assert!(post.validate().is_err());

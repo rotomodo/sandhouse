@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, parent_id, title, updated_at FROM board_pages\n         WHERE board_id = $1 AND trashed_at IS NULL\n         ORDER BY created_at, id",
+  "query": "SELECT id, parent_id, title, updated_at FROM board_pages\n         WHERE board_id = $1 AND trashed_at IS NULL\n         ORDER BY position, created_at, id",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       false
     ]
   },
-  "hash": "820d22b7700a443928b3f1b22a6fa1c9eabc13fda5317f89527e37a46df85193"
+  "hash": "9b34b0b0947da2cdaed4395c29e71ccb9c9f2f9224522ded3e29c2322ef33993"
 }

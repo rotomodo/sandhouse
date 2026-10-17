@@ -1,7 +1,7 @@
 //! What Discover shows lives in the URL (`/discover?view=people&kind=…&q=…`):
 //! posts or people, the kind, and the search text. So results are rendered
-//! on the server, links to a search work, and the search form and filter
-//! chips work before the wasm has loaded.
+//! on the server, links to a search work, and the search form and kind
+//! menu work before the wasm has loaded.
 
 use std::fmt;
 
@@ -96,14 +96,14 @@ mod tests {
         let query = FeedQuery {
             view: FeedView::Posts,
             text: "rust audio".into(),
-            kind: Some(PostKind::Travel),
+            kind: Some(PostKind::Game),
         };
-        assert_eq!(query.to_string(), "kind=travel&q=rust audio");
+        assert_eq!(query.to_string(), "kind=game&q=rust audio");
         assert_eq!(FeedQuery::from(query.to_string().as_str()), query);
         assert_eq!(FeedQuery::from(""), FeedQuery::default());
 
         let people = query.with_view(FeedView::People);
-        assert_eq!(people.to_string(), "view=people&kind=travel&q=rust audio");
+        assert_eq!(people.to_string(), "view=people&kind=game&q=rust audio");
         assert_eq!(FeedQuery::from(people.to_string().as_str()), people);
         assert!(!FeedQuery::default().with_view(FeedView::People).is_filtered());
     }

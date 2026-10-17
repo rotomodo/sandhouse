@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE work_items w SET position = o.position::int\n         FROM unnest($2::int[]) WITH ORDINALITY AS o (number, position)\n         WHERE w.board_id = $1 AND w.number = o.number AND w.position <> o.position",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "24e30a507a4ae02197ed217162415ffbe5053036a4472325805b18f401cf6a1b"
+}

@@ -90,7 +90,7 @@ mod tests {
     fn input() -> OnboardingInput {
         OnboardingInput {
             username: "  maya ".into(),
-            kinds: vec![PostKind::Music, PostKind::Travel, PostKind::Music],
+            kinds: vec![PostKind::Game, PostKind::App, PostKind::Game],
             tags: vec![" Rust ".into(), "rust".into(), " ".into(), "Synths".into()],
             bio: " I make noise. ".into(),
         }
@@ -101,7 +101,7 @@ mod tests {
         let mut input = input();
         input.normalize();
         assert_eq!(input.username(), Some("maya"));
-        assert_eq!(input.kinds, [PostKind::Music, PostKind::Travel]);
+        assert_eq!(input.kinds, [PostKind::Game, PostKind::App]);
         assert_eq!(input.tags, ["Rust", "Synths"]);
         assert_eq!(input.bio(), Some("I make noise."));
         assert_eq!(input.validate(), Ok(()));

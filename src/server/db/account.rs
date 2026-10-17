@@ -2,7 +2,7 @@
 
 use sqlx::{PgPool, types::Uuid};
 
-use crate::models::account::Theme;
+use crate::models::account::{Theme, WorkItemsLayout};
 
 pub async fn has_password(db: &PgPool, user_id: Uuid) -> sqlx::Result<bool> {
     let row = sqlx::query!(
@@ -42,6 +42,30 @@ pub async fn set_theme(db: &PgPool, user_id: Uuid, theme: Theme) -> sqlx::Result
          ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme",
         user_id,
         theme as Theme,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// How the user last laid out work items; the default for users who never
+/// switched.
+pub async fn work_items_layout(db: &PgPool, user_id: Uuid) -> sqlx::Result<WorkItemsLayout> {
+    let layout = sqlx::query_scalar!(
+        r#"SELECT work_items_layout AS "layout: WorkItemsLayout" FROM user_settings WHERE user_id = $1"#,
+        user_id,
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(layout.unwrap_or_default())
+}
+
+pub async fn set_work_items_layout(db: &PgPool, user_id: Uuid, layout: WorkItemsLayout) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO user_settings (user_id, work_items_layout) VALUES ($1, $2)
+         ON CONFLICT (user_id) DO UPDATE SET work_items_layout = EXCLUDED.work_items_layout",
+        user_id,
+        layout as WorkItemsLayout,
     )
     .execute(db)
     .await?;

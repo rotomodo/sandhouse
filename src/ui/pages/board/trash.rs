@@ -1,15 +1,22 @@
-//! `/boards/<id>/pages/trash`: the board's pages in the trash, to put back
-//! or delete for good, and what a page in the trash shows when it's opened
-//! (`TrashedView`), read-only. Pages go there from their ⋯ menu
-//! (`page_actions.rs`) or their own page.
+//! `/boards/<id>/trash`: the board's pages and work items in the trash, to
+//! put back or delete for good, and what a page in the trash shows when
+//! it's opened (`TrashedView`), read-only. Pages go there from their ⋯ menu
+//! (`page_actions.rs`) or their own page, work items from theirs
+//! (`work_item.rs`), and either by being dragged onto the side panel's
+//! Trash.
 
+use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{PaneHeader, use_board, wiki::when_edited};
+use super::{PaneHeader, use_board, wiki::when_edited, work_items::StateIcon};
 use crate::{
     api,
-    models::page::{Page, TrashedPage},
+    models::{
+        page::{Page, TrashedPage},
+        user::PublicUser,
+        work_item::TrashedWorkItem,
+    },
     ui::{
         Route,
         components::{
@@ -21,10 +28,15 @@ use crate::{
 };
 
 #[component]
-pub fn WikiTrash(id: Uuid) -> Element {
+pub fn Trash(id: Uuid) -> Element {
     let ctx = use_board();
-    let mut loaded = use_server_future(use_reactive!(|id| async move {
-        api::pages::trashed_pages(id).await.map_err(|err| error_text(&err))
+    // Refetched when something's dropped on the side panel's Trash.
+    let thrown = (ctx.trashed)();
+    let mut loaded = use_server_future(use_reactive!(|id, thrown| async move {
+        let _ = thrown;
+        let pages = api::pages::trashed_pages(id).await.map_err(|err| error_text(&err))?;
+        let items = api::work_items::trashed_work_items(id).await.map_err(|err| error_text(&err))?;
+        Ok::<_, String>((pages, items))
     }))?;
     let error = use_signal(|| None::<String>);
     let board_name = ctx.board.read().name.clone();
@@ -32,17 +44,31 @@ pub fn WikiTrash(id: Uuid) -> Element {
     let body = match &*loaded.read() {
         None => rsx! { p { class: "feed-note", "Loading…" } },
         Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't open the trash: {err}" } },
-        Some(Ok(pages)) if pages.is_empty() => rsx! {
+        Some(Ok((pages, items))) if pages.is_empty() && items.is_empty() => rsx! {
             div { class: "wk-empty",
                 span { class: "wk-empty-icon", Icon { paths: icon::TRASH, size: 24 } }
                 h2 { "The trash is empty" }
-                p { "Pages moved to the trash wait here, with the pages under them, until they're put back or deleted for good." }
+                p {
+                    "Pages and work items moved to the trash wait here until they're put back or deleted for good. "
+                    "Drag one onto Trash in the side panel to move it here."
+                }
             }
         },
-        Some(Ok(pages)) => rsx! {
-            ul { class: "wk-list", "aria-label": "Pages in the trash",
-                for page in pages.clone() {
-                    TrashRow { key: "{page.id}", page, error, on_change: move |_| loaded.restart() }
+        Some(Ok((pages, items))) => rsx! {
+            if !pages.is_empty() {
+                h2 { class: "wk-trash-head", "Pages" }
+                ul { class: "wk-list", "aria-label": "Pages in the trash",
+                    for page in pages.clone() {
+                        TrashRow { key: "{page.id}", page, error, on_change: move |_| loaded.restart() }
+                    }
+                }
+            }
+            if !items.is_empty() {
+                h2 { class: "wk-trash-head", "Work items" }
+                ul { class: "wk-list", "aria-label": "Work items in the trash",
+                    for item in items.clone() {
+                        ItemTrashRow { key: "{item.number}", item, error, on_change: move |_| loaded.restart() }
+                    }
                 }
             }
         },
@@ -51,11 +77,6 @@ pub fn WikiTrash(id: Uuid) -> Element {
     rsx! {
         document::Title { "Trash · {board_name} · SandHouse" }
         PaneHeader {
-            Link { class: "wk-crumb", to: Route::Wiki { id },
-                Icon { paths: icon::PAGE, size: 16 }
-                span { class: "wk-crumb-label", "Pages" }
-            }
-            span { class: "wk-sep", "aria-hidden": "true", "›" }
             span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
                 Icon { paths: icon::TRASH, size: 16 }
                 span { class: "wk-crumb-label", "Trash" }
@@ -70,6 +91,76 @@ pub fn WikiTrash(id: Uuid) -> Element {
     }
 }
 
+/// One work item in the trash: its number and title (opening it), who
+/// trashed it when, and Restore and Delete, which asks first.
+#[component]
+fn ItemTrashRow(item: TrashedWorkItem, error: Signal<Option<String>>, on_change: EventHandler<()>) -> Element {
+    let board = use_board().id();
+    let number = item.number;
+    let mut confirming = use_signal(|| false);
+    let mut busy = use_signal(|| false);
+    let meta = trashed_line(item.trashed_at, item.trashed_by.as_ref(), 0);
+
+    let restore = move |_| {
+        busy.set(true);
+        spawn(async move {
+            match api::work_items::restore_work_item(board, number).await {
+                Ok(()) => on_change.call(()),
+                Err(err) => error.set(Some(format!("Couldn't put it back: {}", error_text(&err)))),
+            }
+            busy.set(false);
+        });
+    };
+    let delete = move |_| {
+        busy.set(true);
+        spawn(async move {
+            match api::work_items::delete_work_item(board, number).await {
+                Ok(()) => on_change.call(()),
+                Err(err) => error.set(Some(format!("Couldn't delete it: {}", error_text(&err)))),
+            }
+            busy.set(false);
+            confirming.set(false);
+        });
+    };
+
+    rsx! {
+        li { class: "wk-row wk-trash-row",
+            Link { class: "wk-row-link", to: Route::WorkItemPage { id: board, number },
+                StateIcon { state: item.state, size: 16 }
+                span { class: "wk-trash-text",
+                    span { class: "wk-row-title",
+                        span { class: "wk-trash-number", "#{number}" }
+                        "{item.title}"
+                    }
+                    span { class: "wk-row-when", "{meta}" }
+                }
+            }
+            span { class: "wk-trash-actions",
+                if confirming() {
+                    span { class: "wk-confirm", "Delete for good?" }
+                    button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
+                        if busy() { "Deleting…" } else { "Delete" }
+                    }
+                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
+                } else {
+                    button { class: "button button-ghost button-small", r#type: "button", disabled: busy(), onclick: restore,
+                        Icon { paths: icon::RESTORE, size: 14 }
+                        "Restore"
+                    }
+                    button {
+                        class: "wk-icon-button wk-delete",
+                        r#type: "button",
+                        title: "Delete for good",
+                        "aria-label": "Delete #{number} for good",
+                        onclick: move |_| confirming.set(true),
+                        Icon { paths: icon::TRASH, size: 16 }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// One page in the trash: its title (opening it, read-only), who trashed it
 /// when, and Restore and Delete, which asks first.
 #[component]
@@ -80,7 +171,7 @@ fn TrashRow(page: TrashedPage, error: Signal<Option<String>>, on_change: EventHa
     let mut confirming = use_signal(|| false);
     let mut busy = use_signal(|| false);
     let title = page.display_title().to_owned();
-    let meta = trashed_line(&page);
+    let meta = trashed_line(page.trashed_at, page.trashed_by.as_ref(), page.inside);
 
     let restore = move |_| {
         busy.set(true);
@@ -168,7 +259,7 @@ pub(super) fn TrashedView(page: Page, on_restored: EventHandler<()>) -> Element 
         spawn(async move {
             match api::pages::delete_page(board, id).await {
                 Ok(()) => {
-                    navigator().replace(Route::WikiTrash { id: board });
+                    navigator().replace(Route::Trash { id: board });
                 }
                 Err(err) => error.set(Some(format!("Couldn't delete it: {}", error_text(&err)))),
             }
@@ -184,7 +275,7 @@ pub(super) fn TrashedView(page: Page, on_restored: EventHandler<()>) -> Element 
                 span { class: "wk-crumb-label", "Pages" }
             }
             span { class: "wk-sep", "aria-hidden": "true", "›" }
-            Link { class: "wk-crumb", to: Route::WikiTrash { id: board },
+            Link { class: "wk-crumb", to: Route::Trash { id: board },
                 span { class: "wk-crumb-label", "Trash" }
             }
             span { class: "wk-sep", "aria-hidden": "true", "›" }
@@ -231,12 +322,12 @@ async fn restore(ctx: super::BoardCtx, id: Uuid) -> Result<(), String> {
 }
 
 /// "Trashed 5m ago by maya, with 2 pages inside".
-fn trashed_line(page: &TrashedPage) -> String {
-    let mut line = format!("Trashed {}", when_edited(&ago(page.trashed_at)));
-    if let Some(by) = &page.trashed_by {
+fn trashed_line(at: DateTime<Utc>, by: Option<&PublicUser>, inside: i64) -> String {
+    let mut line = format!("Trashed {}", when_edited(&ago(at)));
+    if let Some(by) = by {
         line.push_str(&format!(" by {}", by.display_name()));
     }
-    match page.inside {
+    match inside {
         0 => {}
         1 => line.push_str(", with 1 page inside"),
         n => line.push_str(&format!(", with {n} pages inside")),
@@ -255,26 +346,18 @@ fn delete_prompt(inside: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
-
     use super::*;
-    use crate::models::user::PublicUser;
 
-    fn trashed(inside: i64, by: Option<&str>) -> TrashedPage {
-        TrashedPage {
-            id: Uuid::nil(),
-            title: "Levels".to_owned(),
-            trashed_at: Utc::now(),
-            trashed_by: by.map(|name| PublicUser { id: Uuid::nil(), username: Some(name.to_owned()), avatar_url: None }),
-            inside,
-        }
+    fn maya() -> PublicUser {
+        PublicUser { id: Uuid::nil(), username: Some("maya".to_owned()), avatar_url: None }
     }
 
     #[test]
     fn the_trash_says_who_when_and_whats_inside() {
-        assert_eq!(trashed_line(&trashed(0, Some("maya"))), "Trashed just now by maya");
-        assert_eq!(trashed_line(&trashed(1, None)), "Trashed just now, with 1 page inside");
-        assert_eq!(trashed_line(&trashed(3, Some("maya"))), "Trashed just now by maya, with 3 pages inside");
+        let now = Utc::now();
+        assert_eq!(trashed_line(now, Some(&maya()), 0), "Trashed just now by maya");
+        assert_eq!(trashed_line(now, None, 1), "Trashed just now, with 1 page inside");
+        assert_eq!(trashed_line(now, Some(&maya()), 3), "Trashed just now by maya, with 3 pages inside");
         assert_eq!(delete_prompt(0), "Delete for good?");
         assert_eq!(delete_prompt(2), "Delete it and the 2 pages inside for good?");
     }

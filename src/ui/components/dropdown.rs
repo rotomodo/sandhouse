@@ -105,10 +105,21 @@ pub fn DropdownAction(#[props(default)] danger: bool, onclick: EventHandler<()>,
 }
 
 /// Somewhere to go. The menu closes when the page changes (see `install`).
+/// `selected` ticks it, for a menu of places where one is the current one
+/// (like Discover's kinds); a plain link otherwise.
 #[component]
-pub fn DropdownLink(to: Route, children: Element) -> Element {
+pub fn DropdownLink(to: Route, #[props(default)] selected: bool, children: Element) -> Element {
     rsx! {
-        Link { class: "dropdown-item", to, role: "menuitem", {children} }
+        Link {
+            class: if selected { "dropdown-item dropdown-item-on" } else { "dropdown-item" },
+            to,
+            role: "menuitem",
+            "aria-current": if selected { "true" },
+            {children}
+            if selected {
+                span { class: "dropdown-item-check", Icon { paths: icon::CHECK, size: 14 } }
+            }
+        }
     }
 }
 

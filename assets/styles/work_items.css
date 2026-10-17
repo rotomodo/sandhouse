@@ -285,6 +285,21 @@
 }
 .wi-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-raised); }
 .wi-card-lifted { opacity: 0.5; }
+
+/* Dragging items: the one dragged fades, and a line shows where it would
+   land. While a drag is on, each other row and card has two halves laid
+   over it to catch it (just before it, just after it), reaching into the
+   gaps around it so the line doesn't jump to the end between cards. */
+.wi-row[draggable="true"] { cursor: grab; }
+.wi-row-lifted { opacity: 0.5; }
+.wi-drop-half { position: absolute; left: 0; right: 0; z-index: 4; }
+.wi-drop-top { top: -5px; height: calc(50% + 5px); }
+.wi-drop-bottom { bottom: -5px; height: calc(50% + 5px); }
+.wi-drop-line { position: absolute; left: 0; right: 0; top: -1px; z-index: 3; height: 2px; background: var(--accent); pointer-events: none; }
+.wi-card > .wi-drop-line { top: -5px; border-radius: 1px; }
+.wi-drop-line-end { position: static; display: block; flex: none; margin: -1px 0 0; }
+.wi-col-body > .wi-drop-line-end { margin: -5px 0 0; border-radius: 1px; }
+.wi-group-head-over { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .wi-card-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -381,7 +396,6 @@
 
 /* The header's quiet save note, and the delete confirmation. */
 .wi-saved { font-size: 12px; color: var(--muted); }
-.wi-confirm { font-size: 13px; font-weight: 500; color: var(--down); white-space: nowrap; }
 .wi-delete:hover { color: var(--down); }
 
 /* Phones: the window scrolls, the kanban still scrolls sideways, and an

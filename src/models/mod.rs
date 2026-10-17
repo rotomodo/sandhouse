@@ -11,6 +11,7 @@ pub mod friend;
 pub mod health;
 pub mod inbox;
 pub mod onboarding;
+pub mod order;
 pub mod page;
 pub mod person;
 pub mod post;

@@ -39,6 +39,38 @@ impl Theme {
     }
 }
 
+/// How the work items page lays them out. Remembered per person
+/// (`user_settings`), so the side panel's "Work items" opens the way they
+/// last looked at them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(
+    feature = "server",
+    derive(sqlx::Type),
+    sqlx(type_name = "work_items_layout", rename_all = "lowercase")
+)]
+pub enum WorkItemsLayout {
+    #[default]
+    List,
+    Kanban,
+}
+
+impl WorkItemsLayout {
+    /// What the work items URL says (`?layout=kanban`).
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::List => "list",
+            Self::Kanban => "kanban",
+        }
+    }
+
+    /// `None` for anything else, including no layout at all: then it's the
+    /// remembered one.
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        [Self::List, Self::Kanban].into_iter().find(|layout| layout.slug() == slug)
+    }
+}
+
 /// Everything the account page shows about the signed-in user.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AccountDetails {
@@ -156,5 +188,13 @@ mod tests {
             assert_eq!(EmailNotice::from_slug(notice.slug()), Some(notice));
         }
         assert_eq!(EmailNotice::from_slug("avatar-saved"), None);
+    }
+
+    #[test]
+    fn layouts_round_trip_and_nothing_means_remembered() {
+        for layout in [WorkItemsLayout::List, WorkItemsLayout::Kanban] {
+            assert_eq!(WorkItemsLayout::from_slug(layout.slug()), Some(layout));
+        }
+        assert_eq!(WorkItemsLayout::from_slug(""), None);
     }
 }

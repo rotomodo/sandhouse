@@ -1,15 +1,20 @@
-//! `/boards/<id>/items[?layout=kanban]`: a board's work items, Plane style,
-//! as a list grouped by state or as a kanban with a column per state.
+//! `/boards/<id>/items[?layout=list|kanban]`: a board's work items, Plane
+//! style, as a list grouped by state or as a kanban with a column per
+//! state. Without a layout it's the one you last switched to
+//! (`api::account::work_items_layout`).
 //!
 //! Everything a row or card shows can be changed in place: state, priority
 //! and who's on it are Plane's pills, each opening a menu
-//! (`components::Dropdown`), and kanban cards drag between columns. Changes show at once and are put back, with
-//! an error, if the save fails. Each group and column has a + to add an
-//! item there by title alone; the rest is filled in on the item's page
-//! (`work_item.rs`), which reuses the icons and pills from here.
+//! (`components::Dropdown`). Rows and cards drag: up and down to reorder,
+//! into another group or column to change state, and onto the side panel's
+//! Trash. Changes show at once and are put back, with an error, if the save
+//! fails. Each group and column has a + to add an item there by title
+//! alone; the rest is filled in on the item's page (`work_item.rs`), which
+//! reuses the icons and pills from here.
 //!
 //! There's no push yet, so the list is refetched every so often to show
-//! other members' changes, but never over a change still being saved here.
+//! other members' changes, but never over a change still being saved here,
+//! or mid-drag.
 
 use chrono::{NaiveDate, Utc};
 use dioxus::{
@@ -18,10 +23,12 @@ use dioxus::{
 };
 use uuid::Uuid;
 
-use super::{PaneHeader, use_board};
+use super::{BoardCtx, Drag, DropTarget, PaneHeader, start_drag, use_board, welcome_drop};
 use crate::{
     api,
     models::{
+        account::WorkItemsLayout,
+        order::insert_before,
         user::PublicUser,
         work_item::{Priority, WorkItem, WorkItemInput, WorkItemState},
     },
@@ -40,39 +47,53 @@ const POLL_MS: u32 = 15_000;
 
 #[component]
 pub fn WorkItems(id: Uuid, layout: String) -> Element {
-    // Rendered on the server, so a shared link arrives filled in. Only the
-    // board is a dependency: switching layouts keeps what's loaded.
+    // Rendered on the server, so a shared link arrives filled in, in the
+    // right layout. Only the board is a dependency: switching layouts keeps
+    // what's loaded.
     let loaded = use_server_future(use_reactive!(|id| async move {
-        api::work_items::list_work_items(id).await.map_err(|err| error_text(&err))
+        let items = api::work_items::list_work_items(id).await.map_err(|err| error_text(&err))?;
+        // Not worth failing the page over; the list it is.
+        let remembered = api::account::work_items_layout().await.unwrap_or_default();
+        Ok::<_, String>((items, remembered))
     }))?;
-    let kanban = layout == "kanban";
+    // Switching sets this, so "Work items" opens the new one without a
+    // refetch.
+    let remembered = use_signal(|| None::<WorkItemsLayout>);
+    let loaded_layout = match &*loaded.read() {
+        Some(Ok((_, layout))) => *layout,
+        _ => WorkItemsLayout::default(),
+    };
+    let shown = WorkItemsLayout::from_slug(&layout).unwrap_or(remembered().unwrap_or(loaded_layout));
+    let kanban = shown == WorkItemsLayout::Kanban;
 
     match &*loaded.read() {
         None => rsx! {
-            ItemsHeader { kanban, open: None }
+            ItemsHeader { kanban, open: None, remembered }
             div { class: "bw-scroll", p { class: "feed-note", "Loading…" } }
         },
         Some(Err(err)) => rsx! {
-            ItemsHeader { kanban, open: None }
+            ItemsHeader { kanban, open: None, remembered }
             div { class: "bw-scroll", p { class: "feed-note feed-error", "Couldn't load the work items: {err}" } }
         },
         // Keyed, so moving to another board starts fresh.
-        Some(Ok(items)) => rsx! {
-            ItemsView { key: "{id}", board: id, items: items.clone(), kanban }
+        Some(Ok((items, _))) => rsx! {
+            ItemsView { key: "{id}", board: id, items: items.clone(), kanban, remembered }
         },
     }
 }
 
 /// The loaded items and what's being done to them, shared by the groups,
-/// columns, rows and cards below.
+/// columns, rows and cards below, and by the side panel's Trash when one is
+/// dropped there (`Drag::Item`).
 #[derive(Clone, Copy)]
-struct ItemsCtx {
+pub(crate) struct ItemsCtx {
     board: Uuid,
     /// `ItemsView`'s, which saves run in (`spawn_here`): a row is remade
     /// when its item moves to another group, and a save spawned from the
     /// row itself would be dropped with it, unsent.
     scope: ScopeId,
-    /// Newest first, as the server sends them.
+    /// Each state's in order, as the server sends them; the order across
+    /// states means nothing.
     items: Signal<Vec<WorkItem>>,
     /// Saves still in flight; polls leave the list alone until they're done.
     saving: Signal<u32>,
@@ -84,8 +105,6 @@ struct ItemsCtx {
     adding: Signal<Option<WorkItemState>>,
     /// List groups folded away.
     collapsed: Signal<Vec<WorkItemState>>,
-    /// The number of the kanban card being dragged.
-    dragging: Signal<Option<i32>>,
 }
 
 fn use_items() -> ItemsCtx {
@@ -123,34 +142,65 @@ impl ItemsCtx {
         self.error.set(Some(error_text(err)));
     }
 
+    /// Back to the server's copy, after a change that didn't save.
+    async fn reload(mut self) {
+        if let Ok(fresh) = api::work_items::list_work_items(self.board).await {
+            self.items.set(fresh);
+        }
+    }
+
+    /// Shows `items` now, saves with `save`, and goes back to the server's
+    /// copy if that fails.
+    fn change(mut self, items: Vec<WorkItem>, save: impl Future<Output = Result<(), HttpError>> + 'static) {
+        self.items.set(items);
+        let guard = self.begin_save();
+        self.spawn_here(async move {
+            let _guard = guard;
+            if let Err(err) = save.await {
+                self.fail(&err);
+                self.reload().await;
+            }
+        });
+    }
+
     /// Opens the quick add in `state`'s group or column (unfolding it).
     fn open_add(mut self, state: WorkItemState) {
         self.collapsed.write().retain(|folded| *folded != state);
         self.adding.set(Some(state));
     }
 
-    /// Moves an item to another state, straight away, putting it back if
-    /// the save fails.
+    /// Moves an item to the top of another state's, as its state menu does.
     fn move_to(self, number: i32, to: WorkItemState) {
-        let Some(item) = self.item(number) else {
+        let mut items = self.items.peek().clone();
+        let Some(at) = items.iter().position(|item| item.number == number && item.state != to) else {
             return;
         };
-        let from = item.state;
-        if from == to {
+        let mut item = items.remove(at);
+        item.state = to;
+        // First in the list is first in its state.
+        items.insert(0, item);
+        let board = self.board;
+        self.change(items, api::work_items::set_work_item_state(board, number, to));
+    }
+
+    /// Puts an item where it was dragged: into `to`'s, just before item
+    /// `before`, or last.
+    pub(crate) fn place(self, number: i32, to: WorkItemState, before: Option<i32>) {
+        let items = placed(&self.items.peek(), number, to, before);
+        if items == *self.items.peek() {
             return;
         }
-        self.replace(WorkItem { state: to, ..item });
-        let guard = self.begin_save();
-        self.spawn_here(async move {
-            let _guard = guard;
-            if let Err(err) = api::work_items::set_work_item_state(self.board, number, to).await {
-                // Unless it's been moved again since.
-                if let Some(now) = self.item(number).filter(|now| now.state == to) {
-                    self.replace(WorkItem { state: from, ..now });
-                }
-                self.fail(&err);
-            }
-        });
+        let board = self.board;
+        self.change(items, api::work_items::move_work_item(board, number, to, before));
+    }
+
+    /// Moves an item to the board's trash, as dropping it on the side
+    /// panel's Trash does.
+    pub(crate) fn trash(self, number: i32) {
+        let mut items = self.items.peek().clone();
+        items.retain(|item| item.number != number);
+        let board = self.board;
+        self.change(items, api::work_items::trash_work_item(board, number));
     }
 
     /// Changes an item and saves the whole of it, straight away, putting it
@@ -198,6 +248,25 @@ impl ItemsCtx {
     }
 }
 
+/// The items with item `number` moved into state `to`, just before item
+/// `before` (or last there), the way the server will put them. Unchanged
+/// if it's dropped on itself.
+fn placed(items: &[WorkItem], number: i32, to: WorkItemState, before: Option<i32>) -> Vec<WorkItem> {
+    let mut items = items.to_vec();
+    let Some(at) = items.iter().position(|item| item.number == number) else {
+        return items;
+    };
+    if before == Some(number) {
+        return items;
+    }
+    let mut item = items.remove(at);
+    item.state = to;
+    // Last in its state is last in the list: the groups keep the list's
+    // order.
+    insert_before(&mut items, item, |other| Some(other.number) == before);
+    items
+}
+
 /// A save in flight (`ItemsCtx::begin_save`).
 struct SaveGuard(ItemsCtx);
 
@@ -212,7 +281,7 @@ impl Drop for SaveGuard {
 }
 
 #[component]
-fn ItemsView(board: Uuid, items: Vec<WorkItem>, kanban: bool) -> Element {
+fn ItemsView(board: Uuid, items: Vec<WorkItem>, kanban: bool, remembered: Signal<Option<WorkItemsLayout>>) -> Element {
     let ctx = use_context_provider(|| ItemsCtx {
         board,
         scope: current_scope_id(),
@@ -222,25 +291,25 @@ fn ItemsView(board: Uuid, items: Vec<WorkItem>, kanban: bool) -> Element {
         error: Signal::new(None),
         adding: Signal::new(None),
         collapsed: Signal::new(Vec::new()),
-        dragging: Signal::new(None),
     });
-    let board_name = use_board().board.read().name.clone();
+    let board_ctx = use_board();
+    let board_name = board_ctx.board.read().name.clone();
 
     // Other members' changes. Skipped while a save or a drag is under way,
     // and thrown away if a change was made here while it was fetching.
     use_future(move || async move {
         let mut items = ctx.items;
+        let busy = || *ctx.saving.peek() > 0 || board_ctx.drag.peek().is_some();
         loop {
             sleep(POLL_MS).await;
-            if *ctx.saving.peek() > 0 || ctx.dragging.peek().is_some() {
+            if busy() {
                 continue;
             }
             let before = *ctx.changes.peek();
             let Ok(fresh) = api::work_items::list_work_items(board).await else {
                 continue;
             };
-            let quiet = *ctx.saving.peek() == 0 && *ctx.changes.peek() == before && ctx.dragging.peek().is_none();
-            if quiet && *items.peek() != fresh {
+            if !busy() && *ctx.changes.peek() == before && *items.peek() != fresh {
                 items.set(fresh);
             }
         }
@@ -252,7 +321,7 @@ fn ItemsView(board: Uuid, items: Vec<WorkItem>, kanban: bool) -> Element {
 
     rsx! {
         document::Title { "Work items · {board_name} · SandHouse" }
-        ItemsHeader { kanban, open: Some(open) }
+        ItemsHeader { kanban, open: Some(open), remembered }
         if let Some(err) = error() {
             div { class: "wi-error", role: "alert",
                 span { "Couldn't save that: {err}" }
@@ -287,18 +356,15 @@ fn ItemsView(board: Uuid, items: Vec<WorkItem>, kanban: bool) -> Element {
 
 /// "Work items" and how many are open, then the layout switch and Add.
 #[component]
-fn ItemsHeader(kanban: bool, open: Option<usize>) -> Element {
-    let id = use_board().id();
+fn ItemsHeader(kanban: bool, open: Option<usize>, remembered: Signal<Option<WorkItemsLayout>>) -> Element {
     let ctx = try_use_context::<ItemsCtx>();
-    let list = Route::WorkItems { id, layout: String::new() };
-    let board = Route::WorkItems { id, layout: "kanban".to_owned() };
 
     rsx! {
         PaneHeader {
             actions: rsx! {
                 div { class: "wi-layouts", role: "group", "aria-label": "Layout",
-                    LayoutLink { to: list, on: !kanban, icon: icon::LIST, label: "List" }
-                    LayoutLink { to: board, on: kanban, icon: icon::KANBAN, label: "Kanban" }
+                    LayoutLink { layout: WorkItemsLayout::List, on: !kanban, remembered, icon: icon::LIST, label: "List" }
+                    LayoutLink { layout: WorkItemsLayout::Kanban, on: kanban, remembered, icon: icon::KANBAN, label: "Kanban" }
                 }
                 if let Some(ctx) = ctx {
                     button {
@@ -321,17 +387,105 @@ fn ItemsHeader(kanban: bool, open: Option<usize>) -> Element {
     }
 }
 
+/// One half of the List | Kanban switch. Switching remembers the choice,
+/// for the next time work items are opened without one.
 #[component]
-fn LayoutLink(to: Route, on: bool, icon: &'static [&'static str], label: &'static str) -> Element {
+fn LayoutLink(
+    layout: WorkItemsLayout,
+    on: bool,
+    remembered: Signal<Option<WorkItemsLayout>>,
+    icon: &'static [&'static str],
+    label: &'static str,
+) -> Element {
+    let id = use_board().id();
+    let mut remembered = remembered;
     rsx! {
         Link {
             class: if on { "wi-layout wi-layout-on" } else { "wi-layout" },
-            to,
+            to: Route::WorkItems { id, layout: layout.slug().to_owned() },
             title: "{label}",
             "aria-label": "{label}",
             "aria-current": if on { "page" },
+            onclick: move |_| {
+                if *remembered.peek() != Some(layout) {
+                    remembered.set(Some(layout));
+                    // Fire and forget: losing it only loses the reminder.
+                    spawn(async move {
+                        let _ = api::account::set_work_items_layout(layout).await;
+                    });
+                }
+            },
             Icon { paths: icon, size: 14 }
         }
+    }
+}
+
+/// Lets go of a dragged item where it would land (`BoardCtx::target`).
+fn drop_item(board: BoardCtx, event: &DragEvent) {
+    event.prevent_default();
+    event.stop_propagation();
+    let (dragged, at) = (*board.drag.peek(), *board.target.peek());
+    board.end_drag();
+    if let (Some(Drag::Item { number, view }), Some(DropTarget::Item { state, before })) = (dragged, at) {
+        view.place(number, state, before);
+    }
+}
+
+/// Whether a work item is being dragged (not a page, or a file from
+/// outside), and so whether the list and kanban take a drop.
+fn dragging_item(board: BoardCtx) -> bool {
+    matches!(*board.drag.peek(), Some(Drag::Item { .. }))
+}
+
+/// Where a dragged item would go, if it's into `state`'s.
+fn aimed_at(board: BoardCtx, state: WorkItemState) -> Option<Option<i32>> {
+    match *board.target.read() {
+        Some(DropTarget::Item { state: aimed, before }) if aimed == state => Some(before),
+        _ => None,
+    }
+}
+
+/// The number of the item after each one in its state's, for dropping just
+/// after it.
+fn with_next(items: Vec<WorkItem>) -> Vec<(WorkItem, Option<i32>)> {
+    let nexts: Vec<Option<i32>> = items.iter().skip(1).map(|item| Some(item.number)).chain([None]).collect();
+    items.into_iter().zip(nexts).collect()
+}
+
+/// What makes a row or card a drag handle and a drop target. While another
+/// item is dragged, its top and bottom halves (laid over it, reaching into
+/// the gaps around it) say it would go just before or just after this one.
+/// The item being dragged takes it back where it was.
+#[component]
+fn DropHalves(number: i32, state: WorkItemState, next: Option<i32>) -> Element {
+    let board = use_board();
+    let item_drag = match *board.drag.read() {
+        Some(Drag::Item { number: dragged, .. }) => Some(dragged),
+        _ => None,
+    };
+    // Not over the item being dragged: changing what's under the pointer
+    // as a drag starts can cancel it. It catches its own (`DragSource`).
+    if item_drag.is_none_or(|dragged| dragged == number) {
+        return rsx! {};
+    }
+    rsx! {
+        for (half, before) in [("wi-drop-half wi-drop-top", Some(number)), ("wi-drop-half wi-drop-bottom", next)] {
+            div {
+                key: "{half}",
+                class: half,
+                ondragenter: move |event| welcome_drop(board, &event, DropTarget::Item { state, before }),
+                ondragover: move |event| welcome_drop(board, &event, DropTarget::Item { state, before }),
+            }
+        }
+    }
+}
+
+/// The line showing where a dragged item would land: just before the row
+/// or card it's in, or (`end`) after the last of a group or column.
+#[component]
+fn DropLine(#[props(default)] end: bool) -> Element {
+    rsx! {
+        span { class: if end { "wi-drop-line wi-drop-line-end" } else { "wi-drop-line" }, "aria-hidden": "true" }
     }
 }
 
@@ -351,16 +505,35 @@ fn ListView(items: Vec<WorkItem>) -> Element {
 #[component]
 fn ListGroup(state: WorkItemState, items: Vec<WorkItem>, today: NaiveDate) -> Element {
     let ctx = use_items();
+    let board = use_board();
     let mut collapsed = ctx.collapsed;
     let folded = collapsed.read().contains(&state);
     let adding = *ctx.adding.read() == Some(state);
     let count = items.len();
     let label = state.label();
     let toggle_label = if folded { format!("Show {label}") } else { format!("Hide {label}") };
+    let first = items.first().map(|item| item.number);
+    let aimed = aimed_at(board, state);
+    // Over the head: on top (or into the group, folded).
+    let to_top = DropTarget::Item { state, before: first };
 
     rsx! {
-        section { class: "wi-group", "aria-label": "{label}",
-            div { class: "wi-group-head",
+        section {
+            class: "wi-group",
+            "aria-label": "{label}",
+            ondrop: move |event| drop_item(board, &event),
+            div {
+                class: if aimed.is_some() && (folded || aimed == Some(first)) { "wi-group-head wi-group-head-over" } else { "wi-group-head" },
+                ondragenter: move |event| {
+                    if dragging_item(board) {
+                        welcome_drop(board, &event, to_top);
+                    }
+                },
+                ondragover: move |event| {
+                    if dragging_item(board) {
+                        welcome_drop(board, &event, to_top);
+                    }
+                },
                 button {
                     class: if folded { "wi-group-toggle" } else { "wi-group-toggle wi-group-toggle-open" },
                     r#type: "button",
@@ -393,8 +566,11 @@ fn ListGroup(state: WorkItemState, items: Vec<WorkItem>, today: NaiveDate) -> El
                 if adding {
                     QuickAdd { state }
                 }
-                for item in items {
-                    ListRow { key: "{item.id}", item, today }
+                for (item, next) in with_next(items) {
+                    ListRow { key: "{item.id}", item, next, today }
+                }
+                if aimed == Some(None) && first.is_some() {
+                    DropLine { end: true }
                 }
             }
         }
@@ -402,17 +578,40 @@ fn ListGroup(state: WorkItemState, items: Vec<WorkItem>, today: NaiveDate) -> El
 }
 
 #[component]
-fn ListRow(item: WorkItem, today: NaiveDate) -> Element {
+fn ListRow(item: WorkItem, next: Option<i32>, today: NaiveDate) -> Element {
     let ctx = use_items();
+    let board = use_board();
     let id = ctx.board;
     let number = item.number;
-    let members = use_board().board.read().members.clone();
+    let state = item.state;
+    let members = board.board.read().members.clone();
     let overdue = is_overdue(item.due_on, item.state, today);
+    let lifted = matches!(*board.drag.read(), Some(Drag::Item { number: dragged, .. }) if dragged == number);
+    let lined = !lifted && aimed_at(board, state) == Some(Some(number));
 
     rsx! {
-        div { class: "wi-row",
+        div {
+            class: if lifted { "wi-row wi-row-lifted" } else { "wi-row" },
+            draggable: "true",
+            ondragstart: move |event| start_drag(board, &event, Drag::Item { number, view: ctx }, &format!("#{number}")),
+            ondragend: move |_| board.end_drag(),
+            // The row being dragged, over itself: stays put.
+            ondragenter: move |event| {
+                if lifted {
+                    welcome_drop(board, &event, DropTarget::Item { state, before: Some(number) });
+                }
+            },
+            ondragover: move |event| {
+                if lifted {
+                    welcome_drop(board, &event, DropTarget::Item { state, before: Some(number) });
+                }
+            },
+            if lined {
+                DropLine {}
+            }
             span { class: "wi-id", "#{number}" }
-            Link { class: "wi-row-title wi-stretch", to: Route::WorkItemPage { id, number }, "{item.title}" }
+            // Not draggable itself, so dragging it drags the row.
+            Link { class: "wi-row-title wi-stretch", to: Route::WorkItemPage { id, number }, draggable: "false", "{item.title}" }
             div { class: "wi-props",
                 StateSelect { value: item.state, number, onchange: move |to| ctx.move_to(number, to) }
                 PrioritySelect { value: item.priority, number,
@@ -425,66 +624,66 @@ fn ListRow(item: WorkItem, today: NaiveDate) -> Element {
                     onchange: move |to| ctx.edit(number, |item| item.assignee = to),
                 }
             }
+            DropHalves { number, state, next }
         }
     }
 }
 
 /// The kanban: a column per state, side by side, scrolling sideways when
-/// they don't fit. Cards drag between columns; each also has its state as
-/// a pill, for keyboards and phones.
+/// they don't fit. Cards drag up and down and between columns; each also
+/// has its state as a pill, for keyboards and phones.
 #[component]
 fn KanbanView(items: Vec<WorkItem>) -> Element {
     let today = today();
-    let over = use_signal(|| None::<WorkItemState>);
     rsx! {
         div { class: "wi-kanban",
             for state in WorkItemState::ALL {
-                KanbanColumn { key: "{state.slug()}", state, items: in_state(&items, state), over, today }
+                KanbanColumn { key: "{state.slug()}", state, items: in_state(&items, state), today }
             }
         }
     }
 }
 
 #[component]
-fn KanbanColumn(
-    state: WorkItemState,
-    items: Vec<WorkItem>,
-    over: Signal<Option<WorkItemState>>,
-    today: NaiveDate,
-) -> Element {
+fn KanbanColumn(state: WorkItemState, items: Vec<WorkItem>, today: NaiveDate) -> Element {
     let ctx = use_items();
-    let mut over = over;
-    let mut dragging = ctx.dragging;
+    let board = use_board();
     let adding = *ctx.adding.read() == Some(state);
     let count = items.len();
     let label = state.label();
-    let lit = over() == Some(state) && dragging().is_some();
+    let first = items.first().map(|item| item.number);
+    let aimed = aimed_at(board, state);
+    // Anywhere in the column but on a card: last. Over the head: on top.
+    let to_end = DropTarget::Item { state, before: None };
+    let to_top = DropTarget::Item { state, before: first };
 
     rsx! {
         section {
-            class: if lit { "wi-col wi-col-over" } else { "wi-col" },
+            class: if aimed.is_some() { "wi-col wi-col-over" } else { "wi-col" },
             "aria-label": "{label}",
-            // Both cancelled, to say a drop is welcome here.
             ondragenter: move |event| {
-                event.prevent_default();
-                if *over.peek() != Some(state) {
-                    over.set(Some(state));
+                if dragging_item(board) {
+                    welcome_drop(board, &event, to_end);
                 }
             },
             ondragover: move |event| {
-                event.prevent_default();
-                if *over.peek() != Some(state) {
-                    over.set(Some(state));
+                if dragging_item(board) {
+                    welcome_drop(board, &event, to_end);
                 }
             },
-            ondrop: move |event| {
-                event.prevent_default();
-                if let Some(number) = dragging.take() {
-                    ctx.move_to(number, state);
-                }
-                over.set(None);
-            },
-            div { class: "wi-col-head",
+            ondrop: move |event| drop_item(board, &event),
+            div {
+                class: "wi-col-head",
+                ondragenter: move |event| {
+                    if dragging_item(board) {
+                        welcome_drop(board, &event, to_top);
+                    }
+                },
+                ondragover: move |event| {
+                    if dragging_item(board) {
+                        welcome_drop(board, &event, to_top);
+                    }
+                },
                 StateIcon { state }
                 span { class: "wi-group-name", "{label}" }
                 span { class: "wi-group-count", "{count}" }
@@ -501,8 +700,11 @@ fn KanbanColumn(
                 if adding {
                     QuickAdd { state }
                 }
-                for item in items {
-                    KanbanCard { key: "{item.id}", item, over, today }
+                for (item, next) in with_next(items) {
+                    KanbanCard { key: "{item.id}", item, next, today }
+                }
+                if aimed == Some(None) && first.is_some() {
+                    DropLine { end: true }
                 }
             }
         }
@@ -510,31 +712,37 @@ fn KanbanColumn(
 }
 
 #[component]
-fn KanbanCard(item: WorkItem, over: Signal<Option<WorkItemState>>, today: NaiveDate) -> Element {
+fn KanbanCard(item: WorkItem, next: Option<i32>, today: NaiveDate) -> Element {
     let ctx = use_items();
-    let mut over = over;
-    let mut dragging = ctx.dragging;
+    let board = use_board();
     let id = ctx.board;
     let number = item.number;
-    let members = use_board().board.read().members.clone();
+    let state = item.state;
+    let members = board.board.read().members.clone();
     let overdue = is_overdue(item.due_on, item.state, today);
-    let lifted = dragging() == Some(number);
+    let lifted = matches!(*board.drag.read(), Some(Drag::Item { number: dragged, .. }) if dragged == number);
+    let lined = !lifted && aimed_at(board, state) == Some(Some(number));
 
     rsx! {
         article {
             class: if lifted { "wi-card wi-card-lifted" } else { "wi-card" },
             draggable: "true",
-            ondragstart: move |event| {
-                let transfer = event.data_transfer();
-                // Firefox won't start a drag without some data.
-                let _ = transfer.set_data("text/plain", &format!("#{number}"));
-                transfer.set_effect_allowed("move");
-                dragging.set(Some(number));
+            ondragstart: move |event| start_drag(board, &event, Drag::Item { number, view: ctx }, &format!("#{number}")),
+            ondragend: move |_| board.end_drag(),
+            // The card being dragged, over itself: stays put.
+            ondragenter: move |event| {
+                if lifted {
+                    welcome_drop(board, &event, DropTarget::Item { state, before: Some(number) });
+                }
             },
-            ondragend: move |_| {
-                dragging.set(None);
-                over.set(None);
+            ondragover: move |event| {
+                if lifted {
+                    welcome_drop(board, &event, DropTarget::Item { state, before: Some(number) });
+                }
             },
+            if lined {
+                DropLine {}
+            }
             span { class: "wi-id", "#{number}" }
             // Not draggable itself, so dragging it drags the card.
             Link { class: "wi-card-title wi-stretch", to: Route::WorkItemPage { id, number }, draggable: "false",
@@ -552,6 +760,7 @@ fn KanbanCard(item: WorkItem, over: Signal<Option<WorkItemState>>, today: NaiveD
                     onchange: move |to| ctx.edit(number, |item| item.assignee = to),
                 }
             }
+            DropHalves { number, state, next }
         }
     }
 }
@@ -923,7 +1132,42 @@ mod tests {
             created_by: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
+            trashed_at: None,
         }
+    }
+
+    fn numbers(items: &[WorkItem], state: WorkItemState) -> Vec<i32> {
+        in_state(items, state).iter().map(|item| item.number).collect()
+    }
+
+    #[test]
+    fn dropped_items_land_where_dropped() {
+        let items = [
+            item(5, WorkItemState::Todo),
+            item(4, WorkItemState::Done),
+            item(3, WorkItemState::Todo),
+            item(1, WorkItemState::Todo),
+        ];
+        // Down a place, within Todo.
+        let moved = placed(&items, 5, WorkItemState::Todo, Some(1));
+        assert_eq!(numbers(&moved, WorkItemState::Todo), [3, 5, 1]);
+        // Last in Todo.
+        let moved = placed(&items, 5, WorkItemState::Todo, None);
+        assert_eq!(numbers(&moved, WorkItemState::Todo), [3, 1, 5]);
+        // Into Done, on top.
+        let moved = placed(&items, 3, WorkItemState::Done, Some(4));
+        assert_eq!(numbers(&moved, WorkItemState::Done), [3, 4]);
+        assert_eq!(numbers(&moved, WorkItemState::Todo), [5, 1]);
+        // On itself, or just before the one after it: no change.
+        assert_eq!(placed(&items, 3, WorkItemState::Todo, Some(3)), items.to_vec());
+        assert_eq!(placed(&items, 3, WorkItemState::Todo, Some(1)), items.to_vec());
+    }
+
+    #[test]
+    fn each_item_knows_the_next() {
+        let pairs = with_next(vec![item(3, WorkItemState::Todo), item(1, WorkItemState::Todo)]);
+        let nexts: Vec<(i32, Option<i32>)> = pairs.iter().map(|(item, next)| (item.number, *next)).collect();
+        assert_eq!(nexts, [(3, Some(1)), (1, None)]);
     }
 
     #[test]

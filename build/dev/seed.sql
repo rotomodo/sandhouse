@@ -355,6 +355,14 @@ INSERT INTO work_items (id, board_id, number, title, description, state, priorit
      '5eed0000-0000-4000-8000-000000000002', now() - interval '4 days', now() - interval '4 days')
 ON CONFLICT DO NOTHING;
 
+-- One in the trash, so the board's trash has a work item to show.
+INSERT INTO work_items (id, board_id, number, title, description, state, priority, assignee_id, due_on, created_by, created_at, updated_at, trashed_at, trashed_by) VALUES
+    ('5eed0009-0000-4000-8000-000000000009', '5eed0006-0000-4000-8000-000000000001', 7,
+     'Write our own level editor', 'Godot''s scene editor turned out to be enough.', 'backlog', 'none', NULL, NULL,
+     '5eed0000-0000-4000-8000-000000000001', now() - interval '7 hours', now() - interval '7 hours',
+     now() - interval '3 hours', '5eed0000-0000-4000-8000-000000000001')
+ON CONFLICT DO NOTHING;
+
 -- So the next item added gets the next number.
 UPDATE boards b SET work_item_seq = n.max
 FROM (SELECT board_id, max(number) AS max FROM work_items GROUP BY board_id) AS n
