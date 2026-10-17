@@ -1,0 +1,164 @@
+//! The side panel on wide screens: the top bar's Messages and Inbox open in
+//! it, on the right, over whatever page you're on, instead of taking you to
+//! their pages (which narrower screens still go to). It closes on the ×, on
+//! Esc anywhere, and when you go to another page.
+//!
+//! The shell also keeps what the top bar's dots are for (`Panels::counts`),
+//! checking every so often, so the buttons and what's opened in the panel
+//! agree: reading the inbox clears its dot straight away.
+
+use dioxus::prelude::*;
+
+use crate::{
+    api,
+    models::conversation::InboxCounts,
+    ui::{
+        Route,
+        components::icon::{self, Icon},
+        pages::{InboxFeedView, MessagesPanel},
+        sleep,
+    },
+};
+
+/// How often the dots check for news, in milliseconds.
+const COUNTS_POLL_MS: u32 = 30_000;
+
+/// What the panel shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Panel {
+    Messages,
+    Inbox,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Panels {
+    pub open: Signal<Option<Panel>>,
+    /// The latest counts, once the shell has checked; until then the top
+    /// bar uses what came with the page.
+    pub counts: Signal<Option<InboxCounts>>,
+}
+
+impl Panels {
+    pub fn toggle(self, panel: Panel) {
+        let mut open = self.open;
+        let now = *open.peek();
+        open.set(if now == Some(panel) { None } else { Some(panel) });
+    }
+
+    pub fn close(self) {
+        let mut open = self.open;
+        if open.peek().is_some() {
+            open.set(None);
+        }
+    }
+
+    /// Checks the counts again now, after something that changes them.
+    pub fn refresh_counts(self) {
+        let mut counts = self.counts;
+        spawn(async move {
+            if let Ok(Some(fresh)) = api::conversations::inbox_counts().await {
+                counts.set(Some(fresh));
+            }
+        });
+    }
+
+    /// The inbox has been read: its dot goes, unless a channel's still
+    /// busy, which the fresh counts say.
+    pub fn inbox_read(self) {
+        let mut counts = self.counts;
+        if let Some(counts) = counts.write().as_mut() {
+            counts.inbox = 0;
+        }
+        // Until the first check, the top bar shows the counts the page came
+        // with, which still have it.
+        self.refresh_counts();
+    }
+}
+
+/// Outside the shell (signing in, `/welcome`) there's no panel.
+pub(crate) fn use_panels() -> Option<Panels> {
+    try_use_context()
+}
+
+/// Provides `Panels` and keeps the counts fresh. Called by the shell.
+pub(crate) fn provide_panels() -> Panels {
+    let panels = use_context_provider(|| Panels { open: Signal::new(None), counts: Signal::new(None) });
+    use_future(move || async move {
+        loop {
+            sleep(COUNTS_POLL_MS).await;
+            if let Ok(Some(fresh)) = api::conversations::inbox_counts().await {
+                let mut counts = panels.counts;
+                if *counts.peek() != Some(fresh) {
+                    counts.set(Some(fresh));
+                }
+            }
+        }
+    });
+    panels
+}
+
+/// The panel itself, when one's open. Rendered once, by the shell.
+#[component]
+pub(crate) fn PanelHost() -> Element {
+    let Some(panels) = use_panels() else {
+        return rsx! {};
+    };
+    let route = use_route::<Route>();
+    // Going somewhere closes it: a row in it was clicked, or a link
+    // elsewhere.
+    use_effect(use_reactive!(|route| {
+        let _ = route;
+        panels.close();
+    }));
+    // So does Esc, wherever focus is (often still on the top bar's
+    // button), unless it's closing a menu first.
+    use_future(move || async move {
+        let mut keys = document::eval(
+            "document.addEventListener('keydown', (event) => {
+                if (event.key === 'Escape' && !document.querySelector(':popover-open')) dioxus.send(true);
+            });",
+        );
+        while keys.recv::<bool>().await.is_ok() {
+            panels.close();
+        }
+    });
+
+    let Some(panel) = panels.open.cloned() else {
+        return rsx! {};
+    };
+    let (title, page, page_label) = match panel {
+        Panel::Messages => ("Messages", Route::Inbox {}, "Open Messages"),
+        Panel::Inbox => ("Inbox", Route::InboxPage {}, "Open the inbox"),
+    };
+
+    rsx! {
+        aside {
+            class: "side-panel",
+            "aria-label": title,
+            tabindex: "-1",
+            onmounted: move |event| async move {
+                let _ = event.set_focus(true).await;
+            },
+            header { class: "side-panel-head",
+                h2 { "{title}" }
+                Link { class: "side-panel-page", to: page, title: page_label, "aria-label": page_label,
+                    Icon { paths: icon::LINK_OUT, size: 16 }
+                }
+                button {
+                    class: "side-panel-close",
+                    r#type: "button",
+                    title: "Close",
+                    "aria-label": "Close",
+                    onclick: move |_| panels.close(),
+                    Icon { paths: icon::CLOSE, size: 16 }
+                }
+            }
+            div { class: "side-panel-body",
+                match panel {
+                    Panel::Messages => rsx! { MessagesPanel {} },
+                    Panel::Inbox => rsx! { InboxFeedView { compact: true } },
+                }
+            }
+        }
+    }
+}

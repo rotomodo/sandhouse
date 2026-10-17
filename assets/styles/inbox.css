@@ -1,0 +1,45 @@
+/* The inbox (ui::pages::inbox): its page, and the same list in the side
+   panel (.inbox-compact). New things have a dot on the left. */
+.inbox-page { max-width: 680px; margin: 0 auto; padding: 24px 0 48px; }
+.inbox-page h1 { font-size: 22px; margin-bottom: 12px; }
+.inbox-page .inbox { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+
+.inbox-list { list-style: none; margin: 0; padding: 0; }
+.inbox-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 12px 16px 12px 22px;
+  border-bottom: 1px solid var(--border);
+}
+.inbox-row:last-child { border-bottom: none; }
+.inbox-row:hover { background: var(--layer-hover); }
+.inbox-row-new::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.inbox-row-link { flex: 1 1 220px; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.inbox-icon { flex: none; display: flex; }
+.inbox-icon .avatar-img { border-radius: 50%; }
+.inbox-icon .board-tile { border-radius: var(--radius-sm); }
+.inbox-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.inbox-line { font-size: 13px; line-height: 1.4; color: var(--text-2); overflow-wrap: anywhere; }
+.inbox-line strong { font-weight: 600; color: var(--text); }
+.inbox-meta { font-size: 12px; color: var(--muted); }
+.inbox-actions { flex: none; display: flex; gap: 6px; margin-left: auto; }
+.inbox-error { margin: 12px 16px; }
+
+.inbox-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 48px 24px; text-align: center; }
+.inbox-empty p { margin: 0; max-width: 340px; font-size: 13px; color: var(--muted); }
+.inbox-empty-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--radius); background: var(--layer); border: 1px solid var(--border); color: var(--muted); }
+
+.inbox-compact .inbox-row { padding: 10px 14px 10px 22px; }

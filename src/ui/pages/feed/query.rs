@@ -1,15 +1,24 @@
-//! The feed's search text and filters live in the URL
-//! (`/discover?q=…&kind=…`), so results are rendered on the server, links to
-//! a search work, and the search form and filter chips work before the wasm
-//! has loaded.
+//! What Discover shows lives in the URL (`/discover?view=people&kind=…&q=…`):
+//! posts or people, the kind, and the search text. So results are rendered
+//! on the server, links to a search work, and the search form and filter
+//! chips work before the wasm has loaded.
 
 use std::fmt;
 
 use crate::models::post::PostKind;
 
+/// Posts, or people (`api::people`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum FeedView {
+    #[default]
+    Posts,
+    People,
+}
+
 /// What the feed shows, as read from and written to the query string.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FeedQuery {
+    pub view: FeedView,
     pub text: String,
     pub kind: Option<PostKind>,
 }
@@ -19,8 +28,14 @@ impl FeedQuery {
         Self { kind, ..self.clone() }
     }
 
+    /// The other view, keeping the kind and search.
+    pub(super) fn with_view(&self, view: FeedView) -> Self {
+        Self { view, ..self.clone() }
+    }
+
+    /// Searched for something, or narrowed to a kind.
     pub(super) fn is_filtered(&self) -> bool {
-        *self != Self::default()
+        !self.text.trim().is_empty() || self.kind.is_some()
     }
 }
 
@@ -37,6 +52,7 @@ impl From<&str> for FeedQuery {
                     continue;
                 }
                 Some(("kind", kind)) => feed.kind = PostKind::from_slug(kind),
+                Some(("view", "people")) => feed.view = FeedView::People,
                 // The router percent-decodes the whole query before we see
                 // it, so an `&` typed into the search box splits the text;
                 // glue the pieces back on.
@@ -56,6 +72,9 @@ impl From<&str> for FeedQuery {
 impl fmt::Display for FeedQuery {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut pairs = Vec::new();
+        if self.view == FeedView::People {
+            pairs.push("view=people".to_owned());
+        }
         if let Some(kind) = self.kind {
             pairs.push(format!("kind={}", kind.slug()));
         }
@@ -75,12 +94,18 @@ mod tests {
     #[test]
     fn query_round_trips() {
         let query = FeedQuery {
+            view: FeedView::Posts,
             text: "rust audio".into(),
             kind: Some(PostKind::Travel),
         };
         assert_eq!(query.to_string(), "kind=travel&q=rust audio");
         assert_eq!(FeedQuery::from(query.to_string().as_str()), query);
         assert_eq!(FeedQuery::from(""), FeedQuery::default());
+
+        let people = query.with_view(FeedView::People);
+        assert_eq!(people.to_string(), "view=people&kind=travel&q=rust audio");
+        assert_eq!(FeedQuery::from(people.to_string().as_str()), people);
+        assert!(!FeedQuery::default().with_view(FeedView::People).is_filtered());
     }
 
     #[test]

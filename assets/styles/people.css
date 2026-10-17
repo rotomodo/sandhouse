@@ -1,0 +1,65 @@
+/* Discover's People view (ui::pages::feed::people): a grid of cards, each
+   with a ⋯ menu (dropdown.css). */
+.people-note { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+.people-note a { color: var(--accent); font-weight: 500; }
+.people-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+.person-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.person-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-raised); }
+.person-who { display: flex; align-items: center; gap: 12px; min-width: 0; padding-right: 32px; }
+.person-who .avatar-img { flex: none; border-radius: 50%; }
+.person-names { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.person-name { font-size: 15px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-who:hover .person-name { text-decoration: underline; }
+.person-meta { font-size: 12px; color: var(--muted); }
+.person-more {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+}
+.person-more:hover, .person-more[aria-expanded="true"] { background: var(--layer-hover); color: var(--text); }
+.person-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.person-bio {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.person-tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.person-tags li {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--layer);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+.person-status { margin: 0; font-size: 12px; color: var(--accent); }
+.dropdown-item .board-tile { flex: none; border-radius: 5px; }

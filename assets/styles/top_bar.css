@@ -13,9 +13,7 @@
   border-bottom: 1px solid var(--border);
 }
 
-.topbar .search { flex: 1; min-width: 0; max-width: 560px; margin: 0 auto; }
-
-.nav-account { display: flex; align-items: center; gap: 10px; flex: none; }
+.nav-account { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto; }
 .nav-account .button { padding: 6px 12px; font-size: 13px; }
 /* The avatar, opening the account menu. */
 .nav-avatar { display: flex; padding: 0; border-radius: 50%; margin-left: 4px; }
@@ -36,13 +34,6 @@
 }
 .verify-banner a { color: var(--accent); font-weight: 500; }
 
-/* Phones: search gets its own row under the brand and buttons. */
-@media (max-width: 640px) {
-  .topbar { flex-wrap: wrap; }
-  .nav-account { margin-left: auto; }
-  .topbar .search { order: 3; flex-basis: 100%; max-width: none; }
-}
-
 /* Narrow phones: keep the brand and buttons on one row. */
 @media (max-width: 480px) {
   .nav-account { gap: 4px; }
@@ -54,14 +45,7 @@
   .topbar { height: var(--topbar-h); padding-block: 0; }
 }
 
-/* Wide screens: on the feed, search moves to its side panel (see feed.css,
-   which has the same breakpoint). */
-@media (min-width: 1360px) {
-  :root:has(.feed-side) .topbar .search { display: none; }
-  :root:has(.feed-side) .nav-account { margin-left: auto; }
-}
-
-/* Messages and Friends: icons with a count of what's waiting. */
+/* Messages and the inbox: icons, with a dot when something's waiting. */
 .nav-icon {
   position: relative;
   display: grid;
@@ -75,25 +59,25 @@
 button.nav-icon { padding: 0; border: none; background: none; font: inherit; cursor: pointer; }
 .nav-icon:hover { background: var(--layer-hover); color: var(--text); }
 .nav-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.nav-badge {
+/* A red dot on an icon: something new. */
+.nav-dot {
   position: absolute;
-  top: 1px;
-  right: -2px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
+  top: 6px;
+  right: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
   background: var(--down);
-  color: var(--on-accent);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 16px;
-  text-align: center;
   box-shadow: 0 0 0 2px var(--bg);
 }
-
-/* Inside a board (BoardBar): no search to push the buttons right. */
-.topbar-board .nav-account { margin-left: auto; }
+.nav-icon-open { background: var(--layer-hover); color: var(--text); }
+/* Messages and the inbox go to their pages, or on wide screens open the
+   side panel (panels.css has the same breakpoint). */
+.nav-wide { display: none; }
+@media (min-width: 1100px) {
+  .nav-narrow { display: none; }
+  .nav-wide { display: grid; }
+}
 .nav-board { display: flex; align-items: center; gap: 10px; }
 .nav-icon-done { color: var(--accent); }
 

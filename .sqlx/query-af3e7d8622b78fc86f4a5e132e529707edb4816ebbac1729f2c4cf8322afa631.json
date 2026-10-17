@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM board_invites WHERE board_id = $1 AND user_id = $2 RETURNING invited_by",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "invited_by",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "af3e7d8622b78fc86f4a5e132e529707edb4816ebbac1729f2c4cf8322afa631"
+}

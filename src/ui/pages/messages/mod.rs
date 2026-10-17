@@ -9,6 +9,10 @@
 //! - `/messages/new/<handle>`: a first message to someone (`new.rs`); goes
 //!   to their conversation instead if there is one.
 //!
+//! Friends live here too, above the list (`friends.rs`); `/friends` just
+//! comes here. Wide screens also open the list in the side panel from the
+//! top bar (`MessagesPanel`, in `ui::panels`).
+//!
 //! The list is loaded once by the layout and shared (`InboxState`), so
 //! opening a conversation doesn't reload it, and what happens in one (a
 //! reply, an accepted request) shows in the list straight away. It's
@@ -17,9 +21,11 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+mod friends;
 mod new;
 mod thread;
 
+use friends::FriendsSection;
 pub use new::NewMessage;
 pub use thread::Thread;
 
@@ -29,9 +35,7 @@ use crate::{
     ui::{
         Route,
         components::{Avatar, Redirect, TopBar, ago},
-        error_text,
-        pages::FeedQuery,
-        sleep,
+        error_text, sleep,
     },
 };
 
@@ -112,7 +116,7 @@ pub fn MessagesLayout() -> Element {
             };
             rsx! {
                 document::Title { "Messages · SandHouse" }
-                TopBar { query: FeedQuery::default() }
+                TopBar {}
                 div { class: "dm-page", {body} }
             }
         }
@@ -142,7 +146,7 @@ fn MessagesShell(me: Uuid, initial: Vec<ConversationSummary>) -> Element {
     rsx! {
         document::Title { "Messages · SandHouse" }
         // Inside the provider, so its badge counts from this list.
-        TopBar { query: FeedQuery::default() }
+        TopBar {}
         div { class: "dm-page",
             div { class: "dm-shell", "data-view": view,
                 InboxList { folder }
@@ -170,7 +174,9 @@ fn InboxList(folder: Folder) -> Element {
         aside { class: "dm-side", "aria-label": "Conversations",
             div { class: "dm-side-head",
                 h1 { "Messages" }
-                FriendsLink {}
+            }
+            if folder == Folder::Messages {
+                FriendsSection {}
             }
             nav { class: "dm-tabs", "aria-label": "Folders",
                 Link {
@@ -213,22 +219,6 @@ fn InboxList(folder: Folder) -> Element {
     }
 }
 
-/// Friends live behind Messages now, so friend requests are counted here
-/// (and in the top bar's Messages badge).
-#[component]
-fn FriendsLink() -> Element {
-    let counts = use_server_future(|| async { api::conversations::inbox_counts().await.ok().flatten() })?;
-    let waiting = counts.read().flatten().map_or(0, |counts| counts.friend_requests);
-    rsx! {
-        Link { class: "button button-ghost button-small", to: Route::Friends {},
-            "Friends"
-            if waiting > 0 {
-                span { class: "dm-count", "aria-label": "{waiting} friend requests", "{waiting}" }
-            }
-        }
-    }
-}
-
 #[component]
 fn InboxRow(summary: ConversationSummary, me: Uuid, active: bool) -> Element {
     let name = summary.with.display_name().to_owned();
@@ -263,12 +253,86 @@ fn InboxRow(summary: ConversationSummary, me: Uuid, active: bool) -> Element {
     }
 }
 
+/// The conversations in the side panel (`ui::panels`): friends, then the
+/// list, with Requests a tab away. A row opens the conversation's page.
+#[component]
+pub(crate) fn MessagesPanel() -> Element {
+    let mut loaded = use_resource(|| async {
+        let me = api::current_user().await.map_err(|err| err.to_string())?.map(|user| user.id);
+        let list = api::conversations::list_conversations().await.map_err(|err| error_text(&err))?;
+        Ok::<_, String>((me, list))
+    });
+    use_future(move || async move {
+        loop {
+            sleep(LIST_POLL_MS).await;
+            loaded.restart();
+        }
+    });
+    let mut folder = use_signal(|| Folder::Messages);
+
+    let (me, list) = match &*loaded.read() {
+        None => return rsx! { p { class: "feed-note", "Loading…" } },
+        Some(Err(err)) => return rsx! { p { class: "feed-note feed-error", "Couldn't load your messages: {err}" } },
+        Some(Ok((None, _))) => return rsx! {
+            p { class: "feed-note",
+                Link { to: Route::SignIn { error: String::new() }, "Sign in" }
+                " to see your messages."
+            }
+        },
+        Some(Ok((Some(me), list))) => (*me, list.clone()),
+    };
+    let requests = list.iter().filter(|row| row.folder == Folder::Requests).count();
+    let rows: Vec<ConversationSummary> = list.into_iter().filter(|row| row.folder == folder()).collect();
+
+    rsx! {
+        div { class: "dm-panel",
+            if folder() == Folder::Messages {
+                FriendsSection {}
+            }
+            nav { class: "dm-tabs", "aria-label": "Folders",
+                button {
+                    class: if folder() == Folder::Messages { "dm-tab dm-tab-active" } else { "dm-tab" },
+                    r#type: "button",
+                    onclick: move |_| folder.set(Folder::Messages),
+                    "Messages"
+                }
+                button {
+                    class: if folder() == Folder::Requests { "dm-tab dm-tab-active" } else { "dm-tab" },
+                    r#type: "button",
+                    onclick: move |_| folder.set(Folder::Requests),
+                    "Requests"
+                    if requests > 0 {
+                        span { class: "dm-count", "{requests}" }
+                    }
+                }
+            }
+            if rows.is_empty() {
+                p { class: "dm-empty",
+                    if folder() == Folder::Requests { "No message requests." } else { "No conversations yet." }
+                }
+            } else {
+                ul { class: "dm-rows",
+                    for row in rows {
+                        li { key: "{row.id}", InboxRow { active: false, me, summary: row } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `/friends`, from before friends moved into Messages.
+#[component]
+pub fn Friends() -> Element {
+    rsx! { Redirect { to: Route::Inbox {} } }
+}
+
 /// `/messages`: the Messages folder, nothing open.
 #[component]
 pub fn Inbox() -> Element {
     rsx! {
         div { class: "dm-placeholder",
-            p { "Pick a conversation, or message someone from their profile." }
+            p { "Pick a conversation, or a friend to message." }
         }
     }
 }

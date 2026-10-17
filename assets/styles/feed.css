@@ -1,10 +1,56 @@
 .feed { max-width: 680px; margin: 0 auto; padding: 20px 0 48px; }
+.feed-people { max-width: 980px; }
 
-.filters { margin-bottom: 16px; }
-/* Wraps onto more rows rather than scrolling chips out of sight. */
+/* ---- The bar under the top bar: Posts | People, search, kinds ----
+   Full-bleed like the top bar, sticking under it, its content as wide as
+   the feed below. */
+.discover-bar {
+  position: sticky;
+  top: var(--topbar-h);
+  z-index: 9;
+  margin: 0 calc(-1 * var(--gutter));
+  padding: 10px var(--gutter) 8px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+}
+.discover-bar-inner { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+:root:has(.feed-people) .discover-bar-inner { max-width: 980px; }
+.discover-row { display: flex; align-items: center; gap: 10px; }
+.discover-row .search { flex: 1; min-width: 0; }
+
+/* Two icon buttons in one pill, the current one raised. */
+.view-toggle {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--layer);
+}
+.view-button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+}
+.view-button:hover { color: var(--text); background: var(--layer-hover); }
+.view-button-on, .view-button-on:hover { background: var(--surface); color: var(--accent); box-shadow: var(--shadow-raised); }
+.view-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Phones: the top bar wraps, so the bar can't know its height; it scrolls
+   away with the page instead of sticking. */
+@media (max-width: 720px) {
+  .discover-bar { position: static; }
+}
+/* One row, scrolling sideways when there are more than fit. */
 .chips {
   display: flex;
-  flex-wrap: wrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 6px;
   list-style: none;
   margin: 0;
@@ -24,6 +70,9 @@
 }
 .chip:hover { color: var(--text); background: var(--layer-hover); }
 .chip-active, .chip-active:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.chips::-webkit-scrollbar { display: none; }
+.chips li { flex: none; }
+.chip-clear { border-style: dashed; color: var(--accent); }
 
 .posts { display: flex; flex-direction: column; gap: 12px; }
 
@@ -34,83 +83,3 @@
 .feed-empty a { color: var(--accent); font-weight: 500; }
 .feed-more { display: block; margin: 20px auto 0; }
 .feed-more:disabled { opacity: 0.6; }
-
-/* ---- Wide screens: a side panel for search and filters ----
-   Fixed to the window's right edge under the top bar, above the page, so
-   the feed stays put whether the panel is open or folded
-   to a thin rail. It only shows once the window is wide enough that it
-   can't cover the feed, which is centered right of the shell's rail: the
-   rail (76px) + half of what's left + half the feed (340px) + a gap + the
-   panel (280px).
-   Narrower, the top bar's search and the chips above the feed take over;
-   the same breakpoint is in top_bar.css. */
-.feed-side { display: none; }
-
-@media (min-width: 1360px) {
-  .filters { display: none; }
-
-  .feed-side {
-    display: block;
-    position: fixed;
-    top: var(--topbar-h);
-    right: 0;
-    bottom: 0;
-    z-index: 5;
-    width: 280px;
-    overflow-y: auto;
-    background: var(--bg);
-    border-left: 1px solid var(--border);
-    padding: 16px 16px 24px;
-  }
-  .feed-layout-collapsed .feed-side { width: 48px; padding: 16px 0; }
-}
-
-.feed-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
-.feed-layout-collapsed .feed-side-head { justify-content: center; }
-.feed-side-title { font-size: 14px; font-weight: 600; color: var(--muted); }
-
-.side-toggle {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--placeholder);
-  cursor: pointer;
-}
-.side-toggle:hover { background: var(--layer-hover); color: var(--text); }
-.side-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.side-toggle-icon { transition: transform 0.15s ease; }
-.feed-layout-collapsed .side-toggle-icon { transform: rotate(180deg); }
-.side-toggle-dot {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-.feed-side-body { display: flex; flex-direction: column; gap: 20px; }
-.feed-side-body[hidden] { display: none; }
-
-.side-heading { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--placeholder); margin: 0 0 6px 8px; }
-.side-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
-.side-item {
-  display: flex;
-  align-items: center;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  font-size: 14px;
-  color: var(--text-2);
-}
-.side-item:hover { background: var(--layer-hover); color: var(--text); }
-.side-item-active, .side-item-active:hover { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
-.side-clear { font-size: 13px; color: var(--accent); padding: 0 8px; }
-.side-clear:hover { text-decoration: underline; }

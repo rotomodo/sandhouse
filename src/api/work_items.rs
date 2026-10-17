@@ -9,6 +9,7 @@ use crate::models::work_item::{WorkItem, WorkItemInput, WorkItemState};
 #[cfg(feature = "server")]
 use crate::{
     api::boards::ensure_member,
+    models::inbox::NoticeKind,
     server::{
         auth::session::CurrentUser,
         db,

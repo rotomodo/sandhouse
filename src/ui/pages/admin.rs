@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::{
     api,
     models::safety::{ReportTarget, ReportView},
-    ui::{Route, components::{Footer, TopBar, ago}, error_text, pages::FeedQuery},
+    ui::{Route, components::{Footer, TopBar, ago}, error_text},
 };
 
 #[component]
@@ -41,7 +41,7 @@ pub fn Admin() -> Element {
 
     rsx! {
         document::Title { "Admin · SandHouse" }
-        TopBar { query: FeedQuery::default() }
+        TopBar {}
         main { class: "admin-page",
             h1 { "Admin" }
             {body}

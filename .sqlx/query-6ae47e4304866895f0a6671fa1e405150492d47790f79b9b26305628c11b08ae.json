@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notifications WHERE board_id = $1 AND actor_id = $2 AND kind = 'join_request'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6ae47e4304866895f0a6671fa1e405150492d47790f79b9b26305628c11b08ae"
+}

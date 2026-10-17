@@ -149,11 +149,11 @@ pub fn BoardLayout(id: Uuid) -> Element {
     // usual one.
     match &*loaded.read() {
         None => rsx! {
-            TopBar { query: FeedQuery::default() }
+            TopBar {}
             p { class: "feed-note", "Loading…" }
         },
         Some(Err((true, _))) => rsx! {
-            TopBar { query: FeedQuery::default() }
+            TopBar {}
             document::Title { "No such board · SandHouse" }
             main { class: "board-page",
                 div { class: "feed-empty",
@@ -163,7 +163,7 @@ pub fn BoardLayout(id: Uuid) -> Element {
             }
         },
         Some(Err((_, err))) => rsx! {
-            TopBar { query: FeedQuery::default() }
+            TopBar {}
             p { class: "feed-note feed-error", "Couldn't load this board: {err}" }
         },
         // Keyed, so moving to another board starts fresh.
@@ -171,7 +171,7 @@ pub fn BoardLayout(id: Uuid) -> Element {
             BoardFrame { key: "{board.id}", board: board.clone(), nav: nav.clone() }
         },
         Some(Ok((board, None))) => rsx! {
-            TopBar { query: FeedQuery::default() }
+            TopBar {}
             main { class: "board-page", BoardView { key: "{board.id}", board: board.clone() } }
             Footer {}
         },

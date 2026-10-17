@@ -1,0 +1,89 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.id, n.kind, n.board_id, b.name AS board_name, n.created_at, n.read_at,\n                  a.id AS \"a_id?\", a.username AS \"a_username?\", a.avatar_url AS a_avatar_url,\n                  w.number AS \"w_number?\", w.title AS \"w_title?\",\n                  CASE n.kind\n                      WHEN 'join_request' THEN EXISTS (\n                          SELECT 1 FROM board_members m\n                          WHERE m.board_id = n.board_id AND m.user_id = n.actor_id\n                            AND m.joined_at IS NULL AND m.declined_at IS NULL)\n                      WHEN 'board_invite' THEN EXISTS (\n                          SELECT 1 FROM board_invites i WHERE i.board_id = n.board_id AND i.user_id = n.user_id)\n                      ELSE false\n                  END AS \"pending!\"\n           FROM notifications n\n           JOIN boards b ON b.id = n.board_id\n           LEFT JOIN users a ON a.id = n.actor_id\n           LEFT JOIN work_items w ON w.id = n.work_item_id\n           WHERE n.user_id = $1\n             AND NOT EXISTS (\n                 SELECT 1 FROM user_blocks ub\n                 WHERE (ub.blocker_id = $1 AND ub.blocked_id = n.actor_id)\n                    OR (ub.blocker_id = n.actor_id AND ub.blocked_id = $1))\n           ORDER BY n.created_at DESC, n.id\n           LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "board_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "read_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "a_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "a_username?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "a_avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "w_number?",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 10,
+        "name": "w_title?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "pending!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "f277272e13c64a3219d6a6228f4595c468b5eb187e52ddf573c15c48f121cd0a"
+}

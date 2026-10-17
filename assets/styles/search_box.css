@@ -1,8 +1,11 @@
-/* The search field itself; where it sits is up to the top bar or the
-   feed's side panel. */
+/* Discover's search field (components::SearchBox), in the bar under the
+   top bar. The icon sits inside the field, on the left. */
+.search { position: relative; display: flex; align-items: center; }
+.search > .icon { position: absolute; left: 10px; color: var(--placeholder); pointer-events: none; }
 .search input {
   width: 100%;
-  padding: 7px 12px;
+  height: 36px;
+  padding: 0 12px 0 34px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--layer);

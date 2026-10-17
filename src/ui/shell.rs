@@ -17,7 +17,8 @@
 //! The boards you're on are loaded once here and shared (`MyBoardsState`),
 //! for the rail, the board page's switcher and the boards list. So is the
 //! voice channel you're in (`ui::voice`), so you stay in it as you move
-//! around.
+//! around, and the side panel Messages and the inbox open in on wide
+//! screens (`ui::panels`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -33,6 +34,7 @@ use crate::{
         },
         history::{RouteTrail, Trail},
         pages::{FeedQuery, provide_feed_memory},
+        panels::{PanelHost, provide_panels},
         voice::use_voice_provider,
     },
 };
@@ -118,11 +120,14 @@ pub fn Shell() -> Element {
     // page you came from.
     provide_feed_memory();
     use_context_provider(|| Trail { prev: Signal::new(None) });
+    // Messages and the inbox on wide screens, and the top bar's dots.
+    provide_panels();
 
     rsx! {
         RouteTrail {}
         Rail {}
         Outlet::<Route> {}
+        PanelHost {}
         SpaceBar {}
     }
 }

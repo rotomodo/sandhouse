@@ -32,7 +32,6 @@ use crate::{
         Route,
         components::{Redirect, TopBar},
         error_text,
-        pages::FeedQuery,
     },
 };
 
@@ -66,7 +65,7 @@ pub fn AccountLayout() -> Element {
 
     rsx! {
         document::Title { "Your account · SandHouse" }
-        TopBar { query: FeedQuery::default() }
+        TopBar {}
         div { class: "account-page", {body} }
     }
 }

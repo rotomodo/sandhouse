@@ -155,3 +155,21 @@ pub const SLIDERS: &[&str] = &["M3.5 6h6", "M13.5 6h3", "M3.5 14h3", "M10.5 14h6
 
 /// A door with an arrow out: log out.
 pub const LOG_OUT: &[&str] = &["M8 16.5H5a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1h3", "M13 13.5 16.5 10 13 6.5", "M16.5 10h-9"];
+
+/// A tray: the inbox, for what happened on your boards.
+pub const INBOX: &[&str] = &[
+    "M3.5 11.5h3.75l1.25 2h3l1.25-2h3.75",
+    "M5.6 4.5h8.8a1 1 0 0 1 .95.68l1.65 5.07v4.75a1 1 0 0 1-1 1h-12a1 1 0 0 1-1-1v-4.75l1.65-5.07a1 1 0 0 1 .95-.68Z",
+];
+
+/// Two stacked cards: posts.
+pub const POSTS: &[&str] = &[
+    "M4.5 3.5h11a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z",
+    "M4.5 11.5h11a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z",
+];
+
+/// A magnifying glass: search.
+pub const SEARCH: &[&str] = &["M9 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z", "M16.5 16.5 13.3 13.3"];
+
+/// An arrow out of a box: open in its own page.
+pub const LINK_OUT: &[&str] = &["M11.5 3.5h5v5", "M16.5 3.5 9.5 10.5", "M14.5 11.5v4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h4"];

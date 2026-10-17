@@ -1,0 +1,131 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id, u.username, u.avatar_url, u.bio,\n                  COALESCE(i.kinds, '{}') AS \"kinds!: Vec<PostKind>\",\n                  COALESCE(i.tags, '{}') AS \"tags!\",\n                  (SELECT count(*) FROM posts p WHERE p.author_id = u.id AND p.status = 'open') AS \"open_posts!\",\n                  f.requested_by AS \"requested_by?\", f.accepted_at\n           FROM users u\n           LEFT JOIN user_interests i ON i.user_id = u.id\n           LEFT JOIN user_embeddings e ON e.user_id = u.id AND e.model = $1\n           LEFT JOIN friendships f ON f.user_low = LEAST(u.id, $2) AND f.user_high = GREATEST(u.id, $2)\n           WHERE u.username IS NOT NULL\n             AND u.suspended_at IS NULL\n             AND ($2::uuid IS NULL OR u.id <> $2)\n             AND NOT EXISTS (\n                 SELECT 1 FROM user_blocks ub\n                 WHERE (ub.blocker_id = $2 AND ub.blocked_id = u.id)\n                    OR (ub.blocker_id = u.id AND ub.blocked_id = $2))\n             AND ($4::post_kind IS NULL\n                  OR $4 = ANY(i.kinds)\n                  OR EXISTS (SELECT 1 FROM posts p WHERE p.author_id = u.id AND p.status = 'open' AND p.kind = $4))\n             AND ($5 = ''\n                  OR u.username ILIKE $6\n                  OR u.bio ILIKE $6\n                  OR lower($5) = ANY(SELECT lower(tag) FROM unnest(i.tags) AS tag)\n                  OR ($7::halfvec IS NOT NULL AND e.embedding <=> $7 < $8))\n           ORDER BY (e.embedding <=> $3) ASC NULLS LAST, u.created_at DESC, u.id\n           LIMIT $9",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "bio",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "kinds!: Vec<PostKind>",
+        "type_info": {
+          "Custom": {
+            "name": "post_kind[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "post_kind",
+                  "kind": {
+                    "Enum": [
+                      "passion",
+                      "school",
+                      "research",
+                      "art",
+                      "music",
+                      "game",
+                      "travel",
+                      "startup",
+                      "contract",
+                      "other"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "tags!",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 6,
+        "name": "open_posts!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 7,
+        "name": "requested_by?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "accepted_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        {
+          "Custom": {
+            "name": "halfvec",
+            "kind": "Simple"
+          }
+        },
+        {
+          "Custom": {
+            "name": "post_kind",
+            "kind": {
+              "Enum": [
+                "passion",
+                "school",
+                "research",
+                "art",
+                "music",
+                "game",
+                "travel",
+                "startup",
+                "contract",
+                "other"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "halfvec",
+            "kind": "Simple"
+          }
+        },
+        "Float8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null,
+      false,
+      true
+    ]
+  },
+  "hash": "075f295e87c77b08271a5c596473087a6ff47c5fede2c46a2b05582abc88e851"
+}

@@ -5,12 +5,13 @@ use dioxus::prelude::*;
 mod components;
 mod history;
 mod pages;
+mod panels;
 mod shell;
 mod voice;
 
 use crate::{api, models::account::Theme};
 use pages::{
-    Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, Boards, Feed, FeedQuery, ForgotPassword, Friends, Inbox, MessagesLayout, NewBoard, NewMessage, NewPost, PostPage,
+    Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, Boards, Feed, FeedQuery, ForgotPassword, Friends, Inbox, InboxPage, MessagesLayout, NewBoard, NewMessage, NewPost, PostPage,
     NotFound, Preferences, Profile, Requests, ResetPassword, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Welcome, Wiki, WikiPage, WikiTrash, WorkItemPage, WorkItems,
 };
 use shell::{Home, Shell};
@@ -45,7 +46,9 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/compose.css"),
     asset!("/assets/styles/welcome.css"),
     asset!("/assets/styles/messages.css"),
-    asset!("/assets/styles/friends.css"),
+    asset!("/assets/styles/inbox.css"),
+    asset!("/assets/styles/panels.css"),
+    asset!("/assets/styles/people.css"),
     asset!("/assets/styles/board.css"),
     asset!("/assets/styles/markdown.css"),
     asset!("/assets/styles/channel.css"),
@@ -90,8 +93,11 @@ enum Route {
         #[end_layout]
         #[route("/admin")]
         Admin {},
+        // Friends are in Messages now; this keeps old links working.
         #[route("/friends")]
         Friends {},
+        #[route("/inbox")]
+        InboxPage {},
         #[route("/boards")]
         Boards {},
         #[route("/boards/new")]

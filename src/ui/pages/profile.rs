@@ -48,7 +48,7 @@ pub fn Profile(handle: String) -> Element {
     };
 
     rsx! {
-        TopBar { query: FeedQuery::default() }
+        TopBar {}
         main { class: "profile-page", {body} }
         Footer {}
     }

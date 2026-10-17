@@ -1,11 +1,10 @@
-//! The sticky bar on top of the feed: brand, search, messages, and who's
-//! signed in, whose avatar opens a menu of their settings pages and Log
-//! out. On wide screens search
-//! moves to the feed's side panel instead. Friends are reached from
-//! Messages. The rail's corner button sits at this bar's left end (see
+//! The sticky bar on top of every page: the brand, Post, Messages, the
+//! inbox, and who's signed in, whose avatar opens a menu of their settings
+//! pages and Log out. Search is Discover's own (`pages::feed`); friends are
+//! in Messages. The rail's corner button sits at this bar's left end (see
 //! `ui::shell`).
 //!
-//! Inside a board (for its members) it's `BoardBar` instead: no search or
+//! Inside a board (for its members) it's `BoardBar` instead: no
 //! Post, and the board's own things (who's active, an invite link) in their
 //! place.
 
@@ -14,34 +13,25 @@ use dioxus::prelude::*;
 use crate::{
     api,
     models::{
-        conversation::{Folder, InboxCounts},
+        conversation::Folder,
         user::{PublicUser, User},
     },
     ui::{
         Route,
         components::{
-            Avatar, Brand, Dropdown, DropdownLink, DropdownSeparator, SearchBox,
+            Avatar, Brand, Dropdown, DropdownLink, DropdownSeparator,
             icon::{self, Icon},
         },
-        pages::{FeedQuery, try_use_inbox},
-        sleep,
+        pages::try_use_inbox,
+        panels::{Panel, use_panels},
     },
 };
 
-/// How often the badges check for news, in milliseconds.
-const BADGE_POLL_MS: u32 = 30_000;
-
 #[component]
-pub fn TopBar(query: FeedQuery) -> Element {
+pub fn TopBar() -> Element {
     rsx! {
         header { class: "topbar",
             Brand {}
-            // Keyed so it shows the new text after navigating, say on
-            // "Clear search and filters". In a list of one, since Dioxus
-            // ignores the key of a lone component.
-            for query in [query] {
-                SearchBox { key: "{query.text}", query }
-            }
             AccountMenu {}
         }
         VerifyEmailBanner {}
@@ -161,36 +151,59 @@ fn UserMenu(user: User) -> Element {
     }
 }
 
-/// Messages, with a count of what's waiting: unread conversations, message
-/// requests and friend requests (the friends page is a link from Messages).
+/// Messages and the inbox, each with a dot when something's waiting:
+/// Messages for people writing to you (unread conversations, message and
+/// friend requests), the inbox for what happened on your boards. On wide
+/// screens they open the side panel (`ui::panels`); narrower, their pages.
 #[component]
 fn InboxLinks() -> Element {
+    // Resolved during server rendering, so the dots arrive with the page;
+    // the shell keeps them fresh after that.
     let loaded = use_server_future(|| async { api::conversations::inbox_counts().await.ok().flatten() })?;
-    let mut polled = use_signal(|| None::<InboxCounts>);
-    use_future(move || async move {
-        loop {
-            sleep(BADGE_POLL_MS).await;
-            if let Ok(Some(counts)) = api::conversations::inbox_counts().await {
-                polled.set(Some(counts));
-            }
-        }
-    });
+    let panels = use_panels();
+    let polled = panels.and_then(|panels| panels.counts.cloned());
 
-    let mut counts = polled().or_else(|| loaded.read().flatten()).unwrap_or_default();
+    let mut counts = polled.or_else(|| loaded.read().flatten()).unwrap_or_default();
     // On the messages pages, count from the list on screen so the two agree.
     if let Some(inbox) = try_use_inbox() {
         let list = inbox.list.read();
         counts.unread = list.iter().filter(|row| row.folder == Folder::Messages && row.unread_count > 0).count() as i64;
         counts.requests = list.iter().filter(|row| row.folder == Folder::Requests).count() as i64;
     }
-    let waiting = counts.unread + counts.requests + counts.friend_requests;
 
     rsx! {
-        Link { class: "nav-icon", to: Route::Inbox {}, title: "Messages",
-            "aria-label": if waiting > 0 { format!("Messages ({waiting} new)") } else { "Messages".to_owned() },
-            Icon { paths: icon::CHAT }
-            if waiting > 0 {
-                span { class: "nav-badge", "{waiting}" }
+        PanelButton { panel: Panel::Messages, to: Route::Inbox {}, icon: icon::CHAT, label: "Messages", waiting: counts.messages() > 0 }
+        PanelButton { panel: Panel::Inbox, to: Route::InboxPage {}, icon: icon::INBOX, label: "Inbox", waiting: counts.inbox > 0 }
+    }
+}
+
+/// One of the top bar's panel buttons: a link to the page, which wide
+/// screens swap for a button that opens the side panel (see top_bar.css).
+#[component]
+fn PanelButton(panel: Panel, to: Route, icon: &'static [&'static str], label: &'static str, waiting: bool) -> Element {
+    let panels = use_panels();
+    let open = panels.is_some_and(|panels| *panels.open.read() == Some(panel));
+    let aria = if waiting { format!("{label} (new)") } else { label.to_owned() };
+
+    rsx! {
+        Link { class: if panels.is_some() { "nav-icon nav-narrow" } else { "nav-icon" }, to, title: label, "aria-label": "{aria}",
+            Icon { paths: icon }
+            if waiting {
+                span { class: "nav-dot" }
+            }
+        }
+        if let Some(panels) = panels {
+            button {
+                class: if open { "nav-icon nav-wide nav-icon-open" } else { "nav-icon nav-wide" },
+                r#type: "button",
+                title: label,
+                "aria-label": "{aria}",
+                "aria-expanded": open,
+                onclick: move |_| panels.toggle(panel),
+                Icon { paths: icon }
+                if waiting {
+                    span { class: "nav-dot" }
+                }
             }
         }
     }

@@ -397,4 +397,30 @@ INSERT INTO board_pages (id, board_id, parent_id, title, body, created_by, updat
      now() - interval '6 days', now() - interval '6 days', now() - interval '1 day', '5eed0000-0000-4000-8000-000000000001')
 ON CONFLICT DO NOTHING;
 
+-- maya's inbox: the two requests to join her puzzle board waiting above,
+-- user 3 joining it, a work item on the capstone board, and an invite onto
+-- user 3's invoicing board.
+INSERT INTO board_invites (board_id, user_id, invited_by, created_at) VALUES
+    ('5eed0006-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000001',
+     '5eed0000-0000-4000-8000-000000000003', now() - interval '3 hours')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO notifications (id, user_id, kind, board_id, actor_id, work_item_id, created_at, read_at) VALUES
+    ('5eed000b-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001', 'member_joined',
+     '5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', NULL,
+     now() - interval '36 hours', now() - interval '30 hours'),
+    ('5eed000b-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000001', 'work_item',
+     '5eed0006-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000002', '5eed0009-0000-4000-8000-000000000007',
+     now() - interval '5 days', now() - interval '4 days'),
+    ('5eed000b-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000001', 'join_request',
+     '5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000005', NULL,
+     now() - interval '5 hours', NULL),
+    ('5eed000b-0000-4000-8000-000000000004', '5eed0000-0000-4000-8000-000000000001', 'board_invite',
+     '5eed0006-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003', NULL,
+     now() - interval '3 hours', NULL),
+    ('5eed000b-0000-4000-8000-000000000005', '5eed0000-0000-4000-8000-000000000001', 'join_request',
+     '5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000002', NULL,
+     now() - interval '2 hours', NULL)
+ON CONFLICT DO NOTHING;
+
 COMMIT;

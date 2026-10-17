@@ -53,7 +53,7 @@ pub fn Boards() -> Element {
 
     rsx! {
         document::Title { "Your boards · SandHouse" }
-        TopBar { query: FeedQuery::default() }
+        TopBar {}
         main { class: "boards-page",
             div { class: "boards-head",
                 h1 { "Your boards" }

@@ -73,7 +73,7 @@ pub fn PostPage(id: Uuid) -> Element {
     };
 
     rsx! {
-        TopBar { query: FeedQuery::default() }
+        TopBar {}
         main { class: "post-page",
             BackButton { fallback: Route::Feed { query: FeedQuery::default() } }
             {body}

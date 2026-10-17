@@ -1,8 +1,9 @@
-//! `/discover`: a feed of open posts with search and filters, the Discover
-//! half of the app (see `ui::shell`). No landing page: someone new arrives
-//! here, in the middle of what people want to do. Signed in and unfiltered,
-//! it opens on what's picked for you (see `PostList`), which what you told
-//! `/welcome` feeds.
+//! `/discover`: open posts, or people (`?view=people`, `people.rs`), with
+//! search and the kinds in a bar under the top bar; the Discover half of
+//! the app (see `ui::shell`). No landing page: someone new arrives here, in
+//! the middle of what people want to do. Signed in and unfiltered, posts
+//! open on what's picked for you (see `PostList`), which what you told
+//! `/welcome` feeds; people, on who's nearest you.
 
 use std::collections::HashSet;
 
@@ -11,12 +12,12 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 mod memory;
+mod people;
 mod query;
-mod side;
 
 pub(crate) use memory::{SavedFeed, provide_feed_memory, use_feed_memory};
-pub use query::FeedQuery;
-use side::SidePanel;
+use people::PeopleList;
+pub use query::{FeedQuery, FeedView};
 
 use crate::{
     api::{self, posts::PAGE_SIZE},
@@ -26,44 +27,86 @@ use crate::{
     },
     ui::{
         Route,
-        components::{Footer, PostCard, TopBar},
+        components::{
+            Footer, PostCard, SearchBox, TopBar,
+            icon::{self, Icon},
+        },
         history,
     },
 };
 
 #[component]
 pub fn Feed(query: FeedQuery) -> Element {
-    // Only the wide layout shows the side panel; it starts open on every
-    // visit.
-    let side_open = use_signal(|| true);
+    let people = query.view == FeedView::People;
 
     rsx! {
-        TopBar { query: query.clone() }
-        // The side panel is fixed to the window's edge (see feed.css), so the
-        // feed stays centered either way; the class only folds the panel.
-        div { class: if side_open() { "feed-layout" } else { "feed-layout feed-layout-collapsed" },
-            main { class: "feed",
-                Filters { query: query.clone() }
-                // Keyed on the query, so a new search starts from a fresh
-                // first page instead of appending to the old one. Dioxus
-                // only looks at keys among a list's items, hence the list of
-                // one; a key on a lone component is ignored, and the old
-                // results would stay.
+        TopBar {}
+        DiscoverBar { query: query.clone() }
+        main { class: if people { "feed feed-people" } else { "feed" },
+            // Keyed on the query, so a new search starts from a fresh first
+            // page instead of appending to the old one. Dioxus only looks
+            // at keys among a list's items, hence the lists of one; a key on
+            // a lone component is ignored, and the old results would stay.
+            if people {
+                for query in [query.clone()] {
+                    PeopleList { key: "{query}", query }
+                }
+            } else {
                 for query in [query.clone()] {
                     PostList { key: "{query}", query }
                 }
             }
-            Footer {}
-            SidePanel { query, open: side_open }
+        }
+        Footer {}
+    }
+}
+
+/// Under the top bar: Posts or People, search, and the kinds.
+#[component]
+fn DiscoverBar(query: FeedQuery) -> Element {
+    rsx! {
+        div { class: "discover-bar",
+            div { class: "discover-bar-inner",
+                div { class: "discover-row",
+                    nav { class: "view-toggle", "aria-label": "Show",
+                        ViewButton { query: query.clone(), view: FeedView::Posts, icon: icon::POSTS, label: "Posts" }
+                        ViewButton { query: query.clone(), view: FeedView::People, icon: icon::PEOPLE, label: "People" }
+                    }
+                    // Keyed so it shows the new text after navigating, say
+                    // on "Clear". In a list of one, since Dioxus ignores the
+                    // key of a lone component.
+                    for query in [query.clone()] {
+                        SearchBox { key: "{query.view:?}-{query.text}", query }
+                    }
+                }
+                Filters { query }
+            }
         }
     }
 }
 
-/// The kind chips above the feed, for screens too narrow for the side panel.
+/// One half of the Posts | People switch: an icon, named on hover.
+#[component]
+fn ViewButton(query: FeedQuery, view: FeedView, icon: &'static [&'static str], label: &'static str) -> Element {
+    let on = query.view == view;
+    rsx! {
+        Link {
+            class: if on { "view-button view-button-on" } else { "view-button" },
+            // Link marks the current one with aria-current="page" itself.
+            to: Route::Feed { query: query.with_view(view) },
+            title: label,
+            "aria-label": label,
+            Icon { paths: icon, size: 18 }
+        }
+    }
+}
+
+/// The kinds, as chips, and Clear once anything's narrowed.
 #[component]
 fn Filters(query: FeedQuery) -> Element {
+    let label = if query.view == FeedView::People { "Filter people" } else { "Filter posts" };
     rsx! {
-        nav { class: "filters", "aria-label": "Filter posts",
+        nav { class: "filters", "aria-label": label,
             ul { class: "chips",
                 li {
                     Chip {
@@ -78,6 +121,13 @@ fn Filters(query: FeedQuery) -> Element {
                             to: query.with_kind(Some(kind)),
                             active: query.kind == Some(kind),
                             label: kind.label(),
+                        }
+                    }
+                }
+                if query.is_filtered() {
+                    li {
+                        Link { class: "chip chip-clear", to: Route::Feed { query: FeedQuery { view: query.view, ..Default::default() } },
+                            "Clear"
                         }
                     }
                 }

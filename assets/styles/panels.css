@@ -1,0 +1,46 @@
+/* The side panel (ui::panels): Messages or the inbox, on the right under
+   the top bar, over the page. Wide screens only; the same breakpoint is in
+   top_bar.css, where narrower screens' buttons go to the pages instead. */
+.side-panel { display: none; }
+@media (min-width: 1100px) {
+  .side-panel {
+    position: fixed;
+    top: var(--topbar-h);
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    width: 400px;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    box-shadow: -8px 0 24px -12px var(--shadow-tint);
+    animation: side-panel-in 0.14s ease-out;
+  }
+  .side-panel:focus { outline: none; }
+}
+@keyframes side-panel-in { from { transform: translateX(16px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .side-panel { animation: none; } }
+
+.side-panel-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 12px 12px 12px 18px; border-bottom: 1px solid var(--border); }
+.side-panel-head h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 600; }
+.side-panel-page,
+.side-panel-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.side-panel-page:hover,
+.side-panel-close:hover { background: var(--layer-hover); color: var(--text); }
+.side-panel-page:focus-visible,
+.side-panel-close:focus-visible { outline: 2px solid var(--accent); }
+.side-panel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.side-panel-body .dm-tabs { margin: 0 12px; }
+.side-panel-body .dm-rows { padding: 4px 6px 12px; }
