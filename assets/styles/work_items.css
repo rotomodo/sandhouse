@@ -1,8 +1,7 @@
 /* Work items: list, kanban and one item (ui::pages::board::work_items, work_item).
 
    Plane's look: state and priority icons in their own colors, properties
-   as small pills. A pill is the visible face of a native <select> laid
-   over it, invisible, so it opens the platform's own picker. */
+   as small pills, which open menus (dropdown.css). */
 
 /* Plane's state-group and priority colors, light then dark. The only
    literal colors outside base.css; see the note there. */
@@ -107,7 +106,7 @@
 .wi-empty h2 { font-size: 16px; }
 .wi-empty p { margin: 0 0 6px; color: var(--muted); font-size: 14px; }
 
-/* Pills: icon, then a label, with the select on top. */
+/* Pills: icon, then a label; most open a menu (components::Dropdown). */
 .wi-props { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 8px; }
 .wi-pill {
   position: relative;
@@ -126,24 +125,18 @@
   line-height: 1;
   white-space: nowrap;
 }
-.wi-pill:has(select):hover { border-color: var(--muted); }
-.wi-pill:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wi-pill.dropdown-trigger:hover,
+.wi-pill.dropdown-trigger[aria-expanded="true"] { border-color: var(--muted); }
+.wi-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .wi-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .wi-pill-compact { padding: 0 3px; }
 .wi-pill-compact .wi-pill-text { display: none; }
-.wi-pill-select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-  /* 16px stops iOS zooming in when it opens. */
-  font-size: 16px;
-}
 .wi-pill .avatar-img { width: 16px; height: 16px; border-radius: 50%; }
-.wi-pill-assignee.wi-pill-compact:has(.avatar-img) { padding: 0; border-color: transparent; border-radius: 50%; background: none; }
+/* Just the avatar: a circle as tall as the other pills, so its focus ring
+   is one too. */
+.wi-pill-assignee.wi-pill-compact:has(.avatar-img) { justify-content: center; width: 22px; padding: 0; border-color: transparent; border-radius: 50%; background: none; }
+.wi-pill-assignee.wi-pill-compact:has(.avatar-img):hover,
+.wi-pill-assignee.wi-pill-compact:has(.avatar-img)[aria-expanded="true"] { border-color: transparent; background: var(--layer-hover); }
 .wi-pill-urgent { border-color: color-mix(in srgb, var(--wi-urgent) 45%, transparent); background: color-mix(in srgb, var(--wi-urgent) 10%, var(--surface)); }
 .wi-pill-overdue { border-color: color-mix(in srgb, var(--down) 50%, transparent); color: var(--down); }
 

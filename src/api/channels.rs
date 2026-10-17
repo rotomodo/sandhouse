@@ -51,7 +51,8 @@ pub async fn delete_channel(board: Uuid, channel: Uuid) -> Result<(), HttpError>
 }
 
 /// Newest first. For older messages, pass the oldest one's `created_at` as
-/// `before` and its id as `before_id`.
+/// `before` and its id as `before_id`. The newest page marks the channel
+/// read.
 #[get("/api/boards/{board}/channels/{channel}/messages?before&before_id", user: CurrentUser, state: Extension<AppState>)]
 pub async fn list_channel_messages(
     board: Uuid,
@@ -61,6 +62,11 @@ pub async fn list_channel_messages(
 ) -> Result<Vec<ChannelMessage>, HttpError> {
     ensure_text_channel(&state, board, channel, user.0.id).await?;
     let before = before.zip(before_id);
+    // The newest page is what's on screen: read, as far as the inbox's
+    // busy channels go.
+    if before.is_none() {
+        db::channels::mark_read(&state.db, channel, user.0.id).await.or_internal()?;
+    }
     db::channels::messages(&state.db, channel, before, PAGE_SIZE).await.or_internal()
 }
 
@@ -70,6 +76,7 @@ pub async fn send_channel_message(board: Uuid, channel: Uuid, body: String) -> R
     let body = body.trim();
     ChannelMessage::validate_body(body).map_err(bad_request)?;
     ensure_text_channel(&state, board, channel, user.0.id).await?;
+    db::channels::mark_read(&state.db, channel, user.0.id).await.or_internal()?;
     db::channels::send(&state.db, channel, user.0.id, body).await.or_internal()
 }
 

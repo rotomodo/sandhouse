@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE sub AS (\n               SELECT id, parent_id, title, body, created_at, 0 AS depth\n               FROM board_pages WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL\n               UNION ALL\n               SELECT p.id, p.parent_id, p.title, p.body, p.created_at, sub.depth + 1\n               FROM board_pages p JOIN sub ON p.parent_id = sub.id\n               WHERE p.trashed_at IS NULL AND sub.depth < 100\n           )\n           SELECT id AS \"id!\", parent_id, title AS \"title!\", body AS \"body!\"\n           FROM sub ORDER BY depth, created_at, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "parent_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "title!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "body!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "9ec0834d36cc613d93b130eeb84f27c81d07e981e6c9733c3c6b2946b2db25e1"
+}

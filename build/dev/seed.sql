@@ -388,4 +388,13 @@ INSERT INTO board_pages (id, board_id, parent_id, title, body, created_by, updat
      now() - interval '5 days', now() - interval '5 days')
 ON CONFLICT DO NOTHING;
 
+-- One page in the puzzle board's trash.
+INSERT INTO board_pages (id, board_id, parent_id, title, body, created_by, updated_by, created_at, updated_at, trashed_at, trashed_by) VALUES
+    ('5eed000a-0000-4000-8000-000000000005', '5eed0006-0000-4000-8000-000000000001', NULL,
+     'Old pitch',
+     E'Single player, one screen. We moved on from this.\n',
+     '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001',
+     now() - interval '6 days', now() - interval '6 days', now() - interval '1 day', '5eed0000-0000-4000-8000-000000000001')
+ON CONFLICT DO NOTHING;
+
 COMMIT;

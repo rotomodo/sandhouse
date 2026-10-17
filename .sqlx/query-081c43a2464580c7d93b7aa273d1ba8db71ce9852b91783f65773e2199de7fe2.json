@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE root AS (\n             SELECT id, trashed_at FROM board_pages WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL\n         ),\n         sub AS (\n             SELECT id FROM root\n             UNION\n             SELECT p.id FROM board_pages p JOIN sub ON p.parent_id = sub.id\n             WHERE p.trashed_at = (SELECT trashed_at FROM root)\n         )\n         UPDATE board_pages p\n         SET trashed_at = NULL,\n             trashed_by = NULL,\n             parent_id = CASE\n                 WHEN p.id = $2 AND EXISTS (\n                     SELECT 1 FROM board_pages up WHERE up.id = p.parent_id AND up.trashed_at IS NOT NULL\n                 ) THEN NULL\n                 ELSE p.parent_id\n             END\n         WHERE p.id IN (SELECT id FROM sub)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "081c43a2464580c7d93b7aa273d1ba8db71ce9852b91783f65773e2199de7fe2"
+}

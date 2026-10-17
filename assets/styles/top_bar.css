@@ -17,8 +17,9 @@
 
 .nav-account { display: flex; align-items: center; gap: 10px; flex: none; }
 .nav-account .button { padding: 6px 12px; font-size: 13px; }
-/* The avatar, linking to /account. */
-.nav-avatar { display: flex; border-radius: 50%; margin-left: 4px; }
+/* The avatar, opening the account menu. */
+.nav-avatar { display: flex; padding: 0; border-radius: 50%; margin-left: 4px; }
+.nav-avatar[aria-expanded="true"] .avatar-img { box-shadow: 0 0 0 2px var(--accent); }
 .nav-avatar:hover .avatar-img,
 .nav-avatar:focus-visible .avatar-img { box-shadow: 0 0 0 2px var(--accent); }
 .nav-avatar:focus-visible { outline: none; }
@@ -95,3 +96,11 @@ button.nav-icon { padding: 0; border: none; background: none; font: inherit; cur
 .topbar-board .nav-account { margin-left: auto; }
 .nav-board { display: flex; align-items: center; gap: 10px; }
 .nav-icon-done { color: var(--accent); }
+
+/* The account menu's top: who's signed in. */
+#account-menu { min-width: 220px; }
+.account-menu-who { display: flex; align-items: center; gap: 10px; padding: 8px 8px 6px; }
+.account-menu-who .avatar-img { flex: none; border-radius: 50%; }
+.account-menu-names { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.account-menu-name { font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-menu-email { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

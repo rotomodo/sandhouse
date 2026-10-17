@@ -76,26 +76,24 @@
 .wk-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text); }
 .wk-row-when { flex: none; font-size: 12px; color: var(--muted); }
 .wk-untitled { color: var(--placeholder); }
-/* The + for a page inside, shown on hover (and always on touch). */
-.wk-row-add {
-  position: absolute;
-  right: 16px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
+/* The + and ⋯ (page_actions in board.css), at the row's right. */
+.wk-row .page-actions { position: absolute; right: 12px; }
+.wk-rename {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-  opacity: 0;
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  margin-right: 52px;
 }
-.wk-row:hover .wk-row-add, .wk-row-add:focus-visible { opacity: 1; }
-.wk-row-add:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
-.wk-row-add:focus-visible { outline: 2px solid var(--accent); }
-@media (hover: none) { .wk-row-add { opacity: 1; } }
+.wk-rename:focus { outline: none; }
 .wk-list-error { margin: 12px 20px; }
 
 .wk-empty {
@@ -140,6 +138,28 @@
   line-height: 1.25;
 }
 .wk-title::placeholder { color: var(--placeholder); opacity: 1; }
+/* A page in the trash: its title as a heading, not a box to type in. */
+.wk-title-static { margin: 0 0 20px; overflow-wrap: anywhere; }
+
+/* ---- The trash ---- */
+
+.wk-trash-row .wk-row-link { padding-left: 20px; padding-right: 12px; }
+.wk-trash-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wk-trash-text .wk-row-title { flex: none; }
+.wk-trash-actions { flex: none; display: flex; align-items: center; gap: 6px; padding-right: 16px; }
+.wk-trashed-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 10px 20px;
+  border-bottom: 1px solid color-mix(in srgb, var(--down) 25%, var(--border));
+  background: color-mix(in srgb, var(--down) 8%, var(--surface));
+  color: var(--text);
+  font-size: 13px;
+}
+.wk-trashed-banner > .icon { flex: none; color: var(--down); }
+.wk-trashed-text { flex: 1; min-width: 160px; }
 
 .wk-meta {
   display: flex;

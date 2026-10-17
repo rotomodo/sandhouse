@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.title, p.trashed_at AS \"trashed_at!\",\n                  u.id AS \"u_id?\", u.username AS \"u_username?\", u.avatar_url AS u_avatar_url,\n                  (SELECT count(*) FROM board_pages c\n                   WHERE c.board_id = p.board_id AND c.trashed_at = p.trashed_at AND c.id <> p.id) AS \"inside!\"\n           FROM board_pages p\n           LEFT JOIN board_pages up ON up.id = p.parent_id\n           LEFT JOIN users u ON u.id = p.trashed_by\n           WHERE p.board_id = $1 AND p.trashed_at IS NOT NULL\n             AND (up.id IS NULL OR up.trashed_at IS DISTINCT FROM p.trashed_at)\n           ORDER BY p.trashed_at DESC, p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "trashed_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "u_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "u_username?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "u_avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "inside!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "0ad79ce61e9b3fca778f8c43ea4bb6d7b5f8e92350e8201e3477073e641be0ee"
+}

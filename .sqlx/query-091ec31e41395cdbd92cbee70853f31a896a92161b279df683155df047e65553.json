@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO board_pages (board_id, parent_id, title, created_by, updated_by)\n         SELECT $1, $2, $3, $4, $4\n         WHERE $2::uuid IS NULL\n            OR EXISTS (SELECT 1 FROM board_pages WHERE id = $2 AND board_id = $1 AND trashed_at IS NULL)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "091ec31e41395cdbd92cbee70853f31a896a92161b279df683155df047e65553"
+}

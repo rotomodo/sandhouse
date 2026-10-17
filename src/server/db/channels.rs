@@ -194,3 +194,17 @@ pub async fn leave_voice(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result
         .await?;
     Ok(())
 }
+
+/// Notes that `user` has read `channel` up to now, for the inbox's busy
+/// channels (`db::inbox::busy_channels`).
+pub async fn mark_read(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO channel_reads (user_id, channel_id) VALUES ($1, $2)
+         ON CONFLICT (user_id, channel_id) DO UPDATE SET read_at = now()",
+        user,
+        channel,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}

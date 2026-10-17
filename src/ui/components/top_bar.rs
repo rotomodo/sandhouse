@@ -1,5 +1,6 @@
 //! The sticky bar on top of the feed: brand, search, messages, and who's
-//! signed in (signing out is on the Account page). On wide screens search
+//! signed in, whose avatar opens a menu of their settings pages and Log
+//! out. On wide screens search
 //! moves to the feed's side panel instead. Friends are reached from
 //! Messages. The rail's corner button sits at this bar's left end (see
 //! `ui::shell`).
@@ -12,11 +13,14 @@ use dioxus::prelude::*;
 
 use crate::{
     api,
-    models::conversation::{Folder, InboxCounts},
+    models::{
+        conversation::{Folder, InboxCounts},
+        user::{PublicUser, User},
+    },
     ui::{
         Route,
         components::{
-            Avatar, Brand, SearchBox,
+            Avatar, Brand, Dropdown, DropdownLink, DropdownSeparator, SearchBox,
             icon::{self, Icon},
         },
         pages::{FeedQuery, try_use_inbox},
@@ -100,17 +104,60 @@ fn AccountLinks() -> Element {
         None => rsx! {},
         Some(Ok(Some(user))) => rsx! {
             InboxLinks {}
-            Link {
-                class: "nav-avatar",
-                to: Route::Account { notice: String::new() },
-                title: "Your account",
-                "aria-label": "Your account ({user.display_name()})",
-                Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 36 }
-            }
+            UserMenu { user: user.clone() }
         },
         Some(_) => rsx! {
             Link { class: "button button-ghost", to: Route::SignIn { error: String::new() }, "Sign in" }
         },
+    }
+}
+
+/// Your avatar, opening a menu: your profile and settings pages, then Log
+/// out.
+#[component]
+fn UserMenu(user: User) -> Element {
+    let handle = PublicUser::from(user.clone()).handle();
+    rsx! {
+        Dropdown {
+            id: "account-menu",
+            class: "nav-avatar",
+            label: format!("Your account ({})", user.display_name()),
+            align_end: true,
+            trigger: rsx! {
+                Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 36 }
+            },
+            div { class: "account-menu-who",
+                Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 32 }
+                span { class: "account-menu-names",
+                    span { class: "account-menu-name", "{user.display_name()}" }
+                    if user.username.is_some() {
+                        span { class: "account-menu-email", "{user.email}" }
+                    }
+                }
+            }
+            DropdownSeparator {}
+            DropdownLink { to: Route::Profile { handle },
+                Icon { paths: icon::PERSON, size: 16 }
+                span { class: "dropdown-item-text", "Profile" }
+            }
+            DropdownLink { to: Route::Account { notice: String::new() },
+                Icon { paths: icon::GEAR, size: 16 }
+                span { class: "dropdown-item-text", "Account" }
+            }
+            DropdownLink { to: Route::Preferences {},
+                Icon { paths: icon::SLIDERS, size: 16 }
+                span { class: "dropdown-item-text", "Preferences" }
+            }
+            DropdownSeparator {}
+            // A form, like the Account page's: works before the wasm loads,
+            // and the server's redirect home resets everything.
+            form { method: "post", action: "/api/auth/logout",
+                button { class: "dropdown-item", r#type: "submit", role: "menuitem",
+                    Icon { paths: icon::LOG_OUT, size: 16 }
+                    span { class: "dropdown-item-text", "Log out" }
+                }
+            }
+        }
     }
 }
 

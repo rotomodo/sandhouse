@@ -40,7 +40,9 @@ pub async fn create_work_item(board: Uuid, input: WorkItemInput) -> Result<WorkI
     let input = checked(&state, board, user.0.id, input).await?;
     let number = db::work_items::create(&state.db, board, user.0.id, &input).await.or_internal()?;
     let item = db::work_items::find(&state.db, board, number).await.or_internal()?;
-    item.or_not_found("no such work item")
+    let item = item.or_not_found("no such work item")?;
+    db::inbox::notify_members(&state.db, board, NoticeKind::WorkItem, user.0.id, Some(item.id)).await.or_internal()?;
+    Ok(item)
 }
 
 /// Saves the whole item as changed, and returns it as saved.

@@ -1,0 +1,87 @@
+/* A button that opens a menu (components::Dropdown). The button brings no
+   look of its own; its classes give it one (:where, so they always win). */
+:where(.dropdown-trigger) {
+  margin: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+/* A popover: drawn above the page; placed by the script, which also sets
+   max-height when the menu has less room than this. */
+.dropdown-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  min-width: 180px;
+  max-width: min(280px, calc(100vw - 16px));
+  max-height: 340px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 4px 6px -2px var(--shadow-tint), 0 12px 24px -4px var(--shadow-tint);
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+/* Open but not yet placed: out of sight rather than in the browser's
+   default spot, mid-window. */
+.dropdown-menu:popover-open:not([data-placed]) { visibility: hidden; }
+@starting-style {
+  .dropdown-menu[data-placed] { opacity: 0; transform: translateY(-4px); }
+  .dropdown-menu[data-placed="above"] { transform: translateY(4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dropdown-menu { transition: none; }
+}
+
+.dropdown-label {
+  margin: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--placeholder);
+}
+
+.dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  margin: 0;
+  padding: 4px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dropdown-item:hover,
+.dropdown-item:focus-visible { background: var(--layer-hover); color: var(--text); outline: none; }
+.dropdown-item-on { color: var(--text); }
+.dropdown-item .icon { flex: none; color: var(--muted); }
+.dropdown-item-danger:hover,
+.dropdown-item-danger:focus-visible { color: var(--down); }
+.dropdown-item-danger:hover .icon,
+.dropdown-item-danger:focus-visible .icon { color: var(--down); }
+a.dropdown-item { text-decoration: none; }
+.dropdown-separator { height: 1px; margin: 4px -4px; background: var(--border); }
+.dropdown-item > :not(.dropdown-item-check) { flex: none; }
+.dropdown-item .dropdown-item-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dropdown-item-check { flex: none; display: grid; place-items: center; width: 14px; margin-left: auto; color: var(--accent); }
+.dropdown-item .avatar-img { border-radius: 50%; }

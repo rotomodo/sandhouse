@@ -10,7 +10,8 @@
 //! - `/boards/<id>/items[?layout=kanban]`: work items as a list or a
 //!   kanban (`work_items.rs`); `/items/<number>` is one (`work_item.rs`).
 //! - `/boards/<id>/pages`: the board's pages (`wiki.rs`); `/pages/<id>` is
-//!   one, to read and edit (`wiki_page.rs`).
+//!   one, to read and edit (`wiki_page.rs`), and `/pages/trash` the ones
+//!   in the trash (`wiki_trash.rs`).
 //!
 //! The board and its side panel's contents (`BoardNav`) are loaded once by
 //! the layout and shared (`BoardCtx`), so moving between channels, items and
@@ -31,7 +32,9 @@ mod channel;
 mod overview;
 mod voice;
 mod wiki;
+mod page_actions;
 mod wiki_page;
+mod wiki_trash;
 mod work_item;
 mod work_items;
 
@@ -40,10 +43,12 @@ pub use overview::BoardPage;
 pub use voice::VoiceChannel;
 pub use wiki::Wiki;
 pub use wiki_page::WikiPage;
+pub use wiki_trash::WikiTrash;
 pub use work_item::WorkItemPage;
 pub use work_items::WorkItems;
 
 use bar::BoardTopBar;
+use page_actions::{PageActions, RenameField};
 use overview::BoardView;
 
 use crate::{
@@ -431,10 +436,11 @@ pub(crate) fn channel_route(channel: &Channel) -> Route {
 }
 
 /// The board's pages as a tree, Notion style, with a + for a new one at the
-/// top.
+/// top, a + and ⋯ on each (`PageActions`), and the trash at the bottom.
 #[component]
 fn PageTree() -> Element {
     let ctx = use_board();
+    let route = use_route::<Route>();
     let mut error = use_signal(|| None::<String>);
     let top: Vec<PageSummary> = ctx.nav.read().pages.iter().filter(|page| page.parent_id.is_none()).cloned().collect();
 
@@ -462,7 +468,13 @@ fn PageTree() -> Element {
             }
             ul { class: "bw-list bw-tree",
                 for page in top {
-                    PageTreeItem { key: "{page.id}", page, depth: 0 }
+                    PageTreeItem { key: "{page.id}", page, depth: 0, error }
+                }
+            }
+            div { class: "bw-tree-row bw-tree-trash",
+                span { class: "bw-tree-toggle" }
+                SideLink { to: Route::WikiTrash { id: ctx.id() }, icon: icon::TRASH, label: "Trash",
+                    active: matches!(route, Route::WikiTrash { .. }),
                 }
             }
         }
@@ -470,7 +482,7 @@ fn PageTree() -> Element {
 }
 
 #[component]
-fn PageTreeItem(page: PageSummary, depth: u32) -> Element {
+fn PageTreeItem(page: PageSummary, depth: u32, error: Signal<Option<String>>) -> Element {
     let ctx = use_board();
     let route = use_route::<Route>();
     let open_page = match route {
@@ -487,12 +499,16 @@ fn PageTreeItem(page: PageSummary, depth: u32) -> Element {
     };
     // Open on the way down to the open page until toggled by hand.
     let mut expanded = use_signal(|| None::<bool>);
+    let mut renaming = use_signal(|| false);
     let shown = expanded().unwrap_or(holds_open);
     let indent = depth * 14;
+    let on = open_page == Some(page.id);
 
     rsx! {
         li {
-            div { class: "bw-tree-row", style: "padding-left: {indent}px;",
+            div {
+                class: if on { "bw-tree-row bw-tree-row-on" } else { "bw-tree-row" },
+                style: "padding-left: {indent}px;",
                 if children.is_empty() {
                     span { class: "bw-tree-toggle" }
                 } else {
@@ -505,18 +521,29 @@ fn PageTreeItem(page: PageSummary, depth: u32) -> Element {
                         Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
                     }
                 }
-                Link {
-                    class: if open_page == Some(page.id) { "bw-link bw-link-on" } else { "bw-link" },
-                    to: Route::WikiPage { id: ctx.id(), page: page.id },
-                    "aria-current": if open_page == Some(page.id) { "page" },
-                    Icon { paths: icon::PAGE, size: 16 }
-                    span { class: "bw-link-label", "{page.display_title()}" }
+                if renaming() {
+                    div { class: "bw-link bw-link-renaming",
+                        Icon { paths: icon::PAGE, size: 16 }
+                        RenameField { page: page.clone(), class: "bw-rename", on_done: move |_| renaming.set(false) }
+                    }
+                } else {
+                    Link {
+                        class: if on { "bw-link bw-link-on" } else { "bw-link" },
+                        to: Route::WikiPage { id: ctx.id(), page: page.id },
+                        "aria-current": if on { "page" },
+                        Icon { paths: icon::PAGE, size: 16 }
+                        span { class: "bw-link-label", "{page.display_title()}" }
+                    }
+                    PageActions { page: page.clone(), place: "tree",
+                        on_rename: move |_| renaming.set(true),
+                        onerror: move |err| error.set(Some(err)),
+                    }
                 }
             }
             if shown {
                 ul { class: "bw-list",
                     for child in children {
-                        PageTreeItem { key: "{child.id}", page: child, depth: depth + 1 }
+                        PageTreeItem { key: "{child.id}", page: child, depth: depth + 1, error }
                     }
                 }
             }

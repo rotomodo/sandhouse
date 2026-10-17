@@ -11,7 +11,7 @@ mod voice;
 use crate::{api, models::account::Theme};
 use pages::{
     Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, Boards, Feed, FeedQuery, ForgotPassword, Friends, Inbox, MessagesLayout, NewBoard, NewMessage, NewPost, PostPage,
-    NotFound, Preferences, Profile, Requests, ResetPassword, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Welcome, Wiki, WikiPage, WorkItemPage, WorkItems,
+    NotFound, Preferences, Profile, Requests, ResetPassword, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Welcome, Wiki, WikiPage, WikiTrash, WorkItemPage, WorkItems,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
@@ -29,6 +29,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/shell.css"),
     asset!("/assets/styles/link_icon.css"),
     asset!("/assets/styles/brand.css"),
+    asset!("/assets/styles/dropdown.css"),
     asset!("/assets/styles/search_box.css"),
     asset!("/assets/styles/top_bar.css"),
     asset!("/assets/styles/tag_field.css"),
@@ -113,6 +114,9 @@ enum Route {
                 WorkItemPage { id: Uuid, number: i32 },
                 #[route("/pages")]
                 Wiki { id: Uuid },
+                // Before `:page`, so it isn't read as an id.
+                #[route("/pages/trash")]
+                WikiTrash { id: Uuid },
                 #[route("/pages/:page")]
                 WikiPage { id: Uuid, page: Uuid },
             #[end_layout]
@@ -142,6 +146,7 @@ impl Route {
             | Route::WorkItems { id, .. }
             | Route::WorkItemPage { id, .. }
             | Route::Wiki { id }
+            | Route::WikiTrash { id }
             | Route::WikiPage { id, .. } => Some(id),
             _ => None,
         }
@@ -197,6 +202,16 @@ async fn sleep(ms: u32) {
         let _ = ms;
         std::future::pending::<()>().await;
     }
+}
+
+/// Copies `route`'s full address (this site's, then its path) for a "Copy
+/// link" button. False if the browser wouldn't (no permission, say).
+async fn copy_link(route: &Route) -> bool {
+    let path = route.to_string();
+    document::eval(&format!("await navigator.clipboard.writeText(location.origin + {path:?}); return true;"))
+        .join::<bool>()
+        .await
+        .is_ok()
 }
 
 /// What a server function's error says, for showing under a form.

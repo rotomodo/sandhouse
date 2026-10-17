@@ -1,13 +1,17 @@
 //! `/boards/<id>/pages`: the board's pages, Plane style. The whole tree in
-//! one list, each page indented under the one it sits in, with a + on each
-//! row for a page inside it. Drawn from the side panel's copy of the tree
+//! one list, each page indented under the one it sits in, with a + and ⋯
+//! on each row (`page_actions.rs`). Drawn from the side panel's copy of the tree
 //! (`BoardCtx::nav`), so there's nothing to fetch. One page opens in
 //! `wiki_page.rs`.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{BoardCtx, PaneHeader, new_page, use_board};
+use super::{
+    BoardCtx, PaneHeader, new_page,
+    page_actions::{PageActions, RenameField},
+    use_board,
+};
 use crate::{
     models::page::PageSummary,
     ui::{
@@ -53,7 +57,7 @@ pub fn Wiki(id: Uuid) -> Element {
         }
         div { class: "bw-scroll",
             if let Some(err) = error() {
-                p { class: "form-error wk-list-error", role: "alert", "Couldn't add a page: {err}" }
+                p { class: "form-error wk-list-error", role: "alert", "{err}" }
             }
             if rows.is_empty() {
                 div { class: "wk-empty",
@@ -76,28 +80,42 @@ pub fn Wiki(id: Uuid) -> Element {
             } else {
                 ul { class: "wk-list", "aria-label": "Pages",
                     for (page, depth) in rows {
-                        li { key: "{page.id}", class: "wk-row",
-                            Link {
-                                class: "wk-row-link",
-                                to: Route::WikiPage { id, page: page.id },
-                                style: "padding-left: {20 + depth * INDENT_PX}px;",
-                                Icon { paths: icon::PAGE, size: 16 }
-                                span { class: if page.title.is_empty() { "wk-row-title wk-untitled" } else { "wk-row-title" },
-                                    "{page.display_title()}"
-                                }
-                                span { class: "wk-row-when", "edited {when_edited(&ago(page.updated_at))}" }
-                            }
-                            button {
-                                class: "wk-row-add",
-                                r#type: "button",
-                                title: "Add a page inside",
-                                "aria-label": "Add a page inside {page.display_title()}",
-                                disabled: busy(),
-                                onclick: move |_| add_page(ctx, Some(page.id), busy, error),
-                                Icon { paths: icon::PLUS, size: 14 }
-                            }
-                        }
+                        WikiRow { key: "{page.id}", page, depth, error }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// One page in the list, indented by `depth`, with its + and ⋯ on hover.
+#[component]
+fn WikiRow(page: PageSummary, depth: usize, error: Signal<Option<String>>) -> Element {
+    let id = use_board().id();
+    let mut renaming = use_signal(|| false);
+    let indent = 20 + depth * INDENT_PX;
+
+    rsx! {
+        li { class: "wk-row",
+            if renaming() {
+                div { class: "wk-row-link", style: "padding-left: {indent}px;",
+                    Icon { paths: icon::PAGE, size: 16 }
+                    RenameField { page: page.clone(), class: "wk-rename", on_done: move |_| renaming.set(false) }
+                }
+            } else {
+                Link {
+                    class: "wk-row-link",
+                    to: Route::WikiPage { id, page: page.id },
+                    style: "padding-left: {indent}px;",
+                    Icon { paths: icon::PAGE, size: 16 }
+                    span { class: if page.title.is_empty() { "wk-row-title wk-untitled" } else { "wk-row-title" },
+                        "{page.display_title()}"
+                    }
+                    span { class: "wk-row-when", "edited {when_edited(&ago(page.updated_at))}" }
+                }
+                PageActions { page: page.clone(), place: "list",
+                    on_rename: move |_| renaming.set(true),
+                    onerror: move |err| error.set(Some(err)),
                 }
             }
         }
@@ -113,7 +131,7 @@ fn add_page(ctx: BoardCtx, parent: Option<Uuid>, mut busy: Signal<bool>, mut err
     error.set(None);
     spawn(async move {
         if let Err(err) = new_page(ctx, parent).await {
-            error.set(Some(err));
+            error.set(Some(format!("Couldn't add a page: {err}")));
         }
         busy.set(false);
     });

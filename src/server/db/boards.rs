@@ -1,10 +1,12 @@
 //! Boards and their members. A `board_members` row with no `joined_at` is a
-//! request to join; the owner has a row like everyone else.
+//! request to join; the owner has a row like everyone else. Invites, the
+//! other way round, are `board_invites` rows until they're taken up.
 
 use sqlx::{PgPool, types::Uuid};
 
 use crate::models::{
     board::{ACTIVE_TIMEOUT_SECS, Board, BoardSummary, JoinRequest, Membership, MyBoards},
+    inbox::Invited,
     user::PublicUser,
 };
 
@@ -68,17 +70,112 @@ pub async fn membership(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Op
     Ok(row.map(|row| membership_from(row.membership.as_deref())))
 }
 
-/// Asks to join. Does nothing if `user` is already on it or has asked, even
-/// if that ask was declined. Callers check the board exists.
-pub async fn request(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<()> {
-    sqlx::query!(
+/// Asks to join, and says whether that's new. Does nothing if `user` is
+/// already on it or has asked, even if that ask was declined. Callers check
+/// the board exists.
+pub async fn request(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
+    let result = sqlx::query!(
         "INSERT INTO board_members (board_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
         board,
         user,
     )
     .execute(db)
     .await?;
-    Ok(())
+    Ok(result.rows_affected() == 1)
+}
+
+/// `owner` asks `user` onto their board. If `user` had asked to join (and
+/// wasn't turned down), that's an answer, and they're in. `None` unless
+/// `owner` owns the board. Callers check `user` exists and isn't blocked.
+pub async fn invite(db: &PgPool, board: Uuid, owner: Uuid, user: Uuid) -> sqlx::Result<Option<Invited>> {
+    let mut tx = db.begin().await?;
+    let owns = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM boards WHERE id = $1 AND owner_id = $2) AS "owns!""#,
+        board,
+        owner,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if !owns {
+        return Ok(None);
+    }
+    let member = sqlx::query!(
+        "SELECT joined_at, declined_at FROM board_members WHERE board_id = $1 AND user_id = $2",
+        board,
+        user,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let invited = match member {
+        Some(row) if row.joined_at.is_some() => Invited::AlreadyMember,
+        Some(row) if row.declined_at.is_none() => {
+            sqlx::query!(
+                "UPDATE board_members SET joined_at = now() WHERE board_id = $1 AND user_id = $2",
+                board,
+                user,
+            )
+            .execute(&mut *tx)
+            .await?;
+            Invited::Joined
+        }
+        _ => {
+            let result = sqlx::query!(
+                "INSERT INTO board_invites (board_id, user_id, invited_by) VALUES ($1, $2, $3)
+                 ON CONFLICT DO NOTHING",
+                board,
+                user,
+                owner,
+            )
+            .execute(&mut *tx)
+            .await?;
+            match result.rows_affected() {
+                1 => Invited::Sent,
+                _ => Invited::AlreadyInvited,
+            }
+        }
+    };
+    tx.commit().await?;
+    Ok(Some(invited))
+}
+
+/// Takes up an invite: `user` is on the board now, even if they'd been
+/// turned down before. Returns who invited them, or `None` if there's no
+/// invite (`Some(None)` if the inviter has since deleted their account).
+pub async fn accept_invite(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Option<Option<Uuid>>> {
+    let mut tx = db.begin().await?;
+    let invite = sqlx::query_scalar!(
+        "DELETE FROM board_invites WHERE board_id = $1 AND user_id = $2 RETURNING invited_by",
+        board,
+        user,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if invite.is_some() {
+        sqlx::query!(
+            "INSERT INTO board_members (board_id, user_id, joined_at) VALUES ($1, $2, now())
+             ON CONFLICT (board_id, user_id) DO UPDATE
+             SET joined_at = COALESCE(board_members.joined_at, now()), declined_at = NULL",
+            board,
+            user,
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(invite)
+}
+
+/// Turns an invite down; the inviter isn't told. False if there wasn't one.
+pub async fn decline_invite(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
+    let result = sqlx::query!("DELETE FROM board_invites WHERE board_id = $1 AND user_id = $2", board, user)
+        .execute(db)
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// Who owns the board; `None` if there's no such board.
+pub async fn owner(db: &PgPool, board: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar!("SELECT owner_id FROM boards WHERE id = $1", board).fetch_optional(db).await
 }
 
 /// Takes back a request to join, or leaves. The owner can't leave, and a

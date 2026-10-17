@@ -13,7 +13,7 @@ use chrono::{DateTime, Utc};
 use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
 
-use super::{PaneHeader, new_page, use_board, wiki::when_edited};
+use super::{PaneHeader, new_page, page_actions::trash, use_board, wiki::when_edited, wiki_trash::TrashedView};
 use crate::{
     api,
     models::{
@@ -40,7 +40,7 @@ const TITLE_ID: &str = "wk-title";
 
 #[component]
 pub fn WikiPage(id: Uuid, page: Uuid) -> Element {
-    let loaded = use_server_future(use_reactive!(|(id, page)| async move {
+    let mut loaded = use_server_future(use_reactive!(|(id, page)| async move {
         api::pages::get_page(id, page)
             .await
             .map_err(|err| (err.status == StatusCode::NOT_FOUND, error_text(&err)))
@@ -49,6 +49,9 @@ pub fn WikiPage(id: Uuid, page: Uuid) -> Element {
     match &*loaded.read() {
         // Keyed, so moving to another page starts fresh (and the one you're
         // leaving saves).
+        Some(Ok(found)) if found.id == page && found.trashed_at.is_some() => rsx! {
+            TrashedView { key: "{found.id}-trashed", page: found.clone(), on_restored: move |_| loaded.restart() }
+        },
         Some(Ok(found)) if found.id == page => rsx! { PageEditor { key: "{found.id}", page: found.clone() } },
         None | Some(Ok(_)) => rsx! {
             PaneHeader { PagesCrumb { id } }
@@ -60,7 +63,7 @@ pub fn WikiPage(id: Uuid, page: Uuid) -> Element {
                 div { class: "wk-empty",
                     span { class: "wk-empty-icon", Icon { paths: icon::PAGE, size: 24 } }
                     h2 { "This page isn't here" }
-                    p { "It may have been deleted, along with the page it was in." }
+                    p { "It may have been deleted for good, along with the page it was in." }
                     Link { class: "button button-ghost button-small", to: Route::Wiki { id }, "Back to the pages" }
                 }
             }
@@ -235,11 +238,28 @@ fn PageEditor(page: Page) -> Element {
     let (mut title, mut body) = (draft.title, draft.body);
     let mut editing = use_signal(|| false);
     let mut preview = use_signal(|| false);
-    let mut confirming = use_signal(|| false);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
 
     use_drop(move || draft.save_on_leave());
+
+    // Renamed from the side panel (or by someone else, seen in the panel's
+    // next fetch): take the new title, unless one's being typed here. Only
+    // a rename newer than what's open, so a fetch that left before this
+    // page's last save can't put an old title back.
+    use_effect(move || {
+        let renamed = ctx.nav.read().pages.iter().find(|p| p.id == page_id).map(|p| (p.title.clone(), p.updated_at));
+        let Some((renamed, at)) = renamed else {
+            return;
+        };
+        let (mut saved, mut edited) = (draft.saved, draft.edited);
+        let saved_title = saved.peek().0.clone();
+        if renamed != saved_title && at > edited.peek().0 && title.peek().trim() == saved_title {
+            title.set(renamed.clone());
+            saved.write().0 = renamed;
+            edited.write().0 = at;
+        }
+    });
 
     // A new, empty page: straight to its title.
     use_effect(move || {
@@ -282,15 +302,17 @@ fn PageEditor(page: Page) -> Element {
     };
 
     // From the side panel's tree: where this page sits, and what's in it.
-    let (parent, trail, children, below) = {
+    let (trail, children, below) = {
         let nav = ctx.nav.read();
         let parent = nav.pages.iter().find(|p| p.id == page_id).map_or(page.parent_id, |p| p.parent_id);
         let trail: Vec<PageSummary> = ancestors(&nav.pages, parent).into_iter().cloned().collect();
         let children: Vec<PageSummary> = nav.pages.iter().filter(|p| p.parent_id == Some(page_id)).cloned().collect();
-        (parent, trail, children, count_descendants(&nav.pages, page_id))
+        (trail, children, count_descendants(&nav.pages, page_id))
     };
 
-    let delete = move |_| {
+    // Into the trash, with the pages under it; then on to the page it was
+    // in. Nothing to confirm: it can be put back from there.
+    let to_trash = move |_| {
         if busy() {
             return;
         }
@@ -298,19 +320,9 @@ fn PageEditor(page: Page) -> Element {
         let mut deleted = draft.deleted;
         deleted.set(true);
         spawn(async move {
-            match api::pages::delete_page(board, page_id).await {
-                Ok(()) => {
-                    ctx.fetch_nav().await;
-                    navigator().push(match parent {
-                        Some(parent) => Route::WikiPage { id: board, page: parent },
-                        None => Route::Wiki { id: board },
-                    });
-                }
-                Err(err) => {
-                    deleted.set(false);
-                    error.set(Some(format!("Couldn't delete this page: {}", error_text(&err))));
-                    confirming.set(false);
-                }
+            if let Err(err) = trash(ctx, page_id, Some(page_id)).await {
+                deleted.set(false);
+                error.set(Some(format!("Couldn't move this page to the trash: {err}")));
             }
             busy.set(false);
         });
@@ -348,31 +360,24 @@ fn PageEditor(page: Page) -> Element {
         document::Title { "{shown_title} · {board_name} · SandHouse" }
         PaneHeader {
             actions: rsx! {
-                if confirming() {
-                    span { class: "wk-confirm", title: "{delete_prompt(below)}", "{delete_prompt(below)}" }
-                    button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
-                        if busy() { "Deleting…" } else { "Delete" }
-                    }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
-                } else {
-                    button {
-                        class: "button button-ghost button-small wk-head-button",
-                        r#type: "button",
-                        title: "Add a page inside this one",
-                        "aria-label": "Add subpage",
-                        disabled: busy(),
-                        onclick: move |_| add_subpage(page_id),
-                        Icon { paths: icon::PLUS, size: 14 }
-                        span { class: "wk-head-label", "Add subpage" }
-                    }
-                    button {
-                        class: "wk-icon-button wk-delete",
-                        r#type: "button",
-                        title: "Delete page",
-                        "aria-label": "Delete page",
-                        onclick: move |_| confirming.set(true),
-                        Icon { paths: icon::TRASH, size: 16 }
-                    }
+                button {
+                    class: "button button-ghost button-small wk-head-button",
+                    r#type: "button",
+                    title: "Add a page inside this one",
+                    "aria-label": "Add subpage",
+                    disabled: busy(),
+                    onclick: move |_| add_subpage(page_id),
+                    Icon { paths: icon::PLUS, size: 14 }
+                    span { class: "wk-head-label", "Add subpage" }
+                }
+                button {
+                    class: "wk-icon-button wk-delete",
+                    r#type: "button",
+                    title: "{trash_label(below)}",
+                    "aria-label": "{trash_label(below)}",
+                    disabled: busy(),
+                    onclick: to_trash,
+                    Icon { paths: icon::TRASH, size: 16 }
                 }
             },
             PagesCrumb { id: board }
@@ -613,12 +618,12 @@ async fn apply_format(format: Format) {
     let _ = document::eval(APPLY_EDIT_JS).send(args);
 }
 
-/// What `title` says before you delete a page.
-fn delete_prompt(below: usize) -> String {
+/// What the trash button says it does.
+fn trash_label(below: usize) -> String {
     match below {
-        0 => "Delete this page?".to_owned(),
-        1 => "Delete this page and the page under it?".to_owned(),
-        n => format!("Delete this page and the {n} pages under it?"),
+        0 => "Move to trash".to_owned(),
+        1 => "Move to trash, with the page under it".to_owned(),
+        n => format!("Move to trash, with the {n} pages under it"),
     }
 }
 
@@ -641,7 +646,7 @@ fn ancestors(pages: &[PageSummary], parent: Option<Uuid>) -> Vec<&PageSummary> {
     chain
 }
 
-/// How many pages sit somewhere under `page`: what deleting it takes along.
+/// How many pages sit somewhere under `page`: what trashing it takes along.
 fn count_descendants(pages: &[PageSummary], page: Uuid) -> usize {
     let mut found: Vec<Uuid> = Vec::new();
     let mut next = vec![page];
@@ -1127,9 +1132,9 @@ mod tests {
     }
 
     #[test]
-    fn the_delete_prompt_counts_whats_under_it() {
-        assert_eq!(delete_prompt(0), "Delete this page?");
-        assert_eq!(delete_prompt(1), "Delete this page and the page under it?");
-        assert_eq!(delete_prompt(4), "Delete this page and the 4 pages under it?");
+    fn the_trash_button_counts_whats_under_it() {
+        assert_eq!(trash_label(0), "Move to trash");
+        assert_eq!(trash_label(1), "Move to trash, with the page under it");
+        assert_eq!(trash_label(4), "Move to trash, with the 4 pages under it");
     }
 }

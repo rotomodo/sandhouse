@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.board_id, p.parent_id, p.title, p.body, p.created_at, p.updated_at,\n                  c.id AS \"c_id?\", c.username AS c_username, c.avatar_url AS c_avatar_url,\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM board_pages p\n           LEFT JOIN users c ON c.id = p.created_by\n           LEFT JOIN users u ON u.id = p.updated_by\n           WHERE p.board_id = $1 AND p.id = $2",
+  "query": "SELECT p.id, p.board_id, p.parent_id, p.title, p.body, p.created_at, p.updated_at, p.trashed_at,\n                  c.id AS \"c_id?\", c.username AS c_username, c.avatar_url AS c_avatar_url,\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM board_pages p\n           LEFT JOIN users c ON c.id = p.created_by\n           LEFT JOIN users u ON u.id = p.updated_by\n           WHERE p.board_id = $1 AND p.id = $2",
   "describe": {
     "columns": [
       {
@@ -40,31 +40,36 @@
       },
       {
         "ordinal": 7,
+        "name": "trashed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
         "name": "c_id?",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "c_username",
         "type_info": "Text"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "c_avatar_url",
         "type_info": "Text"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "u_id?",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "u_username",
         "type_info": "Text"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "u_avatar_url",
         "type_info": "Text"
       }
@@ -83,6 +88,7 @@
       false,
       false,
       false,
+      true,
       false,
       true,
       true,
@@ -91,5 +97,5 @@
       true
     ]
   },
-  "hash": "f96a35f15960d457243b19873138ee30545ed0e1808bbfa722dadd9c53f7c7fe"
+  "hash": "b45bf915f254458976ff5869d0966bf0ae26875915c53fe320ad354c5ec3b909"
 }

@@ -328,5 +328,5 @@ pub async fn counts(db: &PgPool, user: Uuid) -> sqlx::Result<InboxCounts> {
     )
     .fetch_one(db)
     .await?;
-    Ok(InboxCounts { unread: row.unread, requests: row.requests, friend_requests: 0 })
+    Ok(InboxCounts { unread: row.unread, requests: row.requests, ..Default::default() })
 }

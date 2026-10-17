@@ -32,3 +32,7 @@ build/*/env/.env.local
 
 # dx bundle output (CI packages it into the prod image).
 /dist
+
+# ignored notes
+tmp.md
+notes.md

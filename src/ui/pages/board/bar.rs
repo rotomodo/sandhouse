@@ -12,7 +12,7 @@ use crate::{
             Avatar, BoardBar,
             icon::{self, Icon},
         },
-        sleep,
+        copy_link, sleep,
     },
 };
 
@@ -87,17 +87,12 @@ enum CopyState {
 fn InviteLink() -> Element {
     let ctx = use_board();
     let mut state = use_signal(|| CopyState::Idle);
-    let path = Route::BoardPage { id: ctx.id() }.to_string();
+    let board = Route::BoardPage { id: ctx.id() };
 
     let copy = move |_| {
-        let path = path.clone();
+        let board = board.clone();
         spawn(async move {
-            let copied = document::eval(&format!(
-                "await navigator.clipboard.writeText(location.origin + {path:?}); return true;"
-            ))
-            .join::<bool>()
-            .await
-            .is_ok();
+            let copied = copy_link(&board).await;
             state.set(if copied { CopyState::Copied } else { CopyState::Failed });
             sleep(COPIED_MS).await;
             state.set(CopyState::Idle);
@@ -105,7 +100,7 @@ fn InviteLink() -> Element {
     };
 
     let (label, paths) = match state() {
-        CopyState::Idle => ("Copy an invite link to this board", icon::LINK),
+        CopyState::Idle => ("Copy invite link", icon::LINK),
         CopyState::Copied => ("Link copied", icon::CHECK),
         CopyState::Failed => ("Couldn't copy the link; copy it from the address bar instead", icon::LINK),
     };

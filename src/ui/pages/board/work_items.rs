@@ -2,8 +2,8 @@
 //! as a list grouped by state or as a kanban with a column per state.
 //!
 //! Everything a row or card shows can be changed in place: state, priority
-//! and who's on it are native `select`s dressed as Plane's pills, and kanban
-//! cards drag between columns. Changes show at once and are put back, with
+//! and who's on it are Plane's pills, each opening a menu
+//! (`components::Dropdown`), and kanban cards drag between columns. Changes show at once and are put back, with
 //! an error, if the save fails. Each group and column has a + to add an
 //! item there by title alone; the rest is filled in on the item's page
 //! (`work_item.rs`), which reuses the icons and pills from here.
@@ -28,7 +28,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar,
+            Avatar, Dropdown, DropdownItem, DropdownLabel,
             icon::{self, Icon},
         },
         error_text, sleep,
@@ -715,46 +715,53 @@ fn pill_class(kind: &str, compact: bool) -> String {
     }
 }
 
-/// What a pill's select is called: `what`, of item `number` if it's one of
-/// many.
-fn select_label(what: &str, number: Option<i32>) -> String {
+/// What a pill's menu is called: `what`, of item `number` if it's one of
+/// many, with what it's set to.
+fn select_label(what: &str, number: Option<i32>, value: &str) -> String {
     match number {
-        Some(number) => format!("{what} of #{number}"),
-        None => what.to_owned(),
+        Some(number) => format!("{what} of #{number}: {value}"),
+        None => format!("{what}: {value}"),
     }
 }
 
-/// A state as a Plane pill (icon, then name) that's really a native
-/// `select` laid over it, so it works with keyboards and phones' pickers.
+/// The page-unique id of item `number`'s `what` menu.
+fn menu_id(what: &str, number: Option<i32>) -> String {
+    match number {
+        Some(number) => format!("wi-{what}-{number}"),
+        None => format!("wi-{what}"),
+    }
+}
+
+/// A state as a Plane pill (icon, then name) that opens a menu of them.
 #[component]
 pub(super) fn StateSelect(
     value: WorkItemState,
     onchange: EventHandler<WorkItemState>,
-    /// The item's number, for the select's name in a list of many.
+    /// The item's number, for the menu's name in a list of many.
     number: Option<i32>,
     #[props(default)] compact: bool,
 ) -> Element {
     rsx! {
-        span { class: pill_class("wi-pill-state", compact), title: "State: {value.label()}",
-            StateIcon { state: value }
-            span { class: "wi-pill-text", "{value.label()}" }
-            select {
-                class: "wi-pill-select",
-                "aria-label": select_label("State", number),
-                onchange: move |event| {
-                    if let Some(state) = WorkItemState::from_slug(&event.value()) {
-                        onchange.call(state);
-                    }
-                },
-                for state in WorkItemState::ALL {
-                    option { key: "{state.slug()}", value: state.slug(), selected: state == value, "{state.label()}" }
+        Dropdown {
+            id: menu_id("state", number),
+            class: pill_class("wi-pill-state", compact),
+            label: select_label("State", number, value.label()),
+            trigger: rsx! {
+                StateIcon { state: value }
+                span { class: "wi-pill-text", "{value.label()}" }
+            },
+            for state in WorkItemState::ALL {
+                DropdownItem { key: "{state.slug()}", selected: state == value,
+                    onclick: move |_| if state != value { onchange.call(state) },
+                    StateIcon { state }
+                    span { class: "dropdown-item-text", "{state.label()}" }
                 }
             }
         }
     }
 }
 
-/// A priority as a pill over a native `select`, like `StateSelect`.
+/// A priority as a pill that opens a menu of them, like `StateSelect`.
 #[component]
 pub(super) fn PrioritySelect(
     value: Priority,
@@ -764,27 +771,27 @@ pub(super) fn PrioritySelect(
 ) -> Element {
     let kind = if value == Priority::Urgent { "wi-pill-priority wi-pill-urgent" } else { "wi-pill-priority" };
     rsx! {
-        span { class: pill_class(kind, compact), title: "Priority: {value.label()}",
-            PriorityIcon { priority: value }
-            span { class: "wi-pill-text wi-pill-text-priority", "{value.label()}" }
-            select {
-                class: "wi-pill-select",
-                "aria-label": select_label("Priority", number),
-                onchange: move |event| {
-                    if let Some(priority) = Priority::from_slug(&event.value()) {
-                        onchange.call(priority);
-                    }
-                },
-                for priority in Priority::ALL {
-                    option { key: "{priority.slug()}", value: priority.slug(), selected: priority == value, "{priority.label()}" }
+        Dropdown {
+            id: menu_id("priority", number),
+            class: pill_class(kind, compact),
+            label: select_label("Priority", number, value.label()),
+            trigger: rsx! {
+                PriorityIcon { priority: value }
+                span { class: "wi-pill-text wi-pill-text-priority", "{value.label()}" }
+            },
+            for priority in Priority::ALL {
+                DropdownItem { key: "{priority.slug()}", selected: priority == value,
+                    onclick: move |_| if priority != value { onchange.call(priority) },
+                    PriorityIcon { priority }
+                    span { class: "dropdown-item-text", "{priority.label()}" }
                 }
             }
         }
     }
 }
 
-/// Who's on an item, as a pill over a native `select` of the board's
-/// members and "No one": their avatar, or an outline of a person.
+/// Who's on an item, as a pill that opens a menu of the board's members and
+/// "No one": their avatar, or an outline of a person.
 #[component]
 pub(super) fn AssigneeSelect(
     value: Option<PublicUser>,
@@ -796,26 +803,37 @@ pub(super) fn AssigneeSelect(
     let choices = assignee_choices(&members, value.as_ref());
     let current = value.as_ref().map(|user| user.id);
     let name = value.as_ref().map_or("No one", |user| user.display_name()).to_owned();
-    let lookup = choices.clone();
 
     rsx! {
-        span { class: pill_class("wi-pill-assignee", compact), title: "Assignee: {name}",
-            if let Some(user) = &value {
-                Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 16 }
-            } else {
-                Icon { paths: icon::PERSON, size: 14 }
+        Dropdown {
+            id: menu_id("assignee", number),
+            class: pill_class("wi-pill-assignee", compact),
+            label: select_label("Assignee", number, &name),
+            align_end: compact,
+            trigger: rsx! {
+                if let Some(user) = &value {
+                    Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 16 }
+                } else {
+                    Icon { paths: icon::PERSON, size: 14 }
+                }
+                span { class: "wi-pill-text", "{name}" }
+            },
+            DropdownItem { selected: current.is_none(),
+                onclick: move |_| if current.is_some() { onchange.call(None) },
+                Icon { paths: icon::PERSON, size: 16 }
+                span { class: "dropdown-item-text", "No one" }
             }
-            span { class: "wi-pill-text", "{name}" }
-            select {
-                class: "wi-pill-select",
-                "aria-label": select_label("Assignee", number),
-                onchange: move |event| {
-                    let picked = event.value().parse::<Uuid>().ok();
-                    onchange.call(picked.and_then(|id| lookup.iter().find(|user| user.id == id).cloned()));
-                },
-                option { value: "", selected: current.is_none(), "No one" }
-                for user in choices {
-                    option { key: "{user.id}", value: "{user.id}", selected: current == Some(user.id), "{user.display_name()}" }
+            if !choices.is_empty() {
+                DropdownLabel { "Members" }
+            }
+            for user in choices {
+                DropdownItem { key: "{user.id}", selected: current == Some(user.id),
+                    onclick: {
+                        let user = user.clone();
+                        move |_| if current != Some(user.id) { onchange.call(Some(user.clone())) }
+                    },
+                    Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 20 }
+                    span { class: "dropdown-item-text", "{user.display_name()}" }
                 }
             }
         }
@@ -823,7 +841,7 @@ pub(super) fn AssigneeSelect(
 }
 
 /// Who an item can be given to: the board's members, plus whoever has it
-/// now if they've since left, so the select can still show them.
+/// now if they've since left, so the menu can still show them.
 fn assignee_choices(members: &[PublicUser], current: Option<&PublicUser>) -> Vec<PublicUser> {
     let mut choices = members.to_vec();
     if let Some(current) = current
@@ -953,8 +971,10 @@ mod tests {
     }
 
     #[test]
-    fn selects_name_their_item() {
-        assert_eq!(select_label("State", Some(12)), "State of #12");
-        assert_eq!(select_label("State", None), "State");
+    fn menus_name_their_item() {
+        assert_eq!(select_label("State", Some(12), "Todo"), "State of #12: Todo");
+        assert_eq!(select_label("State", None, "Todo"), "State: Todo");
+        assert_ne!(menu_id("state", Some(12)), menu_id("state", None));
+        assert_ne!(menu_id("state", Some(12)), menu_id("priority", Some(12)));
     }
 }

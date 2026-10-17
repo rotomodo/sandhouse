@@ -6,10 +6,13 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use crate::models::board::{Board, BoardNav, Membership, MyBoards};
+use crate::models::{
+    board::{Board, BoardNav, Membership, MyBoards},
+    inbox::Invited,
+};
 
 #[cfg(feature = "server")]
-use crate::models::board::validate_name;
+use crate::{api::safety::ensure_not_blocked, models::{board::validate_name, inbox::NoticeKind}};
 #[cfg(feature = "server")]
 use crate::server::{
     auth::session::{CurrentUser, MaybeUser},
@@ -60,8 +63,9 @@ pub async fn board_preview(id: Uuid) -> Result<Board, HttpError> {
     db::boards::find(&state.db, viewer, id).await.or_internal()?.or_not_found("no such board")
 }
 
-/// Asks the owner to let you in, and returns where you stand now. Already on
-/// it, or already asked, it changes nothing.
+/// Asks the owner to let you in, and returns where you stand now; the owner
+/// finds it in their inbox. Already on it, or already asked, it changes
+/// nothing. Invited, it takes the invite up instead.
 #[post("/api/boards/{id}/join", user: CurrentUser, state: Extension<AppState>)]
 pub async fn join_board(id: Uuid) -> Result<Membership, HttpError> {
     user.require_verified()?;
@@ -70,7 +74,13 @@ pub async fn join_board(id: Uuid) -> Result<Membership, HttpError> {
         Membership::None => {
             let blocked = db::blocks::with_board_owner(&state.db, id, user.0.id).await.or_internal()?;
             (!blocked).or_forbidden("you can't join this board")?;
-            db::boards::request(&state.db, id, user.0.id).await.or_internal()?;
+            if let Some(inviter) = db::boards::accept_invite(&state.db, id, user.0.id).await.or_internal()? {
+                joined(&state, id, user.0.id, inviter).await?;
+                return Ok(Membership::Member);
+            }
+            if db::boards::request(&state.db, id, user.0.id).await.or_internal()? {
+                db::inbox::notify_owner(&state.db, id, NoticeKind::JoinRequest, user.0.id).await.or_internal()?;
+            }
             Ok(Membership::Requested)
         }
         already => Ok(already),
@@ -83,7 +93,52 @@ pub async fn leave_board(id: Uuid) -> Result<Membership, HttpError> {
     let membership = db::boards::membership(&state.db, id, user.0.id).await.or_internal()?;
     (membership.or_not_found("no such board")? != Membership::Owner).or_bad_request("you own this board")?;
     db::boards::withdraw(&state.db, id, user.0.id).await.or_internal()?;
+    db::inbox::forget_request(&state.db, id, user.0.id).await.or_internal()?;
     Ok(Membership::None)
+}
+
+/// The owner asks `member` onto the board; they find it in their inbox. If
+/// they'd asked to join already, they're let in instead.
+#[post("/api/boards/{id}/invite", user: CurrentUser, state: Extension<AppState>)]
+pub async fn invite_to_board(id: Uuid, member: Uuid) -> Result<Invited, HttpError> {
+    user.require_verified()?;
+    (member != user.0.id).or_bad_request("that's you")?;
+    let exists = db::users::find_by_id(&state.db, member).await.or_internal()?.is_some();
+    exists.or_not_found("no such user")?;
+    ensure_not_blocked(&state, user.0.id, member).await?;
+    let invited = db::boards::invite(&state.db, id, user.0.id, member).await.or_internal()?;
+    let invited = invited.or_not_found("no such board of yours")?;
+    if invited == Invited::Sent {
+        db::inbox::notify(&state.db, &[member], NoticeKind::BoardInvite, id, user.0.id, None).await.or_internal()?;
+    }
+    Ok(invited)
+}
+
+/// Takes up an invite onto the board: you're on it.
+#[post("/api/boards/{id}/invite/accept", user: CurrentUser, state: Extension<AppState>)]
+pub async fn accept_invite(id: Uuid) -> Result<(), HttpError> {
+    let inviter = db::boards::accept_invite(&state.db, id, user.0.id).await.or_internal()?;
+    let inviter = inviter.or_not_found("no invite onto that board")?;
+    joined(&state, id, user.0.id, inviter).await
+}
+
+/// Turns an invite down. They aren't told.
+#[post("/api/boards/{id}/invite/decline", user: CurrentUser, state: Extension<AppState>)]
+pub async fn decline_invite(id: Uuid) -> Result<(), HttpError> {
+    let declined = db::boards::decline_invite(&state.db, id, user.0.id).await.or_internal()?;
+    declined.or_not_found("no invite onto that board")
+}
+
+/// Tells the board's owner `member` joined, and whoever invited them if
+/// that was someone else.
+#[cfg(feature = "server")]
+async fn joined(state: &AppState, board: Uuid, member: Uuid, inviter: Option<Uuid>) -> Result<(), HttpError> {
+    db::inbox::notify_owner(&state.db, board, NoticeKind::MemberJoined, member).await.or_internal()?;
+    let owner = db::boards::owner(&state.db, board).await.or_internal()?;
+    if let Some(inviter) = inviter.filter(|inviter| Some(*inviter) != owner && *inviter != member) {
+        db::inbox::notify(&state.db, &[inviter], NoticeKind::MemberJoined, board, member, None).await.or_internal()?;
+    }
+    Ok(())
 }
 
 /// The owner lets `member` in.

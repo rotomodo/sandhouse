@@ -131,3 +131,27 @@ pub const LINK: &[&str] = &[
 
 /// A tick: done, copied.
 pub const CHECK: &[&str] = &["M4.5 10.5 8 14l7.5-8"];
+
+/// Three dots in a row: more actions.
+pub const DOTS: &[&str] = &["M5 10h.01", "M10 10h.01", "M15 10h.01"];
+
+/// Two overlapping sheets: duplicate.
+pub const COPY: &[&str] = &[
+    "M7.5 7.5h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z",
+    "M4.5 12.5h-.5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h7.5a1 1 0 0 1 1 1v.5",
+];
+
+/// An arrow curling back: put back, restore.
+pub const RESTORE: &[&str] = &["M4 4.5v4h4", "M4.6 8.5A6 6 0 1 1 4.5 12"];
+
+/// A gear: account settings.
+pub const GEAR: &[&str] = &[
+    "M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
+    "M8.6 3.2 8.3 4.8a5.5 5.5 0 0 0-1.6.9l-1.5-.6-1.4 2.4 1.2 1a5.6 5.6 0 0 0 0 1.9l-1.2 1 1.4 2.4 1.5-.6a5.5 5.5 0 0 0 1.6.9l.3 1.6h2.8l.3-1.6a5.5 5.5 0 0 0 1.6-.9l1.5.6 1.4-2.4-1.2-1a5.6 5.6 0 0 0 0-1.9l1.2-1-1.4-2.4-1.5.6a5.5 5.5 0 0 0-1.6-.9l-.3-1.6Z",
+];
+
+/// Sliders: preferences.
+pub const SLIDERS: &[&str] = &["M3.5 6h6", "M13.5 6h3", "M3.5 14h3", "M10.5 14h6", "M11.5 4v4", "M8.5 12v4"];
+
+/// A door with an arrow out: log out.
+pub const LOG_OUT: &[&str] = &["M8 16.5H5a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1h3", "M13 13.5 16.5 10 13 6.5", "M16.5 10h-9"];

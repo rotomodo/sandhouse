@@ -93,7 +93,7 @@ pub async fn decline_request(id: Uuid) -> Result<(), HttpError> {
     declined.or_not_found("no such message request")
 }
 
-/// The top bar's badges; `None` when signed out.
+/// The top bar's dots, Messages' and the inbox's; `None` when signed out.
 #[get("/api/inbox/counts", user: MaybeUser, state: Extension<AppState>)]
 pub async fn inbox_counts() -> Result<Option<InboxCounts>, HttpError> {
     let Some(user) = user.0 else {
@@ -101,6 +101,8 @@ pub async fn inbox_counts() -> Result<Option<InboxCounts>, HttpError> {
     };
     let mut counts = db::conversations::counts(&state.db, user.id).await.or_internal()?;
     counts.friend_requests = db::friends::incoming_count(&state.db, user.id).await.or_internal()?;
+    let busy = db::inbox::busy_channels(&state.db, user.id).await.or_internal()?;
+    counts.inbox = db::inbox::unread(&state.db, user.id).await.or_internal()? + busy.len() as i64;
     Ok(Some(counts))
 }
 

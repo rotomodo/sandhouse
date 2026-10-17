@@ -48,7 +48,7 @@ pub enum Folder {
     Requests,
 }
 
-/// What the top bar's badges count.
+/// What the top bar's dots are for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InboxCounts {
     /// Conversations in Messages with something unread.
@@ -57,6 +57,16 @@ pub struct InboxCounts {
     pub requests: i64,
     /// Friend requests waiting for an answer.
     pub friend_requests: i64,
+    /// For the inbox's dot: unread notices and busy channels
+    /// (`inbox::InboxFeed::waiting`).
+    pub inbox: i64,
+}
+
+impl InboxCounts {
+    /// For the Messages dot: anything waiting from someone writing to you.
+    pub fn messages(&self) -> i64 {
+        self.unread + self.requests + self.friend_requests
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
