@@ -4,7 +4,7 @@
 use ant::server::db::{boards, pages};
 use sqlx::PgPool;
 
-use crate::user;
+use crate::{notes, user};
 
 #[sqlx::test]
 async fn pages_nest_only_under_pages_on_their_own_board(pool: PgPool) {
@@ -12,9 +12,9 @@ async fn pages_nest_only_under_pages_on_their_own_board(pool: PgPool) {
     let puzzle = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
 
-    let design = pages::create(&pool, puzzle, None, maya.id, "Design").await.unwrap().unwrap();
-    let levels = pages::create(&pool, puzzle, Some(design), maya.id, "Levels").await.unwrap().unwrap();
-    assert!(pages::create(&pool, zine, Some(design), maya.id, "Sneaky").await.unwrap().is_none());
+    let design = pages::create(&pool, puzzle, notes(&pool, puzzle).await, None, maya.id, "Design").await.unwrap().unwrap();
+    let levels = pages::create(&pool, puzzle, notes(&pool, puzzle).await, Some(design), maya.id, "Levels").await.unwrap().unwrap();
+    assert!(pages::create(&pool, zine, notes(&pool, zine).await, Some(design), maya.id, "Sneaky").await.unwrap().is_none());
 
     let tree = pages::list(&pool, puzzle).await.unwrap();
     assert_eq!(tree.iter().map(|p| (p.id, p.parent_id)).collect::<Vec<_>>(), [(design, None), (levels, Some(design))]);
@@ -27,9 +27,9 @@ async fn saving_records_who_and_deleting_takes_the_pages_under_it(pool: PgPool) 
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let design = pages::create(&pool, board, None, maya.id, "").await.unwrap().unwrap();
-    let levels = pages::create(&pool, board, Some(design), maya.id, "Levels").await.unwrap().unwrap();
-    let other = pages::create(&pool, board, None, maya.id, "Other").await.unwrap().unwrap();
+    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "").await.unwrap().unwrap();
+    let levels = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Levels").await.unwrap().unwrap();
+    let other = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Other").await.unwrap().unwrap();
 
     assert!(pages::save(&pool, board, design, jonah.id, "Design", "# Rules\n\nOne sees the room.").await.unwrap());
     let page = pages::find(&pool, board, design).await.unwrap().unwrap();
@@ -50,9 +50,9 @@ async fn saving_records_who_and_deleting_takes_the_pages_under_it(pool: PgPool) 
 async fn trashing_takes_the_pages_under_it_and_restoring_brings_them_back(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let design = pages::create(&pool, board, None, maya.id, "Design").await.unwrap().unwrap();
-    let levels = pages::create(&pool, board, Some(design), maya.id, "Levels").await.unwrap().unwrap();
-    let world = pages::create(&pool, board, Some(levels), maya.id, "World 1").await.unwrap().unwrap();
+    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design").await.unwrap().unwrap();
+    let levels = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Levels").await.unwrap().unwrap();
+    let world = pages::create(&pool, board, notes(&pool, board).await, Some(levels), maya.id, "World 1").await.unwrap().unwrap();
     let edited = pages::find(&pool, board, design).await.unwrap().unwrap().updated_at;
 
     // World 1 goes first, on its own; then Design, with Levels.
@@ -71,7 +71,7 @@ async fn trashing_takes_the_pages_under_it_and_restoring_brings_them_back(pool: 
     assert_eq!(page.updated_at, edited, "trashing isn't editing");
     assert!(!pages::save(&pool, board, design, maya.id, "Design", "late edit").await.unwrap());
     assert!(!pages::rename(&pool, board, design, maya.id, "Renamed").await.unwrap());
-    assert!(pages::create(&pool, board, Some(design), maya.id, "Inside").await.unwrap().is_none());
+    assert!(pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Inside").await.unwrap().is_none());
 
     // Design comes back with Levels, but not World 1, trashed apart.
     assert!(pages::restore(&pool, board, design).await.unwrap());
@@ -94,12 +94,12 @@ async fn duplicating_copies_the_pages_under_it_in_order(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let design = pages::create(&pool, board, None, maya.id, "Design").await.unwrap().unwrap();
+    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design").await.unwrap().unwrap();
     assert!(pages::save(&pool, board, design, maya.id, "Design", "# Rules").await.unwrap());
-    let levels = pages::create(&pool, board, Some(design), maya.id, "Levels").await.unwrap().unwrap();
-    pages::create(&pool, board, Some(design), maya.id, "Art").await.unwrap().unwrap();
-    pages::create(&pool, board, Some(levels), maya.id, "World 1").await.unwrap().unwrap();
-    let gone = pages::create(&pool, board, Some(design), maya.id, "Scrapped").await.unwrap().unwrap();
+    let levels = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Levels").await.unwrap().unwrap();
+    pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Art").await.unwrap().unwrap();
+    pages::create(&pool, board, notes(&pool, board).await, Some(levels), maya.id, "World 1").await.unwrap().unwrap();
+    let gone = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Scrapped").await.unwrap().unwrap();
     assert!(pages::trash(&pool, board, gone, maya.id).await.unwrap());
 
     let copy = pages::duplicate(&pool, board, design, jonah.id).await.unwrap().unwrap();
@@ -123,7 +123,7 @@ async fn renaming_keeps_the_body(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let design = pages::create(&pool, board, None, maya.id, "Design").await.unwrap().unwrap();
+    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design").await.unwrap().unwrap();
     assert!(pages::save(&pool, board, design, maya.id, "Design", "# Rules").await.unwrap());
 
     assert!(pages::rename(&pool, board, design, jonah.id, "Game design").await.unwrap());
@@ -137,12 +137,12 @@ async fn pages_move_and_keep_their_order(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    let design = pages::create(&pool, board, None, maya.id, "Design").await.unwrap().unwrap();
-    let levels = pages::create(&pool, board, Some(design), maya.id, "Levels").await.unwrap().unwrap();
-    let art = pages::create(&pool, board, None, maya.id, "Art").await.unwrap().unwrap();
-    let notes = pages::create(&pool, board, None, maya.id, "Notes").await.unwrap().unwrap();
-    let cover = pages::create(&pool, zine, None, maya.id, "Cover").await.unwrap().unwrap();
-    let edited = pages::find(&pool, board, notes).await.unwrap().unwrap().updated_at;
+    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design").await.unwrap().unwrap();
+    let levels = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Levels").await.unwrap().unwrap();
+    let art = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Art").await.unwrap().unwrap();
+    let memo = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Notes").await.unwrap().unwrap();
+    let cover = pages::create(&pool, zine, notes(&pool, zine).await, None, maya.id, "Cover").await.unwrap().unwrap();
+    let edited = pages::find(&pool, board, memo).await.unwrap().unwrap().updated_at;
 
     let titles = |tree: &[ant::models::page::PageSummary], parent| {
         tree.iter().filter(|p| p.parent_id == parent).map(|p| p.title.clone()).collect::<Vec<_>>()
@@ -151,13 +151,13 @@ async fn pages_move_and_keep_their_order(pool: PgPool) {
     assert_eq!(titles(&tree, None), ["Design", "Art", "Notes"], "new pages go last");
 
     // To the top, then under Design after Levels: moving isn't editing.
-    assert!(pages::place(&pool, board, notes, None, Some(design)).await.unwrap());
+    assert!(pages::place(&pool, board, memo, None, Some(design)).await.unwrap());
     assert_eq!(titles(&pages::list(&pool, board).await.unwrap(), None), ["Notes", "Design", "Art"]);
-    assert!(pages::place(&pool, board, notes, Some(design), None).await.unwrap());
+    assert!(pages::place(&pool, board, memo, Some(design), None).await.unwrap());
     let tree = pages::list(&pool, board).await.unwrap();
     assert_eq!(titles(&tree, None), ["Design", "Art"]);
     assert_eq!(titles(&tree, Some(design)), ["Levels", "Notes"]);
-    assert_eq!(pages::find(&pool, board, notes).await.unwrap().unwrap().updated_at, edited);
+    assert_eq!(pages::find(&pool, board, memo).await.unwrap().unwrap().updated_at, edited);
 
     // Not into itself or a page under it, another board's, or the trash.
     assert!(!pages::place(&pool, board, design, Some(design), None).await.unwrap());

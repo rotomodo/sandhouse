@@ -14,6 +14,9 @@ second doc of a new kind shows up.
     column, enum or wire type, end to end.
   - [Testing](guides/testing.md): unit tests, and database tests against
     throwaway Postgres databases.
+  - [Board spaces and roles](guides/spaces-and-roles.md): what a board
+    holds (pages, todo boards, wikis, study), who may do what, and how to
+    add a kind of space or gate something by role.
   - [Admins and moderation](guides/admin.md): making someone an admin,
     reviewing reports, suspending accounts, and what blocking covers.
   - [CI and deploying](guides/ci-and-deploy.md): what CI checks, the

@@ -8,7 +8,6 @@ use super::FeedQuery;
 use crate::{
     api,
     models::{
-        board::Membership,
         friend::Friendship,
         inbox::Invited,
         person::{People, Person},
@@ -81,6 +80,7 @@ fn PersonCard(person: Person, signed_in: bool) -> Element {
     let mut friendship = use_signal(|| person.friendship);
     let mut status = use_signal(|| None::<String>);
     let my_boards = use_my_boards();
+    // Boards you can invite people onto: yours, and those you're an admin of.
     let owned: Vec<(uuid::Uuid, String)> = my_boards
         .boards
         .read()
@@ -88,7 +88,7 @@ fn PersonCard(person: Person, signed_in: bool) -> Element {
         .map(|mine| {
             mine.boards
                 .iter()
-                .filter(|board| board.membership == Membership::Owner)
+                .filter(|board| board.manages)
                 .map(|board| (board.id, board.name.clone()))
                 .collect()
         })

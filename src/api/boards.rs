@@ -1,18 +1,26 @@
-//! Boards: start one, see one, ask to join, and (for the owner) let people
-//! in. A post can link a board of yours (`posts::create_post`), so people
-//! can ask to join from it. What's inside a board is in `channels`,
-//! `work_items` and `pages`, for members only (`ensure_member`).
+//! Boards: start one, see one, ask to join, and (for the owner and admins)
+//! let people in and say what each member may do (`Role`). A post can link
+//! a board of yours (`posts::create_post`), so people can ask to join from
+//! it. What's inside a board is in `channels`, `spaces`, `work_items`,
+//! `pages` and `study`, for members only (`ensure_member`), each checking
+//! the member's role (`ensure_can`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
 use crate::models::{
-    board::{Board, BoardNav, Membership, MyBoards},
+    board::{Board, BoardNav, BoardSettings, Membership, MyBoards, Role},
     inbox::Invited,
 };
 
 #[cfg(feature = "server")]
-use crate::{api::safety::ensure_not_blocked, models::{board::validate_name, inbox::NoticeKind}};
+use crate::{
+    api::safety::ensure_not_blocked,
+    models::{
+        board::{Permission, validate_name},
+        inbox::NoticeKind,
+    },
+};
 #[cfg(feature = "server")]
 use crate::server::{
     auth::session::{CurrentUser, MaybeUser},
@@ -79,7 +87,7 @@ pub async fn join_board(id: Uuid) -> Result<Membership, HttpError> {
                 return Ok(Membership::Member);
             }
             if db::boards::request(&state.db, id, user.0.id).await.or_internal()? {
-                db::inbox::notify_owner(&state.db, id, NoticeKind::JoinRequest, user.0.id).await.or_internal()?;
+                db::inbox::notify_managers(&state.db, id, NoticeKind::JoinRequest, user.0.id).await.or_internal()?;
             }
             Ok(Membership::Requested)
         }
@@ -97,8 +105,8 @@ pub async fn leave_board(id: Uuid) -> Result<Membership, HttpError> {
     Ok(Membership::None)
 }
 
-/// The owner asks `member` onto the board; they find it in their inbox. If
-/// they'd asked to join already, they're let in instead.
+/// The owner or an admin asks `member` onto the board; they find it in
+/// their inbox. If they'd asked to join already, they're let in instead.
 #[post("/api/boards/{id}/invite", user: CurrentUser, state: Extension<AppState>)]
 pub async fn invite_to_board(id: Uuid, member: Uuid) -> Result<Invited, HttpError> {
     user.require_verified()?;
@@ -141,22 +149,74 @@ async fn joined(state: &AppState, board: Uuid, member: Uuid, inviter: Option<Uui
     Ok(())
 }
 
-/// The owner lets `member` in.
+/// The owner or an admin lets `member` in, in the board's default role.
 #[post("/api/boards/{id}/accept", user: CurrentUser, state: Extension<AppState>)]
 pub async fn accept_member(id: Uuid, member: Uuid) -> Result<(), HttpError> {
+    ensure_can(&state, id, user.0.id, Permission::Manage).await?;
     let accepted = db::boards::accept(&state.db, id, user.0.id, member).await.or_internal()?;
-    accepted.or_not_found("no request to join a board of yours from them")
+    accepted.or_not_found("no request to join this board from them")
 }
 
-/// The owner turns `member` down. They aren't told.
+/// The owner or an admin turns `member` down. They aren't told.
 #[post("/api/boards/{id}/decline", user: CurrentUser, state: Extension<AppState>)]
 pub async fn decline_member(id: Uuid, member: Uuid) -> Result<(), HttpError> {
+    ensure_can(&state, id, user.0.id, Permission::Manage).await?;
     let declined = db::boards::decline(&state.db, id, user.0.id, member).await.or_internal()?;
-    declined.or_not_found("no request to join a board of yours from them")
+    declined.or_not_found("no request to join this board from them")
 }
 
-/// What goes down the side of a board (channels, who's in voice, pages) and
-/// who's active along its top. The board's open while it's being fetched
+/// Who's on the board in what role, and what people who join start as, for
+/// its settings page. The owner and admins only.
+#[get("/api/boards/{id}/settings", user: CurrentUser, state: Extension<AppState>)]
+pub async fn board_settings(id: Uuid) -> Result<BoardSettings, HttpError> {
+    ensure_can(&state, id, user.0.id, Permission::Manage).await?;
+    db::boards::settings(&state.db, id).await.or_internal()?.or_not_found("no such board")
+}
+
+/// Gives a member another role. Admins handle everyone below admin; only
+/// the owner makes or unmakes admins (`Role::can_assign`).
+#[post("/api/boards/{id}/members/{member}/role", user: CurrentUser, state: Extension<AppState>)]
+pub async fn set_member_role(id: Uuid, member: Uuid, role: Role) -> Result<(), HttpError> {
+    let mine = ensure_can(&state, id, user.0.id, Permission::Manage).await?;
+    (member != user.0.id).or_bad_request("you can't change your own role")?;
+    let theirs = db::boards::role(&state.db, id, member).await.or_internal()?;
+    let theirs = theirs.or_not_found("they aren't on this board")?;
+    (mine.can_assign(theirs) && mine.can_assign(role)).or_forbidden(match mine {
+        Role::Owner => "the owner stays the owner",
+        _ => "only the board's owner can make or remove admins",
+    })?;
+    let changed = db::boards::set_role(&state.db, id, member, role).await.or_internal()?;
+    changed.or_not_found("they aren't on this board")?;
+    tracing::info!(board = %id, member = %member, role = role.slug(), "changed a member's role");
+    Ok(())
+}
+
+/// Takes a member off the board. Admins can remove anyone below admin; the
+/// owner, anyone but themselves.
+#[post("/api/boards/{id}/members/{member}/remove", user: CurrentUser, state: Extension<AppState>)]
+pub async fn remove_member(id: Uuid, member: Uuid) -> Result<(), HttpError> {
+    let mine = ensure_can(&state, id, user.0.id, Permission::Manage).await?;
+    (member != user.0.id).or_bad_request("to leave, use Leave board")?;
+    let theirs = db::boards::role(&state.db, id, member).await.or_internal()?;
+    let theirs = theirs.or_not_found("they aren't on this board")?;
+    mine.can_assign(theirs).or_forbidden("only the board's owner can remove admins")?;
+    let removed = db::boards::remove(&state.db, id, member).await.or_internal()?;
+    removed.or_not_found("they aren't on this board")?;
+    db::channels::leave_board_voice(&state.db, id, member).await.or_internal()?;
+    Ok(())
+}
+
+/// What people who join start as: viewer, collaborator or editor.
+#[post("/api/boards/{id}/default-role", user: CurrentUser, state: Extension<AppState>)]
+pub async fn set_default_role(id: Uuid, role: Role) -> Result<(), HttpError> {
+    ensure_can(&state, id, user.0.id, Permission::Manage).await?;
+    Role::DEFAULTS.contains(&role).or_bad_request("people who join can start as a viewer, collaborator or editor")?;
+    let set = db::boards::set_default_role(&state.db, id, role).await.or_internal()?;
+    set.or_not_found("no such board")
+}
+
+/// What goes down the side of a board (channels, who's in voice, spaces
+/// and their pages) and who's active along its top. The board's open while it's being fetched
 /// (the browser refetches it every few seconds), so it also counts you as
 /// active.
 #[get("/api/boards/{id}/nav", user: CurrentUser, state: Extension<AppState>)]
@@ -166,18 +226,31 @@ pub async fn board_nav(id: Uuid) -> Result<BoardNav, HttpError> {
     Ok(BoardNav {
         channels: db::channels::list(&state.db, id).await.or_internal()?,
         voice: db::channels::voice_members(&state.db, id).await.or_internal()?,
+        spaces: db::spaces::list(&state.db, id).await.or_internal()?,
         pages: db::pages::list(&state.db, id).await.or_internal()?,
         active: db::boards::active(&state.db, id).await.or_internal()?,
     })
 }
 
 /// 404 if there's no such board, 403 unless `user` is on it. Everything
-/// inside a board goes through this first; returns where they stand, for
-/// the things only the owner may do.
+/// inside a board goes through this (or `ensure_can`) first; returns their
+/// role.
 #[cfg(feature = "server")]
-pub(crate) async fn ensure_member(state: &AppState, board: Uuid, user: Uuid) -> Result<Membership, HttpError> {
-    let membership = db::boards::membership(&state.db, board, user).await.or_internal()?;
-    let membership = membership.or_not_found("no such board")?;
-    membership.is_member().or_forbidden("only the board's members can see inside it")?;
-    Ok(membership)
+pub(crate) async fn ensure_member(state: &AppState, board: Uuid, user: Uuid) -> Result<Role, HttpError> {
+    let access = db::boards::access(&state.db, board, user).await.or_internal()?;
+    let (_, role) = access.or_not_found("no such board")?;
+    role.or_forbidden("only the board's members can see inside it")
+}
+
+/// `ensure_member`, and 403 unless their role allows `permission`.
+#[cfg(feature = "server")]
+pub(crate) async fn ensure_can(state: &AppState, board: Uuid, user: Uuid, permission: Permission) -> Result<Role, HttpError> {
+    let role = ensure_member(state, board, user).await?;
+    role.can(permission).or_forbidden(match permission {
+        Permission::Edit => "viewers can't change anything here; ask an admin to make you a collaborator",
+        Permission::Delete => "only editors and admins can delete things here",
+        Permission::Manage => "only the board's owner and admins can do that",
+        Permission::Own => "only the board's owner can do that",
+    })?;
+    Ok(role)
 }

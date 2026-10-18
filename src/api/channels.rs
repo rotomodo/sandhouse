@@ -1,6 +1,6 @@
 //! A board's channels: chatting in text channels, and being in a voice
 //! channel (presence only for now: who's in, who's muted; no audio). Members
-//! only; the owner makes and removes channels.
+//! only, viewers included; the owner and admins make and remove channels.
 //!
 //! Nothing is pushed: the browser polls for new messages, and checks in
 //! every few seconds while it's in a voice channel (`voice_heartbeat`), so
@@ -14,8 +14,8 @@ use crate::models::channel::{Channel, ChannelKind, ChannelMessage};
 
 #[cfg(feature = "server")]
 use crate::{
-    api::boards::ensure_member,
-    models::board::Membership,
+    api::boards::{ensure_can, ensure_member},
+    models::board::Permission,
     server::{
         auth::session::CurrentUser,
         db,
@@ -29,23 +29,21 @@ use axum::Extension;
 /// Messages per page of `list_channel_messages`.
 pub const PAGE_SIZE: i64 = 50;
 
-/// The owner adds a channel. Text channel names are lowercased and dashed
+/// The owner or an admin adds a channel. Text channel names are lowercased and dashed
 /// (see `Channel::normalize_name`).
 #[post("/api/boards/{board}/channels", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_channel(board: Uuid, kind: ChannelKind, name: String) -> Result<Channel, HttpError> {
     user.require_verified()?;
-    let membership = ensure_member(&state, board, user.0.id).await?;
-    (membership == Membership::Owner).or_forbidden("only the board's owner can add channels")?;
+    ensure_can(&state, board, user.0.id, Permission::Manage).await?;
     let name = Channel::normalize_name(kind, &name);
     Channel::validate_name(&name).map_err(bad_request)?;
     db::channels::create(&state.db, board, kind, &name).await.or_internal()
 }
 
-/// The owner removes a channel, and its messages with it.
+/// The owner or an admin removes a channel, and its messages with it.
 #[post("/api/boards/{board}/channels/{channel}/delete", user: CurrentUser, state: Extension<AppState>)]
 pub async fn delete_channel(board: Uuid, channel: Uuid) -> Result<(), HttpError> {
-    let membership = ensure_member(&state, board, user.0.id).await?;
-    (membership == Membership::Owner).or_forbidden("only the board's owner can remove channels")?;
+    ensure_can(&state, board, user.0.id, Permission::Manage).await?;
     let deleted = db::channels::delete(&state.db, board, channel).await.or_internal()?;
     deleted.or_not_found("no such channel")
 }

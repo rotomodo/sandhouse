@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE spaces SET trashed_at = NULL, trashed_by = NULL\n         WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f1c87e80f03a66fa6936ec984f46805c81d5f427919f254731c182368985d304"
+}

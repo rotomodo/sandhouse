@@ -73,6 +73,7 @@ impl From<PostRow> for Post {
                 member_count: row.board_member_count,
                 membership: boards::membership_from(row.board_membership.as_deref()),
                 pending_count: row.board_pending_count,
+                manages: false,
             }),
             created_at: row.created_at,
             updated_at: row.updated_at,

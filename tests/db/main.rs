@@ -25,12 +25,16 @@ mod people;
 mod password_resets;
 mod posts;
 mod safety;
+mod spaces;
+mod study;
 mod users;
+mod wiki;
 mod work_items;
 
 use ant::{
     models::{
         post::{PostInput, PostKind},
+        space::SpaceKind,
         user::User,
     },
     server::db,
@@ -69,4 +73,25 @@ pub fn post_input(kind: PostKind, title: &str) -> PostInput {
 /// An open post by `author`.
 pub async fn post(db: &PgPool, author: Uuid, kind: PostKind, title: &str) -> Uuid {
     db::posts::create(db, author, &post_input(kind, title), None).await.unwrap()
+}
+
+/// The board's first space of `kind`, made (by the board's owner, titled
+/// after the kind) if it has none yet.
+pub async fn space_of(db: &PgPool, board: Uuid, kind: SpaceKind) -> Uuid {
+    let spaces = db::spaces::list(db, board).await.unwrap();
+    if let Some(space) = spaces.iter().find(|space| space.kind == kind) {
+        return space.id;
+    }
+    let owner = db::boards::owner(db, board).await.unwrap().expect("board exists");
+    db::spaces::create(db, board, kind, kind.label(), None, owner).await.unwrap().id
+}
+
+/// The board's pages space, for page tests.
+pub async fn notes(db: &PgPool, board: Uuid) -> Uuid {
+    space_of(db, board, SpaceKind::Pages).await
+}
+
+/// The board's todo board, for work item tests.
+pub async fn todo(db: &PgPool, board: Uuid) -> Uuid {
+    space_of(db, board, SpaceKind::Todo).await
 }

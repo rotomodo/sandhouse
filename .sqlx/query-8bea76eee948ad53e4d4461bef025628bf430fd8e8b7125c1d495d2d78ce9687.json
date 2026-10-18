@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_members m SET joined_at = now(), declined_at = NULL, role = b.default_role\n         FROM boards b\n         WHERE m.board_id = $1 AND m.user_id = $3 AND m.joined_at IS NULL\n           AND b.id = m.board_id\n           AND EXISTS (SELECT 1 FROM board_members x\n                       WHERE x.board_id = $1 AND x.user_id = $2 AND x.joined_at IS NOT NULL\n                         AND x.role IN ('admin', 'owner'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8bea76eee948ad53e4d4461bef025628bf430fd8e8b7125c1d495d2d78ce9687"
+}

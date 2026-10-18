@@ -1,0 +1,86 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO spaces (board_id, kind, title, emoji, created_by, position)\n           VALUES ($1, $2, $3, $4, $5,\n                   (SELECT COALESCE(max(position), -1) + 1 FROM spaces WHERE board_id = $1))\n           RETURNING id, board_id, kind AS \"kind: SpaceKind\", title, emoji, is_public, 0::bigint AS \"count!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind: SpaceKind",
+        "type_info": {
+          "Custom": {
+            "name": "space_kind",
+            "kind": {
+              "Enum": [
+                "pages",
+                "todo",
+                "wiki",
+                "study"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "emoji",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "is_public",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "space_kind",
+            "kind": {
+              "Enum": [
+                "pages",
+                "todo",
+                "wiki",
+                "study"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "e4b6946a96634b9b3e922d33982191a4930e44c0432c5484c14652d35f77b2aa"
+}

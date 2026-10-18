@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO study_progress (user_id, card_id, box, due_at, reviews, lapses, last_reviewed_at)\n           VALUES ($1, $2, $3, $4, 1, $5, now())\n           ON CONFLICT (user_id, card_id) DO UPDATE\n           SET box = EXCLUDED.box, due_at = EXCLUDED.due_at, reviews = study_progress.reviews + 1,\n               lapses = study_progress.lapses + EXCLUDED.lapses, last_reviewed_at = now()\n           RETURNING box, due_at, reviews, lapses",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "box",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 1,
+        "name": "due_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "reviews",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "lapses",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int2",
+        "Timestamptz",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1d9b4e75fef716e39b4c80d80ad708845063e0b266ae31ba9615aa6cc520b885"
+}

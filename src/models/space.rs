@@ -1,0 +1,217 @@
+//! Project spaces: what a board holds besides its channels. A board starts
+//! with none; members add them from the overview (or the side panel), each
+//! one of a few kinds, with a title and, if they like, an emoji in place of
+//! the kind's icon. A board can have several of a kind.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::user::PublicUser;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "space_kind", rename_all = "lowercase"))]
+pub enum SpaceKind {
+    /// Markdown notes that nest, Notion style.
+    Pages,
+    /// Work items, as a list or a kanban.
+    Todo,
+    /// Pages read like a docs site, linking to each other, and publishable.
+    Wiki,
+    /// Flash card decks to learn from together, and notes.
+    Study,
+}
+
+impl SpaceKind {
+    /// In the order the new space dialog offers them.
+    pub const ALL: [SpaceKind; 4] = [SpaceKind::Pages, SpaceKind::Todo, SpaceKind::Wiki, SpaceKind::Study];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SpaceKind::Pages => "Pages",
+            SpaceKind::Todo => "Todo board",
+            SpaceKind::Wiki => "Wiki",
+            SpaceKind::Study => "Study",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            SpaceKind::Pages => "Notes, plans and docs that nest, written together.",
+            SpaceKind::Todo => "What needs doing, who's on it, and how far along it is.",
+            SpaceKind::Wiki => "In-depth pages that link to each other, and can be made public.",
+            SpaceKind::Study => "Flash card decks, quizzes and notes to learn from together.",
+        }
+    }
+
+    /// What the title box suggests.
+    pub fn placeholder(self) -> &'static str {
+        match self {
+            SpaceKind::Pages => "Meeting notes",
+            SpaceKind::Todo => "Launch checklist",
+            SpaceKind::Wiki => "Handbook",
+            SpaceKind::Study => "Biology final",
+        }
+    }
+
+    /// Whether it's made of pages (`board_pages`): all but todo boards,
+    /// study spaces for their notes.
+    pub fn has_pages(self) -> bool {
+        !matches!(self, SpaceKind::Todo)
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            SpaceKind::Pages => "pages",
+            SpaceKind::Todo => "todo",
+            SpaceKind::Wiki => "wiki",
+            SpaceKind::Study => "study",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<SpaceKind> {
+        SpaceKind::ALL.into_iter().find(|kind| kind.slug() == slug)
+    }
+}
+
+/// A space, as the side panel and the overview show it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Space {
+    pub id: Uuid,
+    pub board_id: Uuid,
+    pub kind: SpaceKind,
+    pub title: String,
+    /// Shown in place of the kind's icon.
+    pub emoji: Option<String>,
+    /// Readable by anyone with the link (wikis only).
+    pub is_public: bool,
+    /// What's in it, for the overview: pages (pages and wikis), open work
+    /// items (todo boards) or decks (study).
+    pub count: i64,
+}
+
+impl Space {
+    pub const MAX_TITLE: usize = 80;
+
+    /// Checks a trimmed title. The browser and the server both run it.
+    pub fn validate_title(title: &str) -> Result<(), String> {
+        if title.is_empty() {
+            return Err("give it a title".into());
+        }
+        if title.chars().count() > Self::MAX_TITLE {
+            return Err(format!("titles are at most {} characters", Self::MAX_TITLE));
+        }
+        Ok(())
+    }
+
+    /// What the overview says is in it.
+    pub fn summary(&self) -> String {
+        let n = self.count;
+        let (one, many) = match self.kind {
+            SpaceKind::Pages | SpaceKind::Wiki => ("page", "pages"),
+            SpaceKind::Todo => ("open work item", "open work items"),
+            SpaceKind::Study => ("deck", "decks"),
+        };
+        match n {
+            0 => format!("No {many} yet"),
+            1 => format!("1 {one}"),
+            _ => format!("{n} {many}"),
+        }
+    }
+}
+
+/// A space in the board's trash, with everything in it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrashedSpace {
+    pub id: Uuid,
+    pub kind: SpaceKind,
+    pub title: String,
+    pub emoji: Option<String>,
+    pub trashed_at: DateTime<Utc>,
+    /// `None` if they've since deleted their account.
+    pub trashed_by: Option<PublicUser>,
+}
+
+/// A public wiki, as anyone with the link reads it (`/w/<space>`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PublicWiki {
+    pub space: Space,
+    pub board_name: String,
+    /// Its pages, but those in the trash; `parent_id` makes the tree.
+    pub pages: Vec<super::page::PageSummary>,
+}
+
+/// The emoji the picker offers first; any other can be typed or pasted.
+pub const EMOJI_CHOICES: &[&str] = &[
+    "📄", "📝", "📚", "📖", "📓", "🗂️", "📌", "📎", "✅", "☑️", "🎯", "🚀", "🧭", "🗺️", "🏁", "⏱️",
+    "🧠", "🎓", "🔬", "🧪", "🧮", "📐", "💡", "🔍", "🎮", "🎨", "🎵", "🎬", "📷", "💻", "🛠️", "⚙️",
+    "🌱", "🌍", "🔥", "⭐", "❤️", "💬", "📣", "🏠", "💰", "📈", "🗓️", "🧩", "🐛", "🔒", "🌊", "☕",
+];
+
+/// The emoji, trimmed, or why it won't do. Only a rough check (emoji
+/// sequences can be several characters long): something short, with no
+/// spaces or letters in it.
+pub fn clean_emoji(emoji: &str) -> Result<String, String> {
+    let emoji = emoji.trim();
+    let chars = emoji.chars().count();
+    let plain = |c: char| c.is_whitespace() || c.is_control() || c.is_alphabetic();
+    // Keycaps (1️⃣, #️⃣) start with a plain digit or symbol.
+    let symbolic = emoji.chars().any(|c| c as u32 >= 0xA9);
+    if chars == 0 || chars > 16 || emoji.chars().any(plain) || !symbolic {
+        return Err("pick a single emoji".into());
+    }
+    Ok(emoji.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slugs_round_trip() {
+        for kind in SpaceKind::ALL {
+            assert_eq!(SpaceKind::from_slug(kind.slug()), Some(kind));
+        }
+        assert_eq!(SpaceKind::from_slug("nope"), None);
+    }
+
+    #[test]
+    fn titles_need_something_and_must_fit() {
+        assert!(Space::validate_title("Handbook").is_ok());
+        assert!(Space::validate_title("").is_err());
+        assert!(Space::validate_title(&"x".repeat(Space::MAX_TITLE + 1)).is_err());
+    }
+
+    #[test]
+    fn emoji_are_short_symbols() {
+        assert_eq!(clean_emoji(" 📚 ").unwrap(), "📚");
+        assert!(clean_emoji("🗂️").is_ok());
+        assert!(clean_emoji("👩‍💻").is_ok());
+        assert!(clean_emoji("1️⃣").is_ok());
+        assert!(clean_emoji("").is_err());
+        assert!(clean_emoji("a").is_err());
+        assert!(clean_emoji("hi 📚").is_err());
+        assert!(clean_emoji("1").is_err());
+        assert!(clean_emoji(&"📚".repeat(17)).is_err());
+        for emoji in EMOJI_CHOICES {
+            assert!(clean_emoji(emoji).is_ok(), "{emoji}");
+        }
+    }
+
+    #[test]
+    fn summaries_count_what_is_inside() {
+        let space = |kind, count| Space {
+            id: Uuid::nil(),
+            board_id: Uuid::nil(),
+            kind,
+            title: "x".into(),
+            emoji: None,
+            is_public: false,
+            count,
+        };
+        assert_eq!(space(SpaceKind::Pages, 0).summary(), "No pages yet");
+        assert_eq!(space(SpaceKind::Todo, 1).summary(), "1 open work item");
+        assert_eq!(space(SpaceKind::Study, 3).summary(), "3 decks");
+    }
+}

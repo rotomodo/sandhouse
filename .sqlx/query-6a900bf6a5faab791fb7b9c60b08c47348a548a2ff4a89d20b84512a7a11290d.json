@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_members m SET joined_at = now(), role = b.default_role\n                 FROM boards b WHERE b.id = m.board_id AND m.board_id = $1 AND m.user_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6a900bf6a5faab791fb7b9c60b08c47348a548a2ff4a89d20b84512a7a11290d"
+}

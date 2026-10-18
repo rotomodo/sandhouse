@@ -1,0 +1,293 @@
+/* Study spaces (ui::pages::board::study): decks, cards, studying and
+   quizzes. */
+
+/* ---- A study space: tabs, then decks or notes ---- */
+
+.st-tabs { padding: 0 20px; }
+.st-tabs .wk-count { margin-left: 2px; }
+
+.st-decks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  padding: 20px;
+}
+.st-deck { display: flex; flex-direction: column; gap: 8px; padding: 16px; min-width: 0; }
+.st-deck:hover { border-color: var(--border-strong); }
+.st-deck-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 15px; font-weight: 600; color: var(--text); }
+.st-deck-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-deck-title .icon { flex: none; color: var(--muted); }
+.st-deck-title:hover span { text-decoration: underline; }
+.st-deck-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.st-deck-meta { margin: 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-due { color: var(--accent); font-weight: 500; }
+.st-deck-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }
+
+.st-new-deck { max-width: 560px; margin: 20px 20px 0; }
+.st-new-deck h2 { margin-bottom: 4px; }
+.st-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.form .st-form-actions .button { margin-top: 0; }
+
+/* How much is learned: a thin bar. */
+.st-bar { position: relative; display: block; height: 6px; border-radius: 3px; background: var(--layer-hover); overflow: hidden; }
+.st-bar-fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--ok); transition: width 0.25s ease; }
+.st-bar-small { width: 72px; height: 4px; flex: none; }
+
+/* ---- A deck ---- */
+
+.st-page { max-width: 760px; margin: 0 auto; padding: 32px 32px 96px; }
+.st-title { margin-bottom: 6px; }
+.st-title[readonly] { cursor: default; }
+.st-description {
+  display: block;
+  width: 100%;
+  padding: 4px 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.st-description:focus { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.st-description::placeholder { color: var(--placeholder); }
+.st-byline { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+
+.st-section { margin-top: 28px; }
+.st-section h2 { margin-bottom: 10px; font-size: 14px; font-weight: 600; }
+.st-hint { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+
+.st-you { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--layer); }
+.st-you h2 { margin-bottom: 6px; }
+.st-you-line { margin: 0 0 10px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.st-you-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.st-you .form-error { margin-top: 10px; }
+
+/* Cards in each box, new to learned. */
+.st-boxes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 12px; }
+.st-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+}
+.st-box strong { font-size: 15px; color: var(--text); font-variant-numeric: tabular-nums; }
+.st-box-5 { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
+.st-box-5 strong { color: var(--ok); }
+
+.st-members { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); }
+.st-member { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
+.st-member + .st-member { border-top: 1px solid var(--border); }
+.st-member-who { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.st-member-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.st-member-who:hover .st-member-name { text-decoration: underline; }
+.st-member-stats { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* The cards, front | back, with your box and the edit buttons. */
+.st-cards { list-style: none; margin: 0 0 16px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); }
+.st-card-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.st-card-row + .st-card-row { border-top: 1px solid var(--border); }
+.st-card-front { font-weight: 500; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-card-back { color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-card-tail { display: flex; align-items: center; gap: 4px; }
+.st-card-tail .wk-icon-button { opacity: 0; }
+.st-card-row:hover .st-card-tail .wk-icon-button,
+.st-card-tail .wk-icon-button:focus-visible { opacity: 1; }
+.st-card-edit { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.st-card-edit .st-form-actions { grid-column: 1 / -1; }
+.st-card-error { grid-column: 1 / -1; font-size: 13px; padding: 6px 10px; }
+
+.st-pill {
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--layer-hover);
+  color: var(--muted);
+}
+.st-pill.st-box-0 { background: var(--accent-soft); color: var(--accent); }
+.st-pill.st-box-5 { background: color-mix(in srgb, var(--ok) 15%, var(--surface)); color: var(--ok); border: none; }
+
+.st-field {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.st-field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.st-field::placeholder { color: var(--placeholder); }
+
+.st-add { padding: 14px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
+.st-add-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.st-add-head h3 { font-size: 13px; font-weight: 600; }
+.st-add-form { display: flex; flex-direction: column; gap: 8px; }
+.st-add-one { display: grid; grid-template-columns: 1fr 1fr; }
+.st-add-one .st-form-actions { grid-column: 1 / -1; }
+.st-add .form-error { margin-top: 8px; font-size: 13px; }
+.st-paste { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+
+.st-link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.st-link-button:hover { text-decoration: underline; }
+
+/* ---- Studying and quizzes ---- */
+
+.st-session { max-width: 640px; margin: 0 auto; padding: 28px 20px 64px; display: flex; flex-direction: column; gap: 14px; }
+.st-session-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.st-count { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-toggle-on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+/* The card itself: a big button, front up until flipped. */
+.st-flash {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 260px;
+  padding: 32px 28px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.5);
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.12s ease;
+}
+button.st-flash:hover { border-color: var(--border-strong); }
+.st-flash:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.st-flash-front { font-size: 24px; font-weight: 600; line-height: 1.3; white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-flash-flipped .st-flash-front { font-size: 16px; color: var(--muted); font-weight: 500; }
+.st-flash-rule { width: 48px; height: 2px; border-radius: 1px; background: var(--border-strong); }
+.st-flash-back { font-size: 20px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-flash-hint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--placeholder); }
+.st-question { cursor: default; min-height: 160px; }
+
+.st-answers { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
+.st-answers .button { min-width: 140px; }
+.st-answers kbd {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 11px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.st-again { border-color: color-mix(in srgb, var(--down) 50%, var(--border-strong)); color: var(--down); }
+.st-again:hover { background: color-mix(in srgb, var(--down) 8%, var(--surface)); color: var(--down); }
+
+.st-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.st-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.st-choice:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+.st-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-choice:disabled { cursor: default; }
+.st-choice-key {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--layer-hover);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.st-choice-right { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, var(--surface)); }
+.st-choice-right .st-choice-key { background: var(--ok); color: var(--on-accent); }
+.st-choice-wrong { border-color: var(--down); background: color-mix(in srgb, var(--down) 8%, var(--surface)); }
+.st-choice-wrong .st-choice-key { background: var(--down); color: var(--on-accent); }
+.st-choice-dim { opacity: 0.55; }
+
+.st-typed { display: flex; gap: 8px; }
+.st-typed .st-field { flex: 1; }
+.st-feedback { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; margin: 0; font-size: 14px; }
+.st-feedback-right { color: var(--ok); font-weight: 500; }
+.st-feedback-wrong { color: var(--down); }
+.st-feedback-wrong strong { color: var(--text); }
+
+.st-finished .st-form-actions { justify-content: center; margin-top: 4px; }
+.st-score { font-size: 40px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
+
+/* ---- Phones ---- */
+
+@media (max-width: 720px) {
+  .st-decks { padding: 16px; grid-template-columns: 1fr; }
+  .st-new-deck { margin: 16px 16px 0; }
+  .st-page { padding: 24px 16px 72px; }
+  .st-card-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .st-card-back { grid-column: 1; grid-row: 2; }
+  .st-card-tail { grid-column: 2; grid-row: 1 / span 2; }
+  .st-card-tail .wk-icon-button { opacity: 1; }
+  .st-card-edit, .st-add-one { grid-template-columns: 1fr; }
+  .st-boxes { grid-template-columns: repeat(3, 1fr); }
+  .st-member { flex-wrap: wrap; gap: 6px 12px; }
+  .st-member-stats { flex-basis: 100%; padding-left: 36px; }
+  .st-member .st-bar-small { display: none; }
+  .st-session { padding: 20px 16px 48px; }
+  .st-flash { min-height: 220px; padding: 24px 18px; }
+  .st-flash-front { font-size: 20px; }
+  .st-choices { grid-template-columns: 1fr; }
+  .st-answers .button { flex: 1; min-width: 0; }
+}
+
+/* Touch screens have no hover to show a card's buttons. */
+@media (hover: none) {
+  .st-card-tail .wk-icon-button { opacity: 1; }
+}

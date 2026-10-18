@@ -1,0 +1,213 @@
+//! `/boards/<id>/decks/<deck>/study`: flipping through a deck's cards, one
+//! at a time. The front shows; flip it (click it, or Space) to see the
+//! back, then say whether you knew it: Again (1) or Got it (2). Each
+//! answer moves the card between your boxes (`api::study::answer_card`);
+//! a missed one comes back round a few cards later (`models::study::
+//! Session`) until you get it.
+//!
+//! Plain `/study` goes through what's due for you and what you haven't
+//! seen; `?mode=all` through every card.
+
+use chrono::Utc;
+use dioxus::prelude::*;
+use uuid::Uuid;
+
+use super::{
+    super::{PaneHeader, use_board},
+    DeckCrumbs, DeckMissing, due_in, load_deck, plural,
+};
+use crate::{
+    api,
+    models::study::{Deck, Session},
+    ui::{
+        Route,
+        components::icon::{self, Icon},
+        error_text,
+    },
+};
+
+#[component]
+pub fn DeckStudy(id: Uuid, deck: Uuid, mode: String) -> Element {
+    let loaded = use_server_future(use_reactive!(|(id, deck)| load_deck(id, deck)))?;
+    let all = mode == "all";
+    match &*loaded.read() {
+        // Keyed, so switching between due and all starts a new session.
+        Some(Ok(found)) if found.id == deck => rsx! {
+            Studying { key: "{found.id}-{all}", deck: found.clone(), all }
+        },
+        None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
+        Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
+    }
+}
+
+#[component]
+fn Studying(deck: Deck, all: bool) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    let id = deck.id;
+    let board_name = ctx.board.read().name.clone();
+    let cards = deck.cards.clone();
+    let mut session = use_signal(|| Session::new(&cards, all, Utc::now()));
+    let mut flipped = use_signal(|| false);
+    let mut shuffled = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    // The cards' ids, in a signal so the handlers below can all hold them.
+    let ids = use_signal(|| deck.cards.iter().map(|card| card.id).collect::<Vec<Uuid>>());
+
+    let current = session.read().current().and_then(|n| cards.get(n).cloned());
+    let (total, done) = {
+        let session = session.read();
+        (session.total(), session.done())
+    };
+    let percent = if total == 0 { 0 } else { done * 100 / total };
+    let label = if all { "Study all" } else { "Study" };
+
+    let mut answer = move |right: bool| {
+        let Some(card) = session.read().current().and_then(|n| ids.read().get(n).copied()) else {
+            return;
+        };
+        session.write().answer(right);
+        flipped.set(false);
+        spawn(async move {
+            if let Err(err) = api::study::answer_card(board, card, right).await {
+                error.set(Some(format!("Couldn't save that answer: {}", error_text(&err))));
+            }
+        });
+    };
+    let keys = move |event: KeyboardEvent| {
+        let key = event.key();
+        if key == Key::Character(" ".into()) || key == Key::Enter {
+            event.prevent_default();
+            flipped.toggle();
+        } else if flipped() && key == Key::Character("1".into()) {
+            answer(false);
+        } else if flipped() && key == Key::Character("2".into()) {
+            answer(true);
+        }
+    };
+    let shuffle = move |_| {
+        if shuffled() {
+            session.write().unshuffle();
+        } else {
+            session.write().shuffle(Utc::now().timestamp_millis() as u64);
+        }
+        shuffled.toggle();
+        flipped.set(false);
+    };
+
+    let body = match current {
+        _ if total == 0 => {
+            let next = deck.cards.iter().filter_map(|card| card.progress.map(|p| p.due_at)).min();
+            rsx! {
+                div { class: "wk-empty",
+                    span { class: "wk-empty-icon", Icon { paths: icon::CHECK, size: 24 } }
+                    h2 { if deck.cards.is_empty() { "No cards to study" } else { "Nothing due" } }
+                    p {
+                        if deck.cards.is_empty() {
+                            "This deck has no cards yet."
+                        } else if let Some(next) = next {
+                            "You're up to date with this deck. The next card comes back {due_in(next)}."
+                        } else {
+                            "You're up to date with this deck."
+                        }
+                    }
+                    if !deck.cards.is_empty() {
+                        Link { class: "button button-primary button-small", to: Route::DeckStudy { id: board, deck: id, mode: "all".into() },
+                            "Study them all anyway"
+                        }
+                    }
+                    Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: id }, "Back to the deck" }
+                }
+            }
+        }
+        None => {
+            let session = session.read();
+            let first_time = session.first_time();
+            let misses = session.misses();
+            rsx! {
+                div { class: "wk-empty st-finished",
+                    span { class: "wk-empty-icon", Icon { paths: icon::CHECK, size: 24 } }
+                    h2 { "Done!" }
+                    p {
+                        "You went through {plural(total as i64, \"card\")}, and knew {first_time} the first time. "
+                        if misses > 0 {
+                            "The ones you missed come back sooner than the rest."
+                        } else {
+                            "Nicely done."
+                        }
+                    }
+                    div { class: "st-form-actions",
+                        Link { class: "button button-primary button-small", to: Route::DeckPage { id: board, deck: id }, "Back to the deck" }
+                        if deck.cards.len() >= 2 {
+                            Link { class: "button button-ghost button-small", to: Route::DeckQuiz { id: board, deck: id }, "Take the quiz" }
+                        }
+                    }
+                }
+            }
+        }
+        Some(card) => rsx! {
+            div { class: "st-session",
+                div { class: "st-session-top",
+                    span { class: "st-count", "{done} of {total} done" }
+                    button {
+                        class: if shuffled() { "button button-ghost button-small st-toggle st-toggle-on" } else { "button button-ghost button-small st-toggle" },
+                        r#type: "button",
+                        "aria-pressed": shuffled(),
+                        onclick: shuffle,
+                        "Shuffle"
+                    }
+                }
+                div { class: "st-bar", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": total, "aria-valuenow": done,
+                    span { class: "st-bar-fill", style: "width: {percent}%;" }
+                }
+                button {
+                    key: "{card.id}",
+                    class: if flipped() { "st-flash st-flash-flipped" } else { "st-flash" },
+                    r#type: "button",
+                    "aria-label": if flipped() { "Answer shown; click to see the front again" } else { "Click to show the answer" },
+                    onclick: move |_| flipped.toggle(),
+                    onmounted: move |event| async move {
+                        let _ = event.set_focus(true).await;
+                    },
+                    onkeydown: keys,
+                    span { class: "st-flash-front", "{card.front}" }
+                    if flipped() {
+                        span { class: "st-flash-rule", "aria-hidden": "true" }
+                        span { class: "st-flash-back", "{card.back}" }
+                    } else {
+                        span { class: "st-flash-hint", Icon { paths: icon::FLIP, size: 14 } "Click or press Space to flip" }
+                    }
+                }
+                if flipped() {
+                    div { class: "st-answers",
+                        button { class: "button button-ghost st-again", r#type: "button", onclick: move |_| answer(false),
+                            "Again"
+                            kbd { "1" }
+                        }
+                        button { class: "button button-primary st-got", r#type: "button", onclick: move |_| answer(true),
+                            "Got it"
+                            kbd { "2" }
+                        }
+                    }
+                } else {
+                    div { class: "st-answers",
+                        button { class: "button button-ghost", r#type: "button", onclick: move |_| flipped.set(true), "Show the answer" }
+                    }
+                }
+            }
+        },
+    };
+
+    rsx! {
+        document::Title { "{label}: {deck.title} · {board_name} · SandHouse" }
+        PaneHeader {
+            DeckCrumbs { deck: deck.clone(), here: Some(label.to_owned()) }
+        }
+        div { class: "bw-scroll",
+            if let Some(err) = error() {
+                p { class: "form-error wk-list-error", role: "alert", "{err}" }
+            }
+            {body}
+        }
+    }
+}

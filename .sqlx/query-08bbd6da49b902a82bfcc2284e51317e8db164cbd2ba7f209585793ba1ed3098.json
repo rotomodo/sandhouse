@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE spaces SET title = $3, emoji = $4\n         WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "08bbd6da49b902a82bfcc2284e51317e8db164cbd2ba7f209585793ba1ed3098"
+}

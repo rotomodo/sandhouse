@@ -20,7 +20,10 @@ use uuid::Uuid;
 use super::{PaneHeader, use_board};
 use crate::{
     api::{self, channels::PAGE_SIZE},
-    models::channel::{Channel, ChannelKind, ChannelMessage},
+    models::{
+        board::Permission,
+        channel::{Channel, ChannelKind, ChannelMessage},
+    },
     ui::{
         Route,
         components::{
@@ -416,7 +419,7 @@ pub(super) fn ChannelHead(channel: Channel) -> Element {
         ChannelKind::Text => (icon::HASH, format!("#{}", channel.name)),
         ChannelKind::Voice => (icon::SPEAKER, channel.name.clone()),
     };
-    let actions = ctx.is_owner().then(|| rsx! { DeleteChannel { channel: channel.clone() } });
+    let actions = ctx.can(Permission::Manage).then(|| rsx! { DeleteChannel { channel: channel.clone() } });
 
     rsx! {
         document::Title { "{title} · {board} · SandHouse" }

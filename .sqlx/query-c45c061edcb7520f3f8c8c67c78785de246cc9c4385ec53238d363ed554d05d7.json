@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM spaces WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c45c061edcb7520f3f8c8c67c78785de246cc9c4385ec53238d363ed554d05d7"
+}

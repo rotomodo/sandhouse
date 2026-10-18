@@ -11,8 +11,10 @@ mod voice;
 
 use crate::{api, models::account::Theme};
 use pages::{
-    Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, Boards, Feed, FeedQuery, ForgotPassword, Friends, Inbox, InboxPage, MessagesLayout, NewBoard, NewMessage, NewPost, PostPage,
-    NotFound, Preferences, Privacy, Profile, Requests, ResetPassword, SignIn, SignUp, TextChannel, Thread, VoiceChannel, Welcome, Wiki, WikiPage, Trash, WorkItemPage, WorkItems,
+    Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, Feed,
+    FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MessagesLayout, NewBoard, NewMessage,
+    NewPost, NotFound, PageView, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests, ResetPassword, SignIn,
+    SignUp, SpacePage, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
@@ -54,6 +56,9 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/channel.css"),
     asset!("/assets/styles/work_items.css"),
     asset!("/assets/styles/wiki.css"),
+    asset!("/assets/styles/wiki_reader.css"),
+    asset!("/assets/styles/study.css"),
+    asset!("/assets/styles/spaces.css"),
     asset!("/assets/styles/not_found.css"),
     asset!("/assets/styles/privacy.css"),
 ];
@@ -103,31 +108,58 @@ enum Route {
         Boards {},
         #[route("/boards/new")]
         NewBoard {},
-        // Inside a board: its side panel (channels, work items, pages) and
+        // Inside a board: its side panel (channels and project spaces) and
         // what's open next to it. Non-members only ever see the overview.
         #[nest("/boards/:id")]
             #[layout(BoardLayout)]
                 #[route("/")]
                 BoardPage { id: Uuid },
+                // Members and their roles; the owner's and admins'.
+                #[route("/settings")]
+                BoardSettingsPage { id: Uuid },
                 #[route("/c/:channel")]
                 TextChannel { id: Uuid, channel: Uuid },
                 #[route("/v/:channel")]
                 VoiceChannel { id: Uuid, channel: Uuid },
-                // `layout` is "list" or "kanban"; anything else (usually
-                // nothing) is the one you last used.
+                // A project space; what it shows depends on its kind. For
+                // todo boards, `layout` is "list" or "kanban"; anything
+                // else (usually nothing) is the one you last used.
+                #[route("/s/:space?:layout")]
+                SpacePage { id: Uuid, space: Uuid, layout: String },
+                // Where work items and pages were before spaces: to the
+                // board's first todo board or pages space.
                 #[route("/items?:layout")]
-                WorkItems { id: Uuid, layout: String },
+                LegacyItems { id: Uuid, layout: String },
                 #[route("/items/:number")]
                 WorkItemPage { id: Uuid, number: i32 },
                 #[route("/pages")]
-                Wiki { id: Uuid },
-                // Pages and work items in the trash.
+                LegacyPages { id: Uuid },
+                // Everything in the trash: spaces, pages, work items, decks.
                 #[route("/trash")]
                 Trash { id: Uuid },
+                // A page of any space, to read and edit, and its history.
                 #[route("/pages/:page")]
-                WikiPage { id: Uuid, page: Uuid },
+                PageView { id: Uuid, page: Uuid },
+                #[route("/pages/:page/history")]
+                History { id: Uuid, page: Uuid },
+                // A wiki's page, read like a docs site.
+                #[route("/wiki/:page")]
+                WikiReader { id: Uuid, page: Uuid },
+                // A study space's deck; studying it (`mode` "all", or
+                // anything else for what's due) and its quiz.
+                #[route("/decks/:deck")]
+                DeckPage { id: Uuid, deck: Uuid },
+                #[route("/decks/:deck/study?:mode")]
+                DeckStudy { id: Uuid, deck: Uuid, mode: String },
+                #[route("/decks/:deck/quiz")]
+                DeckQuiz { id: Uuid, deck: Uuid },
             #[end_layout]
         #[end_nest]
+        // A public wiki, for anyone with the link, signed in or not.
+        #[route("/w/:space")]
+        PublicWiki { space: Uuid },
+        #[route("/w/:space/:page")]
+        PublicWikiPage { space: Uuid, page: Uuid },
         #[route("/privacy")]
         Privacy {},
         #[route("/signin?:error")]
@@ -150,13 +182,20 @@ impl Route {
     fn board_id(&self) -> Option<Uuid> {
         match *self {
             Route::BoardPage { id }
+            | Route::BoardSettingsPage { id }
             | Route::TextChannel { id, .. }
             | Route::VoiceChannel { id, .. }
-            | Route::WorkItems { id, .. }
+            | Route::SpacePage { id, .. }
+            | Route::LegacyItems { id, .. }
             | Route::WorkItemPage { id, .. }
-            | Route::Wiki { id }
+            | Route::LegacyPages { id }
             | Route::Trash { id }
-            | Route::WikiPage { id, .. } => Some(id),
+            | Route::PageView { id, .. }
+            | Route::History { id, .. }
+            | Route::WikiReader { id, .. }
+            | Route::DeckPage { id, .. }
+            | Route::DeckStudy { id, .. }
+            | Route::DeckQuiz { id, .. } => Some(id),
             _ => None,
         }
     }

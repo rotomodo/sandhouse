@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO page_revisions (page_id, title, body, edited_by, created_at, updated_at)\n             SELECT id, title, body, $2, clock_timestamp(), clock_timestamp() FROM board_pages WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0ebe5990ad99c5c437a963012f4a87bf62f29d4ec81ed89609558edb93831aa8"
+}

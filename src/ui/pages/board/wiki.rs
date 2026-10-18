@@ -1,214 +1,291 @@
-//! `/boards/<id>/pages`: the board's pages, Plane style. The whole tree in
-//! one list, each page indented under the one it sits in, with a + and ⋯
-//! on each row (`page_actions.rs`). Drawn from the side panel's copy of the tree
-//! (`BoardCtx::nav`), so there's nothing to fetch. One page opens in
-//! `wiki_page.rs`.
+//! Wikis: a space's pages read like a docs site, with `[[Page title]]`
+//! links between them. Its pages are ordinary pages (edited in `page.rs`,
+//! with their history in `history.rs`); this is how they read: the space
+//! opens on its first page, and each page has the wiki's contents down the
+//! side, its headings, what links to it, and the pages before and after.
+//! The reader itself is shared with the public copy of a wiki
+//! (`pages::public_wiki`), which anyone with the link can read once it's
+//! published from the space's settings.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    BoardCtx, PaneHeader, new_page,
-    page_actions::{PageActions, RenameField},
+    PaneHeader, new_page, page::SpaceCrumb, pages_space::when_edited, space::SpaceIcon, space_dialog::SpaceActions,
     use_board,
 };
 use crate::{
-    models::page::PageSummary,
+    api,
+    models::{board::Permission, page::PageSummary, space::Space, wiki},
     ui::{
         Route,
         components::{
             ago,
             icon::{self, Icon},
         },
+        error_text,
+        pages::public_wiki::{ReadAt, WikiReading},
     },
 };
 
-/// How far each level of the tree is indented, in pixels.
-const INDENT_PX: usize = 24;
-
+/// `/boards/<id>/s/<space>` for a wiki: its first page, read, or a way to
+/// start one.
 #[component]
-pub fn Wiki(id: Uuid) -> Element {
+pub fn WikiHome(space: Space) -> Element {
     let ctx = use_board();
-    let error = use_signal(|| None::<String>);
-    let busy = use_signal(|| false);
-    let board_name = ctx.board.read().name.clone();
-    let rows: Vec<(PageSummary, usize)> =
-        tree_rows(&ctx.nav.read().pages).into_iter().map(|(page, depth)| (page.clone(), depth)).collect();
-    let count = rows.len();
+    let first = {
+        let nav = ctx.nav.read();
+        let mine: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == space.id).cloned().collect();
+        wiki::reading_order(&mine).first().map(|page| page.id)
+    };
+    match first {
+        Some(page) => rsx! { WikiReader { key: "{page}", id: space.board_id, page } },
+        None => rsx! { EmptyWiki { space } },
+    }
+}
 
+/// A wiki with no pages yet: what a wiki's for, and the first page.
+#[component]
+fn EmptyWiki(space: Space) -> Element {
+    let ctx = use_board();
+    let mut busy = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let board_name = ctx.board.read().name.clone();
+    let can_edit = ctx.can(Permission::Edit);
+    let space_id = space.id;
+    let start = move |_| {
+        if busy() {
+            return;
+        }
+        busy.set(true);
+        error.set(None);
+        spawn(async move {
+            if let Err(err) = new_page(ctx, space_id, None).await {
+                error.set(Some(format!("Couldn't add a page: {err}")));
+            }
+            busy.set(false);
+        });
+    };
     rsx! {
-        document::Title { "Pages · {board_name} · SandHouse" }
+        document::Title { "{space.title} · {board_name} · SandHouse" }
         PaneHeader {
             actions: rsx! {
-                button {
-                    class: "button button-primary button-small",
-                    r#type: "button",
-                    disabled: busy(),
-                    onclick: move |_| add_page(ctx, None, busy, error),
-                    Icon { paths: icon::PLUS, size: 14 }
-                    "New page"
+                SpaceActions { space: space.clone(), place: "head", onerror: move |err| error.set(Some(err)) }
+            },
+            SpaceIcon { space: space.clone(), size: 16 }
+            span { "{space.title}" }
+        }
+        div { class: "bw-scroll",
+            if let Some(err) = error() {
+                p { class: "form-error wk-list-error", role: "alert", "{err}" }
+            }
+            div { class: "wk-empty",
+                span { class: "wk-empty-icon", Icon { paths: icon::WIKI, size: 24 } }
+                h2 { "No pages yet" }
+                p {
+                    "A wiki is pages meant to be read: guides, references, the rules of the game. They nest, "
+                    "and link to each other by title: write [[Page title]], or [[Page title|other words]]. "
+                    "Readers get the pages down the side and each page's headings to jump to."
+                }
+                p {
+                    if space.is_public {
+                        "This wiki is public: anyone with its link can read it."
+                    } else {
+                        "Only the board can read it, unless it's made public from the wiki's settings (⋯)."
+                    }
+                }
+                if can_edit {
+                    button { class: "button button-primary button-small", r#type: "button", disabled: busy(), onclick: start,
+                        Icon { paths: icon::PLUS, size: 14 }
+                        "Write the first page"
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `/boards/<id>/wiki/<page>`: one wiki page, read.
+#[component]
+pub fn WikiReader(id: Uuid, page: Uuid) -> Element {
+    let loaded = use_server_future(use_reactive!(|(id, page)| async move {
+        api::pages::wiki_page(id, page)
+            .await
+            .map_err(|err| (err.status == StatusCode::NOT_FOUND, error_text(&err)))
+    }))?;
+
+    match &*loaded.read() {
+        Some(Ok(view)) if view.page.id == page && view.page.trashed_at.is_some() => rsx! {
+            TrashedNotice { key: "{page}-trashed", view: view.clone() }
+        },
+        // Keyed, so the reader (and what it listens for) starts fresh on
+        // each page.
+        Some(Ok(view)) if view.page.id == page => rsx! { BoardReader { key: "{page}", view: view.clone() } },
+        None | Some(Ok(_)) => rsx! {
+            PaneHeader { span { class: "wk-crumb", "Wiki" } }
+            p { class: "feed-note", "Loading…" }
+        },
+        Some(Err((true, _))) => rsx! {
+            PaneHeader { span { class: "wk-crumb", "Wiki" } }
+            div { class: "bw-scroll",
+                div { class: "wk-empty",
+                    span { class: "wk-empty-icon", Icon { paths: icon::WIKI, size: 24 } }
+                    h2 { "This page isn't here" }
+                    p { "It may have been deleted for good, along with the page or space it was in." }
+                    Link { class: "button button-ghost button-small", to: Route::BoardPage { id }, "Back to the board" }
+                }
+            }
+        },
+        Some(Err((false, err))) => rsx! {
+            PaneHeader { span { class: "wk-crumb", "Wiki" } }
+            p { class: "feed-note feed-error", "Couldn't open this page: {err}" }
+        },
+    }
+}
+
+/// The reader inside the board: the page, with where it sits in the
+/// header, and for those who can, ways to edit it and add to the wiki.
+#[component]
+fn BoardReader(view: wiki::WikiPageView) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    let mut busy = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let page = view.page.clone();
+    let page_id = page.id;
+    let space_id = page.space_id;
+    let space = ctx.space(space_id);
+    let can_edit = ctx.can(Permission::Edit);
+    let title = page.display_title().to_owned();
+    let board_name = ctx.board.read().name.clone();
+    let trail = ancestors(&view.pages, page.parent_id);
+    let mid = trail.len().saturating_sub(1);
+    let byline = match &page.updated_by {
+        Some(user) => format!("Edited {} by {}", when_edited(&ago(page.updated_at)), user.display_name()),
+        None => format!("Edited {}", when_edited(&ago(page.updated_at))),
+    };
+
+    let add_page = move |_| {
+        if busy() {
+            return;
+        }
+        busy.set(true);
+        error.set(None);
+        spawn(async move {
+            if let Err(err) = new_page(ctx, space_id, None).await {
+                error.set(Some(format!("Couldn't add a page: {err}")));
+            }
+            busy.set(false);
+        });
+    };
+
+    rsx! {
+        document::Title { "{title} · {board_name} · SandHouse" }
+        PaneHeader {
+            actions: rsx! {
+                if let Some(space) = space.clone() {
+                    if space.is_public {
+                        Link {
+                            class: "button button-ghost button-small wk-head-button wr-public-badge",
+                            to: Route::PublicWikiPage { space: space.id, page: page_id },
+                            title: "This wiki is public: see this page as anyone with the link does",
+                            Icon { paths: icon::LINK_OUT, size: 14 }
+                            span { class: "wk-head-label", "Public" }
+                        }
+                    }
+                    SpaceActions { space, place: "head", onerror: move |err| error.set(Some(err)) }
+                }
+                Link { class: "wk-icon-button", to: Route::History { id: board, page: page_id },
+                    title: "History",
+                    "aria-label": "History",
+                    Icon { paths: icon::HISTORY, size: 16 }
+                }
+                if can_edit {
+                    button {
+                        class: "button button-ghost button-small wk-head-button",
+                        r#type: "button",
+                        title: "Add a page to this wiki",
+                        "aria-label": "New page",
+                        disabled: busy(),
+                        onclick: add_page,
+                        Icon { paths: icon::PLUS, size: 14 }
+                        span { class: "wk-head-label", "New page" }
+                    }
+                    Link { class: "button button-primary button-small", to: Route::PageView { id: board, page: page_id },
+                        Icon { paths: icon::PENCIL, size: 14 }
+                        "Edit"
+                    }
                 }
             },
-            Icon { paths: icon::PAGE, size: 16 }
-            span { "Pages" }
-            if count > 0 {
-                span { class: "wk-count", "aria-label": "{count} pages", "{count}" }
+            SpaceCrumb { space: space_id }
+            for (i, ancestor) in trail.iter().enumerate() {
+                span { key: "{ancestor.id}", class: if i < mid { "wk-crumb-step wk-crumb-mid" } else { "wk-crumb-step" },
+                    if i == mid && mid > 0 {
+                        span { class: "wk-crumb-more", "aria-hidden": "true",
+                            span { class: "wk-sep", "›" }
+                            "…"
+                        }
+                    }
+                    span { class: "wk-sep", "aria-hidden": "true", "›" }
+                    Link { class: "wk-crumb", to: Route::WikiReader { id: board, page: ancestor.id },
+                        span { class: "wk-crumb-label", "{ancestor.display_title()}" }
+                    }
+                }
+            }
+            span { class: "wk-sep", "aria-hidden": "true", "›" }
+            span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
+                span { class: "wk-crumb-label", "{title}" }
             }
         }
         div { class: "bw-scroll",
             if let Some(err) = error() {
                 p { class: "form-error wk-list-error", role: "alert", "{err}" }
             }
-            if rows.is_empty() {
-                div { class: "wk-empty",
-                    span { class: "wk-empty-icon", Icon { paths: icon::PAGE, size: 24 } }
-                    h2 { "No pages yet" }
-                    p {
-                        "Pages are for what should outlast the chat: plans, specs, how-tos and meeting notes. "
-                        "They're written in Markdown, anyone on the board can edit them, and they nest, so a "
-                        "page can hold pages of its own."
-                    }
-                    button {
-                        class: "button button-primary button-small",
-                        r#type: "button",
-                        disabled: busy(),
-                        onclick: move |_| add_page(ctx, None, busy, error),
-                        Icon { paths: icon::PLUS, size: 14 }
-                        "New page"
-                    }
-                }
-            } else {
-                ul { class: "wk-list", "aria-label": "Pages",
-                    for (page, depth) in rows {
-                        WikiRow { key: "{page.id}", page, depth, error }
-                    }
-                }
-            }
+            WikiReading { view, at: ReadAt::Board(board), byline }
         }
     }
 }
 
-/// One page in the list, indented by `depth`, with its + and ⋯ on hover.
+/// A wiki page in the trash: a pointer to it there, rather than the page.
+/// Opening it (`PageView`) offers to put it back.
 #[component]
-fn WikiRow(page: PageSummary, depth: usize, error: Signal<Option<String>>) -> Element {
-    let id = use_board().id();
-    let mut renaming = use_signal(|| false);
-    let indent = 20 + depth * INDENT_PX;
-
+fn TrashedNotice(view: wiki::WikiPageView) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    let page = view.page;
     rsx! {
-        li { class: "wk-row",
-            if renaming() {
-                div { class: "wk-row-link", style: "padding-left: {indent}px;",
-                    Icon { paths: icon::PAGE, size: 16 }
-                    RenameField { page: page.clone(), class: "wk-rename", on_done: move |_| renaming.set(false) }
-                }
-            } else {
-                Link {
-                    class: "wk-row-link",
-                    to: Route::WikiPage { id, page: page.id },
-                    style: "padding-left: {indent}px;",
-                    Icon { paths: icon::PAGE, size: 16 }
-                    span { class: if page.title.is_empty() { "wk-row-title wk-untitled" } else { "wk-row-title" },
-                        "{page.display_title()}"
-                    }
-                    span { class: "wk-row-when", "edited {when_edited(&ago(page.updated_at))}" }
-                }
-                PageActions { page: page.clone(), place: "list",
-                    on_rename: move |_| renaming.set(true),
-                    onerror: move |err| error.set(Some(err)),
-                }
+        PaneHeader {
+            SpaceCrumb { space: page.space_id }
+            span { class: "wk-sep", "aria-hidden": "true", "›" }
+            span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
+                span { class: "wk-crumb-label", "{page.display_title()}" }
+            }
+        }
+        div { class: "bw-scroll",
+            div { class: "wk-trashed-banner", role: "status",
+                Icon { paths: icon::TRASH, size: 16 }
+                span { class: "wk-trashed-text", "This page is in the trash, so the wiki doesn't show it." }
+                Link { class: "button button-ghost button-small", to: Route::PageView { id: board, page: page.id }, "Open it" }
+                Link { class: "button button-ghost button-small", to: Route::Trash { id: board }, "Go to the trash" }
             }
         }
     }
 }
 
-/// `new_page`, one at a time, with any error shown above the list.
-fn add_page(ctx: BoardCtx, parent: Option<Uuid>, mut busy: Signal<bool>, mut error: Signal<Option<String>>) {
-    if busy() {
-        return;
-    }
-    busy.set(true);
-    error.set(None);
-    spawn(async move {
-        if let Err(err) = new_page(ctx, parent).await {
-            error.set(Some(format!("Couldn't add a page: {err}")));
-        }
-        busy.set(false);
-    });
-}
-
-/// The tree as rows, depth first, each with how deep it is; siblings stay
-/// in the order given (oldest first). A page whose parent isn't in the list
-/// counts as a top-level one; pages caught in a cycle aren't reachable from
-/// the top and are left out.
-pub(super) fn tree_rows(pages: &[PageSummary]) -> Vec<(&PageSummary, usize)> {
-    let is_top = |page: &PageSummary| page.parent_id.is_none_or(|parent| !pages.iter().any(|p| p.id == parent));
-    let mut rows = Vec::with_capacity(pages.len());
-    // Reversed onto a stack, so the first sibling comes out first.
-    let mut stack: Vec<(&PageSummary, usize)> = pages.iter().filter(|page| is_top(page)).rev().map(|page| (page, 0)).collect();
-    while let Some((page, depth)) = stack.pop() {
-        // Bounded, in case of duplicate ids.
-        if rows.len() == pages.len() {
+/// The pages `parent` is in, top level first, ending with `parent`.
+fn ancestors(pages: &[PageSummary], parent: Option<Uuid>) -> Vec<PageSummary> {
+    let mut chain: Vec<PageSummary> = Vec::new();
+    let mut at = parent;
+    while let Some(id) = at {
+        let Some(page) = pages.iter().find(|p| p.id == id) else {
+            break;
+        };
+        if chain.len() == pages.len() {
             break;
         }
-        rows.push((page, depth));
-        stack.extend(pages.iter().filter(|child| child.parent_id == Some(page.id)).rev().map(|child| (child, depth + 1)));
+        chain.push(page.clone());
+        at = page.parent_id;
     }
-    rows
-}
-
-/// `ago`'s "just now", "5m" or "Oct 3", to follow "edited": "just now",
-/// "5m ago", "on Oct 3".
-pub(super) fn when_edited(ago: &str) -> String {
-    let relative = ago.len() > 1
-        && ago.ends_with(['m', 'h', 'd'])
-        && ago[..ago.len() - 1].chars().all(|c| c.is_ascii_digit());
-    match ago {
-        "just now" => ago.to_owned(),
-        _ if relative => format!("{ago} ago"),
-        _ => format!("on {ago}"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use chrono::Utc;
-
-    use super::*;
-
-    fn page(id: u128, parent: Option<u128>) -> PageSummary {
-        PageSummary {
-            id: Uuid::from_u128(id),
-            parent_id: parent.map(Uuid::from_u128),
-            title: String::new(),
-            updated_at: Utc::now(),
-        }
-    }
-
-    fn ids(rows: &[(&PageSummary, usize)]) -> Vec<(u128, usize)> {
-        rows.iter().map(|(page, depth)| (page.id.as_u128(), *depth)).collect()
-    }
-
-    #[test]
-    fn the_tree_is_depth_first_in_order() {
-        let pages = [page(1, None), page(2, Some(1)), page(3, None), page(4, Some(2)), page(5, Some(1))];
-        assert_eq!(ids(&tree_rows(&pages)), [(1, 0), (2, 1), (4, 2), (5, 1), (3, 0)]);
-    }
-
-    #[test]
-    fn orphans_go_at_the_top_and_cycles_are_left_out() {
-        let pages = [page(1, Some(99)), page(2, Some(3)), page(3, Some(2))];
-        assert_eq!(ids(&tree_rows(&pages)), [(1, 0)]);
-        assert!(tree_rows(&[]).is_empty());
-    }
-
-    #[test]
-    fn edited_times_read_as_a_phrase() {
-        assert_eq!(when_edited("just now"), "just now");
-        assert_eq!(when_edited("5m"), "5m ago");
-        assert_eq!(when_edited("12h"), "12h ago");
-        assert_eq!(when_edited("3d"), "3d ago");
-        assert_eq!(when_edited("Oct 3"), "on Oct 3");
-        assert_eq!(when_edited("Mar 12"), "on Mar 12");
-    }
+    chain.reverse();
+    chain
 }

@@ -1,7 +1,9 @@
 //! Boards: where a project's people work together. A name, an owner and
 //! members; anyone can start one, and people ask to join (usually from a
-//! post the owner linked it to) and the owner lets them in. Inside, members
-//! get channels (`channel`), work items (`work_item`) and pages (`page`).
+//! post the owner linked it to) and the owner or an admin lets them in.
+//! Inside, members get channels (`channel`) and the project spaces they add
+//! (`space`): pages, todo boards, wikis and study decks. What each member
+//! may do there is their `Role`.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -10,6 +12,7 @@ use uuid::Uuid;
 use super::{
     channel::{Channel, VoiceMember},
     page::PageSummary,
+    space::Space,
     user::PublicUser,
 };
 
@@ -33,6 +36,116 @@ impl Membership {
     }
 }
 
+/// What a member may do on a board. Each role can do everything the ones
+/// before it can (`can`); the owner is whoever started the board.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "board_role", rename_all = "lowercase"))]
+pub enum Role {
+    Viewer,
+    #[default]
+    Collaborator,
+    Editor,
+    Admin,
+    Owner,
+}
+
+/// Something only some roles may do; `Role::can` says which.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Permission {
+    /// Add and change pages, work items, spaces, decks and cards.
+    Edit,
+    /// Move things to the trash, put them back, delete them for good.
+    Delete,
+    /// Let people in, invite them, change their roles (up to editor),
+    /// remove them; add and remove channels; make wikis public; pick the
+    /// default role.
+    Manage,
+    /// Make and unmake admins.
+    Own,
+}
+
+impl Role {
+    /// Least to most.
+    pub const ALL: [Role; 5] = [Role::Viewer, Role::Collaborator, Role::Editor, Role::Admin, Role::Owner];
+    /// What a member can be given: anything but owner.
+    pub const ASSIGNABLE: [Role; 4] = [Role::Viewer, Role::Collaborator, Role::Editor, Role::Admin];
+    /// What people who join can start as.
+    pub const DEFAULTS: [Role; 3] = [Role::Viewer, Role::Collaborator, Role::Editor];
+
+    pub fn can(self, permission: Permission) -> bool {
+        self >= match permission {
+            Permission::Edit => Role::Collaborator,
+            Permission::Delete => Role::Editor,
+            Permission::Manage => Role::Admin,
+            Permission::Own => Role::Owner,
+        }
+    }
+
+    /// Whether someone in this role may give `other` to a member, or change
+    /// a member who has it: admins handle everyone below admin, and only
+    /// the owner handles admins. Nobody can be made owner.
+    pub fn can_assign(self, other: Role) -> bool {
+        match other {
+            Role::Owner => false,
+            Role::Admin => self.can(Permission::Own),
+            _ => self.can(Permission::Manage),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Role::Viewer => "Viewer",
+            Role::Collaborator => "Collaborator",
+            Role::Editor => "Editor",
+            Role::Admin => "Admin",
+            Role::Owner => "Owner",
+        }
+    }
+
+    /// What it adds to the role before it, for the settings page.
+    pub fn description(self) -> &'static str {
+        match self {
+            Role::Viewer => "Can read everything, chat, and study.",
+            Role::Collaborator => "Can also add and edit pages, work items, spaces and cards, but not delete them.",
+            Role::Editor => "Can also move things to the trash, restore them, and delete them for good.",
+            Role::Admin => "Can also let people in, change their roles, manage channels and publish wikis.",
+            Role::Owner => "Started the board. Can also make and remove admins.",
+        }
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Role::Viewer => "viewer",
+            Role::Collaborator => "collaborator",
+            Role::Editor => "editor",
+            Role::Admin => "admin",
+            Role::Owner => "owner",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Role> {
+        Role::ALL.into_iter().find(|role| role.slug() == slug)
+    }
+}
+
+/// A member, for the settings page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BoardMember {
+    pub user: PublicUser,
+    pub role: Role,
+    pub joined_at: DateTime<Utc>,
+}
+
+/// What the board's settings page shows: who's on it in what role, and
+/// what people who join start as.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BoardSettings {
+    /// The owner first, then by when they joined.
+    pub members: Vec<BoardMember>,
+    pub default_role: Role,
+}
+
 /// What a post shows of its board.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BoardSummary {
@@ -41,8 +154,13 @@ pub struct BoardSummary {
     pub member_count: i64,
     /// The viewer's.
     pub membership: Membership,
-    /// Requests waiting on the owner; 0 for anyone else.
+    /// Requests waiting on the owner (or, in your own list of boards, on
+    /// you as its owner or an admin); 0 for anyone else.
     pub pending_count: i64,
+    /// Whether you let people in and invite them (`Permission::Manage`).
+    /// Only filled in for your own list of boards (`db::boards::mine`).
+    #[serde(default)]
+    pub manages: bool,
 }
 
 /// A board's page.
@@ -53,11 +171,21 @@ pub struct Board {
     pub owner: PublicUser,
     /// The owner first, then by when they joined.
     pub members: Vec<PublicUser>,
-    /// People waiting to be let in, oldest first. Only the owner sees them;
-    /// empty for anyone else.
+    /// People waiting to be let in, oldest first. Only the owner and admins
+    /// see them; empty for anyone else.
     pub requests: Vec<JoinRequest>,
     pub membership: Membership,
+    /// What the viewer may do; `None` unless they're on it.
+    pub role: Option<Role>,
     pub created_at: DateTime<Utc>,
+}
+
+impl Board {
+    /// Whether the viewer may do `permission`; never when they aren't on
+    /// it.
+    pub fn can(&self, permission: Permission) -> bool {
+        self.role.is_some_and(|role| role.can(permission))
+    }
 }
 
 /// The boards you're on, for the Boards side of the app.
@@ -72,23 +200,26 @@ pub struct MyBoards {
 }
 
 impl MyBoards {
-    /// Join requests waiting on you, across the boards you own.
+    /// Join requests waiting on you, across the boards you manage.
     pub fn pending_count(&self) -> i64 {
         self.boards.iter().map(|board| board.pending_count).sum()
     }
 }
 
 /// What a member sees down the side of a board: its channels, who's in its
-/// voice channels and its page tree. Fetched again every so often, for who's
-/// in voice.
+/// voice channels, its spaces and their page trees. Fetched again every so
+/// often, for who's in voice.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct BoardNav {
     /// Text and voice together, oldest first.
     pub channels: Vec<Channel>,
     /// Everyone in one of the board's voice channels, by when they joined.
     pub voice: Vec<VoiceMember>,
-    /// Every page, parents and children mixed, oldest first; `parent_id`
-    /// makes the tree.
+    /// The board's spaces, but those in the trash, in their order.
+    pub spaces: Vec<Space>,
+    /// Every page in those spaces (pages, wikis and study notes), parents
+    /// and children mixed, each page's children in their order;
+    /// `space_id` says whose, and `parent_id` makes the trees.
     pub pages: Vec<PageSummary>,
     /// Members with the board open lately, the one asking included, in the
     /// order they joined it.
@@ -130,6 +261,30 @@ mod tests {
         assert!(validate_name("").is_err());
         assert!(validate_name(&"x".repeat(MAX_NAME)).is_ok());
         assert!(validate_name(&"x".repeat(MAX_NAME + 1)).is_err());
+    }
+
+    #[test]
+    fn each_role_can_do_what_the_one_before_can() {
+        assert!(!Role::Viewer.can(Permission::Edit));
+        assert!(Role::Collaborator.can(Permission::Edit));
+        assert!(!Role::Collaborator.can(Permission::Delete));
+        assert!(Role::Editor.can(Permission::Delete));
+        assert!(!Role::Editor.can(Permission::Manage));
+        assert!(Role::Admin.can(Permission::Manage));
+        assert!(!Role::Admin.can(Permission::Own));
+        assert!(Role::Owner.can(Permission::Own));
+        for role in Role::ALL {
+            assert_eq!(Role::from_slug(role.slug()), Some(role));
+        }
+    }
+
+    #[test]
+    fn only_the_owner_handles_admins_and_nobody_makes_owners() {
+        assert!(Role::Admin.can_assign(Role::Editor));
+        assert!(!Role::Admin.can_assign(Role::Admin));
+        assert!(Role::Owner.can_assign(Role::Admin));
+        assert!(!Role::Owner.can_assign(Role::Owner));
+        assert!(!Role::Editor.can_assign(Role::Viewer));
     }
 
     #[test]

@@ -1,0 +1,472 @@
+//! Study spaces: flash card decks and notes, for studying together.
+//!
+//! - `/boards/<id>/s/<space>` (`StudySpace`, here): the space's decks, each
+//!   with how you're getting on, and its notes (ordinary pages, opened in
+//!   `page.rs`).
+//! - `/boards/<id>/decks/<deck>` (`deck.rs`): a deck's cards, to add to and
+//!   edit, and everyone's progress.
+//! - `/boards/<id>/decks/<deck>/study` (`session.rs`): flipping through
+//!   the cards due (or, with `?mode=all`, all of them), saying whether you
+//!   knew each.
+//! - `/boards/<id>/decks/<deck>/quiz` (`quiz.rs`): multiple choice, or
+//!   typing the answer.
+//!
+//! Each member's progress is their own (see `models::study`); viewers can
+//! study too, they just can't change the cards.
+
+use chrono::{DateTime, Utc};
+use dioxus::prelude::*;
+use uuid::Uuid;
+
+use super::{
+    BoardCtx, PaneHeader, new_page,
+    page::SpaceCrumb,
+    pages_space::{tree_rows, when_edited},
+    space::SpaceIcon,
+    space_dialog::SpaceActions,
+    use_board,
+};
+use crate::{
+    api,
+    models::{
+        board::Permission,
+        page::PageSummary,
+        space::Space,
+        study::{Deck, DeckSummary, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, validate_deck},
+    },
+    ui::{
+        Route,
+        components::{
+            ago,
+            icon::{self, Icon},
+        },
+        error_text,
+    },
+};
+
+mod deck;
+mod quiz;
+mod session;
+
+pub use deck::DeckPage;
+pub use quiz::DeckQuiz;
+pub use session::DeckStudy;
+
+/// How far each level of the notes tree is indented, in pixels.
+const INDENT_PX: usize = 24;
+
+/// Which half of a study space is showing.
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Decks,
+    Notes,
+}
+
+/// `/boards/<id>/s/<space>` for a study space: its decks and notes.
+#[component]
+pub fn StudySpace(space: Space) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    let space_id = space.id;
+    let mut tab = use_signal(|| Tab::Decks);
+    let mut adding = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let busy = use_signal(|| false);
+    let can_edit = ctx.can(Permission::Edit);
+    let board_name = ctx.board.read().name.clone();
+
+    let loaded = use_server_future(use_reactive!(|(board, space_id)| async move {
+        api::study::study_space(board, space_id).await.map_err(|err| error_text(&err))
+    }))?;
+    let notes: Vec<(PageSummary, usize)> = {
+        let nav = ctx.nav.read();
+        let mine: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == space_id).cloned().collect();
+        tree_rows(&mine).into_iter().map(|(page, depth)| (page.clone(), depth)).collect()
+    };
+    let deck_count = loaded.read().as_ref().and_then(|found| found.as_ref().ok()).map_or(0, |found| found.decks.len());
+    let note_count = notes.len();
+
+    let decks = match &*loaded.read() {
+        None => rsx! { p { class: "feed-note", "Loading…" } },
+        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't open this space: {err}" } },
+        Some(Ok(found)) if found.decks.is_empty() && !adding() => rsx! {
+            div { class: "wk-empty",
+                span { class: "wk-empty-icon", Icon { paths: icon::DECK, size: 24 } }
+                h2 { "No decks yet" }
+                p {
+                    "A deck is a stack of flash cards: a question or term on the front, the answer on the back. "
+                    "Everyone on the board studies the same cards, each at their own pace: cards you know come "
+                    "back less often, ones you miss come back soon. There's a quiz for each deck, too."
+                }
+                if can_edit {
+                    button { class: "button button-primary button-small", r#type: "button", onclick: move |_| adding.set(true),
+                        Icon { paths: icon::PLUS, size: 14 }
+                        "New deck"
+                    }
+                }
+            }
+        },
+        Some(Ok(found)) => rsx! {
+            div { class: "st-decks",
+                for deck in found.decks.clone() {
+                    DeckCard { key: "{deck.id}", deck }
+                }
+            }
+        },
+    };
+
+    let notes_body = if notes.is_empty() {
+        rsx! {
+            div { class: "wk-empty",
+                span { class: "wk-empty-icon", Icon { paths: icon::PAGE, size: 24 } }
+                h2 { "No notes yet" }
+                p {
+                    "Notes are pages for what you're studying: summaries, worked examples, past questions, "
+                    "who's covering which chapter. They're written in Markdown and nest, like any page."
+                }
+                if can_edit {
+                    button { class: "button button-primary button-small", r#type: "button", disabled: busy(),
+                        onclick: move |_| add_note(ctx, space_id, busy, error),
+                        Icon { paths: icon::PLUS, size: 14 }
+                        "New note"
+                    }
+                }
+            }
+        }
+    } else {
+        rsx! {
+            ul { class: "wk-list", "aria-label": "Notes",
+                for (page, depth) in notes {
+                    li { key: "{page.id}", class: "wk-row",
+                        Link {
+                            class: "wk-row-link",
+                            to: Route::PageView { id: board, page: page.id },
+                            style: "padding-left: {20 + depth * INDENT_PX}px;",
+                            Icon { paths: icon::PAGE, size: 16 }
+                            span { class: if page.title.is_empty() { "wk-row-title wk-untitled" } else { "wk-row-title" },
+                                "{page.display_title()}"
+                            }
+                            span { class: "wk-row-when", "edited {when_edited(&ago(page.updated_at))}" }
+                        }
+                    }
+                }
+            }
+        }
+    };
+
+    rsx! {
+        document::Title { "{space.title} · {board_name} · SandHouse" }
+        PaneHeader {
+            actions: rsx! {
+                SpaceActions { space: space.clone(), place: "head", onerror: move |err| error.set(Some(err)) }
+                if can_edit && tab() == Tab::Decks {
+                    button { class: "button button-primary button-small", r#type: "button", disabled: adding(),
+                        onclick: move |_| adding.set(true),
+                        Icon { paths: icon::PLUS, size: 14 }
+                        "New deck"
+                    }
+                }
+                if can_edit && tab() == Tab::Notes {
+                    button { class: "button button-primary button-small", r#type: "button", disabled: busy(),
+                        onclick: move |_| add_note(ctx, space_id, busy, error),
+                        Icon { paths: icon::PLUS, size: 14 }
+                        "New note"
+                    }
+                }
+            },
+            SpaceIcon { space: space.clone(), size: 16 }
+            span { "{space.title}" }
+        }
+        div { class: "bw-scroll",
+            div { class: "dm-tabs st-tabs", role: "tablist",
+                button {
+                    class: if tab() == Tab::Decks { "dm-tab dm-tab-active" } else { "dm-tab" },
+                    r#type: "button",
+                    role: "tab",
+                    "aria-selected": tab() == Tab::Decks,
+                    onclick: move |_| tab.set(Tab::Decks),
+                    "Decks"
+                    if deck_count > 0 { span { class: "wk-count", "{deck_count}" } }
+                }
+                button {
+                    class: if tab() == Tab::Notes { "dm-tab dm-tab-active" } else { "dm-tab" },
+                    r#type: "button",
+                    role: "tab",
+                    "aria-selected": tab() == Tab::Notes,
+                    onclick: move |_| tab.set(Tab::Notes),
+                    "Notes"
+                    if note_count > 0 { span { class: "wk-count", "{note_count}" } }
+                }
+            }
+            if let Some(err) = error() {
+                p { class: "form-error wk-list-error", role: "alert", "{err}" }
+            }
+            if tab() == Tab::Decks {
+                if adding() {
+                    NewDeck { space: space_id, on_cancel: move |_| adding.set(false) }
+                }
+                {decks}
+            } else {
+                {notes_body}
+            }
+        }
+    }
+}
+
+/// One deck on its space's page: what it is, how you're getting on, and
+/// ways in.
+#[component]
+fn DeckCard(deck: DeckSummary) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    let percent = learned_percent(deck.learned, deck.cards);
+    let cards = plural(deck.cards, "card");
+    rsx! {
+        article { class: "card st-deck",
+            Link { class: "st-deck-title", to: Route::DeckPage { id: board, deck: deck.id },
+                Icon { paths: icon::DECK, size: 18 }
+                span { "{deck.title}" }
+            }
+            if !deck.description.is_empty() {
+                p { class: "st-deck-desc", "{deck.description}" }
+            }
+            p { class: "st-deck-meta",
+                "{cards}"
+                if deck.cards > 0 {
+                    " · "
+                    if deck.due > 0 {
+                        span { class: "st-due", "{deck.due} to study" }
+                    } else {
+                        "nothing due"
+                    }
+                }
+            }
+            div {
+                class: "st-bar",
+                role: "progressbar",
+                "aria-label": "Learned",
+                "aria-valuemin": 0,
+                "aria-valuemax": deck.cards,
+                "aria-valuenow": deck.learned,
+                title: "{deck.learned} of {deck.cards} learned",
+                span { class: "st-bar-fill", style: "width: {percent}%;" }
+            }
+            div { class: "st-deck-actions",
+                if deck.cards == 0 {
+                    Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: deck.id }, "Add cards" }
+                } else if deck.due > 0 {
+                    Link { class: "button button-primary button-small", to: Route::DeckStudy { id: board, deck: deck.id, mode: String::new() },
+                        Icon { paths: icon::FLIP, size: 14 }
+                        "Study"
+                    }
+                } else {
+                    Link { class: "button button-ghost button-small", to: Route::DeckStudy { id: board, deck: deck.id, mode: "all".into() },
+                        Icon { paths: icon::FLIP, size: 14 }
+                        "Study all"
+                    }
+                }
+                if deck.cards >= 2 {
+                    Link { class: "button button-ghost button-small", to: Route::DeckQuiz { id: board, deck: deck.id }, "Quiz" }
+                }
+            }
+        }
+    }
+}
+
+/// The form for a new deck, above the others; opens the deck once it's
+/// made, to add cards to.
+#[component]
+fn NewDeck(space: Uuid, on_cancel: EventHandler<()>) -> Element {
+    let ctx = use_board();
+    let mut title = use_signal(String::new);
+    let mut description = use_signal(String::new);
+    let mut error = use_signal(|| None::<String>);
+    let mut busy = use_signal(|| false);
+
+    let create = move |event: FormEvent| {
+        event.prevent_default();
+        let (title, description) = (title().trim().to_owned(), description().trim().to_owned());
+        if let Err(err) = validate_deck(&title, &description) {
+            error.set(Some(capitalized(&err)));
+            return;
+        }
+        busy.set(true);
+        spawn(async move {
+            let board = ctx.id();
+            match api::study::create_deck(board, space, title, description).await {
+                Ok(deck) => {
+                    ctx.refresh_nav();
+                    navigator().push(Route::DeckPage { id: board, deck });
+                }
+                Err(err) => {
+                    error.set(Some(capitalized(&error_text(&err))));
+                    busy.set(false);
+                }
+            }
+        });
+    };
+
+    rsx! {
+        form { class: "card form st-new-deck", onsubmit: create,
+            h2 { "New deck" }
+            label { r#for: "st-new-title", "Title" }
+            input {
+                id: "st-new-title",
+                r#type: "text",
+                value: "{title}",
+                placeholder: "Cell biology, Spanish verbs, Chapter 3…",
+                maxlength: MAX_DECK_TITLE as i64,
+                autofocus: true,
+                oninput: move |event| title.set(event.value()),
+            }
+            label { r#for: "st-new-desc", "What it covers (optional)" }
+            textarea {
+                id: "st-new-desc",
+                rows: 2,
+                value: "{description}",
+                maxlength: MAX_DECK_DESCRIPTION as i64,
+                oninput: move |event| description.set(event.value()),
+            }
+            if let Some(err) = error() {
+                p { class: "form-error", role: "alert", "{err}" }
+            }
+            div { class: "st-form-actions",
+                button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
+                    if busy() { "Making it…" } else { "Make the deck" }
+                }
+                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_cancel.call(()), "Cancel" }
+            }
+        }
+    }
+}
+
+/// `new_page` for the Notes tab, one at a time.
+fn add_note(ctx: BoardCtx, space: Uuid, mut busy: Signal<bool>, mut error: Signal<Option<String>>) {
+    if busy() {
+        return;
+    }
+    busy.set(true);
+    error.set(None);
+    spawn(async move {
+        if let Err(err) = new_page(ctx, space, None).await {
+            error.set(Some(format!("Couldn't add a note: {err}")));
+        }
+        busy.set(false);
+    });
+}
+
+/// A deck's crumbs: its space, then it (a link, unless `here`).
+#[component]
+fn DeckCrumbs(deck: Deck, #[props(default)] here: Option<String>) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    rsx! {
+        SpaceCrumb { space: deck.space_id }
+        span { class: "wk-sep", "aria-hidden": "true", "›" }
+        match here {
+            None => rsx! {
+                span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
+                    Icon { paths: icon::DECK, size: 16 }
+                    span { class: "wk-crumb-label", "{deck.title}" }
+                }
+            },
+            Some(here) => rsx! {
+                Link { class: "wk-crumb", to: Route::DeckPage { id: board, deck: deck.id },
+                    Icon { paths: icon::DECK, size: 16 }
+                    span { class: "wk-crumb-label", "{deck.title}" }
+                }
+                span { class: "wk-sep", "aria-hidden": "true", "›" }
+                span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
+                    span { class: "wk-crumb-label", "{here}" }
+                }
+            },
+        }
+    }
+}
+
+/// What a deck's pages show while it loads, or when it can't be opened.
+#[component]
+fn DeckMissing(error: Option<(bool, String)>) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    rsx! {
+        PaneHeader { span { class: "wk-crumb", Icon { paths: icon::DECK, size: 16 } "Deck" } }
+        div { class: "bw-scroll",
+            match error {
+                None => rsx! { p { class: "feed-note", "Loading…" } },
+                Some((true, _)) => rsx! {
+                    div { class: "wk-empty",
+                        span { class: "wk-empty-icon", Icon { paths: icon::DECK, size: 24 } }
+                        h2 { "This deck isn't here" }
+                        p { "It may have been deleted for good, along with the space it was in." }
+                        Link { class: "button button-ghost button-small", to: Route::BoardPage { id: board }, "Back to the board" }
+                    }
+                },
+                Some((false, err)) => rsx! { p { class: "feed-note feed-error", "Couldn't open this deck: {err}" } },
+            }
+        }
+    }
+}
+
+/// Loads a deck for its pages: `(not found?, message)` when it can't be.
+async fn load_deck(board: Uuid, deck: Uuid) -> Result<Deck, (bool, String)> {
+    api::study::get_deck(board, deck)
+        .await
+        .map_err(|err| (err.status == StatusCode::NOT_FOUND, error_text(&err)))
+}
+
+/// How much of a deck is learned, as a whole percentage for a bar.
+fn learned_percent(learned: i64, cards: i64) -> i64 {
+    if cards <= 0 { 0 } else { (learned * 100 / cards).clamp(0, 100) }
+}
+
+/// "1 card", "3 cards".
+fn plural(n: impl Into<i64>, one: &str) -> String {
+    match n.into() {
+        1 => format!("1 {one}"),
+        n => format!("{n} {one}s"),
+    }
+}
+
+/// "in 3 days", "in 5 hours", "in a few minutes".
+fn due_in(at: DateTime<Utc>) -> String {
+    let left = at - Utc::now();
+    if left.num_days() >= 1 {
+        format!("in {}", plural(left.num_days(), "day"))
+    } else if left.num_hours() >= 1 {
+        format!("in {}", plural(left.num_hours(), "hour"))
+    } else {
+        "in a few minutes".to_owned()
+    }
+}
+
+/// An error message as a sentence: the API's start lower case.
+fn capitalized(message: &str) -> String {
+    let mut chars = message.chars();
+    match chars.next() {
+        Some(first) => {
+            let mut out: String = first.to_uppercase().collect();
+            out.push_str(chars.as_str());
+            if !out.ends_with(['.', '!', '?']) {
+                out.push('.');
+            }
+            out
+        }
+        None => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_read_as_words() {
+        assert_eq!(plural(1, "card"), "1 card");
+        assert_eq!(plural(0, "card"), "0 cards");
+        assert_eq!(learned_percent(1, 3), 33);
+        assert_eq!(learned_percent(0, 0), 0);
+        assert_eq!(capitalized("give the deck a title"), "Give the deck a title.");
+        assert_eq!(capitalized("Done?"), "Done?");
+    }
+}

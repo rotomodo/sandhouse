@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_pages p SET position = o.position::int\n         FROM unnest($2::uuid[]) WITH ORDINALITY AS o (id, position)\n         WHERE p.space_id = $1 AND p.id = o.id AND p.position <> o.position",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b2eea89a4a3f06b3397e65dd1012a674deaf2861eb6b9802e623149e3964610b"
+}

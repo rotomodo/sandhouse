@@ -1,6 +1,6 @@
-//! A board's work items: list, add, change, move and reorder, trash, put
-//! back and delete for good. Any member can do any of it; assignees must be
-//! on the board too.
+//! A board's work items, on its todo boards: list, add, change, move and
+//! reorder (collaborators and up), trash, put back and delete for good
+//! (editors and up). Assignees must be on the board too.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -9,8 +9,8 @@ use crate::models::work_item::{TrashedWorkItem, WorkItem, WorkItemInput, WorkIte
 
 #[cfg(feature = "server")]
 use crate::{
-    api::boards::ensure_member,
-    models::inbox::NoticeKind,
+    api::boards::{ensure_can, ensure_member},
+    models::{board::Permission, inbox::NoticeKind},
     server::{
         auth::session::CurrentUser,
         db,
@@ -21,11 +21,12 @@ use crate::{
 #[cfg(feature = "server")]
 use axum::Extension;
 
-/// What's not in the trash, each state's in its order.
-#[get("/api/boards/{board}/items", user: CurrentUser, state: Extension<AppState>)]
-pub async fn list_work_items(board: Uuid) -> Result<Vec<WorkItem>, HttpError> {
+/// What's on todo board `space` and not in the trash, each state's in its
+/// order.
+#[get("/api/boards/{board}/spaces/{space}/items", user: CurrentUser, state: Extension<AppState>)]
+pub async fn list_work_items(board: Uuid, space: Uuid) -> Result<Vec<WorkItem>, HttpError> {
     ensure_member(&state, board, user.0.id).await?;
-    db::work_items::list(&state.db, board).await.or_internal()
+    db::work_items::list(&state.db, board, space).await.or_internal()
 }
 
 /// An item, in the trash or not (`trashed_at` says).
@@ -36,12 +37,14 @@ pub async fn get_work_item(board: Uuid, number: i32) -> Result<WorkItem, HttpErr
     item.or_not_found("no such work item")
 }
 
-/// Adds an item with the board's next number, on top of its state's.
-#[post("/api/boards/{board}/items", user: CurrentUser, state: Extension<AppState>)]
-pub async fn create_work_item(board: Uuid, input: WorkItemInput) -> Result<WorkItem, HttpError> {
+/// Adds an item to todo board `space` with the board's next number, on top
+/// of its state's.
+#[post("/api/boards/{board}/spaces/{space}/items", user: CurrentUser, state: Extension<AppState>)]
+pub async fn create_work_item(board: Uuid, space: Uuid, input: WorkItemInput) -> Result<WorkItem, HttpError> {
     user.require_verified()?;
     let input = checked(&state, board, user.0.id, input).await?;
-    let number = db::work_items::create(&state.db, board, user.0.id, &input).await.or_internal()?;
+    let number = db::work_items::create(&state.db, board, space, user.0.id, &input).await.or_internal()?;
+    let number = number.or_not_found("no such todo board, or it's in the trash")?;
     let item = db::work_items::find(&state.db, board, number).await.or_internal()?;
     let item = item.or_not_found("no such work item")?;
     db::inbox::notify_members(&state.db, board, NoticeKind::WorkItem, user.0.id, Some(item.id)).await.or_internal()?;
@@ -62,7 +65,7 @@ pub async fn update_work_item(board: Uuid, number: i32, input: WorkItemInput) ->
 /// of it.
 #[post("/api/boards/{board}/items/{number}/state", user: CurrentUser, state: Extension<AppState>)]
 pub async fn set_work_item_state(board: Uuid, number: i32, to: WorkItemState) -> Result<(), HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
     let moved = db::work_items::set_state(&state.db, board, number, to).await.or_internal()?;
     moved.or_not_found("no such work item, or it's in the trash")
 }
@@ -71,14 +74,14 @@ pub async fn set_work_item_state(board: Uuid, number: i32, to: WorkItemState) ->
 /// `before`, or last if that's `None`.
 #[post("/api/boards/{board}/items/{number}/move", user: CurrentUser, state: Extension<AppState>)]
 pub async fn move_work_item(board: Uuid, number: i32, to: WorkItemState, before: Option<i32>) -> Result<(), HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
     let moved = db::work_items::place(&state.db, board, number, to, before).await.or_internal()?;
     moved.or_not_found("no such work item, or it's in the trash")
 }
 
 #[post("/api/boards/{board}/items/{number}/trash", user: CurrentUser, state: Extension<AppState>)]
 pub async fn trash_work_item(board: Uuid, number: i32) -> Result<(), HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_can(&state, board, user.0.id, Permission::Delete).await?;
     let trashed = db::work_items::trash(&state.db, board, number, user.0.id).await.or_internal()?;
     trashed.or_not_found("no such work item, or it's in the trash already")
 }
@@ -92,7 +95,7 @@ pub async fn trashed_work_items(board: Uuid) -> Result<Vec<TrashedWorkItem>, Htt
 
 #[post("/api/boards/{board}/items/{number}/restore", user: CurrentUser, state: Extension<AppState>)]
 pub async fn restore_work_item(board: Uuid, number: i32) -> Result<(), HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_can(&state, board, user.0.id, Permission::Delete).await?;
     let restored = db::work_items::restore(&state.db, board, number).await.or_internal()?;
     restored.or_not_found("no such work item in the trash")
 }
@@ -100,16 +103,16 @@ pub async fn restore_work_item(board: Uuid, number: i32) -> Result<(), HttpError
 /// Deletes an item in the trash for good.
 #[post("/api/boards/{board}/items/{number}/delete", user: CurrentUser, state: Extension<AppState>)]
 pub async fn delete_work_item(board: Uuid, number: i32) -> Result<(), HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_can(&state, board, user.0.id, Permission::Delete).await?;
     let deleted = db::work_items::delete(&state.db, board, number).await.or_internal()?;
     deleted.or_not_found("no such work item in the trash")
 }
 
-/// Trims and validates an input from a member of `board`, and checks its
-/// assignee is on the board too.
+/// Trims and validates an input from a member of `board` who may edit, and
+/// checks its assignee is on the board too.
 #[cfg(feature = "server")]
 async fn checked(state: &AppState, board: Uuid, user: Uuid, input: WorkItemInput) -> Result<WorkItemInput, HttpError> {
-    ensure_member(state, board, user).await?;
+    ensure_can(state, board, user, Permission::Edit).await?;
     let input = input.trimmed();
     input.validate().map_err(bad_request)?;
     if let Some(assignee) = input.assignee_id {

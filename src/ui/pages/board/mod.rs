@@ -3,22 +3,29 @@
 //! `ui::shell`), and whatever's open filling the rest:
 //!
 //! - `/boards/<id>`: the overview (`overview.rs`): members, requests, and
-//!   cards to the rest.
+//!   cards to the rest, ending with a + for a new project space.
+//! - `/boards/<id>/settings`: members' roles (`settings.rs`).
 //! - `/boards/<id>/c/<channel>`: a text channel (`channel.rs`).
 //! - `/boards/<id>/v/<channel>`: a voice channel (`voice.rs`), presence
 //!   only for now.
-//! - `/boards/<id>/items[?layout=list|kanban]`: work items as a list or a
-//!   kanban, the one you last used if not given (`work_items.rs`);
-//!   `/items/<number>` is one (`work_item.rs`).
-//! - `/boards/<id>/pages`: the board's pages (`wiki.rs`); `/pages/<id>` is
-//!   one, to read and edit (`wiki_page.rs`).
-//! - `/boards/<id>/trash`: pages and work items in the trash (`trash.rs`).
+//! - `/boards/<id>/s/<space>`: a project space (`space.rs`): pages
+//!   (`pages_space.rs`), a todo board (`work_items.rs`, with
+//!   `/items/<number>` one item, `work_item.rs`), a wiki (`wiki.rs`) or a
+//!   study space (`study/`). `/pages/<id>` is any space's page, to read
+//!   and edit (`page.rs`), and `/pages/<id>/history` its history
+//!   (`history.rs`). New spaces, and a space's settings, are a dialog
+//!   (`space_dialog.rs`).
+//! - `/boards/<id>/trash`: spaces, pages, work items and decks in the
+//!   trash (`trash.rs`).
 //!
-//! Pages in the side panel's tree and work items in their list or kanban
-//! drag into place, and either can be dragged onto the Trash at the bottom
-//! of the side panel. What's being dragged, and where it would land, are
-//! shared (`BoardCtx::drag`, `BoardCtx::target`), since a drag starts in
-//! one half of the screen and can end in the other.
+//! Spaces and pages in the side panel, and work items in their list or
+//! kanban, drag into place, and any of them can be dragged onto the Trash
+//! at the bottom of the side panel. What's being dragged, and where it
+//! would land, are shared (`BoardCtx::drag`, `BoardCtx::target`), since a
+//! drag starts in one half of the screen and can end in the other.
+//!
+//! What a member may do is their role (`Board::role`): viewers get no
+//! + buttons and can't drag, and only editors and up get the Trash.
 //!
 //! The board and its side panel's contents (`BoardNav`) are loaded once by
 //! the layout and shared (`BoardCtx`), so moving between channels, items and
@@ -36,36 +43,48 @@ use uuid::Uuid;
 
 mod bar;
 mod channel;
+mod history;
 mod overview;
+mod page;
+mod page_actions;
+mod pages_space;
+mod settings;
+mod space;
+mod space_dialog;
+mod study;
+mod trash;
 mod voice;
 mod wiki;
-mod page_actions;
-mod wiki_page;
-mod trash;
 mod work_item;
 mod work_items;
 
 pub use channel::TextChannel;
+pub use history::History;
 pub use overview::BoardPage;
-pub use voice::VoiceChannel;
-pub use wiki::Wiki;
-pub use wiki_page::WikiPage;
+pub use page::PageView;
+pub use settings::BoardSettingsPage;
+pub use space::{LegacyItems, LegacyPages, SpacePage};
+pub use study::{DeckPage, DeckQuiz, DeckStudy};
 pub use trash::Trash;
+pub use voice::VoiceChannel;
+pub use wiki::WikiReader;
 pub use work_item::WorkItemPage;
-pub use work_items::WorkItems;
 
 use bar::BoardTopBar;
-use work_items::ItemsCtx;
-use page_actions::{PageActions, RenameField};
 use overview::BoardView;
+use page_actions::{PageActions, RenameField};
+use space::{SpaceIcon, space_route};
+use space_dialog::{SpaceActions, SpaceDialog};
+use work_items::ItemsCtx;
 
 use crate::{
     api,
     models::{
-        board::{Board, BoardNav, Membership},
+        board::{Board, BoardNav, Permission},
         channel::{Channel, ChannelKind},
         order::insert_before,
         page::PageSummary,
+        space::{Space, SpaceKind},
         work_item::WorkItemState,
     },
     ui::{
@@ -100,6 +119,9 @@ pub(crate) struct BoardCtx {
     /// Bumped when something's dropped on the side panel's Trash, so the
     /// trash's own page, if it's open, shows it.
     pub trashed: Signal<u64>,
+    /// The space the space dialog is about (`None` for a new one), and
+    /// how many times it's been opened, so each opening starts fresh.
+    pub dialog: Signal<(u64, Option<Space>)>,
 }
 
 /// Something being dragged around the board.
@@ -109,6 +131,8 @@ pub(crate) struct BoardCtx {
 pub(crate) enum Drag {
     /// A page from the side panel's tree.
     Page(Uuid),
+    /// A space from the side panel.
+    Space(Uuid),
     /// A work item from the list or kanban, which `view` shows (and does
     /// what's done to it, so the list changes at once).
     Item { number: i32, view: ItemsCtx },
@@ -121,6 +145,8 @@ pub(crate) enum DropTarget {
     Trash,
     /// Before, inside or after page `row` in the side panel's tree.
     Page { row: Uuid, zone: Zone },
+    /// Just before space `before` in the side panel, or last.
+    Space { before: Option<Uuid> },
     /// Into `state`'s items, just before item `before`, or last.
     Item { state: WorkItemState, before: Option<i32> },
 }
@@ -140,8 +166,15 @@ impl BoardCtx {
         self.board.read().id
     }
 
-    pub fn is_owner(self) -> bool {
-        self.board.read().membership == Membership::Owner
+    /// Whether your role lets you do `permission` here.
+    pub fn can(self, permission: Permission) -> bool {
+        self.board.read().can(permission)
+    }
+
+    /// One of the board's spaces, as the side panel has it; `None` if it's
+    /// not there (in the trash, or gone).
+    pub fn space(self, id: Uuid) -> Option<Space> {
+        self.nav.read().spaces.iter().find(|space| space.id == id).cloned()
     }
 
     /// Refetches the side panel's contents, after something that changes
@@ -209,13 +242,13 @@ pub(crate) fn use_board() -> BoardCtx {
     use_context()
 }
 
-/// Adds an untitled page (under `parent`, if given) and opens it, for the
-/// side panel's and the pages list's "New page".
-pub(crate) async fn new_page(ctx: BoardCtx, parent: Option<Uuid>) -> Result<(), String> {
+/// Adds an untitled page to `space` (under `parent`, if given) and opens
+/// it, for the side panel's and the pages list's "New page".
+pub(crate) async fn new_page(ctx: BoardCtx, space: Uuid, parent: Option<Uuid>) -> Result<(), String> {
     let board = ctx.id();
-    let page = api::pages::create_page(board, parent, String::new()).await.map_err(|err| error_text(&err))?;
+    let page = api::pages::create_page(board, space, parent, String::new()).await.map_err(|err| error_text(&err))?;
     ctx.fetch_nav().await;
-    navigator().push(Route::WikiPage { id: board, page });
+    navigator().push(Route::PageView { id: board, page });
     Ok(())
 }
 
@@ -274,7 +307,8 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
     let drag = use_signal(|| None);
     let target = use_signal(|| None);
     let trashed = use_signal(|| 0);
-    let ctx = use_context_provider(|| BoardCtx { board, nav, drag, target, trashed });
+    let dialog = use_signal(|| (0, None));
+    let ctx = use_context_provider(|| BoardCtx { board, nav, drag, target, trashed, dialog });
     let my_boards = use_my_boards();
     let voice = use_voice();
 
@@ -307,6 +341,7 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
             // their own events before they get here.
             ondragover: move |_| ctx.aim(None),
             BoardSidebar {}
+            SpaceDialog {}
             main { class: "bw-main",
                 // Panes load their own data; while one does, only the pane
                 // waits, not the whole app (the root boundary blanks it all).
@@ -350,7 +385,6 @@ fn BoardSidebar() -> Element {
         let board = ctx.board.read();
         (board.id, board.name.clone())
     };
-    let on_items = matches!(route, Route::WorkItems { .. } | Route::WorkItemPage { .. });
 
     rsx! {
         aside { class: "bw-side", "aria-label": "{name}",
@@ -363,18 +397,25 @@ fn BoardSidebar() -> Element {
                     SideLink { to: Route::BoardPage { id }, icon: icon::HOME, label: "Overview",
                         active: matches!(route, Route::BoardPage { .. }),
                     }
-                    SideLink { to: Route::WorkItems { id, layout: String::new() }, icon: icon::WORK_ITEMS, label: "Work items",
-                        active: on_items,
-                    }
-                    SideLink { to: Route::Wiki { id }, icon: icon::PAGE, label: "Pages",
-                        active: matches!(route, Route::Wiki { .. }),
+                    if ctx.can(Permission::Manage) {
+                        SideLink { to: Route::BoardSettingsPage { id }, icon: icon::GEAR, label: "Members and roles",
+                            active: matches!(route, Route::BoardSettingsPage { .. }),
+                        }
                     }
                 }
                 ChannelSection { kind: ChannelKind::Text }
                 ChannelSection { kind: ChannelKind::Voice }
-                PageTree {}
+                SpacesSection {}
             }
-            TrashLink {}
+            if ctx.can(Permission::Delete) {
+                TrashLink {}
+            } else {
+                div { class: "bw-side-foot",
+                    SideLink { to: Route::Trash { id }, icon: icon::TRASH, label: "Trash",
+                        active: matches!(route, Route::Trash { .. }),
+                    }
+                }
+            }
             VoiceBar {}
         }
     }
@@ -406,7 +447,7 @@ fn ChannelSection(kind: ChannelKind) -> Element {
     let mut error = use_signal(|| None::<String>);
 
     let id = ctx.id();
-    let owner = ctx.is_owner();
+    let owner = ctx.can(Permission::Manage);
     let (title, placeholder, add_label) = match kind {
         ChannelKind::Text => ("Text channels", "new-channel", "Add a text channel"),
         ChannelKind::Voice => ("Voice channels", "Channel name", "Add a voice channel"),
@@ -532,44 +573,215 @@ pub(crate) fn channel_route(channel: &Channel) -> Route {
     }
 }
 
-/// The board's pages as a tree, Notion style, with a + for a new one at the
-/// top and a + and ⋯ on each (`PageActions`). Pages drag into place
-/// (`PageTreeItem`).
+/// The board's project spaces, with a + for a new one (the space dialog).
+/// Pages spaces and wikis open into their page trees.
 #[component]
-fn PageTree() -> Element {
+fn SpacesSection() -> Element {
     let ctx = use_board();
-    let mut error = use_signal(|| None::<String>);
-    let top: Vec<PageSummary> = ctx.nav.read().pages.iter().filter(|page| page.parent_id.is_none()).cloned().collect();
-
-    let add = move |_| {
-        spawn(async move {
-            if let Err(err) = new_page(ctx, None).await {
-                error.set(Some(err));
-            }
-        });
-    };
+    let spaces = ctx.nav.read().spaces.clone();
+    let error = use_signal(|| None::<String>);
+    let dragging_space = matches!(*ctx.drag.read(), Some(Drag::Space(_)));
+    let lit_end = *ctx.target.read() == Some(DropTarget::Space { before: None });
 
     rsx! {
         section { class: "bw-section",
             div { class: "bw-section-head",
-                h2 { "Pages" }
-                button { class: "bw-section-add", r#type: "button", title: "New page", "aria-label": "New page", onclick: add,
-                    Icon { paths: icon::PLUS, size: 14 }
+                h2 { "Spaces" }
+                if ctx.can(Permission::Edit) {
+                    button {
+                        class: "bw-section-add",
+                        r#type: "button",
+                        title: "New project space",
+                        "aria-label": "New project space",
+                        onclick: move |_| space_dialog::open(ctx, None),
+                        Icon { paths: icon::PLUS, size: 14 }
+                    }
                 }
             }
             if let Some(err) = error() {
                 p { class: "bw-add-error", role: "alert", "{err}" }
             }
-            if top.is_empty() {
-                p { class: "bw-empty", "No pages yet." }
+            if spaces.is_empty() {
+                p { class: "bw-empty",
+                    if ctx.can(Permission::Edit) { "No spaces yet. Add pages, a todo board, a wiki or a study space with +." }
+                    else { "No spaces yet." }
+                }
             }
-            ul { class: "bw-list bw-tree",
-                for page in top {
-                    PageTreeItem { key: "{page.id}", page, depth: 0, error }
+            ul {
+                class: "bw-list bw-spaces",
+                // Past the last space: it goes last.
+                ondragover: move |event| {
+                    if dragging_space {
+                        welcome_drop(ctx, &event, DropTarget::Space { before: None });
+                    }
+                },
+                ondrop: move |event| drop_space(ctx, &event, error),
+                for space in spaces {
+                    SpaceItem { key: "{space.id}", space, error }
+                }
+                if lit_end {
+                    li { class: "bw-space-end", span { class: "bw-drop-line bw-drop-line-before" } }
                 }
             }
         }
     }
+}
+
+/// A space in the side panel: its icon or emoji and title, its ⋯ menu, a +
+/// for a new page in spaces made of them, and those pages as a tree.
+#[component]
+fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
+    let ctx = use_board();
+    let route = use_route::<Route>();
+    let id = space.id;
+    let open_page = match route {
+        Route::PageView { page, .. } | Route::WikiReader { page, .. } | Route::History { page, .. } => Some(page),
+        _ => None,
+    };
+    let (top, holds_open) = {
+        let nav = ctx.nav.read();
+        let top: Vec<PageSummary> =
+            nav.pages.iter().filter(|page| page.space_id == id && page.parent_id.is_none()).cloned().collect();
+        let holds_open = open_page.is_some_and(|open| nav.pages.iter().any(|page| page.id == open && page.space_id == id));
+        (top, holds_open)
+    };
+    let on = matches!(route, Route::SpacePage { space, .. } if space == id);
+    let tree = matches!(space.kind, SpaceKind::Pages | SpaceKind::Wiki);
+    // Pages spaces start open, wikis closed (they have their own contents),
+    // either open when one of their pages is.
+    let mut expanded = use_signal(|| None::<bool>);
+    let shown = tree && expanded().unwrap_or(space.kind == SpaceKind::Pages || holds_open);
+    let lifted = matches!(*ctx.drag.read(), Some(Drag::Space(dragged)) if dragged == id);
+    let other_space = matches!(*ctx.drag.read(), Some(Drag::Space(dragged)) if dragged != id);
+    let lit = *ctx.target.read() == Some(DropTarget::Space { before: Some(id) });
+    let draggable = ctx.can(Permission::Edit);
+    let title = space.title.clone();
+
+    let add = move |_| {
+        spawn(async move {
+            if let Err(err) = new_page(ctx, id, None).await {
+                error.set(Some(format!("Couldn't add a page: {err}")));
+            }
+        });
+    };
+
+    rsx! {
+        li { class: "bw-space",
+            div {
+                class: if lifted { "bw-tree-row bw-space-row bw-tree-row-lifted" } else { "bw-tree-row bw-space-row" },
+                draggable: if draggable { "true" } else { "false" },
+                ondragstart: move |event| {
+                    if draggable {
+                        start_drag(ctx, &event, Drag::Space(id), &title);
+                    }
+                },
+                ondragend: move |_| ctx.end_drag(),
+                if lit {
+                    span { class: "bw-drop-line bw-drop-line-before", style: "left: 8px;" }
+                }
+                if tree && !top.is_empty() {
+                    button {
+                        class: if shown { "bw-tree-toggle bw-tree-toggle-open" } else { "bw-tree-toggle" },
+                        r#type: "button",
+                        "aria-label": if shown { "Hide its pages" } else { "Show its pages" },
+                        "aria-expanded": shown,
+                        onclick: move |_| expanded.set(Some(!shown)),
+                        Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
+                    }
+                } else {
+                    span { class: "bw-tree-toggle" }
+                }
+                Link {
+                    class: if on { "bw-link bw-link-on" } else { "bw-link" },
+                    to: space_route(&space),
+                    "aria-current": if on { "page" },
+                    draggable: "false",
+                    SpaceIcon { space: space.clone(), size: 16 }
+                    span { class: "bw-link-label", "{space.title}" }
+                    if space.is_public {
+                        span { class: "bw-public", title: "Anyone with the link can read it", "Public" }
+                    }
+                }
+                span { class: "page-actions",
+                    SpaceActions { space: space.clone(), place: "side", onerror: move |err| error.set(Some(err)) }
+                    if tree && ctx.can(Permission::Edit) {
+                        button {
+                            class: "page-action",
+                            r#type: "button",
+                            title: "New page",
+                            "aria-label": "New page in {space.title}",
+                            onclick: add,
+                            Icon { paths: icon::PLUS, size: 16 }
+                        }
+                    }
+                }
+                // While another space is dragged: its top half puts that one
+                // before this, its bottom half after.
+                if other_space {
+                    div {
+                        class: "bw-drop bw-drop-half-top",
+                        ondragenter: move |event| welcome_drop(ctx, &event, DropTarget::Space { before: Some(id) }),
+                        ondragover: move |event| welcome_drop(ctx, &event, DropTarget::Space { before: Some(id) }),
+                        ondrop: move |event| drop_space(ctx, &event, error),
+                    }
+                    div {
+                        class: "bw-drop bw-drop-half-bottom",
+                        ondragenter: move |event| welcome_drop(ctx, &event, DropTarget::Space { before: next_space(ctx, id) }),
+                        ondragover: move |event| welcome_drop(ctx, &event, DropTarget::Space { before: next_space(ctx, id) }),
+                        ondrop: move |event| drop_space(ctx, &event, error),
+                    }
+                }
+            }
+            if shown {
+                ul { class: "bw-list bw-tree",
+                    for page in top {
+                        PageTreeItem { key: "{page.id}", page, depth: 1, wiki: space.kind == SpaceKind::Wiki, error }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The space after `id` in the side panel, if any.
+fn next_space(ctx: BoardCtx, id: Uuid) -> Option<Uuid> {
+    let nav = ctx.nav.peek();
+    let at = nav.spaces.iter().position(|space| space.id == id)?;
+    nav.spaces.get(at + 1).map(|space| space.id)
+}
+
+/// Lets go of a dragged space where it would land: shown there at once,
+/// put back if the move fails.
+fn drop_space(ctx: BoardCtx, event: &DragEvent, mut error: Signal<Option<String>>) {
+    event.prevent_default();
+    event.stop_propagation();
+    let (dragged, at) = (*ctx.drag.peek(), *ctx.target.peek());
+    ctx.end_drag();
+    let (Some(Drag::Space(id)), Some(DropTarget::Space { before })) = (dragged, at) else {
+        return;
+    };
+    if before == Some(id) {
+        return;
+    }
+    let mut nav = ctx.nav;
+    let mut spaces = nav.peek().spaces.clone();
+    let Some(from) = spaces.iter().position(|space| space.id == id) else {
+        return;
+    };
+    let space = spaces.remove(from);
+    insert_before(&mut spaces, space, |other| Some(other.id) == before);
+    if spaces == nav.peek().spaces {
+        return;
+    }
+    nav.write().spaces = spaces;
+    error.set(None);
+    let board = ctx.id();
+    spawn_forever(async move {
+        if let Err(err) = api::spaces::move_space(board, id, before).await {
+            error.set(Some(format!("Couldn't move it: {}", error_text(&err))));
+        }
+        ctx.fetch_nav().await;
+    });
 }
 
 /// The trash, along the bottom of the side panel: where pages and work
@@ -582,10 +794,11 @@ fn TrashLink() -> Element {
     let mut trashed = ctx.trashed;
     let lit = *ctx.target.read() == Some(DropTarget::Trash);
     let open = match route {
-        Route::WikiPage { page, .. } => Some(page),
+        Route::PageView { page, .. } | Route::WikiReader { page, .. } => Some(page),
         _ => None,
     };
 
+    let here = route.clone();
     let drop = move |event: DragEvent| {
         event.prevent_default();
         event.stop_propagation();
@@ -596,6 +809,16 @@ fn TrashLink() -> Element {
                 error.set(None);
                 spawn(async move {
                     match page_actions::trash(ctx, id, open).await {
+                        Ok(()) => *trashed.write() += 1,
+                        Err(err) => error.set(Some(format!("Couldn't move it to the trash: {err}"))),
+                    }
+                });
+            }
+            Some(Drag::Space(id)) => {
+                error.set(None);
+                let here = here.clone();
+                spawn(async move {
+                    match space_dialog::trash(ctx, id, here).await {
                         Ok(()) => *trashed.write() += 1,
                         Err(err) => error.set(Some(format!("Couldn't move it to the trash: {err}"))),
                     }
@@ -631,12 +854,14 @@ fn TrashLink() -> Element {
     }
 }
 
+/// A page in its space's tree, indented by `depth`. Wiki pages open to be
+/// read (`wiki`), others in the editor.
 #[component]
-fn PageTreeItem(page: PageSummary, depth: u32, error: Signal<Option<String>>) -> Element {
+fn PageTreeItem(page: PageSummary, depth: u32, wiki: bool, error: Signal<Option<String>>) -> Element {
     let ctx = use_board();
     let route = use_route::<Route>();
     let open_page = match route {
-        Route::WikiPage { page, .. } => Some(page),
+        Route::PageView { page, .. } | Route::WikiReader { page, .. } | Route::History { page, .. } => Some(page),
         _ => None,
     };
     // The page being dragged, if one is.
@@ -644,14 +869,20 @@ fn PageTreeItem(page: PageSummary, depth: u32, error: Signal<Option<String>>) ->
         Some(Drag::Page(dragged)) => Some(dragged),
         _ => None,
     };
+    let draggable = ctx.can(Permission::Edit);
     let (children, holds_open, takes) = {
         let nav = ctx.nav.read();
         let children: Vec<PageSummary> = nav.pages.iter().filter(|child| child.parent_id == Some(page.id)).cloned().collect();
         // Opened from elsewhere (a link, a new subpage): show the way down
         // to it.
         let holds_open = open_page.is_some_and(|open| open != page.id && is_ancestor(&nav.pages, page.id, open));
-        // Somewhere the dragged page can go: not itself or a page under it.
-        let takes = dragging.is_some_and(|dragged| dragged != page.id && !is_ancestor(&nav.pages, dragged, page.id));
+        // Somewhere the dragged page can go: in the same space, and not
+        // itself or a page under it.
+        let takes = dragging.is_some_and(|dragged| {
+            dragged != page.id
+                && nav.pages.iter().any(|p| p.id == dragged && p.space_id == page.space_id)
+                && !is_ancestor(&nav.pages, dragged, page.id)
+        });
         (children, holds_open, takes)
     };
     // Open on the way down to the open page until toggled by hand.
@@ -682,8 +913,12 @@ fn PageTreeItem(page: PageSummary, depth: u32, error: Signal<Option<String>>) ->
             div {
                 class,
                 style: "padding-left: {indent}px;",
-                draggable: if renaming() { "false" } else { "true" },
-                ondragstart: move |event| start_drag(ctx, &event, Drag::Page(id), &title),
+                draggable: if renaming() || !draggable { "false" } else { "true" },
+                ondragstart: move |event| {
+                    if draggable {
+                        start_drag(ctx, &event, Drag::Page(id), &title);
+                    }
+                },
                 ondragend: move |_| ctx.end_drag(),
                 if let Some(zone @ (Zone::Before | Zone::After)) = hint {
                     span {
@@ -711,16 +946,18 @@ fn PageTreeItem(page: PageSummary, depth: u32, error: Signal<Option<String>>) ->
                 } else {
                     Link {
                         class: if on { "bw-link bw-link-on" } else { "bw-link" },
-                        to: Route::WikiPage { id: ctx.id(), page: page.id },
+                        to: if wiki { Route::WikiReader { id: ctx.id(), page: page.id } } else { Route::PageView { id: ctx.id(), page: page.id } },
                         "aria-current": if on { "page" },
                         // Not draggable itself, so dragging it drags the row.
                         draggable: "false",
                         Icon { paths: icon::PAGE, size: 16 }
                         span { class: "bw-link-label", "{page.display_title()}" }
                     }
-                    PageActions { page: page.clone(), place: "tree",
-                        on_rename: move |_| renaming.set(true),
-                        onerror: move |err| error.set(Some(err)),
+                    if draggable {
+                        PageActions { page: page.clone(), place: "tree",
+                            on_rename: move |_| renaming.set(true),
+                            onerror: move |err| error.set(Some(err)),
+                        }
                     }
                 }
                 // While another page is dragged: its top, middle and bottom,
@@ -755,7 +992,7 @@ fn PageTreeItem(page: PageSummary, depth: u32, error: Signal<Option<String>>) ->
             if shown {
                 ul { class: "bw-list",
                     for child in children {
-                        PageTreeItem { key: "{child.id}", page: child, depth: depth + 1, error }
+                        PageTreeItem { key: "{child.id}", page: child, depth: depth + 1, wiki, error }
                     }
                 }
             }
@@ -797,7 +1034,9 @@ fn drop_spot(pages: &[PageSummary], id: Uuid, row: Uuid, zone: Zone) -> Option<(
         Zone::Before => (target.parent_id, Some(row)),
         Zone::Inside => (Some(row), None),
         Zone::After => {
-            let mut siblings = pages.iter().filter(|page| page.parent_id == target.parent_id && page.id != id);
+            let mut siblings = pages
+                .iter()
+                .filter(|page| page.space_id == target.space_id && page.parent_id == target.parent_id && page.id != id);
             let next = siblings.by_ref().find(|page| page.id == row).and(siblings.next()).map(|page| page.id);
             (target.parent_id, next)
         }
@@ -922,6 +1161,7 @@ mod tests {
     fn page(id: u128, parent: Option<u128>) -> PageSummary {
         PageSummary {
             id: Uuid::from_u128(id),
+            space_id: Uuid::nil(),
             parent_id: parent.map(Uuid::from_u128),
             title: String::new(),
             updated_at: Utc::now(),

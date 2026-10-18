@@ -1,7 +1,8 @@
 -- Dev-only example data: users (with bios and links), posts, comments,
 -- likes, responses, conversations (two from accepted responses, one message
 -- request), friendships and boards, with what's inside two of them:
--- channels and their messages, work items and pages.
+-- channels and their messages, project spaces (a todo board, pages and a
+-- public wiki) and what's in them, with some page history.
 --
 -- Not a migration: sqlx would record it in _sqlx_migrations, the app's
 -- embedded migrator (which only knows migrations/) would then refuse to
@@ -19,7 +20,8 @@
 --   users 5eed0000-…, posts 5eed0001-…, responses 5eed0002-…,
 --   comments 5eed0003-…, conversations 5eed0004-…, messages 5eed0005-…,
 --   boards 5eed0006-…, channels 5eed0007-…, channel messages 5eed0008-…,
---   work items 5eed0009-…, board pages 5eed000a-…
+--   work items 5eed0009-…, board pages 5eed000a-…, notifications 5eed000b-…,
+--   spaces 5eed000c-…, page revisions 5eed000d-…
 -- Times are relative to the first run, so the data looks recent.
 --
 -- The seeded users have no linked Google identity and can't sign in; they're
@@ -260,14 +262,17 @@ INSERT INTO boards (id, owner_id, name, created_at, updated_at) VALUES
      'Local-first invoicing for freelancers', now() - interval '3 days', now() - interval '3 days')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO board_members (board_id, user_id, requested_at, joined_at) VALUES
-    ('5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001', now() - interval '2 days', now() - interval '2 days'),
-    ('5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', now() - interval '40 hours', now() - interval '36 hours'),
-    ('5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000005', now() - interval '5 hours', NULL),
-    ('5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000002', now() - interval '2 hours', NULL),
-    ('5eed0006-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000002', now() - interval '6 days', now() - interval '6 days'),
-    ('5eed0006-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000001', now() - interval '4 days', now() - interval '4 days'),
-    ('5eed0006-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003', now() - interval '3 days', now() - interval '3 days')
+-- Owners as owners; priya an editor on maya's board, maya a collaborator
+-- (what people who join start as) on jonah's. Those asking to join get
+-- the board's default when they're let in.
+INSERT INTO board_members (board_id, user_id, role, requested_at, joined_at) VALUES
+    ('5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001', 'owner', now() - interval '2 days', now() - interval '2 days'),
+    ('5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', 'editor', now() - interval '40 hours', now() - interval '36 hours'),
+    ('5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000005', 'collaborator', now() - interval '5 hours', NULL),
+    ('5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000002', 'collaborator', now() - interval '2 hours', NULL),
+    ('5eed0006-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000002', 'owner', now() - interval '6 days', now() - interval '6 days'),
+    ('5eed0006-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000001', 'collaborator', now() - interval '4 days', now() - interval '4 days'),
+    ('5eed0006-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003', 'owner', now() - interval '3 days', now() - interval '3 days')
 ON CONFLICT DO NOTHING;
 
 -- An update rather than a column in the posts insert above, so existing dev
@@ -325,39 +330,71 @@ FROM (VALUES
 JOIN board_channels c ON c.board_id = v.board_id AND c.name = v.channel
 ON CONFLICT DO NOTHING;
 
-INSERT INTO work_items (id, board_id, number, title, description, state, priority, assignee_id, due_on, created_by, created_at, updated_at) VALUES
-    ('5eed0009-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', 1,
+-- Project spaces in maya's and jonah's boards: a todo board and pages in
+-- each, and on maya's a public wiki. The invoicing board has none, to show
+-- a board that's just started. The migration that added spaces gave a
+-- Todo and a Pages space to boards that already had work items or pages;
+-- a fresh database runs it before this file, when there are none. So, like
+-- channels, they're added only if the board has none of that kind, and
+-- what goes in them finds its space by board and kind (space_of).
+INSERT INTO spaces (id, board_id, kind, title, emoji, is_public, position, created_by, created_at)
+SELECT v.id, v.board_id, v.kind::space_kind, v.title, v.emoji, v.is_public, v.position, v.created_by, v.created_at
+FROM (VALUES
+    ('5eed000c-0000-4000-8000-000000000001'::uuid, '5eed0006-0000-4000-8000-000000000001'::uuid, 'todo', 'Todo', NULL, false, 0,
+     '5eed0000-0000-4000-8000-000000000001'::uuid, now() - interval '2 days'),
+    ('5eed000c-0000-4000-8000-000000000002'::uuid, '5eed0006-0000-4000-8000-000000000001'::uuid, 'pages', 'Pages', NULL, false, 1,
+     '5eed0000-0000-4000-8000-000000000001'::uuid, now() - interval '2 days'),
+    ('5eed000c-0000-4000-8000-000000000003'::uuid, '5eed0006-0000-4000-8000-000000000001'::uuid, 'wiki', 'Player guide', '🧩', true, 2,
+     '5eed0000-0000-4000-8000-000000000001'::uuid, now() - interval '20 hours'),
+    ('5eed000c-0000-4000-8000-000000000004'::uuid, '5eed0006-0000-4000-8000-000000000002'::uuid, 'todo', 'Todo', NULL, false, 0,
+     '5eed0000-0000-4000-8000-000000000002'::uuid, now() - interval '6 days'),
+    ('5eed000c-0000-4000-8000-000000000005'::uuid, '5eed0006-0000-4000-8000-000000000002'::uuid, 'pages', 'Pages', NULL, false, 1,
+     '5eed0000-0000-4000-8000-000000000002'::uuid, now() - interval '6 days')
+) AS v (id, board_id, kind, title, emoji, is_public, position, created_by, created_at)
+WHERE NOT EXISTS (SELECT 1 FROM spaces s WHERE s.board_id = v.board_id AND s.kind = v.kind::space_kind)
+ON CONFLICT DO NOTHING;
+
+-- The board's first space of a kind, for this file only (pg_temp lasts as
+-- long as the session).
+CREATE OR REPLACE FUNCTION pg_temp.space_of(board UUID, wanted space_kind) RETURNS UUID
+LANGUAGE sql STABLE AS $$
+    SELECT id FROM spaces WHERE board_id = board AND kind = wanted
+    ORDER BY trashed_at IS NOT NULL, position, created_at LIMIT 1
+$$;
+
+INSERT INTO work_items (id, board_id, space_id, number, title, description, state, priority, assignee_id, due_on, created_by, created_at, updated_at) VALUES
+    ('5eed0009-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'todo'), 1,
      'Prototype the two-screen split', 'Room view on one screen, rules on the other. Godot, local co-op first.',
      'done', 'high', '5eed0000-0000-4000-8000-000000000001', NULL, '5eed0000-0000-4000-8000-000000000001',
      now() - interval '2 days', now() - interval '40 hours'),
-    ('5eed0009-0000-4000-8000-000000000002', '5eed0006-0000-4000-8000-000000000001', 2,
+    ('5eed0009-0000-4000-8000-000000000002', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'todo'), 2,
      'Draw the title screen', 'Pixel art, **four colours**. See the Art direction page.',
      'in_progress', 'medium', '5eed0000-0000-4000-8000-000000000003', (now() + interval '5 days')::date,
      '5eed0000-0000-4000-8000-000000000001', now() - interval '40 hours', now() - interval '30 hours'),
-    ('5eed0009-0000-4000-8000-000000000003', '5eed0006-0000-4000-8000-000000000001', 3,
+    ('5eed0009-0000-4000-8000-000000000003', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'todo'), 3,
      'Level 3: the hidden door', '', 'todo', 'medium', '5eed0000-0000-4000-8000-000000000001', NULL,
      '5eed0000-0000-4000-8000-000000000001', now() - interval '28 hours', now() - interval '28 hours'),
-    ('5eed0009-0000-4000-8000-000000000004', '5eed0006-0000-4000-8000-000000000001', 4,
+    ('5eed0009-0000-4000-8000-000000000004', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'todo'), 4,
      'Fix the crash when both players press reset', 'Happens about one time in five. Probably the scene reload racing the input handler.',
      'todo', 'urgent', NULL, (now() - interval '1 day')::date, '5eed0000-0000-4000-8000-000000000003',
      now() - interval '20 hours', now() - interval '20 hours'),
-    ('5eed0009-0000-4000-8000-000000000005', '5eed0006-0000-4000-8000-000000000001', 5,
+    ('5eed0009-0000-4000-8000-000000000005', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'todo'), 5,
      'Online co-op', 'Later, if local co-op plays well.', 'backlog', 'low', NULL, NULL,
      '5eed0000-0000-4000-8000-000000000001', now() - interval '10 hours', now() - interval '10 hours'),
-    ('5eed0009-0000-4000-8000-000000000006', '5eed0006-0000-4000-8000-000000000001', 6,
+    ('5eed0009-0000-4000-8000-000000000006', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'todo'), 6,
      'Controller support', '', 'cancelled', 'none', NULL, NULL,
      '5eed0000-0000-4000-8000-000000000001', now() - interval '9 hours', now() - interval '8 hours'),
-    ('5eed0009-0000-4000-8000-000000000007', '5eed0006-0000-4000-8000-000000000002', 1,
+    ('5eed0009-0000-4000-8000-000000000007', '5eed0006-0000-4000-8000-000000000002', pg_temp.space_of('5eed0006-0000-4000-8000-000000000002', 'todo'), 1,
      'Label bunching events in the GTFS feed', '', 'in_progress', 'high', '5eed0000-0000-4000-8000-000000000002', NULL,
      '5eed0000-0000-4000-8000-000000000002', now() - interval '5 days', now() - interval '4 days'),
-    ('5eed0009-0000-4000-8000-000000000008', '5eed0006-0000-4000-8000-000000000002', 2,
+    ('5eed0009-0000-4000-8000-000000000008', '5eed0006-0000-4000-8000-000000000002', pg_temp.space_of('5eed0006-0000-4000-8000-000000000002', 'todo'), 2,
      'Charts for the transit office', '', 'todo', 'medium', '5eed0000-0000-4000-8000-000000000001', NULL,
      '5eed0000-0000-4000-8000-000000000002', now() - interval '4 days', now() - interval '4 days')
 ON CONFLICT DO NOTHING;
 
 -- One in the trash, so the board's trash has a work item to show.
-INSERT INTO work_items (id, board_id, number, title, description, state, priority, assignee_id, due_on, created_by, created_at, updated_at, trashed_at, trashed_by) VALUES
-    ('5eed0009-0000-4000-8000-000000000009', '5eed0006-0000-4000-8000-000000000001', 7,
+INSERT INTO work_items (id, board_id, space_id, number, title, description, state, priority, assignee_id, due_on, created_by, created_at, updated_at, trashed_at, trashed_by) VALUES
+    ('5eed0009-0000-4000-8000-000000000009', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'todo'), 7,
      'Write our own level editor', 'Godot''s scene editor turned out to be enough.', 'backlog', 'none', NULL, NULL,
      '5eed0000-0000-4000-8000-000000000001', now() - interval '7 hours', now() - interval '7 hours',
      now() - interval '3 hours', '5eed0000-0000-4000-8000-000000000001')
@@ -368,8 +405,8 @@ UPDATE boards b SET work_item_seq = n.max
 FROM (SELECT board_id, max(number) AS max FROM work_items GROUP BY board_id) AS n
 WHERE n.board_id = b.id AND b.work_item_seq < n.max;
 
-INSERT INTO board_pages (id, board_id, parent_id, title, body, created_by, updated_by, created_at, updated_at) VALUES
-    ('5eed000a-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', NULL,
+INSERT INTO board_pages (id, board_id, space_id, parent_id, title, body, created_by, updated_by, created_at, updated_at) VALUES
+    ('5eed000a-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'pages'), NULL,
      'Game design',
      E'# The idea\n\nTwo players, two screens. One sees **the room**, the other sees **the rules**. ' ||
      E'Neither can solve a level alone.\n\n## Principles\n\n- Every level needs both players to talk\n' ||
@@ -377,19 +414,19 @@ INSERT INTO board_pages (id, board_id, parent_id, title, body, created_by, updat
      E'- [x] Local co-op first?\n- [ ] Should the rules player ever see the room?\n',
      '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001',
      now() - interval '2 days', now() - interval '30 hours'),
-    ('5eed000a-0000-4000-8000-000000000002', '5eed0006-0000-4000-8000-000000000001', '5eed000a-0000-4000-8000-000000000001',
+    ('5eed000a-0000-4000-8000-000000000002', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'pages'), '5eed000a-0000-4000-8000-000000000001',
      'Levels',
      E'| # | Name | Trick |\n|---|---|---|\n| 1 | Two keys | Colours only the rules player sees |\n' ||
      E'| 2 | The mirror | Left is right |\n| 3 | Hidden door | A door only one of you can see |\n',
      '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001',
      now() - interval '30 hours', now() - interval '28 hours'),
-    ('5eed000a-0000-4000-8000-000000000003', '5eed0006-0000-4000-8000-000000000001', NULL,
+    ('5eed000a-0000-4000-8000-000000000003', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'pages'), NULL,
      'Art direction',
      E'Four colours per room, picked from the palette below. The rules screen can use more.\n\n' ||
      E'> Keep it readable on a phone held sideways.\n\nReference boards are in `art/refs/`.\n',
      '5eed0000-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003',
      now() - interval '36 hours', now() - interval '20 hours'),
-    ('5eed000a-0000-4000-8000-000000000004', '5eed0006-0000-4000-8000-000000000002', NULL,
+    ('5eed000a-0000-4000-8000-000000000004', '5eed0006-0000-4000-8000-000000000002', pg_temp.space_of('5eed0006-0000-4000-8000-000000000002', 'pages'), NULL,
      'Data sources',
      E'- GTFS-realtime vehicle positions, every 30 s\n- Static GTFS for stop sequences\n',
      '5eed0000-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000002',
@@ -397,12 +434,64 @@ INSERT INTO board_pages (id, board_id, parent_id, title, body, created_by, updat
 ON CONFLICT DO NOTHING;
 
 -- One page in the puzzle board's trash.
-INSERT INTO board_pages (id, board_id, parent_id, title, body, created_by, updated_by, created_at, updated_at, trashed_at, trashed_by) VALUES
-    ('5eed000a-0000-4000-8000-000000000005', '5eed0006-0000-4000-8000-000000000001', NULL,
+INSERT INTO board_pages (id, board_id, space_id, parent_id, title, body, created_by, updated_by, created_at, updated_at, trashed_at, trashed_by) VALUES
+    ('5eed000a-0000-4000-8000-000000000005', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'pages'), NULL,
      'Old pitch',
      E'Single player, one screen. We moved on from this.\n',
      '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001',
      now() - interval '6 days', now() - interval '6 days', now() - interval '1 day', '5eed0000-0000-4000-8000-000000000001')
+ON CONFLICT DO NOTHING;
+
+-- The puzzle board's public wiki: how to play, for players. Readable
+-- signed out at /w/5eed000c-0000-4000-8000-000000000003. Pages link to
+-- each other with [[Title]].
+INSERT INTO board_pages (id, board_id, space_id, parent_id, title, body, position, created_by, updated_by, created_at, updated_at) VALUES
+    ('5eed000a-0000-4000-8000-000000000006', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'wiki'), NULL,
+     'How to play',
+     E'Two players, two screens, one puzzle. Sit side by side or call each other: you''ll need to talk.\n\n' ||
+     E'## Getting started\n\nOne of you takes **the room**, the other **the rules**. ' ||
+     E'Pick who''s who on the title screen; you can swap between levels.\n\n' ||
+     E'## What each of you sees\n\nThe room player walks around and touches things. ' ||
+     E'The rules player sees what those things mean. See [[The rules screen]].\n\n' ||
+     E'## Stuck?\n\nDescribe what you see out loud, even if it seems obvious. The [[Controls]] page lists every button.\n',
+     0, '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003',
+     now() - interval '20 hours', now() - interval '6 hours'),
+    ('5eed000a-0000-4000-8000-000000000007', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'wiki'), NULL,
+     'Controls',
+     E'## Keyboard\n\n| Key | Room player | Rules player |\n|---|---|---|\n' ||
+     E'| Arrows | Walk | Turn pages |\n| Space | Touch | Mark a rule |\n| R | Reset the level | Reset the level |\n\n' ||
+     E'## Gamepad\n\nNot yet. It''s on the list.\n\nBack to [[How to play]].\n',
+     1, '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001',
+     now() - interval '19 hours', now() - interval '19 hours'),
+    ('5eed000a-0000-4000-8000-000000000008', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'wiki'), '5eed000a-0000-4000-8000-000000000006',
+     'The rules screen',
+     E'The rules player''s screen is a book of what everything in the room does.\n\n' ||
+     E'## Colours\n\nEach room uses four colours. A colour can mean *safe*, *danger*, *key* or *door*, ' ||
+     E'and it changes from room to room.\n\n## Marks\n\nMark a rule to tell the room player you''re sure of it. ' ||
+     E'Marks carry over when you retry.\n',
+     0, '5eed0000-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003',
+     now() - interval '18 hours', now() - interval '18 hours')
+ON CONFLICT DO NOTHING;
+
+-- History for the pages above, as saving them would have started it (on
+-- a fresh database the migration that starts history runs before this
+-- file, when there are no pages).
+INSERT INTO page_revisions (page_id, title, body, edited_by, created_at, updated_at)
+SELECT p.id, p.title, p.body, p.updated_by, p.updated_at, p.updated_at
+FROM board_pages p
+WHERE p.id::text LIKE '5eed000a-%'
+  AND NOT EXISTS (SELECT 1 FROM page_revisions r WHERE r.page_id = p.id);
+
+-- And an earlier version of two of them, so their history has a change to
+-- show.
+INSERT INTO page_revisions (id, page_id, title, body, edited_by, created_at, updated_at) VALUES
+    ('5eed000d-0000-4000-8000-000000000001', '5eed000a-0000-4000-8000-000000000001', 'Game design',
+     E'# The idea\n\nTwo players, two screens. One sees **the room**, the other sees **the rules**.\n\n' ||
+     E'## Principles\n\n- Every level needs both players to talk\n- No timers, ever\n',
+     '5eed0000-0000-4000-8000-000000000001', now() - interval '2 days', now() - interval '2 days' + interval '6 minutes'),
+    ('5eed000d-0000-4000-8000-000000000002', '5eed000a-0000-4000-8000-000000000006', 'How to play',
+     E'Two players, two screens, one puzzle.\n\n## Getting started\n\nOne of you takes **the room**, the other **the rules**.\n',
+     '5eed0000-0000-4000-8000-000000000001', now() - interval '20 hours', now() - interval '20 hours' + interval '4 minutes')
 ON CONFLICT DO NOTHING;
 
 -- maya's inbox: the two requests to join her puzzle board waiting above,
@@ -429,6 +518,76 @@ INSERT INTO notifications (id, user_id, kind, board_id, actor_id, work_item_id, 
     ('5eed000b-0000-4000-8000-000000000005', '5eed0000-0000-4000-8000-000000000001', 'join_request',
      '5eed0006-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000002', NULL,
      now() - interval '2 hours', NULL)
+ON CONFLICT DO NOTHING;
+
+-- A study space on maya's puzzle board: two decks of flash cards for
+-- learning the engine and the jargon, with priya partway through the
+-- first (a card learned, some waiting, one due now) and a quiz taken.
+-- Fixed ids: 5eed0010 the space, 5eed0011 decks (and, from …101, quiz
+-- attempts), 5eed0012 cards.
+INSERT INTO spaces (id, board_id, kind, title, emoji, position, created_by, created_at) VALUES
+    ('5eed0010-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', 'study',
+     'Learning Godot', '🧠', 10, '5eed0000-0000-4000-8000-000000000001', now() - interval '30 hours')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO study_decks (id, board_id, space_id, title, description, position, created_by, created_at, updated_at) VALUES
+    ('5eed0011-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001',
+     '5eed0010-0000-4000-8000-000000000001', 'Godot 4 basics',
+     'The engine ideas we keep looking up: nodes, scenes and signals.', 0,
+     '5eed0000-0000-4000-8000-000000000001', now() - interval '30 hours', now() - interval '29 hours'),
+    ('5eed0011-0000-4000-8000-000000000002', '5eed0006-0000-4000-8000-000000000001',
+     '5eed0010-0000-4000-8000-000000000001', 'Puzzle design terms',
+     'Words for talking about the levels, so playtest notes mean the same thing to everyone.', 1,
+     '5eed0000-0000-4000-8000-000000000003', now() - interval '20 hours', now() - interval '20 hours')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO study_cards (id, deck_id, front, back, position, created_by, created_at) VALUES
+    ('5eed0012-0000-4000-8000-000000000001', '5eed0011-0000-4000-8000-000000000001',
+     'Node', 'The building block: everything in a scene is a tree of nodes.', 0, '5eed0000-0000-4000-8000-000000000001', now() - interval '30 hours'),
+    ('5eed0012-0000-4000-8000-000000000002', '5eed0011-0000-4000-8000-000000000001',
+     'Scene', 'A saved tree of nodes, reusable as a single node elsewhere.', 1, '5eed0000-0000-4000-8000-000000000001', now() - interval '30 hours'),
+    ('5eed0012-0000-4000-8000-000000000003', '5eed0011-0000-4000-8000-000000000001',
+     'Signal', 'A message a node sends when something happens, for other nodes to connect to.', 2, '5eed0000-0000-4000-8000-000000000001', now() - interval '30 hours'),
+    ('5eed0012-0000-4000-8000-000000000004', '5eed0011-0000-4000-8000-000000000001',
+     '_ready()', 'Called once a node and all its children have entered the scene tree.', 3, '5eed0000-0000-4000-8000-000000000001', now() - interval '30 hours'),
+    ('5eed0012-0000-4000-8000-000000000005', '5eed0011-0000-4000-8000-000000000001',
+     '_process(delta)', 'Called every frame; delta is the seconds since the last one.', 4, '5eed0000-0000-4000-8000-000000000001', now() - interval '30 hours'),
+    ('5eed0012-0000-4000-8000-000000000006', '5eed0011-0000-4000-8000-000000000001',
+     'Autoload', 'A scene or script loaded at start and reachable from anywhere: a singleton.', 5, '5eed0000-0000-4000-8000-000000000001', now() - interval '30 hours'),
+    ('5eed0012-0000-4000-8000-000000000007', '5eed0011-0000-4000-8000-000000000001',
+     'SubViewport', 'Renders its own world, which is how each player gets their own screen.', 6, '5eed0000-0000-4000-8000-000000000001', now() - interval '29 hours'),
+    ('5eed0012-0000-4000-8000-000000000008', '5eed0011-0000-4000-8000-000000000001',
+     '@export', 'Shows a script variable in the inspector, to tweak per instance.', 7, '5eed0000-0000-4000-8000-000000000003', now() - interval '29 hours'),
+    ('5eed0012-0000-4000-8000-000000000011', '5eed0011-0000-4000-8000-000000000002',
+     'Affordance', 'What an object looks like it lets you do.', 0, '5eed0000-0000-4000-8000-000000000003', now() - interval '20 hours'),
+    ('5eed0012-0000-4000-8000-000000000012', '5eed0011-0000-4000-8000-000000000002',
+     'Red herring', 'Something that looks like part of the solution but isn''t.', 1, '5eed0000-0000-4000-8000-000000000003', now() - interval '20 hours'),
+    ('5eed0012-0000-4000-8000-000000000013', '5eed0011-0000-4000-8000-000000000002',
+     'Aha moment', 'When the player suddenly sees the trick; what each level is built around.', 2, '5eed0000-0000-4000-8000-000000000003', now() - interval '20 hours'),
+    ('5eed0012-0000-4000-8000-000000000014', '5eed0011-0000-4000-8000-000000000002',
+     'Information asymmetry', 'Each player knows something the other doesn''t: the heart of our game.', 3, '5eed0000-0000-4000-8000-000000000003', now() - interval '20 hours'),
+    ('5eed0012-0000-4000-8000-000000000015', '5eed0011-0000-4000-8000-000000000002',
+     'Soft lock', 'A state the player can''t win from, but the game doesn''t say so.', 4, '5eed0000-0000-4000-8000-000000000003', now() - interval '20 hours'),
+    ('5eed0012-0000-4000-8000-000000000016', '5eed0011-0000-4000-8000-000000000002',
+     'Difficulty curve', 'How hard levels get, level by level; ours should climb, then dip after each new idea.', 5, '5eed0000-0000-4000-8000-000000000003', now() - interval '20 hours')
+ON CONFLICT DO NOTHING;
+
+-- priya, partway through Godot 4 basics: Node learned, Scene and Signal
+-- waiting, _ready() missed and due again now, the rest not seen yet.
+INSERT INTO study_progress (user_id, card_id, box, due_at, reviews, lapses, last_reviewed_at) VALUES
+    ('5eed0000-0000-4000-8000-000000000003', '5eed0012-0000-4000-8000-000000000001', 5,
+     now() + interval '30 days', 5, 0, now() - interval '5 hours'),
+    ('5eed0000-0000-4000-8000-000000000003', '5eed0012-0000-4000-8000-000000000002', 3,
+     now() + interval '5 days', 3, 0, now() - interval '5 hours'),
+    ('5eed0000-0000-4000-8000-000000000003', '5eed0012-0000-4000-8000-000000000003', 2,
+     now() + interval '2 days', 2, 1, now() - interval '5 hours'),
+    ('5eed0000-0000-4000-8000-000000000003', '5eed0012-0000-4000-8000-000000000004', 1,
+     now() - interval '5 hours', 2, 1, now() - interval '5 hours')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO study_quiz_attempts (id, deck_id, user_id, correct, total, created_at) VALUES
+    ('5eed0011-0000-4000-8000-000000000101', '5eed0011-0000-4000-8000-000000000001',
+     '5eed0000-0000-4000-8000-000000000003', 6, 8, now() - interval '4 hours')
 ON CONFLICT DO NOTHING;
 
 COMMIT;

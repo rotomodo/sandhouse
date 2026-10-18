@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_pages p SET title = r.title, body = r.body, updated_by = $4\n         FROM page_revisions r\n         WHERE r.id = $3 AND r.page_id = p.id AND p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL\n           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = p.space_id AND s.trashed_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "46bd6d3e2ef3c7777798fc50ed3cc0ab71f41abfcab11c23f856d1667aa90ee1"
+}

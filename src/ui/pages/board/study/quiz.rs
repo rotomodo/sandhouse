@@ -1,0 +1,268 @@
+//! `/boards/<id>/decks/<deck>/quiz`: a quiz from a deck. Up to ten of the
+//! cards you know least (`models::study::quiz`), each a front with four
+//! backs to pick from, or, if you'd rather, a box to type the answer in
+//! (`answer_matches`: case and punctuation don't count). Each answer says
+//! at once whether it was right; the score at the end is kept
+//! (`api::study::finish_quiz`) for you and the deck's "How everyone's
+//! doing". Quizzes don't move cards between boxes; studying does.
+
+use chrono::Utc;
+use dioxus::prelude::*;
+use uuid::Uuid;
+
+use super::{
+    super::{PaneHeader, use_board},
+    DeckCrumbs, DeckMissing, load_deck,
+};
+use crate::{
+    api,
+    models::study::{Deck, answer_matches, quiz},
+    ui::{
+        Route,
+        components::icon::{self, Icon},
+        error_text,
+    },
+};
+
+#[component]
+pub fn DeckQuiz(id: Uuid, deck: Uuid) -> Element {
+    let loaded = use_server_future(use_reactive!(|(id, deck)| load_deck(id, deck)))?;
+    match &*loaded.read() {
+        Some(Ok(found)) if found.id == deck => rsx! { Quiz { key: "{found.id}", deck: found.clone() } },
+        None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
+        Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
+    }
+}
+
+/// How a question was answered.
+#[derive(Clone, PartialEq)]
+enum Answered {
+    /// Picked choice `n`.
+    Picked(usize),
+    /// Typed this.
+    Typed(String),
+}
+
+#[component]
+fn Quiz(deck: Deck) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    let id = deck.id;
+    let board_name = ctx.board.read().name.clone();
+    let mut seed = use_signal(|| Utc::now().timestamp_millis() as u64);
+    let cards = deck.cards.clone();
+    let questions = use_memo(move || quiz(&cards, seed()));
+    let mut at = use_signal(|| 0usize);
+    let mut answered = use_signal(|| None::<Answered>);
+    let mut right = use_signal(|| 0usize);
+    let mut typing = use_signal(|| false);
+    let mut typed = use_signal(String::new);
+    let mut saved = use_signal(|| None::<Result<(), String>>);
+
+    let Some(questions) = questions() else {
+        return rsx! {
+            PaneHeader { DeckCrumbs { deck: deck.clone(), here: Some("Quiz".to_owned()) } }
+            div { class: "bw-scroll",
+                div { class: "wk-empty",
+                    span { class: "wk-empty-icon", Icon { paths: icon::DECK, size: 24 } }
+                    h2 { "Not enough cards for a quiz" }
+                    p { "A quiz needs at least two cards with different answers, to have something to choose between." }
+                    Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: id }, "Back to the deck" }
+                }
+            }
+        };
+    };
+    let total = questions.len();
+    let finished = at() >= total;
+
+    // Marks the question answered, and whether it was right.
+    let mut answer = move |how: Answered, correct: bool| {
+        if answered().is_some() {
+            return;
+        }
+        answered.set(Some(how));
+        if correct {
+            right += 1;
+        }
+    };
+    let next = move |_| {
+        answered.set(None);
+        typed.set(String::new());
+        at += 1;
+        if at() >= total {
+            let (correct, total) = (right() as i16, total as i16);
+            spawn(async move {
+                let result = api::study::finish_quiz(board, id, correct, total).await.map_err(|err| error_text(&err));
+                saved.set(Some(result));
+            });
+        }
+    };
+    let again = move |_| {
+        seed.set(Utc::now().timestamp_millis() as u64);
+        at.set(0);
+        right.set(0);
+        answered.set(None);
+        typed.set(String::new());
+        saved.set(None);
+    };
+
+    let body = if finished {
+        let score = right();
+        let verdict = match score * 100 / total.max(1) {
+            100 => "Perfect.",
+            80.. => "Very good.",
+            50.. => "Getting there.",
+            _ => "Worth another go once you've studied a bit.",
+        };
+        rsx! {
+            div { class: "wk-empty st-finished",
+                span { class: "st-score", "{score}/{total}" }
+                h2 { "{verdict}" }
+                match saved() {
+                    None => rsx! { p { "Saving your score…" } },
+                    Some(Ok(())) => rsx! { p { "Your score's saved, for you and the deck's members to see." } },
+                    Some(Err(err)) => rsx! { p { class: "form-error", role: "alert", "Couldn't save your score: {err}" } },
+                }
+                div { class: "st-form-actions",
+                    button { class: "button button-primary button-small", r#type: "button", onclick: again, "Try again" }
+                    Link { class: "button button-ghost button-small", to: Route::DeckStudy { id: board, deck: id, mode: String::new() }, "Study the cards" }
+                    Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: id }, "Back to the deck" }
+                }
+            }
+        }
+    } else {
+        let question = questions[at()].clone();
+        let correct_text = question.choices[question.answer].clone();
+        let shown = answered();
+        let number = at() + 1;
+        let check_typed = {
+            let correct_text = correct_text.clone();
+            move |event: FormEvent| {
+                event.prevent_default();
+                let attempt = typed();
+                if attempt.trim().is_empty() {
+                    return;
+                }
+                let correct = answer_matches(&attempt, &correct_text);
+                answer(Answered::Typed(attempt), correct);
+            }
+        };
+        let was_right = match &shown {
+            Some(Answered::Picked(n)) => Some(*n == question.answer),
+            Some(Answered::Typed(attempt)) => Some(answer_matches(attempt, &correct_text)),
+            None => None,
+        };
+        rsx! {
+            div { class: "st-session",
+                div { class: "st-session-top",
+                    span { class: "st-count", "Question {number} of {total}" }
+                    span { class: "st-count", "{right} right" }
+                }
+                div { class: "st-bar", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": total, "aria-valuenow": at(),
+                    span { class: "st-bar-fill", style: "width: {at() * 100 / total}%;" }
+                }
+                div { class: "st-flash st-question",
+                    span { class: "st-flash-front", "{question.prompt}" }
+                }
+                if typing() {
+                    form { class: "st-typed", onsubmit: check_typed,
+                        input {
+                            class: "st-field",
+                            r#type: "text",
+                            value: "{typed}",
+                            placeholder: "Type the answer",
+                            "aria-label": "Your answer",
+                            autofocus: true,
+                            readonly: shown.is_some(),
+                            oninput: move |event| typed.set(event.value()),
+                        }
+                        if shown.is_none() {
+                            button { class: "button button-primary button-small", r#type: "submit", "Check" }
+                        }
+                    }
+                } else {
+                    div { class: "st-choices", role: "group", "aria-label": "Choices",
+                        for (n, choice) in question.choices.iter().cloned().enumerate() {
+                            button {
+                                key: "{at}-{n}",
+                                class: choice_class(n, question.answer, shown.as_ref()),
+                                r#type: "button",
+                                disabled: shown.is_some(),
+                                onclick: move |_| answer(Answered::Picked(n), n == question.answer),
+                                span { class: "st-choice-key", "{n + 1}" }
+                                span { "{choice}" }
+                            }
+                        }
+                    }
+                }
+                match was_right {
+                    Some(true) => rsx! {
+                        p { class: "st-feedback st-feedback-right", role: "status",
+                            Icon { paths: icon::CHECK, size: 16 }
+                            "Right!"
+                        }
+                    },
+                    Some(false) => rsx! {
+                        p { class: "st-feedback st-feedback-wrong", role: "status",
+                            Icon { paths: icon::CLOSE, size: 16 }
+                            "Not quite: it's "
+                            strong { "{correct_text}" }
+                        }
+                    },
+                    None => rsx! {},
+                }
+                div { class: "st-answers",
+                    if shown.is_some() {
+                        button {
+                            class: "button button-primary",
+                            r#type: "button",
+                            onmounted: move |event| async move {
+                                let _ = event.set_focus(true).await;
+                            },
+                            onclick: next,
+                            if number == total { "See your score" } else { "Next question" }
+                        }
+                    } else {
+                        button { class: "st-link-button", r#type: "button",
+                            onclick: move |_| typing.toggle(),
+                            if typing() { "Pick from choices instead" } else { "Type the answer instead" }
+                        }
+                    }
+                }
+            }
+        }
+    };
+
+    rsx! {
+        document::Title { "Quiz: {deck.title} · {board_name} · SandHouse" }
+        PaneHeader {
+            DeckCrumbs { deck: deck.clone(), here: Some("Quiz".to_owned()) }
+        }
+        div { class: "bw-scroll", {body} }
+    }
+}
+
+/// A choice's look: once answered, the right one green, and yours red if
+/// it wasn't.
+fn choice_class(n: usize, answer: usize, shown: Option<&Answered>) -> &'static str {
+    match shown {
+        None => "st-choice",
+        Some(_) if n == answer => "st-choice st-choice-right",
+        Some(Answered::Picked(picked)) if *picked == n => "st-choice st-choice-wrong",
+        Some(_) => "st-choice st-choice-dim",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answered_choices_show_right_and_wrong() {
+        assert_eq!(choice_class(0, 1, None), "st-choice");
+        assert_eq!(choice_class(1, 1, Some(&Answered::Picked(0))), "st-choice st-choice-right");
+        assert_eq!(choice_class(0, 1, Some(&Answered::Picked(0))), "st-choice st-choice-wrong");
+        assert_eq!(choice_class(2, 1, Some(&Answered::Picked(0))), "st-choice st-choice-dim");
+        assert_eq!(choice_class(2, 1, Some(&Answered::Typed("x".into()))), "st-choice st-choice-dim");
+    }
+}

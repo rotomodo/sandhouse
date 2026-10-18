@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id, u.username, u.avatar_url, m.role AS \"role: Role\", m.joined_at AS \"joined_at!\"\n           FROM board_members m JOIN users u ON u.id = m.user_id\n           WHERE m.board_id = $1 AND m.joined_at IS NOT NULL\n           ORDER BY m.role = 'owner' DESC, m.joined_at, u.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "role: Role",
+        "type_info": {
+          "Custom": {
+            "name": "board_role",
+            "kind": {
+              "Enum": [
+                "viewer",
+                "collaborator",
+                "editor",
+                "admin",
+                "owner"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "joined_at!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "32cdeaac7c49d645f7759a714892f2514eee66e5a942fea4f5a6cd6ecc1f1214"
+}

@@ -30,6 +30,8 @@ pub mod posts;
 pub mod profiles;
 pub mod responses;
 pub mod safety;
+pub mod spaces;
+pub mod study;
 pub mod work_items;
 
 use crate::models::{health::Health, user::User};

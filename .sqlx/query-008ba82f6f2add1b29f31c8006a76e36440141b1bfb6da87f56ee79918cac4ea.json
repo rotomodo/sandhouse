@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT default_role AS \"role: Role\" FROM boards WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role: Role",
+        "type_info": {
+          "Custom": {
+            "name": "board_role",
+            "kind": {
+              "Enum": [
+                "viewer",
+                "collaborator",
+                "editor",
+                "admin",
+                "owner"
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "008ba82f6f2add1b29f31c8006a76e36440141b1bfb6da87f56ee79918cac4ea"
+}

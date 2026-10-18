@@ -195,6 +195,20 @@ pub async fn leave_voice(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result
     Ok(())
 }
 
+/// Takes `user` out of any of the board's voice channels, when they're
+/// taken off it.
+pub async fn leave_board_voice(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query!(
+        "DELETE FROM voice_presence p USING board_channels c
+         WHERE p.user_id = $2 AND c.id = p.channel_id AND c.board_id = $1",
+        board,
+        user,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Notes that `user` has read `channel` up to now, for the inbox's busy
 /// channels (`db::inbox::busy_channels`).
 pub async fn mark_read(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<()> {

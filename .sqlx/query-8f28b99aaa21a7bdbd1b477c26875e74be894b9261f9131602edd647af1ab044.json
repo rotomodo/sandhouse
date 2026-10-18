@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.front, c.back,\n                  p.box AS \"box_?\", p.due_at AS \"due_at?\", p.reviews AS \"reviews?\", p.lapses AS \"lapses?\"\n           FROM study_cards c\n           LEFT JOIN study_progress p ON p.card_id = c.id AND p.user_id = $2\n           WHERE c.deck_id = $1\n           ORDER BY c.position, c.created_at, c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "front",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "back",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "box_?",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 4,
+        "name": "due_at?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "reviews?",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "lapses?",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8f28b99aaa21a7bdbd1b477c26875e74be894b9261f9131602edd647af1ab044"
+}

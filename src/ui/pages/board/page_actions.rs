@@ -1,15 +1,19 @@
 //! What you can do to a page from a list of them, Notion style: a + for a
 //! page inside it and a ⋯ menu (rename, duplicate, copy link, move to the
-//! trash), shown on hovering its row. Used by the side panel's tree and by
-//! the pages list (`wiki.rs`).
+//! trash), shown on hovering its row. Used by the side panel's trees and
+//! by the pages list (`pages_space.rs`). Only for members who can edit;
+//! Move to trash only for editors and up.
 
 use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
 
-use super::{BoardCtx, is_ancestor, new_page, use_board};
+use super::{BoardCtx, is_ancestor, new_page, space::space_route, use_board};
 use crate::{
     api,
-    models::page::{Page, PageSummary},
+    models::{
+        board::Permission,
+        page::{Page, PageSummary},
+    },
     ui::{
         Route,
         components::{
@@ -37,16 +41,18 @@ pub(super) fn PageActions(
     let ctx = use_board();
     let route = use_route::<Route>();
     let open = match route {
-        Route::WikiPage { page, .. } => Some(page),
+        Route::PageView { page, .. } | Route::WikiReader { page, .. } => Some(page),
         _ => None,
     };
     let mut copied = use_signal(|| false);
+    let can_delete = ctx.can(Permission::Delete);
     let id = page.id;
+    let space = page.space_id;
     let title = page.display_title().to_owned();
 
     let add = move |_| {
         spawn(async move {
-            if let Err(err) = new_page(ctx, Some(id)).await {
+            if let Err(err) = new_page(ctx, space, Some(id)).await {
                 onerror.call(format!("Couldn't add a page: {err}"));
             }
         });
@@ -60,7 +66,7 @@ pub(super) fn PageActions(
     };
     let on_copy = move |_| {
         spawn(async move {
-            let link = Route::WikiPage { id: ctx.id(), page: id };
+            let link = Route::PageView { id: ctx.id(), page: id };
             if copy_link(&link).await {
                 copied.set(true);
                 sleep(COPIED_MS).await;
@@ -99,10 +105,12 @@ pub(super) fn PageActions(
                     Icon { paths: icon::LINK, size: 16 }
                     span { class: "dropdown-item-text", "Copy link" }
                 }
-                DropdownSeparator {}
-                DropdownAction { danger: true, onclick: on_trash,
-                    Icon { paths: icon::TRASH, size: 16 }
-                    span { class: "dropdown-item-text", "Move to trash" }
+                if can_delete {
+                    DropdownSeparator {}
+                    DropdownAction { danger: true, onclick: on_trash,
+                        Icon { paths: icon::TRASH, size: 16 }
+                        span { class: "dropdown-item-text", "Move to trash" }
+                    }
                 }
             }
             button {
@@ -188,25 +196,28 @@ async fn duplicate(ctx: BoardCtx, id: Uuid) -> Result<(), String> {
     let board = ctx.id();
     let copy = api::pages::duplicate_page(board, id).await.map_err(|err| error_text(&err))?;
     ctx.fetch_nav().await;
-    navigator().push(Route::WikiPage { id: board, page: copy });
+    navigator().push(Route::PageView { id: board, page: copy });
     Ok(())
 }
 
 /// Moves the page, with the pages under it, to the trash. If the open page
-/// (`open`) went with it, goes to the page it was in, or the pages list.
+/// (`open`) went with it, goes to the page it was in, or its space.
 pub(super) async fn trash(ctx: BoardCtx, id: Uuid, open: Option<Uuid>) -> Result<(), String> {
     let board = ctx.id();
-    let (gone, parent) = {
+    let (gone, parent, space) = {
         let nav = ctx.nav.peek();
         let gone = open.is_some_and(|open| open == id || is_ancestor(&nav.pages, id, open));
-        (gone, nav.pages.iter().find(|page| page.id == id).and_then(|page| page.parent_id))
+        let page = nav.pages.iter().find(|page| page.id == id);
+        (gone, page.and_then(|page| page.parent_id), page.map(|page| page.space_id))
     };
     api::pages::trash_page(board, id).await.map_err(|err| error_text(&err))?;
     ctx.fetch_nav().await;
     if gone {
-        navigator().push(match parent {
-            Some(parent) => Route::WikiPage { id: board, page: parent },
-            None => Route::Wiki { id: board },
+        let space = space.and_then(|space| ctx.space(space));
+        navigator().push(match (parent, space) {
+            (Some(parent), _) => Route::PageView { id: board, page: parent },
+            (None, Some(space)) => space_route(&space),
+            (None, None) => Route::BoardPage { id: board },
         });
     }
     Ok(())

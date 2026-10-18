@@ -1,0 +1,220 @@
+//! `db::study`: decks and cards, each member's progress through them,
+//! quizzes, the trash, and keeping each board's decks to itself.
+
+use ant::{
+    models::{
+        space::SpaceKind,
+        study::{TOP_BOX, interval},
+    },
+    server::db::{boards, spaces, study},
+};
+use chrono::Utc;
+use sqlx::{PgPool, types::Uuid};
+
+use crate::{space_of, user};
+
+/// Cards from pairs, as `add_cards` takes them.
+fn cards(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    pairs.iter().map(|(front, back)| ((*front).to_owned(), (*back).to_owned())).collect()
+}
+
+/// A board with a study space and a deck of three cards in it.
+async fn deck_of_three(pool: &PgPool, owner: Uuid) -> (Uuid, Uuid, Uuid, Vec<Uuid>) {
+    let board = boards::create(pool, owner, "Biology study group").await.unwrap();
+    let space = space_of(pool, board, SpaceKind::Study).await;
+    let deck = study::create_deck(pool, board, space, owner, "Cells", "Unit 1").await.unwrap().unwrap();
+    let added = study::add_cards(pool, board, deck, owner, &cards(&[("ATP", "energy"), ("Mitosis", "division"), ("Osmosis", "water")]))
+        .await
+        .unwrap()
+        .unwrap();
+    (board, space, deck, added.iter().map(|card| card.id).collect())
+}
+
+#[sqlx::test]
+async fn decks_list_with_your_own_due_and_learned_counts(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let (board, space, deck, ids) = deck_of_three(&pool, maya.id).await;
+    let later = study::create_deck(&pool, board, space, maya.id, "Genetics", "").await.unwrap().unwrap();
+
+    let listed = study::decks(&pool, board, space, maya.id).await.unwrap();
+    assert_eq!(listed.iter().map(|d| (d.id, d.cards, d.due, d.learned)).collect::<Vec<_>>(), [(deck, 3, 3, 0), (later, 0, 0, 0)]);
+
+    // Right once: box 2, not due for a while.
+    let progress = study::record_answer(&pool, board, ids[0], maya.id, true).await.unwrap().unwrap();
+    assert_eq!((progress.box_, progress.reviews, progress.lapses), (2, 1, 0));
+    assert!(progress.due_at > Utc::now() + interval(2) - chrono::Duration::minutes(1));
+    // Missed: box 1, due at once.
+    let progress = study::record_answer(&pool, board, ids[1], maya.id, false).await.unwrap().unwrap();
+    assert_eq!(progress.box_, 1);
+    assert!(progress.due_at <= Utc::now());
+
+    let listed = study::decks(&pool, board, space, maya.id).await.unwrap();
+    assert_eq!((listed[0].due, listed[0].learned), (2, 0), "the missed one and the unseen one");
+
+    // Someone else's progress is their own.
+    let jonah = user(&pool, "jonah").await;
+    assert_eq!(study::decks(&pool, board, space, jonah.id).await.unwrap()[0].due, 3);
+}
+
+#[sqlx::test]
+async fn cards_climb_the_boxes_and_misses_count_once_learned(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let (board, space, deck, ids) = deck_of_three(&pool, maya.id).await;
+
+    let mut last = None;
+    for _ in 0..6 {
+        last = study::record_answer(&pool, board, ids[0], maya.id, true).await.unwrap();
+    }
+    let top = last.unwrap();
+    assert_eq!((top.box_, top.reviews, top.lapses), (TOP_BOX, 6, 0), "stops at the top");
+    assert_eq!(study::decks(&pool, board, space, maya.id).await.unwrap()[0].learned, 1);
+
+    // A miss from the top is a lapse; a miss of a new card isn't.
+    let missed = study::record_answer(&pool, board, ids[0], maya.id, false).await.unwrap().unwrap();
+    assert_eq!((missed.box_, missed.reviews, missed.lapses), (1, 7, 1));
+    let new = study::record_answer(&pool, board, ids[1], maya.id, false).await.unwrap().unwrap();
+    assert_eq!(new.lapses, 0);
+
+    // The deck shows it, card by card, in the order added.
+    let full = study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap();
+    assert_eq!(full.cards.iter().map(|card| card.front.as_str()).collect::<Vec<_>>(), ["ATP", "Mitosis", "Osmosis"]);
+    assert_eq!(full.cards[0].progress.unwrap().box_, 1);
+    assert!(full.cards[2].progress.is_none());
+
+    // Starting over forgets it all.
+    assert!(study::reset_progress(&pool, board, deck, maya.id).await.unwrap());
+    let full = study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap();
+    assert!(full.cards.iter().all(|card| card.progress.is_none()));
+    assert!(full.members.is_empty());
+}
+
+#[sqlx::test]
+async fn cards_are_added_in_order_and_edited_or_deleted(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let (board, _, deck, ids) = deck_of_three(&pool, maya.id).await;
+    let more = study::add_cards(&pool, board, deck, maya.id, &cards(&[("DNA", "genes"), ("RNA", "messenger")])).await.unwrap().unwrap();
+    assert_eq!(more.iter().map(|card| card.front.as_str()).collect::<Vec<_>>(), ["DNA", "RNA"]);
+
+    assert!(study::update_card(&pool, board, ids[1], "Mitosis", "cell division").await.unwrap());
+    study::record_answer(&pool, board, ids[2], maya.id, true).await.unwrap().unwrap();
+    assert!(study::delete_card(&pool, board, ids[2]).await.unwrap());
+    assert!(!study::delete_card(&pool, board, ids[2]).await.unwrap());
+
+    let full = study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap();
+    let shown: Vec<_> = full.cards.iter().map(|card| (card.front.as_str(), card.back.as_str())).collect();
+    assert_eq!(shown, [("ATP", "energy"), ("Mitosis", "cell division"), ("DNA", "genes"), ("RNA", "messenger")]);
+
+    assert!(study::update_deck(&pool, board, deck, "Cells and energy", "Units 1–2").await.unwrap());
+    let full = study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap();
+    assert_eq!((full.title.as_str(), full.description.as_str()), ("Cells and energy", "Units 1–2"));
+    assert_eq!(full.created_by.unwrap().id, maya.id);
+}
+
+#[sqlx::test]
+async fn members_progress_shows_who_studied_and_their_last_quiz(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let (board, _, deck, ids) = deck_of_three(&pool, maya.id).await;
+    assert!(boards::request(&pool, board, jonah.id).await.unwrap());
+    assert!(boards::accept(&pool, board, maya.id, jonah.id).await.unwrap());
+
+    for _ in 0..4 {
+        study::record_answer(&pool, board, ids[0], jonah.id, true).await.unwrap();
+    }
+    study::record_answer(&pool, board, ids[1], jonah.id, true).await.unwrap();
+    assert!(study::record_quiz(&pool, board, deck, maya.id, 1, 3).await.unwrap());
+    assert!(study::record_quiz(&pool, board, deck, maya.id, 3, 3).await.unwrap());
+
+    let full = study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap();
+    let shown: Vec<_> = full.members.iter().map(|m| (m.user.id, m.seen, m.learned, m.last_quiz)).collect();
+    assert_eq!(shown, [(jonah.id, 2, 1, None), (maya.id, 0, 0, Some((3, 3)))]);
+    assert!(full.members.iter().all(|m| m.last_studied.is_some()));
+
+    // Someone who's left the board isn't listed.
+    assert!(boards::remove(&pool, board, jonah.id).await.unwrap());
+    let full = study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap();
+    assert_eq!(full.members.iter().map(|m| m.user.id).collect::<Vec<_>>(), [maya.id]);
+}
+
+#[sqlx::test]
+async fn decks_in_the_trash_cant_be_changed_or_studied(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let (board, space, deck, ids) = deck_of_three(&pool, maya.id).await;
+
+    assert!(!study::delete_deck(&pool, board, deck).await.unwrap(), "only from the trash");
+    assert!(study::trash_deck(&pool, board, deck, maya.id).await.unwrap());
+    assert!(!study::trash_deck(&pool, board, deck, maya.id).await.unwrap());
+    assert!(study::decks(&pool, board, space, maya.id).await.unwrap().is_empty());
+
+    // Still opens, says so, and can't be changed or studied.
+    assert!(study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().trashed_at.is_some());
+    assert!(!study::update_deck(&pool, board, deck, "Late", "").await.unwrap());
+    assert!(study::add_cards(&pool, board, deck, maya.id, &cards(&[("a", "b")])).await.unwrap().is_none());
+    assert!(!study::update_card(&pool, board, ids[0], "a", "b").await.unwrap());
+    assert!(!study::delete_card(&pool, board, ids[0]).await.unwrap());
+    assert!(study::record_answer(&pool, board, ids[0], maya.id, true).await.unwrap().is_none());
+    assert!(!study::record_quiz(&pool, board, deck, maya.id, 1, 1).await.unwrap());
+
+    let trashed = study::trashed_decks(&pool, board).await.unwrap();
+    assert_eq!(trashed.iter().map(|d| (d.id, d.cards)).collect::<Vec<_>>(), [(deck, 3)]);
+    assert_eq!(trashed[0].trashed_by.as_ref().unwrap().id, maya.id);
+
+    assert!(study::restore_deck(&pool, board, deck).await.unwrap());
+    assert!(!study::restore_deck(&pool, board, deck).await.unwrap());
+    assert_eq!(study::decks(&pool, board, space, maya.id).await.unwrap().len(), 1);
+
+    assert!(study::trash_deck(&pool, board, deck, maya.id).await.unwrap());
+    assert!(study::delete_deck(&pool, board, deck).await.unwrap());
+    assert!(study::deck(&pool, board, deck, maya.id).await.unwrap().is_none());
+    assert!(study::trashed_decks(&pool, board).await.unwrap().is_empty());
+}
+
+#[sqlx::test]
+async fn a_trashed_space_takes_its_decks_out_of_sight(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let (board, space, deck, ids) = deck_of_three(&pool, maya.id).await;
+    let other = study::create_deck(&pool, board, space, maya.id, "Genetics", "").await.unwrap().unwrap();
+    assert!(study::trash_deck(&pool, board, other, maya.id).await.unwrap());
+
+    assert!(spaces::trash(&pool, board, space, maya.id).await.unwrap());
+    assert!(study::trashed_decks(&pool, board).await.unwrap().is_empty(), "in the trash with their space");
+    assert!(study::create_deck(&pool, board, space, maya.id, "New", "").await.unwrap().is_none());
+    assert!(study::record_answer(&pool, board, ids[0], maya.id, true).await.unwrap().is_none());
+    assert!(!study::update_deck(&pool, board, deck, "Late", "").await.unwrap());
+
+    assert!(spaces::restore(&pool, board, space).await.unwrap());
+    assert_eq!(study::decks(&pool, board, space, maya.id).await.unwrap().iter().map(|d| d.id).collect::<Vec<_>>(), [deck]);
+    assert_eq!(study::trashed_decks(&pool, board).await.unwrap().iter().map(|d| d.id).collect::<Vec<_>>(), [other]);
+}
+
+#[sqlx::test]
+async fn decks_go_only_in_study_spaces(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Biology study group").await.unwrap();
+    let pages = space_of(&pool, board, SpaceKind::Pages).await;
+    assert!(study::create_deck(&pool, board, pages, maya.id, "Cells", "").await.unwrap().is_none());
+}
+
+#[sqlx::test]
+async fn one_boards_decks_cant_be_reached_through_another(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let (board, space, deck, ids) = deck_of_three(&pool, maya.id).await;
+    let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
+
+    assert!(study::create_deck(&pool, zine, space, maya.id, "Sneaky", "").await.unwrap().is_none());
+    assert!(study::decks(&pool, zine, space, maya.id).await.unwrap().is_empty());
+    assert!(study::deck(&pool, zine, deck, maya.id).await.unwrap().is_none());
+    assert!(!study::update_deck(&pool, zine, deck, "Sneaky", "").await.unwrap());
+    assert!(study::add_cards(&pool, zine, deck, maya.id, &cards(&[("a", "b")])).await.unwrap().is_none());
+    assert!(!study::update_card(&pool, zine, ids[0], "a", "b").await.unwrap());
+    assert!(!study::delete_card(&pool, zine, ids[0]).await.unwrap());
+    assert!(study::record_answer(&pool, zine, ids[0], maya.id, true).await.unwrap().is_none());
+    assert!(!study::record_quiz(&pool, zine, deck, maya.id, 1, 1).await.unwrap());
+    assert!(!study::reset_progress(&pool, zine, deck, maya.id).await.unwrap());
+    assert!(!study::trash_deck(&pool, zine, deck, maya.id).await.unwrap());
+    assert!(study::trash_deck(&pool, board, deck, maya.id).await.unwrap());
+    assert!(study::trashed_decks(&pool, zine).await.unwrap().is_empty());
+    assert!(!study::restore_deck(&pool, zine, deck).await.unwrap());
+    assert!(!study::delete_deck(&pool, zine, deck).await.unwrap());
+    assert!(study::deck(&pool, board, deck, maya.id).await.unwrap().is_some());
+}

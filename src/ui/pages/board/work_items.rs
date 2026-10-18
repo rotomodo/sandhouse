@@ -1,7 +1,8 @@
-//! `/boards/<id>/items[?layout=list|kanban]`: a board's work items, Plane
-//! style, as a list grouped by state or as a kanban with a column per
-//! state. Without a layout it's the one you last switched to
-//! (`api::account::work_items_layout`).
+//! `/boards/<id>/s/<space>[?layout=list|kanban]` for a todo board: its
+//! work items, Plane style, as a list grouped by state or as a kanban with
+//! a column per state. Without a layout it's the one you last switched to
+//! (`api::account::work_items_layout`). Viewers see them but can't change,
+//! add or drag them.
 //!
 //! Everything a row or card shows can be changed in place: state, priority
 //! and who's on it are Plane's pills, each opening a menu
@@ -23,12 +24,14 @@ use dioxus::{
 };
 use uuid::Uuid;
 
-use super::{BoardCtx, Drag, DropTarget, PaneHeader, start_drag, use_board, welcome_drop};
+use super::{BoardCtx, Drag, DropTarget, PaneHeader, space::SpaceIcon, space_dialog::SpaceActions, start_drag, use_board, welcome_drop};
 use crate::{
     api,
     models::{
         account::WorkItemsLayout,
+        board::Permission,
         order::insert_before,
+        space::Space,
         user::PublicUser,
         work_item::{Priority, WorkItem, WorkItemInput, WorkItemState},
     },
@@ -46,12 +49,14 @@ use crate::{
 const POLL_MS: u32 = 15_000;
 
 #[component]
-pub fn WorkItems(id: Uuid, layout: String) -> Element {
+pub(super) fn WorkItems(space: Space, layout: String) -> Element {
+    let id = space.board_id;
+    let space_id = space.id;
     // Rendered on the server, so a shared link arrives filled in, in the
-    // right layout. Only the board is a dependency: switching layouts keeps
+    // right layout. Only the space is a dependency: switching layouts keeps
     // what's loaded.
-    let loaded = use_server_future(use_reactive!(|id| async move {
-        let items = api::work_items::list_work_items(id).await.map_err(|err| error_text(&err))?;
+    let loaded = use_server_future(use_reactive!(|id, space_id| async move {
+        let items = api::work_items::list_work_items(id, space_id).await.map_err(|err| error_text(&err))?;
         // Not worth failing the page over; the list it is.
         let remembered = api::account::work_items_layout().await.unwrap_or_default();
         Ok::<_, String>((items, remembered))
@@ -68,16 +73,16 @@ pub fn WorkItems(id: Uuid, layout: String) -> Element {
 
     match &*loaded.read() {
         None => rsx! {
-            ItemsHeader { kanban, open: None, remembered }
+            ItemsHeader { space: space.clone(), kanban, open: None, remembered }
             div { class: "bw-scroll", p { class: "feed-note", "Loading…" } }
         },
         Some(Err(err)) => rsx! {
-            ItemsHeader { kanban, open: None, remembered }
+            ItemsHeader { space: space.clone(), kanban, open: None, remembered }
             div { class: "bw-scroll", p { class: "feed-note feed-error", "Couldn't load the work items: {err}" } }
         },
-        // Keyed, so moving to another board starts fresh.
+        // Keyed, so moving to another space starts fresh.
         Some(Ok((items, _))) => rsx! {
-            ItemsView { key: "{id}", board: id, items: items.clone(), kanban, remembered }
+            ItemsView { key: "{space_id}", space: space.clone(), items: items.clone(), kanban, remembered }
         },
     }
 }
@@ -88,6 +93,10 @@ pub fn WorkItems(id: Uuid, layout: String) -> Element {
 #[derive(Clone, Copy)]
 pub(crate) struct ItemsCtx {
     board: Uuid,
+    /// The todo board shown.
+    space: Uuid,
+    /// Whether you may change, add and drag them (`Permission::Edit`).
+    can_edit: bool,
     /// `ItemsView`'s, which saves run in (`spawn_here`): a row is remade
     /// when its item moves to another group, and a save spawned from the
     /// row itself would be dropped with it, unsent.
@@ -144,7 +153,7 @@ impl ItemsCtx {
 
     /// Back to the server's copy, after a change that didn't save.
     async fn reload(mut self) {
-        if let Ok(fresh) = api::work_items::list_work_items(self.board).await {
+        if let Ok(fresh) = api::work_items::list_work_items(self.board, self.space).await {
             self.items.set(fresh);
         }
     }
@@ -240,7 +249,7 @@ impl ItemsCtx {
         let input = WorkItemInput::new(title, state).trimmed();
         input.validate()?;
         let guard = self.begin_save();
-        let created = api::work_items::create_work_item(self.board, input).await;
+        let created = api::work_items::create_work_item(self.board, self.space, input).await;
         drop(guard);
         let item = created.map_err(|err| error_text(&err))?;
         self.items.write().insert(0, item);
@@ -281,9 +290,14 @@ impl Drop for SaveGuard {
 }
 
 #[component]
-fn ItemsView(board: Uuid, items: Vec<WorkItem>, kanban: bool, remembered: Signal<Option<WorkItemsLayout>>) -> Element {
+fn ItemsView(space: Space, items: Vec<WorkItem>, kanban: bool, remembered: Signal<Option<WorkItemsLayout>>) -> Element {
+    let board_ctx = use_board();
+    let board = space.board_id;
+    let space_id = space.id;
     let ctx = use_context_provider(|| ItemsCtx {
         board,
+        space: space_id,
+        can_edit: board_ctx.can(Permission::Edit),
         scope: current_scope_id(),
         items: Signal::new(items),
         saving: Signal::new(0),
@@ -292,7 +306,6 @@ fn ItemsView(board: Uuid, items: Vec<WorkItem>, kanban: bool, remembered: Signal
         adding: Signal::new(None),
         collapsed: Signal::new(Vec::new()),
     });
-    let board_ctx = use_board();
     let board_name = board_ctx.board.read().name.clone();
 
     // Other members' changes. Skipped while a save or a drag is under way,
@@ -306,7 +319,7 @@ fn ItemsView(board: Uuid, items: Vec<WorkItem>, kanban: bool, remembered: Signal
                 continue;
             }
             let before = *ctx.changes.peek();
-            let Ok(fresh) = api::work_items::list_work_items(board).await else {
+            let Ok(fresh) = api::work_items::list_work_items(board, space_id).await else {
                 continue;
             };
             if !busy() && *ctx.changes.peek() == before && *items.peek() != fresh {
@@ -320,8 +333,8 @@ fn ItemsView(board: Uuid, items: Vec<WorkItem>, kanban: bool, remembered: Signal
     let mut error = ctx.error;
 
     rsx! {
-        document::Title { "Work items · {board_name} · SandHouse" }
-        ItemsHeader { kanban, open: Some(open), remembered }
+        document::Title { "{space.title} · {board_name} · SandHouse" }
+        ItemsHeader { space: space.clone(), kanban, open: Some(open), remembered }
         if let Some(err) = error() {
             div { class: "wi-error", role: "alert",
                 span { "Couldn't save that: {err}" }
@@ -336,13 +349,15 @@ fn ItemsView(board: Uuid, items: Vec<WorkItem>, kanban: bool, remembered: Signal
                 div { class: "wi-empty",
                     span { class: "wi-empty-icon", Icon { paths: icon::WORK_ITEMS, size: 28 } }
                     h2 { "No work items yet" }
-                    p { "Work items are the board's to-do list: what needs doing, who's on it and how far along it is." }
-                    button {
-                        class: "button button-primary button-small",
-                        r#type: "button",
-                        onclick: move |_| ctx.open_add(WorkItemState::Backlog),
-                        Icon { paths: icon::PLUS, size: 16 }
-                        "Add the first one"
+                    p { "Work items are the to-do list: what needs doing, who's on it and how far along it is." }
+                    if ctx.can_edit {
+                        button {
+                            class: "button button-primary button-small",
+                            r#type: "button",
+                            onclick: move |_| ctx.open_add(WorkItemState::Backlog),
+                            Icon { paths: icon::PLUS, size: 16 }
+                            "Add the first one"
+                        }
                     }
                 }
             }
@@ -354,17 +369,27 @@ fn ItemsView(board: Uuid, items: Vec<WorkItem>, kanban: bool, remembered: Signal
     }
 }
 
-/// "Work items" and how many are open, then the layout switch and Add.
+/// The todo board's name and how many are open, then the layout switch and
+/// Add.
 #[component]
-fn ItemsHeader(kanban: bool, open: Option<usize>, remembered: Signal<Option<WorkItemsLayout>>) -> Element {
-    let ctx = try_use_context::<ItemsCtx>();
+fn ItemsHeader(space: Space, kanban: bool, open: Option<usize>, remembered: Signal<Option<WorkItemsLayout>>) -> Element {
+    let ctx = try_use_context::<ItemsCtx>().filter(|ctx| ctx.can_edit);
+    let mut error = try_use_context::<ItemsCtx>().map(|ctx| ctx.error);
+    let space_id = space.id;
 
     rsx! {
         PaneHeader {
             actions: rsx! {
+                SpaceActions { space: space.clone(), place: "head",
+                    onerror: move |err| {
+                        if let Some(error) = error.as_mut() {
+                            error.set(Some(err));
+                        }
+                    },
+                }
                 div { class: "wi-layouts", role: "group", "aria-label": "Layout",
-                    LayoutLink { layout: WorkItemsLayout::List, on: !kanban, remembered, icon: icon::LIST, label: "List" }
-                    LayoutLink { layout: WorkItemsLayout::Kanban, on: kanban, remembered, icon: icon::KANBAN, label: "Kanban" }
+                    LayoutLink { space: space_id, layout: WorkItemsLayout::List, on: !kanban, remembered, icon: icon::LIST, label: "List" }
+                    LayoutLink { space: space_id, layout: WorkItemsLayout::Kanban, on: kanban, remembered, icon: icon::KANBAN, label: "Kanban" }
                 }
                 if let Some(ctx) = ctx {
                     button {
@@ -378,8 +403,8 @@ fn ItemsHeader(kanban: bool, open: Option<usize>, remembered: Signal<Option<Work
                     }
                 }
             },
-            Icon { paths: icon::WORK_ITEMS, size: 16 }
-            span { "Work items" }
+            SpaceIcon { space: space.clone(), size: 16 }
+            span { "{space.title}" }
             if let Some(open) = open {
                 span { class: "wi-count", title: "{open} open", "{open}" }
             }
@@ -391,6 +416,7 @@ fn ItemsHeader(kanban: bool, open: Option<usize>, remembered: Signal<Option<Work
 /// for the next time work items are opened without one.
 #[component]
 fn LayoutLink(
+    space: Uuid,
     layout: WorkItemsLayout,
     on: bool,
     remembered: Signal<Option<WorkItemsLayout>>,
@@ -402,7 +428,7 @@ fn LayoutLink(
     rsx! {
         Link {
             class: if on { "wi-layout wi-layout-on" } else { "wi-layout" },
-            to: Route::WorkItems { id, layout: layout.slug().to_owned() },
+            to: Route::SpacePage { id, space, layout: layout.slug().to_owned() },
             title: "{label}",
             "aria-label": "{label}",
             "aria-current": if on { "page" },
@@ -553,13 +579,15 @@ fn ListGroup(state: WorkItemState, items: Vec<WorkItem>, today: NaiveDate) -> El
                     span { class: "wi-group-name", "{label}" }
                     span { class: "wi-group-count", "{count}" }
                 }
-                button {
-                    class: "wi-icon-button",
-                    r#type: "button",
-                    title: "Add to {label}",
-                    "aria-label": "Add a work item to {label}",
-                    onclick: move |_| ctx.open_add(state),
-                    Icon { paths: icon::PLUS, size: 14 }
+                if ctx.can_edit {
+                    button {
+                        class: "wi-icon-button",
+                        r#type: "button",
+                        title: "Add to {label}",
+                        "aria-label": "Add a work item to {label}",
+                        onclick: move |_| ctx.open_add(state),
+                        Icon { paths: icon::PLUS, size: 14 }
+                    }
                 }
             }
             if !folded {
@@ -592,8 +620,12 @@ fn ListRow(item: WorkItem, next: Option<i32>, today: NaiveDate) -> Element {
     rsx! {
         div {
             class: if lifted { "wi-row wi-row-lifted" } else { "wi-row" },
-            draggable: "true",
-            ondragstart: move |event| start_drag(board, &event, Drag::Item { number, view: ctx }, &format!("#{number}")),
+            draggable: if ctx.can_edit { "true" } else { "false" },
+            ondragstart: move |event| {
+                if ctx.can_edit {
+                    start_drag(board, &event, Drag::Item { number, view: ctx }, &format!("#{number}"));
+                }
+            },
             ondragend: move |_| board.end_drag(),
             // The row being dragged, over itself: stays put.
             ondragenter: move |event| {
@@ -612,7 +644,8 @@ fn ListRow(item: WorkItem, next: Option<i32>, today: NaiveDate) -> Element {
             span { class: "wi-id", "#{number}" }
             // Not draggable itself, so dragging it drags the row.
             Link { class: "wi-row-title wi-stretch", to: Route::WorkItemPage { id, number }, draggable: "false", "{item.title}" }
-            div { class: "wi-props",
+            // Viewers see the pills, but can't open them.
+            div { class: "wi-props", "inert": if !ctx.can_edit { "true" },
                 StateSelect { value: item.state, number, onchange: move |to| ctx.move_to(number, to) }
                 PrioritySelect { value: item.priority, number,
                     onchange: move |to| ctx.edit(number, |item| item.priority = to),
@@ -687,13 +720,15 @@ fn KanbanColumn(state: WorkItemState, items: Vec<WorkItem>, today: NaiveDate) ->
                 StateIcon { state }
                 span { class: "wi-group-name", "{label}" }
                 span { class: "wi-group-count", "{count}" }
-                button {
-                    class: "wi-icon-button wi-col-add",
-                    r#type: "button",
-                    title: "Add to {label}",
-                    "aria-label": "Add a work item to {label}",
-                    onclick: move |_| ctx.open_add(state),
-                    Icon { paths: icon::PLUS, size: 14 }
+                if ctx.can_edit {
+                    button {
+                        class: "wi-icon-button wi-col-add",
+                        r#type: "button",
+                        title: "Add to {label}",
+                        "aria-label": "Add a work item to {label}",
+                        onclick: move |_| ctx.open_add(state),
+                        Icon { paths: icon::PLUS, size: 14 }
+                    }
                 }
             }
             div { class: "wi-col-body",
@@ -726,8 +761,12 @@ fn KanbanCard(item: WorkItem, next: Option<i32>, today: NaiveDate) -> Element {
     rsx! {
         article {
             class: if lifted { "wi-card wi-card-lifted" } else { "wi-card" },
-            draggable: "true",
-            ondragstart: move |event| start_drag(board, &event, Drag::Item { number, view: ctx }, &format!("#{number}")),
+            draggable: if ctx.can_edit { "true" } else { "false" },
+            ondragstart: move |event| {
+                if ctx.can_edit {
+                    start_drag(board, &event, Drag::Item { number, view: ctx }, &format!("#{number}"));
+                }
+            },
             ondragend: move |_| board.end_drag(),
             // The card being dragged, over itself: stays put.
             ondragenter: move |event| {
@@ -748,7 +787,8 @@ fn KanbanCard(item: WorkItem, next: Option<i32>, today: NaiveDate) -> Element {
             Link { class: "wi-card-title wi-stretch", to: Route::WorkItemPage { id, number }, draggable: "false",
                 "{item.title}"
             }
-            div { class: "wi-props",
+            // Viewers see the pills, but can't open them.
+            div { class: "wi-props", "inert": if !ctx.can_edit { "true" },
                 StateSelect { value: item.state, number, onchange: move |to| ctx.move_to(number, to) }
                 PrioritySelect { value: item.priority, number, compact: true,
                     onchange: move |to| ctx.edit(number, |item| item.priority = to),
@@ -1122,6 +1162,7 @@ mod tests {
         WorkItem {
             id: Uuid::from_u128(number as u128),
             board_id: Uuid::nil(),
+            space_id: Uuid::nil(),
             number,
             title: format!("Item {number}"),
             description: String::new(),

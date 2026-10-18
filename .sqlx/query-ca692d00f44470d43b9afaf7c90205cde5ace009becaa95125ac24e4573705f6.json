@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO board_members (board_id, user_id, joined_at, role)\n             SELECT $1, $2, now(), default_role FROM boards WHERE id = $1\n             ON CONFLICT (board_id, user_id) DO UPDATE\n             SET joined_at = COALESCE(board_members.joined_at, now()),\n                 role = CASE WHEN board_members.joined_at IS NULL THEN EXCLUDED.role ELSE board_members.role END,\n                 declined_at = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ca692d00f44470d43b9afaf7c90205cde5ace009becaa95125ac24e4573705f6"
+}

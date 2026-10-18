@@ -2,9 +2,15 @@
 //! descriptions. Anyone on a board can write it and everyone on it reads
 //! it, so it's made safe to inject first: raw HTML shows as text, and links
 //! and images only keep addresses that can't run script.
+//!
+//! Wiki pages render with a little more (`WikiMarkdown`): ids on headings,
+//! for the "On this page" list, and `[[Page title]]` links to the wiki's
+//! other pages (see `models::wiki`).
 
 use dioxus::prelude::*;
-use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, html};
+use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
+
+use crate::models::wiki::{self, Piece};
 
 /// `source` as HTML, in a `.markdown` block (styled in `markdown.css`).
 /// Shows `empty` in its place when there's nothing to show.
@@ -21,11 +27,143 @@ pub fn Markdown(source: String, #[props(default)] empty: String) -> Element {
     }
 }
 
+/// A wiki page's Markdown: as `Markdown` renders it, plus heading ids and
+/// `[[links]]`, each going where `links` says (`models::wiki::link_table`:
+/// title keys and addresses). A link to a title that isn't there shows as
+/// its text, marked as missing.
+#[component]
+pub fn WikiMarkdown(source: String, links: Vec<(String, String)>, #[props(default)] empty: String) -> Element {
+    if source.trim().is_empty() {
+        return rsx! {
+            div { class: "markdown markdown-empty", "{empty}" }
+        };
+    }
+    let html = to_wiki_html(&source, &links);
+    rsx! {
+        div { class: "markdown", dangerous_inner_html: "{html}" }
+    }
+}
+
 /// CommonMark plus tables, strikethrough and task lists, with raw HTML
 /// escaped and unsafe link and image addresses dropped.
 pub fn to_html(source: &str) -> String {
     let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    let events = Parser::new_ext(source, options).map(|event| match event {
+    let events = Parser::new_ext(source, options).map(safe);
+    let mut out = String::new();
+    html::push_html(&mut out, events);
+    out
+}
+
+/// `to_html`, for a wiki page: headings get the ids `models::wiki::headings`
+/// gives them, and `[[links]]` outside code and other links go to the
+/// address `links` has for their title.
+pub fn to_wiki_html(source: &str, links: &[(String, String)]) -> String {
+    let mut anchors = wiki::headings(source).into_iter().map(|heading| heading.anchor);
+    let mut events: Vec<Event<'_>> = Vec::new();
+    // The parser splits text at brackets; it's joined back up here, so
+    // links arrive whole.
+    let mut text = String::new();
+    let (mut in_code, mut in_link) = (0usize, 0usize);
+    for event in Parser::new_ext(source, wiki::MARKDOWN).map(safe) {
+        if let Event::Text(piece) = &event
+            && in_code == 0
+            && in_link == 0
+        {
+            text.push_str(piece);
+            continue;
+        }
+        push_linked(&mut events, std::mem::take(&mut text), links);
+        let event = match event {
+            Event::Start(Tag::CodeBlock(kind)) => {
+                in_code += 1;
+                Event::Start(Tag::CodeBlock(kind))
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                in_code = in_code.saturating_sub(1);
+                Event::End(TagEnd::CodeBlock)
+            }
+            Event::Start(tag @ (Tag::Link { .. } | Tag::Image { .. })) => {
+                in_link += 1;
+                Event::Start(tag)
+            }
+            Event::End(end @ (TagEnd::Link | TagEnd::Image)) => {
+                in_link = in_link.saturating_sub(1);
+                Event::End(end)
+            }
+            Event::Start(Tag::Heading { level, id: _, classes, attrs }) => {
+                Event::Start(Tag::Heading { level, id: anchors.next().map(CowStr::from), classes, attrs })
+            }
+            other => other,
+        };
+        events.push(event);
+    }
+    push_linked(&mut events, text, links);
+    let mut out = String::new();
+    html::push_html(&mut out, events.into_iter());
+    out
+}
+
+/// `text`, with its `[[links]]` made into links (or marked missing), onto
+/// `events`.
+fn push_linked(events: &mut Vec<Event<'_>>, text: String, links: &[(String, String)]) {
+    if text.is_empty() {
+        return;
+    }
+    let pieces = wiki::split_links(&text);
+    if !pieces.iter().any(|piece| matches!(piece, Piece::Link { .. })) {
+        events.push(Event::Text(text.into()));
+        return;
+    }
+    for piece in pieces {
+        match piece {
+            Piece::Text(text) => events.push(Event::Text(text.to_owned().into())),
+            Piece::Link { target, label } => {
+                let key = wiki::title_key(target);
+                match links.iter().find(|(title, _)| *title == key) {
+                    Some((_, href)) => {
+                        events.push(Event::Start(Tag::Link {
+                            link_type: LinkType::Inline,
+                            dest_url: safe_link(href.clone().into()),
+                            title: CowStr::Borrowed(""),
+                            id: CowStr::Borrowed(""),
+                        }));
+                        events.push(Event::Text(label.to_owned().into()));
+                        events.push(Event::End(TagEnd::Link));
+                    }
+                    None => events.push(Event::InlineHtml(
+                        format!(
+                            r#"<span class="wiki-missing" title="No page is called &quot;{}&quot; yet">{}</span>"#,
+                            escape(target),
+                            escape(label)
+                        )
+                        .into(),
+                    )),
+                }
+            }
+        }
+    }
+}
+
+/// `text`, safe inside HTML text or a quoted attribute.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// One event, made safe to render: raw HTML as text, and unsafe link and
+/// image addresses dropped.
+fn safe(event: Event<'_>) -> Event<'_> {
+    match event {
         Event::Html(raw) | Event::InlineHtml(raw) => Event::Text(raw),
         Event::Start(Tag::Link { link_type, dest_url, title, id }) => {
             Event::Start(Tag::Link { link_type, dest_url: safe_link(dest_url), title, id })
@@ -34,10 +172,7 @@ pub fn to_html(source: &str) -> String {
             Event::Start(Tag::Image { link_type, dest_url: safe_image(dest_url), title, id })
         }
         other => other,
-    });
-    let mut out = String::new();
-    html::push_html(&mut out, events);
-    out
+    }
 }
 
 /// Web and mail links, and links within the site (`/…`, `#…`, relative);
@@ -108,5 +243,49 @@ mod tests {
         assert!(to_html("[x](data:text/html,hi)").contains(r##"href="#""##));
         assert!(to_html("![x](https://example.com/a.png)").contains(r#"src="https://example.com/a.png""#));
         assert!(to_html("![x](http://example.com/a.png)").contains(r#"src="""#));
+    }
+
+    fn table() -> Vec<(String, String)> {
+        vec![("setup".into(), "/w/s/1".into()), ("rules".into(), "/w/s/2".into())]
+    }
+
+    #[test]
+    fn wiki_links_go_to_their_pages() {
+        let html = to_wiki_html("See [[Setup]] and [[ rules |the rules]].", &table());
+        assert!(html.contains(r#"<a href="/w/s/1">Setup</a>"#), "{html}");
+        assert!(html.contains(r#"<a href="/w/s/2">the rules</a>"#), "{html}");
+    }
+
+    #[test]
+    fn missing_wiki_links_are_marked_and_escaped() {
+        let html = to_wiki_html("[[<b>Gone</b>|<i>x</i>]]", &table());
+        assert!(html.contains(r#"<span class="wiki-missing""#), "{html}");
+        assert!(html.contains("&lt;i&gt;x&lt;/i&gt;</span>"), "{html}");
+        assert!(!html.contains("<b>") && !html.contains("<i>"), "{html}");
+        let html = to_wiki_html(r#"[[a" onmouseover="x]]"#, &table());
+        assert!(!html.contains(r#"" onmouseover"#), "{html}");
+    }
+
+    #[test]
+    fn wiki_links_stay_text_in_code_and_other_links() {
+        let html = to_wiki_html("`[[Setup]]`\n\n```\n[[Setup]]\n```\n\n[see [[Setup]]](https://example.com)", &table());
+        assert!(!html.contains("/w/s/1"), "{html}");
+        assert_eq!(html.matches("[[Setup]]").count(), 3, "{html}");
+    }
+
+    #[test]
+    fn wiki_headings_get_their_anchors() {
+        let html = to_wiki_html("# Getting started\n\n## Install `ant`\n\n## Getting started", &[]);
+        assert!(html.contains(r#"<h1 id="h-getting-started">"#), "{html}");
+        assert!(html.contains(r#"<h2 id="h-install-ant">"#), "{html}");
+        assert!(html.contains(r#"<h2 id="h-getting-started-2">"#), "{html}");
+    }
+
+    #[test]
+    fn wiki_rendering_is_as_safe_as_the_rest() {
+        let html = to_wiki_html("hi <script>alert(1)</script> [[Setup]]\n\n[x](javascript:alert(1))", &table());
+        assert!(!html.contains("<script"));
+        assert!(html.contains(r##"href="#""##));
+        assert!(html.contains(r#"href="/w/s/1""#));
     }
 }

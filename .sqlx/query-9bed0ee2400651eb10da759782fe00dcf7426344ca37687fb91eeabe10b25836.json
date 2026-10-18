@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO board_members (board_id, user_id, joined_at, role) VALUES ($1, $2, now(), 'owner')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9bed0ee2400651eb10da759782fe00dcf7426344ca37687fb91eeabe10b25836"
+}

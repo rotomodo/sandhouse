@@ -1,8 +1,8 @@
-//! Work items, Plane style: something to do on a board, with a state, a
-//! priority, maybe someone on it and a due date. Numbered per board (#1, #2,
-//! …), never reused. Any member can add, change, reorder and trash them.
-//! Each state's items are in the order people dragged them into; new ones
-//! go on top.
+//! Work items, Plane style: something to do on a todo board (a space), with
+//! a state, a priority, maybe someone on it and a due date. Numbered per
+//! board (#1, #2, …) across its todo boards, never reused. Members who can
+//! edit add, change and reorder them; editors trash them. Each state's
+//! items are in the order people dragged them into; new ones go on top.
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -118,6 +118,8 @@ impl Priority {
 pub struct WorkItem {
     pub id: Uuid,
     pub board_id: Uuid,
+    /// The todo board it's on.
+    pub space_id: Uuid,
     /// Shown as `#<number>`; also how its URL finds it.
     pub number: i32,
     pub title: String,
@@ -141,6 +143,7 @@ pub struct WorkItem {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TrashedWorkItem {
     pub number: i32,
+    pub space_id: Uuid,
     pub title: String,
     pub state: WorkItemState,
     pub trashed_at: DateTime<Utc>,

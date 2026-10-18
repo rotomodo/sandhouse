@@ -1,15 +1,20 @@
 //! `/boards/<id>`: a board's overview. Its name, owner and members, Ask to
-//! join for everyone else, and for the owner, the requests waiting on them;
-//! members also get cards for the board's chat, work items and pages.
+//! join for everyone else, and for the owner and admins, the requests
+//! waiting on them; members also get cards for the board's chat and each of
+//! its project spaces, ending with a + to add one (`space_dialog.rs`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{BoardCtx, use_board};
+use super::{
+    BoardCtx,
+    space::{SpaceIcon, space_route},
+    space_dialog, use_board,
+};
 use crate::{
     api,
     models::{
-        board::{Board, JoinRequest},
+        board::{Board, JoinRequest, Permission},
         channel::ChannelKind,
         user::PublicUser,
     },
@@ -193,13 +198,15 @@ fn RequestRow(board_id: Uuid, request: JoinRequest, onanswer: EventHandler<(Join
     }
 }
 
-/// Where to go from the overview: the side panel's main stops, as cards.
+/// Where to go from the overview: the chat and each project space, as
+/// cards, then a + for a new space for those who can add one.
 #[component]
 fn QuickLinks(id: Uuid) -> Element {
     let ctx = use_board();
-    let nav = ctx.nav.read();
-    let general = nav.channels.iter().find(|channel| channel.kind == ChannelKind::Text).cloned();
-    let pages = nav.pages.len();
+    let (general, spaces) = {
+        let nav = ctx.nav.read();
+        (nav.channels.iter().find(|channel| channel.kind == ChannelKind::Text).cloned(), nav.spaces.clone())
+    };
     rsx! {
         div { class: "board-quick",
             if let Some(channel) = general {
@@ -211,22 +218,24 @@ fn QuickLinks(id: Uuid) -> Element {
                     }
                 }
             }
-            Link { class: "card board-quick-card", to: Route::WorkItems { id, layout: String::new() },
-                span { class: "board-quick-icon", Icon { paths: icon::WORK_ITEMS } }
-                span { class: "board-quick-text",
-                    strong { "Work items" }
-                    span { "What needs doing, who's on it, and how far along it is" }
+            for space in spaces {
+                Link { key: "{space.id}", class: "card board-quick-card", to: space_route(&space),
+                    span { class: "board-quick-icon", SpaceIcon { space: space.clone(), size: 20 } }
+                    span { class: "board-quick-text",
+                        strong { "{space.title}" }
+                        span { "{space.kind.label()} · {space.summary()}" }
+                    }
                 }
             }
-            Link { class: "card board-quick-card", to: Route::Wiki { id },
-                span { class: "board-quick-icon", Icon { paths: icon::PAGE } }
-                span { class: "board-quick-text",
-                    strong { "Pages" }
-                    span {
-                        if pages == 0 { "Notes, plans and docs, written together" }
-                        else if pages == 1 { "1 page of notes, plans and docs" }
-                        else { "{pages} pages of notes, plans and docs" }
-                    }
+            if ctx.can(Permission::Edit) {
+                button {
+                    class: "board-quick-new",
+                    r#type: "button",
+                    title: "New project space",
+                    "aria-label": "New project space",
+                    onclick: move |_| space_dialog::open(ctx, None),
+                    span { class: "board-quick-plus", Icon { paths: icon::PLUS, size: 22 } }
+                    span { class: "board-quick-new-label", "New project space" }
                 }
             }
         }

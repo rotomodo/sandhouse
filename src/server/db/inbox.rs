@@ -46,6 +46,21 @@ pub async fn notify_owner(db: &PgPool, board: Uuid, kind: NoticeKind, actor: Uui
     Ok(())
 }
 
+/// Tells the board's managers: its owner and admins.
+pub async fn notify_managers(db: &PgPool, board: Uuid, kind: NoticeKind, actor: Uuid) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO notifications (user_id, kind, board_id, actor_id)
+         SELECT user_id, $2, board_id, $3 FROM board_members
+         WHERE board_id = $1 AND joined_at IS NOT NULL AND role IN ('admin', 'owner') AND user_id <> $3",
+        board,
+        kind.slug(),
+        actor,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Tells everyone on the board but `actor`.
 pub async fn notify_members(
     db: &PgPool,

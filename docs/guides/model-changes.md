@@ -132,7 +132,8 @@ when there's nothing to backfill, and after it on an existing one, where it
 already made those rows with random ids. So the seed can't rely on fixed ids
 for them. Match them by what makes them unique instead: insert only where
 `NOT EXISTS` a row with that natural key, and have child rows join on it to
-find their parent (see the board channels and their messages in the seed).
+find their parent (see the board channels and their messages in the seed,
+and spaces and what's in them, which find theirs with `pg_temp.space_of`).
 
 ### Lists of plain values
 

@@ -18,5 +18,8 @@ pub mod person;
 pub mod post;
 pub mod response;
 pub mod safety;
+pub mod space;
+pub mod study;
 pub mod user;
+pub mod wiki;
 pub mod work_item;

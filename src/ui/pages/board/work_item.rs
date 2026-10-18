@@ -8,20 +8,26 @@
 //! and says so quietly in the header; a failed save puts things back as
 //! they were last saved and says why. "Move to trash" sends it to the
 //! board's trash; opened from there, it says so, with Restore and Delete
-//! for good, and can't be changed until it's put back.
+//! for good, and can't be changed until it's put back. Viewers read it
+//! only; the trash is for editors and up.
 
 use chrono::NaiveDate;
 use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    PaneHeader, use_board,
-    wiki::when_edited,
+    PaneHeader,
+    pages_space::when_edited,
+    space::{SpaceIcon, space_route},
+    use_board,
     work_items::{AssigneeSelect, PrioritySelect, StateSelect, is_overdue, today},
 };
 use crate::{
     api,
-    models::work_item::{WorkItem, WorkItemInput},
+    models::{
+        board::Permission,
+        work_item::{WorkItem, WorkItemInput},
+    },
     ui::{
         Route,
         components::{
@@ -51,25 +57,25 @@ pub fn WorkItemPage(id: Uuid, number: i32) -> Element {
 
     match &*loaded.read() {
         None => rsx! {
-            ItemHeader { number }
+            ItemHeader { number, space: None }
             div { class: "bw-scroll", p { class: "feed-note", "Loading…" } }
         },
         Some(Ok(None)) => rsx! {
             document::Title { "No such work item · SandHouse" }
-            ItemHeader { number }
+            ItemHeader { number, space: None }
             div { class: "bw-scroll",
                 div { class: "wi-empty",
                     span { class: "wi-empty-icon", Icon { paths: icon::WORK_ITEMS, size: 28 } }
                     h2 { "No such work item" }
                     p { "There's no #{number} on this board. It may have been deleted for good." }
-                    Link { class: "button button-ghost button-small", to: Route::WorkItems { id, layout: String::new() },
-                        "Back to the work items"
+                    Link { class: "button button-ghost button-small", to: Route::BoardPage { id },
+                        "Back to the board"
                     }
                 }
             }
         },
         Some(Err(err)) => rsx! {
-            ItemHeader { number }
+            ItemHeader { number, space: None }
             div { class: "bw-scroll", p { class: "feed-note feed-error", "Couldn't load #{number}: {err}" } }
         },
         // Keyed, so moving to another item starts fresh.
@@ -79,14 +85,23 @@ pub fn WorkItemPage(id: Uuid, number: i32) -> Element {
     }
 }
 
-/// "Work items › #n", and whatever actions there are.
+/// "<todo board> › #n", and whatever actions there are.
 #[component]
-fn ItemHeader(number: i32, actions: Option<Element>) -> Element {
-    let id = use_board().id();
+fn ItemHeader(number: i32, space: Option<Uuid>, actions: Option<Element>) -> Element {
+    let ctx = use_board();
+    let space = space.and_then(|space| ctx.space(space));
     rsx! {
         PaneHeader { actions,
-            Icon { paths: icon::WORK_ITEMS, size: 16 }
-            Link { to: Route::WorkItems { id, layout: String::new() }, "Work items" }
+            match space {
+                Some(space) => rsx! {
+                    SpaceIcon { space: space.clone(), size: 16 }
+                    Link { to: space_route(&space), "{space.title}" }
+                },
+                None => rsx! {
+                    Icon { paths: icon::WORK_ITEMS, size: 16 }
+                    span { "Work items" }
+                },
+            }
             Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
             span { class: "wi-crumb-current", "#{number}" }
         }
@@ -108,6 +123,8 @@ enum SaveStatus {
 struct Editor {
     board: Uuid,
     number: i32,
+    /// Whether you may change it (`Permission::Edit`); viewers read only.
+    can_edit: bool,
     /// As shown: changes land here first.
     item: Signal<WorkItem>,
     /// As last saved, to go back to if a save fails.
@@ -121,6 +138,9 @@ impl Editor {
     /// Changes the item and saves the whole of it. Returns whether it was
     /// sent: not if nothing changed, or the change doesn't pass the checks.
     fn save(mut self, change: impl FnOnce(&mut WorkItem)) -> bool {
+        if !self.can_edit {
+            return false;
+        }
         if self.item.peek().trashed_at.is_some() {
             self.status.set(SaveStatus::Failed("it's in the trash; restore it to change it".into()));
             return false;
@@ -171,6 +191,7 @@ fn ItemView(item: WorkItem) -> Element {
     let editor = Editor {
         board,
         number,
+        can_edit: ctx.can(Permission::Edit),
         item: use_signal(|| item.clone()),
         saved: use_signal(|| item.clone()),
         seq: use_signal(|| 0),
@@ -178,13 +199,15 @@ fn ItemView(item: WorkItem) -> Element {
     };
     let mut status = editor.status;
     let mut busy = use_signal(|| false);
+    let space = item.space_id;
+    let can_delete = ctx.can(Permission::Delete);
 
     let trash = move |_| {
         busy.set(true);
         spawn(async move {
             match api::work_items::trash_work_item(board, number).await {
                 Ok(()) => {
-                    navigator().push(Route::WorkItems { id: board, layout: String::new() });
+                    navigator().push(Route::SpacePage { id: board, space, layout: String::new() });
                 }
                 Err(err) => {
                     status.set(SaveStatus::Failed(error_text(&err)));
@@ -203,13 +226,15 @@ fn ItemView(item: WorkItem) -> Element {
     let actions = match current.trashed_at {
         None => rsx! {
             span { class: "wi-saved", role: "status", "{note}" }
-            button {
-                class: "button button-ghost button-small wi-delete",
-                r#type: "button",
-                disabled: busy(),
-                onclick: trash,
-                Icon { paths: icon::TRASH, size: 16 }
-                "Move to trash"
+            if can_delete {
+                button {
+                    class: "button button-ghost button-small wi-delete",
+                    r#type: "button",
+                    disabled: busy(),
+                    onclick: trash,
+                    Icon { paths: icon::TRASH, size: 16 }
+                    "Move to trash"
+                }
             }
         },
         Some(_) => rsx! {},
@@ -218,9 +243,9 @@ fn ItemView(item: WorkItem) -> Element {
 
     rsx! {
         document::Title { "{title} · Work items · SandHouse" }
-        ItemHeader { number, actions }
+        ItemHeader { number, space: Some(space), actions }
         if let Some(at) = current.trashed_at {
-            TrashedBanner { editor, when: when_edited(&ago(at)) }
+            TrashedBanner { editor, when: when_edited(&ago(at)), can_delete }
         }
         div { class: "bw-scroll wi-detail",
             div { class: "wi-detail-main",
@@ -245,7 +270,7 @@ fn ItemView(item: WorkItem) -> Element {
 /// Atop an item in the trash: when it went, and Restore or Delete for good
 /// (which asks first).
 #[component]
-fn TrashedBanner(editor: Editor, when: String) -> Element {
+fn TrashedBanner(editor: Editor, when: String, can_delete: bool) -> Element {
     let Editor { board, number, .. } = editor;
     let mut status = editor.status;
     let mut confirming = use_signal(|| false);
@@ -286,7 +311,8 @@ fn TrashedBanner(editor: Editor, when: String) -> Element {
         div { class: "wk-trashed-banner", role: "status",
             Icon { paths: icon::TRASH, size: 16 }
             span { class: "wk-trashed-text", "This work item was moved to the trash {when}." }
-            if confirming() {
+            if !can_delete {
+            } else if confirming() {
                 span { class: "wk-confirm", "Delete #{number} for good?" }
                 button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
                     if busy() { "Deleting…" } else { "Delete" }
@@ -349,6 +375,7 @@ fn TitleField(editor: Editor, saved_title: String) -> Element {
             value: "{draft}",
             placeholder: "Title",
             maxlength: WorkItemInput::MAX_TITLE as i64,
+            readonly: !editor.can_edit,
             "aria-label": "Title",
             oninput: move |event| {
                 // No line breaks in a title, even pasted ones.
@@ -439,16 +466,18 @@ fn Description(editor: Editor, source: String) -> Element {
         div { class: "wi-desc",
             div { class: "wi-desc-head",
                 h2 { class: "wi-desc-label", "Description" }
-                button {
-                    class: "button button-ghost button-small",
-                    r#type: "button",
-                    "aria-label": "Edit the description",
-                    onclick: move |_| start(),
-                    Icon { paths: icon::PENCIL, size: 14 }
-                    "Edit"
+                if editor.can_edit {
+                    button {
+                        class: "button button-ghost button-small",
+                        r#type: "button",
+                        "aria-label": "Edit the description",
+                        onclick: move |_| start(),
+                        Icon { paths: icon::PENCIL, size: 14 }
+                        "Edit"
+                    }
                 }
             }
-            Markdown { source, empty: "Add a description…" }
+            Markdown { source, empty: if editor.can_edit { "Add a description…" } else { "No description." } }
         }
     }
 }
@@ -465,7 +494,8 @@ fn Properties(editor: Editor, item: WorkItem) -> Element {
     rsx! {
         aside { class: "wi-props-panel", "aria-label": "Properties",
             h2 { class: "wi-props-title", "Properties" }
-            dl { class: "wi-prop-list",
+            // Viewers see them, but can't open them.
+            dl { class: "wi-prop-list", "inert": if !editor.can_edit { "true" },
                 PropRow { icon: icon::WORK_ITEMS, label: "State",
                     StateSelect { value: item.state, onchange: move |to| { editor.save(|item| item.state = to); } }
                 }

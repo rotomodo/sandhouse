@@ -12,7 +12,7 @@ use ant::{
 };
 use sqlx::PgPool;
 
-use crate::user;
+use crate::{todo, user};
 
 #[sqlx::test]
 async fn owners_hear_of_requests_until_theyre_answered_or_taken_back(pool: PgPool) {
@@ -101,7 +101,7 @@ async fn new_work_items_tell_the_other_members(pool: PgPool) {
     boards::request(&pool, board, asker.id).await.unwrap();
 
     let input = WorkItemInput::new("Draw the title screen".into(), WorkItemState::Todo);
-    let number = work_items::create(&pool, board, jonah.id, &input).await.unwrap();
+    let number = work_items::create(&pool, board, todo(&pool, board).await, jonah.id, &input).await.unwrap().unwrap();
     let item = work_items::find(&pool, board, number).await.unwrap().unwrap();
     inbox::notify_members(&pool, board, NoticeKind::WorkItem, jonah.id, Some(item.id)).await.unwrap();
 

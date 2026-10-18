@@ -8,7 +8,7 @@ use ant::{
 use chrono::NaiveDate;
 use sqlx::PgPool;
 
-use crate::user;
+use crate::{todo, user};
 
 #[sqlx::test]
 async fn items_are_numbered_per_board_and_numbers_arent_reused(pool: PgPool) {
@@ -17,15 +17,15 @@ async fn items_are_numbered_per_board_and_numbers_arent_reused(pool: PgPool) {
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
     let input = |title: &str| WorkItemInput::new(title.into(), WorkItemState::Todo);
 
-    assert_eq!(work_items::create(&pool, puzzle, maya.id, &input("Title screen")).await.unwrap(), 1);
-    assert_eq!(work_items::create(&pool, puzzle, maya.id, &input("Level 1")).await.unwrap(), 2);
-    assert_eq!(work_items::create(&pool, zine, maya.id, &input("Cover")).await.unwrap(), 1);
+    assert_eq!(work_items::create(&pool, puzzle, todo(&pool, puzzle).await, maya.id, &input("Title screen")).await.unwrap().unwrap(), 1);
+    assert_eq!(work_items::create(&pool, puzzle, todo(&pool, puzzle).await, maya.id, &input("Level 1")).await.unwrap().unwrap(), 2);
+    assert_eq!(work_items::create(&pool, zine, todo(&pool, zine).await, maya.id, &input("Cover")).await.unwrap().unwrap(), 1);
 
     assert!(work_items::trash(&pool, puzzle, 2, maya.id).await.unwrap());
     assert!(work_items::delete(&pool, puzzle, 2).await.unwrap());
-    assert_eq!(work_items::create(&pool, puzzle, maya.id, &input("Level 2")).await.unwrap(), 3);
+    assert_eq!(work_items::create(&pool, puzzle, todo(&pool, puzzle).await, maya.id, &input("Level 2")).await.unwrap().unwrap(), 3);
 
-    let listed = work_items::list(&pool, puzzle).await.unwrap();
+    let listed = work_items::list(&pool, puzzle, todo(&pool, puzzle).await).await.unwrap();
     assert_eq!(listed.iter().map(|item| item.number).collect::<Vec<_>>(), [3, 1]);
     let first = &listed[1];
     assert_eq!((first.title.as_str(), first.state, first.priority), ("Title screen", WorkItemState::Todo, Priority::None));
@@ -37,8 +37,10 @@ async fn items_are_numbered_per_board_and_numbers_arent_reused(pool: PgPool) {
 async fn changes_save_the_whole_item(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let number = work_items::create(&pool, board, maya.id, &WorkItemInput::new("Title screen".into(), WorkItemState::Backlog))
+    let space = todo(&pool, board).await;
+    let number = work_items::create(&pool, board, space, maya.id, &WorkItemInput::new("Title screen".into(), WorkItemState::Backlog))
         .await
+        .unwrap()
         .unwrap();
 
     let due = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
@@ -66,7 +68,7 @@ async fn one_boards_items_cant_be_reached_through_another(pool: PgPool) {
     let puzzle = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
     let input = WorkItemInput::new("Title screen".into(), WorkItemState::Todo);
-    let number = work_items::create(&pool, puzzle, maya.id, &input).await.unwrap();
+    let number = work_items::create(&pool, puzzle, todo(&pool, puzzle).await, maya.id, &input).await.unwrap().unwrap();
 
     assert!(work_items::find(&pool, zine, number).await.unwrap().is_none());
     assert!(!work_items::update(&pool, zine, number, &input).await.unwrap());
@@ -82,7 +84,7 @@ async fn one_boards_items_cant_be_reached_through_another(pool: PgPool) {
 
 /// The numbers in `state`, in the order the board shows them.
 async fn order(pool: &PgPool, board: sqlx::types::Uuid, state: WorkItemState) -> Vec<i32> {
-    let listed = work_items::list(pool, board).await.unwrap();
+    let listed = work_items::list(pool, board, todo(pool, board).await).await.unwrap();
     listed.iter().filter(|item| item.state == state).map(|item| item.number).collect()
 }
 
@@ -91,7 +93,8 @@ async fn items_keep_the_order_theyre_dragged_into(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     for title in ["One", "Two", "Three"] {
-        work_items::create(&pool, board, maya.id, &WorkItemInput::new(title.into(), WorkItemState::Todo)).await.unwrap();
+        let space = todo(&pool, board).await;
+        work_items::create(&pool, board, space, maya.id, &WorkItemInput::new(title.into(), WorkItemState::Todo)).await.unwrap();
     }
     // New ones on top.
     assert_eq!(order(&pool, board, WorkItemState::Todo).await, [3, 2, 1]);
@@ -126,8 +129,8 @@ async fn trashed_items_leave_the_list_until_put_back(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let input = |title: &str| WorkItemInput::new(title.into(), WorkItemState::Todo);
-    work_items::create(&pool, board, maya.id, &input("Title screen")).await.unwrap();
-    work_items::create(&pool, board, maya.id, &input("Level 1")).await.unwrap();
+    work_items::create(&pool, board, todo(&pool, board).await, maya.id, &input("Title screen")).await.unwrap().unwrap();
+    work_items::create(&pool, board, todo(&pool, board).await, maya.id, &input("Level 1")).await.unwrap().unwrap();
 
     assert!(work_items::trash(&pool, board, 1, maya.id).await.unwrap());
     assert!(!work_items::trash(&pool, board, 1, maya.id).await.unwrap(), "already there");

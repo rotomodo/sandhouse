@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM spaces\n                          WHERE id = $2 AND board_id = $1 AND kind = 'todo' AND trashed_at IS NULL) AS \"todo!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "todo!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "57cf3f50da52652f6a43d0a59e6837835089df45dd171202ce9e439ef2b75634"
+}

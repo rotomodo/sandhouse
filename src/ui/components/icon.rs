@@ -56,6 +56,17 @@ pub const HOME: &[&str] = &["M3.5 8.5 10 3.5l6.5 5", "M5 7.5v8a1 1 0 0 0 1 1h8a1
 /// A ringed check: work items, Plane's "Work items" nav icon.
 pub const WORK_ITEMS: &[&str] = &["M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z", "M7 10.2 9 12.2 13 8"];
 
+/// The icon each kind of space shows when it has no emoji.
+pub fn space_kind(kind: crate::models::space::SpaceKind) -> &'static [&'static str] {
+    use crate::models::space::SpaceKind;
+    match kind {
+        SpaceKind::Pages => PAGE,
+        SpaceKind::Todo => WORK_ITEMS,
+        SpaceKind::Wiki => WIKI,
+        SpaceKind::Study => STUDY,
+    }
+}
+
 /// A page with a folded corner: pages.
 pub const PAGE: &[&str] = &[
     "M5.5 2.5h6l3.5 3.5v10a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 16V4a1.5 1.5 0 0 1 1.5-1.5Z",
@@ -63,6 +74,29 @@ pub const PAGE: &[&str] = &[
     "M7 10h6",
     "M7 13h4",
 ];
+
+/// An open book: wikis.
+pub const WIKI: &[&str] = &[
+    "M10 5.5C8.5 4.3 6.5 3.75 3.5 3.75v11c3 0 5 .55 6.5 1.75",
+    "M10 5.5c1.5-1.2 3.5-1.75 6.5-1.75v11c-3 0-5 .55-6.5 1.75",
+    "M10 5.5v11",
+];
+
+/// A mortarboard: study spaces.
+pub const STUDY: &[&str] = &["M10 4 2.5 7.5 10 11l7.5-3.5Z", "M5.5 9.2v3.6c1.1 1.3 2.7 2 4.5 2s3.4-.7 4.5-2V9.2", "M17.5 7.5v4"];
+
+/// Two stacked cards: a flash card deck.
+pub const DECK: &[&str] = &[
+    "M4.5 7.5a1.5 1.5 0 0 1 1.5-1.5h8a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5Z",
+    "M7 3.5h7.5A2 2 0 0 1 16.5 5.5V12",
+    "M7.5 11h5",
+];
+
+/// Arrows going round: flipping a card, studying again.
+pub const FLIP: &[&str] = &["M15.5 8A6 6 0 0 0 4.7 6.5", "M4.5 3.5v3h3", "M4.5 12A6 6 0 0 0 15.3 13.5", "M15.5 16.5v-3h-3"];
+
+/// A clock with an arrow round it: history.
+pub const HISTORY: &[&str] = &["M3.5 10a6.5 6.5 0 1 0 1.9-4.6", "M3.5 3.5v3.5H7", "M10 6.5V10l2.5 1.5"];
 
 /// `#`: a text channel.
 pub const HASH: &[&str] = &["M8 3.5 6.5 16.5", "M13.5 3.5 12 16.5", "M4 7.5h12.5", "M3.5 12.5H16"];

@@ -13,12 +13,16 @@ mod password_reset;
 mod post;
 mod privacy;
 mod profile;
+mod public_wiki;
 mod signin;
 mod welcome;
 
 pub use account::{Account, AccountInfo, AccountLayout, Preferences};
 pub use admin::Admin;
-pub use board::{BoardLayout, BoardPage, TextChannel, VoiceChannel, Wiki, WikiPage, Trash, WorkItemPage, WorkItems};
+pub use board::{
+    BoardLayout, BoardPage, BoardSettingsPage, DeckPage, DeckQuiz, DeckStudy, History, LegacyItems, LegacyPages, PageView, SpacePage,
+    TextChannel, Trash, VoiceChannel, WikiReader, WorkItemPage,
+};
 pub use boards::Boards;
 pub use feed::{Feed, FeedQuery, FeedView};
 pub(crate) use feed::{provide_feed_memory, use_feed_memory};
@@ -33,5 +37,6 @@ pub use password_reset::{ForgotPassword, ResetPassword};
 pub use post::PostPage;
 pub use privacy::Privacy;
 pub use profile::Profile;
+pub use public_wiki::{PublicWiki, PublicWikiPage};
 pub use signin::{SignIn, SignUp};
 pub use welcome::Welcome;

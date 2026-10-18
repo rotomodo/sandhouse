@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE work_items w\n         SET title = $3, description = $4, state = $5, priority = $6, assignee_id = $7, due_on = $8,\n             position = CASE WHEN w.state = $5 THEN w.position ELSE (\n                 SELECT COALESCE(min(o.position), 0) - 1 FROM work_items o\n                 WHERE o.space_id = w.space_id AND o.state = $5 AND o.trashed_at IS NULL\n             ) END\n         WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL\n           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "work_item_state",
+            "kind": {
+              "Enum": [
+                "backlog",
+                "todo",
+                "in_progress",
+                "done",
+                "cancelled"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "work_item_priority",
+            "kind": {
+              "Enum": [
+                "urgent",
+                "high",
+                "medium",
+                "low",
+                "none"
+              ]
+            }
+          }
+        },
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dcdfb3c9850a354b1d644c00491ee03a9a000f60df02f8a9a597a4f2cf522311"
+}
