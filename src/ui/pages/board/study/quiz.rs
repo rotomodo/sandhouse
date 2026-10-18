@@ -1,7 +1,8 @@
 //! `/boards/<id>/decks/<deck>/quiz`: a quiz from a deck. Up to ten of the
 //! cards you know least (`models::study::quiz`), each a front with four
 //! backs to pick from, or, if you'd rather, a box to type the answer in
-//! (`answer_matches`: case and punctuation don't count). Each answer says
+//! (`answer_matches`: case and punctuation don't count). The number keys
+//! pick a choice, and Enter goes on once answered. Each answer says
 //! at once whether it was right; the score at the end is kept
 //! (`api::study::finish_quiz`) for you and the deck's "How everyone's
 //! doing". Quizzes don't move cards between boxes; studying does.
@@ -147,13 +148,41 @@ fn Quiz(deck: Deck) -> Element {
                 answer(Answered::Typed(attempt), correct);
             }
         };
+        // 1 to 4 pick a choice, unless you're typing or have answered.
+        let keys = {
+            let count = question.choices.len();
+            let right_one = question.answer;
+            let open = shown.is_none() && !typing();
+            move |event: KeyboardEvent| {
+                if !open {
+                    return;
+                }
+                let mods = event.modifiers();
+                if mods.contains(Modifiers::CONTROL) || mods.contains(Modifiers::META) || mods.contains(Modifiers::ALT) {
+                    return;
+                }
+                if let Some(n) = choice_for_key(&event.key(), count) {
+                    event.prevent_default();
+                    answer(Answered::Picked(n), n == right_one);
+                }
+            }
+        };
         let was_right = match &shown {
             Some(Answered::Picked(n)) => Some(*n == question.answer),
             Some(Answered::Typed(attempt)) => Some(answer_matches(attempt, &correct_text)),
             None => None,
         };
         rsx! {
-            div { class: "st-session",
+            // Keyed by question, so each one takes the focus as it comes up
+            // and the number keys work without clicking first.
+            div {
+                key: "{at}",
+                class: "st-session st-quiz",
+                tabindex: "-1",
+                onmounted: move |event| async move {
+                    let _ = event.set_focus(true).await;
+                },
+                onkeydown: keys,
                 div { class: "st-session-top",
                     span { class: "st-count", "Question {number} of {total}" }
                     span { class: "st-count", "{right} right" }
@@ -189,10 +218,13 @@ fn Quiz(deck: Deck) -> Element {
                                 r#type: "button",
                                 disabled: shown.is_some(),
                                 onclick: move |_| answer(Answered::Picked(n), n == question.answer),
-                                span { class: "st-choice-key", "{n + 1}" }
+                                span { class: "st-choice-key", "aria-hidden": "true", "{n + 1}" }
                                 span { "{choice}" }
                             }
                         }
+                    }
+                    if shown.is_none() {
+                        p { class: "st-keys-hint", "Press {key_range(question.choices.len())} to pick one." }
                     }
                 }
                 match was_right {
@@ -242,6 +274,24 @@ fn Quiz(deck: Deck) -> Element {
     }
 }
 
+/// Which choice a key picks: "1" the first, up to as many as there are.
+fn choice_for_key(key: &Key, count: usize) -> Option<usize> {
+    let Key::Character(text) = key else {
+        return None;
+    };
+    let digit = text.parse::<usize>().ok()?;
+    (1..=count.min(9)).contains(&digit).then(|| digit - 1)
+}
+
+/// "1–4", or "1 or 2" for two choices.
+fn key_range(count: usize) -> String {
+    match count {
+        0 | 1 => "1".to_owned(),
+        2 => "1 or 2".to_owned(),
+        n => format!("1–{}", n.min(9)),
+    }
+}
+
 /// A choice's look: once answered, the right one green, and yours red if
 /// it wasn't.
 fn choice_class(n: usize, answer: usize, shown: Option<&Answered>) -> &'static str {
@@ -264,5 +314,18 @@ mod tests {
         assert_eq!(choice_class(0, 1, Some(&Answered::Picked(0))), "st-choice st-choice-wrong");
         assert_eq!(choice_class(2, 1, Some(&Answered::Picked(0))), "st-choice st-choice-dim");
         assert_eq!(choice_class(2, 1, Some(&Answered::Typed("x".into()))), "st-choice st-choice-dim");
+    }
+
+    #[test]
+    fn number_keys_pick_choices_that_are_there() {
+        let key = |text: &str| Key::Character(text.into());
+        assert_eq!(choice_for_key(&key("1"), 4), Some(0));
+        assert_eq!(choice_for_key(&key("4"), 4), Some(3));
+        assert_eq!(choice_for_key(&key("3"), 2), None);
+        assert_eq!(choice_for_key(&key("0"), 4), None);
+        assert_eq!(choice_for_key(&key("a"), 4), None);
+        assert_eq!(choice_for_key(&Key::Enter, 4), None);
+        assert_eq!(key_range(4), "1–4");
+        assert_eq!(key_range(2), "1 or 2");
     }
 }
