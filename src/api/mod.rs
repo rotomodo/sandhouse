@@ -23,6 +23,7 @@ pub mod conversations;
 pub mod events;
 pub mod friends;
 pub mod inbox;
+pub mod meetings;
 pub mod onboarding;
 pub mod pages;
 pub mod people;

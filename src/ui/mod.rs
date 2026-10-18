@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 
 mod components;
 mod history;
+mod local_time;
 mod pages;
 mod panels;
 mod shell;
@@ -12,9 +13,9 @@ mod voice;
 use crate::{api, models::account::Theme};
 use pages::{
     Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, Feed,
-    FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MessagesLayout, NewBoard, NewMessage,
-    NewPost, NotFound, PageView, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests, ResetPassword, SignIn,
-    SignUp, SpacePage, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
+    FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
+    NewMessage, NewPost, NotFound, PageView, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
+    ResetPassword, SignIn, SignUp, SpacePage, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
@@ -59,6 +60,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/wiki_reader.css"),
     asset!("/assets/styles/study.css"),
     asset!("/assets/styles/spaces.css"),
+    asset!("/assets/styles/meetings.css"),
     asset!("/assets/styles/not_found.css"),
     asset!("/assets/styles/privacy.css"),
 ];
@@ -121,6 +123,9 @@ enum Route {
                 TextChannel { id: Uuid, channel: Uuid },
                 #[route("/v/:channel")]
                 VoiceChannel { id: Uuid, channel: Uuid },
+                // What's on now and coming up, to schedule and answer.
+                #[route("/meetings")]
+                MeetingsPage { id: Uuid },
                 // A project space; what it shows depends on its kind. For
                 // todo boards, `layout` is "list" or "kanban"; anything
                 // else (usually nothing) is the one you last used.
@@ -185,6 +190,7 @@ impl Route {
             | Route::BoardSettingsPage { id }
             | Route::TextChannel { id, .. }
             | Route::VoiceChannel { id, .. }
+            | Route::MeetingsPage { id }
             | Route::SpacePage { id, .. }
             | Route::LegacyItems { id, .. }
             | Route::WorkItemPage { id, .. }

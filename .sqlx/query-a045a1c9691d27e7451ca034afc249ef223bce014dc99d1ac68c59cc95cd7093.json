@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO board_meetings\n             (board_id, title, notes, starts_at, duration_minutes, time_zone, repeat, repeat_until, channel_id, created_by)\n         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10\n         WHERE $9::uuid IS NULL\n            OR EXISTS (SELECT 1 FROM board_channels WHERE id = $9 AND board_id = $1 AND kind = 'voice')\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Int4",
+        "Text",
+        {
+          "Custom": {
+            "name": "meeting_repeat",
+            "kind": {
+              "Enum": [
+                "none",
+                "weekly",
+                "biweekly"
+              ]
+            }
+          }
+        },
+        "Timestamptz",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a045a1c9691d27e7451ca034afc249ef223bce014dc99d1ac68c59cc95cd7093"
+}

@@ -209,6 +209,54 @@
   text-align: center;
 }
 
+.vc-share-on, .vc-share-on:hover { color: var(--ok); border-color: var(--ok); }
+.vc-status { margin: 0; font-size: 13px; color: var(--muted); text-align: center; }
+
+/* Speaking: a ring round the avatar. */
+.vc-avatar::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 3px solid var(--ok);
+  border-radius: 50%;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+  pointer-events: none;
+}
+.vc-tile-speaking .vc-avatar::after { opacity: 1; }
+.vc-tile-speaking { border-color: var(--ok); }
+@media (prefers-reduced-motion: reduce) { .vc-avatar::after { transition: none; } }
+.vc-link { margin-top: -6px; font-size: 12px; color: var(--muted); }
+.vc-link-failed { color: var(--down); }
+
+/* Screens being shared, above the tiles; the stage widens to fit them. */
+.vc-stage-wide { max-width: 1120px; }
+.vc-screens {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 12px;
+}
+.vc-screen { margin: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.vc-screen video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; }
+.vc-screen-caption { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; font-size: 13px; font-weight: 500; }
+.vc-screen-caption span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-screen-full {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.vc-screen-full:hover { background: var(--layer-hover); color: var(--text); }
+.vc-screen-full:focus-visible { outline: 2px solid var(--accent); }
+
 /* No hover on touch screens: your messages keep a quiet delete button. */
 @media (hover: none) {
   .ch-msg-delete { position: static; flex: none; align-self: center; opacity: 0.7; pointer-events: auto; border-color: transparent; background: transparent; box-shadow: none; }

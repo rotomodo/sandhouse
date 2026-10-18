@@ -15,8 +15,10 @@ second doc of a new kind shows up.
   - [Testing](guides/testing.md): unit tests, and database tests against
     throwaway Postgres databases.
   - [Board spaces and roles](guides/spaces-and-roles.md): what a board
-    holds (pages, todo boards, wikis, study), who may do what, and how to
-    add a kind of space or gate something by role.
+    holds (pages, todo boards, wikis, study, meetings), who may do what,
+    and how to add a kind of space or gate something by role.
+  - [Voice channels](guides/voice.md): how calls go browser to browser,
+    what the server passes between them, relays, and trying it locally.
   - [Admins and moderation](guides/admin.md): making someone an admin,
     reviewing reports, suspending accounts, and what blocking covers.
   - [CI and deploying](guides/ci-and-deploy.md): what CI checks, the

@@ -9,6 +9,7 @@ use sqlx::{PgPool, types::Uuid};
 use crate::models::{
     channel::{Channel, ChannelKind, ChannelMessage, VOICE_TIMEOUT_SECS, VoiceMember},
     user::PublicUser,
+    voice::MAX_IN_CALL,
 };
 
 /// Oldest first.
@@ -156,18 +157,42 @@ pub async fn voice_members(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<VoiceMe
 }
 
 /// Puts `user` in a voice channel, taking them out of any other (one at a
-/// time, on any board). Callers check it's a voice channel.
-pub async fn join_voice(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<()> {
-    sqlx::query!(
-        "INSERT INTO voice_presence (user_id, channel_id) VALUES ($1, $2)
+/// time, on any board). False, and nothing changes, if `MAX_IN_CALL` others
+/// are in it already. Callers check it's a voice channel.
+pub async fn join_voice(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<bool> {
+    let result = sqlx::query!(
+        "INSERT INTO voice_presence (user_id, channel_id)
+         SELECT $1, $2
+         WHERE (SELECT count(*) FROM voice_presence
+                WHERE channel_id = $2 AND user_id <> $1
+                  AND seen_at > now() - make_interval(secs => $4)) < $3
          ON CONFLICT (user_id) DO UPDATE
          SET channel_id = EXCLUDED.channel_id, muted = false, joined_at = now(), seen_at = now()",
         user,
         channel,
+        MAX_IN_CALL as i64,
+        VOICE_TIMEOUT_SECS as f64,
     )
     .execute(db)
     .await?;
-    Ok(())
+    Ok(result.rows_affected() == 1)
+}
+
+/// Whether `user` is in `channel`, as far as the board can see (checked in
+/// lately): what lets them into its call.
+pub async fn in_voice(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<bool> {
+    let row = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM voice_presence
+               WHERE user_id = $1 AND channel_id = $2 AND seen_at > now() - make_interval(secs => $3)
+           ) AS "in!""#,
+        user,
+        channel,
+        VOICE_TIMEOUT_SECS as f64,
+    )
+    .fetch_one(db)
+    .await?;
+    Ok(row)
 }
 
 /// The browser checking in while it's in `channel`, with whether it's

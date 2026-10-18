@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM board_meetings WHERE id = $2 AND board_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "445853dc0cc53bae471ab1885fb0d430baceaecfc2d6a78506da7a7d1ce2c199"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM meeting_reminders WHERE occurs_at < now() - interval '1 day'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "a97cbafa781532f4e4458a2e4336a4460ba1c4fa5237930adb60d5da09468c06"
+}

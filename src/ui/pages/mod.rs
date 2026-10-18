@@ -20,8 +20,8 @@ mod welcome;
 pub use account::{Account, AccountInfo, AccountLayout, Preferences};
 pub use admin::Admin;
 pub use board::{
-    BoardLayout, BoardPage, BoardSettingsPage, DeckPage, DeckQuiz, DeckStudy, History, LegacyItems, LegacyPages, PageView, SpacePage,
-    TextChannel, Trash, VoiceChannel, WikiReader, WorkItemPage,
+    BoardLayout, BoardPage, BoardSettingsPage, DeckPage, DeckQuiz, DeckStudy, History, LegacyItems, LegacyPages, MeetingsPage, PageView,
+    SpacePage, TextChannel, Trash, VoiceChannel, WikiReader, WorkItemPage,
 };
 pub use boards::Boards;
 pub use feed::{Feed, FeedQuery, FeedView};

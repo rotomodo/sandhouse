@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, o.starts AS \"occurs_at!\"\n           FROM board_meetings m\n           CROSS JOIN LATERAL meeting_starts(\n               m.starts_at, m.time_zone, m.repeat, m.repeat_until,\n               now() - make_interval(mins => m.duration_minutes),\n               GREATEST(now() + make_interval(days => $2), m.starts_at + interval '1 microsecond')\n           ) AS o(starts)\n           WHERE m.board_id = $1\n             AND NOT EXISTS (SELECT 1 FROM meeting_skips s WHERE s.meeting_id = m.id AND s.occurs_at = o.starts)\n           ORDER BY o.starts, m.id\n           LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "occurs_at!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "c9bada863b7416ba6e802bdde31d1e9bfea8b3de59912faa88b5d9430dec7147"
+}

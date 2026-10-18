@@ -5,6 +5,8 @@
 //! - `/boards/<id>`: the overview (`overview.rs`): members, requests, and
 //!   cards to the rest, ending with a + for a new project space.
 //! - `/boards/<id>/settings`: members' roles (`settings.rs`).
+//! - `/boards/<id>/meetings`: meetings on now and coming up
+//!   (`meetings.rs`).
 //! - `/boards/<id>/c/<channel>`: a text channel (`channel.rs`).
 //! - `/boards/<id>/v/<channel>`: a voice channel (`voice.rs`), presence
 //!   only for now.
@@ -44,6 +46,7 @@ use uuid::Uuid;
 mod bar;
 mod channel;
 mod history;
+mod meetings;
 mod overview;
 mod page;
 mod page_actions;
@@ -60,6 +63,7 @@ mod work_items;
 
 pub use channel::TextChannel;
 pub use history::History;
+pub use meetings::MeetingsPage;
 pub use overview::BoardPage;
 pub use page::PageView;
 pub use settings::BoardSettingsPage;
@@ -97,7 +101,7 @@ use crate::{
         pages::FeedQuery,
         shell::use_my_boards,
         sleep,
-        voice::use_voice,
+        voice::{CallStatus, use_voice},
     },
 };
 
@@ -397,6 +401,9 @@ fn BoardSidebar() -> Element {
                     SideLink { to: Route::BoardPage { id }, icon: icon::HOME, label: "Overview",
                         active: matches!(route, Route::BoardPage { .. }),
                     }
+                    SideLink { to: Route::MeetingsPage { id }, icon: icon::CALENDAR, label: "Meetings",
+                        active: matches!(route, Route::MeetingsPage { .. }),
+                    }
                     if ctx.can(Permission::Manage) {
                         SideLink { to: Route::BoardSettingsPage { id }, icon: icon::GEAR, label: "Members and roles",
                             active: matches!(route, Route::BoardSettingsPage { .. }),
@@ -547,7 +554,9 @@ fn ChannelSection(kind: ChannelKind) -> Element {
                         if kind == ChannelKind::Voice {
                             ul { class: "bw-voice-people",
                                 for member in in_voice.iter().filter(|member| member.channel_id == channel.id) {
-                                    li { key: "{member.user.id}", class: "bw-voice-person",
+                                    li {
+                                        key: "{member.user.id}",
+                                        class: if voice.is_in(channel.id) && voice.is_speaking(member.user.id) { "bw-voice-person bw-voice-speaking" } else { "bw-voice-person" },
                                         Avatar { user_id: member.user.id, url: member.user.avatar_url.clone(), size: 20 }
                                         span { class: "bw-voice-name", "{member.user.display_name()}" }
                                         if member.muted {
@@ -1085,11 +1094,17 @@ fn VoiceBar() -> Element {
         true => ("Unmute", icon::MIC_OFF),
         false => ("Mute", icon::MIC),
     };
+    let (status, status_class) = match voice.call.read().status {
+        CallStatus::Live => ("Voice connected", "bw-voicebar-status"),
+        CallStatus::Connecting => ("Connecting…", "bw-voicebar-status bw-voicebar-status-wait"),
+        CallStatus::Reconnecting => ("Reconnecting…", "bw-voicebar-status bw-voicebar-status-wait"),
+        CallStatus::Lost => ("Voice connection lost", "bw-voicebar-status bw-voicebar-status-lost"),
+    };
 
     rsx! {
         div { class: "bw-voicebar", role: "status",
             div { class: "bw-voicebar-text",
-                span { class: "bw-voicebar-status", "Voice connected" }
+                span { class: status_class, "{status}" }
                 Link { class: "bw-voicebar-where", to: Route::VoiceChannel { id: conn.board_id, channel: conn.channel_id },
                     "{conn.channel_name} / {conn.board_name}"
                 }

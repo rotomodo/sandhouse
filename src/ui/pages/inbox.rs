@@ -6,6 +6,7 @@
 //! Opening it marks everything in it read, so the top bar's dot goes; what
 //! was new still looks new until it's opened again.
 
+use chrono::Utc;
 use dioxus::prelude::*;
 
 use crate::{
@@ -18,6 +19,7 @@ use crate::{
             icon::{self, Icon},
         },
         error_text,
+        local_time::when,
         panels::use_panels,
         shell::use_my_boards,
     },
@@ -76,7 +78,7 @@ pub(crate) fn InboxFeedView(compact: bool) -> Element {
         Some(Ok(InboxFeed { notices, channels })) if notices.is_empty() && channels.is_empty() => rsx! {
             div { class: "inbox-empty",
                 span { class: "inbox-empty-icon", Icon { paths: icon::INBOX, size: 24 } }
-                p { "Nothing yet. Requests to join your boards, invites, new work items and busy channels show up here." }
+                p { "Nothing yet. Requests to join your boards, invites, new work items, meetings and busy channels show up here." }
             }
         },
         Some(Ok(InboxFeed { notices, channels })) => rsx! {
@@ -122,6 +124,14 @@ fn BusyChannelRow(channel: BusyChannel) -> Element {
 
 /// One notice: who did what, where, and when, opening what it's about; a
 /// request or invite still waiting on you can be answered here.
+/// A meeting notice's title and time.
+fn meeting_of(notice: &Notice) -> (String, Option<chrono::DateTime<Utc>>) {
+    match &notice.meeting {
+        Some(meeting) => (meeting.title.clone(), Some(meeting.occurs_at)),
+        None => ("a meeting".to_owned(), None),
+    }
+}
+
 #[component]
 fn NoticeRow(notice: Notice, error: Signal<Option<String>>, on_change: EventHandler<()>) -> Element {
     let boards = use_my_boards();
@@ -155,6 +165,37 @@ fn NoticeRow(notice: Notice, error: Signal<Option<String>>, on_change: EventHand
                 strong { "#{number} {title}" }
                 " on "
                 strong { "{notice.board_name}" }
+            })
+        }
+        NoticeKind::Meeting => {
+            let (title, at) = meeting_of(&notice);
+            (Route::MeetingsPage { id: board }, rsx! {
+                strong { "{who}" }
+                " scheduled "
+                strong { "{title}" }
+                " on "
+                strong { "{notice.board_name}" }
+                if let Some(at) = at {
+                    " for {when(at, Utc::now())}"
+                }
+            })
+        }
+        NoticeKind::MeetingSoon => {
+            let (title, at) = meeting_of(&notice);
+            // Straight to its voice channel, if it has one.
+            let to = match notice.meeting.as_ref().and_then(|meeting| meeting.channel_id) {
+                Some(channel) => Route::VoiceChannel { id: board, channel },
+                None => Route::MeetingsPage { id: board },
+            };
+            (to, rsx! {
+                strong { "{title}" }
+                " on "
+                strong { "{notice.board_name}" }
+                if let Some(at) = at {
+                    " starts {when(at, Utc::now())}"
+                } else {
+                    " starts soon"
+                }
             })
         }
     };

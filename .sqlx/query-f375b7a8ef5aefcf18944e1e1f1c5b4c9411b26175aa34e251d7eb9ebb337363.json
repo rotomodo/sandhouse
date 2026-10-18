@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM meeting_rsvps r USING board_meetings m\n         WHERE m.id = $1 AND r.meeting_id = m.id\n           AND NOT EXISTS (SELECT 1 FROM meeting_starts(m.starts_at, m.time_zone, m.repeat, m.repeat_until,\n                                                       r.occurs_at, r.occurs_at + interval '1 microsecond'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f375b7a8ef5aefcf18944e1e1f1c5b4c9411b26175aa34e251d7eb9ebb337363"
+}

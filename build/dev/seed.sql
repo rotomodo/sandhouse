@@ -2,7 +2,7 @@
 -- likes, responses, conversations (two from accepted responses, one message
 -- request), friendships and boards, with what's inside two of them:
 -- channels and their messages, project spaces (a todo board, pages and a
--- public wiki) and what's in them, with some page history.
+-- public wiki) and what's in them, with some page history, and meetings.
 --
 -- Not a migration: sqlx would record it in _sqlx_migrations, the app's
 -- embedded migrator (which only knows migrations/) would then refuse to
@@ -21,7 +21,7 @@
 --   comments 5eed0003-…, conversations 5eed0004-…, messages 5eed0005-…,
 --   boards 5eed0006-…, channels 5eed0007-…, channel messages 5eed0008-…,
 --   work items 5eed0009-…, board pages 5eed000a-…, notifications 5eed000b-…,
---   spaces 5eed000c-…, page revisions 5eed000d-…
+--   spaces 5eed000c-…, page revisions 5eed000d-…, meetings 5eed0013-…
 -- Times are relative to the first run, so the data looks recent.
 --
 -- The seeded users have no linked Google identity and can't sign in; they're
@@ -588,6 +588,57 @@ ON CONFLICT DO NOTHING;
 INSERT INTO study_quiz_attempts (id, deck_id, user_id, correct, total, created_at) VALUES
     ('5eed0011-0000-4000-8000-000000000101', '5eed0011-0000-4000-8000-000000000001',
      '5eed0000-0000-4000-8000-000000000003', 6, 8, now() - interval '4 hours')
+ON CONFLICT DO NOTHING;
+
+-- Meetings on maya's board: playtest night every Tuesday evening in the
+-- Lounge, and priya's one-off level review a few days out (moved on again
+-- whenever it's passed, so there's always one coming up). Priya's going to
+-- the next playtest; maya to the review, priya maybe. Maya heard of the
+-- review in her inbox.
+INSERT INTO board_meetings (id, board_id, title, notes, starts_at, duration_minutes, time_zone, repeat, channel_id, created_by, created_at)
+SELECT '5eed0013-0000-4000-8000-000000000001', c.board_id, 'Playtest night',
+       'Play the newest build together and note where we get stuck.',
+       (date_trunc('week', now() AT TIME ZONE 'Europe/London') + interval '1 day 19 hours') AT TIME ZONE 'Europe/London',
+       90, 'Europe/London', 'weekly', c.id, '5eed0000-0000-4000-8000-000000000001', now() - interval '2 days'
+FROM board_channels c
+WHERE c.board_id = '5eed0006-0000-4000-8000-000000000001' AND c.kind = 'voice' AND c.name = 'Lounge'
+ORDER BY c.created_at
+LIMIT 1
+ON CONFLICT DO NOTHING;
+
+INSERT INTO board_meetings (id, board_id, title, notes, starts_at, duration_minutes, time_zone, repeat, created_by, created_at) VALUES
+    ('5eed0013-0000-4000-8000-000000000002', '5eed0006-0000-4000-8000-000000000001', 'Level design review',
+     'Walk through levels 4 to 6. Bring your notes from playtest night.',
+     (date_trunc('day', now() AT TIME ZONE 'Europe/London') + interval '3 days 17 hours') AT TIME ZONE 'Europe/London',
+     45, 'Europe/London', 'none', '5eed0000-0000-4000-8000-000000000003', now() - interval '20 hours')
+ON CONFLICT DO NOTHING;
+UPDATE board_meetings
+SET starts_at = (date_trunc('day', now() AT TIME ZONE 'Europe/London') + interval '3 days 17 hours') AT TIME ZONE 'Europe/London'
+WHERE id = '5eed0013-0000-4000-8000-000000000002' AND starts_at < now();
+
+INSERT INTO meeting_rsvps (meeting_id, occurs_at, user_id, answer)
+SELECT m.id, next.starts, '5eed0000-0000-4000-8000-000000000003', 'going'
+FROM board_meetings m
+CROSS JOIN LATERAL (
+    SELECT s AS starts FROM meeting_starts(m.starts_at, m.time_zone, m.repeat, m.repeat_until, now(), now() + interval '15 days') s
+    ORDER BY s LIMIT 1
+) next
+WHERE m.id = '5eed0013-0000-4000-8000-000000000001'
+ON CONFLICT DO NOTHING;
+
+INSERT INTO meeting_rsvps (meeting_id, occurs_at, user_id, answer)
+SELECT m.id, m.starts_at, who.user_id, who.answer::meeting_answer
+FROM board_meetings m,
+     (VALUES ('5eed0000-0000-4000-8000-000000000001'::uuid, 'going'),
+             ('5eed0000-0000-4000-8000-000000000003'::uuid, 'maybe')) AS who (user_id, answer)
+WHERE m.id = '5eed0013-0000-4000-8000-000000000002'
+ON CONFLICT DO NOTHING;
+
+INSERT INTO notifications (id, user_id, kind, board_id, actor_id, meeting_id, occurs_at, created_at)
+SELECT '5eed000b-0000-4000-8000-000000000101', '5eed0000-0000-4000-8000-000000000001', 'meeting',
+       m.board_id, m.created_by, m.id, m.starts_at, now() - interval '20 hours'
+FROM board_meetings m
+WHERE m.id = '5eed0013-0000-4000-8000-000000000002'
 ON CONFLICT DO NOTHING;
 
 COMMIT;

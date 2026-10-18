@@ -1,13 +1,15 @@
 //! `/boards/<id>`: a board's overview. Its name, owner and members, Ask to
 //! join for everyone else, and for the owner and admins, the requests
-//! waiting on them; members also get cards for the board's chat and each of
-//! its project spaces, ending with a + to add one (`space_dialog.rs`).
+//! waiting on them; members also get the next few meetings
+//! (`meetings::ComingUp`) and cards for the board's chat and each of its
+//! project spaces, ending with a + to add one (`space_dialog.rs`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
     BoardCtx,
+    meetings::ComingUp,
     space::{SpaceIcon, space_route},
     space_dialog, use_board,
 };
@@ -130,6 +132,7 @@ pub(super) fn BoardView(board: Board) -> Element {
         }
 
         if board.membership.is_member() {
+            ComingUp { id: board.id }
             QuickLinks { id: board.id }
         }
     }

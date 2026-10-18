@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO meeting_rsvps (meeting_id, occurs_at, user_id, answer)\n         SELECT m.id, $3, $4, $5 FROM board_meetings m\n         WHERE m.id = $2 AND m.board_id = $1\n           AND $3::timestamptz + make_interval(mins => m.duration_minutes) > now()\n           AND EXISTS (SELECT 1 FROM meeting_starts(m.starts_at, m.time_zone, m.repeat, m.repeat_until,\n                                                   $3::timestamptz, $3::timestamptz + interval '1 microsecond'))\n           AND NOT EXISTS (SELECT 1 FROM meeting_skips s WHERE s.meeting_id = m.id AND s.occurs_at = $3)\n         ON CONFLICT (meeting_id, occurs_at, user_id) DO UPDATE SET answer = EXCLUDED.answer, answered_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Uuid",
+        {
+          "Custom": {
+            "name": "meeting_answer",
+            "kind": {
+              "Enum": [
+                "going",
+                "maybe",
+                "not_going"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e188dd87b6d71d5ad60d008d5973b95a2edec60f08f5cd83b05ac14c7e76542d"
+}

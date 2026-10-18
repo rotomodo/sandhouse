@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM meeting_rsvps r USING board_meetings m\n             WHERE r.meeting_id = $2 AND r.occurs_at = $3 AND r.user_id = $4 AND m.id = r.meeting_id AND m.board_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2992e7c1d48e14c399946b4c5aa91c2a679fdd7326d992e966e37fa969095c6c"
+}

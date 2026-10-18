@@ -129,6 +129,26 @@ pub const HANG_UP: &[&str] = &[
     "M2.8 11.6c-.4-.9-.1-1.9.8-2.4C5.5 8.1 7.7 7.5 10 7.5s4.5.6 6.4 1.7c.9.5 1.2 1.5.8 2.4l-.5 1a1.2 1.2 0 0 1-1.5.6l-2.3-.9a1.2 1.2 0 0 1-.7-1.1V10a8 8 0 0 0-4.4 0v1.2c0 .5-.3.9-.7 1.1l-2.3.9a1.2 1.2 0 0 1-1.5-.6Z",
 ];
 
+/// A monitor: sharing your screen.
+pub const SCREEN: &[&str] = &["M3.5 4.5h13a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z", "M7 17.5h6", "M10 14.5v3"];
+
+/// Headphones: hearing the call; crossed out, deafened.
+pub const HEADPHONES: &[&str] = &[
+    "M3.5 14v-3.5a6.5 6.5 0 0 1 13 0V14",
+    "M3.5 12.5h2a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1Z",
+    "M16.5 12.5h-2a1 1 0 0 0-1 1v2.5a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1Z",
+];
+pub const HEADPHONES_OFF: &[&str] = &[
+    "M3.5 14v-3.5a6.5 6.5 0 0 1 11-4.7",
+    "M16.3 9a6.5 6.5 0 0 1 .2 1.5V14",
+    "M3.5 12.5h2a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1Z",
+    "M16.5 12.5h-2a1 1 0 0 0-1 1v2.5a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1Z",
+    "M3.5 3.5l13 13",
+];
+
+/// Corners pulled out: full screen.
+pub const EXPAND: &[&str] = &["M3.5 7.5v-4h4", "M12.5 3.5h4v4", "M16.5 12.5v4h-4", "M7.5 16.5h-4v-4"];
+
 /// Rows: the list layout.
 pub const LIST: &[&str] = &["M7 5.5h9.5", "M7 10h9.5", "M7 14.5h9.5", "M3.5 5.5h.01", "M3.5 10h.01", "M3.5 14.5h.01"];
 

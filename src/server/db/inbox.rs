@@ -4,7 +4,7 @@
 use sqlx::{PgExecutor, PgPool, types::Uuid};
 
 use crate::models::{
-    inbox::{BUSY_CHANNEL, BusyChannel, Notice, NoticeKind},
+    inbox::{BUSY_CHANNEL, BusyChannel, MeetingNotice, Notice, NoticeKind},
     user::PublicUser,
 };
 
@@ -103,6 +103,7 @@ pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<No
         r#"SELECT n.id, n.kind, n.board_id, b.name AS board_name, n.created_at, n.read_at,
                   a.id AS "a_id?", a.username AS "a_username?", a.avatar_url AS a_avatar_url,
                   w.number AS "w_number?", w.title AS "w_title?",
+                  mt.title AS "mt_title?", n.occurs_at, mt.channel_id AS mt_channel_id,
                   CASE n.kind
                       WHEN 'join_request' THEN EXISTS (
                           SELECT 1 FROM board_members m
@@ -116,6 +117,7 @@ pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<No
            JOIN boards b ON b.id = n.board_id
            LEFT JOIN users a ON a.id = n.actor_id
            LEFT JOIN work_items w ON w.id = n.work_item_id
+           LEFT JOIN board_meetings mt ON mt.id = n.meeting_id
            WHERE n.user_id = $1
              AND NOT EXISTS (
                  SELECT 1 FROM user_blocks ub
@@ -139,6 +141,11 @@ pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<No
                 board_name: row.board_name,
                 actor: row.a_id.map(|id| PublicUser { id, username: row.a_username, avatar_url: row.a_avatar_url }),
                 work_item: row.w_number.zip(row.w_title),
+                meeting: row.mt_title.zip(row.occurs_at).map(|(title, occurs_at)| MeetingNotice {
+                    title,
+                    occurs_at,
+                    channel_id: row.mt_channel_id,
+                }),
                 created_at: row.created_at,
                 read: row.read_at.is_some(),
                 pending: row.pending,

@@ -5,12 +5,16 @@ use axum_extra::extract::cookie::Key;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::server::{
-    auth::{admin_domain::AdminDomain, google::Google},
-    embed::Embedder,
-    hourly_limit::HourlyLimit,
-    link_icons::IconClient,
-    mail::Mailer,
+use crate::{
+    models::voice::IceServer,
+    server::{
+        auth::{admin_domain::AdminDomain, google::Google},
+        embed::Embedder,
+        hourly_limit::HourlyLimit,
+        link_icons::IconClient,
+        mail::Mailer,
+        voice::VoiceHub,
+    },
 };
 
 #[derive(Clone)]
@@ -38,6 +42,11 @@ pub struct AppState {
     /// Contact form messages in the last hour, per signed-in sender, with
     /// everyone signed out under `None` (see `api::contact`).
     pub contact_limit: Arc<HourlyLimit<Option<Uuid>>>,
+    /// Voice calls in progress, for passing WebRTC setup between browsers.
+    pub voice: Arc<VoiceHub>,
+    /// The STUN and TURN servers voice calls use (VOICE_STUN_URLS and
+    /// VOICE_TURN_*; see `server::voice::ice_servers_from_env`).
+    pub ice_servers: Arc<Vec<IceServer>>,
 }
 
 // Lets PrivateCookieJar find the key in the state.

@@ -15,6 +15,7 @@ pub mod friends;
 pub mod inbox;
 pub mod interests;
 pub mod link_sites;
+pub mod meetings;
 pub mod pages;
 pub mod people;
 pub mod password_resets;

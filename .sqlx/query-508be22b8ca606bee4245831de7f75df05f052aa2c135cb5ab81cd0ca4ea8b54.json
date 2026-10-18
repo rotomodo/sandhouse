@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO notifications (user_id, kind, board_id, meeting_id, occurs_at)\n         SELECT bm.user_id, $3, m.board_id, m.id, d.occurs_at\n         FROM unnest($1::uuid[], $2::timestamptz[]) AS d(meeting_id, occurs_at)\n         JOIN board_meetings m ON m.id = d.meeting_id\n         JOIN board_members bm ON bm.board_id = m.board_id AND bm.joined_at IS NOT NULL\n         WHERE NOT EXISTS (\n             SELECT 1 FROM meeting_rsvps r\n             WHERE r.meeting_id = m.id AND r.occurs_at = d.occurs_at AND r.user_id = bm.user_id\n               AND r.answer = 'not_going')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TimestamptzArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "508be22b8ca606bee4245831de7f75df05f052aa2c135cb5ab81cd0ca4ea8b54"
+}

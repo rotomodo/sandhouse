@@ -1,0 +1,106 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.board_id, m.title, m.notes, m.starts_at, m.duration_minutes, m.time_zone,\n                  m.repeat AS \"repeat: Repeat\", m.repeat_until, m.channel_id,\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM board_meetings m\n           LEFT JOIN users u ON u.id = m.created_by\n           WHERE m.board_id = $1 AND ($2::uuid IS NULL OR m.id = $2)\n           ORDER BY m.starts_at, m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "notes",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "starts_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "duration_minutes",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "time_zone",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "repeat: Repeat",
+        "type_info": {
+          "Custom": {
+            "name": "meeting_repeat",
+            "kind": {
+              "Enum": [
+                "none",
+                "weekly",
+                "biweekly"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "repeat_until",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "channel_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 10,
+        "name": "u_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 11,
+        "name": "u_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "u_avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "6044b2706941a73f489f194284ead302d7e78897c213a0810fd6fa17cae87bb8"
+}

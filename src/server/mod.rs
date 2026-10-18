@@ -10,8 +10,9 @@ pub mod link_icons;
 pub mod mail;
 pub mod routes;
 pub mod state;
+pub mod voice;
 
-use std::{env, time::Duration};
+use std::{env, sync::Arc, time::Duration};
 
 use axum::{Extension, Router};
 use axum_extra::extract::cookie::Key;
@@ -47,6 +48,7 @@ pub async fn state() -> anyhow::Result<AppState> {
         embed::worker::spawn(db.clone(), embedder.clone());
     }
     spawn_event_pruning(db.clone());
+    spawn_meeting_reminders(db.clone());
 
     Ok(AppState {
         db,
@@ -58,6 +60,8 @@ pub async fn state() -> anyhow::Result<AppState> {
         link_icons: IconClient::new()?,
         embedder,
         contact_limit: Default::default(),
+        voice: Default::default(),
+        ice_servers: Arc::new(voice::ice_servers_from_env()),
         public_url,
     })
 }
@@ -72,6 +76,27 @@ fn spawn_event_pruning(db: sqlx::PgPool) {
                 Err(err) => tracing::warn!("pruning events: {err}"),
             }
             tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
+        }
+    });
+}
+
+/// Sends meetings' "starting soon" notices, checking every minute, and
+/// clears out what's past once an hour. Each reminder goes once however
+/// many servers run this (see `db::meetings::send_reminders`).
+fn spawn_meeting_reminders(db: sqlx::PgPool) {
+    tokio::spawn(async move {
+        for minute in 0u64.. {
+            match db::meetings::send_reminders(&db).await {
+                Ok(0) => {}
+                Ok(count) => tracing::info!(count, "sent meeting reminders"),
+                Err(err) => tracing::warn!("sending meeting reminders: {err}"),
+            }
+            if minute % 60 == 0
+                && let Err(err) = db::meetings::prune(&db).await
+            {
+                tracing::warn!("pruning meetings: {err}");
+            }
+            tokio::time::sleep(Duration::from_secs(60)).await;
         }
     });
 }

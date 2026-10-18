@@ -1,6 +1,6 @@
 # Board spaces and roles
 
-What a board holds, and who may do what with it. Read this before adding
+What a board holds (its spaces and meetings), and who may do what with it. Read this before adding
 something that lives on a board, or anything a role should allow or stop.
 
 ## Spaces
@@ -51,6 +51,33 @@ Things to keep true:
 4. Add its component and a match arm in `SpacePage`.
 5. Add a row to the table above.
 
+## Meetings
+
+Not a space: every board has one list of meetings (`board_meetings`,
+`models::meeting`), at `/boards/<id>/meetings` and in the overview's
+"Coming up" card (`board/meetings.rs`). Things to keep true:
+
+- **Occurrences aren't stored.** A meeting is its first start, a length,
+  a repeat (none, weekly, every two weeks) and an optional end.
+  `meeting_starts()` (in the migration) works out its times, stepping
+  through the wall clock of the time zone it was set in, so a 6pm meeting
+  stays at 6pm when the clocks change. Use it for anything that needs the
+  times; don't add a week in Rust.
+- **Anything about one time is keyed by `(meeting_id, occurs_at)`**:
+  answers (`meeting_rsvps`), skipped times (`meeting_skips`) and sent
+  reminders (`meeting_reminders`). Writes check `occurs_at` is a real time
+  of the meeting, and changing a meeting drops answers and skips for times
+  it no longer meets (`db::meetings::forget_lost_times`).
+- **Reminders** come from a loop in `server::spawn_meeting_reminders`,
+  once a minute: claiming the `meeting_reminders` row first is what stops
+  a second server, or a restart, sending them twice. The same loop clears
+  out what's a month past.
+- **Times show in the viewer's zone** (`ui::local_time`), so meeting
+  lists load in the browser, not with the server's render.
+- **Who may:** any member answers; `Permission::Edit` schedules, changes,
+  skips one time or stops a series; cancelling is `Meeting::cancellable_by`
+  (whoever scheduled it, or `Permission::Delete`).
+
 ## Roles
 
 Each member has a role (`board_members.role`, `models::board::Role`), in
@@ -58,9 +85,9 @@ order from least to most:
 
 | Role         | Can                                                         |
 |--------------|-------------------------------------------------------------|
-| Viewer       | read everything, chat, study                                |
-| Collaborator | and add and change spaces, pages, work items, decks         |
-| Editor       | and move things to the trash, restore or delete them        |
+| Viewer       | read everything, chat, talk in voice channels, study, answer meetings |
+| Collaborator | and add and change spaces, pages, work items, decks, meetings |
+| Editor       | and move things to the trash, restore or delete them, cancel any meeting |
 | Admin        | and let people in, change roles, manage channels, make wikis public |
 | Owner        | and make or remove admins. One per board; never changes.    |
 
@@ -74,7 +101,8 @@ comparing roles:
 
 - **Server:** `api::boards::ensure_can(&state, board, user, Permission::X)`
   at the top of the server function. Reads need only `ensure_member`.
-  Viewers may still do what's theirs alone, like studying or chatting.
+  Viewers may still do what's theirs alone, like studying, chatting or
+  talking in voice.
 - **Database:** don't check roles in queries, except where a query is the
   whole check (`db::boards::accept`, `invite`, `decline` take `by` and look
   for an admin or owner row).

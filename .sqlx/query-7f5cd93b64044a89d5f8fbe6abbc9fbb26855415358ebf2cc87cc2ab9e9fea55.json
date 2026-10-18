@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.meeting_id, r.occurs_at, r.answer AS \"answer: Answer\",\n                  u.id AS user_id, u.username, u.avatar_url\n           FROM meeting_rsvps r\n           JOIN board_meetings m ON m.id = r.meeting_id\n           JOIN users u ON u.id = r.user_id\n           -- Not those who've left the board since.\n           JOIN board_members bm ON bm.board_id = m.board_id AND bm.user_id = r.user_id AND bm.joined_at IS NOT NULL\n           WHERE m.board_id = $1 AND r.occurs_at + make_interval(mins => m.duration_minutes) > now()\n           ORDER BY r.answered_at, u.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "meeting_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "occurs_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "answer: Answer",
+        "type_info": {
+          "Custom": {
+            "name": "meeting_answer",
+            "kind": {
+              "Enum": [
+                "going",
+                "maybe",
+                "not_going"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "7f5cd93b64044a89d5f8fbe6abbc9fbb26855415358ebf2cc87cc2ab9e9fea55"
+}

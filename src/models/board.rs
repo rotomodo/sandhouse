@@ -106,9 +106,9 @@ impl Role {
     /// What it adds to the role before it, for the settings page.
     pub fn description(self) -> &'static str {
         match self {
-            Role::Viewer => "Can read everything, chat, and study.",
-            Role::Collaborator => "Can also add and edit pages, work items, spaces and cards, but not delete them.",
-            Role::Editor => "Can also move things to the trash, restore them, and delete them for good.",
+            Role::Viewer => "Can read everything, chat, study, and say whether they're coming to meetings.",
+            Role::Collaborator => "Can also add and edit pages, work items, spaces, cards and meetings, but not delete them.",
+            Role::Editor => "Can also move things to the trash, restore them, delete them for good, and cancel any meeting.",
             Role::Admin => "Can also let people in, change their roles, manage channels and publish wikis.",
             Role::Owner => "Started the board. Can also make and remove admins.",
         }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_meetings m SET repeat_until = $3\n         WHERE m.id = $2 AND m.board_id = $1 AND m.repeat <> 'none'\n           AND EXISTS (SELECT 1 FROM meeting_starts(m.starts_at, m.time_zone, m.repeat, m.repeat_until,\n                                                   $3::timestamptz, $3::timestamptz + interval '1 microsecond'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e78e6026b9c57a41bdc22a6193f5974be1dbda493a7a54cc9354240f6e1fc398"
+}

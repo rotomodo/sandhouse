@@ -1,5 +1,6 @@
 //! The inbox: what happened on your boards (someone asked to join, joined,
-//! invited you, added a work item; a channel piling up), as opposed to
+//! invited you, added a work item or scheduled a meeting; a meeting about
+//! to start; a channel piling up), as opposed to
 //! Messages, which is people writing to you. See `migrations/*_inbox.sql`.
 
 use chrono::{DateTime, Utc};
@@ -23,21 +24,29 @@ pub enum NoticeKind {
     BoardInvite,
     /// `actor` added a work item on a board you're on.
     WorkItem,
+    /// `actor` scheduled a meeting on a board you're on.
+    Meeting,
+    /// A meeting on a board you're on starts soon (no actor).
+    MeetingSoon,
 }
 
 impl NoticeKind {
+    pub const ALL: [NoticeKind; 6] =
+        [Self::MemberJoined, Self::JoinRequest, Self::BoardInvite, Self::WorkItem, Self::Meeting, Self::MeetingSoon];
+
     pub fn slug(self) -> &'static str {
         match self {
             Self::MemberJoined => "member_joined",
             Self::JoinRequest => "join_request",
             Self::BoardInvite => "board_invite",
             Self::WorkItem => "work_item",
+            Self::Meeting => "meeting",
+            Self::MeetingSoon => "meeting_soon",
         }
     }
 
     pub fn from_slug(slug: &str) -> Option<Self> {
-        [Self::MemberJoined, Self::JoinRequest, Self::BoardInvite, Self::WorkItem]
-            .into_iter()
+        Self::ALL.into_iter()
             .find(|kind| kind.slug() == slug)
     }
 }
@@ -53,12 +62,25 @@ pub struct Notice {
     pub actor: Option<PublicUser>,
     /// For `WorkItem`: its number and title.
     pub work_item: Option<(i32, String)>,
+    /// For `Meeting` and `MeetingSoon`.
+    #[serde(default)]
+    pub meeting: Option<MeetingNotice>,
     pub created_at: DateTime<Utc>,
     /// Seen in an inbox opened before.
     pub read: bool,
     /// For a join request or an invite: still waiting on you, so it shows
     /// Accept and Decline.
     pub pending: bool,
+}
+
+/// The meeting a notice is about.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MeetingNotice {
+    pub title: String,
+    /// Which occurrence: for a new meeting, its first.
+    pub occurs_at: DateTime<Utc>,
+    /// Its voice channel, if it has one.
+    pub channel_id: Option<Uuid>,
 }
 
 /// A text channel with more than `BUSY_CHANNEL` messages you haven't read.
@@ -107,7 +129,7 @@ mod tests {
 
     #[test]
     fn kinds_round_trip_through_their_slugs() {
-        for kind in [NoticeKind::MemberJoined, NoticeKind::JoinRequest, NoticeKind::BoardInvite, NoticeKind::WorkItem] {
+        for kind in NoticeKind::ALL {
             assert_eq!(NoticeKind::from_slug(kind.slug()), Some(kind));
         }
         assert_eq!(NoticeKind::from_slug("nope"), None);

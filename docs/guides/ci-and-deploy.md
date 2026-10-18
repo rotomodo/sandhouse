@@ -58,7 +58,10 @@ echo "$TOKEN" | docker login ghcr.io -u <github user> --password-stdin
 ```
 
 Run it next to a `pgvector/pgvector:pg17` database, behind a reverse proxy
-(it has no TLS or rate limiting of its own; see `build/dev/nginx/`).
+(it has no TLS or rate limiting of its own; see `build/dev/nginx/`). The
+proxy must pass websocket upgrades through (`Upgrade` and `Connection`
+headers, as `build/dev/nginx/conf.d/proxy_params.inc` does): voice calls run
+over one. Run a single instance: calls in progress are kept in memory.
 
 Environment (`build/dev/env/.env.example` explains each one):
 
@@ -69,4 +72,6 @@ Environment (`build/dev/env/.env.example` explains each one):
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | For email | Without `SMTP_HOST`, emails are only logged. On DigitalOcean use `SMTP_PORT=2465`: 465 and 587 are blocked |
 | `ADMIN_EMAIL_DOMAIN` | No | Verified accounts at this domain become admins; see [admin.md](admin.md) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google sign-in | Off without them |
+| `VOICE_STUN_URLS` | No | STUN servers for voice calls, comma-separated. Default Google's `stun:stun.l.google.com:19302`; empty for none |
+| `VOICE_TURN_URLS`, `VOICE_TURN_USERNAME`, `VOICE_TURN_PASSWORD` | No | A TURN relay (coturn, say) for calls between browsers that can't reach each other directly; see [voice.md](voice.md) |
 | `RUST_LOG` | No | Default `info` |

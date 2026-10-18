@@ -20,6 +20,7 @@ mod friends;
 mod inbox;
 mod interests;
 mod link_sites;
+mod meetings;
 mod pages;
 mod people;
 mod password_resets;

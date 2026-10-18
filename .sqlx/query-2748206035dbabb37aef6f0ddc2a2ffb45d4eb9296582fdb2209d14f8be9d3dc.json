@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO meeting_skips (meeting_id, occurs_at)\n         SELECT m.id, $3 FROM board_meetings m\n         WHERE m.id = $2 AND m.board_id = $1 AND m.repeat <> 'none'\n           AND EXISTS (SELECT 1 FROM meeting_starts(m.starts_at, m.time_zone, m.repeat, m.repeat_until,\n                                                   $3::timestamptz, $3::timestamptz + interval '1 microsecond'))\n         ON CONFLICT (meeting_id, occurs_at) DO UPDATE SET occurs_at = EXCLUDED.occurs_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2748206035dbabb37aef6f0ddc2a2ffb45d4eb9296582fdb2209d14f8be9d3dc"
+}
