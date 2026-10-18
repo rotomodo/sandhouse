@@ -49,6 +49,9 @@ dioxus = { version = "0.7.10", features = ["fullstack", "router"] }
 # Markdown in board pages and work items, rendered on both sides (see
 # ui::components::markdown).
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+# Equations in that Markdown ($…$, $$…$$), as MathML the browser lays out
+# itself (ui::components::markdown::math).
+pulldown-latex = "0.8"
 serde = { version = "1.0.229", features = ["derive"] }
 # Streams of uploaded files on the server; waiting on several things at
 # once in a voice call's loop (select!) in the browser.

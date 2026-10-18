@@ -10,9 +10,11 @@ use uuid::Uuid;
 use super::page::PageSummary;
 
 /// The Markdown everything on a board is written in: CommonMark plus
-/// tables, strikethrough and task lists.
-pub const MARKDOWN: Options =
-    Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH).union(Options::ENABLE_TASKLISTS);
+/// tables, strikethrough, task lists and equations (`$…$`, `$$…$$`).
+pub const MARKDOWN: Options = Options::ENABLE_TABLES
+    .union(Options::ENABLE_STRIKETHROUGH)
+    .union(Options::ENABLE_TASKLISTS)
+    .union(Options::ENABLE_MATH);
 
 /// A wiki page as it's read: the page, the pages in its wiki (for the
 /// contents down the side and resolving links), and the pages that link to

@@ -12,6 +12,7 @@ mod friend_button;
 pub mod icon;
 mod join_button;
 mod link_icon;
+pub mod editor;
 pub mod markdown;
 mod post_card;
 mod profile_card;

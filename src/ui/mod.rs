@@ -54,6 +54,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/people.css"),
     asset!("/assets/styles/board.css"),
     asset!("/assets/styles/markdown.css"),
+    asset!("/assets/styles/editor.css"),
     asset!("/assets/styles/channel.css"),
     asset!("/assets/styles/work_items.css"),
     asset!("/assets/styles/wiki.css"),
@@ -207,6 +208,9 @@ impl Route {
     }
 }
 
+/// Latin Modern Math (GUST Font License), as pulldown-latex suggests.
+const MATH_FONT: Asset = asset!("/assets/fonts/latinmodern-math.woff2");
+
 #[component]
 pub fn App() -> Element {
     rsx! {
@@ -219,6 +223,11 @@ pub fn App() -> Element {
         document::Link { rel: "icon", r#type: "image/svg+xml", href: components::LOGO }
         for href in STYLESHEETS {
             document::Stylesheet { href: *href }
+        }
+        // Equations' font (see `components::markdown::math`), only fetched
+        // once a page has one, and only if the system hasn't got it.
+        document::Style {
+            "@font-face {{ font-family: 'Latin Modern Math'; src: local('Latin Modern Math'), local('LatinModernMath-Regular'), url({MATH_FONT}) format('woff2'); font-display: swap; }}"
         }
         Themed { Router::<Route> {} }
     }

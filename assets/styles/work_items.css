@@ -340,22 +340,6 @@
 
 .wi-desc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .wi-desc-label { font-size: 13px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
-.wi-desc-input {
-  width: 100%;
-  min-height: 160px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  line-height: 1.55;
-  resize: vertical;
-}
-.wi-desc-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.wi-desc-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.wi-desc-hint { flex: 1; font-size: 12px; color: var(--placeholder); }
 
 .wi-props-panel {
   flex: none;

@@ -1,18 +1,20 @@
 //! `/boards/<id>/items/<number>`: one work item, Plane's peek overview as a
 //! whole pane. Its title and description on the left, written in place
-//! (the description is Markdown, shown rendered until you edit it), and its
+//! (the description is Markdown, shown rendered; click it to type, in the
+//! live editor, `components::editor`), and its
 //! properties down the right: state, priority, who's on it, when it's due,
 //! and who added it when. On phones the properties go underneath.
 //!
-//! Every change saves the whole item straight away (`update_work_item`)
-//! and says so quietly in the header; a failed save puts things back as
+//! Every change saves the whole item straight away (`update_work_item`),
+//! or for the description, a moment after you stop typing and when you
+//! click away, and says so quietly in the header; a failed save puts things back as
 //! they were last saved and says why. "Move to trash" sends it to the
 //! board's trash; opened from there, it says so, with Restore and Delete
 //! for good, and can't be changed until it's put back. Viewers read it
 //! only; the trash is for editors and up.
 
 use chrono::NaiveDate;
-use dioxus::prelude::*;
+use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
 
 use super::{
@@ -31,12 +33,17 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, Markdown, ago,
+            Avatar, ago,
+            editor::LiveEditor,
             icon::{self, Icon},
         },
-        error_text,
+        error_text, sleep,
     },
 };
+
+/// How long after the last keystroke the description saves, in
+/// milliseconds.
+const AUTOSAVE_MS: u32 = 1_200;
 
 /// A clock face: when it was added and changed.
 const CLOCK: &[&str] = &["M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z", "M10 6.5V10l2.5 1.5"];
@@ -260,7 +267,7 @@ fn ItemView(item: WorkItem) -> Element {
                     }
                 }
                 TitleField { editor, saved_title: current.title.clone() }
-                Description { editor, source: current.description.clone() }
+                Description { editor, source: current.description.clone(), editable: editor.can_edit && current.trashed_at.is_none() }
             }
             Properties { editor, item: current }
         }
@@ -405,79 +412,71 @@ fn TitleField(editor: Editor, saved_title: String) -> Element {
     }
 }
 
-/// The description: rendered Markdown, or a box to write it in after Edit.
+/// The description: rendered Markdown that becomes its text where you
+/// click it. Saved a moment after you stop typing, when you click away, and
+/// on leaving the page.
 #[component]
-fn Description(editor: Editor, source: String) -> Element {
-    let mut editing = use_signal(|| false);
-    let mut draft = use_signal(String::new);
+fn Description(editor: Editor, source: String, editable: bool) -> Element {
+    // Typed and not yet sent.
+    let mut draft = use_signal(|| None::<String>);
+    let mut edits = use_signal(|| 0u64);
 
-    let mut start = move || {
-        draft.set(editor.item.peek().description.clone());
-        editing.set(true);
-    };
-    // Stays open if the save is refused (too long, say), so nothing's lost.
     let mut save = move || {
-        let description = draft.read().clone();
-        let unchanged = description == editor.item.peek().description;
-        if unchanged || editor.save(|item| item.description = description) {
-            editing.set(false);
+        let Some(text) = draft.take() else {
+            return;
+        };
+        // Refused (too long, say): kept, to try again with the next change.
+        if text != editor.item.peek().description && !editor.save(|item| item.description = text.clone()) {
+            draft.set(Some(text));
         }
     };
 
-    if editing() {
-        return rsx! {
-            div { class: "wi-desc wi-desc-editing",
-                textarea {
-                    id: "wi-desc-input",
-                    class: "wi-desc-input",
-                    rows: "8",
-                    value: "{draft}",
-                    placeholder: "Add a description… (Markdown works)",
-                    maxlength: WorkItemInput::MAX_DESCRIPTION as i64,
-                    "aria-label": "Description",
-                    onmounted: move |event| async move {
-                        grow("wi-desc-input");
-                        let _ = event.set_focus(true).await;
-                    },
-                    oninput: move |event| {
-                        draft.set(event.value());
-                        grow("wi-desc-input");
-                    },
-                    onkeydown: move |event| {
-                        let mods = event.modifiers();
-                        if event.key() == Key::Enter && (mods.contains(Modifiers::CONTROL) || mods.contains(Modifiers::META)) {
-                            event.prevent_default();
-                            save();
-                        } else if event.key() == Key::Escape {
-                            editing.set(false);
-                        }
-                    },
-                }
-                div { class: "wi-desc-actions",
-                    span { class: "wi-desc-hint", "Markdown works. Ctrl+Enter saves." }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| editing.set(false), "Cancel" }
-                    button { class: "button button-primary button-small", r#type: "button", onclick: move |_| save(), "Save" }
-                }
-            }
+    // Leaving the page with a change not yet saved, or still on its way:
+    // sent from the app's root, as this page's own tasks go with it.
+    use_drop(move || {
+        let typed = draft.try_peek().ok().and_then(|draft| draft.clone());
+        let (Ok(item), Ok(saved)) = (editor.item.try_peek(), editor.saved.try_peek()) else {
+            return;
         };
-    }
+        let description = typed.unwrap_or_else(|| item.description.clone());
+        if description == saved.description || item.trashed_at.is_some() {
+            return;
+        }
+        let mut next = item.clone();
+        next.description = description;
+        let input = WorkItemInput::from_item(&next).trimmed();
+        if input.validate().is_err() {
+            return;
+        }
+        let (board, number) = (editor.board, editor.number);
+        spawn_forever(async move {
+            let _ = api::work_items::update_work_item(board, number, input).await;
+        });
+    });
 
     rsx! {
         div { class: "wi-desc",
             div { class: "wi-desc-head",
                 h2 { class: "wi-desc-label", "Description" }
-                if editor.can_edit {
-                    button {
-                        class: "button button-ghost button-small",
-                        r#type: "button",
-                        "aria-label": "Edit the description",
-                        onclick: move |_| start(),
-                        Icon { paths: icon::PENCIL, size: 14 }
-                        "Edit"
-                    }
-                }
             }
-            Markdown { source, empty: if editor.can_edit { "Add a description…" } else { "No description." } }
+            LiveEditor {
+                id: "wi-desc",
+                source,
+                editable,
+                empty: "No description.",
+                on_change: move |text: String| {
+                    draft.set(Some(text));
+                    edits += 1;
+                    let seen = *edits.peek();
+                    spawn(async move {
+                        sleep(AUTOSAVE_MS).await;
+                        if *edits.peek() == seen {
+                            save();
+                        }
+                    });
+                },
+                on_leave: move |_| save(),
+            }
         }
     }
 }

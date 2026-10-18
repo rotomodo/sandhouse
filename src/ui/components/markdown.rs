@@ -6,9 +6,13 @@
 //! Wiki pages render with a little more (`WikiMarkdown`): ids on headings,
 //! for the "On this page" list, and `[[Page title]]` links to the wiki's
 //! other pages (see `models::wiki`).
+//!
+//! Equations (`$…$`, `$$…$$`) render as MathML (`math`).
+
+mod math;
 
 use dioxus::prelude::*;
-use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
+use pulldown_cmark::{CowStr, Event, LinkType, Parser, Tag, TagEnd, html};
 
 use crate::models::wiki::{self, Piece};
 
@@ -44,11 +48,10 @@ pub fn WikiMarkdown(source: String, links: Vec<(String, String)>, #[props(defaul
     }
 }
 
-/// CommonMark plus tables, strikethrough and task lists, with raw HTML
-/// escaped and unsafe link and image addresses dropped.
+/// CommonMark plus tables, strikethrough, task lists and equations, with
+/// raw HTML escaped and unsafe link and image addresses dropped.
 pub fn to_html(source: &str) -> String {
-    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    let events = Parser::new_ext(source, options).map(safe);
+    let events = Parser::new_ext(source, wiki::MARKDOWN).map(safe).map(equations);
     let mut out = String::new();
     html::push_html(&mut out, events);
     out
@@ -64,7 +67,7 @@ pub fn to_wiki_html(source: &str, links: &[(String, String)]) -> String {
     // links arrive whole.
     let mut text = String::new();
     let (mut in_code, mut in_link) = (0usize, 0usize);
-    for event in Parser::new_ext(source, wiki::MARKDOWN).map(safe) {
+    for event in Parser::new_ext(source, wiki::MARKDOWN).map(safe).map(equations) {
         if let Event::Text(piece) = &event
             && in_code == 0
             && in_link == 0
@@ -175,6 +178,16 @@ fn safe(event: Event<'_>) -> Event<'_> {
     }
 }
 
+/// Equations as MathML (see `math`), which is markup of our own making, so
+/// after `safe`.
+fn equations(event: Event<'_>) -> Event<'_> {
+    match event {
+        Event::InlineMath(tex) => Event::InlineHtml(math::to_mathml(&tex, false).into()),
+        Event::DisplayMath(tex) => Event::InlineHtml(math::to_mathml(&tex, true).into()),
+        other => other,
+    }
+}
+
 /// Web and mail links, and links within the site (`/…`, `#…`, relative);
 /// anything else (`javascript:`, `data:`, …) goes nowhere.
 fn safe_link(url: CowStr<'_>) -> CowStr<'_> {
@@ -219,6 +232,18 @@ mod tests {
         assert!(html.contains("<del>old</del>"));
         assert!(html.contains("<table>"));
         assert!(html.contains("checkbox"));
+    }
+
+    #[test]
+    fn equations_render_inline_and_on_their_own() {
+        let html = to_html("Area $\\pi r^2$, and:\n\n$$\n\\sum_i x_i\n$$\n\nCosts $5 and $6.");
+        assert!(html.contains(r#"<math display="inline">"#), "{html}");
+        assert!(html.contains(r#"<math display="block">"#), "{html}");
+        // Prices aren't equations.
+        assert!(html.contains("Costs $5 and $6."), "{html}");
+        // Nor is anything in code.
+        assert!(to_html("`$x$`").contains("<code>$x$</code>"));
+        assert!(to_wiki_html("$x$ and [[Home]]", &[]).contains("<math"));
     }
 
     #[test]

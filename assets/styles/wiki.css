@@ -178,7 +178,7 @@
 .wk-status-failed { color: var(--down); }
 .wk-meta .wk-text-button { margin-left: auto; }
 
-/* Small text buttons: Edit, Preview, Add a page inside. */
+/* Small text buttons: Add a page inside, history's Restore. */
 .wk-text-button {
   display: inline-flex;
   align-items: center;
@@ -199,80 +199,8 @@
 .wk-text-button:disabled { opacity: 0.5; cursor: default; }
 .wk-text-button-on, .wk-text-button-on:hover { background: var(--accent-soft); color: var(--accent); }
 
-/* The formatting toolbar, stuck to the top of the pane as you scroll. */
-.wk-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0 -8px 12px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-raised);
-}
-.wk-tool-group { display: flex; align-items: center; gap: 2px; }
-.wk-tool-group + .wk-tool-group { padding-left: 4px; border-left: 1px solid var(--border); }
-.wk-tool {
-  display: grid;
-  place-items: center;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 4px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.wk-tool:hover:not(:disabled) { background: var(--layer-hover); color: var(--text); }
-.wk-tool:focus-visible { outline: 2px solid var(--accent); }
-.wk-tool:disabled { opacity: 0.4; cursor: default; }
-.wk-tool-text { font-size: 12px; font-weight: 700; }
-.wk-toolbar-end { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-
 .wk-body { min-height: 160px; }
 
-/* The textarea, sized to its text (wiki_page.rs grows it by script where
-   field-sizing isn't supported). Sized like the rendered body, so
-   switching modes doesn't jump. */
-.wk-editor {
-  display: block;
-  width: 100%;
-  min-height: 320px;
-  padding: 0;
-  border: none;
-  outline: none;
-  resize: none;
-  overflow: hidden;
-  field-sizing: content;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: 15px;
-  line-height: 1.7;
-  tab-size: 4;
-}
-.wk-editor::placeholder { color: var(--placeholder); opacity: 1; }
-
-/* An empty page, in view mode: click anywhere to start. */
-.wk-start {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--placeholder);
-  font: inherit;
-  font-size: 15px;
-  text-align: left;
-  cursor: text;
-}
-.wk-start:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
 
 .wk-children { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); }
 .wk-children h2 { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--placeholder); }

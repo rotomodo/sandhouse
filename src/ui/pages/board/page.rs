@@ -1,17 +1,18 @@
 //! `/boards/<id>/pages/<page>`: one page of a space (pages, a wiki's, a
 //! study space's notes), to read and to edit, Notion style.
-//! The title is always editable; the body reads as rendered Markdown until
-//! you click Edit (or anywhere on an empty page), which swaps in a textarea
-//! with a small formatting toolbar and a preview.
+//! The title is always editable, and so is the body: it reads as rendered
+//! Markdown, and clicking any of it types there (the live editor,
+//! `components::editor`, with `/` commands, a + on each block and a
+//! formatting menu on right-click).
 //!
-//! Edits save themselves a moment after you stop typing, and on Done,
-//! Ctrl/Cmd+S and leaving the page, one save at a time. There's no
+//! Edits save themselves a moment after you stop typing, and on clicking
+//! away, Ctrl/Cmd+S and leaving the page, one save at a time. There's no
 //! collaborative editing: whoever saves last wins, and someone else's
 //! changes made while you have the page open are overwritten by your next
 //! save (see `api::pages::save_page`). Every stretch of editing is kept,
 //! though, in the page's history (`history.rs`).
 //!
-//! Viewers read it only: the title can't be typed in, and there's no Edit.
+//! Viewers read it only: the title can't be typed in, nor the body.
 
 use chrono::{DateTime, Utc};
 use dioxus::{core::spawn_forever, prelude::*};
@@ -32,9 +33,9 @@ use crate::{
     ui::{
         Route,
         components::{
-            Markdown, ago,
+            ago,
+            editor::LiveEditor,
             icon::{self, Icon},
-            markdown::WikiMarkdown,
         },
         error_text, sleep,
     },
@@ -43,9 +44,9 @@ use crate::{
 /// How long after the last keystroke an edit saves, in milliseconds.
 const AUTOSAVE_MS: u32 = 1_200;
 
-/// The body's textarea and the title's input, for the scripts below.
-const EDITOR_ID: &str = "wk-editor";
+/// The title's input, and the body's editor.
 const TITLE_ID: &str = "wk-title";
+const BODY_ID: &str = "wk-body";
 
 #[component]
 pub fn PageView(id: Uuid, page: Uuid) -> Element {
@@ -268,8 +269,8 @@ fn PageEditor(page: Page) -> Element {
         nav: ctx.nav,
     };
     let (mut title, mut body) = (draft.title, draft.body);
-    let mut editing = use_signal(|| false);
-    let mut preview = use_signal(|| false);
+    // Bumped by Enter in the title, to go on to the body.
+    let mut to_body = use_signal(|| 0u64);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
 
@@ -299,28 +300,6 @@ fn PageEditor(page: Page) -> Element {
             document::eval(&format!("document.getElementById('{TITLE_ID}')?.focus();"));
         }
     });
-
-    // The textarea grows with what's in it.
-    use_effect(move || {
-        let _ = body.read();
-        if editing() && !preview() {
-            document::eval(GROW_JS);
-        }
-    });
-
-    let mut start_editing = move || {
-        if !can_edit {
-            return;
-        }
-        editing.set(true);
-        preview.set(false);
-        document::eval(FOCUS_EDITOR_JS);
-    };
-    let mut done = move || {
-        draft.save();
-        editing.set(false);
-        preview.set(false);
-    };
 
     let mut add_subpage = move |parent: Uuid| {
         if busy() {
@@ -387,7 +366,6 @@ fn PageEditor(page: Page) -> Element {
         SaveState::Failed(err) => format!("Couldn't save: {err}"),
     };
     let failed = matches!(*draft.state.read(), SaveState::Failed(_));
-    let empty = body.read().trim().is_empty();
     let source = body.read().clone();
     let mid = trail.len().saturating_sub(1);
 
@@ -471,112 +449,30 @@ fn PageEditor(page: Page) -> Element {
                     },
                     // Enter goes on to the body, as in Notion.
                     onkeydown: move |event| {
-                        if event.key() == Key::Enter {
+                        if event.key() == Key::Enter && can_edit {
                             event.prevent_default();
-                            start_editing();
+                            to_body += 1;
                         }
                     },
                 }
                 div { class: "wk-meta",
                     span { class: "wk-byline", "{byline}" }
                     span { class: if failed { "wk-status wk-status-failed" } else { "wk-status" }, role: "status", "{status}" }
-                    if !editing() && can_edit {
-                        button { class: "wk-text-button", r#type: "button", onclick: move |_| start_editing(),
-                            Icon { paths: icon::PENCIL, size: 14 }
-                            "Edit"
-                        }
-                    }
                 }
 
-                if editing() {
-                    div { class: "wk-toolbar", role: "toolbar", "aria-label": "Formatting",
-                        for group in TOOL_GROUPS {
-                            div { class: "wk-tool-group",
-                                for format in group.iter().copied() {
-                                    button {
-                                        class: "wk-tool",
-                                        r#type: "button",
-                                        title: "{format.hint()}",
-                                        "aria-label": "{format.label()}",
-                                        disabled: preview(),
-                                        // Keeps the textarea's focus and selection.
-                                        onmousedown: |event| event.prevent_default(),
-                                        onclick: move |_| async move { apply_format(format).await },
-                                        {
-                                            match format.icon() {
-                                                Some(paths) => rsx! { Icon { paths, size: 16 } },
-                                                None => rsx! { span { class: "wk-tool-text", "{format.text()}" } },
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        div { class: "wk-toolbar-end",
-                            button {
-                                class: if preview() { "wk-text-button wk-text-button-on" } else { "wk-text-button" },
-                                r#type: "button",
-                                "aria-pressed": preview(),
-                                onclick: move |_| preview.toggle(),
-                                Icon { paths: EYE, size: 14 }
-                                "Preview"
-                            }
-                            button { class: "button button-primary button-small", r#type: "button", onclick: move |_| done(), "Done" }
-                        }
-                    }
-                    if preview() {
-                        div { class: "wk-body",
-                            if is_wiki {
-                                WikiMarkdown { source, links: links.clone(), empty: "Nothing to preview yet." }
-                            } else {
-                                Markdown { source, empty: "Nothing to preview yet." }
-                            }
-                        }
-                    } else {
-                        textarea {
-                            id: EDITOR_ID,
-                            class: "wk-editor",
-                            value: "{body}",
-                            placeholder: "Write in Markdown: # for a heading, - for a list, **bold**, [links](https://…)",
-                            maxlength: Page::MAX_BODY as i64,
-                            spellcheck: true,
-                            "aria-label": "Page body, in Markdown",
-                            oninput: move |event| {
-                                body.set(event.value());
-                                draft.edited();
-                            },
-                            onkeydown: move |event: KeyboardEvent| {
-                                if event.key() == Key::Escape {
-                                    done();
-                                    return;
-                                }
-                                if !command(&event) {
-                                    return;
-                                }
-                                let format = match event.key() {
-                                    Key::Character(c) if c.eq_ignore_ascii_case("b") => Format::Bold,
-                                    Key::Character(c) if c.eq_ignore_ascii_case("i") => Format::Italic,
-                                    Key::Character(c) if c.eq_ignore_ascii_case("k") => Format::Link,
-                                    _ => return,
-                                };
-                                event.prevent_default();
-                                spawn(apply_format(format));
-                            },
-                        }
-                    }
-                } else if empty && can_edit {
-                    button { class: "wk-body wk-start", r#type: "button", onclick: move |_| start_editing(),
-                        "This page is empty. Click here to start writing: notes, a plan, a checklist. Markdown works."
-                    }
-                } else if empty {
-                    p { class: "wk-body wk-start", "Nothing's been written here yet." }
-                } else {
-                    div { class: "wk-body",
-                        if is_wiki {
-                            WikiMarkdown { source, links: links.clone() }
-                        } else {
-                            Markdown { source }
-                        }
+                div { class: "wk-body",
+                    LiveEditor {
+                        id: BODY_ID,
+                        source,
+                        editable: can_edit,
+                        wiki_links: is_wiki.then(|| links.clone()),
+                        empty: "Nothing's been written here yet.",
+                        start: to_body,
+                        on_change: move |text: String| {
+                            body.set(text);
+                            draft.edited();
+                        },
+                        on_leave: move |_| draft.save(),
                     }
                 }
 
@@ -618,74 +514,6 @@ fn PageEditor(page: Page) -> Element {
 fn command(event: &KeyboardEvent) -> bool {
     let modifiers = event.modifiers();
     modifiers.contains(Modifiers::CONTROL) || modifiers.contains(Modifiers::META)
-}
-
-/// Grows the textarea to fit, where CSS's `field-sizing` can't, keeping the
-/// scroll position (setting the height to `auto` would jump it).
-const GROW_JS: &str = "requestAnimationFrame(() => {
-    const el = document.getElementById('wk-editor');
-    if (!el || (window.CSS && CSS.supports('field-sizing', 'content'))) return;
-    const box = el.closest('.bw-scroll');
-    const top = box ? box.scrollTop : 0;
-    const y = window.scrollY;
-    el.style.height = 'auto';
-    el.style.height = el.scrollHeight + 'px';
-    if (box) box.scrollTop = top;
-    window.scrollTo(window.scrollX, y);
-});";
-
-/// Focuses the textarea, with the cursor at the end, once it's been drawn.
-const FOCUS_EDITOR_JS: &str = "let tries = 0;
-(function focus() {
-    const el = document.getElementById('wk-editor');
-    if (el) {
-        el.focus({ preventScroll: true });
-        el.setSelectionRange(el.value.length, el.value.length);
-    } else if (tries++ < 20) {
-        requestAnimationFrame(focus);
-    }
-})();";
-
-/// The textarea's text and selection (in UTF-16 units, as JS counts).
-const READ_SELECTION_JS: &str = "const el = document.getElementById('wk-editor');
-if (!el) return null;
-return [el.value, el.selectionStart, el.selectionEnd];";
-
-/// Replaces part of the textarea's text and selects, as `Edit` says. Goes
-/// through `insertText` where it can, so Ctrl+Z undoes it; either way it
-/// fires `input`, which updates the draft like typing would.
-const APPLY_EDIT_JS: &str = "const [start, end, text, a, b] = await dioxus.recv();
-const el = document.getElementById('wk-editor');
-if (!el) return;
-el.focus();
-el.setSelectionRange(start, end);
-let done = false;
-if (text) {
-    try { done = document.execCommand('insertText', false, text); } catch (_) {}
-}
-if (!done) {
-    el.setRangeText(text, start, end);
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-}
-el.setSelectionRange(a, b);";
-
-/// Applies a toolbar button to the textarea's selection.
-async fn apply_format(format: Format) {
-    let Ok(Some((text, a, b))) = document::eval(READ_SELECTION_JS).join::<Option<(String, usize, usize)>>().await else {
-        return;
-    };
-    let start = utf16_to_byte(&text, a.min(b));
-    let end = utf16_to_byte(&text, a.max(b));
-    let edit = format_edit(&text, start, end, format);
-    let after = edit.apply(&text);
-    let args = (
-        byte_to_utf16(&text, edit.start),
-        byte_to_utf16(&text, edit.end),
-        edit.insert,
-        byte_to_utf16(&after, edit.select.0),
-        byte_to_utf16(&after, edit.select.1),
-    );
-    let _ = document::eval(APPLY_EDIT_JS).send(args);
 }
 
 /// What the trash button says it does.
@@ -732,443 +560,9 @@ fn count_descendants(pages: &[PageSummary], page: Uuid) -> usize {
     found.len()
 }
 
-// ---- The formatting toolbar ----
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Format {
-    H1,
-    H2,
-    Bold,
-    Italic,
-    Bullets,
-    Checklist,
-    Quote,
-    Code,
-    Link,
-}
-
-/// The toolbar's buttons, in groups with a gap between.
-const TOOL_GROUPS: [&[Format]; 4] = [
-    &[Format::H1, Format::H2],
-    &[Format::Bold, Format::Italic],
-    &[Format::Bullets, Format::Checklist, Format::Quote],
-    &[Format::Code, Format::Link],
-];
-
-impl Format {
-    fn label(self) -> &'static str {
-        match self {
-            Format::H1 => "Heading",
-            Format::H2 => "Subheading",
-            Format::Bold => "Bold",
-            Format::Italic => "Italic",
-            Format::Bullets => "Bulleted list",
-            Format::Checklist => "Checklist",
-            Format::Quote => "Quote",
-            Format::Code => "Code",
-            Format::Link => "Link",
-        }
-    }
-
-    /// The tooltip: the label, and its shortcut if it has one.
-    fn hint(self) -> String {
-        match self {
-            Format::Bold => "Bold (Ctrl+B)".to_owned(),
-            Format::Italic => "Italic (Ctrl+I)".to_owned(),
-            Format::Link => "Link (Ctrl+K)".to_owned(),
-            other => other.label().to_owned(),
-        }
-    }
-
-    fn icon(self) -> Option<&'static [&'static str]> {
-        match self {
-            Format::H1 | Format::H2 => None,
-            Format::Bold => Some(BOLD),
-            Format::Italic => Some(ITALIC),
-            Format::Bullets => Some(icon::LIST),
-            Format::Checklist => Some(CHECKLIST),
-            Format::Quote => Some(QUOTE),
-            Format::Code => Some(CODE),
-            Format::Link => Some(LINK),
-        }
-    }
-
-    /// The text on buttons without an icon.
-    fn text(self) -> &'static str {
-        match self {
-            Format::H1 => "H1",
-            Format::H2 => "H2",
-            _ => "",
-        }
-    }
-}
-
-// Toolbar icons, on `Icon`'s 20×20 grid.
-const BOLD: &[&str] = &["M6 4h4.75a3 3 0 0 1 0 6H6Z", "M6 10h5.5a3 3 0 0 1 0 6H6Z"];
-const ITALIC: &[&str] = &["M9 4h6", "M5 16h6", "M12 4 8 16"];
-const CHECKLIST: &[&str] = &["M3 5.5 4.5 7 7.5 4", "M3.5 12h4v4h-4Z", "M10.5 5.5h6", "M10.5 14h6"];
-const QUOTE: &[&str] = &["M4.5 4.5v11", "M8.5 6.5h7", "M8.5 10h7", "M8.5 13.5h4.5"];
-const CODE: &[&str] = &["M7 6 3 10l4 4", "M13 6l4 4-4 4"];
-const LINK: &[&str] = &[
-    "M8.5 11.5a3 3 0 0 0 4.24 0l2.5-2.5a3 3 0 0 0-4.24-4.24l-.75.75",
-    "M11.5 8.5a3 3 0 0 0-4.24 0l-2.5 2.5a3 3 0 0 0 4.24 4.24l.75-.75",
-];
-const EYE: &[&str] = &[
-    "M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10Z",
-    "M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
-];
-
-/// A change to the body: `start..end` (byte offsets) becomes `insert`, and
-/// then `select` (byte offsets in the new text) is selected.
-#[derive(Debug, PartialEq)]
-struct Edit {
-    start: usize,
-    end: usize,
-    insert: String,
-    select: (usize, usize),
-}
-
-impl Edit {
-    fn apply(&self, text: &str) -> String {
-        format!("{}{}{}", &text[..self.start], self.insert, &text[self.end..])
-    }
-}
-
-/// What a toolbar button does to `text` with `start..end` selected (byte
-/// offsets on character boundaries). Each one is a toggle: pressing it
-/// again takes the formatting off.
-fn format_edit(text: &str, start: usize, end: usize, format: Format) -> Edit {
-    let end = end.min(text.len());
-    let start = start.min(end);
-    match format {
-        Format::H1 => line_edit(text, start, end, LineKind::Heading(1)),
-        Format::H2 => line_edit(text, start, end, LineKind::Heading(2)),
-        Format::Bullets => line_edit(text, start, end, LineKind::Bullet),
-        Format::Checklist => line_edit(text, start, end, LineKind::Task),
-        Format::Quote => line_edit(text, start, end, LineKind::Quote),
-        Format::Bold => wrap_edit(text, start, end, "**"),
-        Format::Italic => wrap_edit(text, start, end, "_"),
-        Format::Code if text[start..end].contains('\n') => fence_edit(text, start, end),
-        Format::Code => wrap_edit(text, start, end, "`"),
-        Format::Link => link_edit(text, start, end),
-    }
-}
-
-/// Puts `mark` either side of the selection (or takes it off, if it's
-/// there already). Spaces at the selection's ends stay outside, since
-/// `** bold**` isn't bold.
-fn wrap_edit(text: &str, start: usize, end: usize, mark: &str) -> Edit {
-    let m = mark.len();
-    let selected = &text[start..end];
-    if text[..start].ends_with(mark) && text[end..].starts_with(mark) {
-        return Edit { start: start - m, end: end + m, insert: selected.to_owned(), select: (start - m, end - m) };
-    }
-    if selected.len() >= 2 * m && selected.starts_with(mark) && selected.ends_with(mark) {
-        let inner = &selected[m..selected.len() - m];
-        return Edit { start, end, insert: inner.to_owned(), select: (start, start + inner.len()) };
-    }
-    let core = selected.trim();
-    if core.is_empty() {
-        let at = end;
-        return Edit { start: at, end: at, insert: format!("{mark}{mark}"), select: (at + m, at + m) };
-    }
-    let s = start + (selected.len() - selected.trim_start().len());
-    let e = s + core.len();
-    Edit { start: s, end: e, insert: format!("{mark}{core}{mark}"), select: (s + m, s + m + core.len()) }
-}
-
-/// A link: the selection becomes its text, with the address selected to
-/// type over; a selected address becomes the address instead.
-fn link_edit(text: &str, start: usize, end: usize) -> Edit {
-    let selected = &text[start..end];
-    let core = selected.trim();
-    let (s, e) = match core.is_empty() {
-        true => (end, end),
-        false => {
-            let s = start + (selected.len() - selected.trim_start().len());
-            (s, s + core.len())
-        }
-    };
-    if core.starts_with("http://") || core.starts_with("https://") {
-        let insert = format!("[link text]({core})");
-        return Edit { start: s, end: e, insert, select: (s + 1, s + 1 + "link text".len()) };
-    }
-    let label = if core.is_empty() { "link text" } else { core };
-    let insert = format!("[{label}](https://)");
-    let url_at = s + 1 + label.len() + 2;
-    match core.is_empty() {
-        true => Edit { start: s, end: e, insert, select: (s + 1, s + 1 + label.len()) },
-        false => Edit { start: s, end: e, insert, select: (url_at, url_at + "https://".len()) },
-    }
-}
-
-/// The whole lines the selection touches: `start..end` of the text.
-fn line_span(text: &str, start: usize, end: usize) -> (usize, usize) {
-    // A selection ending just after a line break doesn't take in the next
-    // line.
-    let end = if end > start && text[..end].ends_with('\n') { end - 1 } else { end };
-    let from = text[..start].rfind('\n').map_or(0, |i| i + 1);
-    let to = text[end..].find('\n').map_or(text.len(), |i| end + i);
-    (from, to.max(from))
-}
-
-/// A fenced code block around the lines selected, or not, if they're one
-/// already.
-fn fence_edit(text: &str, start: usize, end: usize) -> Edit {
-    let (from, to) = line_span(text, start, end);
-    let block = &text[from..to];
-    let lines: Vec<&str> = block.split('\n').collect();
-    if lines.len() >= 2 && lines[0].trim_start().starts_with("```") && lines[lines.len() - 1].trim() == "```" {
-        let inner = lines[1..lines.len() - 1].join("\n");
-        let len = inner.len();
-        return Edit { start: from, end: to, insert: inner, select: (from, from + len) };
-    }
-    let insert = format!("```\n{block}\n```");
-    Edit { start: from, end: to, insert, select: (from + 4, from + 4 + block.len()) }
-}
-
-/// What a line-level button puts at the start of each line.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum LineKind {
-    Heading(usize),
-    Bullet,
-    Task,
-    Quote,
-}
-
-impl LineKind {
-    fn prefix(self) -> String {
-        match self {
-            LineKind::Heading(level) => format!("{} ", "#".repeat(level)),
-            LineKind::Bullet => "- ".to_owned(),
-            LineKind::Task => "- [ ] ".to_owned(),
-            LineKind::Quote => "> ".to_owned(),
-        }
-    }
-
-    /// How much of `line` (after its indent) is this kind's prefix, if it
-    /// has it.
-    fn found(self, line: &str) -> Option<usize> {
-        match self {
-            LineKind::Heading(level) => {
-                let hashes = line.len() - line.trim_start_matches('#').len();
-                (hashes == level && line[hashes..].starts_with(' ')).then_some(level + 1)
-            }
-            LineKind::Bullet if task_prefix(line).is_some() => None,
-            LineKind::Bullet => bullet_prefix(line),
-            LineKind::Task => task_prefix(line),
-            LineKind::Quote => line.starts_with("> ").then_some(2).or(line.starts_with('>').then_some(1)),
-        }
-    }
-
-    /// The prefix another kind has that this one replaces (a heading's
-    /// level, a bullet turning into a task or back), so they don't stack.
-    fn replaces(self, line: &str) -> usize {
-        match self {
-            LineKind::Heading(_) => {
-                let hashes = line.len() - line.trim_start_matches('#').len();
-                if (1..=6).contains(&hashes) && line[hashes..].starts_with(' ') { hashes + 1 } else { 0 }
-            }
-            LineKind::Bullet | LineKind::Task => task_prefix(line).or(bullet_prefix(line)).unwrap_or(0),
-            LineKind::Quote => 0,
-        }
-    }
-}
-
-fn bullet_prefix(line: &str) -> Option<usize> {
-    (line.starts_with("- ") || line.starts_with("* ") || line.starts_with("+ ")).then_some(2)
-}
-
-fn task_prefix(line: &str) -> Option<usize> {
-    let rest = line.get(2..)?;
-    let bullet = bullet_prefix(line).is_some();
-    (bullet && (rest.starts_with("[ ] ") || rest.starts_with("[x] ") || rest.starts_with("[X] "))).then_some(6)
-}
-
-/// Adds `kind`'s prefix to each line the selection touches, or, if they
-/// all have it already, takes it off. Blank lines in a multi-line
-/// selection are left alone. The selection moves with the text.
-fn line_edit(text: &str, start: usize, end: usize, kind: LineKind) -> Edit {
-    let (from, to) = line_span(text, start, end);
-    let lines: Vec<&str> = text[from..to].split('\n').collect();
-    let single = lines.len() == 1;
-    let touched = |line: &str| single || !line.trim().is_empty();
-    let indent = |line: &str| line.len() - line.trim_start_matches([' ', '\t']).len();
-    let all_have = lines.iter().filter(|line| touched(line)).all(|line| kind.found(&line[indent(line)..]).is_some());
-
-    // Per line: where it starts (old and new), its indent, and how many
-    // bytes of prefix went for how many came.
-    let mut changes = Vec::with_capacity(lines.len());
-    let mut insert = String::with_capacity(to - from + lines.len() * 6);
-    let mut old_at = from;
-    for (i, line) in lines.iter().enumerate() {
-        if i > 0 {
-            insert.push('\n');
-        }
-        let ind = indent(line);
-        let rest = &line[ind..];
-        let (removed, added) = match (touched(line), all_have) {
-            (false, _) => (0, String::new()),
-            (true, true) => (kind.found(rest).unwrap_or(0), String::new()),
-            (true, false) => (kind.replaces(rest), kind.prefix()),
-        };
-        changes.push((old_at, line.len(), from + insert.len(), ind, removed, added.len()));
-        insert.push_str(&line[..ind]);
-        insert.push_str(&added);
-        insert.push_str(&rest[removed..]);
-        old_at += line.len() + 1;
-    }
-
-    // Where a position ends up. At the very start of a line's text, a
-    // cursor goes after a new prefix, while a selection's start stays put.
-    let map = |pos: usize, after_prefix: bool| {
-        let &(old, _, new, ind, removed, added) = changes
-            .iter()
-            .find(|(old, len, ..)| pos >= *old && pos <= old + len)
-            .unwrap_or(&changes[changes.len() - 1]);
-        let rel = pos - old;
-        let moved = if rel < ind || (rel == ind && !after_prefix) {
-            rel
-        } else if rel <= ind + removed {
-            ind + added
-        } else {
-            rel - removed + added
-        };
-        new + moved
-    };
-    let select = match start == end {
-        true => (map(start, true), map(start, true)),
-        false => (map(start, false), map(end, true)),
-    };
-    Edit { start: from, end: to, select, insert }
-}
-
-/// A JS (UTF-16) offset into `text` as a byte offset.
-fn utf16_to_byte(text: &str, units: usize) -> usize {
-    let mut counted = 0;
-    for (i, c) in text.char_indices() {
-        if counted >= units {
-            return i;
-        }
-        counted += c.len_utf16();
-    }
-    text.len()
-}
-
-/// A byte offset into `text` as a JS (UTF-16) one.
-fn byte_to_utf16(text: &str, byte: usize) -> usize {
-    text.get(..byte).map_or_else(|| text.encode_utf16().count(), |head| head.encode_utf16().count())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Runs a button on `marked`, where `[` and `]` mark the selection (or
-    /// `|` the cursor), and returns the result marked the same way.
-    fn run(marked: &str, format: Format) -> String {
-        let (text, start, end) = unmark(marked);
-        let edit = format_edit(&text, start, end, format);
-        let out = edit.apply(&text);
-        let (a, b) = edit.select;
-        if a == b { format!("{}|{}", &out[..a], &out[a..]) } else { format!("{}[{}]{}", &out[..a], &out[a..b], &out[b..]) }
-    }
-
-    fn unmark(marked: &str) -> (String, usize, usize) {
-        if let Some(at) = marked.find('|') {
-            return (marked.replacen('|', "", 1), at, at);
-        }
-        let start = marked.find('[').unwrap();
-        let end = marked.find(']').unwrap() - 1;
-        (marked.replacen('[', "", 1).replacen(']', "", 1), start, end)
-    }
-
-    #[test]
-    fn bold_wraps_and_unwraps() {
-        assert_eq!(run("a [word] b", Format::Bold), "a **[word]** b");
-        assert_eq!(run("a **[word]** b", Format::Bold), "a [word] b");
-        assert_eq!(run("a [**word**] b", Format::Bold), "a [word] b");
-        assert_eq!(run("a[ word ]b", Format::Bold), "a **[word]** b");
-        assert_eq!(run("a |b", Format::Bold), "a **|**b");
-    }
-
-    #[test]
-    fn italic_and_inline_code_wrap() {
-        assert_eq!(run("[x]", Format::Italic), "_[x]_");
-        assert_eq!(run("run [cargo test]", Format::Code), "run `[cargo test]`");
-        assert_eq!(run("|", Format::Code), "`|`");
-    }
-
-    #[test]
-    fn code_over_lines_is_a_fenced_block() {
-        assert_eq!(run("[a\nb]", Format::Code), "```\n[a\nb]\n```");
-        assert_eq!(run("[```\na\nb\n```]", Format::Code), "[a\nb]");
-    }
-
-    #[test]
-    fn headings_toggle_and_replace_each_other() {
-        assert_eq!(run("Ti|tle", Format::H1), "# Ti|tle");
-        assert_eq!(run("# Ti|tle", Format::H1), "Ti|tle");
-        assert_eq!(run("# Ti|tle", Format::H2), "## Ti|tle");
-        assert_eq!(run("|", Format::H2), "## |");
-        assert_eq!(run("one\nt|wo\nthree", Format::H1), "one\n# t|wo\nthree");
-    }
-
-    #[test]
-    fn lists_cover_every_line_selected() {
-        assert_eq!(run("[a\nb]", Format::Bullets), "[- a\n- b]");
-        assert_eq!(run("[- a\n- b]", Format::Bullets), "[a\nb]");
-        assert_eq!(run("[a\n\nb]", Format::Bullets), "[- a\n\n- b]");
-        assert_eq!(run("[- a\nb]", Format::Bullets), "[- a\n- b]");
-        assert_eq!(run("  in|dented", Format::Bullets), "  - in|dented");
-    }
-
-    #[test]
-    fn checklists_turn_bullets_into_tasks_and_back() {
-        assert_eq!(run("- bu|y milk", Format::Checklist), "- [ ] bu|y milk");
-        assert_eq!(run("- [x] bu|y milk", Format::Checklist), "bu|y milk");
-        assert_eq!(run("- [ ] bu|y milk", Format::Bullets), "- bu|y milk");
-        assert_eq!(run("|", Format::Checklist), "- [ ] |");
-    }
-
-    #[test]
-    fn quotes_toggle() {
-        assert_eq!(run("[said]", Format::Quote), "[> said]");
-        assert_eq!(run("> sa|id", Format::Quote), "sa|id");
-        // The cursor in the removed prefix lands at the line's start.
-        assert_eq!(run(">| said", Format::Quote), "|said");
-    }
-
-    #[test]
-    fn a_selection_ending_at_a_line_break_skips_the_next_line() {
-        assert_eq!(run("[a\n]b", Format::Quote), "[> a\n]b");
-    }
-
-    #[test]
-    fn links_select_what_to_type_next() {
-        assert_eq!(run("see [docs] now", Format::Link), "see [docs]([https://]) now");
-        assert_eq!(run("|", Format::Link), "[[link text]](https://)");
-        assert_eq!(run("[https://x.dev]", Format::Link), "[[link text]](https://x.dev)");
-    }
-
-    #[test]
-    fn offsets_convert_between_js_and_rust() {
-        let text = "é😀a";
-        // é is 1 UTF-16 unit and 2 bytes; 😀 is 2 units and 4 bytes.
-        assert_eq!(utf16_to_byte(text, 0), 0);
-        assert_eq!(utf16_to_byte(text, 1), 2);
-        assert_eq!(utf16_to_byte(text, 3), 6);
-        assert_eq!(utf16_to_byte(text, 4), 7);
-        assert_eq!(utf16_to_byte(text, 99), 7);
-        assert_eq!(byte_to_utf16(text, 6), 3);
-        assert_eq!(byte_to_utf16(text, 7), 4);
-    }
-
-    #[test]
-    fn non_ascii_text_formats_on_boundaries() {
-        assert_eq!(run("é [😀] a", Format::Bold), "é **[😀]** a");
-        assert_eq!(run("é|😀", Format::H1), "# é|😀");
-    }
 
     fn page(id: u128, parent: Option<u128>) -> PageSummary {
         PageSummary {
