@@ -258,8 +258,27 @@ pub(crate) async fn new_page(ctx: BoardCtx, space: Uuid, parent: Option<Uuid>) -
 
 #[component]
 pub fn BoardLayout(id: Uuid) -> Element {
+    // One loader per board, keyed, so switching boards starts over. With
+    // one loader for all of them, the old board's frame (side panel and
+    // context) rendered once more under the new board's address before the
+    // new one started loading, and the page for the new address showed the
+    // old board's contents. Its own boundary, so the rail stays up while
+    // the new board loads.
+    rsx! {
+        SuspenseBoundary {
+            fallback: |_| rsx! {
+                TopBar {}
+                p { class: "feed-note", "Loading…" }
+            },
+            BoardLoader { key: "{id}", id }
+        }
+    }
+}
+
+#[component]
+fn BoardLoader(id: Uuid) -> Element {
     // Rendered on the server, so a shared link arrives filled in.
-    let loaded = use_server_future(use_reactive!(|id| async move {
+    let loaded = use_server_future(move || async move {
         let board = api::boards::get_board(id)
             .await
             .map_err(|err| (err.status == StatusCode::NOT_FOUND, error_text(&err)))?;
@@ -268,7 +287,7 @@ pub fn BoardLayout(id: Uuid) -> Element {
             false => None,
         };
         Ok::<_, (bool, String)>((board, nav))
-    }))?;
+    })?;
 
     // Members get the board's own top bar (`BoardFrame`); everyone else the
     // usual one.
