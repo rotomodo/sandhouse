@@ -68,6 +68,14 @@ pub fn SignUp(error: String) -> Element {
                 "Already have an account? "
                 Link { to: Route::SignIn { error: String::new() }, "Sign in" }
             }
+            // Covers Google as well as the form: both make an account here.
+            p { class: "auth-legal",
+                "By creating an account, you agree to the "
+                Link { to: Route::Terms {}, "Terms of service" }
+                " and "
+                Link { to: Route::Privacy {}, "Privacy policy" }
+                "."
+            }
         }
     }
 }

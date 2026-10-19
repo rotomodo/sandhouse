@@ -1,8 +1,8 @@
 # Privacy policy
 
-*Last updated October 18, 2026*
+*Last updated October 19, 2026*
 
-SandHouse is run by Rotomodo ("we"). This page says what we collect when you use SandHouse, who can see it, and how long we keep it. Questions go to [support@rotomodo.com](mailto:support@rotomodo.com).
+SandHouse is run by Rotomodo ("we"). This page says what we collect when you use SandHouse, who can see it, and how long we keep it. Using SandHouse is also covered by our [terms of service](/terms). Questions go to [support@rotomodo.com](mailto:support@rotomodo.com).
 
 The short version: we keep what you give us so the site can work, we use your activity on SandHouse to suggest posts and people, and we don't sell your data, show ads, or use analytics or tracking scripts.
 
@@ -47,7 +47,7 @@ If you write to us with the contact form, we get your message and the email addr
 
 - **No cookies besides sign-in.** The only cookies are the one that keeps you signed in (for up to 30 days) and a short-lived one used while you sign in with Google.
 - **No analytics or tracking scripts, and no ads.**
-- **No IP addresses or device details are stored with your account.** Our hosting may keep standard server logs, which can include IP addresses, to keep the service secure and running.
+- **No IP addresses or device details are stored with your account.** Our hosting providers (including Cloudflare) may keep standard server logs, which can include IP addresses, to keep the service secure and running.
 
 ## How we use it
 
@@ -71,7 +71,9 @@ If you write to us with the contact form, we get your message and the email addr
 
 We don't sell your data or share it with advertisers. We use a few services to run SandHouse:
 
-- **DigitalOcean** hosts our servers and database.
+- **DigitalOcean** hosts our servers, in the United States.
+- **PlanetScale** hosts our database, on Amazon Web Services in the United States.
+- **Cloudflare** sits in front of SandHouse: every visit passes through it, so it sees your IP address and the pages you request, and it protects the site from attacks.
 - **Resend** delivers our emails.
 - **Google** handles "Sign in with Google" if you use it, and supplies the small website icons shown next to profile links. For those icons, we send Google only the website's domain, never anything about you. Google's STUN server also sees your IP address while you're in a voice call (see "Voice calls" above).
 

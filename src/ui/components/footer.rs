@@ -27,6 +27,7 @@ pub fn Footer() -> Element {
         footer { class: "footer",
             span { class: "footer-tagline", "SandHouse: find people who want the same big thing" }
             nav { class: "footer-links", "aria-label": "About SandHouse",
+                Link { class: "footer-link", to: Route::Terms {}, "Terms" }
                 Link { class: "footer-link", to: Route::Privacy {}, "Privacy" }
                 ContactLink {}
                 // Plain link: a JSON endpoint, not a page the router knows.

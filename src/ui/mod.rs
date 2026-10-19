@@ -15,7 +15,7 @@ use pages::{
     Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, Feed,
     FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
     NewMessage, NewPost, NotFound, PageView, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
-    ResetPassword, SignIn, SignUp, SpacePage, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
+    ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
@@ -168,6 +168,8 @@ enum Route {
         PublicWikiPage { space: Uuid, page: Uuid },
         #[route("/privacy")]
         Privacy {},
+        #[route("/terms")]
+        Terms {},
         #[route("/signin?:error")]
         SignIn { error: String },
         #[route("/signup?:error")]

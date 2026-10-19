@@ -15,6 +15,7 @@ mod privacy;
 mod profile;
 mod public_wiki;
 mod signin;
+mod terms;
 mod welcome;
 
 pub use account::{Account, AccountInfo, AccountLayout, Preferences};
@@ -38,5 +39,6 @@ pub use post::PostPage;
 pub use privacy::Privacy;
 pub use profile::Profile;
 pub use public_wiki::{PublicWiki, PublicWikiPage};
+pub use terms::Terms;
 pub use signin::{SignIn, SignUp};
 pub use welcome::Welcome;
