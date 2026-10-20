@@ -3,6 +3,11 @@
 //! cards, to add to (one at a time, or several pasted at once) and edit.
 //! Viewers just read the cards; deleting one, or the deck, takes an
 //! editor.
+//!
+//! The cards are a grid of tiles, two across where there's room, with
+//! adding one as the first tile, so it's in reach however long the deck
+//! gets. How many there are, who made the deck and when it last changed sit
+//! in the header, by the study buttons.
 
 use chrono::Utc;
 use dioxus::prelude::*;
@@ -24,7 +29,7 @@ use crate::{
             Avatar, ago,
             icon::{self, Icon},
         },
-        error_text,
+        error_text, keyed,
     },
 };
 
@@ -33,9 +38,9 @@ pub fn DeckPage(id: Uuid, deck: Uuid) -> Element {
     let mut loaded = use_server_future(use_reactive!(|(id, deck)| load_deck(id, deck)))?;
     match &*loaded.read() {
         // Keyed, so moving to another deck starts fresh.
-        Some(Ok(found)) if found.id == deck => rsx! {
+        Some(Ok(found)) if found.id == deck => keyed(rsx! {
             DeckView { key: "{found.id}", deck: found.clone(), on_reload: move |_| loaded.restart() }
-        },
+        }),
         None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
         Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
     }
@@ -128,6 +133,13 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
         document::Title { "{saved().0} · {board_name} · SandHouse" }
         PaneHeader {
             actions: rsx! {
+                span { class: "st-head-meta",
+                    "{plural(total as i64, \"card\")}"
+                    span { class: "st-head-more",
+                        if let Some(by) = &deck.created_by { " · made by {by.display_name()}" }
+                        " · changed {when_edited(&ago(deck.updated_at))}"
+                    }
+                }
                 if !trashed && total > 0 {
                     if due > 0 {
                         Link { class: "button button-primary button-small", to: Route::DeckStudy { id: board, deck: id, mode: String::new() },
@@ -223,12 +235,6 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                         onblur: move |_| save_description(),
                     }
                 }
-                p { class: "st-byline",
-                    "{plural(total as i64, \"card\")}"
-                    if let Some(by) = &deck.created_by { " · made by {by.display_name()}" }
-                    " · changed {when_edited(&ago(deck.updated_at))}"
-                }
-
                 if total > 0 {
                     YourProgress { cards: cards(), deck: id, can_reset: !trashed, on_reset: move |_| on_reload.call(()) }
                 }
@@ -245,15 +251,16 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
 
                 section { class: "st-section",
                     h2 { "Cards" }
-                    if total == 0 {
-                        p { class: "st-hint",
-                            if can_edit {
-                                "No cards yet. Add one below, or paste a whole list at once."
-                            } else {
-                                "No cards yet."
-                            }
+                    if total == 0 && !can_edit {
+                        p { class: "st-hint", "No cards yet." }
+                    }
+                    div { class: "st-card-grid",
+                        if can_edit {
+                            // New cards go first here, by the tile that made
+                            // them, so they're in view; a reload puts them in
+                            // the deck's order, at the end.
+                            AddCards { deck: id, on_added: move |added: Vec<Card>| drop(cards.write().splice(0..0, added)) }
                         }
-                    } else {
                         ol { class: "st-cards",
                             for card in cards() {
                                 CardRow {
@@ -270,9 +277,6 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                                 }
                             }
                         }
-                    }
-                    if can_edit {
-                        AddCards { deck: id, on_added: move |added: Vec<Card>| cards.write().extend(added) }
                     }
                 }
             }
@@ -391,8 +395,8 @@ fn MemberRow(member: MemberProgress, total: usize) -> Element {
     }
 }
 
-/// One card: its front and back, which box it's in for you, and, for
-/// those who can, editing it in place and deleting it.
+/// One card's tile: its front over its back, which box it's in for you,
+/// and, for those who can, editing it in place and deleting it.
 #[component]
 fn CardRow(card: Card, can_edit: bool, can_delete: bool, on_change: EventHandler<Card>, on_delete: EventHandler<Uuid>) -> Element {
     let ctx = use_board();
@@ -521,8 +525,8 @@ fn CardRow(card: Card, can_edit: bool, can_delete: bool, on_change: EventHandler
     }
 }
 
-/// Adding cards: one, with a front and back, or a pasted list, one card a
-/// line.
+/// Adding cards, the grid's first tile: one, with a front and back, or a
+/// pasted list, one card a line (across the whole row, for the room).
 #[component]
 fn AddCards(deck: Uuid, on_added: EventHandler<Vec<Card>>) -> Element {
     let ctx = use_board();
@@ -585,7 +589,7 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<Card>>) -> Element {
     };
 
     rsx! {
-        div { class: "st-add",
+        div { class: if several() { "st-add st-add-wide" } else { "st-add" },
             div { class: "st-add-head",
                 h3 { if several() { "Add several cards" } else { "Add a card" } }
                 button { class: "st-link-button", r#type: "button",
@@ -618,7 +622,7 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<Card>>) -> Element {
                     }
                 }
             } else {
-                form { class: "st-add-form st-add-one", onsubmit: add_one,
+                form { class: "st-add-form", onsubmit: add_one,
                     textarea {
                         id: "st-add-front",
                         class: "st-field",

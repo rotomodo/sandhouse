@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 
 use super::contact::ContactLink;
 use crate::{api, ui::Route};
+use super::brand::TAGLINE;
 
 /// Whether the server is up and can reach its database: a pill that's green
 /// when it is.
@@ -25,7 +26,7 @@ fn BackendStatus() -> Element {
 pub fn Footer() -> Element {
     rsx! {
         footer { class: "footer",
-            span { class: "footer-tagline", "SandHouse: find people who want the same big thing" }
+            span { class: "footer-tagline", {TAGLINE} }
             nav { class: "footer-links", "aria-label": "About SandHouse",
                 Link { class: "footer-link", to: Route::Terms {}, "Terms" }
                 Link { class: "footer-link", to: Route::Privacy {}, "Privacy" }

@@ -4,6 +4,8 @@ use crate::ui::{Route, pages::FeedQuery};
 
 /// The ant (`assets/icons/logo.svg`): the brand mark, and the tab icon.
 pub const LOGO: Asset = asset!("/assets/icons/logo.svg");
+// tagline for meta and footer
+pub const TAGLINE: &str = "Sandhouse: find collaborators, collaborate.";
 
 /// The SandHouse mark, linking home. The ant is drawn as a mask over the
 /// text color (see brand.css), so it follows the theme.

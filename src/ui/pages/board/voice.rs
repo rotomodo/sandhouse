@@ -29,6 +29,7 @@ use crate::{
             Avatar,
             icon::{self, Icon},
         },
+        keyed,
         voice::{Call, CallStatus, Link as PeerLink, VoiceConnection, attach_screen, can_share, use_voice},
     },
 };
@@ -45,7 +46,7 @@ pub fn VoiceChannel(id: Uuid, channel: Uuid) -> Element {
     };
 
     // Keyed, so moving to another channel starts fresh.
-    rsx! { VoiceView { key: "{channel}", channel: found, me } }
+    keyed(rsx! { VoiceView { key: "{channel}", channel: found, me } })
 }
 
 #[component]

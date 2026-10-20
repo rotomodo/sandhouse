@@ -30,7 +30,7 @@ use crate::{
             Avatar,
             icon::{self, Icon},
         },
-        error_text, sleep,
+        error_text, keyed, sleep,
         voice::use_voice,
     },
 };
@@ -106,9 +106,9 @@ pub fn TextChannel(id: Uuid, channel: Uuid) -> Element {
     match &*loaded.read() {
         // Keyed, so moving to another channel starts fresh. Until the new
         // channel's messages are in, the last one's are still here.
-        Some(Ok((of, me, messages))) if *of == channel => rsx! {
+        Some(Ok((of, me, messages))) if *of == channel => keyed(rsx! {
             ChannelView { key: "{channel}", channel: found, me: *me, newest_first: messages.clone() }
-        },
+        }),
         Some(Err(err)) => rsx! {
             ChannelHead { channel: found.clone() }
             div { class: "bw-scroll",

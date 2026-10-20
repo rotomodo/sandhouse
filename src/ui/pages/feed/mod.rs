@@ -32,6 +32,7 @@ use crate::{
             icon::{self, Icon},
         },
         history,
+        keyed,
     },
 };
 
@@ -43,18 +44,12 @@ pub fn Feed(query: FeedQuery) -> Element {
         TopBar {}
         DiscoverBar { query: query.clone() }
         main { class: if people { "feed feed-people" } else { "feed" },
-            // Keyed on the query, so a new search starts from a fresh first
-            // page instead of appending to the old one. Dioxus only looks
-            // at keys among a list's items, hence the lists of one; a key on
-            // a lone component is ignored, and the old results would stay.
+            // Keyed on the query (see `keyed`), so a new search starts from
+            // a fresh first page instead of appending to the old one.
             if people {
-                for query in [query.clone()] {
-                    PeopleList { key: "{query}", query }
-                }
+                {keyed(rsx! { PeopleList { key: "{query}", query: query.clone() } })}
             } else {
-                for query in [query.clone()] {
-                    PostList { key: "{query}", query }
-                }
+                {keyed(rsx! { PostList { key: "{query}", query: query.clone() } })}
             }
         }
         Footer {}
@@ -73,12 +68,9 @@ fn DiscoverBar(query: FeedQuery) -> Element {
                         ViewButton { query: query.clone(), view: FeedView::Posts, icon: icon::POSTS, label: "Posts" }
                         ViewButton { query: query.clone(), view: FeedView::People, icon: icon::PEOPLE, label: "People" }
                     }
-                    // Keyed so it shows the new text after navigating, say
-                    // on "Clear". In a list of one, since Dioxus ignores the
-                    // key of a lone component.
-                    for query in [query.clone()] {
-                        SearchBox { key: "{query.view:?}-{query.text}", query }
-                    }
+                    // Keyed (see `keyed`) so it shows the new text after
+                    // navigating, say on "Clear".
+                    {keyed(rsx! { SearchBox { key: "{query.view:?}-{query.text}", query: query.clone() } })}
                     KindFilter { query }
                 }
             }

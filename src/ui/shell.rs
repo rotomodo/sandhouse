@@ -29,7 +29,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            BoardTile, Redirect,
+            BoardTile, NewBoardLink, Redirect, VerifyEmailDialog,
             icon::{self, Icon},
         },
         history::{RouteTrail, Trail},
@@ -129,6 +129,8 @@ pub fn Shell() -> Element {
         Outlet::<Route> {}
         PanelHost {}
         SpaceBar {}
+        // What "Start a board" opens until your email is confirmed.
+        VerifyEmailDialog {}
     }
 }
 
@@ -181,11 +183,9 @@ fn Rail() -> Element {
                         }
                     }
                     li {
-                        Link {
+                        NewBoardLink {
                             class: if route == (Route::NewBoard {}) { "rail-new rail-new-open" } else { "rail-new" },
-                            to: Route::NewBoard {},
                             title: "Start a board",
-                            "aria-label": "Start a board",
                             Icon { paths: icon::PLUS }
                         }
                     }

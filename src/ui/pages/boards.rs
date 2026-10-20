@@ -7,7 +7,7 @@ use crate::{
     models::board::{BoardSummary, Membership},
     ui::{
         Route,
-        components::{BoardTile, Footer, Redirect, TopBar},
+        components::{BoardTile, Footer, NewBoardLink, Redirect, TopBar},
         pages::FeedQuery,
         shell::use_my_boards,
     },
@@ -37,7 +37,7 @@ pub fn Boards() -> Element {
                     "something you're making, or ask to join someone else's."
                 }
                 div { class: "boards-empty-actions",
-                    Link { class: "button button-primary", to: Route::NewBoard {}, "Start a board" }
+                    NewBoardLink { class: "button button-primary", "Start a board" }
                     Link { class: "button button-ghost", to: Route::Feed { query: FeedQuery::default() }, "Find a board to join" }
                 }
             }
@@ -58,7 +58,7 @@ pub fn Boards() -> Element {
             div { class: "boards-head",
                 h1 { "Your boards" }
                 if has_boards {
-                    Link { class: "button button-ghost button-small", to: Route::NewBoard {}, "Start a board" }
+                    NewBoardLink { class: "button button-ghost button-small", "Start a board" }
                 }
             }
             {body}

@@ -11,7 +11,7 @@ use super::{
 use crate::{
     api,
     models::{conversation::Message, friend::Friendship, user::PublicUser},
-    ui::{Route, components::Redirect, error_text},
+    ui::{Route, components::Redirect, error_text, keyed},
 };
 
 #[component]
@@ -40,9 +40,9 @@ pub fn NewMessage(handle: String) -> Element {
                 p { class: "feed-note", "Opening your conversation…" }
             }
         },
-        Some(Ok(Some((user, None, friendship)))) => rsx! {
+        Some(Ok(Some((user, None, friendship)))) => keyed(rsx! {
             FirstMessage { key: "{user.id}", to: user.clone(), friendship: *friendship }
-        },
+        }),
     }
 }
 

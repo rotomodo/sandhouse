@@ -94,10 +94,10 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, BoardTile, Footer, TopBar,
+            Avatar, BoardTile, Footer, NewBoardLink, TopBar,
             icon::{self, Icon},
         },
-        error_text,
+        error_text, keyed,
         pages::FeedQuery,
         shell::use_my_boards,
         sleep,
@@ -258,19 +258,19 @@ pub(crate) async fn new_page(ctx: BoardCtx, space: Uuid, parent: Option<Uuid>) -
 
 #[component]
 pub fn BoardLayout(id: Uuid) -> Element {
-    // One loader per board, keyed, so switching boards starts over. With
-    // one loader for all of them, the old board's frame (side panel and
-    // context) rendered once more under the new board's address before the
-    // new one started loading, and the page for the new address showed the
-    // old board's contents. Its own boundary, so the rail stays up while
-    // the new board loads.
+    // One loader per board, keyed (see `keyed`), so switching boards starts
+    // over: its future, the frame and the context all belong to one board.
+    // Reusing one loader either kept showing the first board (its future
+    // never re-ran) or, made reactive, rendered the old board's frame once
+    // more under the new board's address. Its own boundary, so the rail
+    // stays up while the new board loads.
     rsx! {
         SuspenseBoundary {
             fallback: |_| rsx! {
                 TopBar {}
                 p { class: "feed-note", "Loading…" }
             },
-            BoardLoader { key: "{id}", id }
+            {keyed(rsx! { BoardLoader { key: "{id}", id } })}
         }
     }
 }
@@ -310,13 +310,13 @@ fn BoardLoader(id: Uuid) -> Element {
             TopBar {}
             p { class: "feed-note feed-error", "Couldn't load this board: {err}" }
         },
-        // Keyed, so moving to another board starts fresh.
+        // A new board is a new loader (`BoardLayout`), so these start fresh.
         Some(Ok((board, Some(nav)))) => rsx! {
-            BoardFrame { key: "{board.id}", board: board.clone(), nav: nav.clone() }
+            BoardFrame { board: board.clone(), nav: nav.clone() }
         },
         Some(Ok((board, None))) => rsx! {
             TopBar {}
-            main { class: "board-page", BoardView { key: "{board.id}", board: board.clone() } }
+            main { class: "board-page", BoardView { board: board.clone() } }
             Footer {}
         },
     }
@@ -1177,7 +1177,7 @@ fn BoardSwitcher(id: Uuid, name: String) -> Element {
                     Icon { paths: icon::GRID, size: 18 }
                     span { class: "board-switch-name", "All boards" }
                 }
-                Link { class: "board-switch-item", to: Route::NewBoard {},
+                NewBoardLink { class: "board-switch-item",
                     Icon { paths: icon::PLUS, size: 18 }
                     span { class: "board-switch-name", "Start a board" }
                 }

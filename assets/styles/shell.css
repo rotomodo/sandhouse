@@ -99,6 +99,8 @@ body:has(.rail) { padding-left: calc(var(--rail-w) + var(--gutter)); }
 .rail-board:hover .board-tile, .rail-board-open .board-tile { border-radius: 22%; }
 .rail-board:focus-visible, .rail-new:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
 .rail-new { border-radius: 12px; border: 1.5px dashed var(--border-strong); color: var(--muted); }
+/* A button rather than a link until your email is confirmed. */
+button.rail-new { padding: 0; background: none; cursor: pointer; }
 .rail-new:hover, .rail-new-open { color: var(--text); border-color: var(--muted); }
 .rail-badge {
   position: absolute;

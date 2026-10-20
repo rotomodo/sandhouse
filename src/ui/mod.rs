@@ -19,6 +19,7 @@ use pages::{
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
+use components::TAGLINE;
 
 /// Every stylesheet, loaded once for the whole app rather than by the page
 /// that uses it, so client-side navigation never shows a page unstyled.
@@ -216,7 +217,7 @@ const MATH_FONT: Asset = asset!("/assets/fonts/latinmodern-math.woff2");
 #[component]
 pub fn App() -> Element {
     rsx! {
-        document::Title { "SandHouse: find people who want the same big thing" }
+        document::Title { {TAGLINE} }
         document::Meta {
             name: "description",
             content: "SandHouse brings together people with the same ambitions, whether that's a trip, a startup, a research project or something else, so they can go after it together.",
@@ -277,6 +278,16 @@ async fn copy_link(route: &Route) -> bool {
         .join::<bool>()
         .await
         .is_ok()
+}
+
+/// Makes `node`'s `key` count, so a new key starts it over (fresh hooks,
+/// fresh signals). Dioxus only compares keys between the nodes of a list or
+/// of a `{…}` child: on a component's root (a `match` arm) or as a plain
+/// child in a template, `key` is ignored, and the old component is kept
+/// and handed the new props. Wrap the keyed node:
+/// `keyed(rsx! { View { key: "{id}", … } })`, or `{keyed(…)}` in a template.
+fn keyed(node: Element) -> Element {
+    rsx! { {node} }
 }
 
 /// What a server function's error says, for showing under a form.

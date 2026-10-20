@@ -20,7 +20,7 @@ use crate::{
     ui::{
         Route,
         components::{Avatar, ReportButton, ago},
-        error_text, sleep,
+        error_text, keyed, sleep,
     },
 };
 
@@ -44,9 +44,9 @@ pub fn Thread(id: Uuid) -> Element {
             }
         },
         // Keyed, so moving to another conversation starts fresh.
-        Some(Ok((summary, messages))) => rsx! {
+        Some(Ok((summary, messages))) => keyed(rsx! {
             ThreadView { key: "{id}", summary: summary.clone(), newest_first: messages.clone() }
-        },
+        }),
     }
 }
 

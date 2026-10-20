@@ -332,7 +332,7 @@ fn NewDeck(space: Uuid, on_cancel: EventHandler<()>) -> Element {
             }
             div { class: "st-form-actions",
                 button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
-                    if busy() { "Making it…" } else { "Make the deck" }
+                    if busy() { "Creating…" } else { "Create deck" }
                 }
                 button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_cancel.call(()), "Cancel" }
             }

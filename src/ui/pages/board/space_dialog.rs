@@ -24,7 +24,7 @@ use crate::{
             Dropdown, DropdownAction, DropdownSeparator,
             icon::{self, Icon},
         },
-        copy_link, error_text,
+        copy_link, error_text, keyed,
     },
 };
 
@@ -84,7 +84,7 @@ pub(super) fn SpaceDialog() -> Element {
                 }
             }
             // Keyed, so each opening starts with a fresh form.
-            SpaceForm { key: "{opened}", space }
+            {keyed(rsx! { SpaceForm { key: "{opened}", space } })}
         }
     }
 }

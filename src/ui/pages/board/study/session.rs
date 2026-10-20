@@ -22,7 +22,7 @@ use crate::{
     ui::{
         Route,
         components::icon::{self, Icon},
-        error_text,
+        error_text, keyed,
     },
 };
 
@@ -32,9 +32,9 @@ pub fn DeckStudy(id: Uuid, deck: Uuid, mode: String) -> Element {
     let all = mode == "all";
     match &*loaded.read() {
         // Keyed, so switching between due and all starts a new session.
-        Some(Ok(found)) if found.id == deck => rsx! {
+        Some(Ok(found)) if found.id == deck => keyed(rsx! {
             Studying { key: "{found.id}-{all}", deck: found.clone(), all }
-        },
+        }),
         None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
         Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
     }

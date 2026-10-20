@@ -37,7 +37,7 @@ use crate::{
             editor::LiveEditor,
             icon::{self, Icon},
         },
-        error_text, sleep,
+        error_text, keyed, sleep,
     },
 };
 
@@ -86,9 +86,9 @@ pub fn WorkItemPage(id: Uuid, number: i32) -> Element {
             div { class: "bw-scroll", p { class: "feed-note feed-error", "Couldn't load #{number}: {err}" } }
         },
         // Keyed, so moving to another item starts fresh.
-        Some(Ok(Some(item))) => rsx! {
+        Some(Ok(Some(item))) => keyed(rsx! {
             ItemView { key: "{id}-{number}", item: item.clone() }
-        },
+        }),
     }
 }
 

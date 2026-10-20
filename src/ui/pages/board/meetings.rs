@@ -30,7 +30,7 @@ use crate::{
             Avatar, Dropdown, DropdownAction, DropdownSeparator,
             icon::{self, Icon},
         },
-        error_text,
+        error_text, keyed,
         local_time::{self, clock, day_heading, day_of, when},
         sleep,
     },
@@ -487,7 +487,7 @@ fn MeetingDialog(dialog: Signal<(u64, Option<Meeting>)>, loaded: Loaded) -> Elem
                 }
             }
             // Keyed, so each opening starts with a fresh form.
-            MeetingForm { key: "{opened}", meeting, loaded }
+            {keyed(rsx! { MeetingForm { key: "{opened}", meeting, loaded } })}
         }
     }
 }

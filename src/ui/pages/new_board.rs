@@ -4,14 +4,21 @@
 //! `new_post::BoardField`).
 //!
 //! Like the new-post page, this needs the wasm; the button stays disabled
-//! until it has loaded.
+//! until it has loaded. Until your email is confirmed it's a note saying so
+//! instead (`components::VerifyEmailNote`); the shell's "Start a board"
+//! buttons open the same note without coming here.
 
 use dioxus::prelude::*;
 
 use crate::{
     api,
     models::board::{MAX_NAME, validate_name},
-    ui::{Route, components::Redirect, error_text, shell::use_my_boards},
+    ui::{
+        Route,
+        components::{Redirect, VerifyEmailNote},
+        error_text,
+        shell::use_my_boards,
+    },
 };
 
 #[component]
@@ -20,6 +27,10 @@ pub fn NewBoard() -> Element {
 
     let body = match &*user.read() {
         None => rsx! { p { class: "feed-note", "Loading…" } },
+        // The server would turn the board down; say why before the form.
+        Some(Ok(Some(user))) if !user.email_verified => rsx! {
+            div { class: "card compose", VerifyEmailNote { email: user.email.clone() } }
+        },
         Some(Ok(Some(_))) => rsx! { BoardForm {} },
         Some(Ok(None)) => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
         Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't check who's signed in: {err}" } },

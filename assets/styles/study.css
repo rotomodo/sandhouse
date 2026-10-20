@@ -62,7 +62,10 @@
 }
 .st-description:focus { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
 .st-description::placeholder { color: var(--placeholder); }
-.st-byline { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+/* The deck's count, maker and last change, in the header by the study
+   buttons. The maker and date go first when it's tight. */
+.st-head-meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
+@media (max-width: 1100px) { .st-head-more { display: none; } }
 
 .st-section { margin-top: 28px; }
 .st-section h2 { margin-bottom: 10px; font-size: 14px; font-weight: 600; }
@@ -100,27 +103,33 @@
 .st-member-who:hover .st-member-name { text-decoration: underline; }
 .st-member-stats { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-/* The cards, front | back, with your box and the edit buttons. */
-.st-cards { list-style: none; margin: 0 0 16px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); }
+/* The cards: tiles, two across where there's room, adding one first. The
+   list itself steps aside (display: contents) so its cards sit in the same
+   grid as the add tile. */
+.st-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.st-cards { display: contents; list-style: none; }
 .st-card-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
-  align-items: start;
-  gap: 12px;
-  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 132px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
   font-size: 14px;
   line-height: 1.45;
 }
-.st-card-row + .st-card-row { border-top: 1px solid var(--border); }
 .st-card-front { font-weight: 500; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
-.st-card-back { color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
-.st-card-tail { display: flex; align-items: center; gap: 4px; }
+.st-card-back { flex: 1; padding-top: 8px; border-top: 1px solid var(--border); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-card-tail { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.st-card-tail .st-pill { margin-right: auto; }
 .st-card-tail .wk-icon-button { opacity: 0; }
 .st-card-row:hover .st-card-tail .wk-icon-button,
 .st-card-tail .wk-icon-button:focus-visible { opacity: 1; }
-.st-card-edit { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.st-card-edit .st-form-actions { grid-column: 1 / -1; }
-.st-card-error { grid-column: 1 / -1; font-size: 13px; padding: 6px 10px; }
+.st-card-edit { display: flex; flex-direction: column; gap: 8px; }
+.st-card-error { margin: 0; font-size: 13px; }
 
 .st-pill {
   padding: 1px 7px;
@@ -149,12 +158,12 @@
 .st-field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .st-field::placeholder { color: var(--placeholder); }
 
-.st-add { padding: 14px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
+.st-add { min-width: 0; padding: 12px 14px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
+/* Pasting a list wants the room: the whole row. */
+.st-add-wide { grid-column: 1 / -1; }
 .st-add-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .st-add-head h3 { font-size: 13px; font-weight: 600; }
 .st-add-form { display: flex; flex-direction: column; gap: 8px; }
-.st-add-one { display: grid; grid-template-columns: 1fr 1fr; }
-.st-add-one .st-form-actions { grid-column: 1 / -1; }
 .st-add .form-error { margin-top: 8px; font-size: 13px; }
 .st-paste { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 
@@ -277,11 +286,9 @@ button.st-flash:hover { border-color: var(--border-strong); }
   .st-decks { padding: 16px; grid-template-columns: 1fr; }
   .st-new-deck { margin: 16px 16px 0; }
   .st-page { padding: 24px 16px 72px; }
-  .st-card-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .st-card-back { grid-column: 1; grid-row: 2; }
-  .st-card-tail { grid-column: 2; grid-row: 1 / span 2; }
+  .st-head-meta { display: none; }
+  .st-card-row { min-height: 0; }
   .st-card-tail .wk-icon-button { opacity: 1; }
-  .st-card-edit, .st-add-one { grid-template-columns: 1fr; }
   .st-boxes { grid-template-columns: repeat(3, 1fr); }
   .st-member { flex-wrap: wrap; gap: 6px 12px; }
   .st-member-stats { flex-basis: 100%; padding-left: 36px; }

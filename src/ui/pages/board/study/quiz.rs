@@ -21,7 +21,7 @@ use crate::{
     ui::{
         Route,
         components::icon::{self, Icon},
-        error_text,
+        error_text, keyed,
     },
 };
 
@@ -29,7 +29,7 @@ use crate::{
 pub fn DeckQuiz(id: Uuid, deck: Uuid) -> Element {
     let loaded = use_server_future(use_reactive!(|(id, deck)| load_deck(id, deck)))?;
     match &*loaded.read() {
-        Some(Ok(found)) if found.id == deck => rsx! { Quiz { key: "{found.id}", deck: found.clone() } },
+        Some(Ok(found)) if found.id == deck => keyed(rsx! { Quiz { key: "{found.id}", deck: found.clone() } }),
         None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
         Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
     }

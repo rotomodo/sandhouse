@@ -37,7 +37,7 @@ use crate::{
             editor::LiveEditor,
             icon::{self, Icon},
         },
-        error_text, sleep,
+        error_text, keyed, sleep,
     },
 };
 
@@ -59,10 +59,10 @@ pub fn PageView(id: Uuid, page: Uuid) -> Element {
     match &*loaded.read() {
         // Keyed, so moving to another page starts fresh (and the one you're
         // leaving saves).
-        Some(Ok(found)) if found.id == page && found.trashed_at.is_some() => rsx! {
+        Some(Ok(found)) if found.id == page && found.trashed_at.is_some() => keyed(rsx! {
             TrashedView { key: "{found.id}-trashed", page: found.clone(), on_restored: move |_| loaded.restart() }
-        },
-        Some(Ok(found)) if found.id == page => rsx! { PageEditor { key: "{found.id}", page: found.clone() } },
+        }),
+        Some(Ok(found)) if found.id == page => keyed(rsx! { PageEditor { key: "{found.id}", page: found.clone() } }),
         None | Some(Ok(_)) => rsx! {
             PaneHeader { span { class: "wk-crumb", "Pages" } }
             p { class: "feed-note", "Loading…" }

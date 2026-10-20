@@ -66,6 +66,8 @@ a.board-person:hover .board-person-name,
 .board-switch-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--radius-sm); font-size: 14px; color: var(--text-2); }
 .board-switch-item:hover, .board-switch-item-on { background: var(--layer-hover); color: var(--text); }
 .board-switch-item .icon { color: var(--muted); margin: 0 3px; }
+/* "Start a board", a button until your email is confirmed. */
+button.board-switch-item { width: 100%; border: none; background: none; font: inherit; text-align: left; cursor: pointer; }
 .board-switch-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-switch-sep { height: 1px; margin: 6px 0; background: var(--border); }
 

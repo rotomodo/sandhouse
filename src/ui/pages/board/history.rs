@@ -22,7 +22,7 @@ use crate::{
             Avatar, Markdown, ago,
             icon::{self, Icon},
         },
-        error_text,
+        error_text, keyed,
     },
 };
 
@@ -38,9 +38,9 @@ pub fn History(id: Uuid, page: Uuid) -> Element {
     }))?;
 
     match &*loaded.read() {
-        Some(Ok(history)) if history.page.id == page => rsx! {
+        Some(Ok(history)) if history.page.id == page => keyed(rsx! {
             HistoryView { key: "{page}", history: history.clone(), on_restored: move |_| loaded.restart() }
-        },
+        }),
         None | Some(Ok(_)) => rsx! {
             PaneHeader { span { class: "wk-crumb", "History" } }
             p { class: "feed-note", "Loading…" }

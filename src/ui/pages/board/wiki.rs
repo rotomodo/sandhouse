@@ -23,7 +23,7 @@ use crate::{
             ago,
             icon::{self, Icon},
         },
-        error_text,
+        error_text, keyed,
         pages::public_wiki::{ReadAt, WikiReading},
     },
 };
@@ -39,7 +39,7 @@ pub fn WikiHome(space: Space) -> Element {
         wiki::reading_order(&mine).first().map(|page| page.id)
     };
     match first {
-        Some(page) => rsx! { WikiReader { key: "{page}", id: space.board_id, page } },
+        Some(page) => keyed(rsx! { WikiReader { key: "{page}", id: space.board_id, page } }),
         None => rsx! { EmptyWiki { space } },
     }
 }

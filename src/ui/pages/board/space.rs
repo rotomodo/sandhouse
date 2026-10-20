@@ -19,6 +19,7 @@ use crate::{
     ui::{
         Route,
         components::icon::{self, Icon},
+        keyed,
     },
 };
 
@@ -29,10 +30,10 @@ pub fn SpacePage(id: Uuid, space: Uuid, layout: String) -> Element {
     match found {
         // Keyed, so moving to another space starts fresh.
         Some(found) => match found.kind {
-            SpaceKind::Pages => rsx! { PagesSpace { key: "{space}", space: found } },
-            SpaceKind::Todo => rsx! { WorkItems { key: "{space}", space: found, layout } },
-            SpaceKind::Wiki => rsx! { WikiHome { key: "{space}", space: found } },
-            SpaceKind::Study => rsx! { StudySpace { key: "{space}", space: found } },
+            SpaceKind::Pages => keyed(rsx! { PagesSpace { key: "{space}", space: found } }),
+            SpaceKind::Todo => keyed(rsx! { WorkItems { key: "{space}", space: found, layout } }),
+            SpaceKind::Wiki => keyed(rsx! { WikiHome { key: "{space}", space: found } }),
+            SpaceKind::Study => keyed(rsx! { StudySpace { key: "{space}", space: found } }),
         },
         None => rsx! {
             PaneHeader { span { "Not here" } }

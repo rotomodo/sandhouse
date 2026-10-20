@@ -41,7 +41,7 @@ use crate::{
             Avatar, Dropdown, DropdownItem, DropdownLabel,
             icon::{self, Icon},
         },
-        error_text, sleep,
+        error_text, keyed, sleep,
     },
 };
 
@@ -81,9 +81,9 @@ pub(super) fn WorkItems(space: Space, layout: String) -> Element {
             div { class: "bw-scroll", p { class: "feed-note feed-error", "Couldn't load the work items: {err}" } }
         },
         // Keyed, so moving to another space starts fresh.
-        Some(Ok((items, _))) => rsx! {
+        Some(Ok((items, _))) => keyed(rsx! {
             ItemsView { key: "{space_id}", space: space.clone(), items: items.clone(), kanban, remembered }
-        },
+        }),
     }
 }
 
