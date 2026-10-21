@@ -10,4 +10,11 @@ ignore = [
     # operations, with no private key of ours involved. No fixed rsa release
     # exists yet.
     "RUSTSEC-2023-0071",
+    # webpki-roots trusting distrusted emSign intermediates, fixed in 1.0.10,
+    # which Cargo.lock has. It still flags 0.26.11, which sqlx-core 0.8 pulls
+    # in, but that version has no certificates of its own: it re-exports
+    # 1.x's (`pub use parent::TLS_SERVER_ROOTS`), so it trusts the fixed
+    # list. Drop this once sqlx depends on webpki-roots 1, or if 1.x in
+    # Cargo.lock ever drops below 1.0.10.
+    "RUSTSEC-2026-0381",
 ]
