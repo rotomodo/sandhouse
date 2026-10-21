@@ -110,6 +110,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = tr
 inherits = "dev"
 debug = "line-tables-only"
 
+[profile.server-dev]
+inherits = "dev"
+debug = "line-tables-only"
+
 # Each test gets a fresh database with every migration applied
 # (#[sqlx::test]), so this only builds with `--features db-tests`.
 [[test]]
