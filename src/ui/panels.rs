@@ -33,8 +33,8 @@ pub(crate) enum Panel {
 #[derive(Clone, Copy)]
 pub(crate) struct Panels {
     pub open: Signal<Option<Panel>>,
-    /// The latest counts, once the shell has checked; until then the top
-    /// bar uses what came with the page.
+    /// The latest counts: what came with the page, then the shell's
+    /// checks. `None` when signed out.
     pub counts: Signal<Option<InboxCounts>>,
 }
 
@@ -69,8 +69,6 @@ impl Panels {
         if let Some(counts) = counts.write().as_mut() {
             counts.inbox = 0;
         }
-        // Until the first check, the top bar shows the counts the page came
-        // with, which still have it.
         self.refresh_counts();
     }
 }
@@ -80,9 +78,10 @@ pub(crate) fn use_panels() -> Option<Panels> {
     try_use_context()
 }
 
-/// Provides `Panels` and keeps the counts fresh. Called by the shell.
-pub(crate) fn provide_panels() -> Panels {
-    let panels = use_context_provider(|| Panels { open: Signal::new(None), counts: Signal::new(None) });
+/// Provides `Panels`, starting from `counts` (loaded with the page), and
+/// keeps the counts fresh. Called by the shell.
+pub(crate) fn provide_panels(counts: Option<InboxCounts>) -> Panels {
+    let panels = use_context_provider(|| Panels { open: Signal::new(None), counts: Signal::new(counts) });
     use_future(move || async move {
         loop {
             sleep(COUNTS_POLL_MS).await;

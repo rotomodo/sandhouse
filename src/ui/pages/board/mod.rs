@@ -258,27 +258,30 @@ pub(crate) async fn new_page(ctx: BoardCtx, space: Uuid, parent: Option<Uuid>) -
 
 #[component]
 pub fn BoardLayout(id: Uuid) -> Element {
-    // One loader per board, keyed (see `keyed`), so switching boards starts
-    // over: its future, the frame and the context all belong to one board.
-    // Reusing one loader either kept showing the first board (its future
-    // never re-ran) or, made reactive, rendered the old board's frame once
-    // more under the new board's address. Its own boundary, so the rail
-    // stays up while the new board loads.
+    // Its own boundary, so the rail stays up while another board loads.
     rsx! {
         SuspenseBoundary {
             fallback: |_| rsx! {
                 TopBar {}
                 p { class: "feed-note", "Loading…" }
             },
-            {keyed(rsx! { BoardLoader { key: "{id}", id } })}
+            BoardLoader { id }
         }
     }
 }
 
+/// Loads the board at `id`, and again when you move to another one.
+///
+/// One loader for every board, kept as you move between them: a new loader
+/// per board (keyed) is swapped in while it suspends, which Dioxus doesn't
+/// handle (it loses track of the old board's nodes, and its top bar stays
+/// on the page). Instead the future reloads with `id`, and the board's own
+/// frame is keyed on the board (see `keyed`), so a new board gets a fresh
+/// frame and context once it has loaded, not the old board's.
 #[component]
 fn BoardLoader(id: Uuid) -> Element {
     // Rendered on the server, so a shared link arrives filled in.
-    let loaded = use_server_future(move || async move {
+    let loaded = use_server_future(use_reactive!(|id| async move {
         let board = api::boards::get_board(id)
             .await
             .map_err(|err| (err.status == StatusCode::NOT_FOUND, error_text(&err)))?;
@@ -287,12 +290,22 @@ fn BoardLoader(id: Uuid) -> Element {
             false => None,
         };
         Ok::<_, (bool, String)>((board, nav))
-    })?;
+    }))?;
 
     // Members get the board's own top bar (`BoardFrame`); everyone else the
-    // usual one.
+    // usual one. Right after a move the last board's data is still here for
+    // a render, so only a board that matches the address is shown.
     match &*loaded.read() {
-        None => rsx! {
+        Some(Ok((board, Some(nav)))) if board.id == id => keyed(rsx! {
+            BoardFrame { key: "{board.id}", board: board.clone(), nav: nav.clone() }
+        }),
+        // The key on the first node keys all three.
+        Some(Ok((board, None))) if board.id == id => keyed(rsx! {
+            TopBar { key: "{board.id}" }
+            main { class: "board-page", BoardView { board: board.clone() } }
+            Footer {}
+        }),
+        None | Some(Ok(_)) => rsx! {
             TopBar {}
             p { class: "feed-note", "Loading…" }
         },
@@ -309,15 +322,6 @@ fn BoardLoader(id: Uuid) -> Element {
         Some(Err((_, err))) => rsx! {
             TopBar {}
             p { class: "feed-note feed-error", "Couldn't load this board: {err}" }
-        },
-        // A new board is a new loader (`BoardLayout`), so these start fresh.
-        Some(Ok((board, Some(nav)))) => rsx! {
-            BoardFrame { board: board.clone(), nav: nav.clone() }
-        },
-        Some(Ok((board, None))) => rsx! {
-            TopBar {}
-            main { class: "board-page", BoardView { board: board.clone() } }
-            Footer {}
         },
     }
 }

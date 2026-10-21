@@ -15,7 +15,11 @@
 //! you're on any, Discover if not.
 //!
 //! The boards you're on are loaded once here and shared (`MyBoardsState`),
-//! for the rail, the board page's switcher and the boards list. So is the
+//! for the rail, the board page's switcher and the boards list. So is who's
+//! signed in (`use_me`), for every top bar, and refreshed as you move
+//! around: top bars come and go with their pages, and one that loaded its
+//! own would suspend each time, which inside a board left the old board's
+//! bar on the page (see `BoardLoader`). So is the
 //! voice channel you're in (`ui::voice`), so you stay in it as you move
 //! around, and the side panel Messages and the inbox open in on wide
 //! screens (`ui::panels`).
@@ -25,7 +29,7 @@ use uuid::Uuid;
 
 use crate::{
     api,
-    models::board::MyBoards,
+    models::{board::MyBoards, user::User},
     ui::{
         Route,
         components::{
@@ -89,6 +93,16 @@ pub(crate) fn use_my_boards() -> MyBoardsState {
     use_context()
 }
 
+/// Who's signed in, as the shell has it.
+#[derive(Clone, Copy)]
+struct Me(Signal<Option<User>>);
+
+/// Who's signed in; `None` when signed out. Never suspends, unlike asking
+/// the server.
+pub(crate) fn use_me() -> Option<User> {
+    use_context::<Me>().0.read().clone()
+}
+
 /// Which half a page belongs to.
 #[derive(Clone, Copy, PartialEq)]
 enum Side {
@@ -110,18 +124,39 @@ fn side(route: &Route) -> Side {
 
 #[component]
 pub fn Shell() -> Element {
-    // Resolved during server rendering, so the rail arrives filled in.
-    let loaded = use_server_future(|| async { api::boards::my_boards().await.ok().flatten() })?;
-    let initial = loaded.read().clone().flatten();
+    // Resolved during server rendering, so the rail and the top bar arrive
+    // filled in.
+    let loaded = use_server_future(|| async {
+        let boards = api::boards::my_boards().await.ok().flatten();
+        let me = api::current_user().await.ok().flatten();
+        let counts = api::conversations::inbox_counts().await.ok().flatten();
+        (boards, me, counts)
+    })?;
+    let (initial, initial_me, counts) = loaded.read().clone().unwrap_or_default();
     let boards = use_signal(|| initial);
     use_context_provider(|| MyBoardsState { boards });
+    let mut me = use_signal(|| initial_me);
+    use_context_provider(|| Me(me));
+    // Checked again on each new page, in the background: a new name or
+    // avatar, or an email confirmed in another tab, shows up as you go.
+    let route = use_route::<Route>();
+    use_effect(use_reactive!(|route| {
+        let _ = route;
+        spawn(async move {
+            if let Ok(fresh) = api::current_user().await
+                && *me.peek() != fresh
+            {
+                me.set(fresh);
+            }
+        });
+    }));
     use_voice_provider();
     // Both outlive the page on screen: the feed as you left it, and the
     // page you came from.
     provide_feed_memory();
     use_context_provider(|| Trail { prev: Signal::new(None) });
     // Messages and the inbox on wide screens, and the top bar's dots.
-    provide_panels();
+    provide_panels(counts);
 
     rsx! {
         RouteTrail {}

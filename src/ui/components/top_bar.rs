@@ -11,7 +11,6 @@
 use dioxus::prelude::*;
 
 use crate::{
-    api,
     models::{
         conversation::Folder,
         user::{PublicUser, User},
@@ -24,6 +23,7 @@ use crate::{
         },
         pages::try_use_inbox,
         panels::{Panel, use_panels},
+        shell::use_me,
     },
 };
 
@@ -43,10 +43,8 @@ pub fn TopBar() -> Element {
 /// `CurrentUser::require_verified`), so say so before they try.
 #[component]
 fn VerifyEmailBanner() -> Element {
-    // Resolved during server rendering, like `AccountMenu`, so it never
-    // pops in after the page loads.
-    let user = use_server_future(api::current_user)?;
-    let unverified = matches!(&*user.read(), Some(Ok(Some(user))) if !user.email_verified);
+    // The shell's, loaded with the page, so it never pops in after.
+    let unverified = use_me().is_some_and(|user| !user.email_verified);
     if !unverified {
         return rsx! {};
     }
@@ -86,17 +84,14 @@ fn AccountMenu() -> Element {
 /// Messages and your avatar, or Sign in.
 #[component]
 fn AccountLinks() -> Element {
-    // Resolved during server rendering (the session cookie comes along), so
-    // the page arrives already showing the right account state.
-    let user = use_server_future(api::current_user)?;
-
-    match &*user.read() {
-        None => rsx! {},
-        Some(Ok(Some(user))) => rsx! {
+    // The shell's, loaded during server rendering (the session cookie comes
+    // along), so the page arrives already showing the right account state.
+    match use_me() {
+        Some(user) => rsx! {
             InboxLinks {}
-            UserMenu { user: user.clone() }
+            UserMenu { user }
         },
-        Some(_) => rsx! {
+        None => rsx! {
             Link { class: "button button-ghost", to: Route::SignIn { error: String::new() }, "Sign in" }
         },
     }
@@ -157,13 +152,10 @@ fn UserMenu(user: User) -> Element {
 /// screens they open the side panel (`ui::panels`); narrower, their pages.
 #[component]
 fn InboxLinks() -> Element {
-    // Resolved during server rendering, so the dots arrive with the page;
-    // the shell keeps them fresh after that.
-    let loaded = use_server_future(|| async { api::conversations::inbox_counts().await.ok().flatten() })?;
+    // The shell's: loaded with the page, so the dots arrive with it, and
+    // kept fresh after that.
     let panels = use_panels();
-    let polled = panels.and_then(|panels| panels.counts.cloned());
-
-    let mut counts = polled.or_else(|| loaded.read().flatten()).unwrap_or_default();
+    let mut counts = panels.and_then(|panels| panels.counts.cloned()).unwrap_or_default();
     // On the messages pages, count from the list on screen so the two agree.
     if let Some(inbox) = try_use_inbox() {
         let list = inbox.list.read();

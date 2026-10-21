@@ -18,7 +18,6 @@ use super::{
     use_board,
 };
 use crate::{
-    api,
     models::{
         channel::{Channel, ChannelKind, VoiceMember},
         user::PublicUser,
@@ -30,6 +29,7 @@ use crate::{
             icon::{self, Icon},
         },
         keyed,
+        shell::use_me,
         voice::{Call, CallStatus, Link as PeerLink, VoiceConnection, attach_screen, can_share, use_voice},
     },
 };
@@ -38,8 +38,7 @@ use crate::{
 pub fn VoiceChannel(id: Uuid, channel: Uuid) -> Element {
     let ctx = use_board();
     // Which tile is yours.
-    let me = use_server_future(api::current_user)?;
-    let me = me.read().as_ref().and_then(|me| me.as_ref().ok().cloned().flatten()).map(PublicUser::from);
+    let me = use_me().map(PublicUser::from);
 
     let Some(found) = ctx.channel(channel).filter(|found| found.kind == ChannelKind::Voice && found.board_id == id) else {
         return rsx! { MissingChannel {} };

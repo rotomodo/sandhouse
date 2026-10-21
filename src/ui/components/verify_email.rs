@@ -15,21 +15,16 @@ use super::icon::{self, Icon};
 use crate::{
     api,
     models::user::User,
-    ui::{Route, error_text},
+    ui::{Route, error_text, shell::use_me},
 };
 
 /// Ties the buttons to the dialog.
 const DIALOG: &str = "verify-email";
 
-/// The signed-in user, if their email is still unconfirmed. Resolved during
-/// server rendering, so the buttons arrive as what they'll be.
-fn use_unconfirmed() -> Result<Option<User>, RenderError> {
-    let user = use_server_future(api::current_user)?;
-    let user = user.read();
-    Ok(match &*user {
-        Some(Ok(Some(user))) if !user.email_verified => Some(user.clone()),
-        _ => None,
-    })
+/// The signed-in user, if their email is still unconfirmed. The shell's,
+/// loaded with the page, so the buttons arrive as what they'll be.
+fn use_unconfirmed() -> Option<User> {
+    use_me().filter(|user| !user.email_verified)
 }
 
 /// A link to `/boards/new`, or for an unconfirmed account a button opening
@@ -37,7 +32,7 @@ fn use_unconfirmed() -> Result<Option<User>, RenderError> {
 /// `children` is only an icon.
 #[component]
 pub fn NewBoardLink(class: String, title: Option<String>, children: Element) -> Element {
-    if use_unconfirmed()?.is_some() {
+    if use_unconfirmed().is_some() {
         return rsx! {
             button {
                 class: "{class}",
@@ -59,7 +54,7 @@ pub fn NewBoardLink(class: String, title: Option<String>, children: Element) -> 
 /// confirmed accounts, whose links go straight through.
 #[component]
 pub fn VerifyEmailDialog() -> Element {
-    let Some(user) = use_unconfirmed()? else {
+    let Some(user) = use_unconfirmed() else {
         return rsx! {};
     };
     rsx! {

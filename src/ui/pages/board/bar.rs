@@ -5,14 +5,15 @@
 use dioxus::prelude::*;
 
 use crate::{
-    api,
     ui::{
         Route,
         components::{
             Avatar, BoardBar,
             icon::{self, Icon},
         },
-        copy_link, sleep,
+        copy_link,
+        shell::use_me,
+        sleep,
     },
 };
 
@@ -41,8 +42,7 @@ pub(super) fn BoardTopBar() -> Element {
 #[component]
 fn ActivePeople() -> Element {
     let ctx = use_board();
-    let me = use_server_future(api::current_user)?;
-    let me = me.read().as_ref().and_then(|me| me.as_ref().ok()).and_then(Option::as_ref).map(|me| me.id);
+    let me = use_me().map(|me| me.id);
 
     let others: Vec<_> = ctx.nav.read().active.iter().filter(|user| Some(user.id) != me).cloned().collect();
     if others.is_empty() {
