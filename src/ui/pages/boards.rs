@@ -76,7 +76,7 @@ fn BoardCard(board: BoardSummary) -> Element {
     };
     rsx! {
         Link { class: "card board-card", to: Route::BoardPage { id: board.id },
-            BoardTile { id: board.id, name: board.name.clone(), size: 44 }
+            BoardTile { id: board.id, name: board.name.clone(), size: 44, image: board.image_url.clone(), color: board.color }
             div { class: "board-card-text",
                 h2 { "{board.name}" }
                 p { class: "board-card-sub",

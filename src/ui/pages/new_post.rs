@@ -1,8 +1,11 @@
 //! `/post`: write a post. What kind it is, a title, the description, tags
 //! for who you're looking for, optionally a picture, and optionally a board
-//! of yours for people to ask to join; "Post" sends it and goes back to the
-//! feed, where it's now on top. "Create board" opens `/boards/new` in a new
-//! tab, so the draft stays put.
+//! people can ask to join (one your role may post about, `can_post`);
+//! "Post" sends it and goes back to the feed, where it's now on top.
+//! "Create board" opens `/boards/new` in a new tab, so the draft stays put.
+//!
+//! `/post?board=<id>` (the board's "Post on Discover") starts with that
+//! board picked, and its name and description as the title and text.
 //!
 //! The picture uploads as soon as it's picked, so the preview is what the
 //! server made of it and posting doesn't wait on it. Unlike the account
@@ -15,7 +18,7 @@ use uuid::Uuid;
 use crate::{
     api,
     models::{
-        board::{Membership, MyBoards},
+        board::MyBoards,
         post::{POST_IMAGE_MAX_BYTES, PostInput, PostKind},
         user::User,
     },
@@ -29,12 +32,13 @@ use crate::{
 };
 
 #[component]
-pub fn NewPost() -> Element {
+pub fn NewPost(board: String) -> Element {
+    let start: Option<Uuid> = board.parse().ok();
     let user = use_server_future(api::current_user)?;
 
     let body = match &*user.read() {
         None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Ok(Some(user))) => rsx! { Composer { user: user.clone() } },
+        Some(Ok(Some(user))) => rsx! { Composer { user: user.clone(), start } },
         Some(Ok(None)) => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
         Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't check who's signed in: {err}" } },
     };
@@ -50,7 +54,7 @@ pub fn NewPost() -> Element {
 }
 
 #[component]
-fn Composer(user: User) -> Element {
+fn Composer(user: User, start: Option<Uuid>) -> Element {
     let mut kind = use_signal(|| None::<PostKind>);
     let mut title = use_signal(String::new);
     let mut body = use_signal(String::new);
@@ -58,7 +62,21 @@ fn Composer(user: User) -> Element {
     // A tag still being typed; `submit` counts it too.
     let tag_draft = use_signal(String::new);
     let image_url = use_signal(|| None::<String>);
-    let board = use_signal(|| None::<Uuid>);
+    let board = use_signal(|| start);
+    // Started from a board: its name and description to begin with.
+    use_future(move || async move {
+        let Some(id) = start else {
+            return;
+        };
+        if let Ok(found) = api::boards::board_preview(id).await {
+            if title.peek().is_empty() {
+                title.set(found.name.clone());
+            }
+            if body.peek().is_empty() && !found.description.is_empty() {
+                body.set(found.description.clone());
+            }
+        }
+    });
     let uploading = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let mut posting = use_signal(|| false);
@@ -193,16 +211,16 @@ fn Composer(user: User) -> Element {
 fn BoardField(board: Signal<Option<Uuid>>) -> Element {
     let mut board = board;
     let my_boards = use_my_boards();
-    let owned = owned_boards(my_boards.boards.read().as_ref());
+    let owned = postable_boards(my_boards.boards.read().as_ref());
 
     use_future(move || async move {
         let mut shown = document::eval(
             "document.addEventListener('visibilitychange', () => { if (!document.hidden) dioxus.send(true); });",
         );
         while shown.recv::<bool>().await.is_ok() {
-            let before = owned_boards(my_boards.boards.peek().as_ref());
+            let before = postable_boards(my_boards.boards.peek().as_ref());
             my_boards.fetch().await;
-            let after = owned_boards(my_boards.boards.peek().as_ref());
+            let after = postable_boards(my_boards.boards.peek().as_ref());
             if board.peek().is_none()
                 && let Some((id, _)) = after.into_iter().rev().find(|new| !before.contains(new))
             {
@@ -228,14 +246,15 @@ fn BoardField(board: Signal<Option<Uuid>>) -> Element {
     }
 }
 
-/// The boards you own, the only ones a post can link, oldest first.
-fn owned_boards(mine: Option<&MyBoards>) -> Vec<(Uuid, String)> {
+/// The boards a post of yours can link (public, and your role may post
+/// about them), oldest first.
+fn postable_boards(mine: Option<&MyBoards>) -> Vec<(Uuid, String)> {
     let Some(mine) = mine else {
         return Vec::new();
     };
     mine.boards
         .iter()
-        .filter(|board| board.membership == Membership::Owner)
+        .filter(|board| board.can_post)
         .map(|board| (board.id, board.name.clone()))
         .collect()
 }

@@ -80,7 +80,7 @@ pub fn PostCard(post: Post, surface: Option<Surface>, position: Option<usize>) -
                         }
                     }
                     div { class: "post-actions-buttons",
-                        JoinButton { board_id: board.id, membership: board.membership, pending_count: board.pending_count }
+                        JoinButton { board_id: board.id, membership: board.membership, pending_count: board.pending_count, join_policy: board.join_policy }
                         if !post.mine {
                             MessageLink { to: message.clone(), name: author.clone() }
                         }

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO board_members (board_id, user_id, joined_at, role, custom_role_id)\n         SELECT id, $2, now(),\n                CASE WHEN default_custom_role_id IS NULL THEN default_role ELSE 'viewer' END,\n                default_custom_role_id\n         FROM boards WHERE id = $1 AND visibility = 'public' AND join_policy = 'open'\n         ON CONFLICT (board_id, user_id) DO UPDATE\n         SET joined_at = now(), role = EXCLUDED.role, custom_role_id = EXCLUDED.custom_role_id\n         WHERE board_members.joined_at IS NULL AND board_members.declined_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "70784b0e72e035c3011baad7d49c78d3d2f64227ccc11ca324fb9d8b3240107f"
+}

@@ -1,0 +1,85 @@
+/* A board's own look (BoardLook), inside the board only.
+
+   Themes swap the accent tokens from base.css for the board's frame
+   (.bw[data-board-theme]); like base.css, this sheet declares colors as
+   tokens, each light and dark together. The default theme declares nothing,
+   so it's the site's own blue.
+
+   Backgrounds go behind the board's panes (.bw-main[data-board-bg]),
+   drawn from the tokens so they follow light and dark; a picture gets a
+   veil of the page color over it, so what's on top stays readable. */
+
+.bw[data-board-theme="forest"],
+.bs-theme[data-board-theme="forest"] {
+  --accent:       light-dark(oklch(0.48 0.11 150), oklch(0.66 0.11 150));
+  --accent-hover: light-dark(oklch(0.43 0.11 150), oklch(0.72 0.099 150));
+  --accent-soft:  light-dark(oklch(0.965 0.022 150), oklch(0.26 0.038 150));
+}
+.bw[data-board-theme="sunset"],
+.bs-theme[data-board-theme="sunset"] {
+  --accent:       light-dark(oklch(0.52 0.14 50), oklch(0.70 0.14 50));
+  --accent-hover: light-dark(oklch(0.47 0.14 50), oklch(0.76 0.126 50));
+  --accent-soft:  light-dark(oklch(0.965 0.028 50), oklch(0.26 0.049 50));
+}
+.bw[data-board-theme="berry"],
+.bs-theme[data-board-theme="berry"] {
+  --accent:       light-dark(oklch(0.5 0.15 355), oklch(0.68 0.15 355));
+  --accent-hover: light-dark(oklch(0.45 0.15 355), oklch(0.74 0.135 355));
+  --accent-soft:  light-dark(oklch(0.965 0.030 355), oklch(0.26 0.050 355));
+}
+.bw[data-board-theme="grape"],
+.bs-theme[data-board-theme="grape"] {
+  --accent:       light-dark(oklch(0.48 0.14 300), oklch(0.66 0.14 300));
+  --accent-hover: light-dark(oklch(0.43 0.14 300), oklch(0.72 0.126 300));
+  --accent-soft:  light-dark(oklch(0.965 0.028 300), oklch(0.26 0.049 300));
+}
+.bw[data-board-theme="ember"],
+.bs-theme[data-board-theme="ember"] {
+  --accent:       light-dark(oklch(0.5 0.16 27), oklch(0.68 0.16 27));
+  --accent-hover: light-dark(oklch(0.45 0.16 27), oklch(0.74 0.144 27));
+  --accent-soft:  light-dark(oklch(0.965 0.030 27), oklch(0.26 0.050 27));
+}
+.bw[data-board-theme="slate"],
+.bs-theme[data-board-theme="slate"] {
+  --accent:       light-dark(oklch(0.45 0.03 255), oklch(0.63 0.03 255));
+  --accent-hover: light-dark(oklch(0.40 0.03 255), oklch(0.69 0.027 255));
+  --accent-soft:  light-dark(oklch(0.965 0.006 255), oklch(0.26 0.010 255));
+}
+
+.bw-main[data-board-bg="dots"] {
+  background-image: radial-gradient(var(--border-strong) 1px, transparent 1.5px);
+  background-size: 20px 20px;
+}
+.bw-main[data-board-bg="grid"] {
+  background-image:
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+.bw-main[data-board-bg="dawn"] {
+  background-image: linear-gradient(165deg, color-mix(in oklch, var(--tile-3) 22%, var(--bg)) 0%, color-mix(in oklch, var(--tile-5) 12%, var(--bg)) 40%, var(--bg) 80%);
+}
+.bw-main[data-board-bg="dusk"] {
+  background-image: linear-gradient(165deg, color-mix(in oklch, var(--tile-2) 24%, var(--bg)) 0%, color-mix(in oklch, var(--tile-4) 12%, var(--bg)) 40%, var(--bg) 80%);
+}
+.bw-main[data-board-bg="meadow"] {
+  background-image: linear-gradient(165deg, color-mix(in oklch, var(--tile-1) 22%, var(--bg)) 0%, color-mix(in oklch, var(--tile-3) 10%, var(--bg)) 40%, var(--bg) 80%);
+}
+.bw-main[data-board-bg="image"] {
+  background:
+    linear-gradient(color-mix(in oklch, var(--bg) 80%, transparent), color-mix(in oklch, var(--bg) 80%, transparent)),
+    var(--board-bg-image) center / cover no-repeat,
+    var(--bg);
+}
+
+/* The same, small, for the settings page's swatches. */
+.bs-swatch[data-board-bg] { background-color: var(--bg); }
+.bs-swatch[data-board-bg="dots"] { background-image: radial-gradient(var(--border-strong) 1px, transparent 1.5px); background-size: 8px 8px; }
+.bs-swatch[data-board-bg="grid"] {
+  background-image: linear-gradient(var(--border-strong) 1px, transparent 1px), linear-gradient(90deg, var(--border-strong) 1px, transparent 1px);
+  background-size: 10px 10px;
+}
+.bs-swatch[data-board-bg="dawn"] { background-image: linear-gradient(165deg, color-mix(in oklch, var(--tile-3) 45%, var(--bg)), color-mix(in oklch, var(--tile-5) 25%, var(--bg)) 60%, var(--bg)); }
+.bs-swatch[data-board-bg="dusk"] { background-image: linear-gradient(165deg, color-mix(in oklch, var(--tile-2) 45%, var(--bg)), color-mix(in oklch, var(--tile-4) 25%, var(--bg)) 60%, var(--bg)); }
+.bs-swatch[data-board-bg="meadow"] { background-image: linear-gradient(165deg, color-mix(in oklch, var(--tile-1) 45%, var(--bg)), color-mix(in oklch, var(--tile-3) 20%, var(--bg)) 60%, var(--bg)); }
+.bs-swatch[data-board-bg="image"] { background: var(--board-bg-image) center / cover no-repeat, var(--layer); }

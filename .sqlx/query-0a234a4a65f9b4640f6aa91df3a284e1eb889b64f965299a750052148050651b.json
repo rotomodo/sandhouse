@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE boards SET background = 'none' WHERE id = $1 AND background = 'image'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a234a4a65f9b4640f6aa91df3a284e1eb889b64f965299a750052148050651b"
+}

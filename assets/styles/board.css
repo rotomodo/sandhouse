@@ -338,3 +338,9 @@ button.bw-tree-toggle:hover { background: color-mix(in srgb, var(--text) 7%, tra
   font-size: 11px;
   font-weight: 600;
 }
+
+/* A private board, seen from outside. */
+.board-private { display: flex; align-items: flex-start; gap: 12px; }
+.board-private-icon { display: inline-flex; flex: none; padding: 8px; border-radius: var(--radius); background: var(--layer); color: var(--muted); }
+.board-private p { margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.board-description { margin: 8px 0 0; color: var(--text-2); font-size: 14px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }

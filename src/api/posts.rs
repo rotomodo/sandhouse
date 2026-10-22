@@ -14,7 +14,7 @@ use crate::models::{
 use crate::{
     api::safety::ensure_not_blocked,
     models::{
-        board::Membership,
+        board::Permission,
         event::EventKind,
         post::{POST_IMAGE_HOURLY_LIMIT, POST_IMAGE_MAX_BYTES, POST_IMAGE_SIDE, post_image_url},
     },
@@ -183,16 +183,17 @@ pub async fn get_post(id: Uuid) -> Result<Post, HttpError> {
     post.or_not_found("no such post")
 }
 
-/// With `board`, links the post to a board of yours, which people can then
-/// ask to join from it.
+/// With `board`, links the post to a public board whose role lets you post
+/// about it (`Permission::Post`), so people can ask to join from it.
 #[post("/api/posts", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_post(mut input: PostInput, board: Option<Uuid>) -> Result<Post, HttpError> {
     user.require_verified()?;
     input.normalize();
     input.validate().map_err(bad_request)?;
     if let Some(board) = board {
-        let membership = db::boards::membership(&state.db, board, user.0.id).await.or_internal()?;
-        (membership == Some(Membership::Owner)).or_bad_request("you can only link a board you own")?;
+        crate::api::boards::ensure_can(&state, board, user.0.id, Permission::Post).await?;
+        let public = db::boards::is_public(&state.db, board).await.or_internal()?.or_not_found("no such board")?;
+        public.or_bad_request("a private board can't be posted about; make it public first")?;
     }
     let id = db::posts::create(&state.db, user.0.id, &input, board).await.or_internal()?;
     let post = db::posts::find(&state.db, Some(user.0.id), id).await.or_internal()?;
@@ -230,7 +231,7 @@ pub async fn upload_post_image(file: FileStream) -> Result<String, HttpError> {
 /// The whole upload, or a 413 as soon as it passes `max` bytes. Server
 /// functions' body isn't size-limited, so this is what stops a huge one.
 #[cfg(feature = "server")]
-async fn read_upload(mut file: FileStream, max: usize) -> Result<Vec<u8>, HttpError> {
+pub(crate) async fn read_upload(mut file: FileStream, max: usize) -> Result<Vec<u8>, HttpError> {
     use futures_util::StreamExt;
 
     let too_big = || {

@@ -13,8 +13,9 @@ use sqlx::{PgPool, types::Uuid};
 
 use crate::models::{
     board::{
-        ACTIVE_TIMEOUT_SECS, Access, Board, BoardMember, BoardSettings, BoardSummary, BuiltinRole, CustomRole, CustomRoleInput,
-        JoinRequest, Membership, MyBoards, Permissions, Role, RoleRef,
+        ACTIVE_TIMEOUT_SECS, Access, Board, BoardBackground, BoardImageKind, BoardLook, BoardMember, BoardSettings, BoardSummary,
+        BoardPost, BoardTheme, BuiltinRole, CustomRole, CustomRoleInput, JoinPolicy, JoinRequest, Membership, MyBoards,
+        Permissions, Role, RoleRef, Visibility,
     },
     inbox::Invited,
     user::PublicUser,
@@ -30,6 +31,25 @@ fn access_from(role: Option<Role>, custom: Option<(Uuid, String)>, permissions: 
         Some((id, name)) if role != Role::Owner => Access { role, custom_role: Some(id), role_name: name, permissions },
         _ => Access::builtin(role, permissions),
     })
+}
+
+/// How a board looks, from its columns and when its pictures were
+/// uploaded (`None` if it has none).
+fn look_from(
+    board: Uuid,
+    color: Option<i16>,
+    theme: &str,
+    background: &str,
+    icon_version: Option<i64>,
+    background_version: Option<i64>,
+) -> BoardLook {
+    BoardLook {
+        image_url: icon_version.map(|version| BoardImageKind::Icon.url(board, version)),
+        color,
+        theme: BoardTheme::from_slug(theme),
+        background: BoardBackground::from_slug(background),
+        background_url: background_version.map(|version| BoardImageKind::Background.url(board, version)),
+    }
 }
 
 /// Makes a board with `owner` as its first member, and the channels every
@@ -300,7 +320,12 @@ pub async fn decline(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Re
 /// The board's page as `viewer` sees it: requests only for managers.
 pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<Option<Board>> {
     let Some(board) = sqlx::query!(
-        r#"SELECT b.id, b.name, b.created_at, b.show_meetings, b.owner_id, u.username, u.avatar_url
+        r#"SELECT b.id, b.name, b.description, b.color, b.theme, b.background, b.visibility, b.join_policy,
+                  b.created_at, b.show_meetings, b.owner_id, u.username, u.avatar_url,
+                  (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
+                   WHERE i.board_id = b.id AND i.kind = 'icon') AS icon_version,
+                  (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
+                   WHERE i.board_id = b.id AND i.kind = 'background') AS background_version
            FROM boards b JOIN users u ON u.id = b.owner_id
            WHERE b.id = $1"#,
         id,
@@ -347,9 +372,20 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
         }
     }
 
+    // A private board shows outsiders its name and owner, nothing more.
+    let visibility = Visibility::from_slug(&board.visibility);
+    let hidden = visibility == Visibility::Private && !membership.is_member();
+    if hidden {
+        members.clear();
+        requests.clear();
+    }
     Ok(Some(Board {
         id: board.id,
+        look: look_from(board.id, board.color, &board.theme, &board.background, board.icon_version, board.background_version),
         name: board.name,
+        description: if hidden { String::new() } else { board.description },
+        visibility,
+        join_policy: JoinPolicy::from_slug(&board.join_policy),
         owner: PublicUser { id: board.owner_id, username: board.username, avatar_url: board.avatar_url },
         members,
         requests,
@@ -364,7 +400,13 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
 /// what people who join start as; `None` if there's no such board.
 pub async fn settings(db: &PgPool, board: Uuid) -> sqlx::Result<Option<BoardSettings>> {
     let Some(board_row) = sqlx::query!(
-        r#"SELECT default_role AS "role: Role", default_custom_role_id, show_meetings FROM boards WHERE id = $1"#,
+        r#"SELECT default_role AS "role: Role", default_custom_role_id, show_meetings,
+                  name, description, color, theme, background, visibility, join_policy,
+                  (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
+                   WHERE i.board_id = b.id AND i.kind = 'icon') AS icon_version,
+                  (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
+                   WHERE i.board_id = b.id AND i.kind = 'background') AS background_version
+           FROM boards b WHERE id = $1"#,
         board
     )
     .fetch_optional(db)
@@ -406,6 +448,18 @@ pub async fn settings(db: &PgPool, board: Uuid) -> sqlx::Result<Option<BoardSett
         default_role,
         builtin_roles,
         custom_roles,
+        look: look_from(
+            board,
+            board_row.color,
+            &board_row.theme,
+            &board_row.background,
+            board_row.icon_version,
+            board_row.background_version,
+        ),
+        name: board_row.name,
+        description: board_row.description,
+        visibility: Visibility::from_slug(&board_row.visibility),
+        join_policy: JoinPolicy::from_slug(&board_row.join_policy),
         show_meetings: board_row.show_meetings,
     }))
 }
@@ -654,6 +708,184 @@ pub async fn set_default_role(db: &PgPool, board: Uuid, role: RoleRef) -> sqlx::
     Ok(result.rows_affected() == 1)
 }
 
+/// A new name and description. False if there's no such board. Callers
+/// validate them.
+pub async fn set_profile(db: &PgPool, board: Uuid, name: &str, description: &str) -> sqlx::Result<bool> {
+    let result = sqlx::query!("UPDATE boards SET name = $2, description = $3 WHERE id = $1", board, name, description)
+        .execute(db)
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// The tile color (`None` to pick by id), theme and background. A picture
+/// background needs a picture; false without one, or if there's no such
+/// board.
+pub async fn set_look(
+    db: &PgPool,
+    board: Uuid,
+    color: Option<i16>,
+    theme: BoardTheme,
+    background: BoardBackground,
+) -> sqlx::Result<bool> {
+    let result = sqlx::query!(
+        "UPDATE boards SET color = $2, theme = $3, background = $4
+         WHERE id = $1
+           AND ($4 <> 'image' OR EXISTS (SELECT 1 FROM board_images WHERE board_id = $1 AND kind = 'background'))",
+        board,
+        color,
+        theme.slug(),
+        background.slug(),
+    )
+    .execute(db)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// Puts up a board picture, replacing the last one, and returns its URL.
+/// A new background picture becomes the background. Callers check the
+/// board exists.
+pub async fn save_image(db: &PgPool, board: Uuid, kind: BoardImageKind, image: &crate::server::images::Encoded) -> sqlx::Result<String> {
+    let mut tx = db.begin().await?;
+    let version = sqlx::query_scalar!(
+        r#"INSERT INTO board_images (board_id, kind, content_type, data) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (board_id, kind) DO UPDATE
+           SET content_type = EXCLUDED.content_type, data = EXCLUDED.data, updated_at = now()
+           RETURNING (extract(epoch FROM updated_at) * 1000)::bigint AS "version!""#,
+        board,
+        kind.slug(),
+        image.content_type,
+        image.data,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if kind == BoardImageKind::Background {
+        sqlx::query!("UPDATE boards SET background = 'image' WHERE id = $1", board).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(kind.url(board, version))
+}
+
+/// Takes a board picture down. Without its background picture, a board
+/// showing it goes plain. False if there wasn't one.
+pub async fn remove_image(db: &PgPool, board: Uuid, kind: BoardImageKind) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let result = sqlx::query!("DELETE FROM board_images WHERE board_id = $1 AND kind = $2", board, kind.slug())
+        .execute(&mut *tx)
+        .await?;
+    if kind == BoardImageKind::Background {
+        sqlx::query!("UPDATE boards SET background = 'none' WHERE id = $1 AND background = 'image'", board)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(result.rows_affected() == 1)
+}
+
+pub struct BoardImage {
+    pub content_type: String,
+    pub data: Vec<u8>,
+}
+
+/// A board picture, to serve.
+pub async fn image(db: &PgPool, board: Uuid, kind: BoardImageKind) -> sqlx::Result<Option<BoardImage>> {
+    sqlx::query_as!(
+        BoardImage,
+        "SELECT content_type, data FROM board_images WHERE board_id = $1 AND kind = $2",
+        board,
+        kind.slug(),
+    )
+    .fetch_optional(db)
+    .await
+}
+
+/// Who can see the board and how people get on it. False if there's no
+/// such board.
+pub async fn set_access(db: &PgPool, board: Uuid, visibility: Visibility, policy: JoinPolicy) -> sqlx::Result<bool> {
+    let result = sqlx::query!(
+        "UPDATE boards SET visibility = $2, join_policy = $3 WHERE id = $1",
+        board,
+        visibility.slug(),
+        policy.slug(),
+    )
+    .execute(db)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// How people get on the board, private boards counting as invite only;
+/// `None` if there's no such board.
+pub async fn join_policy(db: &PgPool, board: Uuid) -> sqlx::Result<Option<JoinPolicy>> {
+    let row = sqlx::query!("SELECT visibility, join_policy FROM boards WHERE id = $1", board).fetch_optional(db).await?;
+    Ok(row.map(|row| JoinPolicy::from_slug(&row.join_policy).effective(Visibility::from_slug(&row.visibility))))
+}
+
+/// Whether the board is public; `None` if there's no such board.
+pub async fn is_public(db: &PgPool, board: Uuid) -> sqlx::Result<Option<bool>> {
+    sqlx::query_scalar!(r#"SELECT visibility = 'public' AS "public!" FROM boards WHERE id = $1"#, board).fetch_optional(db).await
+}
+
+/// `user` joins a board anyone can join, at once, in its default role.
+/// False if it isn't one, or they asked before and were turned down.
+pub async fn join_open(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
+    let result = sqlx::query!(
+        "INSERT INTO board_members (board_id, user_id, joined_at, role, custom_role_id)
+         SELECT id, $2, now(),
+                CASE WHEN default_custom_role_id IS NULL THEN default_role ELSE 'viewer' END,
+                default_custom_role_id
+         FROM boards WHERE id = $1 AND visibility = 'public' AND join_policy = 'open'
+         ON CONFLICT (board_id, user_id) DO UPDATE
+         SET joined_at = now(), role = EXCLUDED.role, custom_role_id = EXCLUDED.custom_role_id
+         WHERE board_members.joined_at IS NULL AND board_members.declined_at IS NULL",
+        board,
+        user,
+    )
+    .execute(db)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// The posts about the board, newest first, open and closed.
+pub async fn posts_about(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<BoardPost>> {
+    let rows = sqlx::query!(
+        r#"SELECT p.id, p.title, p.status = 'open' AS "open!", p.author_id = $2 AS "mine!", p.created_at,
+                  u.id AS author_id, u.username, u.avatar_url
+           FROM posts p JOIN users u ON u.id = p.author_id
+           WHERE p.board_id = $1
+           ORDER BY p.created_at DESC, p.id"#,
+        board,
+        viewer,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| BoardPost {
+            id: row.id,
+            title: row.title,
+            author: PublicUser { id: row.author_id, username: row.username, avatar_url: row.avatar_url },
+            open: row.open,
+            mine: row.mine,
+            created_at: row.created_at,
+        })
+        .collect())
+}
+
+/// Takes the board off a post about it; the post stays. False if it
+/// wasn't about the board.
+pub async fn unlink_post(db: &PgPool, board: Uuid, post: Uuid) -> sqlx::Result<bool> {
+    let result = sqlx::query!("UPDATE posts SET board_id = NULL WHERE id = $1 AND board_id = $2", post, board)
+        .execute(db)
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// Deletes the board, with everything in it, if `owner` owns it. Posts
+/// about it stay, without it.
+pub async fn delete(db: &PgPool, board: Uuid, owner: Uuid) -> sqlx::Result<bool> {
+    let result = sqlx::query!("DELETE FROM boards WHERE id = $1 AND owner_id = $2", board, owner).execute(db).await?;
+    Ok(result.rows_affected() == 1)
+}
+
 /// Whether the overview shows the "Coming up" card. False if there's no
 /// such board.
 pub async fn set_show_meetings(db: &PgPool, board: Uuid, show: bool) -> sqlx::Result<bool> {
@@ -666,10 +898,15 @@ pub async fn set_show_meetings(db: &PgPool, board: Uuid, show: bool) -> sqlx::Re
 /// The boards `user` is on (not just asked to join).
 pub async fn mine(db: &PgPool, user: Uuid) -> sqlx::Result<MyBoards> {
     let rows = sqlx::query!(
-        r#"SELECT b.id, b.name, b.owner_id = $1 AS "owner!", m.last_visited_at, m.joined_at AS "joined_at!",
+        r#"SELECT b.id, b.name, b.color, b.visibility, b.join_policy,
+                  b.owner_id = $1 AS "owner!", m.last_visited_at, m.joined_at AS "joined_at!",
+                  (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
+                   WHERE i.board_id = b.id AND i.kind = 'icon') AS icon_version,
                   (SELECT count(*) FROM board_members x
                    WHERE x.board_id = b.id AND x.joined_at IS NOT NULL) AS "member_count!",
                   coalesce('members.invite' = ANY (board_member_permissions(b.id, $1)), false) AS "manages!",
+                  coalesce(b.visibility = 'public' AND 'board.post' = ANY (board_member_permissions(b.id, $1)), false)
+                      AS "can_post!",
                   CASE WHEN 'members.invite' = ANY (board_member_permissions(b.id, $1))
                        THEN (SELECT count(*) FROM board_members x
                              WHERE x.board_id = b.id AND x.joined_at IS NULL AND x.declined_at IS NULL)
@@ -690,10 +927,14 @@ pub async fn mine(db: &PgPool, user: Uuid) -> sqlx::Result<MyBoards> {
         .map(|row| BoardSummary {
             id: row.id,
             name: row.name,
+            image_url: row.icon_version.map(|version| BoardImageKind::Icon.url(row.id, version)),
+            color: row.color,
+            join_policy: JoinPolicy::from_slug(&row.join_policy).effective(Visibility::from_slug(&row.visibility)),
             member_count: row.member_count,
             membership: if row.owner { Membership::Owner } else { Membership::Member },
             pending_count: row.pending_count,
             manages: row.manages,
+            can_post: row.can_post,
         })
         .collect();
     Ok(MyBoards { boards, last_visited })

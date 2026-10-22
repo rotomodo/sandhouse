@@ -3,7 +3,7 @@ use sqlx::{PgPool, types::Uuid};
 
 use crate::{
     models::{
-        board::BoardSummary,
+        board::{BoardImageKind, BoardSummary, JoinPolicy, Visibility},
         post::{Post, PostInput, PostKind, PostStatus},
         user::PublicUser,
     },
@@ -41,6 +41,10 @@ struct PostRow {
     mine: bool,
     board_id: Option<Uuid>,
     board_name: Option<String>,
+    board_color: Option<i16>,
+    board_visibility: Option<String>,
+    board_join_policy: Option<String>,
+    board_icon_version: Option<i64>,
     board_member_count: i64,
     board_membership: Option<String>,
     board_pending_count: i64,
@@ -70,10 +74,15 @@ impl From<PostRow> for Post {
             board: row.board_id.zip(row.board_name).map(|(id, name)| BoardSummary {
                 id,
                 name,
+                image_url: row.board_icon_version.map(|version| BoardImageKind::Icon.url(id, version)),
+                color: row.board_color,
+                join_policy: JoinPolicy::from_slug(row.board_join_policy.as_deref().unwrap_or_default())
+                    .effective(Visibility::from_slug(row.board_visibility.as_deref().unwrap_or_default())),
                 member_count: row.board_member_count,
                 membership: boards::membership_from(row.board_membership.as_deref()),
                 pending_count: row.board_pending_count,
                 manages: false,
+                can_post: false,
             }),
             created_at: row.created_at,
             updated_at: row.updated_at,
@@ -103,7 +112,10 @@ async fn select(
                   (SELECT count(*) FROM post_comments c WHERE c.post_id = p.id) AS "comment_count!",
                   EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = $1) AS "liked!",
                   COALESCE(p.author_id = $1, false) AS "mine!",
-                  p.board_id, b.name AS "board_name?",
+                  p.board_id, b.name AS "board_name?", b.color AS "board_color?",
+                  b.visibility AS "board_visibility?", b.join_policy AS "board_join_policy?",
+                  (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
+                   WHERE i.board_id = p.board_id AND i.kind = 'icon') AS board_icon_version,
                   (SELECT count(*) FROM board_members m
                    WHERE m.board_id = p.board_id AND m.joined_at IS NOT NULL) AS "board_member_count!",
                   (SELECT CASE WHEN m.joined_at IS NULL THEN 'requested'

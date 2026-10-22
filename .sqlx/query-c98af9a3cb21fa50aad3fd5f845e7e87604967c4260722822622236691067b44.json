@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.title, p.status = 'open' AS \"open!\", p.author_id = $2 AS \"mine!\", p.created_at,\n                  u.id AS author_id, u.username, u.avatar_url\n           FROM posts p JOIN users u ON u.id = p.author_id\n           WHERE p.board_id = $1\n           ORDER BY p.created_at DESC, p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "open!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "mine!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "author_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "c98af9a3cb21fa50aad3fd5f845e7e87604967c4260722822622236691067b44"
+}

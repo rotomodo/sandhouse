@@ -16,7 +16,7 @@ use super::{
 use crate::{
     api,
     models::{
-        board::{Board, JoinRequest, Permission},
+        board::{Board, JoinRequest, Permission, Visibility},
         channel::ChannelKind,
         user::PublicUser,
     },
@@ -89,7 +89,7 @@ pub(super) fn BoardView(board: Board) -> Element {
             BackButton { fallback: Route::Feed { query: FeedQuery::default() } }
         }
         section { class: "card board-head",
-            BoardTile { id: board.id, name: board.name.clone(), size: 52 }
+            BoardTile { id: board.id, name: board.name.clone(), size: 52, image: board.look.image_url.clone(), color: board.look.color }
             div { class: "board-title",
                 h1 { "{board.name}" }
                 p { class: "board-sub",
@@ -98,11 +98,41 @@ pub(super) fn BoardView(board: Board) -> Element {
                     " · "
                     if count == 1 { "1 member" } else { "{count} members" }
                 }
+                if !board.description.is_empty() {
+                    p { class: "board-description", "{board.description}" }
+                }
+            }
+            // Telling Discover about it, for those whose role may.
+            if board.can(Permission::Post) && board.visibility == Visibility::Public {
+                div { class: "board-head-actions",
+                    Link {
+                        class: "button button-ghost button-small",
+                        to: Route::NewPost { board: board.id.to_string() },
+                        title: "Write a post about the board on Discover, so people can find it and ask to join",
+                        Icon { paths: icon::POSTS, size: 14 }
+                        "Post on Discover"
+                    }
+                }
             }
             // Members are already here; the button is for everyone else.
             if !board.membership.is_member() {
                 div { class: "board-head-actions",
-                    JoinButton { board_id: board.id, membership: board.membership, pending_count: 0 }
+                    JoinButton {
+                        board_id: board.id,
+                        membership: board.membership,
+                        pending_count: 0,
+                        join_policy: board.join_policy.effective(board.visibility),
+                    }
+                }
+            }
+        }
+
+        if board.hidden() {
+            section { class: "card board-section board-private",
+                span { class: "board-private-icon", Icon { paths: icon::LOCK, size: 20 } }
+                div {
+                    h2 { "This board is private" }
+                    p { "Only its members can see who's on it and what's inside. If someone invites you, you'll find it in your inbox." }
                 }
             }
         }
@@ -120,6 +150,7 @@ pub(super) fn BoardView(board: Board) -> Element {
             }
         }
 
+        if !board.hidden() {
         section { class: "card board-section",
             h2 { "Members" }
             ul { class: "board-people",
@@ -129,6 +160,7 @@ pub(super) fn BoardView(board: Board) -> Element {
                     }
                 }
             }
+        }
         }
 
         if board.membership.is_member() {

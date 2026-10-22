@@ -115,3 +115,4 @@
 .join-error { font-size: 12px; }
 /* In the footer (posts without a board): no taller than the counts. */
 .post-counts .post-message { width: 28px; height: 28px; margin: -4px -6px -4px -4px; }
+.join-invite-only { font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }

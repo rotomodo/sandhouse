@@ -17,6 +17,9 @@ second doc of a new kind shows up.
   - [Board spaces and roles](guides/spaces-and-roles.md): what a board
     holds (pages, todo boards, wikis, study, meetings), who may do what,
     and how to add a kind of space or gate something by role.
+  - [Board settings](guides/board-settings.md): the settings page's tabs,
+    how a board looks, who can find and join it, posts about it, deleting
+    it.
   - [Voice channels](guides/voice.md): how calls go browser to browser,
     what the server passes between them, relays, and trying it locally.
   - [Admins and moderation](guides/admin.md): making someone an admin,

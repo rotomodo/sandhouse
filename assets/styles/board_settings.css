@@ -75,3 +75,85 @@
 .bs-permission:has(input:disabled) { opacity: 0.6; }
 .bs-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .bs-editor-actions .button { margin-top: 0; }
+
+/* General and Appearance. */
+.bs-form { display: flex; flex-direction: column; gap: 8px; }
+.bs-form label { font-size: 13px; font-weight: 500; }
+.bs-form textarea { resize: vertical; }
+.bs-picture { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.bs-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bs-upload .button { margin-top: 0; }
+.bs-upload-button { cursor: pointer; }
+.bs-upload-button:has(+ .bs-file:disabled) { opacity: 0.6; cursor: default; }
+/* The real input stays in the page for the label, out of sight. */
+.bs-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.bs-file:focus-visible + * , .bs-upload-button:has(+ .bs-file:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bs-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.bs-swatch-button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: calc(var(--radius) + 2px);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.bs-swatch-button:hover { border-color: var(--border-strong); }
+.bs-swatch-button.bs-on { border-color: var(--accent); color: var(--text); }
+.bs-swatch {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  color: var(--on-tile);
+  font-size: 18px;
+  font-weight: 700;
+  box-sizing: border-box;
+}
+.bs-swatch-wide { width: 72px; height: 48px; }
+.bs-swatch-auto { width: auto; min-width: 36px; padding: 0 8px; background: var(--layer); color: var(--text-2); font-size: 12px; font-weight: 500; }
+.bs-theme { background: var(--accent); border-color: transparent; }
+.bs-swatch-label { font-size: 12px; }
+
+/* Access: options as cards with a radio. */
+.bs-options { display: flex; flex-direction: column; gap: 8px; }
+.bs-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-weight: 400 !important;
+}
+.bs-option input { width: auto; margin-top: 3px; }
+.bs-option > span { display: flex; flex-direction: column; gap: 2px; }
+.bs-option strong { font-size: 14px; color: var(--text); }
+.bs-option-text { font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.bs-option.bs-on { border-color: var(--accent); background: var(--accent-soft); }
+.bs-option.bs-off { opacity: 0.55; cursor: default; }
+
+/* Posts about the board. */
+.bs-posts { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.bs-post { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.bs-post:first-child { border-top: none; }
+.bs-post-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.bs-post-title { font-size: 14px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+.bs-post-title:hover { text-decoration: underline; }
+.bs-post-meta { font-size: 12px; color: var(--muted); }
+.bs-post-actions { display: flex; gap: 6px; }
+.bs-post-actions .button { margin-top: 0; }
+.bs-post .form-error { flex-basis: 100%; margin: 0; }
+
+/* Delete. */
+.bs-danger { border-color: color-mix(in oklch, var(--down) 40%, var(--border)); }
+.bs-danger h2 { display: flex; align-items: center; gap: 6px; color: var(--down); }
+.settings-hint a { color: var(--accent); }
+.settings-hint a:hover { text-decoration: underline; }

@@ -84,7 +84,7 @@ use work_items::ItemsCtx;
 use crate::{
     api,
     models::{
-        board::{Access, Board, BoardNav, Permission},
+        board::{Access, Board, BoardBackground, BoardNav, Permission},
         channel::{Channel, ChannelKind},
         order::insert_before,
         page::PageSummary,
@@ -363,18 +363,25 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
 
     let route = use_route::<Route>();
     let view = if matches!(route, Route::BoardPage { .. }) { "overview" } else { "pane" };
+    // The board's own accent and background (board_themes.css).
+    let look = board.read().look.clone();
+    let backdrop = match (look.background, &look.background_url) {
+        (BoardBackground::Image, Some(url)) => format!("--board-bg-image: url(\"{url}\");"),
+        _ => String::new(),
+    };
 
     rsx! {
         BoardTopBar {}
         div {
             class: "bw",
             "data-view": view,
+            "data-board-theme": look.theme.slug(),
             // Dragged over somewhere nothing can go: the drop targets stop
             // their own events before they get here.
             ondragover: move |_| ctx.aim(None),
             BoardSidebar {}
             SpaceDialog {}
-            main { class: "bw-main",
+            main { class: "bw-main", "data-board-bg": look.background.slug(), style: "{backdrop}",
                 // Panes load their own data; while one does, only the pane
                 // waits, not the whole app (the root boundary blanks it all).
                 SuspenseBoundary {
@@ -413,15 +420,15 @@ pub(crate) fn PaneHeader(children: Element, actions: Option<Element>) -> Element
 fn BoardSidebar() -> Element {
     let ctx = use_board();
     let route = use_route::<Route>();
-    let (id, name) = {
+    let (id, name, look) = {
         let board = ctx.board.read();
-        (board.id, board.name.clone())
+        (board.id, board.name.clone(), board.look.clone())
     };
 
     rsx! {
         aside { class: "bw-side", "aria-label": "{name}",
             div { class: "bw-side-head",
-                BoardTile { id, name: name.clone(), size: 28 }
+                BoardTile { id, name: name.clone(), size: 28, image: look.image_url.clone(), color: look.color }
                 BoardSwitcher { id, name: name.clone() }
             }
             div { class: "bw-side-scroll",
@@ -1174,7 +1181,7 @@ fn BoardSwitcher(id: Uuid, name: String) -> Element {
                         key: "{board.id}",
                         class: if board.id == id { "board-switch-item board-switch-item-on" } else { "board-switch-item" },
                         to: Route::BoardPage { id: board.id },
-                        BoardTile { id: board.id, name: board.name.clone(), size: 24 }
+                        BoardTile { id: board.id, name: board.name.clone(), size: 24, image: board.image_url.clone(), color: board.color }
                         span { class: "board-switch-name", "{board.name}" }
                         if board.pending_count > 0 {
                             span { class: "dm-count", "{board.pending_count}" }

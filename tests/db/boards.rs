@@ -227,3 +227,141 @@ async fn the_overview_leaves_out_meetings_until_turned_on(pool: PgPool) {
     assert!(boards::settings(&pool, board).await.unwrap().unwrap().show_meetings);
     assert!(!boards::set_show_meetings(&pool, Uuid::nil(), true).await.unwrap());
 }
+
+#[sqlx::test]
+async fn a_board_can_change_how_it_looks(pool: PgPool) {
+    use ant::{
+        models::board::{BoardBackground, BoardImageKind, BoardTheme},
+        server::images::Encoded,
+    };
+
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let look = page(&pool, maya.id, board).await.look;
+    assert_eq!((look.image_url, look.color, look.theme, look.background), (None, None, BoardTheme::Default, BoardBackground::None));
+
+    assert!(boards::set_profile(&pool, board, "Puzzle game", "Two players, one map.").await.unwrap());
+    assert!(boards::set_look(&pool, board, Some(2), BoardTheme::Forest, BoardBackground::Dots).await.unwrap());
+    let shown = page(&pool, maya.id, board).await;
+    assert_eq!((shown.name.as_str(), shown.description.as_str()), ("Puzzle game", "Two players, one map."));
+    assert_eq!((shown.look.color, shown.look.theme, shown.look.background), (Some(2), BoardTheme::Forest, BoardBackground::Dots));
+
+    // A picture background needs a picture; uploading one makes it the background.
+    assert!(!boards::set_look(&pool, board, None, BoardTheme::Forest, BoardBackground::Image).await.unwrap());
+    let image = Encoded { content_type: "image/png", data: vec![1, 2, 3] };
+    let url = boards::save_image(&pool, board, BoardImageKind::Background, &image).await.unwrap();
+    assert!(url.starts_with(&format!("/api/board-images/{board}/background?v=")));
+    let shown = page(&pool, maya.id, board).await.look;
+    assert_eq!(shown.background, BoardBackground::Image);
+    assert_eq!(shown.background_url.as_deref(), Some(url.as_str()));
+    assert_eq!(boards::image(&pool, board, BoardImageKind::Background).await.unwrap().unwrap().data, vec![1, 2, 3]);
+
+    // The square's picture shows wherever the board does.
+    boards::save_image(&pool, board, BoardImageKind::Icon, &image).await.unwrap();
+    let mine = boards::mine(&pool, maya.id).await.unwrap();
+    assert!(mine.boards[0].image_url.as_deref().is_some_and(|url| url.contains("/icon?v=")));
+    assert_eq!(mine.boards[0].color, Some(2));
+
+    // Taking the background picture down leaves it plain.
+    assert!(boards::remove_image(&pool, board, BoardImageKind::Background).await.unwrap());
+    let shown = page(&pool, maya.id, board).await.look;
+    assert_eq!((shown.background, shown.background_url), (BoardBackground::None, None));
+    assert!(!boards::remove_image(&pool, board, BoardImageKind::Background).await.unwrap());
+    assert!(boards::image(&pool, board, BoardImageKind::Background).await.unwrap().is_none());
+}
+
+#[sqlx::test]
+async fn private_boards_show_outsiders_only_their_name(pool: PgPool) {
+    use ant::models::board::{JoinPolicy, Visibility};
+
+    let maya = user(&pool, "maya").await;
+    let sam = user(&pool, "sam").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    assert!(boards::set_profile(&pool, board, "Co-op puzzle game", "Secret plans").await.unwrap());
+    assert!(boards::set_access(&pool, board, Visibility::Private, JoinPolicy::Open).await.unwrap());
+
+    let outside = page(&pool, sam.id, board).await;
+    assert!(outside.hidden());
+    assert!(outside.members.is_empty() && outside.description.is_empty());
+    assert_eq!(boards::join_policy(&pool, board).await.unwrap(), Some(JoinPolicy::Invite), "private takes invites only");
+    assert!(!boards::join_open(&pool, board, sam.id).await.unwrap());
+
+    let inside = page(&pool, maya.id, board).await;
+    assert!(!inside.hidden());
+    assert_eq!(inside.description, "Secret plans");
+    assert_eq!(inside.members.len(), 1);
+}
+
+#[sqlx::test]
+async fn anyone_can_join_an_open_board_unless_turned_down(pool: PgPool) {
+    use ant::models::board::{JoinPolicy, Visibility};
+
+    let maya = user(&pool, "maya").await;
+    let sam = user(&pool, "sam").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    assert!(!boards::join_open(&pool, board, sam.id).await.unwrap(), "asks by default");
+
+    // Jonah asked and was turned down before it opened.
+    assert!(boards::request(&pool, board, jonah.id).await.unwrap());
+    assert!(boards::decline(&pool, board, maya.id, jonah.id).await.unwrap());
+
+    assert!(boards::set_access(&pool, board, Visibility::Public, JoinPolicy::Open).await.unwrap());
+    assert_eq!(boards::join_policy(&pool, board).await.unwrap(), Some(JoinPolicy::Open));
+    assert!(boards::join_open(&pool, board, sam.id).await.unwrap());
+    assert_eq!(boards::membership(&pool, board, sam.id).await.unwrap(), Some(Membership::Member));
+    assert!(!boards::join_open(&pool, board, sam.id).await.unwrap(), "already on it");
+    assert!(!boards::join_open(&pool, board, jonah.id).await.unwrap());
+    assert_eq!(boards::mine(&pool, sam.id).await.unwrap().boards[0].join_policy, JoinPolicy::Open);
+}
+
+#[sqlx::test]
+async fn posts_about_a_board_can_be_unlinked(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let (post, board) = post_with_board(&pool, maya.id, "Co-op puzzle game").await;
+    let other = boards::create(&pool, priya.id, "Zine").await.unwrap();
+
+    let about = boards::posts_about(&pool, board, maya.id).await.unwrap();
+    assert_eq!(about.iter().map(|p| (p.id, p.mine, p.open)).collect::<Vec<_>>(), [(post, true, true)]);
+    assert!(!boards::posts_about(&pool, board, priya.id).await.unwrap()[0].mine);
+
+    assert!(!boards::unlink_post(&pool, other, post).await.unwrap(), "not about that board");
+    assert!(boards::unlink_post(&pool, board, post).await.unwrap());
+    assert!(boards::posts_about(&pool, board, maya.id).await.unwrap().is_empty());
+    assert!(seen_by(&pool, Some(maya.id), post).await.board.is_none(), "the post stays, without the board");
+}
+
+#[sqlx::test]
+async fn only_the_owner_deletes_a_board_and_its_posts_stay(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let (post, board) = post_with_board(&pool, maya.id, "Co-op puzzle game").await;
+
+    assert!(!boards::delete(&pool, board, priya.id).await.unwrap());
+    assert!(boards::delete(&pool, board, maya.id).await.unwrap());
+    assert!(boards::find(&pool, Some(maya.id), board).await.unwrap().is_none());
+    assert!(seen_by(&pool, Some(maya.id), post).await.board.is_none());
+}
+
+#[sqlx::test]
+async fn whoever_may_post_about_a_public_board_sees_it_in_their_list(pool: PgPool) {
+    use ant::models::board::{JoinPolicy, Permission, Role, Visibility};
+
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    assert!(boards::request(&pool, board, priya.id).await.unwrap());
+    assert!(boards::accept(&pool, board, maya.id, priya.id).await.unwrap());
+    let can_post = |pool: PgPool, who: Uuid| async move { boards::mine(&pool, who).await.unwrap().boards[0].can_post };
+
+    assert!(can_post(pool.clone(), maya.id).await);
+    assert!(!can_post(pool.clone(), priya.id).await, "collaborators don't post about the board by default");
+    let with_post = Role::Collaborator.default_permissions().with(Permission::Post, true);
+    assert!(boards::set_builtin_permissions(&pool, board, Role::Collaborator, with_post).await.unwrap());
+    assert!(can_post(pool.clone(), priya.id).await);
+
+    assert!(boards::set_access(&pool, board, Visibility::Private, JoinPolicy::Request).await.unwrap());
+    assert!(!can_post(pool.clone(), maya.id).await, "not while it's private");
+    assert_eq!(boards::is_public(&pool, board).await.unwrap(), Some(false));
+}

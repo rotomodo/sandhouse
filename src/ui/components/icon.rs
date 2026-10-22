@@ -210,6 +210,31 @@ pub const SLIDERS: &[&str] = &["M3.5 6h6", "M13.5 6h3", "M3.5 14h3", "M10.5 14h6
 /// A shield: roles and permissions.
 pub const SHIELD: &[&str] = &["M10 2.5 4 5v4.5c0 3.7 2.6 6.7 6 8 3.4-1.3 6-4.3 6-8V5l-6-2.5Z", "m7.5 10 1.8 1.8 3.2-3.6"];
 
+/// A painter's palette: how a board looks.
+pub const PALETTE: &[&str] = &[
+    "M10 2.5a7.5 7.5 0 0 0 0 15c1 0 1.5-.6 1.5-1.4 0-.4-.2-.7-.4-1-.3-.3-.4-.6-.4-1 0-.8.6-1.4 1.4-1.4h1.7a3.7 3.7 0 0 0 3.7-3.7C17.5 5.4 14.1 2.5 10 2.5Z",
+    "M6.3 9.6h.01",
+    "M8.4 6.3h.01",
+    "M12.1 6.1h.01",
+    "M14.2 9h.01",
+];
+
+/// A picture: a board's image or background.
+pub const IMAGE: &[&str] = &["M4 3.5h12a.5.5 0 0 1 .5.5v12a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Z", "M7.5 8.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z", "m16.5 12.5-4-4-9 8"];
+
+/// A globe: who can find a board.
+pub const GLOBE: &[&str] = &[
+    "M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15Z",
+    "M2.5 10h15",
+    "M10 2.5c1.9 2 2.9 4.6 2.9 7.5s-1 5.5-2.9 7.5c-1.9-2-2.9-4.6-2.9-7.5s1-5.5 2.9-7.5Z",
+];
+
+/// A triangle with a mark: something that can't be undone.
+pub const ALERT: &[&str] = &["M10 3 2.5 16.5h15L10 3Z", "M10 8.5v3.5", "M10 14.5h.01"];
+
+/// A padlock: private.
+pub const LOCK: &[&str] = &["M5.5 9h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z", "M7 9V6.5a3 3 0 0 1 6 0V9"];
+
 /// A door with an arrow out: log out.
 pub const LOG_OUT: &[&str] = &["M8 16.5H5a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1h3", "M13 13.5 16.5 10 13 6.5", "M16.5 10h-9"];
 

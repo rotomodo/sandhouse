@@ -63,6 +63,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/study.css"),
     asset!("/assets/styles/spaces.css"),
     asset!("/assets/styles/board_settings.css"),
+    asset!("/assets/styles/board_themes.css"),
     asset!("/assets/styles/meetings.css"),
     asset!("/assets/styles/not_found.css"),
     asset!("/assets/styles/privacy.css"),
@@ -77,8 +78,9 @@ enum Route {
         Home {},
         #[route("/discover?:..query")]
         Feed { query: FeedQuery },
-        #[route("/post")]
-        NewPost {},
+        // Write a post; `board` (an id) starts it about that board.
+        #[route("/post?:board")]
+        NewPost { board: String },
         #[route("/p/:id")]
         PostPage { id: Uuid },
         #[route("/u/:handle")]

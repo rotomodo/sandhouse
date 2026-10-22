@@ -6,11 +6,14 @@
 //! `pages` and `study`, for members only (`ensure_member`), each checking
 //! the member's role (`ensure_can`).
 
-use dioxus::prelude::*;
+use dioxus::{fullstack::FileStream, prelude::*};
 use uuid::Uuid;
 
 use crate::models::{
-    board::{Board, BoardNav, BoardSettings, CustomRoleInput, Membership, MyBoards, Permissions, Role, RoleRef},
+    board::{
+        Board, BoardBackground, BoardNav, BoardPost, BoardSettings, BoardTheme, CustomRoleInput, JoinPolicy, Membership, MyBoards,
+        Permissions, Role, RoleRef, Visibility,
+    },
     inbox::Invited,
 };
 
@@ -18,7 +21,8 @@ use crate::models::{
 use crate::{
     api::safety::ensure_not_blocked,
     models::{
-        board::{Access, CustomRole, Permission, validate_name},
+        board::{Access, BoardImageKind, CustomRole, Permission, TILE_COLORS, validate_description, validate_name},
+        post::POST_IMAGE_MAX_BYTES,
         inbox::NoticeKind,
     },
 };
@@ -72,9 +76,11 @@ pub async fn board_preview(id: Uuid) -> Result<Board, HttpError> {
     db::boards::find(&state.db, viewer, id).await.or_internal()?.or_not_found("no such board")
 }
 
-/// Asks the owner to let you in, and returns where you stand now; the owner
-/// finds it in their inbox. Already on it, or already asked, it changes
-/// nothing. Invited, it takes the invite up instead.
+/// Asks to be let in, and returns where you stand now; whoever lets people
+/// in finds it in their inbox. On a board anyone can join, you're in at
+/// once; on an invite-only (or private) one, only an invite gets you in.
+/// Already on it, or already asked, it changes nothing. Invited, it takes
+/// the invite up instead.
 #[post("/api/boards/{id}/join", user: CurrentUser, state: Extension<AppState>)]
 pub async fn join_board(id: Uuid) -> Result<Membership, HttpError> {
     user.require_verified()?;
@@ -86,6 +92,16 @@ pub async fn join_board(id: Uuid) -> Result<Membership, HttpError> {
             if let Some(inviter) = db::boards::accept_invite(&state.db, id, user.0.id).await.or_internal()? {
                 joined(&state, id, user.0.id, inviter).await?;
                 return Ok(Membership::Member);
+            }
+            let policy = db::boards::join_policy(&state.db, id).await.or_internal()?.or_not_found("no such board")?;
+            match policy {
+                JoinPolicy::Invite => return Err(HttpError::new(StatusCode::FORBIDDEN, "this board is invite only")),
+                JoinPolicy::Open => {
+                    db::boards::join_open(&state.db, id, user.0.id).await.or_internal()?.or_forbidden("you can't join this board")?;
+                    joined(&state, id, user.0.id, None).await?;
+                    return Ok(Membership::Member);
+                }
+                JoinPolicy::Request => {}
             }
             if db::boards::request(&state.db, id, user.0.id).await.or_internal()? {
                 db::inbox::notify_managers(&state.db, id, NoticeKind::JoinRequest, user.0.id).await.or_internal()?;
@@ -296,6 +312,103 @@ fn role_written(written: db::boards::RoleWrite) -> Result<Uuid, HttpError> {
         db::boards::RoleWrite::NameTaken => Err(bad_request("the board has a role by that name already".into())),
         db::boards::RoleWrite::NotFound => Err(HttpError::new(StatusCode::NOT_FOUND, "no such role on this board")),
     }
+}
+
+/// A new name and description.
+#[post("/api/boards/{id}/profile", user: CurrentUser, state: Extension<AppState>)]
+pub async fn update_board_profile(id: Uuid, name: String, description: String) -> Result<(), HttpError> {
+    ensure_can(&state, id, user.0.id, Permission::Customize).await?;
+    let (name, description) = (name.trim(), description.trim());
+    validate_name(name).map_err(bad_request)?;
+    validate_description(description).map_err(bad_request)?;
+    let set = db::boards::set_profile(&state.db, id, name, description).await.or_internal()?;
+    set.or_not_found("no such board")
+}
+
+/// The tile color (`None` picks one by the board's id), the accent theme,
+/// and what's behind the panes.
+#[post("/api/boards/{id}/look", user: CurrentUser, state: Extension<AppState>)]
+pub async fn set_board_look(id: Uuid, color: Option<i16>, theme: BoardTheme, background: BoardBackground) -> Result<(), HttpError> {
+    ensure_can(&state, id, user.0.id, Permission::Customize).await?;
+    if let Some(color) = color {
+        (0..TILE_COLORS).contains(&color).or_bad_request("no such color")?;
+    }
+    let set = db::boards::set_look(&state.db, id, color, theme, background).await.or_internal()?;
+    set.or_bad_request("upload a background picture first")
+}
+
+/// Uploads the board's picture (`icon`, shown in place of its initials) or
+/// background picture (`background`, which becomes the background), and
+/// returns its URL. The server redraws it (see `server::images`).
+#[post("/api/boards/{id}/images/{kind}", user: CurrentUser, state: Extension<AppState>)]
+pub async fn upload_board_image(id: Uuid, kind: String, file: FileStream) -> Result<String, HttpError> {
+    use crate::server::images::{self, Fit, ImageError};
+
+    user.require_verified()?;
+    ensure_can(&state, id, user.0.id, Permission::Customize).await?;
+    let kind = BoardImageKind::from_slug(&kind).or_not_found("no such picture")?;
+    let upload = crate::api::posts::read_upload(file, POST_IMAGE_MAX_BYTES).await?;
+    (!upload.is_empty()).or_bad_request("pick a picture first")?;
+    let fit = match kind {
+        BoardImageKind::Icon => Fit::Square(256),
+        BoardImageKind::Background => Fit::Within(1920),
+    };
+    let image = images::process(upload, fit).await.map_err(|err| match err {
+        ImageError::NotAnImage => bad_request("that doesn't look like a picture; try a JPEG, PNG, WebP or GIF".into()),
+        ImageError::Internal => HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
+    })?;
+    let url = db::boards::save_image(&state.db, id, kind, &image).await.or_internal()?;
+    tracing::info!(board = %id, kind = kind.slug(), bytes = image.data.len(), "board picture uploaded");
+    Ok(url)
+}
+
+/// Takes the board's picture or background picture down.
+#[post("/api/boards/{id}/images/{kind}/remove", user: CurrentUser, state: Extension<AppState>)]
+pub async fn remove_board_image(id: Uuid, kind: String) -> Result<(), HttpError> {
+    ensure_can(&state, id, user.0.id, Permission::Customize).await?;
+    let kind = BoardImageKind::from_slug(&kind).or_not_found("no such picture")?;
+    db::boards::remove_image(&state.db, id, kind).await.or_internal()?;
+    Ok(())
+}
+
+/// Who can see the board, and how people get on it.
+#[post("/api/boards/{id}/access", user: CurrentUser, state: Extension<AppState>)]
+pub async fn set_board_access(id: Uuid, visibility: Visibility, join_policy: JoinPolicy) -> Result<(), HttpError> {
+    ensure_can(&state, id, user.0.id, Permission::Settings).await?;
+    let set = db::boards::set_access(&state.db, id, visibility, join_policy).await.or_internal()?;
+    set.or_not_found("no such board")?;
+    tracing::info!(board = %id, visibility = visibility.slug(), join = join_policy.slug(), "changed who can find and join a board");
+    Ok(())
+}
+
+/// The posts about the board, open and closed, for its settings.
+#[get("/api/boards/{id}/posts", user: CurrentUser, state: Extension<AppState>)]
+pub async fn board_posts(id: Uuid) -> Result<Vec<BoardPost>, HttpError> {
+    let mine = ensure_member(&state, id, user.0.id).await?;
+    (mine.can(Permission::Settings) || mine.can(Permission::Post)).or_forbidden(Permission::Settings.refusal())?;
+    db::boards::posts_about(&state.db, id, user.0.id).await.or_internal()
+}
+
+/// Takes the board off a post about it. The post stays up, without it.
+#[post("/api/boards/{id}/posts/{post}/unlink", user: CurrentUser, state: Extension<AppState>)]
+pub async fn unlink_board_post(id: Uuid, post: Uuid) -> Result<(), HttpError> {
+    ensure_can(&state, id, user.0.id, Permission::Settings).await?;
+    let unlinked = db::boards::unlink_post(&state.db, id, post).await.or_internal()?;
+    unlinked.or_not_found("that post isn't about this board")
+}
+
+/// Deletes the board for good, with everything in it. The owner only, who
+/// types its name to be sure.
+#[post("/api/boards/{id}/delete", user: CurrentUser, state: Extension<AppState>)]
+pub async fn delete_board(id: Uuid, confirm_name: String) -> Result<(), HttpError> {
+    let mine = ensure_member(&state, id, user.0.id).await?;
+    mine.is_owner().or_forbidden("only the board's owner can delete it")?;
+    let board = db::boards::find(&state.db, Some(user.0.id), id).await.or_internal()?.or_not_found("no such board")?;
+    (confirm_name.trim() == board.name).or_bad_request("type the board's name exactly to delete it")?;
+    let deleted = db::boards::delete(&state.db, id, user.0.id).await.or_internal()?;
+    deleted.or_not_found("no such board of yours")?;
+    tracing::info!(board = %id, owner = %user.0.id, "deleted a board");
+    Ok(())
 }
 
 /// Whether the overview shows the next few meetings.

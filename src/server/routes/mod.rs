@@ -1,7 +1,7 @@
 //! Plain axum routes, for the endpoints that aren't server functions: the
 //! container healthcheck (needs a real 503), the sign-in redirects and forms,
 //! `/` (a redirect to your last board or Discover), avatar uploads, and
-//! serving uploaded images and link icons.
+//! serving uploaded images (post and board pictures) and link icons.
 use axum::{
     Router,
     http::{HeaderValue, header},
@@ -13,6 +13,7 @@ use crate::server::state::AppState;
 
 pub mod account;
 pub mod auth;
+pub mod board_images;
 pub mod health;
 pub mod home;
 pub mod link_icons;
@@ -25,6 +26,7 @@ pub fn router() -> Router<AppState> {
         .nest("/api/auth", auth::router())
         .merge(account::router())
         .merge(post_images::router())
+        .merge(board_images::router())
         .merge(link_icons::router())
 }
 

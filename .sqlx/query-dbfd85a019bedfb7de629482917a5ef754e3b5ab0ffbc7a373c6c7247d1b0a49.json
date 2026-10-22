@@ -1,0 +1,101 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT default_role AS \"role: Role\", default_custom_role_id, show_meetings,\n                  name, description, color, theme, background, visibility, join_policy,\n                  (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i\n                   WHERE i.board_id = b.id AND i.kind = 'icon') AS icon_version,\n                  (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i\n                   WHERE i.board_id = b.id AND i.kind = 'background') AS background_version\n           FROM boards b WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role: Role",
+        "type_info": {
+          "Custom": {
+            "name": "board_role",
+            "kind": {
+              "Enum": [
+                "viewer",
+                "collaborator",
+                "editor",
+                "admin",
+                "owner"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "default_custom_role_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "show_meetings",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "color",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 6,
+        "name": "theme",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "background",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "visibility",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "join_policy",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "icon_version",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 11,
+        "name": "background_version",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "dbfd85a019bedfb7de629482917a5ef754e3b5ab0ffbc7a373c6c7247d1b0a49"
+}

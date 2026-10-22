@@ -208,7 +208,7 @@ fn Rail() -> Element {
                                 to: Route::BoardPage { id: board.id },
                                 title: "{board.name}",
                                 "aria-label": "{board.name}",
-                                BoardTile { id: board.id, name: board.name.clone(), size: 44 }
+                                BoardTile { id: board.id, name: board.name.clone(), size: 44, image: board.image_url.clone(), color: board.color }
                                 if board.pending_count > 0 {
                                     span { class: "rail-badge", "aria-label": "{board.pending_count} asking to join",
                                         "{board.pending_count}"

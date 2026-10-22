@@ -16,3 +16,4 @@
 .board-tile-3 { background: var(--tile-3); }
 .board-tile-4 { background: var(--tile-4); }
 .board-tile-5 { background: var(--tile-5); }
+.board-tile-image { object-fit: cover; background: var(--layer); }

@@ -149,6 +149,7 @@ fn PostDetail(loaded: Loaded) -> Element {
                 member_count: summary.member_count,
                 membership: summary.membership,
                 pending_count: summary.pending_count,
+                join_policy: summary.join_policy,
                 board,
             }
         }
@@ -231,6 +232,7 @@ fn BoardSection(
     member_count: i64,
     membership: crate::models::board::Membership,
     pending_count: i64,
+    join_policy: crate::models::board::JoinPolicy,
     board: Option<Board>,
 ) -> Element {
     let route = Route::BoardPage { id };
@@ -241,7 +243,13 @@ fn BoardSection(
         section { class: "card post-full-board", "aria-label": "Board",
             div { class: "post-full-board-head",
                 Link { class: "post-full-board-tile", to: route.clone(), tabindex: "-1", "aria-hidden": "true",
-                    BoardTile { id, name: name.clone(), size: 44 }
+                    BoardTile {
+                        id,
+                        name: name.clone(),
+                        size: 44,
+                        image: board.as_ref().and_then(|board| board.look.image_url.clone()),
+                        color: board.as_ref().and_then(|board| board.look.color),
+                    }
                 }
                 div { class: "post-full-board-title",
                     Link { class: "post-full-board-name", to: route.clone(), "{name}" }
@@ -255,7 +263,7 @@ fn BoardSection(
                     }
                 }
                 div { class: "post-full-board-actions",
-                    JoinButton { board_id: id, membership, pending_count }
+                    JoinButton { board_id: id, membership, pending_count, join_policy }
                 }
             }
             if !members.is_empty() {

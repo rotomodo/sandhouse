@@ -1,12 +1,34 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-/// A board's square: its initials on a color picked by its id, so a board
-/// looks the same everywhere it shows up.
+use crate::models::board::tile_color;
+
+/// A board's square: its picture if it has one, else its initials on the
+/// color its settings picked, or one picked by its id, so a board looks
+/// the same everywhere it shows up.
 #[component]
-pub fn BoardTile(id: Uuid, name: String, #[props(default = 40)] size: u32) -> Element {
-    let color = id.as_u128() % 6;
+pub fn BoardTile(
+    id: Uuid,
+    name: String,
+    #[props(default = 40)] size: u32,
+    #[props(default)] image: Option<String>,
+    #[props(default)] color: Option<i16>,
+) -> Element {
+    let color = tile_color(id, color);
     let font = size * 2 / 5;
+    if let Some(url) = image {
+        return rsx! {
+            img {
+                class: "board-tile board-tile-image",
+                src: "{url}",
+                alt: "",
+                width: "{size}",
+                height: "{size}",
+                style: "width: {size}px; height: {size}px;",
+                "aria-hidden": "true",
+            }
+        };
+    }
     rsx! {
         span {
             class: "board-tile board-tile-{color}",
