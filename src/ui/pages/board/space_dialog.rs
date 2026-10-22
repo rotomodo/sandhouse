@@ -95,7 +95,13 @@ fn SpaceForm(space: Option<Space>) -> Element {
     let route = use_route::<Route>();
     let editing = space.clone();
     let mut kind = use_signal(|| space.as_ref().map_or(SpaceKind::Pages, |space| space.kind));
-    let mut title = use_signal(|| space.as_ref().map(|space| space.title.clone()).unwrap_or_default());
+    // A new space starts named after its kind, so nobody has to think of a
+    // title; picking another kind renames it too, until they type their own.
+    let default_title = move |kind: SpaceKind| kind.default_title(&ctx.nav.peek().spaces);
+    let mut title = use_signal(|| match &space {
+        Some(space) => space.title.clone(),
+        None => default_title(SpaceKind::Pages),
+    });
     let mut emoji = use_signal(|| space.as_ref().and_then(|space| space.emoji.clone()));
     let mut public = use_signal(|| space.as_ref().is_some_and(|space| space.is_public));
     let mut picking = use_signal(|| false);
@@ -108,7 +114,10 @@ fn SpaceForm(space: Option<Space>) -> Element {
         let editing = editing.clone();
         move |event: FormEvent| {
             event.prevent_default();
-            let name = title.peek().trim().to_owned();
+            let mut name = title.peek().trim().to_owned();
+            if name.is_empty() && editing.is_none() {
+                name = default_title(kind());
+            }
             if let Err(err) = Space::validate_title(&name) {
                 error.set(Some(capitalized(&err)));
                 return;
@@ -202,7 +211,13 @@ fn SpaceForm(space: Option<Space>) -> Element {
                             r#type: "button",
                             role: "radio",
                             "aria-checked": kind() == option,
-                            onclick: move |_| kind.set(option),
+                            onclick: move |_| {
+                                let renamed = *title.peek() == default_title(kind());
+                                kind.set(option);
+                                if renamed || title.peek().trim().is_empty() {
+                                    title.set(default_title(option));
+                                }
+                            },
                             span { class: "space-kind-icon", Icon { paths: icon::space_kind(option), size: 20 } }
                             span { class: "space-kind-text",
                                 strong { "{option.label()}" }
@@ -226,7 +241,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
                 input {
                     id: "space-title",
                     r#type: "text",
-                    required: true,
+                    required: editing.is_some(),
                     autocomplete: "off",
                     maxlength: Space::MAX_TITLE as i64,
                     placeholder: "{kind().placeholder()}",

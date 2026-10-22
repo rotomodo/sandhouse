@@ -23,11 +23,16 @@ use crate::{
 #[cfg(feature = "server")]
 use axum::Extension;
 
-/// Adds a space after the others, and returns it.
+/// Adds a space after the others, and returns it. With no title, it's
+/// named after its kind (`SpaceKind::default_title`).
 #[post("/api/boards/{board}/spaces", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_space(board: Uuid, kind: SpaceKind, title: String, emoji: Option<String>) -> Result<Space, HttpError> {
     user.require_verified()?;
     ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    let title = match title.trim() {
+        "" => kind.default_title(&db::spaces::list(&state.db, board).await.or_internal()?),
+        typed => typed.to_owned(),
+    };
     let (title, emoji) = checked(&title, emoji)?;
     db::spaces::create(&state.db, board, kind, &title, emoji.as_deref(), user.0.id).await.or_internal()
 }

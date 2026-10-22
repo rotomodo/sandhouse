@@ -45,6 +45,18 @@ impl SpaceKind {
         }
     }
 
+    /// What a new space of this kind is called unless someone names it:
+    /// the kind's label ("Wiki"), numbered when the board already has one
+    /// by that name ("Wiki 2").
+    pub fn default_title(self, taken: &[Space]) -> String {
+        let base = self.label();
+        let used = |title: &str| taken.iter().any(|space| space.title.eq_ignore_ascii_case(title));
+        if !used(base) {
+            return base.to_owned();
+        }
+        (2..).map(|n| format!("{base} {n}")).find(|title| !used(title)).unwrap_or_else(|| base.to_owned())
+    }
+
     /// What the title box suggests.
     pub fn placeholder(self) -> &'static str {
         match self {
@@ -174,6 +186,22 @@ mod tests {
             assert_eq!(SpaceKind::from_slug(kind.slug()), Some(kind));
         }
         assert_eq!(SpaceKind::from_slug("nope"), None);
+    }
+
+    #[test]
+    fn default_titles_skip_ones_in_use() {
+        let named = |title: &str| Space {
+            id: Uuid::nil(),
+            board_id: Uuid::nil(),
+            kind: SpaceKind::Wiki,
+            title: title.into(),
+            emoji: None,
+            is_public: false,
+            count: 0,
+        };
+        assert_eq!(SpaceKind::Wiki.default_title(&[]), "Wiki");
+        assert_eq!(SpaceKind::Todo.default_title(&[named("Wiki")]), "Todo board");
+        assert_eq!(SpaceKind::Wiki.default_title(&[named("wiki"), named("Wiki 2")]), "Wiki 3");
     }
 
     #[test]
