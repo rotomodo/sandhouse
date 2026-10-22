@@ -214,3 +214,16 @@ async fn members_with_the_board_open_lately_are_active(pool: PgPool) {
     let other = boards::create(&pool, jonah.id, "Album").await.unwrap();
     assert!(boards::active(&pool, other).await.unwrap().is_empty());
 }
+
+#[sqlx::test]
+async fn the_overview_leaves_out_meetings_until_turned_on(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    assert!(!page(&pool, maya.id, board).await.show_meetings);
+    assert!(!boards::settings(&pool, board).await.unwrap().unwrap().show_meetings);
+
+    assert!(boards::set_show_meetings(&pool, board, true).await.unwrap());
+    assert!(page(&pool, maya.id, board).await.show_meetings);
+    assert!(boards::settings(&pool, board).await.unwrap().unwrap().show_meetings);
+    assert!(!boards::set_show_meetings(&pool, Uuid::nil(), true).await.unwrap());
+}

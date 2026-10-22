@@ -54,8 +54,9 @@ Things to keep true:
 ## Meetings
 
 Not a space: every board has one list of meetings (`board_meetings`,
-`models::meeting`), at `/boards/<id>/meetings` and in the overview's
-"Coming up" card (`board/meetings.rs`). Things to keep true:
+`models::meeting`), at `/boards/<id>/meetings` and, if the board's
+settings turn it on (`boards.show_meetings`, off by default), in the
+overview's "Coming up" card (`board/meetings.rs`). Things to keep true:
 
 - **Occurrences aren't stored.** A meeting is its first start, a length,
   a repeat (none, weekly, every two weeks) and an optional end.

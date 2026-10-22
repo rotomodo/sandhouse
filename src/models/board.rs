@@ -144,6 +144,8 @@ pub struct BoardSettings {
     /// The owner first, then by when they joined.
     pub members: Vec<BoardMember>,
     pub default_role: Role,
+    /// Whether the overview shows the "Coming up" card of meetings.
+    pub show_meetings: bool,
 }
 
 /// What a post shows of its board.
@@ -177,6 +179,10 @@ pub struct Board {
     pub membership: Membership,
     /// What the viewer may do; `None` unless they're on it.
     pub role: Option<Role>,
+    /// Whether the overview shows the next few meetings; off unless the
+    /// owner or an admin turns it on.
+    #[serde(default)]
+    pub show_meetings: bool,
     pub created_at: DateTime<Utc>,
 }
 

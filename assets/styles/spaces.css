@@ -186,6 +186,9 @@
 .settings-section h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .settings-hint { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .settings-default { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.settings-check { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; line-height: 1.45; color: var(--text-2); }
+.settings-check input { width: auto; margin-top: 3px; }
+.settings-check strong { color: var(--text); }
 .settings-default select,
 .settings-role-select {
   padding: 6px 8px;

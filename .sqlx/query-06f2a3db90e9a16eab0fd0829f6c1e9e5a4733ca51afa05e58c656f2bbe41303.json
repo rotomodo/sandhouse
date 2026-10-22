@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT b.id, b.name, b.created_at, b.owner_id, u.username, u.avatar_url\n           FROM boards b JOIN users u ON u.id = b.owner_id\n           WHERE b.id = $1",
+  "query": "SELECT b.id, b.name, b.created_at, b.show_meetings, b.owner_id, u.username, u.avatar_url\n           FROM boards b JOIN users u ON u.id = b.owner_id\n           WHERE b.id = $1",
   "describe": {
     "columns": [
       {
@@ -20,16 +20,21 @@
       },
       {
         "ordinal": 3,
+        "name": "show_meetings",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
         "name": "owner_id",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "username",
         "type_info": "Text"
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "avatar_url",
         "type_info": "Text"
       }
@@ -44,9 +49,10 @@
       false,
       false,
       false,
+      false,
       true,
       true
     ]
   },
-  "hash": "c02931226ea255381062f2a2240bdc811125da1396654300a02a1e065320c09f"
+  "hash": "06f2a3db90e9a16eab0fd0829f6c1e9e5a4733ca51afa05e58c656f2bbe41303"
 }

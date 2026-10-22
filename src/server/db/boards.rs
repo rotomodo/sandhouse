@@ -270,7 +270,7 @@ pub async fn decline(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Re
 /// The board's page as `viewer` sees it: requests only for managers.
 pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<Option<Board>> {
     let Some(board) = sqlx::query!(
-        r#"SELECT b.id, b.name, b.created_at, b.owner_id, u.username, u.avatar_url
+        r#"SELECT b.id, b.name, b.created_at, b.show_meetings, b.owner_id, u.username, u.avatar_url
            FROM boards b JOIN users u ON u.id = b.owner_id
            WHERE b.id = $1"#,
         id,
@@ -325,6 +325,7 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
         requests,
         membership,
         role,
+        show_meetings: board.show_meetings,
         created_at: board.created_at,
     }))
 }
@@ -332,8 +333,8 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
 /// Who's on the board in what role, and what people who join start as;
 /// `None` if there's no such board.
 pub async fn settings(db: &PgPool, board: Uuid) -> sqlx::Result<Option<BoardSettings>> {
-    let Some(default_role) =
-        sqlx::query_scalar!(r#"SELECT default_role AS "role: Role" FROM boards WHERE id = $1"#, board)
+    let Some(board_row) =
+        sqlx::query!(r#"SELECT default_role AS "role: Role", show_meetings FROM boards WHERE id = $1"#, board)
             .fetch_optional(db)
             .await?
     else {
@@ -356,7 +357,7 @@ pub async fn settings(db: &PgPool, board: Uuid) -> sqlx::Result<Option<BoardSett
             joined_at: row.joined_at,
         })
         .collect();
-    Ok(Some(BoardSettings { members, default_role }))
+    Ok(Some(BoardSettings { members, default_role: board_row.role, show_meetings: board_row.show_meetings }))
 }
 
 /// A member's role now, if they're on the board.
@@ -416,6 +417,14 @@ pub async fn set_default_role(db: &PgPool, board: Uuid, role: Role) -> sqlx::Res
     Ok(result.rows_affected() == 1)
 }
 
+/// Whether the overview shows the "Coming up" card. False if there's no
+/// such board.
+pub async fn set_show_meetings(db: &PgPool, board: Uuid, show: bool) -> sqlx::Result<bool> {
+    let result = sqlx::query!("UPDATE boards SET show_meetings = $2 WHERE id = $1", board, show)
+        .execute(db)
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
 
 /// The boards `user` is on (not just asked to join).
 pub async fn mine(db: &PgPool, user: Uuid) -> sqlx::Result<MyBoards> {

@@ -80,6 +80,7 @@ fn SettingsView(settings: BoardSettings, me: Option<Uuid>, on_change: EventHandl
     let board = ctx.id();
     let mine = ctx.board.read().role.unwrap_or_default();
     let mut default_role = use_signal(|| settings.default_role);
+    let mut show_meetings = use_signal(|| settings.show_meetings);
     let mut error = use_signal(|| None::<String>);
     let mut saved = use_signal(|| None::<String>);
 
@@ -102,10 +103,38 @@ fn SettingsView(settings: BoardSettings, me: Option<Uuid>, on_change: EventHandl
         });
     };
 
+    let toggle_meetings = move |event: FormEvent| {
+        let show = event.checked();
+        show_meetings.set(show);
+        error.set(None);
+        spawn(async move {
+            match api::boards::set_show_meetings(board, show).await {
+                Ok(()) => {
+                    let mut shared = ctx.board;
+                    shared.write().show_meetings = show;
+                }
+                Err(err) => {
+                    show_meetings.set(!show);
+                    error.set(Some(format!("Couldn't change that: {}", error_text(&err))));
+                }
+            }
+        });
+    };
+
     rsx! {
         div { class: "settings-page",
             if let Some(err) = error() {
                 p { class: "form-error", role: "alert", "{err}" }
+            }
+            section { class: "card settings-section",
+                h2 { "Overview" }
+                label { class: "settings-check",
+                    input { r#type: "checkbox", checked: show_meetings(), onchange: toggle_meetings }
+                    span {
+                        strong { "Show upcoming meetings" }
+                        " A \"Coming up\" card with the next few meetings. Meetings are always in the side panel."
+                    }
+                }
             }
             section { class: "card settings-section",
                 h2 { "People who join" }
