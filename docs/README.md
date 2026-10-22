@@ -20,6 +20,8 @@ second doc of a new kind shows up.
   - [Board settings](guides/board-settings.md): the settings page's tabs,
     how a board looks, who can find and join it, posts about it, deleting
     it.
+  - [MCP](guides/mcp.md): the MCP server for AI assistants and other
+    tools, access tokens, who may do what through it, and adding a tool.
   - [Voice channels](guides/voice.md): how calls go browser to browser,
     what the server passes between them, relays, and trying it locally.
   - [Admins and moderation](guides/admin.md): making someone an admin,

@@ -419,6 +419,15 @@ pub async fn set_show_meetings(id: Uuid, show: bool) -> Result<(), HttpError> {
     set.or_not_found("no such board")
 }
 
+/// Lets MCP clients work in the board, or stops them (docs/guides/mcp.md).
+/// Off for new boards.
+#[post("/api/boards/{id}/mcp", user: CurrentUser, state: Extension<AppState>)]
+pub async fn set_mcp_enabled(id: Uuid, enabled: bool) -> Result<(), HttpError> {
+    ensure_can(&state, id, user.0.id, Permission::Settings).await?;
+    let set = db::boards::set_mcp_enabled(&state.db, id, enabled).await.or_internal()?;
+    set.or_not_found("no such board")
+}
+
 /// What goes down the side of a board (channels, who's in voice, spaces
 /// and their pages) and who's active along its top. The board's open while it's being fetched
 /// (the browser refetches it every few seconds), so it also counts you as

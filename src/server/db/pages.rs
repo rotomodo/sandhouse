@@ -620,3 +620,40 @@ pub async fn linked_from(db: &PgPool, board: Uuid, page: Uuid) -> sqlx::Result<V
         })
         .collect())
 }
+
+/// A page that matched a search, with a bit of its text around the match.
+pub struct Found {
+    pub id: Uuid,
+    pub space_id: Uuid,
+    pub title: String,
+    pub snippet: String,
+}
+
+/// Pages on the board whose title or body contains `text` (ignoring case),
+/// out of the trash, titles matching first, then the most recently edited.
+pub async fn search(db: &PgPool, board: Uuid, text: &str, limit: i64) -> sqlx::Result<Vec<Found>> {
+    let pattern = format!("%{}%", like_escape(text));
+    let rows = sqlx::query!(
+        r#"SELECT p.id, p.space_id, p.title,
+                  CASE WHEN strpos(lower(p.body), lower($3)) > 0
+                       THEN substr(p.body, greatest(strpos(lower(p.body), lower($3)) - 80, 1), 200)
+                       ELSE left(p.body, 200) END AS "snippet!"
+           FROM board_pages p JOIN spaces s ON s.id = p.space_id
+           WHERE p.board_id = $1 AND p.trashed_at IS NULL AND s.trashed_at IS NULL
+             AND (p.title ILIKE $2 OR p.body ILIKE $2)
+           ORDER BY p.title ILIKE $2 DESC, p.updated_at DESC
+           LIMIT $4"#,
+        board,
+        pattern,
+        text,
+        limit,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|row| Found { id: row.id, space_id: row.space_id, title: row.title, snippet: row.snippet }).collect())
+}
+
+/// `text` with LIKE's wildcards taken literally.
+pub fn like_escape(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+}

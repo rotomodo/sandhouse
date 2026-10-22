@@ -3,6 +3,7 @@
 //! against the live schema at compile time, so the structs here can't drift
 //! from postgres without a build error.
 pub mod account;
+pub mod api_tokens;
 pub mod blocks;
 pub mod boards;
 pub mod channels;

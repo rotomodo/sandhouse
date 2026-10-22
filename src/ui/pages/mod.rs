@@ -18,7 +18,7 @@ mod signin;
 mod terms;
 mod welcome;
 
-pub use account::{Account, AccountInfo, AccountLayout, Preferences};
+pub use account::{AccessTokens, Account, AccountInfo, AccountLayout, Preferences};
 pub use admin::Admin;
 pub use board::{
     BoardLayout, BoardPage, BoardSettingsPage, DeckPage, DeckQuiz, DeckStudy, History, LegacyItems, LegacyPages, MeetingsPage, PageView,

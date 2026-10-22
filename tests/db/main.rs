@@ -12,6 +12,7 @@
 //! setup lives here.
 
 mod account;
+mod api_tokens;
 mod boards;
 mod channels;
 mod conversations;

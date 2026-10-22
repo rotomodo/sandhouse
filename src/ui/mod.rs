@@ -12,7 +12,7 @@ mod voice;
 
 use crate::{api, models::account::Theme};
 use pages::{
-    Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, Feed,
+    AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, Feed,
     FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
     NewMessage, NewPost, NotFound, PageView, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
     ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
@@ -92,6 +92,8 @@ enum Route {
             AccountInfo { notice: String },
             #[route("/account/preferences")]
             Preferences {},
+            #[route("/account/tokens")]
+            AccessTokens {},
         #[end_layout]
         // Static segments before `:id`, so they aren't read as an id.
         #[layout(MessagesLayout)]

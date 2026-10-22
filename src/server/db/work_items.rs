@@ -336,3 +336,23 @@ pub async fn delete(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<bool>
     .await?;
     Ok(result.rows_affected() == 1)
 }
+
+/// Work items on the board whose title or description contains `text`
+/// (ignoring case), out of the trash, by number, newest first.
+pub async fn search(db: &PgPool, board: Uuid, text: &str, limit: i64) -> sqlx::Result<Vec<(i32, String, WorkItemState)>> {
+    let pattern = format!("%{}%", super::pages::like_escape(text));
+    let rows = sqlx::query!(
+        r#"SELECT w.number, w.title, w.state AS "state: WorkItemState"
+           FROM work_items w JOIN spaces s ON s.id = w.space_id
+           WHERE w.board_id = $1 AND w.trashed_at IS NULL AND s.trashed_at IS NULL
+             AND (w.title ILIKE $2 OR w.description ILIKE $2)
+           ORDER BY w.number DESC
+           LIMIT $3"#,
+        board,
+        pattern,
+        limit,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.number, row.title, row.state)).collect())
+}

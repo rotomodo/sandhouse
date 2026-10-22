@@ -13,6 +13,8 @@
 //!   each allows, IAM style.
 //! - Access (`access.rs`): who can see the board and how people join.
 //! - Posts (`posts.rs`): the posts about it on Discover.
+//! - MCP (`mcp.rs`): whether AI assistants and other tools may work in
+//!   it, and which roles they may do it for.
 //! - Delete (`danger.rs`): the owner's, for deleting the board.
 //!
 //! What's here is loaded once (`BoardSettings`) and shared by the tabs
@@ -25,6 +27,7 @@ mod access;
 mod appearance;
 mod danger;
 mod general;
+mod mcp;
 mod members;
 mod posts;
 mod roles;
@@ -49,11 +52,12 @@ pub(super) enum Tab {
     Roles,
     Access,
     Posts,
+    Mcp,
     Danger,
 }
 
 impl Tab {
-    const ALL: [Tab; 7] = [Tab::General, Tab::Appearance, Tab::Members, Tab::Roles, Tab::Access, Tab::Posts, Tab::Danger];
+    const ALL: [Tab; 8] = [Tab::General, Tab::Appearance, Tab::Members, Tab::Roles, Tab::Access, Tab::Posts, Tab::Mcp, Tab::Danger];
 
     fn slug(self) -> &'static str {
         match self {
@@ -63,6 +67,7 @@ impl Tab {
             Tab::Roles => "roles",
             Tab::Access => "access",
             Tab::Posts => "posts",
+            Tab::Mcp => "mcp",
             Tab::Danger => "delete",
         }
     }
@@ -75,6 +80,7 @@ impl Tab {
             Tab::Roles => "Roles and permissions",
             Tab::Access => "Access",
             Tab::Posts => "Posts",
+            Tab::Mcp => "MCP",
             Tab::Danger => "Delete board",
         }
     }
@@ -87,6 +93,7 @@ impl Tab {
             Tab::Roles => icon::SHIELD,
             Tab::Access => icon::GLOBE,
             Tab::Posts => icon::POSTS,
+            Tab::Mcp => icon::PLUG,
             Tab::Danger => icon::ALERT,
         }
     }
@@ -100,6 +107,7 @@ impl Tab {
             Tab::Roles => true,
             Tab::Access => access.can(Permission::Settings),
             Tab::Posts => access.can(Permission::Settings) || access.can(Permission::Post),
+            Tab::Mcp => access.can(Permission::Settings),
             Tab::Danger => access.is_owner(),
         }
     }
@@ -215,6 +223,7 @@ fn Tabs(settings: BoardSettings, me: Option<Uuid>, board: Uuid, tab: Tab) -> Ele
         Tab::Roles => rsx! { roles::Roles {} },
         Tab::Access => rsx! { access::Access {} },
         Tab::Posts => rsx! { posts::Posts {} },
+        Tab::Mcp => rsx! { mcp::Mcp {} },
         Tab::Danger => rsx! { danger::Danger {} },
     }
 }

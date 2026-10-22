@@ -235,6 +235,12 @@ pub const ALERT: &[&str] = &["M10 3 2.5 16.5h15L10 3Z", "M10 8.5v3.5", "M10 14.5
 /// A padlock: private.
 pub const LOCK: &[&str] = &["M5.5 9h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z", "M7 9V6.5a3 3 0 0 1 6 0V9"];
 
+/// A plug: MCP, other tools connecting in.
+pub const PLUG: &[&str] = &["M7 2.5v4", "M13 2.5v4", "M5 6.5h10v3a5 5 0 0 1-10 0v-3Z", "M10 14.5v3"];
+
+/// A key: access tokens.
+pub const KEY: &[&str] = &["M7 13a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z", "M9.5 9.5h8", "M15 9.5V12", "M17.5 9.5V11.5"];
+
 /// A door with an arrow out: log out.
 pub const LOG_OUT: &[&str] = &["M8 16.5H5a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1h3", "M13 13.5 16.5 10 13 6.5", "M16.5 10h-9"];
 

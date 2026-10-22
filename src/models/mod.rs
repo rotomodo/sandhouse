@@ -22,6 +22,7 @@ pub mod response;
 pub mod safety;
 pub mod space;
 pub mod study;
+pub mod token;
 pub mod user;
 pub mod voice;
 pub mod wiki;

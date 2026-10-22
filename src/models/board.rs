@@ -351,6 +351,8 @@ pub struct BoardSettings {
     pub join_policy: JoinPolicy,
     /// Whether the overview shows the "Coming up" card of meetings.
     pub show_meetings: bool,
+    /// Whether MCP clients may work in the board (off until turned on).
+    pub mcp_enabled: bool,
 }
 
 /// What a post shows of its board.

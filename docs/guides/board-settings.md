@@ -24,6 +24,7 @@ you (your role's permissions, its name or look).
 | Roles      | `roles.rs`      | anyone on the page; `Roles` to change | built-in and custom roles |
 | Access     | `access.rs`     | `Settings`               | visibility, join policy |
 | Posts      | `posts.rs`      | `Settings` or `Post`     | posts about the board; unlink, close |
+| MCP        | `mcp.rs`        | `Settings`               | whether MCP clients may work in it (`mcp_enabled`); which roles may, and how to connect; see [MCP](mcp.md) |
 | Delete     | `danger.rs`     | the owner                | deleting the board |
 
 ## How a board looks

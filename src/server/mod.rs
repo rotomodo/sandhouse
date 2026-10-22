@@ -8,6 +8,7 @@ pub mod error;
 pub mod hourly_limit;
 pub mod link_icons;
 pub mod mail;
+pub mod mcp;
 pub mod routes;
 pub mod state;
 pub mod voice;

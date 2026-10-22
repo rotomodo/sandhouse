@@ -157,3 +157,16 @@
 .bs-danger h2 { display: flex; align-items: center; gap: 6px; color: var(--down); }
 .settings-hint a { color: var(--accent); }
 .settings-hint a:hover { text-decoration: underline; }
+
+/* MCP tab */
+.bs-mcp-roles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; }
+.bs-mcp-role { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; font-size: 14px; }
+.bs-mcp-role + .bs-mcp-role { border-top: 1px solid var(--border); }
+.bs-mcp-role-name { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.bs-mcp-level { flex: none; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.bs-mcp-write { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.bs-mcp-read { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.bs-mcp-none { color: var(--muted); background: var(--surface-2, color-mix(in srgb, var(--muted) 12%, transparent)); }
+.bs-mcp-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.bs-mcp-steps a { color: var(--accent); }
+.bs-mcp-steps a:hover { text-decoration: underline; }

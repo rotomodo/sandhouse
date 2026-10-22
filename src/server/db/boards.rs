@@ -400,7 +400,7 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
 /// what people who join start as; `None` if there's no such board.
 pub async fn settings(db: &PgPool, board: Uuid) -> sqlx::Result<Option<BoardSettings>> {
     let Some(board_row) = sqlx::query!(
-        r#"SELECT default_role AS "role: Role", default_custom_role_id, show_meetings,
+        r#"SELECT default_role AS "role: Role", default_custom_role_id, show_meetings, mcp_enabled,
                   name, description, color, theme, background, visibility, join_policy,
                   (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
                    WHERE i.board_id = b.id AND i.kind = 'icon') AS icon_version,
@@ -461,6 +461,7 @@ pub async fn settings(db: &PgPool, board: Uuid) -> sqlx::Result<Option<BoardSett
         visibility: Visibility::from_slug(&board_row.visibility),
         join_policy: JoinPolicy::from_slug(&board_row.join_policy),
         show_meetings: board_row.show_meetings,
+        mcp_enabled: board_row.mcp_enabled,
     }))
 }
 
@@ -883,6 +884,18 @@ pub async fn unlink_post(db: &PgPool, board: Uuid, post: Uuid) -> sqlx::Result<b
 /// about it stay, without it.
 pub async fn delete(db: &PgPool, board: Uuid, owner: Uuid) -> sqlx::Result<bool> {
     let result = sqlx::query!("DELETE FROM boards WHERE id = $1 AND owner_id = $2", board, owner).execute(db).await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// Whether MCP clients may work in the board; `None` if there's no such
+/// board.
+pub async fn mcp_enabled(db: &PgPool, board: Uuid) -> sqlx::Result<Option<bool>> {
+    sqlx::query_scalar!("SELECT mcp_enabled FROM boards WHERE id = $1", board).fetch_optional(db).await
+}
+
+/// Turns MCP on or off for the board. False if there's no such board.
+pub async fn set_mcp_enabled(db: &PgPool, board: Uuid, enabled: bool) -> sqlx::Result<bool> {
+    let result = sqlx::query!("UPDATE boards SET mcp_enabled = $2 WHERE id = $1", board, enabled).execute(db).await?;
     Ok(result.rows_affected() == 1)
 }
 
