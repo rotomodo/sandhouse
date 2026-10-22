@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT b.id, b.name, b.owner_id = $1 AS \"owner!\", m.last_visited_at, m.joined_at AS \"joined_at!\",\n                  (SELECT count(*) FROM board_members x\n                   WHERE x.board_id = b.id AND x.joined_at IS NOT NULL) AS \"member_count!\",\n                  m.role IN ('admin', 'owner') AS \"manages!\",\n                  CASE WHEN m.role IN ('admin', 'owner')\n                       THEN (SELECT count(*) FROM board_members x\n                             WHERE x.board_id = b.id AND x.joined_at IS NULL AND x.declined_at IS NULL)\n                       ELSE 0 END AS \"pending_count!\"\n           FROM board_members m JOIN boards b ON b.id = m.board_id\n           WHERE m.user_id = $1 AND m.joined_at IS NOT NULL\n           ORDER BY m.joined_at, b.id",
+  "query": "SELECT b.id, b.name, b.owner_id = $1 AS \"owner!\", m.last_visited_at, m.joined_at AS \"joined_at!\",\n                  (SELECT count(*) FROM board_members x\n                   WHERE x.board_id = b.id AND x.joined_at IS NOT NULL) AS \"member_count!\",\n                  coalesce('members.invite' = ANY (board_member_permissions(b.id, $1)), false) AS \"manages!\",\n                  CASE WHEN 'members.invite' = ANY (board_member_permissions(b.id, $1))\n                       THEN (SELECT count(*) FROM board_members x\n                             WHERE x.board_id = b.id AND x.joined_at IS NULL AND x.declined_at IS NULL)\n                       ELSE 0 END AS \"pending_count!\"\n           FROM board_members m JOIN boards b ON b.id = m.board_id\n           WHERE m.user_id = $1 AND m.joined_at IS NOT NULL\n           ORDER BY m.joined_at, b.id",
   "describe": {
     "columns": [
       {
@@ -60,5 +60,5 @@
       null
     ]
   },
-  "hash": "7b2b2a4b2f63d18dbc8c8a9e6c1244173074ecb80f06b1ab3bbfd20b147997ef"
+  "hash": "b5f244f7c79506ff311b5b8b14eea9f24d8371db6a9a3db8025a6e0185d1d19f"
 }

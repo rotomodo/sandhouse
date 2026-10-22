@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO notifications (user_id, kind, board_id, actor_id)\n         SELECT user_id, $2, board_id, $3 FROM board_members\n         WHERE board_id = $1 AND joined_at IS NOT NULL AND user_id <> $3\n           AND 'members.invite' = ANY (board_member_permissions(board_id, user_id))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0300980884815588776fde65dd3ce5af25a32a72ad61907dd5169021f0f78e5e"
+}

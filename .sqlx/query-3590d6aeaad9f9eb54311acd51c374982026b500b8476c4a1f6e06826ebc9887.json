@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.avatar_url, m.role AS \"role: Role\", m.joined_at AS \"joined_at!\"\n           FROM board_members m JOIN users u ON u.id = m.user_id\n           WHERE m.board_id = $1 AND m.joined_at IS NOT NULL\n           ORDER BY m.role = 'owner' DESC, m.joined_at, u.id",
+  "query": "SELECT u.id, u.username, u.avatar_url, m.role AS \"role: Role\", m.joined_at AS \"joined_at!\",\n                  c.id AS \"custom_id?\", c.name AS \"custom_name?\",\n                  board_member_permissions(m.board_id, m.user_id) AS \"permissions!\"\n           FROM board_members m JOIN users u ON u.id = m.user_id\n           LEFT JOIN board_custom_roles c ON c.id = m.custom_role_id\n           WHERE m.board_id = $1 AND m.joined_at IS NOT NULL\n           ORDER BY m.role = 'owner' DESC, m.joined_at, u.id",
   "describe": {
     "columns": [
       {
@@ -40,6 +40,21 @@
         "ordinal": 4,
         "name": "joined_at!",
         "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "custom_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "custom_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "permissions!",
+        "type_info": "TextArray"
       }
     ],
     "parameters": {
@@ -52,8 +67,11 @@
       true,
       true,
       false,
-      true
+      true,
+      false,
+      false,
+      null
     ]
   },
-  "hash": "32cdeaac7c49d645f7759a714892f2514eee66e5a942fea4f5a6cd6ecc1f1214"
+  "hash": "3590d6aeaad9f9eb54311acd51c374982026b500b8476c4a1f6e06826ebc9887"
 }

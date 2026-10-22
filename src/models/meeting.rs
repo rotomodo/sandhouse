@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    board::{Permission, Role},
+    board::{Access, Permission},
     user::PublicUser,
 };
 
@@ -124,10 +124,10 @@ impl Meeting {
         self.channel_id.is_some() && occurs_at - Duration::minutes(JOIN_EARLY_MINUTES) <= now && now < self.ends(occurs_at)
     }
 
-    /// Whether `user`, in `role`, may cancel it: it's theirs, or they're an
-    /// editor or up.
-    pub fn cancellable_by(&self, user: Uuid, role: Role) -> bool {
-        self.created_by.as_ref().is_some_and(|by| by.id == user) || role.can(Permission::Delete)
+    /// Whether `user`, with `access`, may cancel it: it's theirs, or their
+    /// role may delete things (`Permission::Delete`).
+    pub fn cancellable_by(&self, user: Uuid, access: &Access) -> bool {
+        self.created_by.as_ref().is_some_and(|by| by.id == user) || access.can(Permission::Delete)
     }
 
     /// What scheduling it again would send, for the edit form.
@@ -265,6 +265,7 @@ impl BoardMeetings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::board::Role;
 
     fn input() -> MeetingInput {
         MeetingInput {
@@ -358,13 +359,14 @@ mod tests {
             channel_id: None,
             created_by: Some(PublicUser { id: maya, username: None, avatar_url: None }),
         };
-        assert!(meeting.cancellable_by(maya, Role::Collaborator));
-        assert!(meeting.cancellable_by(maya, Role::Viewer), "still theirs after a demotion");
-        assert!(!meeting.cancellable_by(jonah, Role::Collaborator));
-        assert!(meeting.cancellable_by(jonah, Role::Editor));
-        assert!(meeting.cancellable_by(jonah, Role::Owner));
+        let as_role = |role: Role| Access::builtin(role, role.default_permissions());
+        assert!(meeting.cancellable_by(maya, &as_role(Role::Collaborator)));
+        assert!(meeting.cancellable_by(maya, &as_role(Role::Viewer)), "still theirs after a demotion");
+        assert!(!meeting.cancellable_by(jonah, &as_role(Role::Collaborator)));
+        assert!(meeting.cancellable_by(jonah, &as_role(Role::Editor)));
+        assert!(meeting.cancellable_by(jonah, &as_role(Role::Owner)));
         let orphaned = Meeting { created_by: None, ..meeting };
-        assert!(!orphaned.cancellable_by(jonah, Role::Collaborator));
+        assert!(!orphaned.cancellable_by(jonah, &as_role(Role::Collaborator)));
     }
 
     #[test]

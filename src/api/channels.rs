@@ -44,7 +44,7 @@ pub const PAGE_SIZE: i64 = 50;
 #[post("/api/boards/{board}/channels", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_channel(board: Uuid, kind: ChannelKind, name: String) -> Result<Channel, HttpError> {
     user.require_verified()?;
-    ensure_can(&state, board, user.0.id, Permission::Manage).await?;
+    ensure_can(&state, board, user.0.id, Permission::Channels).await?;
     let name = Channel::normalize_name(kind, &name);
     Channel::validate_name(&name).map_err(bad_request)?;
     db::channels::create(&state.db, board, kind, &name).await.or_internal()
@@ -53,7 +53,7 @@ pub async fn create_channel(board: Uuid, kind: ChannelKind, name: String) -> Res
 /// The owner or an admin removes a channel, and its messages with it.
 #[post("/api/boards/{board}/channels/{channel}/delete", user: CurrentUser, state: Extension<AppState>)]
 pub async fn delete_channel(board: Uuid, channel: Uuid) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Manage).await?;
+    ensure_can(&state, board, user.0.id, Permission::Channels).await?;
     let deleted = db::channels::delete(&state.db, board, channel).await.or_internal()?;
     deleted.or_not_found("no such channel")?;
     state.voice.end(channel);

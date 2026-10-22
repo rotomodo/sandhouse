@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM board_custom_roles WHERE id = $1 AND board_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b51379eca2f6c24cb6f9270656237cb607f7f578ab15e73c41cae1721e771cd2"
+}

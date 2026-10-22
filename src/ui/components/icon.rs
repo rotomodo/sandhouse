@@ -207,6 +207,9 @@ pub const GEAR: &[&str] = &[
 /// Sliders: preferences.
 pub const SLIDERS: &[&str] = &["M3.5 6h6", "M13.5 6h3", "M3.5 14h3", "M10.5 14h6", "M11.5 4v4", "M8.5 12v4"];
 
+/// A shield: roles and permissions.
+pub const SHIELD: &[&str] = &["M10 2.5 4 5v4.5c0 3.7 2.6 6.7 6 8 3.4-1.3 6-4.3 6-8V5l-6-2.5Z", "m7.5 10 1.8 1.8 3.2-3.6"];
+
 /// A door with an arrow out: log out.
 pub const LOG_OUT: &[&str] = &["M8 16.5H5a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1h3", "M13 13.5 16.5 10 13 6.5", "M16.5 10h-9"];
 

@@ -25,6 +25,7 @@ mod pages;
 mod people;
 mod password_resets;
 mod posts;
+mod roles;
 mod safety;
 mod spaces;
 mod study;

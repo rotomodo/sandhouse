@@ -84,7 +84,7 @@ use work_items::ItemsCtx;
 use crate::{
     api,
     models::{
-        board::{Board, BoardNav, Permission},
+        board::{Access, Board, BoardNav, Permission},
         channel::{Channel, ChannelKind},
         order::insert_before,
         page::PageSummary,
@@ -173,6 +173,11 @@ impl BoardCtx {
     /// Whether your role lets you do `permission` here.
     pub fn can(self, permission: Permission) -> bool {
         self.board.read().can(permission)
+    }
+
+    /// Your role here and what it allows (members always have one).
+    pub fn access(self) -> Access {
+        self.board.read().access.clone().unwrap_or_default()
     }
 
     /// One of the board's spaces, as the side panel has it; `None` if it's
@@ -427,8 +432,8 @@ fn BoardSidebar() -> Element {
                     SideLink { to: Route::MeetingsPage { id }, icon: icon::CALENDAR, label: "Meetings",
                         active: matches!(route, Route::MeetingsPage { .. }),
                     }
-                    if ctx.can(Permission::Manage) {
-                        SideLink { to: Route::BoardSettingsPage { id }, icon: icon::GEAR, label: "Members and roles",
+                    if ctx.access().sees_settings() {
+                        SideLink { to: Route::BoardSettingsPage { id, tab: String::new() }, icon: icon::GEAR, label: "Settings",
                             active: matches!(route, Route::BoardSettingsPage { .. }),
                         }
                     }
@@ -477,7 +482,7 @@ fn ChannelSection(kind: ChannelKind) -> Element {
     let mut error = use_signal(|| None::<String>);
 
     let id = ctx.id();
-    let owner = ctx.can(Permission::Manage);
+    let owner = ctx.can(Permission::Channels);
     let (title, placeholder, add_label) = match kind {
         ChannelKind::Text => ("Text channels", "new-channel", "Add a text channel"),
         ChannelKind::Voice => ("Voice channels", "Channel name", "Add a voice channel"),
@@ -619,7 +624,7 @@ fn SpacesSection() -> Element {
         section { class: "bw-section",
             div { class: "bw-section-head",
                 h2 { "Spaces" }
-                if ctx.can(Permission::Edit) {
+                if ctx.can(Permission::Spaces) {
                     button {
                         class: "bw-section-add",
                         r#type: "button",
@@ -635,7 +640,7 @@ fn SpacesSection() -> Element {
             }
             if spaces.is_empty() {
                 p { class: "bw-empty",
-                    if ctx.can(Permission::Edit) { "No spaces yet. Add pages, a todo board, a wiki or a study space with +." }
+                    if ctx.can(Permission::Spaces) { "No spaces yet. Add pages, a todo board, a wiki or a study space with +." }
                     else { "No spaces yet." }
                 }
             }
@@ -686,7 +691,7 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
     let lifted = matches!(*ctx.drag.read(), Some(Drag::Space(dragged)) if dragged == id);
     let other_space = matches!(*ctx.drag.read(), Some(Drag::Space(dragged)) if dragged != id);
     let lit = *ctx.target.read() == Some(DropTarget::Space { before: Some(id) });
-    let draggable = ctx.can(Permission::Edit);
+    let draggable = ctx.can(Permission::Spaces);
     let title = space.title.clone();
 
     let add = move |_| {

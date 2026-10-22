@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO board_role_permissions (board_id, role, permissions) VALUES ($1, $2, $3)\n             ON CONFLICT (board_id, role) DO UPDATE SET permissions = EXCLUDED.permissions",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "board_role",
+            "kind": {
+              "Enum": [
+                "viewer",
+                "collaborator",
+                "editor",
+                "admin",
+                "owner"
+              ]
+            }
+          }
+        },
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4309f9fedfed793c4906ab9182f727b1e6c2fd0c501ec6f42e3bd24fd0a1fe69"
+}

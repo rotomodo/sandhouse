@@ -62,6 +62,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/wiki_reader.css"),
     asset!("/assets/styles/study.css"),
     asset!("/assets/styles/spaces.css"),
+    asset!("/assets/styles/board_settings.css"),
     asset!("/assets/styles/meetings.css"),
     asset!("/assets/styles/not_found.css"),
     asset!("/assets/styles/privacy.css"),
@@ -118,9 +119,11 @@ enum Route {
             #[layout(BoardLayout)]
                 #[route("/")]
                 BoardPage { id: Uuid },
-                // Members and their roles; the owner's and admins'.
-                #[route("/settings")]
-                BoardSettingsPage { id: Uuid },
+                // The board's settings, for those whose role has
+                // something to change there; `tab` picks the section
+                // (`settings::Tab`), the first when empty.
+                #[route("/settings?:tab")]
+                BoardSettingsPage { id: Uuid, tab: String },
                 #[route("/c/:channel")]
                 TextChannel { id: Uuid, channel: Uuid },
                 #[route("/v/:channel")]
@@ -191,7 +194,7 @@ impl Route {
     fn board_id(&self) -> Option<Uuid> {
         match *self {
             Route::BoardPage { id }
-            | Route::BoardSettingsPage { id }
+            | Route::BoardSettingsPage { id, .. }
             | Route::TextChannel { id, .. }
             | Route::VoiceChannel { id, .. }
             | Route::MeetingsPage { id }

@@ -1,0 +1,60 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN m.user_id IS NULL THEN NULL\n                       WHEN m.joined_at IS NULL THEN 'requested'\n                       WHEN m.user_id = b.owner_id THEN 'owner'\n                       ELSE 'member' END AS membership,\n                  CASE WHEN m.joined_at IS NULL THEN NULL\n                       WHEN m.user_id = b.owner_id THEN 'owner'::board_role\n                       ELSE m.role END AS \"role: Role\",\n                  c.id AS \"custom_id?\", c.name AS \"custom_name?\",\n                  board_member_permissions(b.id, $2) AS \"permissions!\"\n           FROM boards b\n           LEFT JOIN board_members m ON m.board_id = b.id AND m.user_id = $2\n           LEFT JOIN board_custom_roles c ON c.id = m.custom_role_id\n           WHERE b.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "membership",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "role: Role",
+        "type_info": {
+          "Custom": {
+            "name": "board_role",
+            "kind": {
+              "Enum": [
+                "viewer",
+                "collaborator",
+                "editor",
+                "admin",
+                "owner"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "custom_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "custom_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "permissions!",
+        "type_info": "TextArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "183af4a69e4b269d01ea3a187a7a256bd1d94bc564001a56d6b3c378f0b99063"
+}

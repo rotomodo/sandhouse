@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_members m SET joined_at = now(),\n                     role = CASE WHEN b.default_custom_role_id IS NULL THEN b.default_role ELSE 'viewer' END,\n                     custom_role_id = b.default_custom_role_id\n                 FROM boards b WHERE b.id = m.board_id AND m.board_id = $1 AND m.user_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f7ee6aa92312256f1155ca493614a6247a20d7b375d4c853906d3fea5a50bfa7"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT default_role AS \"role: Role\", show_meetings FROM boards WHERE id = $1",
+  "query": "SELECT role AS \"role: Role\", permissions FROM board_role_permissions WHERE board_id = $1",
   "describe": {
     "columns": [
       {
@@ -23,8 +23,8 @@
       },
       {
         "ordinal": 1,
-        "name": "show_meetings",
-        "type_info": "Bool"
+        "name": "permissions",
+        "type_info": "TextArray"
       }
     ],
     "parameters": {
@@ -37,5 +37,5 @@
       false
     ]
   },
-  "hash": "6d51b4d51676c4f393c3c771f1bf9863750a30befe318fa22f186639968dab2a"
+  "hash": "6b77262af5d55f2495544e684a255031cb4aaffc32defa819dbf1c35bb8ee819"
 }

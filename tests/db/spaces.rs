@@ -4,7 +4,7 @@
 
 use ant::{
     models::{
-        board::Role,
+        board::{Role, RoleRef},
         space::SpaceKind,
         work_item::{WorkItemInput, WorkItemState},
     },
@@ -170,7 +170,7 @@ async fn people_join_in_the_boards_default_role(pool: PgPool) {
     let sam = user(&pool, "sam").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     assert_eq!(boards::role(&pool, board, maya.id).await.unwrap(), Some(Role::Owner));
-    assert_eq!(boards::find(&pool, Some(maya.id), board).await.unwrap().unwrap().role, Some(Role::Owner));
+    assert_eq!(boards::find(&pool, Some(maya.id), board).await.unwrap().unwrap().access.map(|a| a.role), Some(Role::Owner));
 
     // Collaborator, unless the board says otherwise.
     assert!(boards::request(&pool, board, priya.id).await.unwrap());
@@ -178,8 +178,8 @@ async fn people_join_in_the_boards_default_role(pool: PgPool) {
     assert!(boards::accept(&pool, board, maya.id, priya.id).await.unwrap());
     assert_eq!(boards::role(&pool, board, priya.id).await.unwrap(), Some(Role::Collaborator));
 
-    assert!(boards::set_default_role(&pool, board, Role::Viewer).await.unwrap());
-    assert!(!boards::set_default_role(&pool, board, Role::Admin).await.unwrap(), "not a default");
+    assert!(boards::set_default_role(&pool, board, RoleRef::Builtin(Role::Viewer)).await.unwrap());
+    assert!(!boards::set_default_role(&pool, board, RoleRef::Builtin(Role::Admin)).await.unwrap(), "not a default");
     boards::invite(&pool, board, maya.id, jonah.id).await.unwrap().unwrap();
     assert!(boards::accept_invite(&pool, board, jonah.id).await.unwrap().is_some());
     assert_eq!(boards::role(&pool, board, jonah.id).await.unwrap(), Some(Role::Viewer));
@@ -188,14 +188,14 @@ async fn people_join_in_the_boards_default_role(pool: PgPool) {
     assert!(boards::request(&pool, board, sam.id).await.unwrap());
     assert!(!boards::accept(&pool, board, priya.id, sam.id).await.unwrap());
     assert!(boards::invite(&pool, board, priya.id, sam.id).await.unwrap().is_none());
-    assert!(boards::set_role(&pool, board, priya.id, Role::Admin).await.unwrap());
+    assert!(boards::set_role(&pool, board, priya.id, RoleRef::Builtin(Role::Admin)).await.unwrap());
     assert!(boards::accept(&pool, board, priya.id, sam.id).await.unwrap());
     assert_eq!(boards::role(&pool, board, sam.id).await.unwrap(), Some(Role::Viewer));
 
     // The owner first, then by when they joined.
     let settings = boards::settings(&pool, board).await.unwrap().unwrap();
-    assert_eq!(settings.default_role, Role::Viewer);
-    let shown = settings.members.iter().map(|member| (member.user.id, member.role)).collect::<Vec<_>>();
+    assert_eq!(settings.default_role, RoleRef::Builtin(Role::Viewer));
+    let shown = settings.members.iter().map(|member| (member.user.id, member.access.role)).collect::<Vec<_>>();
     assert_eq!(
         shown,
         [(maya.id, Role::Owner), (priya.id, Role::Admin), (jonah.id, Role::Viewer), (sam.id, Role::Viewer)]
@@ -212,16 +212,16 @@ async fn the_owner_keeps_their_role_and_their_board(pool: PgPool) {
     assert!(boards::accept(&pool, board, maya.id, priya.id).await.unwrap());
 
     // Nobody becomes owner, and the owner's row doesn't change or go.
-    assert!(!boards::set_role(&pool, board, priya.id, Role::Owner).await.unwrap());
-    assert!(!boards::set_role(&pool, board, maya.id, Role::Viewer).await.unwrap());
+    assert!(!boards::set_role(&pool, board, priya.id, RoleRef::Builtin(Role::Owner)).await.unwrap());
+    assert!(!boards::set_role(&pool, board, maya.id, RoleRef::Builtin(Role::Viewer)).await.unwrap());
     assert!(!boards::remove(&pool, board, maya.id).await.unwrap());
     assert_eq!(boards::role(&pool, board, maya.id).await.unwrap(), Some(Role::Owner));
 
     // Not someone on another board.
-    assert!(!boards::set_role(&pool, zine, maya.id, Role::Editor).await.unwrap());
+    assert!(!boards::set_role(&pool, zine, maya.id, RoleRef::Builtin(Role::Editor)).await.unwrap());
 
     // Removed, they're off it, and can ask again.
-    assert!(boards::set_role(&pool, board, priya.id, Role::Editor).await.unwrap());
+    assert!(boards::set_role(&pool, board, priya.id, RoleRef::Builtin(Role::Editor)).await.unwrap());
     assert!(boards::remove(&pool, board, priya.id).await.unwrap());
     assert!(!boards::remove(&pool, board, priya.id).await.unwrap());
     assert_eq!(boards::role(&pool, board, priya.id).await.unwrap(), None);

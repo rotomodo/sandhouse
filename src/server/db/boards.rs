@@ -4,16 +4,33 @@
 //! until they're taken up. Whoever joins, however, gets the board's
 //! `default_role`.
 //!
-//! "Managers" below are the owner and admins (`Permission::Manage`): they
-//! let people in, invite them, and change their roles.
+//! "Managers" below are members whose role lets people in
+//! (`Permission::Invite`). What a member's role allows is worked out by the
+//! database's `board_member_permissions()`, so queries that need to know
+//! can ask it too; see `models::permission`.
 
 use sqlx::{PgPool, types::Uuid};
 
 use crate::models::{
-    board::{ACTIVE_TIMEOUT_SECS, Board, BoardMember, BoardSettings, BoardSummary, JoinRequest, Membership, MyBoards, Role},
+    board::{
+        ACTIVE_TIMEOUT_SECS, Access, Board, BoardMember, BoardSettings, BoardSummary, BuiltinRole, CustomRole, CustomRoleInput,
+        JoinRequest, Membership, MyBoards, Permissions, Role, RoleRef,
+    },
     inbox::Invited,
     user::PublicUser,
 };
+
+/// A member's `Access` from what the queries here read: their built-in
+/// role (`None` unless they've joined), their custom role, and the
+/// database's `board_member_permissions()`.
+fn access_from(role: Option<Role>, custom: Option<(Uuid, String)>, permissions: &[String]) -> Option<Access> {
+    let role = role?;
+    let permissions = Permissions::from_slugs(permissions);
+    Some(match custom {
+        Some((id, name)) if role != Role::Owner => Access { role, custom_role: Some(id), role_name: name, permissions },
+        _ => Access::builtin(role, permissions),
+    })
+}
 
 /// Makes a board with `owner` as its first member, and the channels every
 /// board starts with: `#general` and a voice channel.
@@ -75,9 +92,9 @@ pub async fn membership(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Op
     Ok(row.map(|row| membership_from(row.membership.as_deref())))
 }
 
-/// Where `user` stands with the board and, if they're on it, their role;
-/// `None` if there's no such board.
-pub async fn access(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Option<(Membership, Option<Role>)>> {
+/// Where `user` stands with the board and, if they're on it, their role
+/// and what it allows; `None` if there's no such board.
+pub async fn access(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Option<(Membership, Option<Access>)>> {
     let row = sqlx::query!(
         r#"SELECT CASE WHEN m.user_id IS NULL THEN NULL
                        WHEN m.joined_at IS NULL THEN 'requested'
@@ -85,16 +102,27 @@ pub async fn access(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Option
                        ELSE 'member' END AS membership,
                   CASE WHEN m.joined_at IS NULL THEN NULL
                        WHEN m.user_id = b.owner_id THEN 'owner'::board_role
-                       ELSE m.role END AS "role: Role"
+                       ELSE m.role END AS "role: Role",
+                  c.id AS "custom_id?", c.name AS "custom_name?",
+                  board_member_permissions(b.id, $2) AS "permissions!"
            FROM boards b
            LEFT JOIN board_members m ON m.board_id = b.id AND m.user_id = $2
+           LEFT JOIN board_custom_roles c ON c.id = m.custom_role_id
            WHERE b.id = $1"#,
         board,
         user,
     )
     .fetch_optional(db)
     .await?;
-    Ok(row.map(|row| (membership_from(row.membership.as_deref()), row.role)))
+    Ok(row.map(|row| {
+        let custom = row.custom_id.zip(row.custom_name);
+        (membership_from(row.membership.as_deref()), access_from(row.role, custom, &row.permissions))
+    }))
+}
+
+/// What a member on the board may do; `None` unless they've joined.
+pub async fn member_access(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Option<Access>> {
+    Ok(access(db, board, user).await?.and_then(|(_, access)| access))
 }
 
 /// Asks to join, and says whether that's new. Does nothing if `user` is
@@ -118,10 +146,7 @@ pub async fn request(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool>
 pub async fn invite(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Result<Option<Invited>> {
     let mut tx = db.begin().await?;
     let manages = sqlx::query_scalar!(
-        r#"SELECT EXISTS (
-               SELECT 1 FROM board_members
-               WHERE board_id = $1 AND user_id = $2 AND joined_at IS NOT NULL AND role IN ('admin', 'owner')
-           ) AS "manages!""#,
+        r#"SELECT coalesce('members.invite' = ANY (board_member_permissions($1, $2)), false) AS "manages!""#,
         board,
         by,
     )
@@ -141,7 +166,9 @@ pub async fn invite(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Res
         Some(row) if row.joined_at.is_some() => Invited::AlreadyMember,
         Some(row) if row.declined_at.is_none() => {
             sqlx::query!(
-                "UPDATE board_members m SET joined_at = now(), role = b.default_role
+                "UPDATE board_members m SET joined_at = now(),
+                     role = CASE WHEN b.default_custom_role_id IS NULL THEN b.default_role ELSE 'viewer' END,
+                     custom_role_id = b.default_custom_role_id
                  FROM boards b WHERE b.id = m.board_id AND m.board_id = $1 AND m.user_id = $2",
                 board,
                 user,
@@ -184,11 +211,16 @@ pub async fn accept_invite(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result
     .await?;
     if invite.is_some() {
         sqlx::query!(
-            "INSERT INTO board_members (board_id, user_id, joined_at, role)
-             SELECT $1, $2, now(), default_role FROM boards WHERE id = $1
+            "INSERT INTO board_members (board_id, user_id, joined_at, role, custom_role_id)
+             SELECT $1, $2, now(),
+                    CASE WHEN default_custom_role_id IS NULL THEN default_role ELSE 'viewer' END,
+                    default_custom_role_id
+             FROM boards WHERE id = $1
              ON CONFLICT (board_id, user_id) DO UPDATE
              SET joined_at = COALESCE(board_members.joined_at, now()),
                  role = CASE WHEN board_members.joined_at IS NULL THEN EXCLUDED.role ELSE board_members.role END,
+                 custom_role_id = CASE WHEN board_members.joined_at IS NULL THEN EXCLUDED.custom_role_id
+                                       ELSE board_members.custom_role_id END,
                  declined_at = NULL",
             board,
             user,
@@ -233,13 +265,13 @@ pub async fn withdraw(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<()> 
 /// the board and `user` asked.
 pub async fn accept(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Result<bool> {
     let result = sqlx::query!(
-        "UPDATE board_members m SET joined_at = now(), declined_at = NULL, role = b.default_role
+        "UPDATE board_members m SET joined_at = now(), declined_at = NULL,
+             role = CASE WHEN b.default_custom_role_id IS NULL THEN b.default_role ELSE 'viewer' END,
+             custom_role_id = b.default_custom_role_id
          FROM boards b
          WHERE m.board_id = $1 AND m.user_id = $3 AND m.joined_at IS NULL
            AND b.id = m.board_id
-           AND EXISTS (SELECT 1 FROM board_members x
-                       WHERE x.board_id = $1 AND x.user_id = $2 AND x.joined_at IS NOT NULL
-                         AND x.role IN ('admin', 'owner'))",
+           AND 'members.invite' = ANY (board_member_permissions($1, $2))",
         board,
         by,
         user,
@@ -255,9 +287,7 @@ pub async fn decline(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Re
     let result = sqlx::query!(
         "UPDATE board_members m SET declined_at = now()
          WHERE m.board_id = $1 AND m.user_id = $3 AND m.joined_at IS NULL AND m.declined_at IS NULL
-           AND EXISTS (SELECT 1 FROM board_members x
-                       WHERE x.board_id = $1 AND x.user_id = $2 AND x.joined_at IS NOT NULL
-                         AND x.role IN ('admin', 'owner'))",
+           AND 'members.invite' = ANY (board_member_permissions($1, $2))",
         board,
         by,
         user,
@@ -282,7 +312,7 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
     };
 
     let rows = sqlx::query!(
-        r#"SELECT u.id, u.username, u.avatar_url, m.requested_at, m.joined_at, m.declined_at, m.role AS "role: Role"
+        r#"SELECT u.id, u.username, u.avatar_url, m.requested_at, m.joined_at, m.declined_at
            FROM board_members m JOIN users u ON u.id = m.user_id
            WHERE m.board_id = $1
            ORDER BY m.user_id = $2 DESC, m.joined_at, m.requested_at"#,
@@ -293,11 +323,11 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
     .await?;
 
     let is_owner = viewer == Some(board.owner_id);
-    let role = rows
-        .iter()
-        .find(|row| Some(row.id) == viewer && row.joined_at.is_some())
-        .map(|row| if is_owner { Role::Owner } else { row.role });
-    let manages = role.is_some_and(|role| role >= Role::Admin);
+    let access = match viewer {
+        Some(viewer) => member_access(db, id, viewer).await?,
+        None => None,
+    };
+    let manages = access.as_ref().is_some_and(|access| access.can(crate::models::board::Permission::Invite));
     let mut membership = Membership::None;
     let mut members = Vec::new();
     let mut requests = Vec::new();
@@ -324,43 +354,234 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
         members,
         requests,
         membership,
-        role,
+        access,
         show_meetings: board.show_meetings,
         created_at: board.created_at,
     }))
 }
 
-/// Who's on the board in what role, and what people who join start as;
-/// `None` if there's no such board.
+/// Who's on the board in what role, the roles and what each allows, and
+/// what people who join start as; `None` if there's no such board.
 pub async fn settings(db: &PgPool, board: Uuid) -> sqlx::Result<Option<BoardSettings>> {
-    let Some(board_row) =
-        sqlx::query!(r#"SELECT default_role AS "role: Role", show_meetings FROM boards WHERE id = $1"#, board)
-            .fetch_optional(db)
-            .await?
+    let Some(board_row) = sqlx::query!(
+        r#"SELECT default_role AS "role: Role", default_custom_role_id, show_meetings FROM boards WHERE id = $1"#,
+        board
+    )
+    .fetch_optional(db)
+    .await?
     else {
         return Ok(None);
     };
     let rows = sqlx::query!(
-        r#"SELECT u.id, u.username, u.avatar_url, m.role AS "role: Role", m.joined_at AS "joined_at!"
+        r#"SELECT u.id, u.username, u.avatar_url, m.role AS "role: Role", m.joined_at AS "joined_at!",
+                  c.id AS "custom_id?", c.name AS "custom_name?",
+                  board_member_permissions(m.board_id, m.user_id) AS "permissions!"
            FROM board_members m JOIN users u ON u.id = m.user_id
+           LEFT JOIN board_custom_roles c ON c.id = m.custom_role_id
            WHERE m.board_id = $1 AND m.joined_at IS NOT NULL
            ORDER BY m.role = 'owner' DESC, m.joined_at, u.id"#,
         board,
     )
     .fetch_all(db)
     .await?;
-    let members = rows
+    let members: Vec<BoardMember> = rows
         .into_iter()
-        .map(|row| BoardMember {
-            user: PublicUser { id: row.id, username: row.username, avatar_url: row.avatar_url },
-            role: row.role,
-            joined_at: row.joined_at,
+        .filter_map(|row| {
+            let access = access_from(Some(row.role), row.custom_id.zip(row.custom_name), &row.permissions)?;
+            Some(BoardMember {
+                user: PublicUser { id: row.id, username: row.username, avatar_url: row.avatar_url },
+                access,
+                joined_at: row.joined_at,
+            })
         })
         .collect();
-    Ok(Some(BoardSettings { members, default_role: board_row.role, show_meetings: board_row.show_meetings }))
+    let builtin_roles = builtin_roles(db, board, &members).await?;
+    let custom_roles = custom_roles(db, board).await?;
+    let default_role = match board_row.default_custom_role_id {
+        Some(id) => RoleRef::Custom(id),
+        None => RoleRef::Builtin(board_row.role),
+    };
+    Ok(Some(BoardSettings {
+        members,
+        default_role,
+        builtin_roles,
+        custom_roles,
+        show_meetings: board_row.show_meetings,
+    }))
 }
 
-/// A member's role now, if they're on the board.
+/// Every built-in role as the board has it, least to most.
+async fn builtin_roles(db: &PgPool, board: Uuid, members: &[BoardMember]) -> sqlx::Result<Vec<BuiltinRole>> {
+    let changed = sqlx::query!(
+        r#"SELECT role AS "role: Role", permissions FROM board_role_permissions WHERE board_id = $1"#,
+        board,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(Role::ALL
+        .into_iter()
+        .map(|role| {
+            let custom = changed.iter().find(|row| row.role == role);
+            let permissions = match (role, custom) {
+                (Role::Owner, _) => Permissions::all(),
+                (_, Some(row)) => Permissions::from_slugs(&row.permissions),
+                (_, None) => role.default_permissions(),
+            };
+            let member_count =
+                members.iter().filter(|member| member.access.custom_role.is_none() && member.access.role == role).count();
+            BuiltinRole { role, permissions, customized: custom.is_some(), member_count: member_count as i64 }
+        })
+        .collect())
+}
+
+/// The board's own roles, by name.
+pub async fn custom_roles(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<CustomRole>> {
+    let rows = sqlx::query!(
+        r#"SELECT c.id, c.name, c.description, c.permissions,
+                  (SELECT count(*) FROM board_members m
+                   WHERE m.custom_role_id = c.id AND m.joined_at IS NOT NULL) AS "member_count!"
+           FROM board_custom_roles c
+           WHERE c.board_id = $1
+           ORDER BY lower(c.name), c.id"#,
+        board,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| CustomRole {
+            id: row.id,
+            name: row.name,
+            description: row.description,
+            permissions: Permissions::from_slugs(&row.permissions),
+            member_count: row.member_count,
+        })
+        .collect())
+}
+
+/// What a role allows on the board: a built-in one as the board has it,
+/// or one of its own. `None` for a custom role that isn't the board's.
+pub async fn role_permissions(db: &PgPool, board: Uuid, role: RoleRef) -> sqlx::Result<Option<Permissions>> {
+    match role {
+        RoleRef::Builtin(Role::Owner) => Ok(Some(Permissions::all())),
+        RoleRef::Builtin(role) => {
+            let changed = sqlx::query_scalar!(
+                "SELECT permissions FROM board_role_permissions WHERE board_id = $1 AND role = $2",
+                board,
+                role as Role,
+            )
+            .fetch_optional(db)
+            .await?;
+            Ok(Some(changed.map_or(role.default_permissions(), |slugs| Permissions::from_slugs(&slugs))))
+        }
+        RoleRef::Custom(id) => {
+            let slugs = sqlx::query_scalar!(
+                "SELECT permissions FROM board_custom_roles WHERE id = $1 AND board_id = $2",
+                id,
+                board,
+            )
+            .fetch_optional(db)
+            .await?;
+            Ok(slugs.map(|slugs| Permissions::from_slugs(&slugs)))
+        }
+    }
+}
+
+/// Changes what a built-in role allows on the board; back to its default,
+/// it forgets the change. Never the owner's. False for the owner.
+pub async fn set_builtin_permissions(db: &PgPool, board: Uuid, role: Role, permissions: Permissions) -> sqlx::Result<bool> {
+    if role == Role::Owner {
+        return Ok(false);
+    }
+    if permissions == role.default_permissions() {
+        sqlx::query!("DELETE FROM board_role_permissions WHERE board_id = $1 AND role = $2", board, role as Role)
+            .execute(db)
+            .await?;
+    } else {
+        sqlx::query!(
+            "INSERT INTO board_role_permissions (board_id, role, permissions) VALUES ($1, $2, $3)
+             ON CONFLICT (board_id, role) DO UPDATE SET permissions = EXCLUDED.permissions",
+            board,
+            role as Role,
+            &permissions.to_slugs(),
+        )
+        .execute(db)
+        .await?;
+    }
+    Ok(true)
+}
+
+/// How writing a custom role went.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RoleWrite {
+    Done(Uuid),
+    /// The board has a role by that name already (names are compared
+    /// ignoring case).
+    NameTaken,
+    NotFound,
+}
+
+pub async fn custom_role_count(db: &PgPool, board: Uuid) -> sqlx::Result<i64> {
+    sqlx::query_scalar!(r#"SELECT count(*) AS "count!" FROM board_custom_roles WHERE board_id = $1"#, board)
+        .fetch_one(db)
+        .await
+}
+
+/// Adds one of the board's own roles. Callers validate the input.
+pub async fn create_custom_role(db: &PgPool, board: Uuid, input: &CustomRoleInput) -> sqlx::Result<RoleWrite> {
+    let id = sqlx::query_scalar!(
+        "INSERT INTO board_custom_roles (board_id, name, description, permissions) VALUES ($1, $2, $3, $4)
+         ON CONFLICT DO NOTHING RETURNING id",
+        board,
+        input.name,
+        input.description,
+        &input.permissions.to_slugs(),
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(id.map_or(RoleWrite::NameTaken, RoleWrite::Done))
+}
+
+/// Renames one of the board's roles, or changes what it allows.
+pub async fn update_custom_role(db: &PgPool, board: Uuid, id: Uuid, input: &CustomRoleInput) -> sqlx::Result<RoleWrite> {
+    let result = sqlx::query!(
+        "UPDATE board_custom_roles SET name = $3, description = $4, permissions = $5 WHERE id = $1 AND board_id = $2",
+        id,
+        board,
+        input.name,
+        input.description,
+        &input.permissions.to_slugs(),
+    )
+    .execute(db)
+    .await;
+    match result {
+        Ok(done) if done.rows_affected() == 1 => Ok(RoleWrite::Done(id)),
+        Ok(_) => Ok(RoleWrite::NotFound),
+        Err(sqlx::Error::Database(err)) if err.is_unique_violation() => Ok(RoleWrite::NameTaken),
+        Err(err) => Err(err),
+    }
+}
+
+/// Deletes one of the board's roles. Whoever had it is a viewer now, and
+/// if people who join started with it, they start as viewers too.
+pub async fn delete_custom_role(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    sqlx::query!(
+        "UPDATE boards SET default_role = 'viewer' WHERE id = $1 AND default_custom_role_id = $2",
+        board,
+        id,
+    )
+    .execute(&mut *tx)
+    .await?;
+    let result = sqlx::query!("DELETE FROM board_custom_roles WHERE id = $1 AND board_id = $2", id, board)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// A member's built-in role now, if they're on the board: `Viewer` for
+/// someone with a custom role.
 pub async fn role(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Option<Role>> {
     sqlx::query_scalar!(
         r#"SELECT role AS "role: Role" FROM board_members
@@ -372,19 +593,25 @@ pub async fn role(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Option<R
     .await
 }
 
-/// Gives a member another role. Never the owner's row, and never `owner`;
-/// callers check the one asking may (`Role::can_assign`). False if they
-/// aren't on the board.
-pub async fn set_role(db: &PgPool, board: Uuid, user: Uuid, role: Role) -> sqlx::Result<bool> {
-    if role == Role::Owner {
-        return Ok(false);
-    }
+/// Gives a member another role: a built-in one, or one of the board's own
+/// (and their built-in role becomes viewer, what they're left with if
+/// it's deleted). Never the owner's row, and never `owner`; callers check
+/// the one asking may (`Access::can_handle`, `Access::can_grant`). False
+/// if they aren't on the board, or the custom role isn't the board's.
+pub async fn set_role(db: &PgPool, board: Uuid, user: Uuid, role: RoleRef) -> sqlx::Result<bool> {
+    let (builtin, custom) = match role {
+        RoleRef::Builtin(Role::Owner) => return Ok(false),
+        RoleRef::Builtin(role) => (role, None),
+        RoleRef::Custom(id) => (Role::Viewer, Some(id)),
+    };
     let result = sqlx::query!(
-        "UPDATE board_members SET role = $3
-         WHERE board_id = $1 AND user_id = $2 AND joined_at IS NOT NULL AND role <> 'owner'",
+        "UPDATE board_members SET role = $3, custom_role_id = $4
+         WHERE board_id = $1 AND user_id = $2 AND joined_at IS NOT NULL AND role <> 'owner'
+           AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM board_custom_roles WHERE id = $4 AND board_id = $1))",
         board,
         user,
-        role as Role,
+        builtin as Role,
+        custom,
     )
     .execute(db)
     .await?;
@@ -405,15 +632,25 @@ pub async fn remove(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> 
     Ok(result.rows_affected() == 1)
 }
 
-/// What people who join start as. Only viewer, collaborator or editor
-/// (the table's check says so too); false otherwise.
-pub async fn set_default_role(db: &PgPool, board: Uuid, role: Role) -> sqlx::Result<bool> {
-    if !Role::DEFAULTS.contains(&role) {
-        return Ok(false);
-    }
-    let result = sqlx::query!("UPDATE boards SET default_role = $2 WHERE id = $1", board, role as Role)
-        .execute(db)
-        .await?;
+/// What people who join start as: viewer, collaborator or editor (the
+/// table's check says so too), or one of the board's own roles. False
+/// otherwise, or if there's no such board.
+pub async fn set_default_role(db: &PgPool, board: Uuid, role: RoleRef) -> sqlx::Result<bool> {
+    let (builtin, custom) = match role {
+        RoleRef::Builtin(role) if Role::DEFAULTS.contains(&role) => (role, None),
+        RoleRef::Builtin(_) => return Ok(false),
+        RoleRef::Custom(id) => (Role::Viewer, Some(id)),
+    };
+    let result = sqlx::query!(
+        "UPDATE boards SET default_role = $2, default_custom_role_id = $3
+         WHERE id = $1
+           AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM board_custom_roles WHERE id = $3 AND board_id = $1))",
+        board,
+        builtin as Role,
+        custom,
+    )
+    .execute(db)
+    .await?;
     Ok(result.rows_affected() == 1)
 }
 
@@ -432,8 +669,8 @@ pub async fn mine(db: &PgPool, user: Uuid) -> sqlx::Result<MyBoards> {
         r#"SELECT b.id, b.name, b.owner_id = $1 AS "owner!", m.last_visited_at, m.joined_at AS "joined_at!",
                   (SELECT count(*) FROM board_members x
                    WHERE x.board_id = b.id AND x.joined_at IS NOT NULL) AS "member_count!",
-                  m.role IN ('admin', 'owner') AS "manages!",
-                  CASE WHEN m.role IN ('admin', 'owner')
+                  coalesce('members.invite' = ANY (board_member_permissions(b.id, $1)), false) AS "manages!",
+                  CASE WHEN 'members.invite' = ANY (board_member_permissions(b.id, $1))
                        THEN (SELECT count(*) FROM board_members x
                              WHERE x.board_id = b.id AND x.joined_at IS NULL AND x.declined_at IS NULL)
                        ELSE 0 END AS "pending_count!"

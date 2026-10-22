@@ -275,6 +275,13 @@ INSERT INTO board_members (board_id, user_id, role, requested_at, joined_at) VAL
     ('5eed0006-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003', 'owner', now() - interval '3 days', now() - interval '3 days')
 ON CONFLICT DO NOTHING;
 
+-- A role of maya's board's own, for the settings page's Roles tab: people
+-- who try builds and file what they find, but can't delete anything.
+INSERT INTO board_custom_roles (id, board_id, name, description, permissions) VALUES
+    ('5eed0006-0001-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', 'Playtester',
+     'Tries builds and files what they find as work items.', ARRAY['content.edit', 'mcp.read'])
+ON CONFLICT DO NOTHING;
+
 -- An update rather than a column in the posts insert above, so existing dev
 -- databases (whose posts that insert skips) get the links too.
 UPDATE posts p SET board_id = b.board_id

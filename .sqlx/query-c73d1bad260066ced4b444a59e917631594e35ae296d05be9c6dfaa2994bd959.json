@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE boards SET default_role = $2 WHERE id = $1",
+  "query": "UPDATE boards SET default_role = $2, default_custom_role_id = $3\n         WHERE id = $1\n           AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM board_custom_roles WHERE id = $3 AND board_id = $1))",
   "describe": {
     "columns": [],
     "parameters": {
@@ -19,10 +19,11 @@
               ]
             }
           }
-        }
+        },
+        "Uuid"
       ]
     },
     "nullable": []
   },
-  "hash": "0dd5640fb2bf896e525f8a600c21e763e925706814b9584d18def074ff8e5a67"
+  "hash": "c73d1bad260066ced4b444a59e917631594e35ae296d05be9c6dfaa2994bd959"
 }

@@ -232,7 +232,7 @@ fn QuickLinks(id: Uuid) -> Element {
                     }
                 }
             }
-            if ctx.can(Permission::Edit) {
+            if ctx.can(Permission::Spaces) {
                 button {
                     class: "board-quick-new",
                     r#type: "button",

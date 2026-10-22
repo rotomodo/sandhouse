@@ -1,7 +1,7 @@
 //! A board's project spaces: add one, rename it or change its icon, put
 //! them in order, make a wiki public, and trash, restore or delete one.
-//! Adding and changing take `Permission::Edit`; the trash, `Delete`;
-//! publishing, `Manage`. What's in each is in `pages`, `work_items` and
+//! Adding and changing take `Permission::Spaces`; the trash, `Delete`;
+//! publishing, `Publish`. What's in each is in `pages`, `work_items` and
 //! `study`; the list comes with the side panel (`boards::board_nav`).
 
 use dioxus::prelude::*;
@@ -28,7 +28,7 @@ use axum::Extension;
 #[post("/api/boards/{board}/spaces", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_space(board: Uuid, kind: SpaceKind, title: String, emoji: Option<String>) -> Result<Space, HttpError> {
     user.require_verified()?;
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_can(&state, board, user.0.id, Permission::Spaces).await?;
     let title = match title.trim() {
         "" => kind.default_title(&db::spaces::list(&state.db, board).await.or_internal()?),
         typed => typed.to_owned(),
@@ -40,7 +40,7 @@ pub async fn create_space(board: Uuid, kind: SpaceKind, title: String, emoji: Op
 /// A new title, and an emoji or (`None`) the kind's icon.
 #[post("/api/boards/{board}/spaces/{space}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn update_space(board: Uuid, space: Uuid, title: String, emoji: Option<String>) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_can(&state, board, user.0.id, Permission::Spaces).await?;
     let (title, emoji) = checked(&title, emoji)?;
     let updated = db::spaces::update(&state.db, board, space, &title, emoji.as_deref()).await.or_internal()?;
     updated.or_not_found("no such space, or it's in the trash")
@@ -49,7 +49,7 @@ pub async fn update_space(board: Uuid, space: Uuid, title: String, emoji: Option
 /// Moves a space just before space `before`, or last.
 #[post("/api/boards/{board}/spaces/{space}/move", user: CurrentUser, state: Extension<AppState>)]
 pub async fn move_space(board: Uuid, space: Uuid, before: Option<Uuid>) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_can(&state, board, user.0.id, Permission::Spaces).await?;
     let moved = db::spaces::place(&state.db, board, space, before).await.or_internal()?;
     moved.or_not_found("no such space, or it's in the trash")
 }
@@ -58,7 +58,7 @@ pub async fn move_space(board: Uuid, space: Uuid, before: Option<Uuid>) -> Resul
 /// only again.
 #[post("/api/boards/{board}/spaces/{space}/public", user: CurrentUser, state: Extension<AppState>)]
 pub async fn set_space_public(board: Uuid, space: Uuid, public: bool) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Manage).await?;
+    ensure_can(&state, board, user.0.id, Permission::Publish).await?;
     let set = db::spaces::set_public(&state.db, board, space, public).await.or_internal()?;
     set.or_not_found("no such wiki, or it's in the trash")?;
     tracing::info!(board = %board, space = %space, public, "changed who can read a wiki");

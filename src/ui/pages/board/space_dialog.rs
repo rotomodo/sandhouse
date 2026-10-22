@@ -296,7 +296,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
                     }
                 }
             }
-            if is_wiki && ctx.can(Permission::Manage) {
+            if is_wiki && ctx.can(Permission::Publish) {
                 label { class: "space-public",
                     input { r#type: "checkbox", checked: public(), onchange: move |event| public.set(event.checked()) }
                     span {
@@ -343,9 +343,9 @@ fn SpaceForm(space: Option<Space>) -> Element {
 pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHandler<String>) -> Element {
     let ctx = use_board();
     let route = use_route::<Route>();
-    let can_edit = ctx.can(Permission::Edit);
+    let can_edit = ctx.can(Permission::Spaces);
     let can_delete = ctx.can(Permission::Delete);
-    if !can_edit && !space.is_public {
+    if !can_edit && !can_delete && !space.is_public {
         return rsx! {};
     }
     let id = space.id;

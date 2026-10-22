@@ -93,7 +93,7 @@ pub fn MeetingsPage(id: Uuid) -> Element {
     let dialog = use_signal(|| (0u64, None::<Meeting>));
     let error = use_signal(|| None::<String>);
     let board_name = ctx.board.read().name.clone();
-    let can_schedule = ctx.can(Permission::Edit);
+    let can_schedule = ctx.can(Permission::Meetings);
 
     let body = match &*loaded.data.read() {
         None => rsx! { p { class: "feed-note", "Loading…" } },
@@ -208,9 +208,9 @@ fn OccurrenceCard(
     let mine = you.as_ref().and_then(|you| occurrence.answer_of(you.id));
     let on = meeting.is_on(at, now);
     let channel = meeting.channel_id.and_then(|channel| ctx.channel(channel)).filter(|channel| channel.kind == ChannelKind::Voice);
-    let can_edit = ctx.can(Permission::Edit);
-    let role = ctx.board.read().role;
-    let can_cancel = matches!((&you, role), (Some(you), Some(role)) if meeting.cancellable_by(you.id, role));
+    let can_edit = ctx.can(Permission::Meetings);
+    let access = ctx.board.read().access.clone();
+    let can_cancel = matches!((&you, &access), (Some(you), Some(access)) if meeting.cancellable_by(you.id, access));
     let series = meeting.repeat != Repeat::None;
     let going: Vec<PublicUser> = occurrence.with_answer(Answer::Going).cloned().collect();
     let count = |answer| occurrence.with_answer(answer).count();
@@ -398,7 +398,7 @@ pub(super) fn ComingUp(id: Uuid) -> Element {
         .filter_map(|o| list.meeting(o.meeting_id).map(|meeting| (meeting.clone(), o.clone())))
         .take(COMING_UP)
         .collect();
-    if next.is_empty() && !ctx.can(Permission::Edit) {
+    if next.is_empty() && !ctx.can(Permission::Meetings) {
         return rsx! {};
     }
 

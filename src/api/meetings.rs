@@ -39,7 +39,7 @@ pub async fn board_meetings(board: Uuid) -> Result<BoardMeetings, HttpError> {
 #[post("/api/boards/{board}/meetings", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_meeting(board: Uuid, input: MeetingInput) -> Result<Uuid, HttpError> {
     user.require_verified()?;
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_can(&state, board, user.0.id, Permission::Meetings).await?;
     let input = input.cleaned();
     input.validate_new(Utc::now()).map_err(bad_request)?;
     ensure_time_zone(&state, &input.time_zone).await?;
@@ -50,7 +50,7 @@ pub async fn create_meeting(board: Uuid, input: MeetingInput) -> Result<Uuid, Ht
 /// Changes a meeting: all of it, every time it happens.
 #[post("/api/boards/{board}/meetings/{meeting}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn update_meeting(board: Uuid, meeting: Uuid, input: MeetingInput) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_can(&state, board, user.0.id, Permission::Meetings).await?;
     let input = input.cleaned();
     input.validate().map_err(bad_request)?;
     ensure_time_zone(&state, &input.time_zone).await?;
@@ -62,7 +62,7 @@ pub async fn update_meeting(board: Uuid, meeting: Uuid, input: MeetingInput) -> 
 /// Calls off one time of a series, keeping the rest.
 #[post("/api/boards/{board}/meetings/{meeting}/skip", user: CurrentUser, state: Extension<AppState>)]
 pub async fn skip_meeting(board: Uuid, meeting: Uuid, occurs_at: DateTime<Utc>) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_can(&state, board, user.0.id, Permission::Meetings).await?;
     let skipped = db::meetings::skip(&state.db, board, meeting, occurs_at).await.or_internal()?;
     skipped.or_not_found("no such meeting, or it doesn't happen then")
 }
@@ -70,19 +70,19 @@ pub async fn skip_meeting(board: Uuid, meeting: Uuid, occurs_at: DateTime<Utc>) 
 /// Stops a series after the time at `last`.
 #[post("/api/boards/{board}/meetings/{meeting}/stop", user: CurrentUser, state: Extension<AppState>)]
 pub async fn stop_meeting(board: Uuid, meeting: Uuid, last: DateTime<Utc>) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_can(&state, board, user.0.id, Permission::Meetings).await?;
     let stopped = db::meetings::stop_after(&state.db, board, meeting, last).await.or_internal()?;
     stopped.or_not_found("no such meeting, or it doesn't happen then")
 }
 
-/// Cancels a meeting, every time it happens: your own, or anyone's for
-/// editors and up.
+/// Cancels a meeting, every time it happens: your own, or anyone's if your
+/// role may delete things.
 #[post("/api/boards/{board}/meetings/{meeting}/cancel", user: CurrentUser, state: Extension<AppState>)]
 pub async fn cancel_meeting(board: Uuid, meeting: Uuid) -> Result<(), HttpError> {
-    let role = ensure_member(&state, board, user.0.id).await?;
+    let access = ensure_member(&state, board, user.0.id).await?;
     let found = db::meetings::find(&state.db, board, meeting).await.or_internal()?;
     let found = found.or_not_found("no such meeting")?;
-    found.cancellable_by(user.0.id, role).or_forbidden("only whoever scheduled it, editors and admins can cancel it")?;
+    found.cancellable_by(user.0.id, &access).or_forbidden("only whoever scheduled it, or someone whose role can delete things, can cancel it")?;
     let cancelled = db::meetings::cancel(&state.db, board, meeting).await.or_internal()?;
     cancelled.or_not_found("no such meeting")
 }

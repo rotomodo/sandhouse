@@ -75,48 +75,85 @@ overview's "Coming up" card (`board/meetings.rs`). Things to keep true:
   out what's a month past.
 - **Times show in the viewer's zone** (`ui::local_time`), so meeting
   lists load in the browser, not with the server's render.
-- **Who may:** any member answers; `Permission::Edit` schedules, changes,
+- **Who may:** any member answers; `Permission::Meetings` schedules, changes,
   skips one time or stops a series; cancelling is `Meeting::cancellable_by`
   (whoever scheduled it, or `Permission::Delete`).
 
-## Roles
+## Roles and permissions
 
-Each member has a role (`board_members.role`, `models::board::Role`), in
-order from least to most:
+What a member may do is a set of **permissions** (`models::permission`).
+Each comes from their **role**: one of the built-in roles
+(`board_members.role`, `Role`), or one the board made itself
+(`board_custom_roles`, `CustomRole`), set on the member as
+`custom_role_id`.
 
-| Role         | Can                                                         |
-|--------------|-------------------------------------------------------------|
-| Viewer       | read everything, chat, talk in voice channels, study, answer meetings |
-| Collaborator | and add and change spaces, pages, work items, decks, meetings |
-| Editor       | and move things to the trash, restore or delete them, cancel any meeting |
-| Admin        | and let people in, change roles, manage channels, make wikis public |
-| Owner        | and make or remove admins. One per board; never changes.    |
+| Permission (slug)              | `Permission` | Lets them                                              |
+|--------------------------------|--------------|--------------------------------------------------------|
+| `content.edit`                 | `Edit`       | add and change pages, work items, decks, cards         |
+| `spaces.manage`                | `Spaces`     | add, rename, reorder and set up spaces                 |
+| `meetings.schedule`            | `Meetings`   | schedule and change meetings                           |
+| `content.delete`               | `Delete`     | trash, restore, delete; cancel anyone's meeting        |
+| `members.invite`               | `Invite`     | let people in, invite them, turn requests down         |
+| `members.manage`               | `Members`    | change roles, remove people, pick the joining role     |
+| `roles.manage`                 | `Roles`      | create, change and delete roles                        |
+| `channels.manage`              | `Channels`   | add and remove channels                                |
+| `wiki.publish`                 | `Publish`    | make wikis public                                      |
+| `board.customize`              | `Customize`  | name, picture, color, theme, background, overview      |
+| `board.settings`               | `Settings`   | who can find and join, posts about the board, MCP      |
+| `board.post`                   | `Post`       | post about the board on Discover                       |
+| `mcp.read` / `mcp.write`       | `McpRead` / `McpWrite` | use the board through MCP                    |
 
-People who join start in the board's `default_role` (viewer, collaborator
-or editor; collaborator unless the owner or an admin changes it on the
-board's Members and roles page).
+Everyone on a board can read it, chat, talk in voice, study and answer
+meetings; those need no permission.
 
-What a role allows is one place: `Role::can(Permission)`, with
-`Permission::{Edit, Delete, Manage, Own}`. Use it everywhere rather than
-comparing roles:
+The built-in roles' default sets (`Role::default_permissions`, and
+`builtin_role_permissions()` in the migration, which a database test keeps
+equal):
+
+| Role         | Default set                                                    |
+|--------------|----------------------------------------------------------------|
+| Viewer       | nothing                                                        |
+| Collaborator | edit, spaces, meetings, MCP read and write                     |
+| Editor       | and delete                                                     |
+| Admin        | everything                                                     |
+| Owner        | everything, always; also makes admins and deletes the board. One per board; never changes. |
+
+A board can change the set of any built-in role but the owner's
+(`board_role_permissions`, a row only for roles it changed), and add its
+own roles, each a name and a set. A member with a custom role holds its set
+instead, and their built-in `role` is `viewer`, which is what they're left
+with if it's deleted. People who join start in the board's default role:
+viewer, collaborator or editor (`default_role`), or a custom one
+(`default_custom_role_id`).
+
+**Nobody hands out more than they hold** (`Access::can_handle`,
+`Access::can_grant`): you change or remove a member, give a role, or define
+or edit one, only if what's involved is strictly less than your own set.
+The owner is the exception. Since an admin holds everything, only the owner
+makes admins, and admins can't change each other.
+
+Check permissions, never roles:
 
 - **Server:** `api::boards::ensure_can(&state, board, user, Permission::X)`
-  at the top of the server function. Reads need only `ensure_member`.
-  Viewers may still do what's theirs alone, like studying, chatting or
-  talking in voice.
-- **Database:** don't check roles in queries, except where a query is the
-  whole check (`db::boards::accept`, `invite`, `decline` take `by` and look
-  for an admin or owner row).
+  at the top of the server function; it returns the member's `Access`.
+  Reads need only `ensure_member`.
+- **Database:** don't check permissions in queries, except where a query is
+  the whole check (`db::boards::accept`, `invite`, `decline` take `by`);
+  those, and anything else that needs to know in SQL (`notify_managers`,
+  `mine`), ask `board_member_permissions(board, user)`.
 - **UI:** `use_board().can(Permission::X)` to hide buttons, menus and drag
   handles. It's only for looks; the server check is what counts.
 
-`Role::can_assign` says who may give or take which role: nobody touches the
-owner, only the owner makes or removes admins, and nobody changes their own.
+When something new needs its own permission: add the variant (with its
+slug, label, description and refusal) to `Permission`, put it in
+`PERMISSION_GROUPS`, give it to the right built-in roles in
+`Role::default_permissions`, and in a new migration replace
+`builtin_role_permissions()` to match. Boards that changed a built-in role
+keep their set as it was, without the new permission, so think about
+whether to add it to their `board_role_permissions` rows too.
 
-When you add something with its own actions, decide which permission each
-needs, check it in the server function, and gate the UI the same way. Add
-a line to the Can column if a role gains something new, and to the
-descriptions in `Role::description`, which the settings page shows.
+The settings page (`board/settings/`) lists the roles and their sets in its
+Roles tab, and members in its Members tab.
 
 ## Seed
 

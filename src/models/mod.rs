@@ -15,6 +15,7 @@ pub mod meeting;
 pub mod onboarding;
 pub mod order;
 pub mod page;
+pub mod permission;
 pub mod person;
 pub mod post;
 pub mod response;

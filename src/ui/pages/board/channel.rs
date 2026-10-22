@@ -419,7 +419,7 @@ pub(super) fn ChannelHead(channel: Channel) -> Element {
         ChannelKind::Text => (icon::HASH, format!("#{}", channel.name)),
         ChannelKind::Voice => (icon::SPEAKER, channel.name.clone()),
     };
-    let actions = ctx.can(Permission::Manage).then(|| rsx! { DeleteChannel { channel: channel.clone() } });
+    let actions = ctx.can(Permission::Channels).then(|| rsx! { DeleteChannel { channel: channel.clone() } });
 
     rsx! {
         document::Title { "{title} · {board} · SandHouse" }

@@ -46,12 +46,14 @@ pub async fn notify_owner(db: &PgPool, board: Uuid, kind: NoticeKind, actor: Uui
     Ok(())
 }
 
-/// Tells the board's managers: its owner and admins.
+/// Tells the board's managers: whoever's role lets people in
+/// (`Permission::Invite`), the owner always.
 pub async fn notify_managers(db: &PgPool, board: Uuid, kind: NoticeKind, actor: Uuid) -> sqlx::Result<()> {
     sqlx::query!(
         "INSERT INTO notifications (user_id, kind, board_id, actor_id)
          SELECT user_id, $2, board_id, $3 FROM board_members
-         WHERE board_id = $1 AND joined_at IS NOT NULL AND role IN ('admin', 'owner') AND user_id <> $3",
+         WHERE board_id = $1 AND joined_at IS NOT NULL AND user_id <> $3
+           AND 'members.invite' = ANY (board_member_permissions(board_id, user_id))",
         board,
         kind.slug(),
         actor,

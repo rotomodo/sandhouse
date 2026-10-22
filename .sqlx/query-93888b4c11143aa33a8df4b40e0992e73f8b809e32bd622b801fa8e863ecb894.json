@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.name, c.description, c.permissions,\n                  (SELECT count(*) FROM board_members m\n                   WHERE m.custom_role_id = c.id AND m.joined_at IS NOT NULL) AS \"member_count!\"\n           FROM board_custom_roles c\n           WHERE c.board_id = $1\n           ORDER BY lower(c.name), c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "permissions",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 4,
+        "name": "member_count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "93888b4c11143aa33a8df4b40e0992e73f8b809e32bd622b801fa8e863ecb894"
+}

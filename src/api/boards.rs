@@ -1,5 +1,6 @@
-//! Boards: start one, see one, ask to join, and (for the owner and admins)
-//! let people in and say what each member may do (`Role`). A post can link
+//! Boards: start one, see one, ask to join, and (for those whose role
+//! allows) let people in, say what each member may do, and define the
+//! board's roles (`models::permission`). A post can link
 //! a board of yours (`posts::create_post`), so people can ask to join from
 //! it. What's inside a board is in `channels`, `spaces`, `work_items`,
 //! `pages` and `study`, for members only (`ensure_member`), each checking
@@ -9,7 +10,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use crate::models::{
-    board::{Board, BoardNav, BoardSettings, Membership, MyBoards, Role},
+    board::{Board, BoardNav, BoardSettings, CustomRoleInput, Membership, MyBoards, Permissions, Role, RoleRef},
     inbox::Invited,
 };
 
@@ -17,7 +18,7 @@ use crate::models::{
 use crate::{
     api::safety::ensure_not_blocked,
     models::{
-        board::{Permission, validate_name},
+        board::{Access, CustomRole, Permission, validate_name},
         inbox::NoticeKind,
     },
 };
@@ -114,6 +115,7 @@ pub async fn invite_to_board(id: Uuid, member: Uuid) -> Result<Invited, HttpErro
     let exists = db::users::find_by_id(&state.db, member).await.or_internal()?.is_some();
     exists.or_not_found("no such user")?;
     ensure_not_blocked(&state, user.0.id, member).await?;
+    ensure_can(&state, id, user.0.id, Permission::Invite).await?;
     let invited = db::boards::invite(&state.db, id, user.0.id, member).await.or_internal()?;
     let invited = invited.or_not_found("no such board of yours")?;
     if invited == Invited::Sent {
@@ -149,76 +151,157 @@ async fn joined(state: &AppState, board: Uuid, member: Uuid, inviter: Option<Uui
     Ok(())
 }
 
-/// The owner or an admin lets `member` in, in the board's default role.
+/// Lets `member` in, in the board's default role.
 #[post("/api/boards/{id}/accept", user: CurrentUser, state: Extension<AppState>)]
 pub async fn accept_member(id: Uuid, member: Uuid) -> Result<(), HttpError> {
-    ensure_can(&state, id, user.0.id, Permission::Manage).await?;
+    ensure_can(&state, id, user.0.id, Permission::Invite).await?;
     let accepted = db::boards::accept(&state.db, id, user.0.id, member).await.or_internal()?;
     accepted.or_not_found("no request to join this board from them")
 }
 
-/// The owner or an admin turns `member` down. They aren't told.
+/// Turns `member` down. They aren't told.
 #[post("/api/boards/{id}/decline", user: CurrentUser, state: Extension<AppState>)]
 pub async fn decline_member(id: Uuid, member: Uuid) -> Result<(), HttpError> {
-    ensure_can(&state, id, user.0.id, Permission::Manage).await?;
+    ensure_can(&state, id, user.0.id, Permission::Invite).await?;
     let declined = db::boards::decline(&state.db, id, user.0.id, member).await.or_internal()?;
     declined.or_not_found("no request to join this board from them")
 }
 
-/// Who's on the board in what role, and what people who join start as, for
-/// its settings page. The owner and admins only.
+/// Who's on the board in what role, the roles, and what people who join
+/// start as, for its settings page: for anyone whose role has something
+/// to do there (`Access::sees_settings`).
 #[get("/api/boards/{id}/settings", user: CurrentUser, state: Extension<AppState>)]
 pub async fn board_settings(id: Uuid) -> Result<BoardSettings, HttpError> {
-    ensure_can(&state, id, user.0.id, Permission::Manage).await?;
+    let mine = ensure_member(&state, id, user.0.id).await?;
+    mine.sees_settings().or_forbidden("your role here has nothing to change in the board's settings")?;
     db::boards::settings(&state.db, id).await.or_internal()?.or_not_found("no such board")
 }
 
-/// Gives a member another role. Admins handle everyone below admin; only
-/// the owner makes or unmakes admins (`Role::can_assign`).
+/// Gives a member another role, built in or the board's own. You change
+/// only those who hold less than you, and give only roles allowing less
+/// than yours, so only the owner makes or unmakes admins
+/// (`Access::can_handle`, `Access::can_grant`).
 #[post("/api/boards/{id}/members/{member}/role", user: CurrentUser, state: Extension<AppState>)]
-pub async fn set_member_role(id: Uuid, member: Uuid, role: Role) -> Result<(), HttpError> {
-    let mine = ensure_can(&state, id, user.0.id, Permission::Manage).await?;
+pub async fn set_member_role(id: Uuid, member: Uuid, role: RoleRef) -> Result<(), HttpError> {
+    let mine = ensure_can(&state, id, user.0.id, Permission::Members).await?;
     (member != user.0.id).or_bad_request("you can't change your own role")?;
-    let theirs = db::boards::role(&state.db, id, member).await.or_internal()?;
+    (role != RoleRef::Builtin(Role::Owner)).or_bad_request("the owner stays the owner")?;
+    let theirs = db::boards::member_access(&state.db, id, member).await.or_internal()?;
     let theirs = theirs.or_not_found("they aren't on this board")?;
-    (mine.can_assign(theirs) && mine.can_assign(role)).or_forbidden(match mine {
-        Role::Owner => "the owner stays the owner",
-        _ => "only the board's owner can make or remove admins",
-    })?;
+    mine.can_handle(&theirs).or_forbidden(refusal(&theirs))?;
+    let allows = db::boards::role_permissions(&state.db, id, role).await.or_internal()?;
+    let allows = allows.or_not_found("no such role on this board")?;
+    mine.can_grant(Permission::Members, allows).or_forbidden("you can only give roles that allow less than yours")?;
     let changed = db::boards::set_role(&state.db, id, member, role).await.or_internal()?;
     changed.or_not_found("they aren't on this board")?;
-    tracing::info!(board = %id, member = %member, role = role.slug(), "changed a member's role");
+    tracing::info!(board = %id, member = %member, role = %role.value(), "changed a member's role");
     Ok(())
 }
 
-/// Takes a member off the board. Admins can remove anyone below admin; the
-/// owner, anyone but themselves.
+/// Why you can't change `theirs`.
+#[cfg(feature = "server")]
+fn refusal(theirs: &Access) -> &'static str {
+    match theirs.is_owner() {
+        true => "the owner stays the owner",
+        false => "you can only change members whose role allows less than yours",
+    }
+}
+
+/// Takes a member off the board: anyone who holds less than you
+/// (`Access::can_handle`); for the owner, anyone but themselves.
 #[post("/api/boards/{id}/members/{member}/remove", user: CurrentUser, state: Extension<AppState>)]
 pub async fn remove_member(id: Uuid, member: Uuid) -> Result<(), HttpError> {
-    let mine = ensure_can(&state, id, user.0.id, Permission::Manage).await?;
+    let mine = ensure_can(&state, id, user.0.id, Permission::Members).await?;
     (member != user.0.id).or_bad_request("to leave, use Leave board")?;
-    let theirs = db::boards::role(&state.db, id, member).await.or_internal()?;
+    let theirs = db::boards::member_access(&state.db, id, member).await.or_internal()?;
     let theirs = theirs.or_not_found("they aren't on this board")?;
-    mine.can_assign(theirs).or_forbidden("only the board's owner can remove admins")?;
+    mine.can_handle(&theirs).or_forbidden(refusal(&theirs))?;
     let removed = db::boards::remove(&state.db, id, member).await.or_internal()?;
     removed.or_not_found("they aren't on this board")?;
     db::channels::leave_board_voice(&state.db, id, member).await.or_internal()?;
     Ok(())
 }
 
-/// What people who join start as: viewer, collaborator or editor.
+/// What people who join start as: viewer, collaborator, editor, or one of
+/// the board's own roles that allows less than yours.
 #[post("/api/boards/{id}/default-role", user: CurrentUser, state: Extension<AppState>)]
-pub async fn set_default_role(id: Uuid, role: Role) -> Result<(), HttpError> {
-    ensure_can(&state, id, user.0.id, Permission::Manage).await?;
-    Role::DEFAULTS.contains(&role).or_bad_request("people who join can start as a viewer, collaborator or editor")?;
+pub async fn set_default_role(id: Uuid, role: RoleRef) -> Result<(), HttpError> {
+    let mine = ensure_can(&state, id, user.0.id, Permission::Members).await?;
+    if let RoleRef::Builtin(role) = role {
+        Role::DEFAULTS.contains(&role).or_bad_request("people who join can start as a viewer, collaborator or editor, or one of the board's own roles")?;
+    }
+    let allows = db::boards::role_permissions(&state.db, id, role).await.or_internal()?;
+    let allows = allows.or_not_found("no such role on this board")?;
+    mine.can_grant(Permission::Members, allows).or_forbidden("people who join can only start with a role allowing less than yours")?;
     let set = db::boards::set_default_role(&state.db, id, role).await.or_internal()?;
     set.or_not_found("no such board")
+}
+
+/// Changes what a built-in role allows on this board (not the owner's).
+/// Only roles allowing less than yours, and only to less than yours.
+#[post("/api/boards/{id}/roles/builtin", user: CurrentUser, state: Extension<AppState>)]
+pub async fn set_builtin_role_permissions(id: Uuid, role: Role, permissions: Permissions) -> Result<(), HttpError> {
+    let mine = ensure_can(&state, id, user.0.id, Permission::Roles).await?;
+    (role != Role::Owner).or_bad_request("the owner can always do everything")?;
+    let before = db::boards::role_permissions(&state.db, id, RoleRef::Builtin(role)).await.or_internal()?;
+    let before = before.or_not_found("no such board")?;
+    (mine.can_grant(Permission::Roles, before) && mine.can_grant(Permission::Roles, permissions))
+        .or_forbidden("you can only change roles that allow less than yours, and only to less than yours")?;
+    db::boards::set_builtin_permissions(&state.db, id, role, permissions).await.or_internal()?;
+    tracing::info!(board = %id, role = role.slug(), "changed what a built-in role allows");
+    Ok(())
+}
+
+/// Adds one of the board's own roles, allowing less than yours.
+#[post("/api/boards/{id}/roles", user: CurrentUser, state: Extension<AppState>)]
+pub async fn create_custom_role(id: Uuid, mut input: CustomRoleInput) -> Result<Uuid, HttpError> {
+    let mine = ensure_can(&state, id, user.0.id, Permission::Roles).await?;
+    input.normalize();
+    input.validate().map_err(bad_request)?;
+    mine.can_grant(Permission::Roles, input.permissions).or_forbidden("a role you make can only allow less than yours")?;
+    let count = db::boards::custom_role_count(&state.db, id).await.or_internal()?;
+    (count < CustomRole::MAX_PER_BOARD).or_bad_request("that's as many roles as a board can have")?;
+    role_written(db::boards::create_custom_role(&state.db, id, &input).await.or_internal()?)
+}
+
+/// Renames one of the board's roles or changes what it allows: only one
+/// allowing less than yours, and only to less than yours.
+#[post("/api/boards/{id}/roles/{role}", user: CurrentUser, state: Extension<AppState>)]
+pub async fn update_custom_role(id: Uuid, role: Uuid, mut input: CustomRoleInput) -> Result<(), HttpError> {
+    let mine = ensure_can(&state, id, user.0.id, Permission::Roles).await?;
+    input.normalize();
+    input.validate().map_err(bad_request)?;
+    let before = db::boards::role_permissions(&state.db, id, RoleRef::Custom(role)).await.or_internal()?;
+    let before = before.or_not_found("no such role on this board")?;
+    (mine.can_grant(Permission::Roles, before) && mine.can_grant(Permission::Roles, input.permissions))
+        .or_forbidden("you can only change roles that allow less than yours, and only to less than yours")?;
+    role_written(db::boards::update_custom_role(&state.db, id, role, &input).await.or_internal()?).map(|_| ())
+}
+
+/// Deletes one of the board's roles; whoever had it becomes a viewer.
+#[post("/api/boards/{id}/roles/{role}/delete", user: CurrentUser, state: Extension<AppState>)]
+pub async fn delete_custom_role(id: Uuid, role: Uuid) -> Result<(), HttpError> {
+    let mine = ensure_can(&state, id, user.0.id, Permission::Roles).await?;
+    let before = db::boards::role_permissions(&state.db, id, RoleRef::Custom(role)).await.or_internal()?;
+    let before = before.or_not_found("no such role on this board")?;
+    mine.can_grant(Permission::Roles, before).or_forbidden("you can only delete roles that allow less than yours")?;
+    let deleted = db::boards::delete_custom_role(&state.db, id, role).await.or_internal()?;
+    deleted.or_not_found("no such role on this board")
+}
+
+#[cfg(feature = "server")]
+fn role_written(written: db::boards::RoleWrite) -> Result<Uuid, HttpError> {
+    match written {
+        db::boards::RoleWrite::Done(id) => Ok(id),
+        db::boards::RoleWrite::NameTaken => Err(bad_request("the board has a role by that name already".into())),
+        db::boards::RoleWrite::NotFound => Err(HttpError::new(StatusCode::NOT_FOUND, "no such role on this board")),
+    }
 }
 
 /// Whether the overview shows the next few meetings.
 #[post("/api/boards/{id}/show-meetings", user: CurrentUser, state: Extension<AppState>)]
 pub async fn set_show_meetings(id: Uuid, show: bool) -> Result<(), HttpError> {
-    ensure_can(&state, id, user.0.id, Permission::Manage).await?;
+    ensure_can(&state, id, user.0.id, Permission::Customize).await?;
     let set = db::boards::set_show_meetings(&state.db, id, show).await.or_internal()?;
     set.or_not_found("no such board")
 }
@@ -242,23 +325,18 @@ pub async fn board_nav(id: Uuid) -> Result<BoardNav, HttpError> {
 
 /// 404 if there's no such board, 403 unless `user` is on it. Everything
 /// inside a board goes through this (or `ensure_can`) first; returns their
-/// role.
+/// role and what it allows.
 #[cfg(feature = "server")]
-pub(crate) async fn ensure_member(state: &AppState, board: Uuid, user: Uuid) -> Result<Role, HttpError> {
+pub(crate) async fn ensure_member(state: &AppState, board: Uuid, user: Uuid) -> Result<Access, HttpError> {
     let access = db::boards::access(&state.db, board, user).await.or_internal()?;
-    let (_, role) = access.or_not_found("no such board")?;
-    role.or_forbidden("only the board's members can see inside it")
+    let (_, access) = access.or_not_found("no such board")?;
+    access.or_forbidden("only the board's members can see inside it")
 }
 
 /// `ensure_member`, and 403 unless their role allows `permission`.
 #[cfg(feature = "server")]
-pub(crate) async fn ensure_can(state: &AppState, board: Uuid, user: Uuid, permission: Permission) -> Result<Role, HttpError> {
-    let role = ensure_member(state, board, user).await?;
-    role.can(permission).or_forbidden(match permission {
-        Permission::Edit => "viewers can't change anything here; ask an admin to make you a collaborator",
-        Permission::Delete => "only editors and admins can delete things here",
-        Permission::Manage => "only the board's owner and admins can do that",
-        Permission::Own => "only the board's owner can do that",
-    })?;
-    Ok(role)
+pub(crate) async fn ensure_can(state: &AppState, board: Uuid, user: Uuid, permission: Permission) -> Result<Access, HttpError> {
+    let access = ensure_member(state, board, user).await?;
+    access.can(permission).or_forbidden(permission.refusal())?;
+    Ok(access)
 }

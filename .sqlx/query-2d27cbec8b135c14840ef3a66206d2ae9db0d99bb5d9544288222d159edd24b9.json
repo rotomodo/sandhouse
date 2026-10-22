@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_custom_roles SET name = $3, description = $4, permissions = $5 WHERE id = $1 AND board_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2d27cbec8b135c14840ef3a66206d2ae9db0d99bb5d9544288222d159edd24b9"
+}
