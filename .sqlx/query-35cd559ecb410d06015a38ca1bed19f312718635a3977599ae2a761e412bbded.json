@@ -33,6 +33,7 @@
               "Enum": [
                 "passion",
                 "school",
+                "education",
                 "research",
                 "art",
                 "music",
@@ -40,6 +41,7 @@
                 "app",
                 "travel",
                 "startup",
+                "fandom",
                 "contract",
                 "other"
               ]
@@ -170,6 +172,7 @@
               "Enum": [
                 "passion",
                 "school",
+                "education",
                 "research",
                 "art",
                 "music",
@@ -177,6 +180,7 @@
                 "app",
                 "travel",
                 "startup",
+                "fandom",
                 "contract",
                 "other"
               ]
