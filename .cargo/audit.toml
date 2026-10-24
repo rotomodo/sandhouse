@@ -17,4 +17,13 @@ ignore = [
     # list. Drop this once sqlx depends on webpki-roots 1, or if 1.x in
     # Cargo.lock ever drops below 1.0.10.
     "RUSTSEC-2026-0381",
+    # crypto-bigint 0.5 timing leaks in arithmetic on *secret* integers.
+    # crypto-bigint comes in only through openidconnect (via p256 and p384,
+    # for ES256/ES384 ID tokens), and we use openidconnect only to verify the
+    # signatures on Google's ID tokens with Google's public keys (RS256 today,
+    # which goes through rsa, not these curves). No private key or other
+    # secret of ours ever reaches it. The fix is crypto-bigint 0.7.6, which
+    # needs p256 0.14; drop this once an openidconnect release moves to it
+    # (4.0.1, the newest, is on p256 0.13).
+    "RUSTSEC-2026-0387",
 ]
