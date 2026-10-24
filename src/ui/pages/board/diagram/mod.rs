@@ -32,7 +32,8 @@ use crate::{
 mod canvas;
 mod editor;
 
-use canvas::DiagramThumb;
+pub(crate) use canvas::DiagramThumb;
+pub(crate) use editor::{DiagramCanvas, DiagramState, use_diagram_state};
 use editor::DiagramEditor;
 
 /// `/boards/<id>/s/<space>` for a diagram space: its diagrams.
@@ -232,7 +233,7 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
     let on_download = move |_| {
         let name = download_name.clone();
         spawn(async move {
-            let ok = document::eval(&download_svg_script(&name)).join::<bool>().await.unwrap_or(false);
+            let ok = document::eval(&download_svg_script(&name, &editor::canvas_id(diagram_id))).join::<bool>().await.unwrap_or(false);
             if !ok {
                 error.set(Some("Couldn't make the picture; try again".into()));
             }
@@ -368,12 +369,12 @@ fn TitleField(title: String, on_done: EventHandler<Option<String>>) -> Element {
 /// A script that saves what's on the canvas as an SVG file named after
 /// the diagram: without handles, fitted to the drawing, with the theme's
 /// colors written in so it looks the same anywhere.
-fn download_svg_script(title: &str) -> String {
+fn download_svg_script(title: &str, canvas: &str) -> String {
     let name: String = title.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
     let name = format!("{}.svg", name.trim());
     format!(
         r#"
-const src = document.getElementById('dg-canvas');
+const src = document.getElementById({canvas:?});
 if (!src) return false;
 const svg = src.cloneNode(true);
 svg.querySelectorAll('.dg-selection,.dg-handle,.dg-quick,.dg-target,.dg-preview,.dg-marquee').forEach(n => n.remove());

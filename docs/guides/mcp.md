@@ -2,7 +2,7 @@
 
 How AI assistants and other tools work in boards over the Model Context
 Protocol: the endpoint, signing in (OAuth) and tokens, who may do what, the
-tools, adding one, and the Claude plugin. Board permissions are in
+tools, adding one, and setting up each assistant. Board permissions are in
 [Board spaces and roles](spaces-and-roles.md#roles-and-permissions).
 
 ## The pieces
@@ -18,7 +18,7 @@ tools, adding one, and the Claude plugin. Board permissions are in
 | OAuth: discovery, registration, sign-in, tokens | `src/server/oauth.rs`, `src/server/db/oauth.rs`, `models::oauth` |
 | The consent page, and connected apps | `ui/pages/oauth.rs` (`/oauth/consent/<id>`), Account → Access tokens |
 | OAuth tables | `oauth_clients`, `oauth_requests`, `oauth_grants`, `oauth_refresh_tokens`, `api_tokens.grant_id` (`migrations/20261026000001_oauth.sql`) |
-| Claude Code plugin | `integrations/claude/` |
+| Setup for each assistant, and the plugin | [Retomodo/sandhouse-mcp-server](https://github.com/Retomodo/sandhouse-mcp-server) |
 
 ## The endpoint
 
@@ -189,12 +189,25 @@ client_id is a URL we'd fetch, which needs SSRF care). Clients that support
 them fall back to registering while we don't advertise
 `client_id_metadata_document_supported`.
 
-## The Claude plugin
+## Assistants and the plugin
 
-`integrations/claude/` is a Claude Code plugin marketplace, laid out to be
-its own repository: the `sandhouse` plugin's `.mcp.json` points at
-`https://sandhouse.app/mcp` (or `SANDHOUSE_MCP_URL`), and its skills teach
-Claude to write into spaces (`sandhouse`, loaded on its own) and run
-`/sandhouse:draft-page`, `write-wiki`, `study-deck` and `plan-work`. When a
-tool's arguments or limits change, check those skills still say the right
-thing; `claude plugin validate integrations/claude` checks the manifests.
+Setup for each assistant (Claude, ChatGPT and Codex, Cursor, OpenCode) lives
+in its own public repository,
+[Retomodo/sandhouse-mcp-server](https://github.com/Retomodo/sandhouse-mcp-server):
+one plugin with the server's address and skills that teach assistants to write
+into spaces, with a manifest per assistant, plus plain config files. When a
+tool's arguments, limits or behaviour change here, check its skills still say
+the right thing.
+
+What the server does for particular clients:
+
+- **ChatGPT's directory** checks the domain by fetching
+  `/.well-known/openai-apps-challenge`; set `OPENAI_APPS_CHALLENGE` to the
+  token it gives (`server::oauth::openai_challenge`). Its review also checks
+  each tool's `readOnlyHint`, `destructiveHint` and `openWorldHint`.
+- **Redirects** clients use, all allowed by the rules above: Claude
+  `https://claude.ai/api/mcp/auth_callback`; ChatGPT
+  `https://chatgpt.com/connector_platform_oauth_redirect` (because we send
+  `iss`, RFC 9207); Cursor `http://localhost:8787/callback` and
+  `https://www.cursor.com/agents/mcp/oauth/callback`; Codex, Claude Code and
+  OpenCode a loopback port of their choosing.

@@ -43,7 +43,6 @@ const UNDO_DEPTH: usize = 100;
 const ARROW_GAP: f64 = 22.0;
 /// The gap between a shape and the one its blue arrow adds.
 const QUICK_GAP: f64 = 60.0;
-const CANVAS_ID: &str = "dg-canvas";
 
 type Pt = (f64, f64);
 
@@ -214,16 +213,30 @@ enum Status {
     Failed(String),
 }
 
+/// A drawing being edited, as whoever holds it sees it: the drawing, its
+/// undo steps, and whether a drag is under way (when it shouldn't be
+/// saved). The diagram page saves it to the server (`DiagramEditor`); a
+/// flash card keeps it until the card's saved.
+#[derive(Clone, Copy, PartialEq)]
+pub struct DiagramState {
+    pub doc: Signal<DiagramDoc>,
+    pub undo: Signal<Vec<DiagramDoc>>,
+    pub redo: Signal<Vec<DiagramDoc>>,
+    pub busy: Signal<bool>,
+}
+
+pub fn use_diagram_state(start: impl FnOnce() -> DiagramDoc) -> DiagramState {
+    DiagramState { doc: use_signal(start), undo: use_signal(Vec::new), redo: use_signal(Vec::new), busy: use_signal(|| false) }
+}
+
 /// The editor's state, shared by its parts.
 #[derive(Clone, Copy, PartialEq)]
 struct Ed {
-    board: Uuid,
-    id: Uuid,
+    /// Tells this canvas's elements apart from any other's on the page.
+    uid: Uuid,
     can_edit: bool,
     doc: Signal<DiagramDoc>,
-    /// The version last saved, or loaded, and the drawing as it was then:
-    /// what merges start from.
-    saved: Signal<(i32, DiagramDoc)>,
+    busy: Signal<bool>,
     selected: Signal<Vec<Uuid>>,
     view: Signal<View>,
     tool: Signal<Tool>,
@@ -234,7 +247,6 @@ struct Ed {
     editing: Signal<Option<Uuid>>,
     draft: Signal<String>,
     clipboard: Signal<Option<DiagramDoc>>,
-    status: Signal<Status>,
     /// The canvas's top left and size on screen.
     frame: Signal<(f64, f64, f64, f64)>,
     canvas: Signal<Option<std::rc::Rc<MountedData>>>,
@@ -488,7 +500,7 @@ impl Ed {
         });
         let mut editing = self.editing;
         editing.set(None);
-        focus_canvas();
+        focus_canvas(self.uid);
     }
 
     /// What's under `at`, handles first.
@@ -582,7 +594,7 @@ impl Ed {
             self.finish_text();
         }
         self.measure();
-        capture(event.pointer_id());
+        capture(self.uid, event.pointer_id());
         let mut gesture = self.gesture;
 
         if middle || *self.space_held.peek() || !self.can_edit {
@@ -1019,43 +1031,39 @@ fn distance_to_route(route: &[Pt], at: Pt) -> f64 {
         .fold(f64::INFINITY, f64::min)
 }
 
+/// The canvas's `id`, for a canvas `uid`.
+pub fn canvas_id(uid: Uuid) -> String {
+    format!("dg-canvas-{}", uid.simple())
+}
+
+fn stage_id(uid: Uuid) -> String {
+    format!("dg-stage-{}", uid.simple())
+}
+
 /// Keeps getting the pointer's moves until it's let go, wherever it goes.
-fn capture(pointer: i32) {
-    document::eval(&format!("document.getElementById('{CANVAS_ID}')?.setPointerCapture({pointer})"));
+fn capture(uid: Uuid, pointer: i32) {
+    document::eval(&format!("document.getElementById('{}')?.setPointerCapture({pointer})", canvas_id(uid)));
 }
 
-fn focus_canvas() {
-    document::eval("requestAnimationFrame(() => document.getElementById('dg-stage')?.focus({ preventScroll: true }))");
+fn focus_canvas(uid: Uuid) {
+    document::eval(&format!(
+        "requestAnimationFrame(() => document.getElementById('{}')?.focus({{ preventScroll: true }}))",
+        stage_id(uid)
+    ));
 }
 
-/// The editor, for a diagram that's been loaded. `can_edit` is false for
-/// viewers and diagrams in the trash: they can look around, not change.
+/// The editor, for a diagram that's been loaded, saving it as it goes.
+/// `can_edit` is false for viewers and diagrams in the trash: they can
+/// look around, not change.
 #[component]
 pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, status_out: Signal<String>) -> Element {
-    let ed = Ed {
-        board,
-        id: diagram.id,
-        can_edit,
-        doc: use_signal(|| diagram.doc.clone()),
-        saved: use_signal(|| (diagram.version, diagram.doc.clone())),
-        selected: use_signal(Vec::new),
-        view: use_signal(|| View { x: -40.0, y: -40.0, zoom: 1.0 }),
-        tool: use_signal(|| Tool::Select),
-        gesture: use_signal(|| None),
-        undo: use_signal(Vec::new),
-        redo: use_signal(Vec::new),
-        editing: use_signal(|| None),
-        draft: use_signal(String::new),
-        clipboard: use_signal(|| None),
-        status: use_signal(|| Status::Saved),
-        frame: use_signal(|| (0.0, 0.0, 0.0, 0.0)),
-        canvas: use_signal(|| None),
-        pointer: use_signal(|| None),
-        cursor: use_signal(|| "default"),
-        dragging_in: use_signal(|| None),
-        space_held: use_signal(|| false),
-    };
-    let mut fitted = use_signal(|| false);
+    let id = diagram.id;
+    let state = use_diagram_state(|| diagram.doc.clone());
+    // The version last saved, or loaded, and the drawing as it was then:
+    // what merges start from.
+    let saved = use_signal(|| (diagram.version, diagram.doc.clone()));
+    let status = use_signal(|| Status::Saved);
+    let sync = Sync { state, saved, status };
 
     // Saving, and taking in others' changes.
     use_future(move || async move {
@@ -1063,26 +1071,26 @@ pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, status_out: 
         loop {
             sleep(TICK_MS).await;
             ticks += 1;
-            if ed.gesture.peek().is_some() {
+            if *state.busy.peek() {
                 continue;
             }
-            let (version, base) = ed.saved.peek().clone();
-            let mine = ed.doc.peek().clone();
+            let (version, base) = saved.peek().clone();
+            let mine = state.doc.peek().clone();
             if can_edit && mine != base {
                 if let Err(err) = mine.validate() {
-                    set_status(ed, Status::Failed(err));
+                    sync.set_status(Status::Failed(err));
                     continue;
                 }
-                set_status(ed, Status::Saving);
-                match api::diagrams::save_diagram(ed.board, ed.id, version, mine.clone()).await {
+                sync.set_status(Status::Saving);
+                match api::diagrams::save_diagram(board, id, version, mine.clone()).await {
                     Ok(Saved::Saved { version }) => {
-                        let mut saved = ed.saved;
+                        let mut saved = saved;
                         saved.set((version, mine));
-                        set_status(ed, Status::Saved);
+                        sync.set_status(Status::Saved);
                     }
-                    Ok(Saved::Behind { latest }) => take_in(ed, latest.version, latest.doc),
+                    Ok(Saved::Behind { latest }) => sync.take_in(latest.version, latest.doc),
                     Err(err) => {
-                        set_status(ed, Status::Failed(error_text(&err)));
+                        sync.set_status(Status::Failed(error_text(&err)));
                         // Not straight away again.
                         sleep(TICK_MS * 4).await;
                     }
@@ -1092,31 +1100,31 @@ pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, status_out: 
             if !ticks.is_multiple_of(POLL_TICKS) {
                 continue;
             }
-            let Ok(latest) = api::diagrams::diagram_version(ed.board, ed.id).await else {
+            let Ok(latest) = api::diagrams::diagram_version(board, id).await else {
                 continue;
             };
-            if latest != ed.saved.peek().0
-                && let Ok(fresh) = api::diagrams::get_diagram(ed.board, ed.id).await
+            if latest != saved.peek().0
+                && let Ok(fresh) = api::diagrams::get_diagram(board, id).await
             {
-                take_in(ed, fresh.version, fresh.doc);
+                sync.take_in(fresh.version, fresh.doc);
             }
         }
     });
 
     // Save what's left when leaving.
     use_drop(move || {
-        let (version, base) = ed.saved.peek().clone();
-        let mine = ed.doc.peek().clone();
+        let (version, base) = saved.peek().clone();
+        let mine = state.doc.peek().clone();
         if can_edit && mine != base && mine.validate().is_ok() {
             spawn_forever(async move {
-                let _ = api::diagrams::save_diagram(ed.board, ed.id, version, mine).await;
+                let _ = api::diagrams::save_diagram(board, id, version, mine).await;
             });
         }
     });
 
     // The header shows how saving's going.
     use_effect(move || {
-        let text = match &*ed.status.read() {
+        let text = match &*status.read() {
             Status::Saved => if can_edit { "Saved" } else { "" }.to_owned(),
             Status::Saving => "Saving…".to_owned(),
             Status::Merged => "Updated with others' changes".to_owned(),
@@ -1125,6 +1133,52 @@ pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, status_out: 
         if *status_out.peek() != text {
             status_out.set(text);
         }
+    });
+
+    rsx! { DiagramCanvas { uid: id, state, can_edit } }
+}
+
+/// The canvas and its bars, editing `state`'s drawing. `uid` keeps its
+/// elements apart from any other canvas's on the page; `compact` fits it
+/// in a smaller box (a flash card), with the shapes along the top.
+#[component]
+pub fn DiagramCanvas(uid: Uuid, state: DiagramState, can_edit: bool, #[props(default)] compact: bool) -> Element {
+    let ed = Ed {
+        uid,
+        can_edit,
+        doc: state.doc,
+        busy: state.busy,
+        selected: use_signal(Vec::new),
+        view: use_signal(|| View { x: -40.0, y: -40.0, zoom: 1.0 }),
+        tool: use_signal(|| Tool::Select),
+        gesture: use_signal(|| None),
+        undo: state.undo,
+        redo: state.redo,
+        editing: use_signal(|| None),
+        draft: use_signal(String::new),
+        clipboard: use_signal(|| None),
+        frame: use_signal(|| (0.0, 0.0, 0.0, 0.0)),
+        canvas: use_signal(|| None),
+        pointer: use_signal(|| None),
+        cursor: use_signal(|| "default"),
+        dragging_in: use_signal(|| None),
+        space_held: use_signal(|| false),
+    };
+    let mut fitted = use_signal(|| false);
+
+    // Whoever holds the drawing waits for drags to end before saving it.
+    use_effect(move || {
+        let dragging = ed.gesture.read().is_some();
+        let mut busy = ed.busy;
+        if *busy.peek() != dragging {
+            busy.set(dragging);
+        }
+    });
+    // What's selected or being written in may have gone, with an undo or
+    // someone else's change.
+    use_effect(move || {
+        let _ = ed.doc.read();
+        ed.forget_missing();
     });
 
     let view = *ed.view.read();
@@ -1205,11 +1259,11 @@ pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, status_out: 
     });
 
     rsx! {
-        div { class: "dg-editor",
+        div { class: if compact { "dg-editor dg-compact" } else { "dg-editor" },
             // Keys only count with the canvas focused, not the toolbar's
             // buttons or the header's fields.
             div {
-                id: "dg-stage",
+                id: stage_id(uid),
                 class: "dg-stage",
                 style: grid_style,
                 tabindex: "0",
@@ -1251,7 +1305,10 @@ pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, status_out: 
                     if modifiers.ctrl() || modifiers.meta() {
                         let client = event.client_coordinates();
                         let at = ed.to_canvas((client.x, client.y));
-                        let zoom = ed.view.peek().zoom * (-delta.y * 0.01).exp();
+                        // A mouse wheel's click is about 100, a trackpad
+                        // pinch's steps a few each: about a quarter per
+                        // click, smooth for a pinch.
+                        let zoom = ed.view.peek().zoom * (-delta.y.clamp(-60.0, 60.0) * 0.004).exp();
                         ed.zoom_at(zoom, at);
                     } else {
                         let mut v = ed.view;
@@ -1274,11 +1331,11 @@ pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, status_out: 
                         let client = event.client_coordinates();
                         ed.measure();
                         ed.insert(kind, Some(ed.to_canvas((client.x, client.y))));
-                        focus_canvas();
+                        focus_canvas(ed.uid);
                     }
                 },
                 svg {
-                    id: CANVAS_ID,
+                    id: canvas_id(uid),
                     class: "dg-canvas",
                     onpointerdown: move |event| ed.press(event),
                     onpointermove: move |event| ed.drag(event),
@@ -1423,7 +1480,10 @@ pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, status_out: 
                 }
                 if empty && can_edit {
                     div { class: "dg-hint",
-                        p { "Pick a shape on the left, or double-click anywhere to add a box." }
+                        p {
+                            if compact { "Pick a shape above, " } else { "Pick a shape on the left, " }
+                            "or double-click anywhere to add a box."
+                        }
                         p { "Select a shape and drag one of its blue arrows to connect it to another." }
                     }
                 }
@@ -1443,30 +1503,39 @@ pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, status_out: 
     }
 }
 
-fn set_status(ed: Ed, next: Status) {
-    let mut status = ed.status;
-    if *status.peek() != next {
-        status.set(next);
-    }
+/// What `DiagramEditor` keeps in step with the server.
+#[derive(Clone, Copy)]
+struct Sync {
+    state: DiagramState,
+    saved: Signal<(i32, DiagramDoc)>,
+    status: Signal<Status>,
 }
 
-/// Takes in a newer version someone else saved, keeping what's not yet
-/// saved here on top, and the undo steps working on top of theirs.
-fn take_in(ed: Ed, version: i32, theirs: DiagramDoc) {
-    let (_, base) = ed.saved.peek().clone();
-    let mine = ed.doc.peek().clone();
-    let merged = DiagramDoc::merge(&base, &mine, &theirs);
-    let (mut saved, mut doc, mut undo, mut redo) = (ed.saved, ed.doc, ed.undo, ed.redo);
-    for stack in [&mut undo, &mut redo] {
-        let rebased: Vec<DiagramDoc> = stack.peek().iter().map(|step| DiagramDoc::merge(&base, step, &theirs)).collect();
-        stack.set(rebased);
+impl Sync {
+    fn set_status(self, next: Status) {
+        let mut status = self.status;
+        if *status.peek() != next {
+            status.set(next);
+        }
     }
-    saved.set((version, theirs));
-    if *doc.peek() != merged {
-        doc.set(merged);
+
+    /// Takes in a newer version someone else saved, keeping what's not yet
+    /// saved here on top, and the undo steps working on top of theirs.
+    fn take_in(self, version: i32, theirs: DiagramDoc) {
+        let (_, base) = self.saved.peek().clone();
+        let mine = self.state.doc.peek().clone();
+        let merged = DiagramDoc::merge(&base, &mine, &theirs);
+        let (mut saved, mut doc, mut undo, mut redo) = (self.saved, self.state.doc, self.state.undo, self.state.redo);
+        for stack in [&mut undo, &mut redo] {
+            let rebased: Vec<DiagramDoc> = stack.peek().iter().map(|step| DiagramDoc::merge(&base, step, &theirs)).collect();
+            stack.set(rebased);
+        }
+        saved.set((version, theirs));
+        if *doc.peek() != merged {
+            doc.set(merged);
+        }
+        self.set_status(if mine == base { Status::Saved } else { Status::Merged });
     }
-    ed.forget_missing();
-    set_status(ed, if mine == base { Status::Saved } else { Status::Merged });
 }
 
 /// The shapes to add, and the select and arrow tools, down the left.
@@ -1484,7 +1553,7 @@ fn Toolbar(ed: Ed) -> Element {
                 onclick: move |_| {
                     let mut t = ed.tool;
                     t.set(Tool::Select);
-                    focus_canvas();
+                    focus_canvas(ed.uid);
                 },
                 Icon { paths: icon::POINTER, size: 18 }
             }
@@ -1497,7 +1566,7 @@ fn Toolbar(ed: Ed) -> Element {
                 onclick: move |_| {
                     let mut t = ed.tool;
                     t.set(if *t.peek() == Tool::Line { Tool::Select } else { Tool::Line });
-                    focus_canvas();
+                    focus_canvas(ed.uid);
                 },
                 Icon { paths: icon::ARROW_LINE, size: 18 }
             }
@@ -1517,7 +1586,7 @@ fn Toolbar(ed: Ed) -> Element {
                         ed.insert(kind, None);
                         let mut t = ed.tool;
                         t.set(Tool::Select);
-                        focus_canvas();
+                        focus_canvas(ed.uid);
                     },
                     ondragstart: move |event| {
                         let _ = event.data_transfer().set_data("text/plain", kind.label());

@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE study_cards c SET front = $3, back = $4, front_diagram = $5, back_diagram = $6\n         FROM study_decks d JOIN spaces s ON s.id = d.space_id\n         WHERE c.id = $2 AND d.id = c.deck_id AND d.board_id = $1\n           AND d.trashed_at IS NULL AND s.trashed_at IS NULL\n         RETURNING d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b69b8cdc0028d7265ed7bdc2fbb61ff71490a27784b3292456fe0a3b97a3bc6d"
+}

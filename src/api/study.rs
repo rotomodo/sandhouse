@@ -4,10 +4,10 @@
 //! delete cards, and trash, put back and delete decks. Each member's
 //! progress is their own (`db::study`).
 
-use dioxus::prelude::*;
+use dioxus::{fullstack::FileStream, prelude::*};
 use uuid::Uuid;
 
-use crate::models::study::{Card, CardProgress, Deck, StudySpace, TrashedDeck};
+use crate::models::study::{Card, CardInput, CardProgress, Deck, StudySpace, TrashedDeck};
 
 #[cfg(feature = "server")]
 use crate::{
@@ -15,7 +15,7 @@ use crate::{
     models::{
         board::Permission,
         space::SpaceKind,
-        study::{QUIZ_LENGTH, parse_bulk, validate_card, validate_deck},
+        study::{CARD_IMAGE_HOURLY_LIMIT, CARD_IMAGE_SIDE, QUIZ_LENGTH, card_image_url, parse_bulk, validate_deck},
     },
     server::{
         auth::session::CurrentUser,
@@ -102,10 +102,10 @@ pub async fn delete_deck(board: Uuid, deck: Uuid) -> Result<(), HttpError> {
 
 /// Adds a card at the end of the deck, and returns it.
 #[post("/api/boards/{board}/decks/{deck}/cards", user: CurrentUser, state: Extension<AppState>)]
-pub async fn add_card(board: Uuid, deck: Uuid, front: String, back: String) -> Result<Card, HttpError> {
+pub async fn add_card(board: Uuid, deck: Uuid, card: CardInput) -> Result<Card, HttpError> {
     ensure_can(&state, board, user.0.id, Permission::Edit).await?;
-    let card = (front.trim().to_owned(), back.trim().to_owned());
-    validate_card(&card.0, &card.1).map_err(bad_request)?;
+    let card = card.trimmed();
+    card.validate().map_err(bad_request)?;
     let added = db::study::add_cards(&state.db, board, deck, user.0.id, &[card]).await.or_internal()?;
     let added = added.or_not_found("this deck has been moved to the trash or deleted")?;
     added.into_iter().next().or_internal_server_error("internal error")
@@ -116,19 +116,54 @@ pub async fn add_card(board: Uuid, deck: Uuid, front: String, back: String) -> R
 #[post("/api/boards/{board}/decks/{deck}/cards/bulk", user: CurrentUser, state: Extension<AppState>)]
 pub async fn add_cards(board: Uuid, deck: Uuid, text: String) -> Result<Vec<Card>, HttpError> {
     ensure_can(&state, board, user.0.id, Permission::Edit).await?;
-    let cards = parse_bulk(&text).map_err(bad_request)?;
+    let cards: Vec<CardInput> =
+        parse_bulk(&text).map_err(bad_request)?.into_iter().map(|(front, back)| CardInput::text(front, back)).collect();
     let added = db::study::add_cards(&state.db, board, deck, user.0.id, &cards).await.or_internal()?;
     added.or_not_found("this deck has been moved to the trash or deleted")
 }
 
-/// A card's new front and back.
+/// A card's new front and back, drawings and all, and the card as saved.
 #[post("/api/boards/{board}/cards/{card}", user: CurrentUser, state: Extension<AppState>)]
-pub async fn update_card(board: Uuid, card: Uuid, front: String, back: String) -> Result<(), HttpError> {
+pub async fn update_card(board: Uuid, card: Uuid, input: CardInput) -> Result<CardInput, HttpError> {
     ensure_can(&state, board, user.0.id, Permission::Edit).await?;
-    let (front, back) = (front.trim(), back.trim());
-    validate_card(front, back).map_err(bad_request)?;
-    let updated = db::study::update_card(&state.db, board, card, front, back).await.or_internal()?;
-    updated.or_not_found("no such card, or its deck is in the trash")
+    let input = input.trimmed();
+    input.validate().map_err(bad_request)?;
+    let updated = db::study::update_card(&state.db, board, card, &input).await.or_internal()?;
+    updated.or_not_found("no such card, or its deck is in the trash")?;
+    Ok(input)
+}
+
+/// Uploads a picture to put on a card, and returns its address, for the
+/// card's Markdown (`![](…)`). The body is the file itself; the server
+/// redraws it (see `server::images`), so what's stored is never what was
+/// sent. Only the board's members can see it.
+#[post("/api/boards/{board}/card-images", user: CurrentUser, state: Extension<AppState>)]
+pub async fn upload_card_image(board: Uuid, file: FileStream) -> Result<String, HttpError> {
+    use crate::{
+        models::post::POST_IMAGE_MAX_BYTES,
+        server::images::{self, Fit, ImageError},
+    };
+
+    user.require_verified()?;
+    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    let recent = db::study::card_images_last_hour(&state.db, user.0.id).await.or_internal()?;
+    if recent >= CARD_IMAGE_HOURLY_LIMIT {
+        return Err(HttpError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "that's a lot of pictures for one hour; try again later",
+        ));
+    }
+    let upload = crate::api::posts::read_upload(file, POST_IMAGE_MAX_BYTES).await?;
+    if upload.is_empty() {
+        return Err(bad_request("pick a picture first".into()));
+    }
+    let image = images::process(upload, Fit::Within(CARD_IMAGE_SIDE)).await.map_err(|err| match err {
+        ImageError::NotAnImage => bad_request("that doesn't look like a picture; try a JPEG, PNG, WebP or GIF".into()),
+        ImageError::Internal => HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
+    })?;
+    let id = db::study::save_card_image(&state.db, board, user.0.id, &image).await.or_internal()?;
+    tracing::info!(board = %board, image_id = %id, bytes = image.data.len(), "card picture uploaded");
+    Ok(card_image_url(id))
 }
 
 /// Deletes a card for good, with everyone's progress on it.

@@ -53,6 +53,32 @@ Things to keep true:
 4. Add its component and a match arm in `SpacePage`.
 5. Add a row to the table above.
 
+## Flash cards
+
+A study space's cards (`models::study`, `db::study`, `board/study/`) are
+Markdown on each side, written in the same live editor as pages
+(`components::editor::LiveEditor`) and rendered by `components::Markdown`, and
+each side may also have a drawing (`front_diagram`, `back_diagram`, a
+`DiagramDoc` as JSON, drawn with the same canvas as diagram spaces,
+`diagram::DiagramCanvas`). Things to keep true:
+
+- **A side needs text or a drawing** (`CardInput::validate`, and a `CHECK`
+  in the table). Pasted lists and MCP only write text: MCP's
+  `update_card` goes through `db::study::update_card_text`, which leaves a
+  card's drawings be.
+- **Pictures on cards** are uploaded (`api::study::upload_card_image`),
+  redrawn by `server::images` like every other upload, kept in
+  `card_images` and served at `/api/card-images/<id>` only to the board's
+  members. Markdown shows pictures from https and from exactly that path
+  (`markdown::safe_image`), nowhere else on the site. A picture belongs to
+  the board, not a card, so deleting a card leaves it; deleting the board
+  takes them all.
+- **Quizzes** choose between backs' text, so a card whose back is only a
+  drawing isn't quizzed (`models::study::quiz`).
+- Adding and changing a card is a popup the size of the card when
+  studying (`study/card.rs`); both take their size from `--st-card-w` and
+  `--st-card-h` in `study.css`.
+
 ## Diagram spaces
 
 A diagram space holds diagrams (`models::diagram`, `db::diagrams`), each

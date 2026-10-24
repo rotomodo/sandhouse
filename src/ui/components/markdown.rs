@@ -199,12 +199,20 @@ fn safe_link(url: CowStr<'_>) -> CowStr<'_> {
 }
 
 /// Images only from https, so a page can't be made to load from anywhere
-/// odd (or over plain http, which browsers warn about).
+/// odd (or over plain http, which browsers warn about), and pictures put
+/// on flash cards (`/api/card-images/<id>`, exactly: nothing else on the
+/// site gets fetched by an image).
 fn safe_image(url: CowStr<'_>) -> CowStr<'_> {
     match scheme(&url).as_deref() {
         Some("https") => url,
+        None if is_card_image(&url) => url,
         _ => CowStr::Borrowed(""),
     }
+}
+
+fn is_card_image(url: &str) -> bool {
+    url.strip_prefix(crate::models::study::CARD_IMAGE_PATH)
+        .is_some_and(|id| id.len() == 36 && uuid::Uuid::parse_str(id).is_ok())
 }
 
 /// The URL's scheme, lowercased, if it has one: what comes before a `:`
@@ -223,6 +231,15 @@ fn scheme(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_pictures_show_but_nothing_else_on_the_site() {
+        let id = "0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f";
+        assert!(to_html(&format!("![x](/api/card-images/{id})")).contains(&format!("src=\"/api/card-images/{id}\"")));
+        assert!(!to_html("![x](/api/card-images/../auth/signout)").contains("signout"));
+        assert!(!to_html("![x](/api/account/avatar)").contains("avatar"));
+        assert!(!to_html(&format!("![x](/api/card-images/{id}?x=1)")).contains("card-images"));
+    }
 
     #[test]
     fn renders_the_usual_things() {

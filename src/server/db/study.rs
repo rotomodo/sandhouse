@@ -14,10 +14,14 @@
 //! finished is kept (`study_quiz_attempts`) for "your last score".
 
 use chrono::Utc;
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{
+    PgPool,
+    types::{Json, Uuid},
+};
 
 use crate::models::{
-    study::{Card, CardProgress, Deck, DeckSummary, MemberProgress, TOP_BOX, TrashedDeck, due_after, next_box},
+    diagram::DiagramDoc,
+    study::{Card, CardInput, CardProgress, Deck, DeckSummary, MemberProgress, TOP_BOX, TrashedDeck, due_after, next_box},
     user::PublicUser,
 };
 
@@ -96,6 +100,7 @@ pub async fn deck(db: &PgPool, board: Uuid, id: Uuid, viewer: Uuid) -> sqlx::Res
 
     let cards = sqlx::query!(
         r#"SELECT c.id, c.front, c.back,
+                  c.front_diagram AS "front_diagram: Json<DiagramDoc>", c.back_diagram AS "back_diagram: Json<DiagramDoc>",
                   p.box AS "box_?", p.due_at AS "due_at?", p.reviews AS "reviews?", p.lapses AS "lapses?"
            FROM study_cards c
            LEFT JOIN study_progress p ON p.card_id = c.id AND p.user_id = $2
@@ -111,6 +116,8 @@ pub async fn deck(db: &PgPool, board: Uuid, id: Uuid, viewer: Uuid) -> sqlx::Res
         id: card.id,
         front: card.front,
         back: card.back,
+        front_diagram: card.front_diagram.map(|doc| doc.0),
+        back_diagram: card.back_diagram.map(|doc| doc.0),
         progress: match (card.box_, card.due_at, card.reviews, card.lapses) {
             (Some(box_), Some(due_at), Some(reviews), Some(lapses)) => Some(CardProgress { box_, due_at, reviews, lapses }),
             _ => None,
@@ -269,7 +276,7 @@ pub async fn add_cards(
     board: Uuid,
     deck: Uuid,
     by: Uuid,
-    cards: &[(String, String)],
+    cards: &[CardInput],
 ) -> sqlx::Result<Option<Vec<Card>>> {
     let mut tx = db.begin().await?;
     // Locked, so two pastes at once don't share positions.
@@ -285,16 +292,22 @@ pub async fn add_cards(
     if live.is_none() {
         return Ok(None);
     }
-    let (fronts, backs): (Vec<String>, Vec<String>) = cards.iter().cloned().unzip();
+    let fronts: Vec<String> = cards.iter().map(|card| card.front.clone()).collect();
+    let backs: Vec<String> = cards.iter().map(|card| card.back.clone()).collect();
+    let front_diagrams: Vec<Option<Json<DiagramDoc>>> = cards.iter().map(|card| card.front_diagram.clone().map(Json)).collect();
+    let back_diagrams: Vec<Option<Json<DiagramDoc>>> = cards.iter().map(|card| card.back_diagram.clone().map(Json)).collect();
     let mut rows = sqlx::query!(
-        r#"INSERT INTO study_cards (deck_id, front, back, created_by, position)
-           SELECT $1, t.front, t.back, $4,
+        r#"INSERT INTO study_cards (deck_id, front, back, front_diagram, back_diagram, created_by, position)
+           SELECT $1, t.front, t.back, t.front_diagram, t.back_diagram, $6,
                   (SELECT COALESCE(max(position), -1) FROM study_cards WHERE deck_id = $1) + t.n::int
-           FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS t (front, back, n)
-           RETURNING id, front, back, position"#,
+           FROM unnest($2::text[], $3::text[], $4::jsonb[], $5::jsonb[])
+                WITH ORDINALITY AS t (front, back, front_diagram, back_diagram, n)
+           RETURNING id, position"#,
         deck,
         &fronts,
         &backs,
+        &front_diagrams as _,
+        &back_diagrams as _,
         by,
     )
     .fetch_all(&mut *tx)
@@ -302,12 +315,40 @@ pub async fn add_cards(
     rows.sort_by_key(|row| row.position);
     touch(&mut tx, deck).await?;
     tx.commit().await?;
-    Ok(Some(rows.into_iter().map(|row| Card { id: row.id, front: row.front, back: row.back, progress: None }).collect()))
+    // Returned in the order inserted, which is the order given.
+    Ok(Some(rows.into_iter().zip(cards).map(|(row, card)| card.clone().into_card(row.id, None)).collect()))
 }
 
-/// A card's new front and back. False if there's no such card, or its deck
-/// (or space) is in the trash. Already validated.
-pub async fn update_card(db: &PgPool, board: Uuid, id: Uuid, front: &str, back: &str) -> sqlx::Result<bool> {
+/// A card's new front and back, drawings and all. False if there's no
+/// such card, or its deck (or space) is in the trash. Already validated.
+pub async fn update_card(db: &PgPool, board: Uuid, id: Uuid, card: &CardInput) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let deck = sqlx::query_scalar!(
+        "UPDATE study_cards c SET front = $3, back = $4, front_diagram = $5, back_diagram = $6
+         FROM study_decks d JOIN spaces s ON s.id = d.space_id
+         WHERE c.id = $2 AND d.id = c.deck_id AND d.board_id = $1
+           AND d.trashed_at IS NULL AND s.trashed_at IS NULL
+         RETURNING d.id",
+        board,
+        id,
+        card.front,
+        card.back,
+        card.front_diagram.clone().map(Json) as _,
+        card.back_diagram.clone().map(Json) as _,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(deck) = deck {
+        touch(&mut tx, deck).await?;
+    }
+    tx.commit().await?;
+    Ok(deck.is_some())
+}
+
+/// A card's new text, leaving any drawings on it be (for MCP, which only
+/// writes text). False as for `update_card`. Already validated.
+pub async fn update_card_text(db: &PgPool, board: Uuid, id: Uuid, front: &str, back: &str) -> sqlx::Result<bool> {
+    let card = CardInput::text(front, back);
     let mut tx = db.begin().await?;
     let deck = sqlx::query_scalar!(
         "UPDATE study_cards c SET front = $3, back = $4
@@ -317,8 +358,8 @@ pub async fn update_card(db: &PgPool, board: Uuid, id: Uuid, front: &str, back: 
          RETURNING d.id",
         board,
         id,
-        front,
-        back,
+        card.front,
+        card.back,
     )
     .fetch_optional(&mut *tx)
     .await?;
@@ -445,4 +486,45 @@ pub async fn reset_progress(db: &PgPool, board: Uuid, deck: Uuid, user: Uuid) ->
     .await?;
     tx.commit().await?;
     Ok(true)
+}
+
+/// A picture put on one of the board's cards, already re-encoded, and its
+/// id.
+pub async fn save_card_image(db: &PgPool, board: Uuid, by: Uuid, image: &crate::server::images::Encoded) -> sqlx::Result<Uuid> {
+    sqlx::query_scalar!(
+        "INSERT INTO card_images (board_id, uploader_id, content_type, data) VALUES ($1, $2, $3, $4) RETURNING id",
+        board,
+        by,
+        image.content_type,
+        image.data,
+    )
+    .fetch_one(db)
+    .await
+}
+
+/// How many card pictures someone has put up in the past hour.
+pub async fn card_images_last_hour(db: &PgPool, by: Uuid) -> sqlx::Result<i64> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM card_images
+           WHERE uploader_id = $1 AND created_at > now() - interval '1 hour'"#,
+        by,
+    )
+    .fetch_one(db)
+    .await
+}
+
+/// A card picture, for `viewer` if they're on its board: its type and
+/// bytes. `None` for a picture that isn't there and one they can't see
+/// alike.
+pub async fn card_image(db: &PgPool, id: Uuid, viewer: Uuid) -> sqlx::Result<Option<(String, Vec<u8>)>> {
+    let row = sqlx::query!(
+        "SELECT i.content_type, i.data FROM card_images i
+         JOIN board_members m ON m.board_id = i.board_id AND m.user_id = $2
+         WHERE i.id = $1",
+        id,
+        viewer,
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|row| (row.content_type, row.data)))
 }

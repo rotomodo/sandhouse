@@ -4,7 +4,7 @@
 use ant::{
     models::{
         space::SpaceKind,
-        study::{TOP_BOX, interval},
+        study::{CardInput, TOP_BOX, interval},
     },
     server::db::{boards, spaces, study},
 };
@@ -14,8 +14,8 @@ use sqlx::{PgPool, types::Uuid};
 use crate::{space_of, user};
 
 /// Cards from pairs, as `add_cards` takes them.
-fn cards(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
-    pairs.iter().map(|(front, back)| ((*front).to_owned(), (*back).to_owned())).collect()
+fn cards(pairs: &[(&str, &str)]) -> Vec<CardInput> {
+    pairs.iter().map(|(front, back)| CardInput::text(*front, *back)).collect()
 }
 
 /// A board with a study space and a deck of three cards in it.
@@ -95,7 +95,7 @@ async fn cards_are_added_in_order_and_edited_or_deleted(pool: PgPool) {
     let more = study::add_cards(&pool, board, deck, maya.id, &cards(&[("DNA", "genes"), ("RNA", "messenger")])).await.unwrap().unwrap();
     assert_eq!(more.iter().map(|card| card.front.as_str()).collect::<Vec<_>>(), ["DNA", "RNA"]);
 
-    assert!(study::update_card(&pool, board, ids[1], "Mitosis", "cell division").await.unwrap());
+    assert!(study::update_card(&pool, board, ids[1], &CardInput::text("Mitosis", "cell division")).await.unwrap());
     study::record_answer(&pool, board, ids[2], maya.id, true).await.unwrap().unwrap();
     assert!(study::delete_card(&pool, board, ids[2]).await.unwrap());
     assert!(!study::delete_card(&pool, board, ids[2]).await.unwrap());
@@ -150,7 +150,7 @@ async fn decks_in_the_trash_cant_be_changed_or_studied(pool: PgPool) {
     assert!(study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().trashed_at.is_some());
     assert!(!study::update_deck(&pool, board, deck, "Late", "").await.unwrap());
     assert!(study::add_cards(&pool, board, deck, maya.id, &cards(&[("a", "b")])).await.unwrap().is_none());
-    assert!(!study::update_card(&pool, board, ids[0], "a", "b").await.unwrap());
+    assert!(!study::update_card(&pool, board, ids[0], &CardInput::text("a", "b")).await.unwrap());
     assert!(!study::delete_card(&pool, board, ids[0]).await.unwrap());
     assert!(study::record_answer(&pool, board, ids[0], maya.id, true).await.unwrap().is_none());
     assert!(!study::record_quiz(&pool, board, deck, maya.id, 1, 1).await.unwrap());
@@ -206,7 +206,7 @@ async fn one_boards_decks_cant_be_reached_through_another(pool: PgPool) {
     assert!(study::deck(&pool, zine, deck, maya.id).await.unwrap().is_none());
     assert!(!study::update_deck(&pool, zine, deck, "Sneaky", "").await.unwrap());
     assert!(study::add_cards(&pool, zine, deck, maya.id, &cards(&[("a", "b")])).await.unwrap().is_none());
-    assert!(!study::update_card(&pool, zine, ids[0], "a", "b").await.unwrap());
+    assert!(!study::update_card(&pool, zine, ids[0], &CardInput::text("a", "b")).await.unwrap());
     assert!(!study::delete_card(&pool, zine, ids[0]).await.unwrap());
     assert!(study::record_answer(&pool, zine, ids[0], maya.id, true).await.unwrap().is_none());
     assert!(!study::record_quiz(&pool, zine, deck, maya.id, 1, 1).await.unwrap());
@@ -217,4 +217,44 @@ async fn one_boards_decks_cant_be_reached_through_another(pool: PgPool) {
     assert!(!study::restore_deck(&pool, zine, deck).await.unwrap());
     assert!(!study::delete_deck(&pool, zine, deck).await.unwrap());
     assert!(study::deck(&pool, board, deck, maya.id).await.unwrap().is_some());
+}
+
+#[sqlx::test]
+async fn cards_keep_their_drawings_and_pictures_stay_on_the_board(pool: PgPool) {
+    use ant::{
+        models::diagram::{DiagramDoc, Shape, ShapeKind},
+        server::images::Encoded,
+    };
+
+    let maya = user(&pool, "maya").await;
+    let (board, _space, deck, ids) = deck_of_three(&pool, maya.id).await;
+    let drawing = DiagramDoc { shapes: vec![Shape::new(ShapeKind::Ellipse, 0.0, 0.0, 80.0, 40.0)], edges: vec![] };
+
+    // A back that's only a drawing.
+    let card = CardInput { back_diagram: Some(drawing.clone()), ..CardInput::text("What's this cell part?", "") };
+    let added = study::add_cards(&pool, board, deck, maya.id, &[card.clone(), CardInput::text("plain", "card")]).await.unwrap().unwrap();
+    assert_eq!(added[0].back_diagram.as_ref(), Some(&drawing));
+    assert_eq!(added[1].front, "plain");
+    let found = study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap();
+    let stored = found.cards.iter().find(|c| c.id == added[0].id).unwrap();
+    assert_eq!((stored.back.as_str(), stored.back_diagram.as_ref()), ("", Some(&drawing)));
+
+    // Changing the text alone (as MCP does) leaves the drawing be.
+    assert!(study::update_card_text(&pool, board, added[0].id, "Renamed", "nucleus").await.unwrap());
+    let found = study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap();
+    let stored = found.cards.iter().find(|c| c.id == added[0].id).unwrap();
+    assert_eq!((stored.front.as_str(), stored.back_diagram.is_some()), ("Renamed", true));
+
+    // A full update can take it off; a side with neither is refused.
+    assert!(study::update_card(&pool, board, ids[0], &CardInput { front_diagram: Some(drawing), ..CardInput::text("", "back") }).await.unwrap());
+    assert!(study::update_card(&pool, board, ids[0], &CardInput::text("", "back")).await.is_err());
+
+    // Pictures: only the board's members see them.
+    let image = Encoded { content_type: "image/png", data: vec![1, 2, 3] };
+    let picture = study::save_card_image(&pool, board, maya.id, &image).await.unwrap();
+    assert_eq!(study::card_images_last_hour(&pool, maya.id).await.unwrap(), 1);
+    assert_eq!(study::card_image(&pool, picture, maya.id).await.unwrap(), Some(("image/png".into(), vec![1, 2, 3])));
+    let stranger = user(&pool, "stranger").await;
+    assert_eq!(study::card_image(&pool, picture, stranger.id).await.unwrap(), None);
+    assert_eq!(study::card_image(&pool, Uuid::nil(), maya.id).await.unwrap(), None);
 }

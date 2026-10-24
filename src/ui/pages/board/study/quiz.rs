@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::{
     super::{PaneHeader, use_board},
     DeckCrumbs, DeckMissing, load_deck,
+    card::CardSide,
 };
 use crate::{
     api,
@@ -191,7 +192,7 @@ fn Quiz(deck: Deck) -> Element {
                     span { class: "st-bar-fill", style: "width: {at() * 100 / total}%;" }
                 }
                 div { class: "st-flash st-question",
-                    span { class: "st-flash-front", "{question.prompt}" }
+                    CardSide { text: question.prompt.clone(), diagram: question.prompt_diagram.clone(), class: "st-flash-front" }
                 }
                 if typing() {
                     form { class: "st-typed", onsubmit: check_typed,
@@ -219,7 +220,7 @@ fn Quiz(deck: Deck) -> Element {
                                 disabled: shown.is_some(),
                                 onclick: move |_| answer(Answered::Picked(n), n == question.answer),
                                 span { class: "st-choice-key", "aria-hidden": "true", "{n + 1}" }
-                                span { "{choice}" }
+                                CardSide { text: choice, diagram: None::<crate::models::diagram::DiagramDoc>, class: "st-choice-text" }
                             }
                         }
                     }
@@ -238,7 +239,7 @@ fn Quiz(deck: Deck) -> Element {
                         p { class: "st-feedback st-feedback-wrong", role: "status",
                             Icon { paths: icon::CLOSE, size: 16 }
                             "Not quite: it's "
-                            strong { "{correct_text}" }
+                            CardSide { text: correct_text.clone(), diagram: None::<crate::models::diagram::DiagramDoc>, class: "st-feedback-answer" }
                         }
                     },
                     None => rsx! {},

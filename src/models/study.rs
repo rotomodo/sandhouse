@@ -10,7 +10,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{page::PageSummary, user::PublicUser};
+use super::{diagram::DiagramDoc, page::PageSummary, user::PublicUser};
 
 /// The highest box; a card there counts as learned.
 pub const TOP_BOX: i16 = 5;
@@ -57,13 +57,89 @@ pub struct DeckSummary {
     pub updated_at: DateTime<Utc>,
 }
 
+/// A card. Each side is Markdown (pictures included, as links to
+/// `card_image_url`s), and may have a drawing as well.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Card {
     pub id: Uuid,
     pub front: String,
     pub back: String,
+    #[serde(default)]
+    pub front_diagram: Option<DiagramDoc>,
+    #[serde(default)]
+    pub back_diagram: Option<DiagramDoc>,
     /// The viewer's progress: `None` if they haven't studied it.
     pub progress: Option<CardProgress>,
+}
+
+/// A card as it's written or changed: both sides, each Markdown and maybe
+/// a drawing.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CardInput {
+    pub front: String,
+    pub back: String,
+    #[serde(default)]
+    pub front_diagram: Option<DiagramDoc>,
+    #[serde(default)]
+    pub back_diagram: Option<DiagramDoc>,
+}
+
+impl CardInput {
+    /// Just text, as a pasted list or an AI assistant writes it.
+    pub fn text(front: impl Into<String>, back: impl Into<String>) -> Self {
+        CardInput { front: front.into(), back: back.into(), ..Self::default() }
+    }
+
+    /// The text trimmed, and drawings with nothing in them dropped.
+    pub fn trimmed(self) -> Self {
+        let drawn = |doc: Option<DiagramDoc>| doc.filter(|doc| !doc.shapes.is_empty() || !doc.edges.is_empty());
+        CardInput {
+            front: self.front.trim().to_owned(),
+            back: self.back.trim().to_owned(),
+            front_diagram: drawn(self.front_diagram),
+            back_diagram: drawn(self.back_diagram),
+        }
+    }
+
+    /// Checks a trimmed card: each side needs text or a drawing, and
+    /// neither can be too big. Both sides run it.
+    pub fn validate(&self) -> Result<(), String> {
+        let front = !self.front.is_empty() || self.front_diagram.is_some();
+        let back = !self.back.is_empty() || self.back_diagram.is_some();
+        if !front || !back {
+            return Err("a card needs something on the front and the back".into());
+        }
+        check_lengths(&self.front, &self.back)?;
+        for doc in [&self.front_diagram, &self.back_diagram].into_iter().flatten() {
+            if doc.shapes.len() > MAX_CARD_SHAPES {
+                return Err(format!("a card's drawing holds at most {MAX_CARD_SHAPES} shapes"));
+            }
+            doc.validate()?;
+        }
+        Ok(())
+    }
+
+    pub fn into_card(self, id: Uuid, progress: Option<CardProgress>) -> Card {
+        Card {
+            id,
+            front: self.front,
+            back: self.back,
+            front_diagram: self.front_diagram,
+            back_diagram: self.back_diagram,
+            progress,
+        }
+    }
+}
+
+impl From<&Card> for CardInput {
+    fn from(card: &Card) -> Self {
+        CardInput {
+            front: card.front.clone(),
+            back: card.back.clone(),
+            front_diagram: card.front_diagram.clone(),
+            back_diagram: card.back_diagram.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -130,8 +206,21 @@ pub struct TrashedDeck {
 
 pub const MAX_DECK_TITLE: usize = 120;
 pub const MAX_DECK_DESCRIPTION: usize = 2000;
-pub const MAX_FRONT: usize = 1000;
-pub const MAX_BACK: usize = 2000;
+pub const MAX_FRONT: usize = 5000;
+pub const MAX_BACK: usize = 10000;
+/// Shapes in one side's drawing, at most: a card is small.
+pub const MAX_CARD_SHAPES: usize = 300;
+/// Pictures one person can put on cards in an hour.
+pub const CARD_IMAGE_HOURLY_LIMIT: i64 = 60;
+/// How big a card's picture is kept, on its longer side.
+pub const CARD_IMAGE_SIDE: u32 = 1600;
+/// Where a card's picture is served from; Markdown may show pictures from
+/// here as well as from https (`ui::components::markdown`).
+pub const CARD_IMAGE_PATH: &str = "/api/card-images/";
+
+pub fn card_image_url(id: Uuid) -> String {
+    format!("{CARD_IMAGE_PATH}{id}")
+}
 /// Cards one paste can add.
 pub const MAX_BULK: usize = 200;
 /// Questions in a quiz, at most.
@@ -151,11 +240,15 @@ pub fn validate_deck(title: &str, description: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Checks a trimmed card. Both sides run it.
+/// Checks a trimmed card with only text on it. Both sides run it.
 pub fn validate_card(front: &str, back: &str) -> Result<(), String> {
     if front.is_empty() || back.is_empty() {
         return Err("a card needs a front and a back".into());
     }
+    check_lengths(front, back)
+}
+
+fn check_lengths(front: &str, back: &str) -> Result<(), String> {
     if front.chars().count() > MAX_FRONT {
         return Err(format!("fronts are at most {MAX_FRONT} characters"));
     }
@@ -238,6 +331,7 @@ pub fn shuffle<T>(items: &mut [T], seed: u64) {
 pub struct Question {
     pub card: Uuid,
     pub prompt: String,
+    pub prompt_diagram: Option<DiagramDoc>,
     pub choices: Vec<String>,
     /// Which choice is right.
     pub answer: usize,
@@ -245,16 +339,18 @@ pub struct Question {
 
 /// A quiz from the deck's cards: up to `QUIZ_LENGTH` of them, those the
 /// viewer knows least first, each with up to four choices. Cards whose
-/// back is the same as another's only offer distinct choices. `None` with
-/// fewer than two distinct backs, which can't make a question.
+/// back is the same as another's only offer distinct choices; cards whose
+/// back is only a drawing are left out, having no text to choose. `None`
+/// with fewer than two distinct backs, which can't make a question.
 pub fn quiz(cards: &[Card], seed: u64) -> Option<Vec<Question>> {
+    let cards: Vec<&Card> = cards.iter().filter(|card| !card.back.is_empty()).collect();
     let mut backs: Vec<&str> = cards.iter().map(|card| card.back.as_str()).collect();
     backs.sort_unstable();
     backs.dedup();
     if backs.len() < 2 {
         return None;
     }
-    let mut picked: Vec<&Card> = cards.iter().collect();
+    let mut picked: Vec<&Card> = cards;
     shuffle(&mut picked, seed);
     // Least known first: unseen and box 1 before what's learned.
     picked.sort_by_key(|card| card.progress.map_or(0, |progress| progress.box_));
@@ -269,7 +365,13 @@ pub fn quiz(cards: &[Card], seed: u64) -> Option<Vec<Question>> {
         choices.push(card.back.clone());
         shuffle(&mut choices, seed.wrapping_mul(31).wrapping_add(n as u64));
         let answer = choices.iter().position(|choice| *choice == card.back).unwrap_or(0);
-        questions.push(Question { card: card.id, prompt: card.front.clone(), choices, answer });
+        questions.push(Question {
+            card: card.id,
+            prompt: card.front.clone(),
+            prompt_diagram: card.front_diagram.clone(),
+            choices,
+            answer,
+        });
     }
     Some(questions)
 }
@@ -368,6 +470,8 @@ mod tests {
             id: Uuid::from_u128(n),
             front: front.into(),
             back: back.into(),
+            front_diagram: None,
+            back_diagram: None,
             progress: box_.map(|box_| CardProgress { box_, due_at: Utc::now(), reviews: 1, lapses: 0 }),
         }
     }
@@ -439,6 +543,32 @@ mod tests {
         assert!(quiz(&[card(1, "a", "same", None), card(2, "b", "same", None)], 1).is_none());
         let two = quiz(&[card(1, "a", "A", None), card(2, "b", "B", None)], 1).unwrap();
         assert_eq!(two[0].choices.len(), 2);
+    }
+
+    #[test]
+    fn cards_need_text_or_a_drawing_on_each_side() {
+        use crate::models::diagram::{Shape, ShapeKind};
+        let drawing = DiagramDoc { shapes: vec![Shape::new(ShapeKind::Rect, 0.0, 0.0, 40.0, 20.0)], edges: vec![] };
+        assert!(CardInput::text("front", "back").validate().is_ok());
+        assert!(CardInput::text("front", "").validate().is_err());
+        let drawn = CardInput { back_diagram: Some(drawing.clone()), ..CardInput::text("What's this?", "") };
+        assert!(drawn.validate().is_ok());
+        // An empty drawing doesn't count, once trimmed.
+        let empty = CardInput { back_diagram: Some(DiagramDoc::default()), ..CardInput::text(" q ", "  ") }.trimmed();
+        assert_eq!((empty.front.as_str(), empty.back_diagram.is_none()), ("q", true));
+        assert!(empty.validate().is_err());
+        assert!(CardInput::text("x".repeat(MAX_FRONT + 1), "b").validate().is_err());
+        let big = DiagramDoc { shapes: (0..=MAX_CARD_SHAPES).map(|_| drawing.shapes[0].clone()).collect(), edges: vec![] };
+        assert!(CardInput { front_diagram: Some(big), ..CardInput::text("f", "b") }.validate().is_err());
+    }
+
+    #[test]
+    fn quizzes_leave_out_cards_with_only_a_drawing_on_the_back() {
+        let mut cards = vec![card(1, "a", "A", None), card(2, "b", "B", None), card(3, "c", "", None)];
+        cards[2].back_diagram = Some(DiagramDoc::default());
+        let questions = quiz(&cards, 3).unwrap();
+        assert_eq!(questions.len(), 2);
+        assert!(questions.iter().all(|question| question.choices.iter().all(|choice| !choice.is_empty())));
     }
 
     #[test]

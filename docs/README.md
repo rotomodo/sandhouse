@@ -23,7 +23,7 @@ second doc of a new kind shows up.
     it.
   - [MCP](guides/mcp.md): the MCP server for AI assistants and other
     tools, signing in with OAuth, access tokens, who may do what through
-    it, adding a tool, and the Claude plugin.
+    it, adding a tool, and setting up each assistant.
   - [Voice channels](guides/voice.md): how calls go browser to browser,
     what the server passes between them, relays, and trying it locally.
   - [Admins and moderation](guides/admin.md): making someone an admin,

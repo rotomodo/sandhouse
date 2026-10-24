@@ -1,6 +1,7 @@
 //! `/boards/<id>/decks/<deck>`: one deck. Its title and what it covers,
 //! ways to study it, how you and everyone else are getting on, and its
-//! cards, to add to (one at a time, or several pasted at once) and edit.
+//! cards, to add to (one at a time in a popup the size of the card when
+//! studying, `card::CardDialog`, or several pasted at once) and edit.
 //! Viewers just read the cards; deleting one, or the deck, takes an
 //! editor.
 //!
@@ -16,12 +17,13 @@ use uuid::Uuid;
 use super::{
     super::{PaneHeader, pages_space::when_edited, use_board},
     DeckCrumbs, DeckMissing, capitalized, due_in, learned_percent, load_deck, plural,
+    card::{CardDialog, CardSide},
 };
 use crate::{
     api,
     models::{
         board::Permission,
-        study::{Card, Deck, MAX_BACK, MAX_BULK, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, MAX_FRONT, MemberProgress, TOP_BOX, parse_bulk, validate_card},
+        study::{Card, Deck, MAX_BULK, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, MemberProgress, TOP_BOX, parse_bulk},
     },
     ui::{
         Route,
@@ -63,6 +65,9 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
     let mut error = use_signal(|| None::<String>);
     let mut confirming = use_signal(|| false);
     let mut busy = use_signal(|| false);
+    // The card popup: `Some(None)` adding one, `Some(Some(card))` changing
+    // it.
+    let mut dialog = use_signal(|| None::<Option<Card>>);
 
     let now = Utc::now();
     let (total, due) = {
@@ -259,7 +264,11 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                             // New cards go first here, by the tile that made
                             // them, so they're in view; a reload puts them in
                             // the deck's order, at the end.
-                            AddCards { deck: id, on_added: move |added: Vec<Card>| drop(cards.write().splice(0..0, added)) }
+                            AddCards {
+                                deck: id,
+                                on_added: move |added: Vec<Card>| drop(cards.write().splice(0..0, added)),
+                                on_open: move |_| dialog.set(Some(None)),
+                            }
                         }
                         ol { class: "st-cards",
                             for card in cards() {
@@ -268,17 +277,29 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                                     card,
                                     can_edit,
                                     can_delete: can_delete && !trashed,
-                                    on_change: move |changed: Card| {
-                                        if let Some(card) = cards.write().iter_mut().find(|card| card.id == changed.id) {
-                                            *card = changed;
-                                        }
-                                    },
+                                    on_edit: move |card: Card| dialog.set(Some(Some(card))),
                                     on_delete: move |gone: Uuid| cards.write().retain(|card| card.id != gone),
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+        if let Some(editing) = dialog() {
+            CardDialog {
+                key: "{editing.as_ref().map_or(Uuid::nil(), |card| card.id)}",
+                deck: id,
+                card: editing.clone(),
+                on_saved: move |saved: Card| {
+                    let mut list = cards.write();
+                    match list.iter_mut().find(|card| card.id == saved.id) {
+                        Some(card) => *card = saved,
+                        // New cards go first, by the tile that made them.
+                        None => list.insert(0, saved),
+                    }
+                },
+                on_close: move |_| dialog.set(None),
             }
         }
     }
@@ -396,42 +417,18 @@ fn MemberRow(member: MemberProgress, total: usize) -> Element {
 }
 
 /// One card's tile: its front over its back, which box it's in for you,
-/// and, for those who can, editing it in place and deleting it.
+/// and, for those who can, editing it (in the card popup) and deleting it.
 #[component]
-fn CardRow(card: Card, can_edit: bool, can_delete: bool, on_change: EventHandler<Card>, on_delete: EventHandler<Uuid>) -> Element {
+fn CardRow(card: Card, can_edit: bool, can_delete: bool, on_edit: EventHandler<Card>, on_delete: EventHandler<Uuid>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let id = card.id;
-    let mut editing = use_signal(|| false);
-    let mut front = use_signal(|| card.front.clone());
-    let mut back = use_signal(|| card.back.clone());
     let mut confirming = use_signal(|| false);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let progress = card.progress;
-    let original = card.clone();
+    let editable = card.clone();
 
-    let save = move |event: FormEvent| {
-        event.prevent_default();
-        let (new_front, new_back) = (front().trim().to_owned(), back().trim().to_owned());
-        if let Err(err) = validate_card(&new_front, &new_back) {
-            error.set(Some(capitalized(&err)));
-            return;
-        }
-        let card = Card { front: new_front.clone(), back: new_back.clone(), ..original.clone() };
-        busy.set(true);
-        spawn(async move {
-            match api::study::update_card(board, id, new_front, new_back).await {
-                Ok(()) => {
-                    on_change.call(card);
-                    editing.set(false);
-                    error.set(None);
-                }
-                Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-            }
-            busy.set(false);
-        });
-    };
     let delete = move |_| {
         busy.set(true);
         spawn(async move {
@@ -444,76 +441,41 @@ fn CardRow(card: Card, can_edit: bool, can_delete: bool, on_change: EventHandler
             }
         });
     };
-    let cancel_card = card.clone();
 
     rsx! {
         li { class: "st-card-row",
-            if editing() {
-                form { class: "st-card-edit", onsubmit: save,
-                    textarea {
-                        class: "st-field",
-                        rows: 2,
-                        value: "{front}",
-                        "aria-label": "Front",
-                        maxlength: MAX_FRONT as i64,
-                        autofocus: true,
-                        oninput: move |event| front.set(event.value()),
-                    }
-                    textarea {
-                        class: "st-field",
-                        rows: 2,
-                        value: "{back}",
-                        "aria-label": "Back",
-                        maxlength: MAX_BACK as i64,
-                        oninput: move |event| back.set(event.value()),
-                    }
-                    div { class: "st-form-actions",
-                        button { class: "button button-primary button-small", r#type: "submit", disabled: busy(), "Save" }
-                        button { class: "button button-ghost button-small", r#type: "button",
-                            onclick: move |_| {
-                                front.set(cancel_card.front.clone());
-                                back.set(cancel_card.back.clone());
-                                editing.set(false);
-                                error.set(None);
-                            },
-                            "Cancel"
-                        }
+            CardSide { text: card.front.clone(), diagram: card.front_diagram.clone(), class: "st-card-front" }
+            CardSide { text: card.back.clone(), diagram: card.back_diagram.clone(), class: "st-card-back" }
+            span { class: "st-card-tail",
+                span { class: "st-pill st-box-{progress.map_or(0, |p| p.box_)}", title: "{progress.map_or(\"Not studied yet\".to_owned(), |p| box_title(p.box_))}",
+                    match progress {
+                        None => "new".to_owned(),
+                        Some(p) if p.box_ >= TOP_BOX => "learned".to_owned(),
+                        Some(p) => format!("box {}", p.box_),
                     }
                 }
-            } else {
-                div { class: "st-card-front", "{card.front}" }
-                div { class: "st-card-back", "{card.back}" }
-                span { class: "st-card-tail",
-                    span { class: "st-pill st-box-{progress.map_or(0, |p| p.box_)}", title: "{progress.map_or(\"Not studied yet\".to_owned(), |p| box_title(p.box_))}",
-                        match progress {
-                            None => "new".to_owned(),
-                            Some(p) if p.box_ >= TOP_BOX => "learned".to_owned(),
-                            Some(p) => format!("box {}", p.box_),
-                        }
+                if can_edit {
+                    button {
+                        class: "wk-icon-button",
+                        r#type: "button",
+                        title: "Edit",
+                        "aria-label": "Edit this card",
+                        onclick: move |_| on_edit.call(editable.clone()),
+                        Icon { paths: icon::PENCIL, size: 14 }
                     }
-                    if can_edit {
+                }
+                if can_delete {
+                    if confirming() {
+                        button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete, "Delete" }
+                        button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Keep" }
+                    } else {
                         button {
-                            class: "wk-icon-button",
+                            class: "wk-icon-button wk-delete",
                             r#type: "button",
-                            title: "Edit",
-                            "aria-label": "Edit this card",
-                            onclick: move |_| editing.set(true),
-                            Icon { paths: icon::PENCIL, size: 14 }
-                        }
-                    }
-                    if can_delete {
-                        if confirming() {
-                            button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete, "Delete" }
-                            button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Keep" }
-                        } else {
-                            button {
-                                class: "wk-icon-button wk-delete",
-                                r#type: "button",
-                                title: "Delete",
-                                "aria-label": "Delete this card",
-                                onclick: move |_| confirming.set(true),
-                                Icon { paths: icon::TRASH, size: 14 }
-                            }
+                            title: "Delete",
+                            "aria-label": "Delete this card",
+                            onclick: move |_| confirming.set(true),
+                            Icon { paths: icon::TRASH, size: 14 }
                         }
                     }
                 }
@@ -525,42 +487,17 @@ fn CardRow(card: Card, can_edit: bool, can_delete: bool, on_change: EventHandler
     }
 }
 
-/// Adding cards, the grid's first tile: one, with a front and back, or a
-/// pasted list, one card a line (across the whole row, for the room).
+/// Adding cards, the grid's first tile: one, in the card popup (`on_open`),
+/// or a pasted list, one card a line (across the whole row, for the room).
 #[component]
-fn AddCards(deck: Uuid, on_added: EventHandler<Vec<Card>>) -> Element {
+fn AddCards(deck: Uuid, on_added: EventHandler<Vec<Card>>, on_open: EventHandler<()>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let mut several = use_signal(|| false);
-    let mut front = use_signal(String::new);
-    let mut back = use_signal(String::new);
     let mut pasted = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
 
-    let add_one = move |event: FormEvent| {
-        event.prevent_default();
-        let (new_front, new_back) = (front().trim().to_owned(), back().trim().to_owned());
-        if let Err(err) = validate_card(&new_front, &new_back) {
-            error.set(Some(capitalized(&err)));
-            return;
-        }
-        busy.set(true);
-        spawn(async move {
-            match api::study::add_card(board, deck, new_front, new_back).await {
-                Ok(card) => {
-                    on_added.call(vec![card]);
-                    front.set(String::new());
-                    back.set(String::new());
-                    error.set(None);
-                    // Back to the front, for the next one.
-                    let _ = document::eval("document.getElementById('st-add-front')?.focus()").await;
-                }
-                Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-            }
-            busy.set(false);
-        });
-    };
     let add_many = move |event: FormEvent| {
         event.prevent_default();
         if let Err(err) = parse_bulk(&pasted()) {
@@ -622,32 +559,10 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<Card>>) -> Element {
                     }
                 }
             } else {
-                form { class: "st-add-form", onsubmit: add_one,
-                    textarea {
-                        id: "st-add-front",
-                        class: "st-field",
-                        rows: 2,
-                        value: "{front}",
-                        placeholder: "Front: a question or term",
-                        "aria-label": "Front",
-                        maxlength: MAX_FRONT as i64,
-                        oninput: move |event| front.set(event.value()),
-                    }
-                    textarea {
-                        class: "st-field",
-                        rows: 2,
-                        value: "{back}",
-                        placeholder: "Back: the answer",
-                        "aria-label": "Back",
-                        maxlength: MAX_BACK as i64,
-                        oninput: move |event| back.set(event.value()),
-                    }
-                    div { class: "st-form-actions",
-                        button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
-                            Icon { paths: icon::PLUS, size: 14 }
-                            "Add card"
-                        }
-                    }
+                button { class: "st-add-big", r#type: "button", onclick: move |_| on_open.call(()),
+                    Icon { paths: icon::PLUS, size: 20 }
+                    span { "New card" }
+                    span { class: "st-hint", "Text, pictures, equations and drawings, front and back" }
                 }
             }
             if let Some(err) = error() {

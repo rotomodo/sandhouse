@@ -44,6 +44,7 @@ use crate::{
     },
 };
 
+mod card;
 mod deck;
 mod quiz;
 mod session;

@@ -16,6 +16,7 @@ use crate::server::state::AppState;
 pub mod account;
 pub mod auth;
 pub mod board_images;
+pub mod card_images;
 pub mod health;
 pub mod home;
 pub mod link_icons;
@@ -29,6 +30,7 @@ pub fn router() -> Router<AppState> {
         .merge(account::router())
         .merge(post_images::router())
         .merge(board_images::router())
+        .merge(card_images::router())
         .merge(link_icons::router())
         .merge(crate::server::mcp::router())
         .merge(crate::server::oauth::router())

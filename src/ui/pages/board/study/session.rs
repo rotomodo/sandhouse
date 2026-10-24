@@ -15,6 +15,7 @@ use uuid::Uuid;
 use super::{
     super::{PaneHeader, use_board},
     DeckCrumbs, DeckMissing, due_in, load_deck, plural,
+    card::CardSide,
 };
 use crate::{
     api,
@@ -160,20 +161,23 @@ fn Studying(deck: Deck, all: bool) -> Element {
                 div { class: "st-bar", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": total, "aria-valuenow": done,
                     span { class: "st-bar-fill", style: "width: {percent}%;" }
                 }
-                button {
+                // A div acting as the button: what's on a card (lists,
+                // pictures, links) can't go in a real one.
+                div {
                     key: "{card.id}",
                     class: if flipped() { "st-flash st-flash-flipped" } else { "st-flash" },
-                    r#type: "button",
+                    role: "button",
+                    tabindex: "0",
                     "aria-label": if flipped() { "Answer shown; click to see the front again" } else { "Click to show the answer" },
                     onclick: move |_| flipped.toggle(),
                     onmounted: move |event| async move {
                         let _ = event.set_focus(true).await;
                     },
                     onkeydown: keys,
-                    span { class: "st-flash-front", "{card.front}" }
+                    CardSide { text: card.front.clone(), diagram: card.front_diagram.clone(), class: "st-flash-front" }
                     if flipped() {
                         span { class: "st-flash-rule", "aria-hidden": "true" }
-                        span { class: "st-flash-back", "{card.back}" }
+                        CardSide { text: card.back.clone(), diagram: card.back_diagram.clone(), class: "st-flash-back" }
                     } else {
                         span { class: "st-flash-hint", Icon { paths: icon::FLIP, size: 14 } "Click or press Space to flip" }
                     }

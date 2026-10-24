@@ -94,6 +94,7 @@ pub fn router() -> Router<AppState> {
         .route("/.well-known/oauth-protected-resource", get(resource_metadata))
         .route("/.well-known/oauth-protected-resource/mcp", get(resource_metadata))
         .route("/.well-known/oauth-authorization-server", get(server_metadata))
+        .route("/.well-known/openai-apps-challenge", get(openai_challenge))
         .route("/oauth/register", post(register))
         .route("/oauth/token", post(token))
         .route("/oauth/revoke", post(revoke))
@@ -146,6 +147,18 @@ async fn server_metadata(State(state): State<AppState>) -> Response {
         "scopes_supported": [SCOPE_READ, SCOPE_WRITE],
         "authorization_response_iss_parameter_supported": true,
     }))
+}
+
+/// Proves to OpenAI that we own the domain, when submitting the plugin to
+/// ChatGPT's directory: it gives a token, and checks we serve it here. Set
+/// OPENAI_APPS_CHALLENGE to it; without it this is a 404.
+async fn openai_challenge() -> Response {
+    match std::env::var("OPENAI_APPS_CHALLENGE") {
+        Ok(token) if !token.trim().is_empty() => {
+            ([(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"))], token.trim().to_owned()).into_response()
+        }
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 // ---------------------------------------------------------------------------

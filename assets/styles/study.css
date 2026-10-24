@@ -121,8 +121,13 @@
   font-size: 14px;
   line-height: 1.45;
 }
-.st-card-front { font-weight: 500; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
-.st-card-back { flex: 1; padding-top: 8px; border-top: 1px solid var(--border); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-card-front { font-weight: 500; color: var(--text); }
+.st-card-back { flex: 1; padding-top: 8px; border-top: 1px solid var(--border); color: var(--text-2); }
+/* Tiles are small: their Markdown too, and pictures and drawings kept
+   short. */
+.st-card-row .markdown { font-size: 14px; line-height: 1.45; color: inherit; }
+.st-card-row .markdown img { max-height: 140px; }
+.st-card-row .st-side-drawing { height: 120px; }
 .st-card-tail { display: flex; align-items: center; gap: 4px; min-height: 28px; }
 .st-card-tail .st-pill { margin-right: auto; }
 .st-card-tail .wk-icon-button { opacity: 0; }
@@ -165,6 +170,27 @@
 .st-add-head h3 { font-size: 13px; font-weight: 600; }
 .st-add-form { display: flex; flex-direction: column; gap: 8px; }
 .st-add .form-error { margin-top: 8px; font-size: 13px; }
+/* Adding one card opens the card popup. */
+.st-add-big {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 108px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.st-add-big:hover { background: var(--layer-hover); }
+.st-add-big:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-add-big .icon { color: var(--accent); }
+.st-add-big .st-hint { font-weight: 400; font-size: 12px; text-align: center; }
 .st-paste { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 
 .st-link-button {
@@ -178,9 +204,25 @@
 }
 .st-link-button:hover { text-decoration: underline; }
 
+/* One side of a card (study/card.rs): its Markdown, then its drawing. */
+.st-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.st-side .markdown { color: inherit; }
+.st-side-drawing { position: relative; min-height: 0; }
+.st-side-drawing .dg-thumb { padding: 4px; }
+
+/* How big a card is when studying, and so in its popup too: wider, and
+   taller, on bigger screens. */
+:root {
+  --st-card-w: min(880px, 100%);
+  --st-card-h: clamp(300px, 52vh, 560px);
+}
+@media (min-width: 1500px) {
+  :root { --st-card-w: min(1080px, 100%); --st-card-h: clamp(300px, 56vh, 680px); }
+}
+
 /* ---- Studying and quizzes ---- */
 
-.st-session { max-width: 640px; margin: 0 auto; padding: 28px 20px 64px; display: flex; flex-direction: column; gap: 14px; }
+.st-session { max-width: var(--st-card-w); margin: 0 auto; padding: 28px 20px 64px; display: flex; flex-direction: column; gap: 14px; }
 .st-session-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* The quiz takes the focus for its number keys; there's nothing to ring. */
 .st-quiz:focus { outline: none; }
@@ -198,7 +240,7 @@
   align-items: center;
   justify-content: center;
   gap: 16px;
-  min-height: 260px;
+  min-height: var(--st-card-h);
   padding: 32px 28px;
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) * 1.5);
@@ -210,12 +252,19 @@
   cursor: pointer;
   transition: border-color 0.12s ease;
 }
-button.st-flash:hover { border-color: var(--border-strong); }
+div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 .st-flash:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.st-flash-front { font-size: 24px; font-weight: 600; line-height: 1.3; white-space: pre-wrap; overflow-wrap: anywhere; }
-.st-flash-flipped .st-flash-front { font-size: 16px; color: var(--muted); font-weight: 500; }
+.st-flash .st-side { align-items: center; width: 100%; }
+.st-flash .markdown { max-width: 100%; text-align: center; }
+/* Lists and code read better from the left, even on a centred card. */
+.st-flash .markdown :is(ul, ol, pre, table, blockquote) { text-align: left; }
+.st-flash .markdown img { max-height: calc(var(--st-card-h) * 0.6); }
+.st-flash .st-side-drawing { width: 100%; height: calc(var(--st-card-h) * 0.55); }
+.st-flash-front .markdown { font-size: 24px; font-weight: 600; line-height: 1.35; }
+.st-flash-flipped .st-flash-front .markdown { font-size: 16px; color: var(--muted); font-weight: 500; }
+.st-flash-flipped .st-flash-front .st-side-drawing { height: calc(var(--st-card-h) * 0.3); opacity: 0.7; }
 .st-flash-rule { width: 48px; height: 2px; border-radius: 1px; background: var(--border-strong); }
-.st-flash-back { font-size: 20px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-flash-back .markdown { font-size: 20px; line-height: 1.45; }
 .st-flash-hint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--placeholder); }
 .st-question { cursor: default; min-height: 160px; }
 
@@ -269,6 +318,10 @@ button.st-flash:hover { border-color: var(--border-strong); }
 .st-choice-wrong { border-color: var(--down); background: color-mix(in srgb, var(--down) 8%, var(--surface)); }
 .st-choice-wrong .st-choice-key { background: var(--down); color: var(--on-accent); }
 .st-choice-dim { opacity: 0.55; }
+.st-choice-text { flex: 1; }
+.st-choice-text .markdown { font-size: 14px; line-height: 1.4; }
+.st-choice-text .markdown img { max-height: 120px; }
+.st-feedback-answer .markdown { font-size: 14px; font-weight: 600; }
 
 .st-typed { display: flex; gap: 8px; }
 .st-typed .st-field { flex: 1; }
@@ -276,6 +329,7 @@ button.st-flash:hover { border-color: var(--border-strong); }
 .st-feedback-right { color: var(--ok); font-weight: 500; }
 .st-feedback-wrong { color: var(--down); }
 .st-feedback-wrong strong { color: var(--text); }
+.st-feedback-answer { display: inline-flex; }
 
 .st-finished .st-form-actions { justify-content: center; margin-top: 4px; }
 .st-score { font-size: 40px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
@@ -295,7 +349,7 @@ button.st-flash:hover { border-color: var(--border-strong); }
   .st-member .st-bar-small { display: none; }
   .st-session { padding: 20px 16px 48px; }
   .st-flash { min-height: 220px; padding: 24px 18px; }
-  .st-flash-front { font-size: 20px; }
+  .st-flash-front .markdown { font-size: 20px; }
   .st-choices { grid-template-columns: 1fr; }
   .st-answers .button { flex: 1; min-width: 0; }
 }
@@ -303,4 +357,82 @@ button.st-flash:hover { border-color: var(--border-strong); }
 /* Touch screens have no hover to show a card's buttons. */
 @media (hover: none) {
   .st-card-tail .wk-icon-button { opacity: 1; }
+}
+
+/* ---- The card popup (study/card.rs) ---- */
+
+.st-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, black 45%, transparent);
+  overflow: auto;
+}
+.st-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: calc(var(--st-card-w) + 48px);
+  max-width: 100%;
+  padding: 18px 24px 20px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.5);
+  background: var(--bg);
+  box-shadow: 0 24px 64px -12px rgb(0 0 0 / 0.35);
+}
+.st-modal-head { display: flex; align-items: center; gap: 16px; }
+.st-modal-head h2 { font-size: 16px; font-weight: 600; }
+.st-modal-close { margin-left: auto; }
+.st-faces { display: flex; padding: 2px; border-radius: var(--radius-sm); background: var(--layer-hover); }
+.st-face { min-width: 72px; padding: 4px 12px; border: none; border-radius: 4px; background: none; color: var(--text-2); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.st-face-on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-raised); }
+
+/* The card being written: the same size as when studying. */
+.st-modal-card {
+  display: flex;
+  flex-direction: column;
+  height: var(--st-card-h);
+  min-height: 300px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.5);
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+  overflow: hidden;
+}
+/* With a drawing it grows, so the text keeps some room. */
+.st-modal-card-drawn { height: calc(var(--st-card-h) + 200px); max-height: calc(100dvh - 190px); }
+.st-side-tools { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.st-tool { position: relative; cursor: pointer; }
+.st-tool-on { border-color: var(--accent); color: var(--accent); }
+.st-tool-busy { opacity: 0.7; cursor: progress; }
+/* The file box sits under its label, out of sight. */
+.st-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.st-side-hint { margin-left: auto; font-size: 12px; color: var(--placeholder); }
+/* The side's text: the live editor, as on pages (editor.css), a size up. */
+.st-side-text { position: relative; flex: 1; min-height: 90px; padding: 20px 28px 28px; overflow: auto; cursor: text; }
+.st-side-text .le .markdown, .st-side-text .le-input, .st-side-text .le-placeholder { font-size: 18px; }
+.st-side-text .markdown img { max-height: calc(var(--st-card-h) * 0.6); }
+.st-side-count { position: absolute; right: 12px; bottom: 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-side-canvas { position: relative; flex: 0 0 62%; display: flex; border-top: 1px solid var(--border); }
+.st-side-canvas .dg-editor { flex: 1; }
+.st-modal-card-drawn .st-side-text { padding: 14px 24px 18px; }
+.st-modal-card-drawn .st-side-text .le .markdown, .st-modal-card-drawn .st-side-text .le-input { font-size: 16px; }
+
+.st-modal-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.st-modal-error { margin: 0 auto 0 0; font-size: 13px; }
+.st-modal-keys { margin-right: auto; font-size: 12px; color: var(--placeholder); }
+.st-modal-error + .st-modal-keys { margin-right: 0; }
+
+@media (max-width: 720px) {
+  .st-modal-backdrop { padding: 0; place-items: stretch; }
+  .st-modal { width: 100%; min-height: 100dvh; border-radius: 0; padding: 12px 14px 16px; }
+  .st-modal-card, .st-modal-card-drawn { height: auto; flex: 1; max-height: none; }
+  .st-side-hint, .st-modal-keys { display: none; }
+  .st-side-canvas { flex-basis: 360px; }
+}
+@media (hover: none) and (pointer: coarse) {
+  .st-modal-keys { display: none; }
 }

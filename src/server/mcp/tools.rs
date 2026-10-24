@@ -27,7 +27,7 @@ use crate::{
         },
         page::Page,
         space::{Space, SpaceKind, clean_emoji},
-        study::{MAX_BULK, validate_card, validate_deck},
+        study::{CardInput as StudyCard, MAX_BACK, MAX_BULK, MAX_FRONT, validate_card, validate_deck},
         token::TokenAccess,
         work_item::{Priority, WorkItemInput, WorkItemState},
         inbox::NoticeKind,
@@ -235,7 +235,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "create_deck",
         title: "Make a flash card deck",
-        description: "Adds a deck to a study space, with cards if given.",
+        description: "Adds a deck to a study space, with cards if given. Each side of a card is Markdown (lists, `code`, $math$).",
         writes: true,
         destructive: false,
         schema: || {
@@ -254,7 +254,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "add_cards",
         title: "Add flash cards",
-        description: "Adds cards to the end of a deck, in order.",
+        description: "Adds cards to the end of a deck, in order. Each side is Markdown (lists, `code`, $math$).",
         writes: true,
         destructive: false,
         schema: || object(json!({ "board_id": board_id(), "deck_id": uuid("The deck's id."), "cards": cards_schema() }), &["board_id", "deck_id", "cards"]),
@@ -1073,7 +1073,13 @@ async fn get_deck(ctx: &Ctx<'_>, args: DeckArgs) -> ToolResult {
         "title": deck.title,
         "description": deck.description,
         "in_trash": deck.trashed_at.is_some(),
-        "cards": deck.cards.iter().map(|card| json!({ "id": card.id, "front": card.front, "back": card.back })).collect::<Vec<_>>(),
+        "cards": deck.cards.iter().map(|card| json!({
+            "id": card.id,
+            "front": card.front,
+            "back": card.back,
+            "front_has_drawing": card.front_diagram.is_some(),
+            "back_has_drawing": card.back_diagram.is_some(),
+        })).collect::<Vec<_>>(),
         "url": ctx.url(format!("/boards/{}/decks/{}", deck.board_id, deck.id)),
     }))
 }
@@ -1085,7 +1091,7 @@ struct CardInput {
 }
 
 /// Cards trimmed and checked, at most `MAX_BULK` at once.
-fn checked_cards(cards: &[CardInput]) -> Result<Vec<(String, String)>, ToolError> {
+fn checked_cards(cards: &[CardInput]) -> Result<Vec<StudyCard>, ToolError> {
     if cards.len() > MAX_BULK {
         return refused(format!("add at most {MAX_BULK} cards at a time"));
     }
@@ -1095,7 +1101,7 @@ fn checked_cards(cards: &[CardInput]) -> Result<Vec<(String, String)>, ToolError
         .map(|(i, card)| {
             let (front, back) = (card.front.trim().to_owned(), card.back.trim().to_owned());
             validate_card(&front, &back).map_err(|err| ToolError::Refused(format!("card {}: {err}", i + 1)))?;
-            Ok((front, back))
+            Ok(StudyCard::text(front, back))
         })
         .collect()
 }
@@ -1158,7 +1164,7 @@ async fn update_card(ctx: &Ctx<'_>, args: UpdateCard) -> ToolResult {
     ctx.board(args.board_id, Need::Write(Permission::Edit)).await?;
     let (front, back) = (args.front.trim(), args.back.trim());
     validate_card(front, back).map_err(ToolError::Refused)?;
-    if !db::study::update_card(&ctx.state.db, args.board_id, args.card_id, front, back).await? {
+    if !db::study::update_card_text(&ctx.state.db, args.board_id, args.card_id, front, back).await? {
         return refused("no such card, or its deck is in the trash");
     }
     Ok(json!({ "id": args.card_id, "front": front, "back": back }))
@@ -1543,7 +1549,13 @@ fn cards_schema() -> Value {
     json!({
         "type": "array",
         "maxItems": MAX_BULK,
-        "items": object(json!({ "front": { "type": "string" }, "back": { "type": "string" } }), &["front", "back"]),
+        "items": object(
+            json!({
+                "front": { "type": "string", "maxLength": MAX_FRONT, "description": "Markdown." },
+                "back": { "type": "string", "maxLength": MAX_BACK, "description": "Markdown." },
+            }),
+            &["front", "back"],
+        ),
     })
 }
 

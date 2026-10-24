@@ -205,3 +205,12 @@ button.dg-title:hover { background: var(--layer-hover); }
   .dg-zoombar { bottom: auto; top: 12px; }
   .dg-panel { top: 56px; width: 196px; max-height: calc(100% - 140px); }
 }
+
+/* A canvas in a smaller box (a flash card's drawing): the shapes along
+   the top, everything a little tighter. */
+.dg-compact .dg-toolbar { top: 8px; left: 8px; flex-direction: row; flex-wrap: wrap; max-width: calc(100% - 16px); box-sizing: border-box; }
+.dg-compact .dg-tool { width: 30px; height: 30px; }
+.dg-compact .dg-tool-gap { width: 1px; height: auto; margin: 4px 2px; }
+.dg-compact .dg-panel { top: 56px; right: 8px; width: 196px; max-height: calc(100% - 110px); }
+.dg-compact .dg-zoombar { right: 8px; bottom: 8px; }
+.dg-compact .dg-hint { top: 58%; font-size: 13px; }
