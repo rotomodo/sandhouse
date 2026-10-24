@@ -14,6 +14,7 @@ use super::{board::BoardSummary, user::PublicUser};
 pub enum PostKind {
     Passion,
     School,
+    Education,
     Research,
     Art,
     Music,
@@ -21,6 +22,7 @@ pub enum PostKind {
     App,
     Travel,
     Startup,
+    Fandom,
     /// Paid work. Not offered for now (see `OFFERED`), while the site sticks
     /// to non-monetary projects; kept so existing posts still load.
     Contract,
@@ -34,19 +36,22 @@ impl PostKind {
     /// every value a row can hold), so turning one off is just dropping it
     /// from here. For now the site sticks to a smaller set: projects people
     /// build.
-    pub const OFFERED: [PostKind; 6] = [
+    pub const OFFERED: [PostKind; 8] = [
         PostKind::Passion,
-        PostKind::School,
+        PostKind::Education,
         PostKind::Research,
         PostKind::Startup,
         PostKind::Game,
+        PostKind::Fandom,
         PostKind::App,
+        PostKind::Other,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
             PostKind::Passion => "Passion project",
             PostKind::School => "School project",
+            PostKind::Education => "Educational",
             PostKind::Research => "Research",
             PostKind::Art => "Art",
             PostKind::Music => "Music",
@@ -54,6 +59,7 @@ impl PostKind {
             PostKind::App => "App",
             PostKind::Travel => "Travel",
             PostKind::Startup => "Startup",
+            PostKind::Fandom => "Fandom",
             PostKind::Contract => "Contract position",
             PostKind::Other => "Other",
         }
@@ -65,6 +71,7 @@ impl PostKind {
         match self {
             PostKind::Passion => "passion",
             PostKind::School => "school",
+            PostKind::Education => "education",
             PostKind::Research => "research",
             PostKind::Art => "art",
             PostKind::Music => "music",
@@ -72,6 +79,7 @@ impl PostKind {
             PostKind::App => "app",
             PostKind::Travel => "travel",
             PostKind::Startup => "startup",
+            PostKind::Fandom => "fandom",
             PostKind::Contract => "contract",
             PostKind::Other => "other",
         }
