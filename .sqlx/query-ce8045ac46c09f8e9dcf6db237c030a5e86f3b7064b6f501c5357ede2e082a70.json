@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH t AS (UPDATE api_tokens SET last_used_at = now() WHERE id = $1 RETURNING grant_id)\n             UPDATE oauth_grants g SET last_used_at = now() FROM t WHERE g.id = t.grant_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ce8045ac46c09f8e9dcf6db237c030a5e86f3b7064b6f501c5357ede2e082a70"
+}

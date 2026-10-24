@@ -64,8 +64,25 @@ pub fn space_kind(kind: crate::models::space::SpaceKind) -> &'static [&'static s
         SpaceKind::Todo => WORK_ITEMS,
         SpaceKind::Wiki => WIKI,
         SpaceKind::Study => STUDY,
+        SpaceKind::Diagram => DIAGRAM,
+        SpaceKind::App => APP,
     }
 }
+
+/// Two boxes joined by an elbowed line: diagrams.
+pub const DIAGRAM: &[&str] = &[
+    "M3 3.5h5.5v4.5H3Z",
+    "M11.5 12h5.5v4.5h-5.5Z",
+    "M5.75 8v6.25h5.75",
+];
+
+/// A window with code brackets in it: a custom app.
+pub const APP: &[&str] = &[
+    "M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5Z",
+    "M3 6.75h14",
+    "M8 9.75 6 11.75l2 2",
+    "M12 9.75l2 2-2 2",
+];
 
 /// A page with a folded corner: pages.
 pub const PAGE: &[&str] = &[
@@ -261,3 +278,27 @@ pub const SEARCH: &[&str] = &["M9 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z", "M16.5 16.
 
 /// An arrow out of a box: open in its own page.
 pub const LINK_OUT: &[&str] = &["M11.5 3.5h5v5", "M16.5 3.5 9.5 10.5", "M14.5 11.5v4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h4"];
+
+/// An arrow pointer: selecting, in the diagram editor.
+pub const POINTER: &[&str] = &["M5 3.5 15 9l-4.25 1.25L8.5 15Z", "M10.75 10.25 14.5 15"];
+
+/// A line with an arrowhead: drawing arrows.
+pub const ARROW_LINE: &[&str] = &["M4 16 15.5 4.5", "M9.5 4.5h6v6"];
+
+/// Two squares, the front one solid-edged: bring to front.
+pub const TO_FRONT: &[&str] = &["M3.5 3.5h7v7h-7Z", "M9.5 13v3.5h7v-7H13"];
+
+/// Two squares, the back one solid-edged: send to back.
+pub const TO_BACK: &[&str] = &["M9.5 9.5h7v7h-7Z", "M10.5 7V3.5h-7v7H7"];
+
+/// A curved arrow back: undo.
+pub const UNDO: &[&str] = &["M7 4.5 3.5 8 7 11.5", "M3.5 8h8a4.5 4.5 0 0 1 0 9H8"];
+
+/// A curved arrow on: redo.
+pub const REDO: &[&str] = &["M13 4.5 16.5 8 13 11.5", "M16.5 8h-8a4.5 4.5 0 0 0 0 9H12"];
+
+/// Four corners: fit to the screen.
+pub const FIT: &[&str] = &["M3.5 7.5v-4h4", "M12.5 3.5h4v4", "M16.5 12.5v4h-4", "M7.5 16.5h-4v-4"];
+
+/// An arrow down onto a tray: download.
+pub const DOWNLOAD: &[&str] = &["M10 3.5v9", "M6 8.5l4 4 4-4", "M3.5 13.5v2a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-2"];

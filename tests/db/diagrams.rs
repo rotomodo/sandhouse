@@ -1,0 +1,121 @@
+//! `db::diagrams`: diagrams in their spaces, saving over a version (and
+//! being turned away when someone saved first), copies, the trash, and
+//! keeping each board's diagrams to itself.
+
+use ant::{
+    models::{
+        diagram::{DiagramDoc, Edge, End, Saved, Shape, ShapeKind},
+        space::SpaceKind,
+    },
+    server::db::{boards, diagrams, spaces},
+};
+use sqlx::PgPool;
+
+use crate::{space_of, user};
+
+/// Two boxes and an arrow between them.
+fn drawing() -> DiagramDoc {
+    let a = Shape { text: "Browser".into(), ..Shape::new(ShapeKind::Rect, 0.0, 0.0, 140.0, 70.0) };
+    let b = Shape::new(ShapeKind::Cylinder, 300.0, 0.0, 90.0, 100.0);
+    let edge = Edge::new(End::on(&a), End::on(&b));
+    DiagramDoc { shapes: vec![a, b], edges: vec![edge] }
+}
+
+#[sqlx::test]
+async fn diagrams_save_over_the_version_they_started_from(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Platform team").await.unwrap();
+    let space = space_of(&pool, board, SpaceKind::Diagram).await;
+
+    let id = diagrams::create(&pool, board, space, maya.id, "Architecture", &DiagramDoc::default()).await.unwrap().unwrap();
+    let found = diagrams::find(&pool, board, id).await.unwrap().unwrap();
+    assert_eq!((found.version, found.doc.shapes.len(), found.trashed_at), (0, 0, None));
+
+    // Saved over 0: version 1, with what was drawn.
+    let doc = drawing();
+    let saved = diagrams::save(&pool, board, id, 0, &doc, maya.id).await.unwrap().unwrap();
+    assert_eq!(saved, Saved::Saved { version: 1 });
+    let found = diagrams::find(&pool, board, id).await.unwrap().unwrap();
+    assert_eq!((found.doc, found.version), (doc.clone(), 1));
+    assert_eq!(found.updated_by.map(|by| by.id), Some(maya.id));
+    assert_eq!(diagrams::version(&pool, board, id).await.unwrap(), Some(1));
+
+    // Someone still on 0 is turned away, with what's there now, and
+    // nothing changes.
+    let stale = DiagramDoc::default();
+    match diagrams::save(&pool, board, id, 0, &stale, jonah.id).await.unwrap().unwrap() {
+        Saved::Behind { latest } => assert_eq!((latest.version, latest.doc), (1, doc.clone())),
+        other => panic!("expected Behind, got {other:?}"),
+    }
+    assert_eq!(diagrams::find(&pool, board, id).await.unwrap().unwrap().doc, doc);
+
+    // The list has it, drawing and all, and counts it on the space.
+    let listed = diagrams::list(&pool, board, space).await.unwrap();
+    assert_eq!(listed.iter().map(|d| (d.id, d.doc.shapes.len())).collect::<Vec<_>>(), [(id, 2)]);
+    let counted = spaces::list(&pool, board).await.unwrap();
+    assert_eq!(counted.iter().find(|s| s.id == space).unwrap().count, 1);
+}
+
+#[sqlx::test]
+async fn diagrams_only_go_in_live_diagram_spaces(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Platform team").await.unwrap();
+    let pages = space_of(&pool, board, SpaceKind::Pages).await;
+    let doc = DiagramDoc::default();
+    assert_eq!(diagrams::create(&pool, board, pages, maya.id, "Nope", &doc).await.unwrap(), None);
+
+    // Another board's space can't be reached through this one.
+    let other = boards::create(&pool, maya.id, "Other").await.unwrap();
+    let theirs = space_of(&pool, other, SpaceKind::Diagram).await;
+    assert_eq!(diagrams::create(&pool, board, theirs, maya.id, "Nope", &doc).await.unwrap(), None);
+    let id = diagrams::create(&pool, other, theirs, maya.id, "Theirs", &doc).await.unwrap().unwrap();
+    assert!(diagrams::find(&pool, board, id).await.unwrap().is_none());
+    assert_eq!(diagrams::save(&pool, board, id, 0, &drawing(), maya.id).await.unwrap(), None);
+    assert!(!diagrams::rename(&pool, board, id, "Mine now").await.unwrap());
+
+    // A space in the trash takes its diagrams along: they can't be saved
+    // or added to until it's back.
+    let space = space_of(&pool, board, SpaceKind::Diagram).await;
+    let id = diagrams::create(&pool, board, space, maya.id, "Flow", &doc).await.unwrap().unwrap();
+    assert!(spaces::trash(&pool, board, space, maya.id).await.unwrap());
+    assert_eq!(diagrams::save(&pool, board, id, 0, &drawing(), maya.id).await.unwrap(), None);
+    assert_eq!(diagrams::create(&pool, board, space, maya.id, "More", &doc).await.unwrap(), None);
+    assert!(diagrams::trashed(&pool, board).await.unwrap().is_empty(), "it's in the trash with its space");
+    assert!(spaces::restore(&pool, board, space).await.unwrap());
+    assert!(matches!(diagrams::save(&pool, board, id, 0, &drawing(), maya.id).await.unwrap(), Some(Saved::Saved { version: 1 })));
+}
+
+#[sqlx::test]
+async fn diagrams_copy_rename_and_go_through_the_trash(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Platform team").await.unwrap();
+    let space = space_of(&pool, board, SpaceKind::Diagram).await;
+    let first = diagrams::create(&pool, board, space, maya.id, "Flow", &drawing()).await.unwrap().unwrap();
+    let last = diagrams::create(&pool, board, space, maya.id, "Last", &DiagramDoc::default()).await.unwrap().unwrap();
+
+    // The copy goes just after what it copies.
+    let copy = diagrams::duplicate(&pool, board, first, maya.id).await.unwrap().unwrap();
+    let listed = diagrams::list(&pool, board, space).await.unwrap();
+    assert_eq!(listed.iter().map(|d| d.id).collect::<Vec<_>>(), [first, copy, last]);
+    assert_eq!(listed[1].title, "Copy of Flow");
+    assert_eq!(listed[1].doc, listed[0].doc);
+
+    assert!(diagrams::rename(&pool, board, copy, "Flow v2").await.unwrap());
+
+    assert!(diagrams::trash(&pool, board, copy, maya.id).await.unwrap());
+    assert!(!diagrams::trash(&pool, board, copy, maya.id).await.unwrap(), "already there");
+    assert_eq!(diagrams::save(&pool, board, copy, 0, &DiagramDoc::default(), maya.id).await.unwrap(), None);
+    assert!(!diagrams::rename(&pool, board, copy, "Nope").await.unwrap());
+    let trashed = diagrams::trashed(&pool, board).await.unwrap();
+    assert_eq!(trashed.iter().map(|d| (d.id, d.title.as_str())).collect::<Vec<_>>(), [(copy, "Flow v2")]);
+    assert_eq!(trashed[0].trashed_by.as_ref().map(|by| by.id), Some(maya.id));
+    assert_eq!(diagrams::list(&pool, board, space).await.unwrap().len(), 2);
+
+    // Only what's in the trash can be deleted for good.
+    assert!(!diagrams::delete(&pool, board, first).await.unwrap());
+    assert!(diagrams::restore(&pool, board, copy).await.unwrap());
+    assert!(diagrams::trash(&pool, board, copy, maya.id).await.unwrap());
+    assert!(diagrams::delete(&pool, board, copy).await.unwrap());
+    assert!(diagrams::find(&pool, board, copy).await.unwrap().is_none());
+}

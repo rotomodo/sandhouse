@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM api_tokens WHERE kind = 'oauth' AND expires_at < now() - interval '1 day'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "0b82426379ab09d8bb819f42a74c7e57f6556a0d10eaad4f93cb02a6bc2403ac"
+}

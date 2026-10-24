@@ -58,7 +58,9 @@ serde = { version = "1.0.229", features = ["derive"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await", "async-await-macro"] }
 # Reading the domain out of profile links, on both sides.
 url = "2.5.8"
-uuid = { version = "1.26.1", features = ["serde"] }
+# New ids for shapes and arrows made in the browser (models::diagram), from
+# the browser's random numbers ("js").
+uuid = { version = "1.26.1", features = ["serde", "v4", "js"] }
 
 # Browser only: timers for polling (new messages, badges).
 gloo-timers = { version = "0.3.0", features = ["futures"], optional = true }
@@ -98,11 +100,13 @@ sqlx = { version = "0.8.6", default-features = false, features = [
     "migrate",
     "uuid",
     "chrono",
+    "json",
 ], optional = true }
 time = { version = "0.3.55", optional = true }
 tokenizers = { version = "0.22.2", default-features = false, features = ["fancy-regex"], optional = true }
 tokio = { version = "1.53", features = ["macros", "rt", "sync", "time"], optional = true }
-tower-http = { version = "0.6", features = ["trace"], optional = true }
+# CORS is for the OAuth endpoints (server::oauth), which clients call from anywhere.
+tower-http = { version = "0.6", features = ["cors", "trace"], optional = true }
 tracing = { version = "0.1", optional = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
 

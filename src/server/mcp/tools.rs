@@ -9,6 +9,8 @@
 //! result with `isError`, worded for the assistant to act on; only an
 //! unknown tool or broken JSON-RPC is a protocol error.
 
+use std::collections::{HashMap, HashSet};
+
 use chrono::NaiveDate;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -17,7 +19,12 @@ use uuid::Uuid;
 use super::{INTERNAL_ERROR, INVALID_PARAMS, RpcError};
 use crate::{
     models::{
+        app::{MAX_SOURCE, validate_source},
         board::{Access, Permission},
+        diagram::{
+            Arrow, DiagramDoc, Edge, End, MAX_EDGES, MAX_SHAPES, MAX_TITLE as MAX_DIAGRAM_TITLE, Routing, Saved, Shape, ShapeKind,
+            TextSize, validate_title as validate_diagram_title,
+        },
         page::Page,
         space::{Space, SpaceKind, clean_emoji},
         study::{MAX_BULK, validate_card, validate_deck},
@@ -84,7 +91,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "get_board",
         title: "Get a board",
-        description: "A board's name, description, your role and permissions, its spaces (pages, todo boards, wikis, study) with their ids, and its members.",
+        description: "A board's name, description, your role and permissions, its spaces (pages, todo boards, wikis, study, diagrams, custom apps) with their ids, and its members.",
         writes: false,
         destructive: false,
         schema: || object(json!({ "board_id": board_id() }), &["board_id"]),
@@ -276,14 +283,14 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "create_space",
         title: "Add a space",
-        description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\" or \"study\" (flash cards and notes). Without a title it's named after its kind.",
+        description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\", \"study\" (flash cards and notes), \"diagram\" (boxes and arrows) or \"app\" (a custom app; write it with set_app). Without a title it's named after its kind.",
         writes: true,
         destructive: false,
         schema: || {
             object(
                 json!({
                     "board_id": board_id(),
-                    "kind": { "type": "string", "enum": ["pages", "todo", "wiki", "study"] },
+                    "kind": { "type": "string", "enum": SpaceKind::ALL.map(SpaceKind::slug) },
                     "title": { "type": "string", "maxLength": Space::MAX_TITLE },
                     "emoji": { "type": "string", "description": "One emoji shown in place of the kind's icon." },
                 }),
@@ -298,6 +305,106 @@ const TOOLS: &[Tool] = &[
         writes: false,
         destructive: false,
         schema: || object(json!({ "board_id": board_id() }), &["board_id"]),
+    },
+    // App spaces.
+    Tool {
+        name: "get_app",
+        title: "Read a custom app",
+        description: "The HTML of an app space's custom app (empty if nobody has written it yet), with how to write one.",
+        writes: false,
+        destructive: false,
+        schema: || object(json!({ "board_id": board_id(), "space_id": space_id("The app space.") }), &["board_id", "space_id"]),
+    },
+    Tool {
+        name: "set_app",
+        title: "Write a custom app",
+        description: APP_GUIDE,
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "space_id": space_id("The app space (make one with create_space, kind \"app\")."),
+                    "source": { "type": "string", "maxLength": MAX_SOURCE, "description": "The whole HTML file, replacing what's there. Empty takes the space back to having no app." },
+                }),
+                &["board_id", "space_id", "source"],
+            )
+        },
+    },
+    Tool {
+        name: "get_app_data",
+        title: "Read a custom app's data",
+        description: "What an app space's app keeps (through sandhouse.set): each key with its JSON value, by key, optionally only keys starting with a prefix.",
+        writes: false,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "space_id": space_id("The app space."),
+                    "prefix": { "type": "string", "description": "Only keys starting with this." },
+                }),
+                &["board_id", "space_id"],
+            )
+        },
+    },
+    // Diagram spaces.
+    Tool {
+        name: "list_diagrams",
+        title: "List diagrams",
+        description: "The diagrams on a board, or in one diagram space: id, title, and how many shapes and arrows each has.",
+        writes: false,
+        destructive: false,
+        schema: || object(json!({ "board_id": board_id(), "space_id": space_id("Only diagrams in this diagram space.") }), &["board_id"]),
+    },
+    Tool {
+        name: "get_diagram",
+        title: "Read a diagram",
+        description: "A diagram's shapes and arrows, in the same form update_diagram takes, and its version.",
+        writes: false,
+        destructive: false,
+        schema: || object(json!({ "board_id": board_id(), "diagram_id": uuid("The diagram's id.") }), &["board_id", "diagram_id"]),
+    },
+    Tool {
+        name: "create_diagram",
+        title: "Draw a new diagram",
+        description: DIAGRAM_GUIDE,
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "space_id": space_id("The diagram space to add it to (make one with create_space, kind \"diagram\")."),
+                    "title": { "type": "string", "maxLength": MAX_DIAGRAM_TITLE },
+                    "shapes": shapes_schema(),
+                    "edges": edges_schema(),
+                }),
+                &["board_id", "space_id", "title"],
+            )
+        },
+    },
+    Tool {
+        name: "update_diagram",
+        title: "Redraw a diagram",
+        description: "Replaces a diagram's shapes and arrows with those given (read it with get_diagram first and send it back changed; same form as create_diagram). \
+With `version` from get_diagram, it's refused if someone has saved since, so you don't undo their changes: read it again and retry.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "diagram_id": uuid("The diagram's id."),
+                    "version": { "type": "integer", "description": "The version get_diagram gave; leave out to save over whatever's there." },
+                    "title": { "type": "string", "maxLength": MAX_DIAGRAM_TITLE, "description": "A new title, if it needs one." },
+                    "shapes": shapes_schema(),
+                    "edges": edges_schema(),
+                }),
+                &["board_id", "diagram_id", "shapes", "edges"],
+            )
+        },
     },
 ];
 
@@ -382,6 +489,13 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: &Value) -> ToolResult {
         "delete_card" => delete_card(ctx, parse(args)?).await,
         "create_space" => create_space(ctx, parse(args)?).await,
         "list_meetings" => list_meetings(ctx, parse(args)?).await,
+        "get_app" => get_app(ctx, parse(args)?).await,
+        "set_app" => set_app(ctx, parse(args)?).await,
+        "get_app_data" => get_app_data(ctx, parse(args)?).await,
+        "list_diagrams" => list_diagrams(ctx, parse(args)?).await,
+        "get_diagram" => get_diagram(ctx, parse(args)?).await,
+        "create_diagram" => create_diagram(ctx, parse(args)?).await,
+        "update_diagram" => update_diagram(ctx, parse(args)?).await,
         _ => refused(format!("no tool {name}")),
     }
 }
@@ -508,7 +622,7 @@ async fn create_space(ctx: &Ctx<'_>, args: CreateSpace) -> ToolResult {
     ctx.board(args.board_id, Need::Write(Permission::Spaces)).await?;
     let db = &ctx.state.db;
     let Some(kind) = SpaceKind::from_slug(&args.kind) else {
-        return refused("kind is one of pages, todo, wiki and study");
+        return refused(format!("kind is one of {}", SpaceKind::ALL.map(SpaceKind::slug).join(", ")));
     };
     let title = match args.title.as_deref().map(str::trim) {
         None | Some("") => kind.default_title(&db::spaces::list(db, args.board_id).await?),
@@ -1092,6 +1206,313 @@ async fn list_meetings(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
     Ok(json!({ "meetings": occurrences }))
 }
 
+// --- Apps ---------------------------------------------------------------------
+
+/// How to write an app, for `set_app`'s description and `get_app`'s answer.
+const APP_GUIDE: &str = "Writes an app space's custom app: one self-contained HTML file (styles and scripts inline; scripts from CDNs and fetches to other sites work), replacing what's there. \
+It runs in a sandboxed frame with no access to SandHouse but a global `sandhouse` object, every call returning a promise: \
+get(key) -> value or null; set(key, value) keeps any JSON value under a key (up to 200 characters), shared by everyone on the board; delete(key); \
+list(prefix) -> [{ key, value, updatedAt, updatedBy }] sorted by key; me() -> { id, username, canEdit }; board() -> { id, name }; \
+onChange(callback) calls back with every entry when anyone changes something (checked every few seconds). \
+set and delete reject for people whose role can't edit, so show the error. Limits: values 64 KB of JSON, 2000 keys and 4 MB per app, 512 KB of HTML. \
+Make it look good in light and dark (prefers-color-scheme) and on phones. Keep one record per key (e.g. \"vote:<id>\") rather than one big value, so two people's changes don't overwrite each other.";
+
+#[derive(Deserialize)]
+struct AppArgs {
+    board_id: Uuid,
+    space_id: Uuid,
+}
+
+async fn get_app(ctx: &Ctx<'_>, args: AppArgs) -> ToolResult {
+    ctx.board(args.board_id, Need::Read).await?;
+    live_space(ctx, args.board_id, args.space_id, &[SpaceKind::App]).await?;
+    let app = db::apps::get(&ctx.state.db, args.board_id, args.space_id).await?;
+    Ok(json!({
+        "source": app.as_ref().map_or("", |app| app.source.as_str()),
+        "version": app.as_ref().map_or(0, |app| app.version),
+        "how_to_write_one": APP_GUIDE,
+        "url": ctx.url(format!("/boards/{}/s/{}", args.board_id, args.space_id)),
+    }))
+}
+
+#[derive(Deserialize)]
+struct SetApp {
+    board_id: Uuid,
+    space_id: Uuid,
+    source: String,
+}
+
+async fn set_app(ctx: &Ctx<'_>, args: SetApp) -> ToolResult {
+    ctx.board(args.board_id, Need::Write(Permission::Spaces)).await?;
+    live_space(ctx, args.board_id, args.space_id, &[SpaceKind::App]).await?;
+    validate_source(&args.source).map_err(ToolError::Refused)?;
+    let source = if args.source.trim().is_empty() { "" } else { args.source.as_str() };
+    let Some(version) = db::apps::save(&ctx.state.db, args.board_id, args.space_id, ctx.user(), source).await? else {
+        return refused("no such app space, or it's in the trash");
+    };
+    Ok(json!({
+        "version": version,
+        "url": ctx.url(format!("/boards/{}/s/{}", args.board_id, args.space_id)),
+    }))
+}
+
+#[derive(Deserialize)]
+struct AppDataArgs {
+    board_id: Uuid,
+    space_id: Uuid,
+    #[serde(default)]
+    prefix: String,
+}
+
+async fn get_app_data(ctx: &Ctx<'_>, args: AppDataArgs) -> ToolResult {
+    ctx.board(args.board_id, Need::Read).await?;
+    live_space(ctx, args.board_id, args.space_id, &[SpaceKind::App]).await?;
+    let entries = db::apps::list(&ctx.state.db, args.board_id, args.space_id, &args.prefix).await?;
+    Ok(json!({
+        "entries": entries.iter().map(|entry| json!({
+            "key": entry.key,
+            "value": serde_json::from_str::<Value>(&entry.value).unwrap_or(Value::Null),
+            "updated_at": entry.updated_at,
+            "updated_by": entry.updated_by.as_ref().and_then(|user| user.username.as_deref()),
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+// --- Diagrams -----------------------------------------------------------------
+
+const DIAGRAM_GUIDE: &str = "Adds a diagram to a diagram space: boxes and arrows, like draw.io. \
+Shapes: {id, kind, x, y, w, h, text}, where id is any short name you pick (\"api\", \"db\"), kind one of rect, rounded, ellipse, diamond (decisions), \
+parallelogram (input/output), cylinder (databases), note (a sticky note) or text (no outline), and x, y the top left in pixels, y going down; \
+w and h are optional (each kind has a default, about 140 by 70). Optional: fill and stroke as #rrggbb (light fills read best), text_size small, medium or large, bold. \
+Edges (arrows): {from, to, label}, where from and to are shape ids, or {x, y} for a loose end. Optional: arrow none, end (the default) or both; \
+routing elbow (right angles, the default) or straight; dashed; stroke. \
+Lay things out on a grid with room between them (60 to 100 pixels), flowing left to right or top to bottom; the editor snaps to 10.";
+
+#[derive(Deserialize)]
+struct ListDiagrams {
+    board_id: Uuid,
+    space_id: Option<Uuid>,
+}
+
+async fn list_diagrams(ctx: &Ctx<'_>, args: ListDiagrams) -> ToolResult {
+    ctx.board(args.board_id, Need::Read).await?;
+    let db = &ctx.state.db;
+    let spaces: Vec<Uuid> = match args.space_id {
+        Some(space) => vec![live_space(ctx, args.board_id, space, &[SpaceKind::Diagram]).await?.id],
+        None => db::spaces::list(db, args.board_id).await?.into_iter().filter(|s| s.kind == SpaceKind::Diagram).map(|s| s.id).collect(),
+    };
+    let mut diagrams = Vec::new();
+    for space in spaces {
+        for diagram in db::diagrams::list(db, args.board_id, space).await? {
+            diagrams.push(json!({
+                "id": diagram.id,
+                "space_id": diagram.space_id,
+                "title": diagram.title,
+                "shapes": diagram.doc.shapes.len(),
+                "edges": diagram.doc.edges.len(),
+                "updated_at": diagram.updated_at,
+            }));
+        }
+    }
+    Ok(json!({ "diagrams": diagrams }))
+}
+
+#[derive(Deserialize)]
+struct DiagramArgs {
+    board_id: Uuid,
+    diagram_id: Uuid,
+}
+
+async fn get_diagram(ctx: &Ctx<'_>, args: DiagramArgs) -> ToolResult {
+    ctx.board(args.board_id, Need::Read).await?;
+    let Some(diagram) = db::diagrams::find(&ctx.state.db, args.board_id, args.diagram_id).await? else {
+        return refused("no such diagram on this board");
+    };
+    let end = |end: &End| match end.shape {
+        Some(id) => json!(id),
+        None => json!({ "x": end.x, "y": end.y }),
+    };
+    Ok(json!({
+        "id": diagram.id,
+        "space_id": diagram.space_id,
+        "title": diagram.title,
+        "version": diagram.version,
+        "in_trash": diagram.trashed_at.is_some(),
+        "shapes": diagram.doc.shapes,
+        "edges": diagram.doc.edges.iter().map(|edge| json!({
+            "id": edge.id,
+            "from": end(&edge.from),
+            "to": end(&edge.to),
+            "label": edge.label,
+            "arrow": edge.arrow,
+            "routing": edge.routing,
+            "dashed": edge.dashed,
+            "stroke": edge.stroke,
+        })).collect::<Vec<_>>(),
+        "url": ctx.url(format!("/boards/{}/diagrams/{}", args.board_id, diagram.id)),
+    }))
+}
+
+/// A shape as an assistant writes it: any id, size optional.
+#[derive(Deserialize)]
+struct ShapeIn {
+    id: String,
+    kind: ShapeKind,
+    x: f64,
+    y: f64,
+    w: Option<f64>,
+    h: Option<f64>,
+    #[serde(default)]
+    text: String,
+    fill: Option<String>,
+    stroke: Option<String>,
+    #[serde(default)]
+    text_size: TextSize,
+    #[serde(default)]
+    bold: bool,
+}
+
+/// An arrow's end as an assistant writes it: a shape's id, or a point.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum EndIn {
+    Shape(String),
+    Point { x: f64, y: f64 },
+}
+
+#[derive(Deserialize)]
+struct EdgeIn {
+    id: Option<String>,
+    from: EndIn,
+    to: EndIn,
+    #[serde(default)]
+    label: String,
+    stroke: Option<String>,
+    #[serde(default)]
+    dashed: bool,
+    #[serde(default)]
+    arrow: Arrow,
+    #[serde(default)]
+    routing: Routing,
+}
+
+/// The drawing an assistant sent, with its ids made into real ones (kept
+/// where they already are, as from get_diagram), and checked.
+fn diagram_doc(shapes: Vec<ShapeIn>, edges: Vec<EdgeIn>) -> Result<DiagramDoc, ToolError> {
+    let mut ids: HashMap<String, Uuid> = HashMap::new();
+    let mut real = |id: &str| *ids.entry(id.to_owned()).or_insert_with(|| Uuid::parse_str(id).unwrap_or_else(|_| Uuid::new_v4()));
+    let mut doc = DiagramDoc::default();
+    let mut seen = HashSet::new();
+    for shape in shapes {
+        if !seen.insert(shape.id.clone()) {
+            return refused(format!("two shapes have the id {:?}", shape.id));
+        }
+        let (dw, dh) = shape.kind.default_size();
+        doc.shapes.push(Shape {
+            id: real(&shape.id),
+            kind: shape.kind,
+            x: shape.x,
+            y: shape.y,
+            w: shape.w.unwrap_or(dw),
+            h: shape.h.unwrap_or(dh),
+            text: shape.text,
+            fill: shape.fill.filter(|fill| !fill.is_empty()),
+            stroke: shape.stroke.filter(|stroke| !stroke.is_empty()),
+            text_size: shape.text_size,
+            bold: shape.bold,
+        });
+    }
+    for (i, edge) in edges.into_iter().enumerate() {
+        let mut end = |end: EndIn| -> Result<End, ToolError> {
+            match end {
+                EndIn::Point { x, y } => Ok(End::at(x, y)),
+                EndIn::Shape(id) if seen.contains(&id) => {
+                    let shape = doc.shape(real(&id)).expect("added above");
+                    Ok(End::on(shape))
+                }
+                EndIn::Shape(id) => refused(format!("edge {}: there's no shape with the id {id:?}", i + 1)),
+            }
+        };
+        let (from, to) = (end(edge.from)?, end(edge.to)?);
+        doc.edges.push(Edge {
+            id: edge.id.as_deref().map_or_else(Uuid::new_v4, &mut real),
+            from,
+            to,
+            label: edge.label,
+            stroke: edge.stroke.filter(|stroke| !stroke.is_empty()),
+            dashed: edge.dashed,
+            arrow: edge.arrow,
+            routing: edge.routing,
+        });
+    }
+    doc.validate().map_err(ToolError::Refused)?;
+    Ok(doc)
+}
+
+#[derive(Deserialize)]
+struct CreateDiagram {
+    board_id: Uuid,
+    space_id: Uuid,
+    title: String,
+    #[serde(default)]
+    shapes: Vec<ShapeIn>,
+    #[serde(default)]
+    edges: Vec<EdgeIn>,
+}
+
+async fn create_diagram(ctx: &Ctx<'_>, args: CreateDiagram) -> ToolResult {
+    ctx.board(args.board_id, Need::Write(Permission::Edit)).await?;
+    live_space(ctx, args.board_id, args.space_id, &[SpaceKind::Diagram]).await?;
+    let title = args.title.trim();
+    validate_diagram_title(title).map_err(ToolError::Refused)?;
+    let doc = diagram_doc(args.shapes, args.edges)?;
+    let Some(id) = db::diagrams::create(&ctx.state.db, args.board_id, args.space_id, ctx.user(), title, &doc).await? else {
+        return refused("that diagram space is gone or in the trash");
+    };
+    get_diagram(ctx, DiagramArgs { board_id: args.board_id, diagram_id: id }).await
+}
+
+#[derive(Deserialize)]
+struct UpdateDiagram {
+    board_id: Uuid,
+    diagram_id: Uuid,
+    version: Option<i32>,
+    title: Option<String>,
+    shapes: Vec<ShapeIn>,
+    edges: Vec<EdgeIn>,
+}
+
+async fn update_diagram(ctx: &Ctx<'_>, args: UpdateDiagram) -> ToolResult {
+    ctx.board(args.board_id, Need::Write(Permission::Edit)).await?;
+    let db = &ctx.state.db;
+    let doc = diagram_doc(args.shapes, args.edges)?;
+    let title = args.title.as_deref().map(str::trim).filter(|title| !title.is_empty());
+    if let Some(title) = title {
+        validate_diagram_title(title).map_err(ToolError::Refused)?;
+    }
+    let base = match args.version {
+        Some(version) => version,
+        None => match db::diagrams::version(db, args.board_id, args.diagram_id).await? {
+            Some(version) => version,
+            None => return refused("no such diagram on this board"),
+        },
+    };
+    match db::diagrams::save(db, args.board_id, args.diagram_id, base, &doc, ctx.user()).await? {
+        None => return refused("no such diagram, or it (or its space) is in the trash"),
+        Some(Saved::Behind { latest }) => {
+            return refused(format!(
+                "someone saved this diagram since version {base} (it's at version {} now); read it again with get_diagram and redo your change on that",
+                latest.version
+            ));
+        }
+        Some(Saved::Saved { .. }) => {}
+    }
+    if let Some(title) = title {
+        db::diagrams::rename(db, args.board_id, args.diagram_id, title).await?;
+    }
+    get_diagram(ctx, DiagramArgs { board_id: args.board_id, diagram_id: args.diagram_id }).await
+}
+
 // --- Schemas ------------------------------------------------------------------
 
 fn object(properties: Value, required: &[&str]) -> Value {
@@ -1180,5 +1601,104 @@ mod tests {
     fn bad_arguments_say_what_is_wrong() {
         let err = parse::<PageArgs>(&json!({ "board_id": "nope" })).err().unwrap();
         assert!(matches!(err, ToolError::Refused(message) if message.starts_with("bad arguments")));
+    }
+}
+
+fn shapes_schema() -> Value {
+    json!({
+        "type": "array",
+        "maxItems": MAX_SHAPES,
+        "items": {
+            "type": "object",
+            "properties": {
+                "id": { "type": "string", "description": "Any name, unique in the diagram, that edges use to point at it." },
+                "kind": { "type": "string", "enum": ["rect", "rounded", "ellipse", "diamond", "parallelogram", "cylinder", "note", "text"] },
+                "x": { "type": "number" },
+                "y": { "type": "number" },
+                "w": { "type": "number", "minimum": 4 },
+                "h": { "type": "number", "minimum": 4 },
+                "text": { "type": "string" },
+                "fill": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+                "stroke": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+                "text_size": { "type": "string", "enum": ["small", "medium", "large"] },
+                "bold": { "type": "boolean" },
+            },
+            "required": ["id", "kind", "x", "y"],
+        },
+    })
+}
+
+fn edges_schema() -> Value {
+    let end = json!({
+        "oneOf": [
+            { "type": "string", "description": "A shape's id." },
+            { "type": "object", "properties": { "x": { "type": "number" }, "y": { "type": "number" } }, "required": ["x", "y"] },
+        ],
+    });
+    json!({
+        "type": "array",
+        "maxItems": MAX_EDGES,
+        "items": {
+            "type": "object",
+            "properties": {
+                "id": { "type": "string" },
+                "from": end.clone(),
+                "to": end,
+                "label": { "type": "string" },
+                "arrow": { "type": "string", "enum": ["none", "end", "both"] },
+                "routing": { "type": "string", "enum": ["elbow", "straight"] },
+                "dashed": { "type": "boolean" },
+                "stroke": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+            },
+            "required": ["from", "to"],
+        },
+    })
+}
+
+#[cfg(test)]
+mod diagram_tests {
+    use super::*;
+
+    fn input(value: Value) -> (Vec<ShapeIn>, Vec<EdgeIn>) {
+        (serde_json::from_value(value["shapes"].clone()).unwrap(), serde_json::from_value(value["edges"].clone()).unwrap())
+    }
+
+    #[test]
+    fn assistants_name_shapes_their_own_way() {
+        let (shapes, edges) = input(json!({
+            "shapes": [
+                { "id": "api", "kind": "rounded", "x": 0, "y": 0, "text": "API" },
+                { "id": "db", "kind": "cylinder", "x": 240, "y": 0, "w": 90, "h": 100, "fill": "#dbe9fb" },
+            ],
+            "edges": [
+                { "from": "api", "to": "db", "label": "reads" },
+                { "from": "db", "to": { "x": 500, "y": 50 }, "arrow": "both", "routing": "straight" },
+            ],
+        }));
+        let doc = diagram_doc(shapes, edges).unwrap();
+        let (api, db) = (&doc.shapes[0], &doc.shapes[1]);
+        assert_eq!((api.w, api.h), ShapeKind::Rounded.default_size());
+        assert_eq!(doc.edges[0].from.shape, Some(api.id));
+        assert_eq!(doc.edges[0].to.shape, Some(db.id));
+        assert_eq!((doc.edges[1].to.shape, doc.edges[1].to.x), (None, 500.0));
+        assert_eq!((doc.edges[1].arrow, doc.edges[1].routing), (Arrow::Both, Routing::Straight));
+
+        // Real ids, as get_diagram gives them, are kept.
+        let id = Uuid::new_v4();
+        let (shapes, edges) = input(json!({ "shapes": [{ "id": id.to_string(), "kind": "rect", "x": 0, "y": 0 }], "edges": [] }));
+        assert_eq!(diagram_doc(shapes, edges).unwrap().shapes[0].id, id);
+    }
+
+    #[test]
+    fn bad_drawings_are_refused() {
+        let (shapes, edges) = input(json!({ "shapes": [{ "id": "a", "kind": "rect", "x": 0, "y": 0 }], "edges": [{ "from": "a", "to": "nope" }] }));
+        assert!(matches!(diagram_doc(shapes, edges), Err(ToolError::Refused(message)) if message.contains("nope")));
+        let (shapes, edges) = input(json!({
+            "shapes": [{ "id": "a", "kind": "rect", "x": 0, "y": 0 }, { "id": "a", "kind": "rect", "x": 9, "y": 9 }],
+            "edges": [],
+        }));
+        assert!(diagram_doc(shapes, edges).is_err());
+        let (shapes, edges) = input(json!({ "shapes": [{ "id": "a", "kind": "rect", "x": 0, "y": 0, "fill": "red" }], "edges": [] }));
+        assert!(diagram_doc(shapes, edges).is_err());
     }
 }

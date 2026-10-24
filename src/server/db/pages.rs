@@ -112,7 +112,7 @@ pub async fn create(
                 (SELECT COALESCE(max(position), -1) + 1 FROM board_pages
                  WHERE space_id = $2 AND parent_id IS NOT DISTINCT FROM $3 AND trashed_at IS NULL)
          WHERE EXISTS (SELECT 1 FROM spaces
-                       WHERE id = $2 AND board_id = $1 AND kind <> 'todo' AND trashed_at IS NULL)
+                       WHERE id = $2 AND board_id = $1 AND kind IN ('pages', 'wiki', 'study') AND trashed_at IS NULL)
            AND ($3::uuid IS NULL
                 OR EXISTS (SELECT 1 FROM board_pages WHERE id = $3 AND space_id = $2 AND trashed_at IS NULL))
          RETURNING id",

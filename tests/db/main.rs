@@ -13,15 +13,18 @@
 
 mod account;
 mod api_tokens;
+mod apps;
 mod boards;
 mod channels;
 mod conversations;
+mod diagrams;
 mod email_verifications;
 mod friends;
 mod inbox;
 mod interests;
 mod link_sites;
 mod meetings;
+mod oauth;
 mod pages;
 mod people;
 mod password_resets;

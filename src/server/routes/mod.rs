@@ -2,7 +2,8 @@
 //! container healthcheck (needs a real 503), the sign-in redirects and forms,
 //! `/` (a redirect to your last board or Discover), avatar uploads, and
 //! serving uploaded images (post and board pictures) and link icons, and
-//! the MCP endpoint (`server::mcp`).
+//! the MCP endpoint (`server::mcp`) and OAuth for its clients
+//! (`server::oauth`).
 use axum::{
     Router,
     http::{HeaderValue, header},
@@ -30,6 +31,7 @@ pub fn router() -> Router<AppState> {
         .merge(board_images::router())
         .merge(link_icons::router())
         .merge(crate::server::mcp::router())
+        .merge(crate::server::oauth::router())
 }
 
 /// An image we stored (see `server::images`). Its URL never serves other

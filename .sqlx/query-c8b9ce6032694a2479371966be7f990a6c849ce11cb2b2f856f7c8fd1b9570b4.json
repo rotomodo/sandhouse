@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"keys!\", COALESCE(sum(octet_length(value::text)), 0)::bigint AS \"bytes!\"\n           FROM space_app_data WHERE space_id = $1 AND key <> $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "keys!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "bytes!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "c8b9ce6032694a2479371966be7f990a6c849ce11cb2b2f856f7c8fd1b9570b4"
+}

@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE oauth_requests SET approved_at = now(), code_hash = $3, access = $4, board_ids = $5\n         WHERE id = $1 AND user_id = $2 AND approved_at IS NULL\n           AND created_at > now() - make_interval(mins => $6::float8::int)\n         RETURNING client_id, redirect_uri, state",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "client_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "redirect_uri",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "state",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bytea",
+        "Text",
+        "UuidArray",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "3250b13cdf7b9badfc4337745bfb1c8246d16fd4e6c3db94e9d7ea1d7df50782"
+}

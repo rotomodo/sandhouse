@@ -1,17 +1,20 @@
 //! Types that cross the wire between the server and the browser. Everything
 //! here compiles to wasm, so no sqlx, tokio or axum.
 pub mod account;
+pub mod app;
 pub mod auth;
 pub mod board;
 pub mod channel;
 pub mod contact;
 pub mod conversation;
+pub mod diagram;
 pub mod discovery;
 pub mod event;
 pub mod friend;
 pub mod health;
 pub mod inbox;
 pub mod meeting;
+pub mod oauth;
 pub mod onboarding;
 pub mod order;
 pub mod page;

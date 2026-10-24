@@ -7,9 +7,10 @@
 //! here streams or calls back. `GET` and `DELETE` answer 405, which tells
 //! clients exactly that.
 //!
-//! Every request carries a personal access token
-//! (`Authorization: Bearer sh_pat_…`, made on the account page;
-//! `db::api_tokens`). What a call may do is the least of:
+//! Every request carries a token (`Authorization: Bearer …`): a personal
+//! one made on the account page (`sh_pat_…`, `db::api_tokens`), or one an
+//! app got through OAuth (`sh_oat_…`, `server::oauth`), checked the same
+//! way. What a call may do is the least of:
 //!
 //! - the token: read only or read and write, all the user's boards or some;
 //! - the board: MCP is off until its settings turn it on;
@@ -32,6 +33,7 @@ use serde_json::{Value, json};
 use crate::server::{
     auth::session::hash_token,
     db::{self, api_tokens::Bearer},
+    oauth,
     state::AppState,
 };
 
@@ -94,10 +96,15 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
     }
 }
 
-/// The token's user, or the 401 that tells a client to sign in.
+/// The token's user, or the 401 that tells a client to sign in. The
+/// challenge points at our OAuth metadata (RFC 9728), which is how clients
+/// like Claude find where to send the user (`server::oauth`).
 async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<Bearer, Response> {
-    let unauthorized = |message: &'static str| {
-        let challenge = format!(r#"Bearer realm="SandHouse", error="invalid_token", error_description="{message}""#);
+    let metadata = oauth::resource_metadata_url(state);
+    let unauthorized = |message: &'static str, sent_one: bool| {
+        // No `error` when no token came at all (RFC 6750, section 3.1).
+        let error = if sent_one { format!(r#", error="invalid_token", error_description="{message}""#) } else { String::new() };
+        let challenge = format!(r#"Bearer realm="SandHouse", resource_metadata="{metadata}", scope="mcp:read mcp:write"{error}"#);
         let challenge = HeaderValue::from_str(&challenge).unwrap_or(HeaderValue::from_static("Bearer"));
         (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, challenge)], message).into_response()
     };
@@ -108,11 +115,14 @@ async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<Bearer, R
         .map(str::trim)
         .filter(|token| !token.is_empty());
     let Some(token) = token else {
-        return Err(unauthorized("send a personal access token from your SandHouse account page as a Bearer token"));
+        return Err(unauthorized(
+            "sign in through your MCP client, or send a personal access token from your SandHouse account page as a Bearer token",
+            false,
+        ));
     };
     match db::api_tokens::authenticate(&state.db, &hash_token(token)).await {
         Ok(Some(bearer)) => Ok(bearer),
-        Ok(None) => Err(unauthorized("that token isn't valid: it may have been revoked or have expired")),
+        Ok(None) => Err(unauthorized("that token isn't valid: it may have been revoked or have expired", true)),
         Err(err) => {
             tracing::error!("checking an MCP token: {err}");
             Err((StatusCode::INTERNAL_SERVER_ERROR, "internal error").into_response())

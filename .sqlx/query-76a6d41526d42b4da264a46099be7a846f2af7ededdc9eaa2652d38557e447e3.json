@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.id, g.space_id, g.title, g.doc AS \"doc: Json<DiagramDoc>\", g.updated_at,\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM diagrams g\n           LEFT JOIN users u ON u.id = g.updated_by\n           WHERE g.board_id = $1 AND g.space_id = $2 AND g.trashed_at IS NULL\n           ORDER BY g.position, g.created_at, g.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "doc: Json<DiagramDoc>",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 4,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "u_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "u_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "u_avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "76a6d41526d42b4da264a46099be7a846f2af7ededdc9eaa2652d38557e447e3"
+}

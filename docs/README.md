@@ -15,13 +15,15 @@ second doc of a new kind shows up.
   - [Testing](guides/testing.md): unit tests, and database tests against
     throwaway Postgres databases.
   - [Board spaces and roles](guides/spaces-and-roles.md): what a board
-    holds (pages, todo boards, wikis, study, meetings), who may do what,
-    and how to add a kind of space or gate something by role.
+    holds (pages, todo boards, wikis, study, diagrams, custom apps,
+    meetings), who may do what, and how to add a kind of space or gate
+    something by role.
   - [Board settings](guides/board-settings.md): the settings page's tabs,
     how a board looks, who can find and join it, posts about it, deleting
     it.
   - [MCP](guides/mcp.md): the MCP server for AI assistants and other
-    tools, access tokens, who may do what through it, and adding a tool.
+    tools, signing in with OAuth, access tokens, who may do what through
+    it, adding a tool, and the Claude plugin.
   - [Voice channels](guides/voice.md): how calls go browser to browser,
     what the server passes between them, relays, and trying it locally.
   - [Admins and moderation](guides/admin.md): making someone an admin,

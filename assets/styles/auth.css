@@ -13,3 +13,14 @@
 .auth-legal a { color: inherit; text-decoration: underline; }
 .auth-forgot { align-self: flex-end; font-size: 13px; color: var(--accent); }
 .auth-lead { margin: 0; text-align: center; font-size: 14px; color: var(--muted); }
+
+/* The OAuth consent page (`ui::pages::oauth`): a little wider than sign-in,
+   the app and where it redirects first, then what it may do. */
+.oauth-consent { max-width: 440px; padding-inline: 16px; }
+.oauth-app { display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--text-2); }
+.oauth-app p { margin: 0; }
+.oauth-redirect strong { color: var(--text); overflow-wrap: anywhere; }
+.oauth-warning { padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); }
+.oauth-form { gap: 16px; }
+.oauth-actions { display: flex; gap: 8px; }
+.oauth-actions .button { flex: 1; padding-block: 10px; }

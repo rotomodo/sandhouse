@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE api_tokens SET revoked_at = now() WHERE token_hash = $1 AND kind = 'oauth' AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b4a3a23eed3d94da3443885aab6d0d5a9c8ceb6f23f3be1c3ac8518b5671f7a"
+}

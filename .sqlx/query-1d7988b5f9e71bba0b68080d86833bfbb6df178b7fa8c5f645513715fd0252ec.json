@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.id, g.space_id, s.title AS space_title, g.title, g.trashed_at AS \"trashed_at!\",\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM diagrams g\n           JOIN spaces s ON s.id = g.space_id\n           LEFT JOIN users u ON u.id = g.trashed_by\n           WHERE g.board_id = $1 AND g.trashed_at IS NOT NULL AND s.trashed_at IS NULL\n           ORDER BY g.trashed_at DESC, g.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "space_title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "trashed_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "u_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "u_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "u_avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "1d7988b5f9e71bba0b68080d86833bfbb6df178b7fa8c5f645513715fd0252ec"
+}

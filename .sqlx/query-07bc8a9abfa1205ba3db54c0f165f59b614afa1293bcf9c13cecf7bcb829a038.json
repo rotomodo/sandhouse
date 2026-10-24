@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.grant_id, r.used_at, g.client_id,\n                  (r.expires_at > now()) AS \"live!\", (u.suspended_at IS NULL) AS \"active!\"\n           FROM oauth_refresh_tokens r\n           JOIN oauth_grants g ON g.id = r.grant_id\n           JOIN users u ON u.id = g.user_id\n           WHERE r.token_hash = $1\n           FOR UPDATE OF r",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "grant_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "used_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "client_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "live!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "active!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "07bc8a9abfa1205ba3db54c0f165f59b614afa1293bcf9c13cecf7bcb829a038"
+}

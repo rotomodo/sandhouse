@@ -35,6 +35,7 @@ use crate::{
         },
         db,
         error::ApiError,
+        oauth,
         state::AppState,
     },
 };
@@ -195,7 +196,12 @@ async fn google_callback(
     let session_jar = start_session(&state, session_jar, user.id).await?;
     tracing::info!(user_id = %user.id, "signed in with Google");
 
-    Ok((flow_jar, session_jar, Redirect::to(landing(&state, &user).await?)))
+    let (session_jar, back) = oauth::take_return(session_jar);
+    let to = match back {
+        Some(back) => back,
+        None => landing(&state, &user).await?.to_owned(),
+    };
+    Ok((flow_jar, session_jar, Redirect::to(&to)))
 }
 
 /// A fresh session for `user_id`, replacing whatever cookie the browser had,
@@ -256,7 +262,13 @@ async fn register(
         tracing::error!(user_id = %user.id, "storing a verification link failed: {err}");
     }
 
-    Ok((jar, Redirect::to(landing(&state, &user).await?)))
+    // Signed up to connect an app: back to that, and onboarding next time.
+    let (jar, back) = oauth::take_return(jar);
+    let to = match back {
+        Some(back) => back,
+        None => landing(&state, &user).await?.to_owned(),
+    };
+    Ok((jar, Redirect::to(&to)))
 }
 
 #[derive(Deserialize)]
@@ -365,9 +377,15 @@ async fn login(
 
     let jar = start_session(&state, jar, user_id).await?;
     tracing::info!(%user_id, "signed in with a password");
-    // Someone who signed up and left before finishing onboarding gets it now.
-    let to = if db::interests::onboarded(&state.db, user_id).await? { "/" } else { "/welcome" };
-    Ok((jar, Redirect::to(to)))
+    // Signing in to connect an app goes back to that; otherwise, someone
+    // who signed up and left before finishing onboarding gets it now.
+    let (jar, back) = oauth::take_return(jar);
+    let to = match back {
+        Some(back) => back,
+        None if db::interests::onboarded(&state.db, user_id).await? => "/".to_owned(),
+        None => "/welcome".to_owned(),
+    };
+    Ok((jar, Redirect::to(&to)))
 }
 
 /// Posted by a plain form, so sign-out works before the wasm has loaded;

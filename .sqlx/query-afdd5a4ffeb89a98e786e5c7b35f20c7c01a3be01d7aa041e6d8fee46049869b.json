@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE diagrams SET trashed_at = NULL, trashed_by = NULL\n         WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "afdd5a4ffeb89a98e786e5c7b35f20c7c01a3be01d7aa041e6d8fee46049869b"
+}

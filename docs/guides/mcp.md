@@ -1,8 +1,8 @@
 # MCP
 
 How AI assistants and other tools work in boards over the Model Context
-Protocol: the endpoint, tokens, who may do what, the tools, and adding
-one. Board permissions are in
+Protocol: the endpoint, signing in (OAuth) and tokens, who may do what, the
+tools, adding one, and the Claude plugin. Board permissions are in
 [Board spaces and roles](spaces-and-roles.md#roles-and-permissions).
 
 ## The pieces
@@ -15,6 +15,10 @@ one. Board permissions are in
 | Making tokens | Account → Access tokens (`ui/pages/account/tokens.rs`, `/account/tokens`) |
 | The board's switch and who can use it | Board settings → MCP (`ui/pages/board/settings/mcp.rs`) |
 | Tables | `boards.mcp_enabled`, `api_tokens` (`migrations/20261025000005_mcp.sql`) |
+| OAuth: discovery, registration, sign-in, tokens | `src/server/oauth.rs`, `src/server/db/oauth.rs`, `models::oauth` |
+| The consent page, and connected apps | `ui/pages/oauth.rs` (`/oauth/consent/<id>`), Account → Access tokens |
+| OAuth tables | `oauth_clients`, `oauth_requests`, `oauth_grants`, `oauth_refresh_tokens`, `api_tokens.grant_id` (`migrations/20261026000001_oauth.sql`) |
+| Claude Code plugin | `integrations/claude/` |
 
 ## The endpoint
 
@@ -38,11 +42,22 @@ curl -s "$PUBLIC_URL/mcp" -H "Authorization: Bearer $TOKEN" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_boards","arguments":{}}}'
 ```
 
-Connecting Claude Code:
+Connecting Claude Code, which signs in through OAuth (run `/mcp` and pick
+the server):
+
+```sh
+claude mcp add --transport http sandhouse "$PUBLIC_URL/mcp"
+```
+
+or with a personal token, for scripts and clients without OAuth:
 
 ```sh
 claude mcp add --transport http sandhouse "$PUBLIC_URL/mcp" --header "Authorization: Bearer $TOKEN"
 ```
+
+In Claude on the web or desktop: Settings → Connectors → Add custom
+connector, with `$PUBLIC_URL/mcp`. Hosted Claude has to reach the server,
+so not `localhost`.
 
 ## Tokens
 
@@ -57,7 +72,8 @@ account page and shown once. Only a SHA-256 of each is stored
 - **expiry**: 30, 90 or 365 days, or never.
 
 A missing, revoked or expired token, or one whose user is suspended, gets
-`401` with a `WWW-Authenticate: Bearer` challenge. `last_used_at` is
+`401` with a `WWW-Authenticate: Bearer` challenge naming the OAuth
+metadata (`resource_metadata`), which is how clients know to sign in. `last_used_at` is
 written at most once a minute. Twenty live tokens per person.
 
 ## Who may do what
@@ -87,13 +103,18 @@ Every change is logged with the tool, user and token.
 Read: `list_boards` (what the token can do on each board), `get_board`
 (spaces with their ids, members, your permissions), `search` (pages and
 work items), `list_pages`, `read_page`, `list_work_items`,
-`get_work_item`, `list_decks`, `get_deck`, `list_meetings`.
+`get_work_item`, `list_decks`, `get_deck`, `list_meetings`,
+`list_diagrams`, `get_diagram`, `get_app` (a custom app's HTML),
+`get_app_data`.
 
 Write: `create_space`, `create_page`, `update_page` (replace or append;
 each save is a revision), `trash_page`, `create_work_item` (notifies the
 board, like the app), `update_work_item` (assign by username),
 `trash_work_item`, `create_deck` (with cards), `add_cards`,
-`update_card`, `delete_card`.
+`update_card`, `delete_card`, `create_diagram` and `update_diagram`
+(shapes take any id the assistant picks; an update with `version` is
+refused if someone saved since), `set_app` (writes a custom app's HTML;
+needs `spaces.manage`, like the app's own editor).
 
 Not yet: meetings (scheduling, RSVPs), restoring from the trash, moving
 pages, channels and chat, and anything in a board's settings. Settings stay
@@ -115,19 +136,65 @@ in the app on purpose.
 4. The list above, and `TokenAccess::description` if what a token can do
    reads differently.
 
-## OAuth (later)
+## OAuth
 
-Clients like Claude.ai's connectors prefer OAuth to pasted tokens. The
-table is ready for it: `api_tokens.kind` is `personal` or `oauth`, with
-`client_id` for the client an OAuth token was issued to, so OAuth tokens
-would authenticate through the same `db::api_tokens::authenticate` and
-checks. What's missing, none of it advertised yet:
+Clients like Claude connect with the server's address alone: they sign the
+user in here and get tokens they renew themselves. It's OAuth 2.1 as the MCP
+spec has it, in `server::oauth` (whose header walks through the flow):
 
-- `/.well-known/oauth-protected-resource` (RFC 9728) pointing at the
-  authorization server, and `resource_metadata` in the `401` challenge;
-- `/.well-known/oauth-authorization-server` (RFC 8414), dynamic client
-  registration (RFC 7591) or a fixed client list, an authorization
-  endpoint with a consent page (which boards, read or write) and PKCE, and
-  a token endpoint issuing short-lived `oauth` tokens with refresh tokens;
-- a list of connected apps on the account page beside the tokens, to
-  revoke them.
+| Route | What it is |
+|---|---|
+| `GET /.well-known/oauth-protected-resource` (and `…/mcp`) | RFC 9728: this resource (`$PUBLIC_URL/mcp`) and its authorization server (`$PUBLIC_URL`) |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414: the endpoints below, PKCE S256, public clients only |
+| `POST /oauth/register` | RFC 7591 registration, open to anyone; 300 an hour all told |
+| `GET /oauth/authorize` | Checks the request, sends signed-out people to sign in and back, then to the consent page |
+| `/oauth/consent/<id>` | The consent page: the app, where it redirects, read or write, which boards |
+| `POST /api/oauth/consent` | The consent form; redirects to the app with a code, or `access_denied` |
+| `POST /oauth/token` | `authorization_code` (with PKCE) and `refresh_token` grants |
+| `POST /oauth/revoke` | RFC 7009 |
+
+What it gives out:
+
+- **A grant** (`oauth_grants`) per "Allow": the access and boards picked,
+  like a personal token's. Account → Access tokens lists them as connected
+  apps; disconnecting deletes the grant and everything it issued.
+- **Access tokens**, `sh_oat_…`, an hour long, stored in `api_tokens` with
+  `kind = 'oauth'` and their `grant_id`, so `/mcp` checks them like any
+  token. They don't count toward the 20 personal tokens or show in that list.
+- **Refresh tokens**, `sh_ort_…`, 90 days unused, each good once: refreshing
+  hands out a new pair. A code or refresh token used twice means it leaked,
+  so the grant is deleted and the app has to sign in again.
+
+Things to keep true:
+
+- **Redirect URIs are the only thing about a client we trust.** Registration
+  takes https anywhere, http only to `localhost`/`127.0.0.1`/`[::1]`, or an
+  app's own scheme (`cursor://`), never `javascript:`, `data:` and the like.
+  `authorize` matches them exactly, except a loopback one's port (RFC 8252).
+  Until both the client and its redirect URI check out, errors are a page
+  here, never a redirect.
+- **Names are what the app says.** The consent page shows where it redirects
+  beside the name, and warns when that's this computer.
+- **The consent page can't be framed** (`server::no_framing_oauth`), and its
+  form only takes posts from our own origin, signed in.
+- **Sign-in comes back.** `authorize` keeps its URL in the `ant_oauth_return`
+  cookie for someone signed out; the sign-in routes go there next
+  (`oauth::take_return`, which only accepts `/oauth/authorize?…`).
+- **Pruning** (with the daily event pruning): sign-ins over a day old,
+  expired tokens, and clients nobody approved within a day. Approved
+  clients stay, since apps keep their client_id.
+
+Not yet: Client ID Metadata Documents, the newer way to register (the
+client_id is a URL we'd fetch, which needs SSRF care). Clients that support
+them fall back to registering while we don't advertise
+`client_id_metadata_document_supported`.
+
+## The Claude plugin
+
+`integrations/claude/` is a Claude Code plugin marketplace, laid out to be
+its own repository: the `sandhouse` plugin's `.mcp.json` points at
+`https://sandhouse.app/mcp` (or `SANDHOUSE_MCP_URL`), and its skills teach
+Claude to write into spaces (`sandhouse`, loaded on its own) and run
+`/sandhouse:draft-page`, `write-wiki`, `study-deck` and `plan-work`. When a
+tool's arguments or limits change, check those skills still say the right
+thing; `claude plugin validate integrations/claude` checks the manifests.

@@ -15,6 +15,8 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 | todo  | Todo board | `work_items`, as a list or a kanban     | `board/work_items.rs`       |
 | wiki  | Wiki       | `board_pages`, read like a docs site    | `board/wiki.rs`, `pages/public_wiki.rs` |
 | study | Study      | `study_decks` and their cards, plus notes in `board_pages` | `board/study/` |
+| diagram | Diagrams | `diagrams`, each a canvas of shapes and arrows (JSON) | `board/diagram/` |
+| app   | Custom app | `space_apps` (one HTML file) and `space_app_data` (what it keeps) | `board/app.rs` |
 
 A board can have several spaces of one kind. `/boards/<id>/s/<space>` shows
 any space; `board/space.rs` picks the component by kind.
@@ -22,7 +24,7 @@ any space; `board/space.rs` picks the component by kind.
 Things to keep true:
 
 - **Contents point at their space and their board.** `work_items`,
-  `board_pages` and `study_decks` have `space_id NOT NULL` with a composite
+  `board_pages`, `study_decks`, `diagrams` and `space_apps` have `space_id NOT NULL` with a composite
   foreign key `(space_id, board_id) REFERENCES spaces (id, board_id)`, so a
   row can't sit in another board's space. Writes still check the space's
   kind and that it isn't in the trash (see `db::pages::create`,
@@ -50,6 +52,75 @@ Things to keep true:
    to say it.
 4. Add its component and a match arm in `SpacePage`.
 5. Add a row to the table above.
+
+## Diagram spaces
+
+A diagram space holds diagrams (`models::diagram`, `db::diagrams`), each
+one canvas: shapes (boxes, ellipses, decisions, databases, sticky notes,
+text) and arrows between them, stored whole in `diagrams.doc` (JSONB).
+The editor is `board/diagram/editor.rs`; drawing, shared with the
+thumbnails, is `canvas.rs`. Things to keep true:
+
+- **Saves are over a version.** `diagrams.version` goes up on every save,
+  and `db::diagrams::save` only writes over the version the browser
+  started from. Otherwise it answers `Saved::Behind` with the latest, the
+  browser merges (`DiagramDoc::merge`: shape by shape and arrow by arrow,
+  what I touched mine, the rest theirs) and saves again. While nothing's
+  waiting to save, the editor checks `diagram_version` every few seconds
+  and merges in what others saved the same way. Anything else that writes
+  a diagram (the MCP tools) goes through `save` too.
+- **Arrows stick to shapes by id.** An end with `shape` set follows the
+  shape; `DiagramDoc::remove` and `merge` drop arrows whose shape is
+  gone, and `validate` refuses one that points nowhere.
+- **The browser makes the ids** (`Uuid::new_v4`, uuid's `v4` and `js`
+  features), so a shape keeps its id from the moment it's drawn, and
+  merges can match it.
+- **One check for both sides.** `DiagramDoc::validate` (sizes, counts,
+  colors as `#rrggbb`, finite numbers) runs in the browser before saving
+  and on the server before writing.
+- **Who may:** any member looks; `Permission::Edit` draws, renames and
+  copies; `Permission::Delete` trashes, restores and deletes.
+
+MCP clients get `list_diagrams`, `get_diagram`, `create_diagram` and
+`update_diagram`, where shapes take any id the assistant likes
+(`"api"`, `"db"`) and arrows point at those (`tools::diagram_doc`).
+
+## App spaces
+
+A board's own small web app: one HTML file (`space_apps.source`, up to
+512 KB), written in the space's editor by someone with
+`Permission::Spaces`, or by an AI assistant through MCP (`set_app`). It's
+code that runs for everyone who opens the space, which is why writing it is
+a space setting and not content. Things to keep true:
+
+- **The frame is sandboxed without `allow-same-origin`** (`board/app.rs`,
+  `SANDBOX`). That gives it an opaque origin: it can't read our cookies,
+  our page or `localStorage`, and requests it makes to our API go
+  signed out. Never add `allow-same-origin` or `allow-top-navigation`;
+  with the first, the app would be running as the site. The HTML goes in
+  `srcdoc`, so there's no URL on our origin that serves it.
+- **All it reaches is `sandhouse`** (`models::app::BRIDGE`, put at the
+  top of the HTML by `with_bridge`), which posts messages to the page.
+  `board/app.js` takes only messages whose `source` is the frame, passes
+  them to `serve` in `app.rs`, which calls the server functions in
+  `api::apps` as the viewer, and posts the answer back. So what an app can
+  do is what its viewer may do: members read, `Permission::Edit` writes.
+  - `get(key)`, `set(key, value)`, `delete(key)`, `list(prefix)`: JSON
+    values by key (`space_app_data`), shared by the board. Values cross
+    the wire as JSON text, parsed on the server (`serde_json` is
+    server-only).
+  - `me()` (`{ id, username, canEdit }`), `board()` (`{ id, name }`).
+  - `onChange(callback)`: the page checks `app_data_stamp` (key count and
+    last change) every 4 seconds while the space is open, and on a change
+    sends every entry.
+- **A bar above the frame** says it's the board's own app and can't see
+  your account, since an app can draw anything, a sign-in form included.
+- **Limits** (`models::app`, and `CHECK`s on the tables): keys up to 200
+  characters, values up to 64 KB of JSON, 2,000 keys and 4 MB per app
+  (`db::apps::set`, which locks the space so two sets can't both slip
+  under).
+- **Trash:** the app and its data go with the space and come back with
+  it; deleting the space deletes them (`ON DELETE CASCADE`).
 
 ## Meetings
 

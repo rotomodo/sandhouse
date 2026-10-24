@@ -42,6 +42,9 @@ pub struct AppState {
     /// Contact form messages in the last hour, per signed-in sender, with
     /// everyone signed out under `None` (see `api::contact`).
     pub contact_limit: Arc<HourlyLimit<Option<Uuid>>>,
+    /// OAuth clients registered in the last hour, all together (see
+    /// `server::oauth::register`).
+    pub oauth_register_limit: Arc<HourlyLimit<()>>,
     /// Voice calls in progress, for passing WebRTC setup between browsers.
     pub voice: Arc<VoiceHub>,
     /// The STUN and TURN servers voice calls use (VOICE_STUN_URLS and

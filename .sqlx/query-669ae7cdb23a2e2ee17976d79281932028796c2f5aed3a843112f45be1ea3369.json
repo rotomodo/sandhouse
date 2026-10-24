@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM oauth_grants WHERE id IN (SELECT grant_id FROM oauth_refresh_tokens WHERE token_hash = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "669ae7cdb23a2e2ee17976d79281932028796c2f5aed3a843112f45be1ea3369"
+}

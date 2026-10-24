@@ -648,4 +648,19 @@ FROM board_meetings m
 WHERE m.id = '5eed0013-0000-4000-8000-000000000002'
 ON CONFLICT DO NOTHING;
 
+
+-- A diagram space on the puzzle game's board, with its scene flow.
+INSERT INTO spaces (id, board_id, kind, title, emoji, position, created_by, created_at) VALUES
+    ('5eed0020-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', 'diagram',
+     'Game design', NULL, 11, '5eed0000-0000-4000-8000-000000000001', now() - interval '20 hours')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO diagrams (id, board_id, space_id, title, doc, version, position, created_by, updated_by, created_at, updated_at) VALUES
+    ('5eed0021-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001',
+     '5eed0020-0000-4000-8000-000000000001', 'Scene flow',
+     '{"shapes": [{"id": "5eed0022-0000-4000-8000-000000000001", "kind": "rounded", "x": 0, "y": 40, "w": 140, "h": 60, "text": "Title screen", "fill": "#dbe9fb", "bold": true}, {"id": "5eed0022-0000-4000-8000-000000000002", "kind": "rect", "x": 220, "y": 40, "w": 140, "h": 60, "text": "Level select"}, {"id": "5eed0022-0000-4000-8000-000000000003", "kind": "rect", "x": 440, "y": 40, "w": 140, "h": 60, "text": "Level (two players)"}, {"id": "5eed0022-0000-4000-8000-000000000004", "kind": "diamond", "x": 450, "y": 170, "w": 120, "h": 90, "text": "Solved?"}, {"id": "5eed0022-0000-4000-8000-000000000005", "kind": "rounded", "x": 660, "y": 185, "w": 140, "h": 60, "text": "Next level", "fill": "#d7f2df"}, {"id": "5eed0022-0000-4000-8000-000000000006", "kind": "cylinder", "x": 245, "y": 170, "w": 90, "h": 100, "text": "Save data"}, {"id": "5eed0022-0000-4000-8000-000000000007", "kind": "note", "x": 660, "y": 20, "w": 160, "h": 110, "text": "Both players have to stand on their plates at once to open the door."}], "edges": [{"id": "5eed0023-0000-4000-8000-000000000001", "from": {"shape": "5eed0022-0000-4000-8000-000000000001", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0000-4000-8000-000000000002", "x": 0, "y": 0}, "label": "Play"}, {"id": "5eed0023-0000-4000-8000-000000000002", "from": {"shape": "5eed0022-0000-4000-8000-000000000002", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0000-4000-8000-000000000003", "x": 0, "y": 0}}, {"id": "5eed0023-0000-4000-8000-000000000003", "from": {"shape": "5eed0022-0000-4000-8000-000000000003", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0000-4000-8000-000000000004", "x": 0, "y": 0}}, {"id": "5eed0023-0000-4000-8000-000000000004", "from": {"shape": "5eed0022-0000-4000-8000-000000000004", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0000-4000-8000-000000000005", "x": 0, "y": 0}, "label": "yes"}, {"id": "5eed0023-0000-4000-8000-000000000005", "from": {"shape": "5eed0022-0000-4000-8000-000000000004", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0000-4000-8000-000000000002", "x": 0, "y": 0}, "label": "no, retry", "dashed": true}, {"id": "5eed0023-0000-4000-8000-000000000006", "from": {"shape": "5eed0022-0000-4000-8000-000000000002", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0000-4000-8000-000000000006", "x": 0, "y": 0}, "arrow": "both", "dashed": true, "routing": "straight"}]}'::jsonb,
+     1, 0, '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001',
+     now() - interval '20 hours', now() - interval '19 hours')
+ON CONFLICT DO NOTHING;
+
 COMMIT;

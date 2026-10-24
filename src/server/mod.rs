@@ -9,6 +9,7 @@ pub mod hourly_limit;
 pub mod link_icons;
 pub mod mail;
 pub mod mcp;
+pub mod oauth;
 pub mod routes;
 pub mod state;
 pub mod voice;
@@ -61,13 +62,15 @@ pub async fn state() -> anyhow::Result<AppState> {
         link_icons: IconClient::new()?,
         embedder,
         contact_limit: Default::default(),
+        oauth_register_limit: Default::default(),
         voice: Default::default(),
         ice_servers: Arc::new(voice::ice_servers_from_env()),
         public_url,
     })
 }
 
-/// Deletes events past their retention, once a day.
+/// Deletes events past their retention, and OAuth leftovers (abandoned
+/// sign-ins, expired tokens, apps nobody approved), once a day.
 fn spawn_event_pruning(db: sqlx::PgPool) {
     tokio::spawn(async move {
         loop {
@@ -75,6 +78,11 @@ fn spawn_event_pruning(db: sqlx::PgPool) {
                 Ok(0) => {}
                 Ok(count) => tracing::info!(count, "pruned old events"),
                 Err(err) => tracing::warn!("pruning events: {err}"),
+            }
+            match db::oauth::prune(&db).await {
+                Ok(0) => {}
+                Ok(count) => tracing::info!(count, "pruned old OAuth rows"),
+                Err(err) => tracing::warn!("pruning OAuth rows: {err}"),
             }
             tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
         }
@@ -107,6 +115,21 @@ fn spawn_meeting_reminders(db: sqlx::PgPool) {
 /// `Extension`.
 pub fn router(app: Router, state: AppState) -> Router {
     app.merge(routes::router().with_state(state.clone()))
+        .layer(axum::middleware::from_fn(no_framing_oauth))
         .layer(Extension(state))
         .layer(TraceLayer::new_for_http())
+}
+
+/// The OAuth pages (`/oauth/authorize`, the consent page) can't be shown in
+/// another site's frame, where a click could be tricked into "Allow".
+async fn no_framing_oauth(request: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    use axum::http::{HeaderValue, header};
+    let oauth = request.uri().path().starts_with("/oauth/");
+    let mut response = next.run(request).await;
+    if oauth {
+        let headers = response.headers_mut();
+        headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+        headers.entry(header::CONTENT_SECURITY_POLICY).or_insert(HeaderValue::from_static("frame-ancestors 'none'"));
+    }
+    response
 }

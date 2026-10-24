@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.space_id, a.source, a.version, a.updated_at,\n                  u.id AS \"u_id?\", u.username AS \"u_username?\", u.avatar_url AS u_avatar_url\n           FROM space_apps a\n           JOIN spaces s ON s.id = a.space_id\n           LEFT JOIN users u ON u.id = a.updated_by\n           WHERE s.board_id = $1 AND s.id = $2 AND s.kind = 'app' AND s.trashed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "source",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "version",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "u_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "u_username?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "u_avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "56790f50960fdfb3d9291af89ddb3fe9631f419c631fbe2e9700d06108c83bbc"
+}

@@ -15,15 +15,18 @@
 use dioxus::prelude::*;
 
 pub mod account;
+pub mod apps;
 pub mod admin;
 pub mod boards;
 pub mod channels;
 pub mod contact;
 pub mod conversations;
+pub mod diagrams;
 pub mod events;
 pub mod friends;
 pub mod inbox;
 pub mod meetings;
+pub mod oauth;
 pub mod onboarding;
 pub mod pages;
 pub mod people;

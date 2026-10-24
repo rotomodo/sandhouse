@@ -24,7 +24,9 @@
                 "pages",
                 "todo",
                 "wiki",
-                "study"
+                "study",
+                "diagram",
+                "app"
               ]
             }
           }
@@ -62,7 +64,9 @@
                 "pages",
                 "todo",
                 "wiki",
-                "study"
+                "study",
+                "diagram",
+                "app"
               ]
             }
           }

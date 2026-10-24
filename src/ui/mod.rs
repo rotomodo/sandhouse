@@ -12,9 +12,9 @@ mod voice;
 
 use crate::{api, models::account::Theme};
 use pages::{
-    AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, Feed,
+    AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Feed,
     FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
-    NewMessage, NewPost, NotFound, PageView, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
+    NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
     ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
@@ -61,6 +61,8 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/wiki.css"),
     asset!("/assets/styles/wiki_reader.css"),
     asset!("/assets/styles/study.css"),
+    asset!("/assets/styles/diagrams.css"),
+    asset!("/assets/styles/apps.css"),
     asset!("/assets/styles/spaces.css"),
     asset!("/assets/styles/board_settings.css"),
     asset!("/assets/styles/board_themes.css"),
@@ -167,6 +169,9 @@ enum Route {
                 DeckStudy { id: Uuid, deck: Uuid, mode: String },
                 #[route("/decks/:deck/quiz")]
                 DeckQuiz { id: Uuid, deck: Uuid },
+                // A diagram space's diagram, to draw on.
+                #[route("/diagrams/:diagram")]
+                DiagramPage { id: Uuid, diagram: Uuid },
             #[end_layout]
         #[end_nest]
         // A public wiki, for anyone with the link, signed in or not.
@@ -189,6 +194,10 @@ enum Route {
         ForgotPassword { sent: String },
         #[route("/reset?:token&:error")]
         ResetPassword { token: String, error: String },
+        // Where an app connecting over OAuth asks to work in your boards
+        // (`server::oauth`).
+        #[route("/oauth/consent/:id")]
+        OAuthConsent { id: Uuid },
         #[route("/:..segments")]
         NotFound { segments: Vec<String> },
 }
@@ -212,7 +221,8 @@ impl Route {
             | Route::WikiReader { id, .. }
             | Route::DeckPage { id, .. }
             | Route::DeckStudy { id, .. }
-            | Route::DeckQuiz { id, .. } => Some(id),
+            | Route::DeckQuiz { id, .. }
+            | Route::DiagramPage { id, .. } => Some(id),
             _ => None,
         }
     }

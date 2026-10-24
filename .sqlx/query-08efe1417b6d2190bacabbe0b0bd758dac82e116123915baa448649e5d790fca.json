@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO oauth_refresh_tokens (token_hash, grant_id, expires_at)\n         VALUES ($1, $2, now() + make_interval(days => $3::float8::int))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "08efe1417b6d2190bacabbe0b0bd758dac82e116123915baa448649e5d790fca"
+}

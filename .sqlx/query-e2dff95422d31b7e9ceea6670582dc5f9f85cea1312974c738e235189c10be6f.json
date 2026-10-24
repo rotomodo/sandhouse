@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(d.key) AS \"keys!\", max(d.updated_at) AS changed_at\n           FROM spaces s\n           LEFT JOIN space_app_data d ON d.space_id = s.id\n           WHERE s.board_id = $1 AND s.id = $2 AND s.kind = 'app' AND s.trashed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "keys!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "changed_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "e2dff95422d31b7e9ceea6670582dc5f9f85cea1312974c738e235189c10be6f"
+}

@@ -9,6 +9,7 @@ mod messages;
 mod new_board;
 mod new_post;
 mod not_found;
+mod oauth;
 mod password_reset;
 mod post;
 mod privacy;
@@ -21,7 +22,7 @@ mod welcome;
 pub use account::{AccessTokens, Account, AccountInfo, AccountLayout, Preferences};
 pub use admin::Admin;
 pub use board::{
-    BoardLayout, BoardPage, BoardSettingsPage, DeckPage, DeckQuiz, DeckStudy, History, LegacyItems, LegacyPages, MeetingsPage, PageView,
+    BoardLayout, BoardPage, BoardSettingsPage, DeckPage, DeckQuiz, DeckStudy, DiagramPage, History, LegacyItems, LegacyPages, MeetingsPage, PageView,
     SpacePage, TextChannel, Trash, VoiceChannel, WikiReader, WorkItemPage,
 };
 pub use boards::Boards;
@@ -34,6 +35,7 @@ pub(crate) use messages::{MessagesPanel, try_use_inbox};
 pub use new_board::NewBoard;
 pub use new_post::NewPost;
 pub use not_found::NotFound;
+pub use oauth::OAuthConsent;
 pub use password_reset::{ForgotPassword, ResetPassword};
 pub use post::PostPage;
 pub use privacy::Privacy;

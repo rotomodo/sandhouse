@@ -1,6 +1,8 @@
-//! The Access tokens section (`/account/tokens`): personal access tokens
-//! for MCP clients, so an AI assistant or another tool can work in your
-//! boards as you (docs/guides/mcp.md). Made here, shown once, revoked here.
+//! The Access tokens section (`/account/tokens`): how an AI assistant or
+//! another tool works in your boards as you, over MCP (docs/guides/mcp.md).
+//! Apps that connected by signing in here (OAuth, `models::oauth`) are
+//! listed to disconnect; personal access tokens, for tools that can't sign
+//! in, are made here, shown once, and revoked here.
 
 use chrono::Utc;
 use dioxus::prelude::*;
@@ -10,7 +12,8 @@ use crate::{
     api,
     models::{
         board::BoardSummary,
-        token::{ApiToken, CreatedToken, NewToken, TokenAccess, expiry_label},
+        oauth::ConnectedApp,
+        token::{ApiToken, CreatedToken, NewToken, TokenAccess, TokenBoard, expiry_label},
     },
     ui::{components::ago, error_text},
 };
@@ -43,6 +46,7 @@ pub fn AccessTokens() -> Element {
             p { "Let an AI assistant or another tool work in your boards as you, over MCP." }
         }
         HowItWorks {}
+        ConnectedApps {}
         if let Some(made) = created() {
             Created { made, created }
         }
@@ -75,14 +79,19 @@ fn HowItWorks() -> Element {
         section { class: "card", "aria-labelledby": "mcp-heading",
             h2 { id: "mcp-heading", "Connecting a tool" }
             p { class: "form-hint",
-                "A token lets an MCP client (Claude, an editor, a script) read and write pages, work items, flash cards and spaces for you. "
+                "An MCP client (Claude, an editor, a script) can read and write pages, work items, flash cards and spaces for you. "
                 "It can only do what your role on each board allows, and only on boards whose settings have MCP turned on."
             }
-            p { class: "form-hint", "The server's address:" }
+            p { class: "form-hint", "Give it the server's address, and it will send you here to sign in and choose what it may do:" }
             pre { class: "token-code", code { "{url}" } }
-            p { class: "form-hint", "For example, with Claude Code:" }
+            p { class: "form-hint", "In Claude, add it under Settings → Connectors → Add custom connector. With Claude Code:" }
+            pre { class: "token-code", code { "claude mcp add --transport http sandhouse {url}" } }
+            p { class: "form-hint",
+                "Then run /mcp in Claude Code and pick sandhouse to sign in. "
+                "For a tool that can't sign in, make a token below and send it as a header: "
+            }
             pre { class: "token-code",
-                code { "claude mcp add --transport http sandhouse {url} --header \"Authorization: Bearer <your token>\"" }
+                code { "Authorization: Bearer <your token>" }
             }
         }
     }
@@ -249,10 +258,7 @@ fn TokenRow(token: ApiToken, tokens: Signal<Vec<ApiToken>>) -> Element {
     let mut confirming = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let id = token.id;
-    let boards = match &token.boards {
-        None => "All your boards".to_owned(),
-        Some(boards) => boards.iter().map(|board| board.name.clone().unwrap_or_else(|| "a deleted board".into())).collect::<Vec<_>>().join(", "),
-    };
+    let boards = boards_label(token.boards.as_deref());
     let used = token.last_used_at.map_or_else(|| "Never used".to_owned(), |at| format!("Used {}", ago_phrase(at)));
     let expires = match token.expires_at {
         _ if token.expired(Utc::now()) => "Expired".to_owned(),
@@ -294,6 +300,98 @@ fn TokenRow(token: ApiToken, tokens: Signal<Vec<ApiToken>>) -> Element {
                 }
             }
         }
+    }
+}
+
+/// Apps that connected by signing in here, to see and disconnect.
+#[component]
+fn ConnectedApps() -> Element {
+    let mut apps = use_signal(Vec::<ConnectedApp>::new);
+    let mut error = use_signal(|| None::<String>);
+    let mut loaded = use_signal(|| false);
+
+    use_effect(move || {
+        spawn(async move {
+            match api::oauth::connected_apps().await {
+                Ok(list) => apps.set(list),
+                Err(err) => error.set(Some(error_text(&err))),
+            }
+            loaded.set(true);
+        });
+    });
+
+    rsx! {
+        section { class: "card", "aria-labelledby": "apps-heading",
+            h2 { id: "apps-heading", "Connected apps" }
+            if let Some(err) = error() {
+                p { class: "form-error", role: "alert", "Couldn't load your apps: {err}" }
+            } else if !loaded() {
+                p { class: "form-hint", "Loading…" }
+            } else if apps.read().is_empty() {
+                p { class: "form-hint", "None yet. Apps you connect by signing in show here." }
+            } else {
+                ul { class: "token-list",
+                    for app in apps() {
+                        AppRow { key: "{app.id}", app, apps }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn AppRow(app: ConnectedApp, apps: Signal<Vec<ConnectedApp>>) -> Element {
+    let mut apps = apps;
+    let mut confirming = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let id = app.id;
+    let boards = boards_label(app.boards.as_deref());
+    let used = app.last_used_at.map_or_else(|| "Never used".to_owned(), |at| format!("Used {}", ago_phrase(at)));
+    let connected = app.connected_at.format("%b %-d, %Y").to_string();
+
+    rsx! {
+        li { class: "token-row",
+            div { class: "token-info",
+                p { class: "token-name",
+                    strong { "{app.client_name}" }
+                    span { class: "token-badge", "{app.access.label()}" }
+                }
+                p { class: "token-meta", "{boards}" }
+                p { class: "token-meta", "Connected {connected} · {used}" }
+                if let Some(err) = error() {
+                    p { class: "form-error", role: "alert", "{err}" }
+                }
+            }
+            div { class: "token-actions",
+                if confirming() {
+                    button {
+                        class: "button button-danger button-small",
+                        r#type: "button",
+                        onclick: move |_| {
+                            spawn(async move {
+                                match api::oauth::disconnect_app(id).await {
+                                    Ok(()) => apps.write().retain(|app| app.id != id),
+                                    Err(err) => error.set(Some(capitalized(&error_text(&err)))),
+                                }
+                            });
+                        },
+                        "Disconnect"
+                    }
+                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Keep" }
+                } else {
+                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(true), "Disconnect…" }
+                }
+            }
+        }
+    }
+}
+
+/// "All your boards", or the boards named.
+fn boards_label(boards: Option<&[TokenBoard]>) -> String {
+    match boards {
+        None => "All your boards".to_owned(),
+        Some(boards) => boards.iter().map(|board| board.name.clone().unwrap_or_else(|| "a deleted board".into())).collect::<Vec<_>>().join(", "),
     }
 }
 

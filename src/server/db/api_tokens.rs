@@ -1,5 +1,6 @@
-//! Personal access tokens (`models::token`), for MCP clients. Only a hash
-//! of each is stored (`auth::session::hash_token`, as for sessions).
+//! Personal access tokens (`models::token`), for MCP clients, and checking
+//! any token `/mcp` gets, OAuth ones included (made in `db::oauth`). Only a
+//! hash of each is stored (`auth::session::hash_token`, as for sessions).
 
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
@@ -112,7 +113,15 @@ pub async fn authenticate(db: &PgPool, hash: &[u8]) -> sqlx::Result<Option<Beare
         return Ok(None);
     };
     if row.last_used_at.is_none_or(|at: DateTime<Utc>| at < Utc::now() - chrono::Duration::minutes(1)) {
-        sqlx::query!("UPDATE api_tokens SET last_used_at = now() WHERE id = $1", row.id).execute(db).await?;
+        // An OAuth token's app shows when it was last used on the account
+        // page, through its grant (tokens there come and go every hour).
+        sqlx::query!(
+            "WITH t AS (UPDATE api_tokens SET last_used_at = now() WHERE id = $1 RETURNING grant_id)
+             UPDATE oauth_grants g SET last_used_at = now() FROM t WHERE g.id = t.grant_id",
+            row.id,
+        )
+        .execute(db)
+        .await?;
     }
     Ok(Some(Bearer {
         token_id: row.id,
@@ -123,10 +132,11 @@ pub async fn authenticate(db: &PgPool, hash: &[u8]) -> sqlx::Result<Option<Beare
     }))
 }
 
-/// How many live tokens `user` has, to cap them.
+/// How many live personal tokens `user` has, to cap them. (Connected
+/// apps' tokens don't count; see `db::oauth`.)
 pub async fn count(db: &PgPool, user: Uuid) -> sqlx::Result<i64> {
     sqlx::query_scalar!(
-        r#"SELECT count(*) AS "count!" FROM api_tokens WHERE user_id = $1 AND revoked_at IS NULL"#,
+        r#"SELECT count(*) AS "count!" FROM api_tokens WHERE user_id = $1 AND revoked_at IS NULL AND kind = 'personal'"#,
         user,
     )
     .fetch_one(db)

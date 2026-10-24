@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO board_pages (board_id, space_id, parent_id, title, created_by, updated_by, position)\n         SELECT $1, $2, $3, $4, $5, $5,\n                (SELECT COALESCE(max(position), -1) + 1 FROM board_pages\n                 WHERE space_id = $2 AND parent_id IS NOT DISTINCT FROM $3 AND trashed_at IS NULL)\n         WHERE EXISTS (SELECT 1 FROM spaces\n                       WHERE id = $2 AND board_id = $1 AND kind IN ('pages', 'wiki', 'study') AND trashed_at IS NULL)\n           AND ($3::uuid IS NULL\n                OR EXISTS (SELECT 1 FROM board_pages WHERE id = $3 AND space_id = $2 AND trashed_at IS NULL))\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "05e2866a7ba23110b3701fd6b528560fc74c88686c66c8fa9820c74240d73cd2"
+}

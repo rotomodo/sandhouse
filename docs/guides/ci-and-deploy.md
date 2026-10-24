@@ -61,14 +61,17 @@ Run it next to a `pgvector/pgvector:pg17` database, behind a reverse proxy
 (it has no TLS or rate limiting of its own; see `build/dev/nginx/`). The
 proxy must pass websocket upgrades through (`Upgrade` and `Connection`
 headers, as `build/dev/nginx/conf.d/proxy_params.inc` does): voice calls run
-over one. Run a single instance: calls in progress are kept in memory.
+over one. It must also pass `/.well-known/` through (MCP clients find
+where to sign in there; see [MCP](mcp.md#oauth)), which a rule hiding
+dotfiles would block. Run a single instance: calls in progress are kept in
+memory, and so is the cap on new OAuth apps an hour.
 
 Environment (`build/dev/env/.env.example` explains each one):
 
 | Variable | Needed | Notes |
 |---|---|---|
 | `DATABASE_URL` | Yes | `postgres://user:pass@db:5432/ant` |
-| `PUBLIC_URL` | Yes | Where browsers reach the site, `https://…`. It sets `Secure` cookies and the links in emails |
+| `PUBLIC_URL` | Yes | Where browsers reach the site, `https://…`. It sets `Secure` cookies, the links in emails, and the OAuth issuer and MCP address clients are told (no trailing path) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | For email | Without `SMTP_HOST`, emails are only logged. On DigitalOcean use `SMTP_PORT=2465`: 465 and 587 are blocked |
 | `ADMIN_EMAIL_DOMAIN` | No | Verified accounts at this domain become admins; see [admin.md](admin.md) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google sign-in | Off without them |

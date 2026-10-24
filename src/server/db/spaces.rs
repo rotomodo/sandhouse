@@ -45,6 +45,9 @@ pub async fn list(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<Space>> {
                                           AND w.state NOT IN ('done', 'cancelled'))
                       WHEN 'study' THEN (SELECT count(*) FROM study_decks d
                                          WHERE d.space_id = s.id AND d.trashed_at IS NULL)
+                      WHEN 'diagram' THEN (SELECT count(*) FROM diagrams g
+                                           WHERE g.space_id = s.id AND g.trashed_at IS NULL)
+                      WHEN 'app' THEN (SELECT count(*) FROM space_apps a WHERE a.space_id = s.id)
                       ELSE (SELECT count(*) FROM board_pages p WHERE p.space_id = s.id AND p.trashed_at IS NULL)
                   END AS "count!"
            FROM spaces s

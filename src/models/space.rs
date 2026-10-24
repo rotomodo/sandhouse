@@ -21,11 +21,17 @@ pub enum SpaceKind {
     Wiki,
     /// Flash card decks to learn from together, and notes.
     Study,
+    /// Boxes and arrows on a canvas, draw.io style.
+    Diagram,
+    /// A small web app the board writes itself (one HTML file), run in a
+    /// sandboxed frame, with somewhere to keep what it saves.
+    App,
 }
 
 impl SpaceKind {
     /// In the order the new space dialog offers them.
-    pub const ALL: [SpaceKind; 4] = [SpaceKind::Pages, SpaceKind::Todo, SpaceKind::Wiki, SpaceKind::Study];
+    pub const ALL: [SpaceKind; 6] =
+        [SpaceKind::Pages, SpaceKind::Todo, SpaceKind::Wiki, SpaceKind::Study, SpaceKind::Diagram, SpaceKind::App];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -33,6 +39,8 @@ impl SpaceKind {
             SpaceKind::Todo => "Todo board",
             SpaceKind::Wiki => "Wiki",
             SpaceKind::Study => "Study",
+            SpaceKind::Diagram => "Diagrams",
+            SpaceKind::App => "Custom app",
         }
     }
 
@@ -42,6 +50,8 @@ impl SpaceKind {
             SpaceKind::Todo => "What needs doing, who's on it, and how far along it is.",
             SpaceKind::Wiki => "In-depth pages that link to each other, and can be made public.",
             SpaceKind::Study => "Flash card decks, quizzes and notes to learn from together.",
+            SpaceKind::Diagram => "Flowcharts, maps and sketches: boxes and arrows, drawn together.",
+            SpaceKind::App => "A small app of your own, written in HTML, or by an AI assistant.",
         }
     }
 
@@ -64,13 +74,15 @@ impl SpaceKind {
             SpaceKind::Todo => "Launch checklist",
             SpaceKind::Wiki => "Handbook",
             SpaceKind::Study => "Biology final",
+            SpaceKind::Diagram => "Architecture",
+            SpaceKind::App => "Scoreboard",
         }
     }
 
-    /// Whether it's made of pages (`board_pages`): all but todo boards,
+    /// Whether it's made of pages (`board_pages`): pages and wikis, and
     /// study spaces for their notes.
     pub fn has_pages(self) -> bool {
-        !matches!(self, SpaceKind::Todo)
+        matches!(self, SpaceKind::Pages | SpaceKind::Wiki | SpaceKind::Study)
     }
 
     pub fn slug(self) -> &'static str {
@@ -79,6 +91,8 @@ impl SpaceKind {
             SpaceKind::Todo => "todo",
             SpaceKind::Wiki => "wiki",
             SpaceKind::Study => "study",
+            SpaceKind::Diagram => "diagram",
+            SpaceKind::App => "app",
         }
     }
 
@@ -99,7 +113,8 @@ pub struct Space {
     /// Readable by anyone with the link (wikis only).
     pub is_public: bool,
     /// What's in it, for the overview: pages (pages and wikis), open work
-    /// items (todo boards) or decks (study).
+    /// items (todo boards), decks (study), diagrams, or for an app, 1 once
+    /// it's been written.
     pub count: i64,
 }
 
@@ -124,6 +139,10 @@ impl Space {
             SpaceKind::Pages | SpaceKind::Wiki => ("page", "pages"),
             SpaceKind::Todo => ("open work item", "open work items"),
             SpaceKind::Study => ("deck", "decks"),
+            SpaceKind::Diagram => ("diagram", "diagrams"),
+            SpaceKind::App => {
+                return if n == 0 { "Not written yet".into() } else { "A custom app".into() };
+            }
         };
         match n {
             0 => format!("No {many} yet"),
@@ -241,5 +260,7 @@ mod tests {
         assert_eq!(space(SpaceKind::Pages, 0).summary(), "No pages yet");
         assert_eq!(space(SpaceKind::Todo, 1).summary(), "1 open work item");
         assert_eq!(space(SpaceKind::Study, 3).summary(), "3 decks");
+        assert_eq!(space(SpaceKind::Diagram, 1).summary(), "1 diagram");
+        assert_eq!(space(SpaceKind::App, 0).summary(), "Not written yet");
     }
 }

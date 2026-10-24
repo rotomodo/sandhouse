@@ -43,8 +43,10 @@
 use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
 
+mod app;
 mod bar;
 mod channel;
+mod diagram;
 mod history;
 mod meetings;
 mod overview;
@@ -62,6 +64,7 @@ mod work_item;
 mod work_items;
 
 pub use channel::TextChannel;
+pub use diagram::DiagramPage;
 pub use history::History;
 pub use meetings::MeetingsPage;
 pub use overview::BoardPage;

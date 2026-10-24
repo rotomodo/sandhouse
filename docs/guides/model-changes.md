@@ -151,8 +151,8 @@ edit one item at a time, or reference it from elsewhere, use a child table
 
 To use one:
 
-1. Turn on sqlx's `json` feature in `Cargo.toml` (it isn't yet):
-   `features = [..., "json"]`. `serde_json` is already a server dependency.
+1. sqlx's `json` feature is on in `Cargo.toml`, and `serde_json` is a
+   server dependency (see `db::apps`, `db::diagrams`).
 2. Column: `ALTER TABLE t ADD COLUMN things JSONB NOT NULL DEFAULT '[]';`
 3. Keep the wire type plain, e.g. `pub things: Vec<Thing>` with
    `Thing: Serialize + Deserialize`. sqlx's `Json<T>` wrapper is server only,

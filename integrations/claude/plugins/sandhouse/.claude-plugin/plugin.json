@@ -1,0 +1,12 @@
+{
+  "name": "sandhouse",
+  "version": "0.1.0",
+  "description": "Connect Claude to your SandHouse boards and have it write pages, wikis, flash card decks and todo items for your spaces.",
+  "author": {
+    "name": "SandHouse"
+  },
+  "homepage": "https://sandhouse.app",
+  "privacyPolicyUrl": "https://sandhouse.app/privacy",
+  "license": "UNLICENSED",
+  "keywords": ["sandhouse", "mcp", "notes", "wiki", "flashcards", "tasks"]
+}
