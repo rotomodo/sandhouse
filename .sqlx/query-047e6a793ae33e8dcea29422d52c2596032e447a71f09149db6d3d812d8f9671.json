@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.private_to FROM diagrams g JOIN spaces s ON s.id = g.space_id\n                 WHERE g.board_id = $1 AND g.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "private_to",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "047e6a793ae33e8dcea29422d52c2596032e447a71f09149db6d3d812d8f9671"
+}

@@ -28,6 +28,7 @@ pub fn Footer() -> Element {
         footer { class: "footer",
             span { class: "footer-tagline", {TAGLINE} }
             nav { class: "footer-links", "aria-label": "About SandHouse",
+                Link { class: "footer-link", to: Route::Docs {}, "Help" }
                 Link { class: "footer-link", to: Route::Terms {}, "Terms" }
                 Link { class: "footer-link", to: Route::Privacy {}, "Privacy" }
                 ContactLink {}

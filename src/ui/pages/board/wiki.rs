@@ -51,7 +51,7 @@ fn EmptyWiki(space: Space) -> Element {
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let board_name = ctx.board.read().name.clone();
-    let can_edit = ctx.can(Permission::Edit);
+    let can_edit = ctx.can_in(space.id, Permission::Edit);
     let space_id = space.id;
     let start = move |_| {
         if busy() {
@@ -155,7 +155,7 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
     let page_id = page.id;
     let space_id = page.space_id;
     let space = ctx.space(space_id);
-    let can_edit = ctx.can(Permission::Edit);
+    let can_edit = ctx.can_in(space_id, Permission::Edit);
     let title = page.display_title().to_owned();
     let board_name = ctx.board.read().name.clone();
     let trail = ancestors(&view.pages, page.parent_id);

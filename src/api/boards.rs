@@ -439,8 +439,8 @@ pub async fn board_nav(id: Uuid) -> Result<BoardNav, HttpError> {
     Ok(BoardNav {
         channels: db::channels::list(&state.db, id).await.or_internal()?,
         voice: db::channels::voice_members(&state.db, id).await.or_internal()?,
-        spaces: db::spaces::list(&state.db, id).await.or_internal()?,
-        pages: db::pages::list(&state.db, id).await.or_internal()?,
+        spaces: db::spaces::list(&state.db, id, user.0.id).await.or_internal()?,
+        pages: db::pages::list(&state.db, id, user.0.id).await.or_internal()?,
         active: db::boards::active(&state.db, id).await.or_internal()?,
     })
 }
@@ -460,5 +460,30 @@ pub(crate) async fn ensure_member(state: &AppState, board: Uuid, user: Uuid) -> 
 pub(crate) async fn ensure_can(state: &AppState, board: Uuid, user: Uuid, permission: Permission) -> Result<Access, HttpError> {
     let access = ensure_member(state, board, user).await?;
     access.can(permission).or_forbidden(permission.refusal())?;
+    Ok(access)
+}
+
+/// For anything inside a space (`thing`): `ensure_member`, then 404 if the
+/// space is someone else's private one, as if it weren't there. In their
+/// own private space a member may do anything; elsewhere, 403 unless their
+/// role allows `permission` (`None` for just looking).
+#[cfg(feature = "server")]
+pub(crate) async fn ensure_in(
+    state: &AppState,
+    board: Uuid,
+    user: Uuid,
+    thing: db::spaces::Holder,
+    permission: Option<Permission>,
+) -> Result<Access, HttpError> {
+    let access = ensure_member(state, board, user).await?;
+    match db::spaces::private_to(&state.db, board, thing).await.or_internal()? {
+        Some(owner) if owner == user => {}
+        Some(_) => return HttpError::not_found("not found, or it's in someone's private space"),
+        None => {
+            if let Some(permission) = permission {
+                access.can(permission).or_forbidden(permission.refusal())?;
+            }
+        }
+    }
     Ok(access)
 }

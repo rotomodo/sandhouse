@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.board_id, s.kind AS \"kind: SpaceKind\", s.title, s.emoji, s.is_public, s.trashed_at,\n                  0::bigint AS \"count!\"\n           FROM spaces s WHERE s.board_id = $1 AND s.id = $2",
+  "query": "SELECT s.id, s.kind AS \"kind: SpaceKind\", s.title, s.emoji, s.trashed_at AS \"trashed_at!\",\n                  s.private_to IS NOT NULL AS \"private!\",\n                  u.id AS \"u_id?\", u.username AS \"u_username?\", u.avatar_url AS u_avatar_url\n           FROM spaces s\n           LEFT JOIN users u ON u.id = s.trashed_by\n           WHERE s.board_id = $1 AND s.trashed_at IS NOT NULL AND (s.private_to IS NULL OR s.private_to = $2)\n           ORDER BY s.trashed_at DESC, s.id",
   "describe": {
     "columns": [
       {
@@ -10,11 +10,6 @@
       },
       {
         "ordinal": 1,
-        "name": "board_id",
-        "type_info": "Uuid"
-      },
-      {
-        "ordinal": 2,
         "name": "kind: SpaceKind",
         "type_info": {
           "Custom": {
@@ -33,29 +28,39 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 2,
         "name": "title",
         "type_info": "Text"
       },
       {
-        "ordinal": 4,
+        "ordinal": 3,
         "name": "emoji",
         "type_info": "Text"
       },
       {
+        "ordinal": 4,
+        "name": "trashed_at!",
+        "type_info": "Timestamptz"
+      },
+      {
         "ordinal": 5,
-        "name": "is_public",
+        "name": "private!",
         "type_info": "Bool"
       },
       {
         "ordinal": 6,
-        "name": "trashed_at",
-        "type_info": "Timestamptz"
+        "name": "u_id?",
+        "type_info": "Uuid"
       },
       {
         "ordinal": 7,
-        "name": "count!",
-        "type_info": "Int8"
+        "name": "u_username?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "u_avatar_url",
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -68,12 +73,13 @@
       false,
       false,
       false,
+      true,
+      true,
+      null,
       false,
       true,
-      false,
-      true,
-      null
+      true
     ]
   },
-  "hash": "c6666e6c5b2afe221788f94eeefde231f748850d34a64dd2399094219c0a280b"
+  "hash": "c01557203e85e68abab0291508ad682410d16644d10514ebe9410c1d6d205978"
 }

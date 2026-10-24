@@ -72,7 +72,7 @@ fn HistoryView(history: PageHistory, on_restored: EventHandler<()>) -> Element {
     let revisions = history.revisions.clone();
     let current = revisions.first().map(|revision| revision.id);
     let mut selected = use_signal(|| current);
-    let can_restore = ctx.can(Permission::Edit) && page.trashed_at.is_none();
+    let can_restore = ctx.can_in(page.space_id, Permission::Edit) && page.trashed_at.is_none();
     let title = page.display_title().to_owned();
     let board_name = ctx.board.read().name.clone();
     let open = revisions.iter().find(|revision| Some(revision.id) == selected()).cloned();

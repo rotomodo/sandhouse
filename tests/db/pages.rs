@@ -4,7 +4,7 @@
 use ant::server::db::{boards, pages};
 use sqlx::PgPool;
 
-use crate::{notes, user};
+use crate::{notes, user, ANYONE};
 
 #[sqlx::test]
 async fn pages_nest_only_under_pages_on_their_own_board(pool: PgPool) {
@@ -16,9 +16,9 @@ async fn pages_nest_only_under_pages_on_their_own_board(pool: PgPool) {
     let levels = pages::create(&pool, puzzle, notes(&pool, puzzle).await, Some(design), maya.id, "Levels").await.unwrap().unwrap();
     assert!(pages::create(&pool, zine, notes(&pool, zine).await, Some(design), maya.id, "Sneaky").await.unwrap().is_none());
 
-    let tree = pages::list(&pool, puzzle).await.unwrap();
+    let tree = pages::list(&pool, puzzle, ANYONE).await.unwrap();
     assert_eq!(tree.iter().map(|p| (p.id, p.parent_id)).collect::<Vec<_>>(), [(design, None), (levels, Some(design))]);
-    assert!(pages::list(&pool, zine).await.unwrap().is_empty());
+    assert!(pages::list(&pool, zine, ANYONE).await.unwrap().is_empty());
     assert!(pages::find(&pool, zine, design).await.unwrap().is_none());
 }
 
@@ -42,7 +42,7 @@ async fn saving_records_who_and_deleting_takes_the_pages_under_it(pool: PgPool) 
     assert!(pages::trash(&pool, board, design, maya.id).await.unwrap());
     assert!(pages::delete(&pool, board, design).await.unwrap());
     assert!(pages::find(&pool, board, levels).await.unwrap().is_none());
-    assert_eq!(pages::list(&pool, board).await.unwrap().iter().map(|p| p.id).collect::<Vec<_>>(), [other]);
+    assert_eq!(pages::list(&pool, board, ANYONE).await.unwrap().iter().map(|p| p.id).collect::<Vec<_>>(), [other]);
     assert!(!pages::delete(&pool, board, design).await.unwrap());
 }
 
@@ -59,9 +59,9 @@ async fn trashing_takes_the_pages_under_it_and_restoring_brings_them_back(pool: 
     assert!(pages::trash(&pool, board, world, maya.id).await.unwrap());
     assert!(pages::trash(&pool, board, design, maya.id).await.unwrap());
     assert!(!pages::trash(&pool, board, design, maya.id).await.unwrap());
-    assert!(pages::list(&pool, board).await.unwrap().is_empty());
+    assert!(pages::list(&pool, board, ANYONE).await.unwrap().is_empty());
 
-    let trash = pages::trashed(&pool, board).await.unwrap();
+    let trash = pages::trashed(&pool, board, ANYONE).await.unwrap();
     assert_eq!(trash.iter().map(|p| (p.id, p.inside)).collect::<Vec<_>>(), [(design, 1), (world, 0)]);
     assert_eq!(trash[0].trashed_by.as_ref().unwrap().id, maya.id);
 
@@ -75,9 +75,9 @@ async fn trashing_takes_the_pages_under_it_and_restoring_brings_them_back(pool: 
 
     // Design comes back with Levels, but not World 1, trashed apart.
     assert!(pages::restore(&pool, board, design).await.unwrap());
-    let tree = pages::list(&pool, board).await.unwrap();
+    let tree = pages::list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(tree.iter().map(|p| (p.id, p.parent_id)).collect::<Vec<_>>(), [(design, None), (levels, Some(design))]);
-    assert_eq!(pages::trashed(&pool, board).await.unwrap().iter().map(|p| p.id).collect::<Vec<_>>(), [world]);
+    assert_eq!(pages::trashed(&pool, board, ANYONE).await.unwrap().iter().map(|p| p.id).collect::<Vec<_>>(), [world]);
     assert!(pages::find(&pool, board, design).await.unwrap().unwrap().trashed_at.is_none());
     assert!(!pages::restore(&pool, board, design).await.unwrap());
 
@@ -85,7 +85,7 @@ async fn trashing_takes_the_pages_under_it_and_restoring_brings_them_back(pool: 
     // top.
     assert!(pages::trash(&pool, board, levels, maya.id).await.unwrap());
     assert!(pages::restore(&pool, board, world).await.unwrap());
-    let tree = pages::list(&pool, board).await.unwrap();
+    let tree = pages::list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(tree.iter().map(|p| (p.id, p.parent_id)).collect::<Vec<_>>(), [(design, None), (world, None)]);
 }
 
@@ -107,7 +107,7 @@ async fn duplicating_copies_the_pages_under_it_in_order(pool: PgPool) {
     assert_eq!((page.title.as_str(), page.body.as_str(), page.parent_id), ("Design (copy)", "# Rules", None));
     assert_eq!(page.created_by.unwrap().id, jonah.id);
 
-    let tree = pages::list(&pool, board).await.unwrap();
+    let tree = pages::list(&pool, board, ANYONE).await.unwrap();
     let titles_under = |parent| tree.iter().filter(|p| p.parent_id == Some(parent)).map(|p| p.title.as_str()).collect::<Vec<_>>();
     assert_eq!(titles_under(copy), ["Levels", "Art"], "the trashed page stays behind");
     let levels_copy = tree.iter().find(|p| p.parent_id == Some(copy) && p.title == "Levels").unwrap().id;
@@ -147,14 +147,14 @@ async fn pages_move_and_keep_their_order(pool: PgPool) {
     let titles = |tree: &[ant::models::page::PageSummary], parent| {
         tree.iter().filter(|p| p.parent_id == parent).map(|p| p.title.clone()).collect::<Vec<_>>()
     };
-    let tree = pages::list(&pool, board).await.unwrap();
+    let tree = pages::list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(titles(&tree, None), ["Design", "Art", "Notes"], "new pages go last");
 
     // To the top, then under Design after Levels: moving isn't editing.
     assert!(pages::place(&pool, board, memo, None, Some(design)).await.unwrap());
-    assert_eq!(titles(&pages::list(&pool, board).await.unwrap(), None), ["Notes", "Design", "Art"]);
+    assert_eq!(titles(&pages::list(&pool, board, ANYONE).await.unwrap(), None), ["Notes", "Design", "Art"]);
     assert!(pages::place(&pool, board, memo, Some(design), None).await.unwrap());
-    let tree = pages::list(&pool, board).await.unwrap();
+    let tree = pages::list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(titles(&tree, None), ["Design", "Art"]);
     assert_eq!(titles(&tree, Some(design)), ["Levels", "Notes"]);
     assert_eq!(pages::find(&pool, board, memo).await.unwrap().unwrap().updated_at, edited);
@@ -170,7 +170,7 @@ async fn pages_move_and_keep_their_order(pool: PgPool) {
 
     // A copy goes right after its original.
     let copy = pages::duplicate(&pool, board, design, maya.id).await.unwrap().unwrap();
-    let tree = pages::list(&pool, board).await.unwrap();
+    let tree = pages::list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(titles(&tree, None), ["Design", "Design (copy)", "Art"]);
     assert_eq!(titles(&tree, Some(copy)), ["Notes"]);
 }

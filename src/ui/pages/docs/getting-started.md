@@ -1,0 +1,39 @@
+SandHouse is where people find others to build things with, and then build them together. You post what you're working on, find people on **Discover**, and work together on a **board**: a shared space with chat, voice, meetings, and project spaces for notes, tasks, wikis, flash cards, diagrams and small apps.
+
+## Make an account
+
+Click **Sign in**, then **New here? Create an account**. Sign up with your email and a password of at least 8 characters, or click **Continue with Google**.
+
+You land on **Welcome to SandHouse**. Pick a **Username**, the kinds of projects you like, and a few **Interests**, so Discover can show you posts and people that fit. All of it is optional, so **Skip for now** works too.
+
+### Confirm your email
+
+We send you a link. Until you open it, you can look around, but you can't post, message people, start or join boards, or add anything to a board. The bar at the top says so, with **Resend the link** if you need it again. If you signed up with Google, signing in with Google confirms it.
+
+## Find people and projects
+
+**Discover** shows posts: projects looking for people to join them. Use the **Show** switch for **Posts** or **People**, filter posts by kind, or search for ambitions, skills or places.
+
+On a post, you can **Like** it, comment, **Message** its author, or join the board it's linked to. Join buttons read **Join** (you're in straight away), **Ask to join** (someone on the board says yes or no), or **Invite only**.
+
+To look for people yourself, post your own project: click **Post** in the top bar, pick a **Kind**, give it a **Title**, a **Description** and what you're **Looking for**, and link it to a board if you have one.
+
+## Start a board
+
+Click **Start a board** (or **Boards → New board**), give it a **Name**, and click **Create board**. It starts with a `#general` text channel and a **Lounge** voice channel. From there:
+
+- Add project spaces from the overview's **New project space** tile. See [[Spaces]].
+- Decide who can find and join it under **Settings → Access**. See [[Boards]].
+- Choose what each member can do. See [[Roles and permissions]].
+
+## Stay in touch
+
+- **Messages** are one-to-one. People who aren't your friends can send you one message, which waits in **Requests** until you accept or reply.
+- **Friends**: send a request from someone's profile or from Discover's People.
+- **Inbox** collects requests to join your boards, invites, new work items, meetings and busy channels. You can answer join requests and invites right there.
+
+On a wide screen, Messages and Inbox open beside what you're doing. On a phone, they're full pages.
+
+## Bring an AI assistant
+
+You can connect Claude, ChatGPT, Codex, Cursor or OpenCode to your boards, and have it write pages, flash cards and work items or explain a diagram for you. See [[Connect an AI assistant]].

@@ -280,8 +280,9 @@ pub async fn trash(db: &PgPool, board: Uuid, number: i32, by: Uuid) -> sqlx::Res
 }
 
 /// What's in the board's trash, most recently trashed first. Items on a
-/// todo board in the trash come back with it, so they aren't listed.
-pub async fn trashed(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<TrashedWorkItem>> {
+/// todo board in the trash come back with it, so they aren't listed, nor
+/// are those on someone else's private todo board.
+pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedWorkItem>> {
     let rows = sqlx::query!(
         r#"SELECT w.number, w.space_id, w.title, w.state AS "state: WorkItemState", w.trashed_at AS "trashed_at!",
                   u.id AS "u_id?", u.username AS "u_username?", u.avatar_url AS u_avatar_url
@@ -289,8 +290,10 @@ pub async fn trashed(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<TrashedWorkIt
            JOIN spaces s ON s.id = w.space_id
            LEFT JOIN users u ON u.id = w.trashed_by
            WHERE w.board_id = $1 AND w.trashed_at IS NOT NULL AND s.trashed_at IS NULL
+             AND (s.private_to IS NULL OR s.private_to = $2)
            ORDER BY w.trashed_at DESC, w.number DESC"#,
         board,
+        viewer,
     )
     .fetch_all(db)
     .await?;
@@ -338,19 +341,22 @@ pub async fn delete(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<bool>
 }
 
 /// Work items on the board whose title or description contains `text`
-/// (ignoring case), out of the trash, by number, newest first.
-pub async fn search(db: &PgPool, board: Uuid, text: &str, limit: i64) -> sqlx::Result<Vec<(i32, String, WorkItemState)>> {
+/// (ignoring case), out of the trash and not on someone else's private
+/// todo board, by number, newest first.
+pub async fn search(db: &PgPool, board: Uuid, viewer: Uuid, text: &str, limit: i64) -> sqlx::Result<Vec<(i32, String, WorkItemState)>> {
     let pattern = format!("%{}%", super::pages::like_escape(text));
     let rows = sqlx::query!(
         r#"SELECT w.number, w.title, w.state AS "state: WorkItemState"
            FROM work_items w JOIN spaces s ON s.id = w.space_id
            WHERE w.board_id = $1 AND w.trashed_at IS NULL AND s.trashed_at IS NULL
              AND (w.title ILIKE $2 OR w.description ILIKE $2)
+             AND (s.private_to IS NULL OR s.private_to = $4)
            ORDER BY w.number DESC
            LIMIT $3"#,
         board,
         pattern,
         limit,
+        viewer,
     )
     .fetch_all(db)
     .await?;

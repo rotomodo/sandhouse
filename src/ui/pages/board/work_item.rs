@@ -198,7 +198,7 @@ fn ItemView(item: WorkItem) -> Element {
     let editor = Editor {
         board,
         number,
-        can_edit: ctx.can(Permission::Edit),
+        can_edit: ctx.can_in(item.space_id, Permission::Edit),
         item: use_signal(|| item.clone()),
         saved: use_signal(|| item.clone()),
         seq: use_signal(|| 0),
@@ -207,7 +207,7 @@ fn ItemView(item: WorkItem) -> Element {
     let mut status = editor.status;
     let mut busy = use_signal(|| false);
     let space = item.space_id;
-    let can_delete = ctx.can(Permission::Delete);
+    let can_delete = ctx.can_in(space, Permission::Delete);
 
     let trash = move |_| {
         busy.set(true);

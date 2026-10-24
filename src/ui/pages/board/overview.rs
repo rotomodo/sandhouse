@@ -260,20 +260,22 @@ fn QuickLinks(id: Uuid) -> Element {
                     span { class: "board-quick-icon", SpaceIcon { space: space.clone(), size: 20 } }
                     span { class: "board-quick-text",
                         strong { "{space.title}" }
-                        span { "{space.kind.label()} · {space.summary()}" }
+                        span {
+                            if space.private { "Private · " }
+                            "{space.kind.label()} · {space.summary()}"
+                        }
                     }
                 }
             }
-            if ctx.can(Permission::Spaces) {
-                button {
-                    class: "board-quick-new",
-                    r#type: "button",
-                    title: "New project space",
-                    "aria-label": "New project space",
-                    onclick: move |_| space_dialog::open(ctx, None),
-                    span { class: "board-quick-plus", Icon { paths: icon::PLUS, size: 22 } }
-                    span { class: "board-quick-new-label", "New project space" }
-                }
+            // Any member can add a private space.
+            button {
+                class: "board-quick-new",
+                r#type: "button",
+                title: "New project space",
+                "aria-label": "New project space",
+                onclick: move |_| space_dialog::open(ctx, None),
+                span { class: "board-quick-plus", Icon { paths: icon::PLUS, size: 22 } }
+                span { class: "board-quick-new-label", "New project space" }
             }
         }
     }

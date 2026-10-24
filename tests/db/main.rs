@@ -81,15 +81,19 @@ pub async fn post(db: &PgPool, author: Uuid, kind: PostKind, title: &str) -> Uui
     db::posts::create(db, author, &post_input(kind, title), None).await.unwrap()
 }
 
+/// A member who sees only a board's shared spaces (no private space is
+/// ever theirs), for listing what everyone sees.
+pub const ANYONE: Uuid = Uuid::nil();
+
 /// The board's first space of `kind`, made (by the board's owner, titled
 /// after the kind) if it has none yet.
 pub async fn space_of(db: &PgPool, board: Uuid, kind: SpaceKind) -> Uuid {
-    let spaces = db::spaces::list(db, board).await.unwrap();
+    let spaces = db::spaces::list(db, board, ANYONE).await.unwrap();
     if let Some(space) = spaces.iter().find(|space| space.kind == kind) {
         return space.id;
     }
     let owner = db::boards::owner(db, board).await.unwrap().expect("board exists");
-    db::spaces::create(db, board, kind, kind.label(), None, owner).await.unwrap().id
+    db::spaces::create(db, board, kind, kind.label(), None, owner, false).await.unwrap().id
 }
 
 /// The board's pages space, for page tests.

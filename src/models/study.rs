@@ -198,6 +198,7 @@ pub struct StudySpace {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TrashedDeck {
     pub id: Uuid,
+    pub space_id: Uuid,
     pub title: String,
     pub cards: i64,
     pub trashed_at: DateTime<Utc>,

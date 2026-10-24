@@ -112,6 +112,11 @@ pub(crate) struct ItemsCtx {
     error: Signal<Option<String>>,
     /// The group or column whose quick add is open.
     adding: Signal<Option<WorkItemState>>,
+    /// Whether a quick add has been opened here. An empty todo board shows
+    /// its "No work items yet" until then, and the groups after: were it to
+    /// go back when the empty quick add closes (on blur, so on any click
+    /// elsewhere), the list would vanish under the click.
+    started: Signal<bool>,
     /// List groups folded away.
     collapsed: Signal<Vec<WorkItemState>>,
 }
@@ -176,6 +181,7 @@ impl ItemsCtx {
     fn open_add(mut self, state: WorkItemState) {
         self.collapsed.write().retain(|folded| *folded != state);
         self.adding.set(Some(state));
+        self.started.set(true);
     }
 
     /// Moves an item to the top of another state's, as its state menu does.
@@ -297,13 +303,14 @@ fn ItemsView(space: Space, items: Vec<WorkItem>, kanban: bool, remembered: Signa
     let ctx = use_context_provider(|| ItemsCtx {
         board,
         space: space_id,
-        can_edit: board_ctx.can(Permission::Edit),
+        can_edit: board_ctx.can_in(space_id, Permission::Edit),
         scope: current_scope_id(),
         items: Signal::new(items),
         saving: Signal::new(0),
         changes: Signal::new(0),
         error: Signal::new(None),
         adding: Signal::new(None),
+        started: Signal::new(false),
         collapsed: Signal::new(Vec::new()),
     });
     let board_name = board_ctx.board.read().name.clone();
@@ -344,7 +351,7 @@ fn ItemsView(space: Space, items: Vec<WorkItem>, kanban: bool, remembered: Signa
                 }
             }
         }
-        if shown.is_empty() && ctx.adding.read().is_none() {
+        if shown.is_empty() && !(ctx.started)() {
             div { class: "bw-scroll",
                 div { class: "wi-empty",
                     span { class: "wi-empty-icon", Icon { paths: icon::WORK_ITEMS, size: 28 } }

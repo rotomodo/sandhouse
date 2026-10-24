@@ -17,11 +17,11 @@ use crate::models::{
 
 #[cfg(feature = "server")]
 use crate::{
-    api::boards::{ensure_can, ensure_member},
+    api::boards::{ensure_in, ensure_member},
     models::{board::Permission, wiki},
     server::{
         auth::session::CurrentUser,
-        db,
+        db::{self, spaces::Holder},
         error::{OrInternal, bad_request},
         state::AppState,
     },
@@ -32,7 +32,7 @@ use axum::Extension;
 /// A page, in the trash or not (`trashed_at` says).
 #[get("/api/boards/{board}/pages/{page}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn get_page(board: Uuid, page: Uuid) -> Result<Page, HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_in(&state, board, user.0.id, Holder::Page(page), None).await?;
     let found = db::pages::find(&state.db, board, page).await.or_internal()?;
     found.or_not_found("no such page")
 }
@@ -42,7 +42,7 @@ pub async fn get_page(board: Uuid, page: Uuid) -> Result<Page, HttpError> {
 #[post("/api/boards/{board}/pages", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_page(board: Uuid, space: Uuid, parent: Option<Uuid>, title: String) -> Result<Uuid, HttpError> {
     user.require_verified()?;
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Edit)).await?;
     let title = title.trim();
     Page::validate(title, "").map_err(bad_request)?;
     let id = db::pages::create(&state.db, board, space, parent, user.0.id, title).await.or_internal()?;
@@ -52,7 +52,7 @@ pub async fn create_page(board: Uuid, space: Uuid, parent: Option<Uuid>, title: 
 /// Saves the title and body, and returns the page as saved.
 #[post("/api/boards/{board}/pages/{page}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn save_page(board: Uuid, page: Uuid, title: String, body: String) -> Result<Page, HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Edit)).await?;
     let title = title.trim();
     Page::validate(title, &body).map_err(bad_request)?;
     let saved = db::pages::save(&state.db, board, page, user.0.id, title, &body).await.or_internal()?;
@@ -64,7 +64,7 @@ pub async fn save_page(board: Uuid, page: Uuid, title: String, body: String) -> 
 /// Gives the page a new title, leaving its body be.
 #[post("/api/boards/{board}/pages/{page}/rename", user: CurrentUser, state: Extension<AppState>)]
 pub async fn rename_page(board: Uuid, page: Uuid, title: String) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Edit)).await?;
     let title = title.trim();
     Page::validate(title, "").map_err(bad_request)?;
     let renamed = db::pages::rename(&state.db, board, page, user.0.id, title).await.or_internal()?;
@@ -75,7 +75,7 @@ pub async fn rename_page(board: Uuid, page: Uuid, title: String) -> Result<(), H
 #[post("/api/boards/{board}/pages/{page}/duplicate", user: CurrentUser, state: Extension<AppState>)]
 pub async fn duplicate_page(board: Uuid, page: Uuid) -> Result<Uuid, HttpError> {
     user.require_verified()?;
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Edit)).await?;
     let copy = db::pages::duplicate(&state.db, board, page, user.0.id).await.or_internal()?;
     copy.or_not_found("no such page")
 }
@@ -85,7 +85,7 @@ pub async fn duplicate_page(board: Uuid, page: Uuid) -> Result<Uuid, HttpError> 
 /// last there if that's `None`.
 #[post("/api/boards/{board}/pages/{page}/move", user: CurrentUser, state: Extension<AppState>)]
 pub async fn move_page(board: Uuid, page: Uuid, parent: Option<Uuid>, before: Option<Uuid>) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Edit)).await?;
     let moved = db::pages::place(&state.db, board, page, parent, before).await.or_internal()?;
     if !moved {
         return Err(bad_request(
@@ -98,7 +98,7 @@ pub async fn move_page(board: Uuid, page: Uuid, parent: Option<Uuid>, before: Op
 /// Moves the page, with every page under it, to the trash.
 #[post("/api/boards/{board}/pages/{page}/trash", user: CurrentUser, state: Extension<AppState>)]
 pub async fn trash_page(board: Uuid, page: Uuid) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Delete).await?;
+    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Delete)).await?;
     let trashed = db::pages::trash(&state.db, board, page, user.0.id).await.or_internal()?;
     trashed.or_not_found("no such page")
 }
@@ -107,13 +107,13 @@ pub async fn trash_page(board: Uuid, page: Uuid) -> Result<(), HttpError> {
 #[get("/api/boards/{board}/trash", user: CurrentUser, state: Extension<AppState>)]
 pub async fn trashed_pages(board: Uuid) -> Result<Vec<TrashedPage>, HttpError> {
     ensure_member(&state, board, user.0.id).await?;
-    db::pages::trashed(&state.db, board).await.or_internal()
+    db::pages::trashed(&state.db, board, user.0.id).await.or_internal()
 }
 
 /// Takes the page out of the trash, with the pages that went in with it.
 #[post("/api/boards/{board}/pages/{page}/restore", user: CurrentUser, state: Extension<AppState>)]
 pub async fn restore_page(board: Uuid, page: Uuid) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Delete).await?;
+    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Delete)).await?;
     let restored = db::pages::restore(&state.db, board, page).await.or_internal()?;
     restored.or_not_found("no such page in the trash")
 }
@@ -121,7 +121,7 @@ pub async fn restore_page(board: Uuid, page: Uuid) -> Result<(), HttpError> {
 /// Deletes a page in the trash for good, with every page under it.
 #[post("/api/boards/{board}/pages/{page}/delete", user: CurrentUser, state: Extension<AppState>)]
 pub async fn delete_page(board: Uuid, page: Uuid) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Delete).await?;
+    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Delete)).await?;
     let deleted = db::pages::delete(&state.db, board, page).await.or_internal()?;
     deleted.or_not_found("no such page in the trash")
 }
@@ -129,7 +129,7 @@ pub async fn delete_page(board: Uuid, page: Uuid) -> Result<(), HttpError> {
 /// The page and its revisions, newest (the page as it is now) first.
 #[get("/api/boards/{board}/pages/{page}/history", user: CurrentUser, state: Extension<AppState>)]
 pub async fn page_history(board: Uuid, page: Uuid) -> Result<PageHistory, HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_in(&state, board, user.0.id, Holder::Page(page), None).await?;
     let found = db::pages::find(&state.db, board, page).await.or_internal()?;
     let found = found.or_not_found("no such page")?;
     let revisions = db::pages::history(&state.db, board, page).await.or_internal()?.unwrap_or_default();
@@ -139,7 +139,7 @@ pub async fn page_history(board: Uuid, page: Uuid) -> Result<PageHistory, HttpEr
 /// One revision in full, with what it changed.
 #[get("/api/boards/{board}/pages/{page}/history/{revision}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn page_revision(board: Uuid, page: Uuid, revision: Uuid) -> Result<RevisionView, HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_in(&state, board, user.0.id, Holder::Page(page), None).await?;
     let found = db::pages::revision(&state.db, board, page, revision).await.or_internal()?;
     found.or_not_found("no such revision")
 }
@@ -147,7 +147,7 @@ pub async fn page_revision(board: Uuid, page: Uuid, revision: Uuid) -> Result<Re
 /// Puts the page back to what a revision said, as a new revision.
 #[post("/api/boards/{board}/pages/{page}/history/{revision}/restore", user: CurrentUser, state: Extension<AppState>)]
 pub async fn restore_revision(board: Uuid, page: Uuid, revision: Uuid) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Edit)).await?;
     let restored = db::pages::restore_revision(&state.db, board, page, revision, user.0.id).await.or_internal()?;
     restored.or_not_found("no such revision, or the page is in the trash")
 }
@@ -156,7 +156,7 @@ pub async fn restore_revision(board: Uuid, page: Uuid, revision: Uuid) -> Result
 /// and links, and the pages linking to it.
 #[get("/api/boards/{board}/wiki/{page}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn wiki_page(board: Uuid, page: Uuid) -> Result<WikiPageView, HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_in(&state, board, user.0.id, Holder::Page(page), None).await?;
     let found = db::pages::find(&state.db, board, page).await.or_internal()?;
     let found = found.or_not_found("no such page")?;
     let pages = db::pages::in_space(&state.db, found.space_id).await.or_internal()?;

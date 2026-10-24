@@ -219,7 +219,8 @@ pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result
 
 /// The diagrams in the board's trash, most recently trashed first. Not
 /// those in a space that's in the trash: they're in it with their space.
-pub async fn trashed(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<TrashedDiagram>> {
+/// Nor those in someone else's private space.
+pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedDiagram>> {
     let rows = sqlx::query!(
         r#"SELECT g.id, g.space_id, s.title AS space_title, g.title, g.trashed_at AS "trashed_at!",
                   u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
@@ -227,8 +228,10 @@ pub async fn trashed(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<TrashedDiagra
            JOIN spaces s ON s.id = g.space_id
            LEFT JOIN users u ON u.id = g.trashed_by
            WHERE g.board_id = $1 AND g.trashed_at IS NOT NULL AND s.trashed_at IS NULL
+             AND (s.private_to IS NULL OR s.private_to = $2)
            ORDER BY g.trashed_at DESC, g.id"#,
         board,
+        viewer,
     )
     .fetch_all(db)
     .await?;

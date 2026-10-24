@@ -13,7 +13,7 @@ use ant::{
 };
 use sqlx::PgPool;
 
-use crate::{notes, todo, user};
+use crate::{notes, todo, user, ANYONE};
 
 fn input(name: &str, access: TokenAccess) -> NewToken {
     NewToken { name: name.into(), access, boards: None, expires_in_days: Some(30) }
@@ -107,23 +107,23 @@ async fn search_finds_pages_and_work_items_out_of_the_trash(pool: PgPool) {
     let art = pages::create(&pool, board, space, None, maya.id, "Art").await.unwrap().unwrap();
     pages::save(&pool, board, art, maya.id, "Art", "Levers glow when pulled.").await.unwrap();
 
-    let found = pages::search(&pool, board, "LEVER", 10).await.unwrap();
+    let found = pages::search(&pool, board, ANYONE, "LEVER", 10).await.unwrap();
     assert_eq!(found.iter().map(|page| page.id).collect::<Vec<_>>().len(), 2);
-    let found = pages::search(&pool, board, "level", 10).await.unwrap();
+    let found = pages::search(&pool, board, ANYONE, "level", 10).await.unwrap();
     assert_eq!(found[0].id, level, "title matches first");
     assert!(found[0].snippet.contains("lever puzzle"));
     // Wildcards are literal.
-    assert_eq!(pages::search(&pool, board, "100%", 10).await.unwrap().len(), 1);
-    assert!(pages::search(&pool, board, "_", 10).await.unwrap().is_empty());
+    assert_eq!(pages::search(&pool, board, ANYONE, "100%", 10).await.unwrap().len(), 1);
+    assert!(pages::search(&pool, board, ANYONE, "_", 10).await.unwrap().is_empty());
 
     assert!(pages::trash(&pool, board, art, maya.id).await.unwrap());
-    assert_eq!(pages::search(&pool, board, "lever", 10).await.unwrap().len(), 1);
+    assert_eq!(pages::search(&pool, board, ANYONE, "lever", 10).await.unwrap().len(), 1);
 
     let items = todo(&pool, board).await;
     let item = WorkItemInput::new("Fix the lever".into(), WorkItemState::Todo);
     let number = work_items::create(&pool, board, items, maya.id, &item).await.unwrap().unwrap();
-    let found = work_items::search(&pool, board, "LEVER", 10).await.unwrap();
+    let found = work_items::search(&pool, board, ANYONE, "LEVER", 10).await.unwrap();
     assert_eq!(found, vec![(number, "Fix the lever".to_owned(), WorkItemState::Todo)]);
     assert!(work_items::trash(&pool, board, number, maya.id).await.unwrap());
-    assert!(work_items::search(&pool, board, "lever", 10).await.unwrap().is_empty());
+    assert!(work_items::search(&pool, board, ANYONE, "lever", 10).await.unwrap().is_empty());
 }

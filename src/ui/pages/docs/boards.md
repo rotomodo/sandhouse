@@ -1,0 +1,59 @@
+A board is where a group works together. It has text and voice channels for talking, meetings, and project spaces for the work itself.
+
+## Make one
+
+Click **Start a board**, give it a **Name**, and click **Create board**. You're its owner. A new board is **Public**, people **ask to join**, and newcomers become collaborators. You can change all of that in **Settings**.
+
+## Who can find it and join
+
+Under **Settings → Access**:
+
+**Who can see the board**
+
+- **Public**: anyone can see the board's name, description and members, and you can post about it on Discover. What's inside stays for members.
+- **Private**: only members and people you invite know it's there. Nobody can ask to join, and you can't post about it.
+
+**How people join**
+
+- **Anyone can join**: whoever wants to join is in straight away.
+- **People ask to join**: someone whose role lets people in says yes or no.
+- **Invite only**: only people a member invites can join.
+
+A private board is always invite only. People who ask to join show on the overview under **Asking to join**, with **Let in** and **Decline**. They aren't told if they're declined.
+
+To invite someone, open Discover's **People**, find them, and use **Invite to a board** in their **⋯** menu. **Copy invite link** in the board's bar copies the board's address, so people can join or ask from there.
+
+Under **Settings → Members**, **People who join** sets the role newcomers **Start as**. Each member can be given another role there, or removed. See [[Roles and permissions]].
+
+## The overview
+
+The board's front page shows who started it, its members, a **Chat** card, and a card for each project space, plus **New project space**. Turn on **Show upcoming meetings** in **Settings → General** to list meetings there too.
+
+## Channels
+
+The side panel lists **Text channels** and **Voice channels**. Adding or deleting channels needs the **Manage channels** permission.
+
+- **Text channels**: Enter sends, and Shift+Enter starts a new line.
+- **Voice channels**: click **Join voice**, then use **Mute**, **Deafen** or **Share screen**. You stay in the call while you move around the site, until you click **Leave**. Calls go straight between the browsers in them, so the people in a call can see your IP address. Nothing is recorded.
+
+## Meetings
+
+Open **Meetings** from the side panel and click **Schedule a meeting**. Give it a **Title**, a time, **How long** it lasts, whether it **Repeats** (every week or every two weeks, optionally **Until** a date), a voice channel for **Where**, and **Notes**. Times show in your own time zone.
+
+Everyone answers **Are you going?** with **Going**, **Maybe** or **Can't go**. Members get an inbox notice 15 minutes before it starts, and **Join** appears 10 minutes before if it has a voice channel. You can change one meeting or the whole series, **Skip this one**, **Make this the last one**, or cancel it.
+
+## How it looks
+
+**Settings → Appearance** sets the board's **Picture**, **Tile color**, **Theme** (Sky, Forest, Sunset, Berry, Grape, Ember or Slate) and **Background** (plain, dots, grid, a gradient or a picture of your own).
+
+## The trash
+
+Spaces, pages, decks, diagrams and work items you move to the trash wait in **Trash** (in the side panel) until someone puts them back with **Restore** or removes them with **Delete for good**. You can also drag something onto **Trash** to move it there. Only roles with **Delete content** (editors and up, by default) see the trash.
+
+## Posting about it
+
+**Settings → Posts** lists the board's posts on Discover. You can **Write a post**, **Close** a post once you've found your people, **Reopen** it, or **Unlink** it from the board.
+
+## Deleting it
+
+Only the owner can delete a board, under **Settings → Delete board**, by typing its name. Everything in it goes, and it can't be undone.

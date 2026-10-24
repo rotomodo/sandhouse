@@ -1,0 +1,48 @@
+A diagrams space holds drawings made of boxes and arrows: flowcharts, process maps, architecture sketches, mind maps. Everyone on the board can draw on the same diagram at once.
+
+## Draw
+
+Click a shape in the toolbar to drop it in the middle of the view, or drag it to where you want it. Double-clicking an empty spot adds a rounded box there.
+
+| Shape (key) | Usually means |
+|---|---|
+| Rectangle (R) | a step, or a part of a system |
+| Rounded rectangle | a step or a screen |
+| Ellipse (O) | a start, an end, or a person |
+| Decision (D) | a question with more than one answer |
+| Input / output | something going in or out |
+| Database | somewhere data is kept |
+| Sticky note (N) | a comment |
+| Text (T) | a label or a title |
+
+Double-click a shape to type in it. **Select** (V) moves and resizes shapes; hold Space and drag to move around the canvas.
+
+## Connect
+
+Use the **Arrow** tool (L) and drag from one shape to another. You can also select a shape and drag one of its blue arrows to the next shape. Arrows stay attached when you move the shapes.
+
+Select an arrow to change how it looks: **Elbow** or **Straight** lines, **Dashed**, and arrowheads at the end, at both ends, or none. Double-click an arrow to label it ("yes", "sends invoice").
+
+## Style and arrange
+
+With shapes selected, set their **Fill**, the colour of their **Line and text**, the text size (S, M or L) and **Bold**. **Bring to front** and **Send to back** change which shape is on top. **Duplicate** (Ctrl+D), **Delete** (Del), **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z) work as you'd expect. Zoom with Ctrl+plus and minus, or **Fit to screen**.
+
+The diagram's **⋯** menu has **Rename**, **Duplicate**, **Download as SVG**, **Copy link** and **Move to trash**.
+
+## Drawing together
+
+Diagrams save as you go. Other people's changes merge in every few seconds, and the diagram tells you when it's **Updated with others' changes**. Diagrams don't keep a history of earlier versions, so use **Duplicate** before big changes you might want to undo.
+
+## Ask an assistant about a diagram
+
+A connected AI assistant can read a diagram and answer questions about it, like "what happens if a payment is declined?" or "what writes to the orders database?". It follows the arrows and tells you which shapes it went through. If the diagram doesn't show something, it says so rather than guessing.
+
+Ask it to **review** a diagram and it looks for:
+
+- shapes nothing connects to, and steps that lead nowhere
+- decisions with only one answer, or answers without labels
+- arrows that aren't attached at one end
+- shapes on top of each other
+- for a system or a process, gaps the diagram shows, like a missing failure path
+
+With write access, it can draw a new diagram or change one. If someone saves while it's working, its save is refused, so it reads the diagram again first and doesn't undo their work. See [[Connect an AI assistant]].

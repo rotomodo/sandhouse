@@ -209,7 +209,7 @@ pub(super) fn CardDialog(deck: Uuid, card: Option<Card>, on_saved: EventHandler<
         uploading.set(true);
         error.set(None);
         spawn(async move {
-            match api::study::upload_card_image(board, file.into()).await {
+            match api::study::upload_card_image(board, deck, file.into()).await {
                 Ok(url) => draft.append(&format!("![]({url})")),
                 Err(err) => error.set(Some(capitalized(&error_text(&err)))),
             }

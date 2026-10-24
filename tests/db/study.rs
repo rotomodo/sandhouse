@@ -11,7 +11,7 @@ use ant::{
 use chrono::Utc;
 use sqlx::{PgPool, types::Uuid};
 
-use crate::{space_of, user};
+use crate::{space_of, user, ANYONE};
 
 /// Cards from pairs, as `add_cards` takes them.
 fn cards(pairs: &[(&str, &str)]) -> Vec<CardInput> {
@@ -155,7 +155,7 @@ async fn decks_in_the_trash_cant_be_changed_or_studied(pool: PgPool) {
     assert!(study::record_answer(&pool, board, ids[0], maya.id, true).await.unwrap().is_none());
     assert!(!study::record_quiz(&pool, board, deck, maya.id, 1, 1).await.unwrap());
 
-    let trashed = study::trashed_decks(&pool, board).await.unwrap();
+    let trashed = study::trashed_decks(&pool, board, ANYONE).await.unwrap();
     assert_eq!(trashed.iter().map(|d| (d.id, d.cards)).collect::<Vec<_>>(), [(deck, 3)]);
     assert_eq!(trashed[0].trashed_by.as_ref().unwrap().id, maya.id);
 
@@ -166,7 +166,7 @@ async fn decks_in_the_trash_cant_be_changed_or_studied(pool: PgPool) {
     assert!(study::trash_deck(&pool, board, deck, maya.id).await.unwrap());
     assert!(study::delete_deck(&pool, board, deck).await.unwrap());
     assert!(study::deck(&pool, board, deck, maya.id).await.unwrap().is_none());
-    assert!(study::trashed_decks(&pool, board).await.unwrap().is_empty());
+    assert!(study::trashed_decks(&pool, board, ANYONE).await.unwrap().is_empty());
 }
 
 #[sqlx::test]
@@ -177,14 +177,14 @@ async fn a_trashed_space_takes_its_decks_out_of_sight(pool: PgPool) {
     assert!(study::trash_deck(&pool, board, other, maya.id).await.unwrap());
 
     assert!(spaces::trash(&pool, board, space, maya.id).await.unwrap());
-    assert!(study::trashed_decks(&pool, board).await.unwrap().is_empty(), "in the trash with their space");
+    assert!(study::trashed_decks(&pool, board, ANYONE).await.unwrap().is_empty(), "in the trash with their space");
     assert!(study::create_deck(&pool, board, space, maya.id, "New", "").await.unwrap().is_none());
     assert!(study::record_answer(&pool, board, ids[0], maya.id, true).await.unwrap().is_none());
     assert!(!study::update_deck(&pool, board, deck, "Late", "").await.unwrap());
 
     assert!(spaces::restore(&pool, board, space).await.unwrap());
     assert_eq!(study::decks(&pool, board, space, maya.id).await.unwrap().iter().map(|d| d.id).collect::<Vec<_>>(), [deck]);
-    assert_eq!(study::trashed_decks(&pool, board).await.unwrap().iter().map(|d| d.id).collect::<Vec<_>>(), [other]);
+    assert_eq!(study::trashed_decks(&pool, board, ANYONE).await.unwrap().iter().map(|d| d.id).collect::<Vec<_>>(), [other]);
 }
 
 #[sqlx::test]
@@ -213,7 +213,7 @@ async fn one_boards_decks_cant_be_reached_through_another(pool: PgPool) {
     assert!(!study::reset_progress(&pool, zine, deck, maya.id).await.unwrap());
     assert!(!study::trash_deck(&pool, zine, deck, maya.id).await.unwrap());
     assert!(study::trash_deck(&pool, board, deck, maya.id).await.unwrap());
-    assert!(study::trashed_decks(&pool, zine).await.unwrap().is_empty());
+    assert!(study::trashed_decks(&pool, zine, ANYONE).await.unwrap().is_empty());
     assert!(!study::restore_deck(&pool, zine, deck).await.unwrap());
     assert!(!study::delete_deck(&pool, zine, deck).await.unwrap());
     assert!(study::deck(&pool, board, deck, maya.id).await.unwrap().is_some());

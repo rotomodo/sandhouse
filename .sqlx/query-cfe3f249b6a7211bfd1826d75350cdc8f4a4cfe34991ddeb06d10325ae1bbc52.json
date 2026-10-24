@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.board_id, s.kind AS \"kind: SpaceKind\", s.title, s.emoji, s.is_public,\n                  CASE s.kind\n                      WHEN 'todo' THEN (SELECT count(*) FROM work_items w\n                                        WHERE w.space_id = s.id AND w.trashed_at IS NULL\n                                          AND w.state NOT IN ('done', 'cancelled'))\n                      WHEN 'study' THEN (SELECT count(*) FROM study_decks d\n                                         WHERE d.space_id = s.id AND d.trashed_at IS NULL)\n                      WHEN 'diagram' THEN (SELECT count(*) FROM diagrams g\n                                           WHERE g.space_id = s.id AND g.trashed_at IS NULL)\n                      WHEN 'app' THEN (SELECT count(*) FROM space_apps a WHERE a.space_id = s.id)\n                      ELSE (SELECT count(*) FROM board_pages p WHERE p.space_id = s.id AND p.trashed_at IS NULL)\n                  END AS \"count!\"\n           FROM spaces s\n           WHERE s.board_id = $1 AND s.trashed_at IS NULL\n           ORDER BY s.position, s.created_at, s.id",
+  "query": "SELECT s.id, s.board_id, s.kind AS \"kind: SpaceKind\", s.title, s.emoji, s.is_public, s.trashed_at,\n                  s.private_to, s.created_by, 0::bigint AS \"count!\"\n           FROM spaces s WHERE s.board_id = $1 AND s.id = $2",
   "describe": {
     "columns": [
       {
@@ -49,12 +49,28 @@
       },
       {
         "ordinal": 6,
+        "name": "trashed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "private_to",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
         "name": "count!",
         "type_info": "Int8"
       }
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -65,8 +81,11 @@
       false,
       true,
       false,
+      true,
+      true,
+      true,
       null
     ]
   },
-  "hash": "a248275c3c91d3555c8e5e35e5afbee9f398a50e988fe0b01da6dc8c659ba562"
+  "hash": "cfe3f249b6a7211bfd1826d75350cdc8f4a4cfe34991ddeb06d10325ae1bbc52"
 }

@@ -11,7 +11,7 @@ use ant::{
 };
 use sqlx::PgPool;
 
-use crate::{space_of, user};
+use crate::{space_of, user, ANYONE};
 
 /// Two boxes and an arrow between them.
 fn drawing() -> DiagramDoc {
@@ -53,7 +53,7 @@ async fn diagrams_save_over_the_version_they_started_from(pool: PgPool) {
     // The list has it, drawing and all, and counts it on the space.
     let listed = diagrams::list(&pool, board, space).await.unwrap();
     assert_eq!(listed.iter().map(|d| (d.id, d.doc.shapes.len())).collect::<Vec<_>>(), [(id, 2)]);
-    let counted = spaces::list(&pool, board).await.unwrap();
+    let counted = spaces::list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(counted.iter().find(|s| s.id == space).unwrap().count, 1);
 }
 
@@ -81,7 +81,7 @@ async fn diagrams_only_go_in_live_diagram_spaces(pool: PgPool) {
     assert!(spaces::trash(&pool, board, space, maya.id).await.unwrap());
     assert_eq!(diagrams::save(&pool, board, id, 0, &drawing(), maya.id).await.unwrap(), None);
     assert_eq!(diagrams::create(&pool, board, space, maya.id, "More", &doc).await.unwrap(), None);
-    assert!(diagrams::trashed(&pool, board).await.unwrap().is_empty(), "it's in the trash with its space");
+    assert!(diagrams::trashed(&pool, board, ANYONE).await.unwrap().is_empty(), "it's in the trash with its space");
     assert!(spaces::restore(&pool, board, space).await.unwrap());
     assert!(matches!(diagrams::save(&pool, board, id, 0, &drawing(), maya.id).await.unwrap(), Some(Saved::Saved { version: 1 })));
 }
@@ -107,7 +107,7 @@ async fn diagrams_copy_rename_and_go_through_the_trash(pool: PgPool) {
     assert!(!diagrams::trash(&pool, board, copy, maya.id).await.unwrap(), "already there");
     assert_eq!(diagrams::save(&pool, board, copy, 0, &DiagramDoc::default(), maya.id).await.unwrap(), None);
     assert!(!diagrams::rename(&pool, board, copy, "Nope").await.unwrap());
-    let trashed = diagrams::trashed(&pool, board).await.unwrap();
+    let trashed = diagrams::trashed(&pool, board, ANYONE).await.unwrap();
     assert_eq!(trashed.iter().map(|d| (d.id, d.title.as_str())).collect::<Vec<_>>(), [(copy, "Flow v2")]);
     assert_eq!(trashed[0].trashed_by.as_ref().map(|by| by.id), Some(maya.id));
     assert_eq!(diagrams::list(&pool, board, space).await.unwrap().len(), 2);

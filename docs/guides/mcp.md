@@ -135,6 +135,9 @@ in the app on purpose.
    [Testing](testing.md).
 4. The list above, and `TokenAccess::description` if what a token can do
    reads differently.
+5. The help article users read, `src/ui/pages/docs/assistant-access.md`
+   (its table of what assistants can do), and the skills in the plugin
+   repository (below) if the tool changes how they should work.
 
 ## OAuth
 
@@ -189,6 +192,39 @@ client_id is a URL we'd fetch, which needs SSRF care). Clients that support
 them fall back to registering while we don't advertise
 `client_id_metadata_document_supported`.
 
+## Testing it end to end
+
+`tests/e2e/mcp.py` calls every tool over HTTP, as a client would, under
+each kind of access: the board's MCP switch off and on, every built-in
+role, custom roles with and without `mcp.read` and `mcp.write`, a board
+that takes `mcp.write` away from collaborators, an unconfirmed email,
+someone not on the board, read-only, board-limited and revoked tokens,
+private spaces (their owner's and someone else's, of every kind), the
+trash, and diagram version conflicts. It makes its own users and boards
+in the dev database and deletes them afterwards.
+
+```sh
+python3 tests/e2e/mcp.py http://localhost:8035
+```
+
+Run it after changing a tool or who may use one, and add a case for what
+you changed.
+
+To see how an assistant actually uses the tools and skills, run Claude Code
+headless against a local server, with `--keep` for a token. Copy the
+plugin from the plugin repository (below) without its `.mcp.json`, and
+give Claude a config pointing at the local server instead:
+
+```sh
+python3 tests/e2e/mcp.py http://localhost:8035 --keep   # prints a token
+# mcp.json: {"mcpServers":{"sandhouse":{"type":"http","url":"http://localhost:8035/mcp",
+#            "headers":{"Authorization":"Bearer <token>"}}}}
+claude -p "Explain the Architecture diagram on my MCP e2e board" \
+  --plugin-dir <plugin copy> --mcp-config mcp.json --strict-mcp-config \
+  --allowedTools 'mcp__sandhouse__*' Skill
+python3 tests/e2e/mcp.py http://localhost:8035 --cleanup
+```
+
 ## Assistants and the plugin
 
 Setup for each assistant (Claude, ChatGPT and Codex, Cursor, OpenCode) lives
@@ -198,6 +234,10 @@ one plugin with the server's address and skills that teach assistants to write
 into spaces, with a manifest per assistant, plus plain config files. When a
 tool's arguments, limits or behaviour change here, check its skills still say
 the right thing.
+
+Users read how to set each assistant up, and what assistants may do, in the
+help centre: `/docs/connect-an-assistant` and `/docs/assistant-access`
+(`src/ui/pages/docs/`). Keep those in step with the repository's README.
 
 What the server does for particular clients:
 

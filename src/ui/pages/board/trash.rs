@@ -147,6 +147,8 @@ fn SpaceTrashRow(space: TrashedSpace, error: Signal<Option<String>>, on_change: 
         title: space.title.clone(),
         emoji: space.emoji.clone(),
         is_public: false,
+        private: space.private,
+        created_by: None,
         count: 0,
     };
 
@@ -187,7 +189,7 @@ fn SpaceTrashRow(space: TrashedSpace, error: Signal<Option<String>>, on_change: 
                     span { class: "wk-row-when", "{meta}" }
                 }
             }
-            if ctx.can(Permission::Delete) {
+            if space.private || ctx.can(Permission::Delete) {
                 span { class: "wk-trash-actions",
                     if confirming() {
                         span { class: "wk-confirm", "Delete it and everything in it for good?" }
@@ -261,7 +263,7 @@ fn DeckTrashRow(deck: TrashedDeck, error: Signal<Option<String>>, on_change: Eve
                     span { class: "wk-row-when", "{meta}" }
                 }
             }
-            span { class: "wk-trash-actions", hidden: !ctx.can(Permission::Delete),
+            span { class: "wk-trash-actions", hidden: !ctx.can_in(deck.space_id, Permission::Delete),
                 if confirming() {
                     span { class: "wk-confirm", "Delete it and its cards for good?" }
                     button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
@@ -332,7 +334,7 @@ fn DiagramTrashRow(diagram: TrashedDiagram, error: Signal<Option<String>>, on_ch
                     span { class: "wk-row-when", "{meta}" }
                 }
             }
-            span { class: "wk-trash-actions", hidden: !ctx.can(Permission::Delete),
+            span { class: "wk-trash-actions", hidden: !ctx.can_in(diagram.space_id, Permission::Delete),
                 if confirming() {
                     span { class: "wk-confirm", "Delete this diagram for good?" }
                     button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
@@ -403,7 +405,7 @@ fn ItemTrashRow(item: TrashedWorkItem, error: Signal<Option<String>>, on_change:
                     span { class: "wk-row-when", "{meta}" }
                 }
             }
-            span { class: "wk-trash-actions", hidden: !ctx.can(Permission::Delete),
+            span { class: "wk-trash-actions", hidden: !ctx.can_in(item.space_id, Permission::Delete),
                 if confirming() {
                     span { class: "wk-confirm", "Delete for good?" }
                     button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
@@ -472,7 +474,7 @@ fn TrashRow(page: TrashedPage, error: Signal<Option<String>>, on_change: EventHa
                     span { class: "wk-row-when", "{meta}" }
                 }
             }
-            span { class: "wk-trash-actions", hidden: !ctx.can(Permission::Delete),
+            span { class: "wk-trash-actions", hidden: !ctx.can_in(page.space_id, Permission::Delete),
                 if confirming() {
                     span { class: "wk-confirm", "{delete_prompt(page.inside)}" }
                     button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
@@ -552,7 +554,7 @@ pub(super) fn TrashedView(page: Page, on_restored: EventHandler<()>) -> Element 
             div { class: "wk-trashed-banner", role: "status",
                 Icon { paths: icon::TRASH, size: 16 }
                 span { class: "wk-trashed-text", "This page was moved to the trash {when}." }
-                if !ctx.can(Permission::Delete) {
+                if !ctx.can_in(page.space_id, Permission::Delete) {
                 } else if confirming() {
                     span { class: "wk-confirm", "Delete it for good?" }
                     button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,

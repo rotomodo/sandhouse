@@ -41,6 +41,27 @@ Things to keep true:
   `api::pages::public_wiki_page`) goes through `db::spaces::public_wiki`,
   which answers `None` for private, trashed and missing alike, and strips
   who edited.
+- **Private spaces are their creator's alone.** `spaces.private_to` is the
+  one member who sees a private space (`Space::private`); `NULL` means the
+  whole board shares it. Any member can add one, whatever their role, and
+  does anything in it (edit, delete, rename, write its app). Only the creator
+  (`created_by`) makes a shared space private, which unpublishes a public
+  wiki and clears other people's inbox notices about its work items. Sharing
+  it again takes `Permission::Spaces`. A private space can't be a public
+  wiki (a `CHECK`). Deleting the account deletes their private spaces
+  (`ON DELETE CASCADE`); leaving the board keeps them, hidden.
+  Everything that reaches into a space goes through one check:
+  - **Server:** `api::boards::ensure_in(&state, board, user, Holder::X(id),
+    Some(Permission::Y))` in place of `ensure_can`/`ensure_member`. It
+    finds the holding space (`db::spaces::private_to`) and answers 404 for
+    someone else's private space, lets the owner do anything in their own,
+    and otherwise checks the permission (`None` for reads). MCP tools use
+    `Ctx::within` the same way.
+  - **Lists across a board** (side panel, search, the trash, inbox
+    notices) take the viewer and filter
+    `(s.private_to IS NULL OR s.private_to = $viewer)`.
+  - **UI:** `use_board().can_in(space, Permission::X)` rather than `can`
+    for anything inside a space.
 
 ### Adding a kind
 
@@ -52,6 +73,10 @@ Things to keep true:
    to say it.
 4. Add its component and a match arm in `SpacePage`.
 5. Add a row to the table above.
+6. Have its server functions and MCP tools check `ensure_in` (and
+   `Ctx::within`) with a `Holder` for what they take, adding a variant to
+   `db::spaces::Holder` if it's a new kind of thing, so private spaces stay
+   private.
 
 ## Flash cards
 
@@ -233,13 +258,15 @@ Check permissions, never roles:
 
 - **Server:** `api::boards::ensure_can(&state, board, user, Permission::X)`
   at the top of the server function; it returns the member's `Access`.
-  Reads need only `ensure_member`.
+  Reads need only `ensure_member`. Anything inside a space uses `ensure_in`
+  instead (see private spaces, above).
 - **Database:** don't check permissions in queries, except where a query is
   the whole check (`db::boards::accept`, `invite`, `decline` take `by`);
   those, and anything else that needs to know in SQL (`notify_managers`,
   `mine`), ask `board_member_permissions(board, user)`.
-- **UI:** `use_board().can(Permission::X)` to hide buttons, menus and drag
-  handles. It's only for looks; the server check is what counts.
+- **UI:** `use_board().can(Permission::X)` (or `can_in(space, …)` inside a
+  space) to hide buttons, menus and drag handles. It's only for looks; the
+  server check is what counts.
 
 When something new needs its own permission: add the variant (with its
 slug, label, description and refusal) to `Permission`, put it in

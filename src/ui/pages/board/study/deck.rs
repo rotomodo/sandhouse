@@ -55,8 +55,8 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
     let id = deck.id;
     let board_name = ctx.board.read().name.clone();
     let trashed = deck.trashed_at.is_some();
-    let can_edit = ctx.can(Permission::Edit) && !trashed;
-    let can_delete = ctx.can(Permission::Delete);
+    let can_edit = ctx.can_in(deck.space_id, Permission::Edit) && !trashed;
+    let can_delete = ctx.can_in(deck.space_id, Permission::Delete);
     // The cards as they are here, added to and edited without a reload.
     let mut cards = use_signal(|| deck.cards.clone());
     let mut title = use_signal(|| deck.title.clone());

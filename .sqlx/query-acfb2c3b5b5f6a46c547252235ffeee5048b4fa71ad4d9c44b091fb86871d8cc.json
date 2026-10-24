@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT g.id, g.space_id, s.title AS space_title, g.title, g.trashed_at AS \"trashed_at!\",\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM diagrams g\n           JOIN spaces s ON s.id = g.space_id\n           LEFT JOIN users u ON u.id = g.trashed_by\n           WHERE g.board_id = $1 AND g.trashed_at IS NOT NULL AND s.trashed_at IS NULL\n           ORDER BY g.trashed_at DESC, g.id",
+  "query": "SELECT d.id, d.space_id, d.title, d.trashed_at AS \"trashed_at!\",\n                  (SELECT count(*) FROM study_cards c WHERE c.deck_id = d.id) AS \"cards!\",\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM study_decks d\n           JOIN spaces s ON s.id = d.space_id\n           LEFT JOIN users u ON u.id = d.trashed_by\n           WHERE d.board_id = $1 AND d.trashed_at IS NOT NULL AND s.trashed_at IS NULL\n             AND (s.private_to IS NULL OR s.private_to = $2)\n           ORDER BY d.trashed_at DESC, d.id",
   "describe": {
     "columns": [
       {
@@ -15,18 +15,18 @@
       },
       {
         "ordinal": 2,
-        "name": "space_title",
-        "type_info": "Text"
-      },
-      {
-        "ordinal": 3,
         "name": "title",
         "type_info": "Text"
       },
       {
-        "ordinal": 4,
+        "ordinal": 3,
         "name": "trashed_at!",
         "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "cards!",
+        "type_info": "Int8"
       },
       {
         "ordinal": 5,
@@ -46,6 +46,7 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -53,12 +54,12 @@
       false,
       false,
       false,
-      false,
       true,
+      null,
       false,
       true,
       true
     ]
   },
-  "hash": "1d7988b5f9e71bba0b68080d86833bfbb6df178b7fa8c5f645513715fd0252ec"
+  "hash": "acfb2c3b5b5f6a46c547252235ffeee5048b4fa71ad4d9c44b091fb86871d8cc"
 }

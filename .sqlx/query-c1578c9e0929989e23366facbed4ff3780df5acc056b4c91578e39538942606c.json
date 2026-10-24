@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.space_id, p.title,\n                  CASE WHEN strpos(lower(p.body), lower($3)) > 0\n                       THEN substr(p.body, greatest(strpos(lower(p.body), lower($3)) - 80, 1), 200)\n                       ELSE left(p.body, 200) END AS \"snippet!\"\n           FROM board_pages p JOIN spaces s ON s.id = p.space_id\n           WHERE p.board_id = $1 AND p.trashed_at IS NULL AND s.trashed_at IS NULL\n             AND (p.title ILIKE $2 OR p.body ILIKE $2)\n             AND (s.private_to IS NULL OR s.private_to = $5)\n           ORDER BY p.title ILIKE $2 DESC, p.updated_at DESC\n           LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "snippet!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "c1578c9e0929989e23366facbed4ff3780df5acc056b4c91578e39538942606c"
+}

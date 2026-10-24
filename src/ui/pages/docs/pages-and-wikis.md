@@ -1,0 +1,37 @@
+Pages are for what should outlast the chat: notes, plans, meeting minutes, docs. A **pages** space holds pages that nest inside each other. A **wiki** holds pages that link to each other and read like a docs site, and it can be published for anyone to read.
+
+## Write a page
+
+Click **New page**. Use **Add subpage** (or **Add a page inside**) to put one page inside another. Drag pages in the side list to reorder or nest them.
+
+Pages are written in Markdown, but you don't need to know it. Each block shows formatted, and turns into its Markdown when you click it. Your changes save as you type: the page says **Saving…**, then **Saved**.
+
+- Type **/** (or click a block's **+**) for commands: headings, bulleted, numbered and to-do lists, quotes, code blocks, tables, dividers and equations.
+- Select text and right-click to format it.
+- Shortcuts: Ctrl/Cmd+B for bold, I for italic, K for a link, E for an equation.
+- Enter starts a new block. Shift+Enter starts a new line in the same block.
+- Equations: `$E = mc^2$` in a line, or `$$…$$` on a line of its own.
+- Pictures: paste an `https://` link to one as Markdown, `![what it shows](https://…)`. Pages don't take uploads yet.
+
+Each page's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move to trash**.
+
+## History
+
+Every page keeps its earlier versions. Open **History** to see them, newest first. Each stretch of someone's editing is one version. **Changes** shows what was added and removed, and **Preview** shows the page as it was. **Restore this version** puts the page back. What it said before stays in the history too, so nothing is lost.
+
+## Wikis
+
+A wiki's pages are written the same way, but read like a docs site: the wiki's pages down the side, the headings of the page you're on under **On this page**, the pages that link to it under **Linked from**, and **Previous** and **Next** at the bottom. Each page has **Read** and **Edit**.
+
+Link one wiki page to another by its title in double brackets:
+
+- `[[Getting started]]` links to the page called "Getting started".
+- `[[Getting started|start here]]` shows "start here" as the link's text.
+
+A link to a page that doesn't exist yet shows as missing until someone writes that page.
+
+## Make a wiki public
+
+Open the wiki's **⋯ → Settings** and tick **Public**. Anyone with the link can then read it, signed in or not, and search engines can find it. Only the board's members can edit it. Use **⋯ → Copy public link** to share it.
+
+Publishing needs the **Publish wikis** permission (admins and the owner, by default). Only wikis can be public.

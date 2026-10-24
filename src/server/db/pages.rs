@@ -35,16 +35,18 @@ const REVISION_WINDOW_MINUTES: i32 = 10;
 const MAX_REVISIONS: i64 = 200;
 
 /// Every page on the board but those in the trash (or in a space that is),
-/// each page's children in their order; `space_id` and `parent_id` make
-/// the trees.
-pub async fn list(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<PageSummary>> {
+/// or in someone else's private space, each page's children in their
+/// order; `space_id` and `parent_id` make the trees.
+pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<PageSummary>> {
     sqlx::query_as!(
         PageSummary,
         "SELECT p.id, p.space_id, p.parent_id, p.title, p.updated_at
          FROM board_pages p JOIN spaces s ON s.id = p.space_id
          WHERE p.board_id = $1 AND p.trashed_at IS NULL AND s.trashed_at IS NULL
+           AND (s.private_to IS NULL OR s.private_to = $2)
          ORDER BY p.position, p.created_at, p.id",
         board,
+        viewer,
     )
     .fetch_all(db)
     .await
@@ -403,8 +405,9 @@ pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result
 
 /// What's in the board's trash, most recently trashed first: each page that
 /// went in on its own, not the pages that went in with it. Pages in a space
-/// that's in the trash come back with the space, so they aren't listed.
-pub async fn trashed(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<TrashedPage>> {
+/// that's in the trash come back with the space, so they aren't listed,
+/// nor are those in someone else's private space.
+pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedPage>> {
     let rows = sqlx::query!(
         r#"SELECT p.id, p.space_id, p.title, p.trashed_at AS "trashed_at!",
                   u.id AS "u_id?", u.username AS "u_username?", u.avatar_url AS u_avatar_url,
@@ -416,8 +419,10 @@ pub async fn trashed(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<TrashedPage>>
            LEFT JOIN users u ON u.id = p.trashed_by
            WHERE p.board_id = $1 AND p.trashed_at IS NOT NULL AND s.trashed_at IS NULL
              AND (up.id IS NULL OR up.trashed_at IS DISTINCT FROM p.trashed_at)
+             AND (s.private_to IS NULL OR s.private_to = $2)
            ORDER BY p.trashed_at DESC, p.id"#,
         board,
+        viewer,
     )
     .fetch_all(db)
     .await?;
@@ -630,8 +635,9 @@ pub struct Found {
 }
 
 /// Pages on the board whose title or body contains `text` (ignoring case),
-/// out of the trash, titles matching first, then the most recently edited.
-pub async fn search(db: &PgPool, board: Uuid, text: &str, limit: i64) -> sqlx::Result<Vec<Found>> {
+/// out of the trash and not in someone else's private space, titles
+/// matching first, then the most recently edited.
+pub async fn search(db: &PgPool, board: Uuid, viewer: Uuid, text: &str, limit: i64) -> sqlx::Result<Vec<Found>> {
     let pattern = format!("%{}%", like_escape(text));
     let rows = sqlx::query!(
         r#"SELECT p.id, p.space_id, p.title,
@@ -641,12 +647,14 @@ pub async fn search(db: &PgPool, board: Uuid, text: &str, limit: i64) -> sqlx::R
            FROM board_pages p JOIN spaces s ON s.id = p.space_id
            WHERE p.board_id = $1 AND p.trashed_at IS NULL AND s.trashed_at IS NULL
              AND (p.title ILIKE $2 OR p.body ILIKE $2)
+             AND (s.private_to IS NULL OR s.private_to = $5)
            ORDER BY p.title ILIKE $2 DESC, p.updated_at DESC
            LIMIT $4"#,
         board,
         pattern,
         text,
         limit,
+        viewer,
     )
     .fetch_all(db)
     .await?;

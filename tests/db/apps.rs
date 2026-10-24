@@ -10,7 +10,7 @@ use ant::{
 use serde_json::json;
 use sqlx::PgPool;
 
-use crate::{space_of, user};
+use crate::{space_of, user, ANYONE};
 
 #[sqlx::test]
 async fn an_app_is_written_and_rewritten_a_version_at_a_time(pool: PgPool) {
@@ -18,14 +18,14 @@ async fn an_app_is_written_and_rewritten_a_version_at_a_time(pool: PgPool) {
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let space = space_of(&pool, board, SpaceKind::App).await;
     assert_eq!(apps::get(&pool, board, space).await.unwrap(), None, "nobody has written it yet");
-    assert_eq!(spaces::list(&pool, board).await.unwrap()[0].count, 0);
+    assert_eq!(spaces::list(&pool, board, ANYONE).await.unwrap()[0].count, 0);
 
     assert_eq!(apps::save(&pool, board, space, maya.id, "<p>one</p>").await.unwrap(), Some(1));
     assert_eq!(apps::save(&pool, board, space, maya.id, "<p>two</p>").await.unwrap(), Some(2));
     let app = apps::get(&pool, board, space).await.unwrap().unwrap();
     assert_eq!((app.source.as_str(), app.version), ("<p>two</p>", 2));
     assert_eq!(app.updated_by.map(|by| by.id), Some(maya.id));
-    assert_eq!(spaces::list(&pool, board).await.unwrap()[0].count, 1, "counts as written");
+    assert_eq!(spaces::list(&pool, board, ANYONE).await.unwrap()[0].count, 1, "counts as written");
 
     // Empty takes it back to unwritten.
     assert_eq!(apps::save(&pool, board, space, maya.id, "").await.unwrap(), Some(0));

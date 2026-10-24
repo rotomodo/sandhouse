@@ -33,7 +33,7 @@ use crate::{
         inbox::NoticeKind,
     },
     server::{
-        db::{self, api_tokens::Bearer},
+        db::{self, api_tokens::Bearer, spaces::Holder},
         state::AppState,
     },
 };
@@ -83,7 +83,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "list_boards",
         title: "List boards",
-        description: "The boards this token can reach, with your role on each, whether MCP is on there, and what you may do through it.",
+        description: "The boards this token can reach, with your role on each, whether MCP is on there, and what you may do through it (and if not, why).",
         writes: false,
         destructive: false,
         schema: || object(json!({}), &[]),
@@ -283,7 +283,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "create_space",
         title: "Add a space",
-        description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\", \"study\" (flash cards and notes), \"diagram\" (boxes and arrows) or \"app\" (a custom app; write it with set_app). Without a title it's named after its kind.",
+        description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\", \"study\" (flash cards and notes), \"diagram\" (boxes and arrows) or \"app\" (a custom app; write it with set_app). Without a title it's named after its kind. A private one is only yours: nobody else on the board sees it.",
         writes: true,
         destructive: false,
         schema: || {
@@ -293,6 +293,7 @@ const TOOLS: &[Tool] = &[
                     "kind": { "type": "string", "enum": SpaceKind::ALL.map(SpaceKind::slug) },
                     "title": { "type": "string", "maxLength": Space::MAX_TITLE },
                     "emoji": { "type": "string", "description": "One emoji shown in place of the kind's icon." },
+                    "private": { "type": "boolean", "description": "Only you see it; any member can add one. Default false (shared with the board)." },
                 }),
                 &["board_id", "kind"],
             )
@@ -518,6 +519,23 @@ impl Ctx<'_> {
     /// The caller's access to `board`, if the token, the board and their
     /// role all allow `need`; else why not.
     async fn board(&self, board: Uuid, need: Need) -> Result<Access, ToolError> {
+        self.check(board, need, false).await
+    }
+
+    /// `board`, for something in a space (`thing`): in someone else's
+    /// private space it's as if it weren't there, and in your own, your
+    /// role's permissions don't limit you (MCP's own still do).
+    async fn within(&self, board: Uuid, thing: Holder, need: Need) -> Result<Access, ToolError> {
+        self.check(board, Need::Read, false).await?;
+        match db::spaces::private_to(&self.state.db, board, thing).await? {
+            Some(owner) if owner != self.user() => refused("not found on this board"),
+            Some(_) => self.check(board, need, true).await,
+            None => self.check(board, need, false).await,
+        }
+    }
+
+    /// `board`, where `own` means it's in the caller's own private space.
+    async fn check(&self, board: Uuid, need: Need, own: bool) -> Result<Access, ToolError> {
         let db = &self.state.db;
         if !self.bearer.allows_board(board) {
             return refused("this token isn't for that board");
@@ -538,7 +556,7 @@ impl Ctx<'_> {
             if !self.bearer.verified {
                 return refused("verify your email address on SandHouse before making changes");
             }
-            if !access.can(permission) {
+            if !own && !access.can(permission) {
                 return refused(permission.refusal());
             }
         }
@@ -564,6 +582,18 @@ async fn list_boards(ctx: &Ctx<'_>) -> ToolResult {
         let enabled = db::boards::mcp_enabled(db, board.id).await?.unwrap_or(false);
         let can_read = enabled && access.can(Permission::McpRead);
         let can_write = can_read && access.can(Permission::McpWrite) && ctx.bearer.access == TokenAccess::Write;
+        // Why not, since each needs a different fix.
+        let cant_write_because = if !enabled {
+            Some("MCP is off for this board (its owner or an admin turns it on in the board's Settings, under MCP)")
+        } else if !access.can(Permission::McpRead) {
+            Some("your role on this board doesn't include MCP access")
+        } else if ctx.bearer.access != TokenAccess::Write {
+            Some("this connection is read only (reconnect with write access)")
+        } else if !access.can(Permission::McpWrite) {
+            Some("your role on this board can read through MCP but not make changes")
+        } else {
+            None
+        };
         boards.push(json!({
             "id": board.id,
             "name": board.name,
@@ -571,10 +601,12 @@ async fn list_boards(ctx: &Ctx<'_>) -> ToolResult {
             "mcp": if enabled { "on" } else { "off" },
             "can_read": can_read,
             "can_write": can_write,
+            "cant_write_because": cant_write_because,
             "url": ctx.url(format!("/boards/{}", board.id)),
         }));
     }
-    Ok(json!({ "boards": boards }))
+    let connection = if ctx.bearer.access == TokenAccess::Write { "read and write" } else { "read only" };
+    Ok(json!({ "connection": connection, "boards": boards }))
 }
 
 #[derive(Deserialize)]
@@ -588,7 +620,7 @@ async fn get_board(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
     let Some(board) = db::boards::find(db, Some(ctx.user()), args.board_id).await? else {
         return refused("no such board");
     };
-    let spaces = db::spaces::list(db, args.board_id).await?;
+    let spaces = db::spaces::list(db, args.board_id, ctx.user()).await?;
     let members = db::boards::settings(db, args.board_id).await?.map(|settings| settings.members).unwrap_or_default();
     Ok(json!({
         "id": board.id,
@@ -600,6 +632,7 @@ async fn get_board(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
             "id": space.id,
             "kind": space.kind.slug(),
             "title": space.title,
+            "private": space.private,
             "contents": space.summary(),
         })).collect::<Vec<_>>(),
         "members": members.iter().map(|member| json!({
@@ -616,16 +649,19 @@ struct CreateSpace {
     kind: String,
     title: Option<String>,
     emoji: Option<String>,
+    #[serde(default)]
+    private: bool,
 }
 
 async fn create_space(ctx: &Ctx<'_>, args: CreateSpace) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Spaces)).await?;
+    // A private one is the caller's own, so their role needn't allow it.
+    ctx.check(args.board_id, Need::Write(Permission::Spaces), args.private).await?;
     let db = &ctx.state.db;
     let Some(kind) = SpaceKind::from_slug(&args.kind) else {
         return refused(format!("kind is one of {}", SpaceKind::ALL.map(SpaceKind::slug).join(", ")));
     };
     let title = match args.title.as_deref().map(str::trim) {
-        None | Some("") => kind.default_title(&db::spaces::list(db, args.board_id).await?),
+        None | Some("") => kind.default_title(&db::spaces::list(db, args.board_id, ctx.user()).await?),
         Some(title) => title.to_owned(),
     };
     Space::validate_title(&title).map_err(ToolError::Refused)?;
@@ -633,11 +669,12 @@ async fn create_space(ctx: &Ctx<'_>, args: CreateSpace) -> ToolResult {
         None | Some("") => None,
         Some(emoji) => Some(clean_emoji(emoji).map_err(ToolError::Refused)?),
     };
-    let space = db::spaces::create(db, args.board_id, kind, &title, emoji.as_deref(), ctx.user()).await?;
+    let space = db::spaces::create(db, args.board_id, kind, &title, emoji.as_deref(), ctx.user(), args.private).await?;
     Ok(json!({
         "id": space.id,
         "kind": space.kind.slug(),
         "title": space.title,
+        "private": space.private,
         "url": ctx.url(format!("/boards/{}/s/{}", args.board_id, space.id)),
     }))
 }
@@ -645,6 +682,7 @@ async fn create_space(ctx: &Ctx<'_>, args: CreateSpace) -> ToolResult {
 /// A live (not trashed) space of the board, of one of `kinds`.
 async fn live_space(ctx: &Ctx<'_>, board: Uuid, space: Uuid, kinds: &[SpaceKind]) -> Result<Space, ToolError> {
     match db::spaces::find(&ctx.state.db, board, space).await? {
+        Some((space, _)) if space.private && space.created_by != Some(ctx.user()) => refused("no such space on this board"),
         Some((space, None)) if kinds.contains(&space.kind) => Ok(space),
         Some((_, Some(_))) => refused("that space is in the trash"),
         Some((space, None)) => refused(format!(
@@ -669,8 +707,8 @@ async fn search(ctx: &Ctx<'_>, args: SearchArgs) -> ToolResult {
         return refused("search for something");
     }
     let db = &ctx.state.db;
-    let pages = db::pages::search(db, args.board_id, query, 25).await?;
-    let items = db::work_items::search(db, args.board_id, query, 25).await?;
+    let pages = db::pages::search(db, args.board_id, ctx.user(), query, 25).await?;
+    let items = db::work_items::search(db, args.board_id, ctx.user(), query, 25).await?;
     Ok(json!({
         "pages": pages.iter().map(|page| json!({
             "id": page.id,
@@ -696,7 +734,7 @@ struct ListPages {
 
 async fn list_pages(ctx: &Ctx<'_>, args: ListPages) -> ToolResult {
     ctx.board(args.board_id, Need::Read).await?;
-    let pages = db::pages::list(&ctx.state.db, args.board_id).await?;
+    let pages = db::pages::list(&ctx.state.db, args.board_id, ctx.user()).await?;
     let pages: Vec<Value> = pages
         .iter()
         .filter(|page| args.space_id.is_none_or(|space| page.space_id == space))
@@ -720,7 +758,7 @@ struct PageArgs {
 }
 
 async fn read_page(ctx: &Ctx<'_>, args: PageArgs) -> ToolResult {
-    ctx.board(args.board_id, Need::Read).await?;
+    ctx.within(args.board_id, Holder::Page(args.page_id), Need::Read).await?;
     let Some(page) = db::pages::find(&ctx.state.db, args.board_id, args.page_id).await? else {
         return refused("no such page on this board");
     };
@@ -752,7 +790,7 @@ struct CreatePage {
 }
 
 async fn create_page(ctx: &Ctx<'_>, args: CreatePage) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Edit)).await?;
+    ctx.within(args.board_id, Holder::Space(args.space_id), Need::Write(Permission::Edit)).await?;
     let db = &ctx.state.db;
     live_space(ctx, args.board_id, args.space_id, &[SpaceKind::Pages, SpaceKind::Wiki, SpaceKind::Study]).await?;
     let title = args.title.trim();
@@ -788,7 +826,7 @@ enum BodyMode {
 }
 
 async fn update_page(ctx: &Ctx<'_>, args: UpdatePage) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Edit)).await?;
+    ctx.within(args.board_id, Holder::Page(args.page_id), Need::Write(Permission::Edit)).await?;
     let db = &ctx.state.db;
     let Some(page) = db::pages::find(db, args.board_id, args.page_id).await? else {
         return refused("no such page on this board");
@@ -817,7 +855,7 @@ async fn update_page(ctx: &Ctx<'_>, args: UpdatePage) -> ToolResult {
 }
 
 async fn trash_page(ctx: &Ctx<'_>, args: PageArgs) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Delete)).await?;
+    ctx.within(args.board_id, Holder::Page(args.page_id), Need::Write(Permission::Delete)).await?;
     if !db::pages::trash(&ctx.state.db, args.board_id, args.page_id, ctx.user()).await? {
         return refused("no such page, or it's in the trash already");
     }
@@ -844,7 +882,7 @@ async fn list_work_items(ctx: &Ctx<'_>, args: ListWorkItems) -> ToolResult {
     };
     let spaces: Vec<Uuid> = match args.space_id {
         Some(space) => vec![live_space(ctx, args.board_id, space, &[SpaceKind::Todo]).await?.id],
-        None => db::spaces::list(db, args.board_id).await?.into_iter().filter(|s| s.kind == SpaceKind::Todo).map(|s| s.id).collect(),
+        None => db::spaces::list(db, args.board_id, ctx.user()).await?.into_iter().filter(|s| s.kind == SpaceKind::Todo).map(|s| s.id).collect(),
     };
     let mut items = Vec::new();
     for space in spaces {
@@ -876,7 +914,7 @@ struct ItemArgs {
 }
 
 async fn get_work_item(ctx: &Ctx<'_>, args: ItemArgs) -> ToolResult {
-    ctx.board(args.board_id, Need::Read).await?;
+    ctx.within(args.board_id, Holder::WorkItem(args.number), Need::Read).await?;
     let Some(item) = db::work_items::find(&ctx.state.db, args.board_id, args.number).await? else {
         return refused(format!("no work item #{} on this board", args.number));
     };
@@ -963,15 +1001,16 @@ async fn member_named(ctx: &Ctx<'_>, board: Uuid, username: &str) -> Result<Uuid
 }
 
 async fn create_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Edit)).await?;
+    ctx.board(args.board_id, Need::Read).await?;
     let db = &ctx.state.db;
     let space = match args.space_id {
         Some(space) => live_space(ctx, args.board_id, space, &[SpaceKind::Todo]).await?.id,
-        None => match db::spaces::list(db, args.board_id).await?.into_iter().find(|space| space.kind == SpaceKind::Todo) {
+        None => match db::spaces::list(db, args.board_id, ctx.user()).await?.into_iter().find(|space| space.kind == SpaceKind::Todo) {
             Some(space) => space.id,
             None => return refused("the board has no todo board yet; add one with create_space (kind \"todo\")"),
         },
     };
+    ctx.within(args.board_id, Holder::Space(space), Need::Write(Permission::Edit)).await?;
     if args.title.as_deref().is_none_or(|title| title.trim().is_empty()) {
         return refused("give the work item a title");
     }
@@ -987,11 +1026,11 @@ async fn create_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
 }
 
 async fn update_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Edit)).await?;
-    let db = &ctx.state.db;
     let Some(number) = args.number else {
         return refused("which work item? Give its number");
     };
+    ctx.within(args.board_id, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
+    let db = &ctx.state.db;
     let Some(item) = db::work_items::find(db, args.board_id, number).await? else {
         return refused(format!("no work item #{number} on this board"));
     };
@@ -1014,7 +1053,7 @@ async fn update_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
 }
 
 async fn trash_work_item(ctx: &Ctx<'_>, args: ItemArgs) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Delete)).await?;
+    ctx.within(args.board_id, Holder::WorkItem(args.number), Need::Write(Permission::Delete)).await?;
     if !db::work_items::trash(&ctx.state.db, args.board_id, args.number, ctx.user()).await? {
         return refused(format!("no work item #{}, or it's in the trash already", args.number));
     }
@@ -1039,7 +1078,7 @@ async fn list_decks(ctx: &Ctx<'_>, args: ListDecks) -> ToolResult {
     let db = &ctx.state.db;
     let spaces: Vec<Uuid> = match args.space_id {
         Some(space) => vec![live_space(ctx, args.board_id, space, &[SpaceKind::Study]).await?.id],
-        None => db::spaces::list(db, args.board_id).await?.into_iter().filter(|s| s.kind == SpaceKind::Study).map(|s| s.id).collect(),
+        None => db::spaces::list(db, args.board_id, ctx.user()).await?.into_iter().filter(|s| s.kind == SpaceKind::Study).map(|s| s.id).collect(),
     };
     let mut decks = Vec::new();
     for space in spaces {
@@ -1063,7 +1102,7 @@ struct DeckArgs {
 }
 
 async fn get_deck(ctx: &Ctx<'_>, args: DeckArgs) -> ToolResult {
-    ctx.board(args.board_id, Need::Read).await?;
+    ctx.within(args.board_id, Holder::Deck(args.deck_id), Need::Read).await?;
     let Some(deck) = db::study::deck(&ctx.state.db, args.board_id, args.deck_id, ctx.user()).await? else {
         return refused("no such deck on this board");
     };
@@ -1118,7 +1157,7 @@ struct CreateDeck {
 }
 
 async fn create_deck(ctx: &Ctx<'_>, args: CreateDeck) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Edit)).await?;
+    ctx.within(args.board_id, Holder::Space(args.space_id), Need::Write(Permission::Edit)).await?;
     let db = &ctx.state.db;
     live_space(ctx, args.board_id, args.space_id, &[SpaceKind::Study]).await?;
     let (title, description) = (args.title.trim(), args.description.trim());
@@ -1141,7 +1180,7 @@ struct AddCards {
 }
 
 async fn add_cards(ctx: &Ctx<'_>, args: AddCards) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Edit)).await?;
+    ctx.within(args.board_id, Holder::Deck(args.deck_id), Need::Write(Permission::Edit)).await?;
     let cards = checked_cards(&args.cards)?;
     if cards.is_empty() {
         return refused("give at least one card");
@@ -1161,7 +1200,7 @@ struct UpdateCard {
 }
 
 async fn update_card(ctx: &Ctx<'_>, args: UpdateCard) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Edit)).await?;
+    ctx.within(args.board_id, Holder::Card(args.card_id), Need::Write(Permission::Edit)).await?;
     let (front, back) = (args.front.trim(), args.back.trim());
     validate_card(front, back).map_err(ToolError::Refused)?;
     if !db::study::update_card_text(&ctx.state.db, args.board_id, args.card_id, front, back).await? {
@@ -1177,7 +1216,7 @@ struct CardArgs {
 }
 
 async fn delete_card(ctx: &Ctx<'_>, args: CardArgs) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Delete)).await?;
+    ctx.within(args.board_id, Holder::Card(args.card_id), Need::Write(Permission::Delete)).await?;
     if !db::study::delete_card(&ctx.state.db, args.board_id, args.card_id).await? {
         return refused("no such card, or its deck is in the trash");
     }
@@ -1230,7 +1269,7 @@ struct AppArgs {
 }
 
 async fn get_app(ctx: &Ctx<'_>, args: AppArgs) -> ToolResult {
-    ctx.board(args.board_id, Need::Read).await?;
+    ctx.within(args.board_id, Holder::Space(args.space_id), Need::Read).await?;
     live_space(ctx, args.board_id, args.space_id, &[SpaceKind::App]).await?;
     let app = db::apps::get(&ctx.state.db, args.board_id, args.space_id).await?;
     Ok(json!({
@@ -1249,7 +1288,7 @@ struct SetApp {
 }
 
 async fn set_app(ctx: &Ctx<'_>, args: SetApp) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Spaces)).await?;
+    ctx.within(args.board_id, Holder::Space(args.space_id), Need::Write(Permission::Spaces)).await?;
     live_space(ctx, args.board_id, args.space_id, &[SpaceKind::App]).await?;
     validate_source(&args.source).map_err(ToolError::Refused)?;
     let source = if args.source.trim().is_empty() { "" } else { args.source.as_str() };
@@ -1271,7 +1310,7 @@ struct AppDataArgs {
 }
 
 async fn get_app_data(ctx: &Ctx<'_>, args: AppDataArgs) -> ToolResult {
-    ctx.board(args.board_id, Need::Read).await?;
+    ctx.within(args.board_id, Holder::Space(args.space_id), Need::Read).await?;
     live_space(ctx, args.board_id, args.space_id, &[SpaceKind::App]).await?;
     let entries = db::apps::list(&ctx.state.db, args.board_id, args.space_id, &args.prefix).await?;
     Ok(json!({
@@ -1305,7 +1344,7 @@ async fn list_diagrams(ctx: &Ctx<'_>, args: ListDiagrams) -> ToolResult {
     let db = &ctx.state.db;
     let spaces: Vec<Uuid> = match args.space_id {
         Some(space) => vec![live_space(ctx, args.board_id, space, &[SpaceKind::Diagram]).await?.id],
-        None => db::spaces::list(db, args.board_id).await?.into_iter().filter(|s| s.kind == SpaceKind::Diagram).map(|s| s.id).collect(),
+        None => db::spaces::list(db, args.board_id, ctx.user()).await?.into_iter().filter(|s| s.kind == SpaceKind::Diagram).map(|s| s.id).collect(),
     };
     let mut diagrams = Vec::new();
     for space in spaces {
@@ -1330,7 +1369,7 @@ struct DiagramArgs {
 }
 
 async fn get_diagram(ctx: &Ctx<'_>, args: DiagramArgs) -> ToolResult {
-    ctx.board(args.board_id, Need::Read).await?;
+    ctx.within(args.board_id, Holder::Diagram(args.diagram_id), Need::Read).await?;
     let Some(diagram) = db::diagrams::find(&ctx.state.db, args.board_id, args.diagram_id).await? else {
         return refused("no such diagram on this board");
     };
@@ -1467,7 +1506,7 @@ struct CreateDiagram {
 }
 
 async fn create_diagram(ctx: &Ctx<'_>, args: CreateDiagram) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Edit)).await?;
+    ctx.within(args.board_id, Holder::Space(args.space_id), Need::Write(Permission::Edit)).await?;
     live_space(ctx, args.board_id, args.space_id, &[SpaceKind::Diagram]).await?;
     let title = args.title.trim();
     validate_diagram_title(title).map_err(ToolError::Refused)?;
@@ -1489,7 +1528,7 @@ struct UpdateDiagram {
 }
 
 async fn update_diagram(ctx: &Ctx<'_>, args: UpdateDiagram) -> ToolResult {
-    ctx.board(args.board_id, Need::Write(Permission::Edit)).await?;
+    ctx.within(args.board_id, Holder::Diagram(args.diagram_id), Need::Write(Permission::Edit)).await?;
     let db = &ctx.state.db;
     let doc = diagram_doc(args.shapes, args.edges)?;
     let title = args.title.as_deref().map(str::trim).filter(|title| !title.is_empty());

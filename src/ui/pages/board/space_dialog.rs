@@ -1,7 +1,9 @@
 //! Making a project space, and changing one: a dialog with the kinds to
 //! pick from (new spaces only), a title, and an emoji to show in place of
-//! the kind's icon. For a wiki, whether it's public; for editors, a way to
-//! the trash. Opened from the overview's + tile, the side panel's +, and a
+//! the kind's icon. Who sees it: the whole board, or (private) only whoever
+//! made it; any member can make a private one, only the creator can make a
+//! shared one private, and sharing takes `Permission::Spaces`. For a wiki,
+//! whether it's public; for editors, a way to the trash. Opened from the overview's + tile, the side panel's +, and a
 //! space's ⋯ menu (`SpaceActions`).
 //!
 //! It's a `popover`, like the footer's contact form: drawn above the page,
@@ -25,6 +27,7 @@ use crate::{
             icon::{self, Icon},
         },
         copy_link, error_text, keyed,
+        shell::use_me,
     },
 };
 
@@ -104,6 +107,18 @@ fn SpaceForm(space: Option<Space>) -> Element {
     });
     let mut emoji = use_signal(|| space.as_ref().and_then(|space| space.emoji.clone()));
     let mut public = use_signal(|| space.as_ref().is_some_and(|space| space.is_public));
+    // Whether only its creator sees it. A new one starts private for members
+    // whose role can't add shared spaces, since that's all they can add.
+    let can_share = ctx.can(Permission::Spaces);
+    let mut private = use_signal(|| space.as_ref().map_or(!can_share, |space| space.private));
+    let me = use_me().map(|me| me.id);
+    // Who can change it: the creator, to make it private; with the role for
+    // it, to share their private one.
+    let can_set_private = match &space {
+        None => true,
+        Some(space) if space.private => can_share,
+        Some(space) => space.created_by.is_some() && space.created_by == me,
+    };
     let mut picking = use_signal(|| false);
     let mut typed = use_signal(String::new);
     let mut busy = use_signal(|| false);
@@ -127,7 +142,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
             let editing = editing.clone();
             spawn(async move {
                 let result = match &editing {
-                    None => match api::spaces::create_space(board, kind(), name, emoji()).await {
+                    None => match api::spaces::create_space(board, kind(), name, emoji(), private()).await {
                         Ok(created) => {
                             let mut nav = ctx.nav;
                             nav.write().spaces.push(created.clone());
@@ -138,9 +153,21 @@ fn SpaceForm(space: Option<Space>) -> Element {
                         Err(err) => Err(err),
                     },
                     Some(space) => {
-                        let mut result = api::spaces::update_space(board, space.id, name, emoji()).await;
-                        if result.is_ok() && public() != space.is_public {
+                        let private = private();
+                        // Made private first and shared last, so that in
+                        // between it's theirs and they may rename it.
+                        let mut result = Ok(());
+                        if private && !space.private {
+                            result = api::spaces::set_space_private(board, space.id, true).await;
+                        }
+                        if result.is_ok() && (name != space.title || emoji() != space.emoji) {
+                            result = api::spaces::update_space(board, space.id, name, emoji()).await;
+                        }
+                        if result.is_ok() && !private && public() != space.is_public {
                             result = api::spaces::set_space_public(board, space.id, public()).await;
+                        }
+                        if result.is_ok() && !private && space.private {
+                            result = api::spaces::set_space_private(board, space.id, false).await;
                         }
                         if result.is_ok() {
                             ctx.fetch_nav().await;
@@ -194,6 +221,8 @@ fn SpaceForm(space: Option<Space>) -> Element {
         title: String::new(),
         emoji: emoji(),
         is_public: false,
+        private: false,
+        created_by: None,
         count: 0,
     };
     let is_wiki = editing.as_ref().is_some_and(|space| space.kind == SpaceKind::Wiki);
@@ -296,7 +325,47 @@ fn SpaceForm(space: Option<Space>) -> Element {
                     }
                 }
             }
-            if is_wiki && ctx.can(Permission::Publish) {
+            if can_set_private {
+                fieldset { class: "space-who",
+                    legend { class: "space-form-label", "Who can see it?" }
+                    label { class: "space-public",
+                        input {
+                            r#type: "radio",
+                            name: "space-who",
+                            checked: !private(),
+                            disabled: !can_share,
+                            onchange: move |_| private.set(false),
+                        }
+                        span {
+                            strong { "The whole board" }
+                            if can_share {
+                                " Every member sees it, and works in it as their role allows."
+                            } else {
+                                " Your role can't add shared spaces; someone who manages spaces can."
+                            }
+                        }
+                    }
+                    label { class: "space-public",
+                        input {
+                            r#type: "radio",
+                            name: "space-who",
+                            checked: private(),
+                            onchange: move |_| private.set(true),
+                        }
+                        span {
+                            strong { "Only me" }
+                            if editing.as_ref().is_some_and(|space| !space.private) {
+                                " Private: nobody else on the board can see it or anything in it, from the moment you save."
+                            } else {
+                                " Private: nobody else on the board can see it or anything in it. Good for your own notes."
+                            }
+                        }
+                    }
+                }
+            } else if editing.as_ref().is_some_and(|space| space.private) {
+                p { class: "form-hint", "Private: only you can see it. Your role can't share spaces with the board." }
+            }
+            if is_wiki && !private() && ctx.can(Permission::Publish) {
                 label { class: "space-public",
                     input { r#type: "checkbox", checked: public(), onchange: move |event| public.set(event.checked()) }
                     span {
@@ -326,7 +395,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
                     "popovertargetaction": "hide",
                     "Cancel"
                 }
-                if editing.is_some() && ctx.can(Permission::Delete) {
+                if editing.as_ref().is_some_and(|space| ctx.can_in(space.id, Permission::Delete)) {
                     button { class: "button button-ghost button-small space-trash", r#type: "button", disabled: busy(), onclick: to_trash,
                         Icon { paths: icon::TRASH, size: 14 }
                         "Move to trash"
@@ -338,13 +407,16 @@ fn SpaceForm(space: Option<Space>) -> Element {
 }
 
 /// A space's ⋯ menu: its settings, its public link, the trash. Nothing for
-/// viewers, unless there's a public link to copy.
+/// viewers, unless there's a public link to copy or it's theirs (to make
+/// private).
 #[component]
 pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHandler<String>) -> Element {
     let ctx = use_board();
     let route = use_route::<Route>();
-    let can_edit = ctx.can(Permission::Spaces);
-    let can_delete = ctx.can(Permission::Delete);
+    let me = use_me().map(|me| me.id);
+    let mine = space.created_by.is_some() && space.created_by == me;
+    let can_edit = ctx.can_in(space.id, Permission::Spaces) || mine;
+    let can_delete = ctx.can_in(space.id, Permission::Delete);
     if !can_edit && !can_delete && !space.is_public {
         return rsx! {};
     }
@@ -376,7 +448,7 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
             if can_edit {
                 DropdownAction { onclick: move |_| open(ctx, Some(settings.clone())),
                     Icon { paths: icon::PENCIL, size: 16 }
-                    span { class: "dropdown-item-text", "Rename or change icon" }
+                    span { class: "dropdown-item-text", "Settings" }
                 }
             }
             if space.is_public {

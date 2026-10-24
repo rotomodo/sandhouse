@@ -8,7 +8,7 @@ use ant::{
 use chrono::NaiveDate;
 use sqlx::PgPool;
 
-use crate::{todo, user};
+use crate::{todo, user, ANYONE};
 
 #[sqlx::test]
 async fn items_are_numbered_per_board_and_numbers_arent_reused(pool: PgPool) {
@@ -78,7 +78,7 @@ async fn one_boards_items_cant_be_reached_through_another(pool: PgPool) {
     assert!(work_items::trash(&pool, puzzle, number, maya.id).await.unwrap());
     assert!(!work_items::restore(&pool, zine, number).await.unwrap());
     assert!(!work_items::delete(&pool, zine, number).await.unwrap());
-    assert!(work_items::trashed(&pool, zine).await.unwrap().is_empty());
+    assert!(work_items::trashed(&pool, zine, ANYONE).await.unwrap().is_empty());
     assert!(work_items::find(&pool, puzzle, number).await.unwrap().is_some());
 }
 
@@ -143,7 +143,7 @@ async fn trashed_items_leave_the_list_until_put_back(pool: PgPool) {
     assert!(!work_items::set_state(&pool, board, 1, WorkItemState::Done).await.unwrap());
     assert!(!work_items::place(&pool, board, 1, WorkItemState::Todo, None).await.unwrap());
 
-    let trashed = work_items::trashed(&pool, board).await.unwrap();
+    let trashed = work_items::trashed(&pool, board, ANYONE).await.unwrap();
     assert_eq!(trashed.len(), 1);
     assert_eq!((trashed[0].number, trashed[0].title.as_str()), (1, "Title screen"));
     assert_eq!(trashed[0].trashed_by.as_ref().map(|user| user.id), Some(maya.id));
@@ -159,5 +159,5 @@ async fn trashed_items_leave_the_list_until_put_back(pool: PgPool) {
     assert!(work_items::trash(&pool, board, 1, maya.id).await.unwrap());
     assert!(work_items::delete(&pool, board, 1).await.unwrap());
     assert!(work_items::find(&pool, board, 1).await.unwrap().is_none());
-    assert!(work_items::trashed(&pool, board).await.unwrap().is_empty());
+    assert!(work_items::trashed(&pool, board, ANYONE).await.unwrap().is_empty());
 }

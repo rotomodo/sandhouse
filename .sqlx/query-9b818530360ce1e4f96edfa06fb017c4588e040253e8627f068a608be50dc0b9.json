@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO spaces (board_id, kind, title, emoji, created_by, position)\n           VALUES ($1, $2, $3, $4, $5,\n                   (SELECT COALESCE(max(position), -1) + 1 FROM spaces WHERE board_id = $1))\n           RETURNING id, board_id, kind AS \"kind: SpaceKind\", title, emoji, is_public, 0::bigint AS \"count!\"",
+  "query": "INSERT INTO spaces (board_id, kind, title, emoji, created_by, private_to, position)\n           VALUES ($1, $2, $3, $4, $5, $6,\n                   (SELECT COALESCE(max(position), -1) + 1 FROM spaces WHERE board_id = $1))\n           RETURNING id, board_id, kind AS \"kind: SpaceKind\", title, emoji, is_public, private_to, created_by,\n                     0::bigint AS \"count!\"",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,16 @@
       },
       {
         "ordinal": 6,
+        "name": "private_to",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
         "name": "count!",
         "type_info": "Int8"
       }
@@ -73,6 +83,7 @@
         },
         "Text",
         "Text",
+        "Uuid",
         "Uuid"
       ]
     },
@@ -83,8 +94,10 @@
       false,
       true,
       false,
+      true,
+      true,
       null
     ]
   },
-  "hash": "e4b6946a96634b9b3e922d33982191a4930e44c0432c5484c14652d35f77b2aa"
+  "hash": "9b818530360ce1e4f96edfa06fb017c4588e040253e8627f068a608be50dc0b9"
 }

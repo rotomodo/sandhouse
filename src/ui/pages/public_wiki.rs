@@ -155,7 +155,7 @@ impl ReadAt {
 /// the channel), and those to a heading just scroll there. Others, and
 /// clicks meant for a new tab, are left to the browser. Listens on the
 /// reader's own element, so it goes when the reader does.
-const FOLLOW_JS: &str = r#"
+pub(crate) const FOLLOW_JS: &str = r#"
 const [id] = await dioxus.recv();
 const root = document.getElementById(id);
 if (root) {
@@ -321,7 +321,7 @@ fn Contents(pages: Vec<PageSummary>, current: Uuid, at: ReadAt) -> Element {
 /// "On this page": the page's headings, as links that scroll to them (see
 /// `FOLLOW_JS`), indented by level.
 #[component]
-fn Toc(headings: Vec<Heading>) -> Element {
+pub(crate) fn Toc(headings: Vec<Heading>) -> Element {
     let top = headings.iter().map(|heading| heading.level).min().unwrap_or(1);
     rsx! {
         ul { class: "wr-toc",

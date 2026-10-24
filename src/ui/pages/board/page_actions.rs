@@ -45,7 +45,7 @@ pub(super) fn PageActions(
         _ => None,
     };
     let mut copied = use_signal(|| false);
-    let can_delete = ctx.can(Permission::Delete);
+    let can_delete = ctx.can_in(page.space_id, Permission::Delete);
     let id = page.id;
     let space = page.space_id;
     let title = page.display_title().to_owned();

@@ -133,6 +133,10 @@ fn UserMenu(user: User) -> Element {
                 Icon { paths: icon::SLIDERS, size: 16 }
                 span { class: "dropdown-item-text", "Preferences" }
             }
+            DropdownLink { to: Route::Docs {},
+                Icon { paths: icon::WIKI, size: 16 }
+                span { class: "dropdown-item-text", "Help" }
+            }
             DropdownSeparator {}
             // A form, like the Account page's: works before the wasm loads,
             // and the server's redirect home resets everything.

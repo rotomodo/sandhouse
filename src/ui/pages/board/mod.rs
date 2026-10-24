@@ -178,6 +178,13 @@ impl BoardCtx {
         self.board.read().can(permission)
     }
 
+    /// Whether you may do `permission` in space `space`: anything in your
+    /// own private space (the only private ones you're shown), else what
+    /// your role allows.
+    pub fn can_in(self, space: Uuid, permission: Permission) -> bool {
+        self.nav.read().spaces.iter().any(|found| found.id == space && found.private) || self.can(permission)
+    }
+
     /// Your role here and what it allows (members always have one).
     pub fn access(self) -> Access {
         self.board.read().access.clone().unwrap_or_default()
@@ -634,15 +641,14 @@ fn SpacesSection() -> Element {
         section { class: "bw-section",
             div { class: "bw-section-head",
                 h2 { "Spaces" }
-                if ctx.can(Permission::Spaces) {
-                    button {
-                        class: "bw-section-add",
-                        r#type: "button",
-                        title: "New project space",
-                        "aria-label": "New project space",
-                        onclick: move |_| space_dialog::open(ctx, None),
-                        Icon { paths: icon::PLUS, size: 14 }
-                    }
+                // Any member can add a private space, whatever their role.
+                button {
+                    class: "bw-section-add",
+                    r#type: "button",
+                    title: "New project space",
+                    "aria-label": "New project space",
+                    onclick: move |_| space_dialog::open(ctx, None),
+                    Icon { paths: icon::PLUS, size: 14 }
                 }
             }
             if let Some(err) = error() {
@@ -650,8 +656,7 @@ fn SpacesSection() -> Element {
             }
             if spaces.is_empty() {
                 p { class: "bw-empty",
-                    if ctx.can(Permission::Spaces) { "No spaces yet. Add pages, a todo board, a wiki or a study space with +." }
-                    else { "No spaces yet." }
+                    "No spaces yet. Add pages, a todo board, a wiki or a study space with +." 
                 }
             }
             ul {
@@ -701,7 +706,7 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
     let lifted = matches!(*ctx.drag.read(), Some(Drag::Space(dragged)) if dragged == id);
     let other_space = matches!(*ctx.drag.read(), Some(Drag::Space(dragged)) if dragged != id);
     let lit = *ctx.target.read() == Some(DropTarget::Space { before: Some(id) });
-    let draggable = ctx.can(Permission::Spaces);
+    let draggable = ctx.can_in(id, Permission::Spaces);
     let title = space.title.clone();
 
     let add = move |_| {
@@ -748,10 +753,15 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
                     if space.is_public {
                         span { class: "bw-public", title: "Anyone with the link can read it", "Public" }
                     }
+                    if space.private {
+                        span { class: "bw-public bw-private", title: "Private: only you can see it",
+                            Icon { paths: icon::LOCK, size: 12 }
+                        }
+                    }
                 }
                 span { class: "page-actions",
                     SpaceActions { space: space.clone(), place: "side", onerror: move |err| error.set(Some(err)) }
-                    if tree && ctx.can(Permission::Edit) {
+                    if tree && ctx.can_in(id, Permission::Edit) {
                         button {
                             class: "page-action",
                             r#type: "button",
@@ -916,7 +926,7 @@ fn PageTreeItem(page: PageSummary, depth: u32, wiki: bool, error: Signal<Option<
         Some(Drag::Page(dragged)) => Some(dragged),
         _ => None,
     };
-    let draggable = ctx.can(Permission::Edit);
+    let draggable = ctx.can_in(page.space_id, Permission::Edit);
     let (children, holds_open, takes) = {
         let nav = ctx.nav.read();
         let children: Vec<PageSummary> = nav.pages.iter().filter(|child| child.parent_id == Some(page.id)).cloned().collect();

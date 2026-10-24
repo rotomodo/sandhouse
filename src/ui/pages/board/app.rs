@@ -46,7 +46,7 @@ pub fn AppSpace(space: Space) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let space_id = space.id;
-    let can_write = ctx.can(Permission::Spaces);
+    let can_write = ctx.can_in(space_id, Permission::Spaces);
     let board_name = ctx.board.read().name.clone();
     // The source being edited, while the editor's open.
     let mut draft = use_signal(|| None::<String>);
@@ -275,7 +275,7 @@ fn AppFrame(space_id: Uuid, source: String) -> Element {
                 me: MeOut {
                     id: me.as_ref().map(|me| me.id.to_string()).unwrap_or_default(),
                     username: me.and_then(|me| me.username),
-                    can_edit: ctx.can(Permission::Edit),
+                    can_edit: ctx.can_in(space_id, Permission::Edit),
                 },
                 board: BoardOut { id: board.to_string(), name: ctx.board.peek().name.clone() },
             };

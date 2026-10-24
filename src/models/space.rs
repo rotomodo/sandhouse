@@ -112,6 +112,12 @@ pub struct Space {
     pub emoji: Option<String>,
     /// Readable by anyone with the link (wikis only).
     pub is_public: bool,
+    /// Only its creator sees it (`created_by`): personal notes in a shared
+    /// board. Any member can add one; only the creator can make a shared
+    /// space private, and sharing it again takes `Permission::Spaces`.
+    pub private: bool,
+    /// Who added it, if they still have an account.
+    pub created_by: Option<Uuid>,
     /// What's in it, for the overview: pages (pages and wikis), open work
     /// items (todo boards), decks (study), diagrams, or for an app, 1 once
     /// it's been written.
@@ -159,6 +165,8 @@ pub struct TrashedSpace {
     pub kind: SpaceKind,
     pub title: String,
     pub emoji: Option<String>,
+    /// Only the one trashing it sees it (they're the only one who can).
+    pub private: bool,
     pub trashed_at: DateTime<Utc>,
     /// `None` if they've since deleted their account.
     pub trashed_by: Option<PublicUser>,
@@ -216,6 +224,8 @@ mod tests {
             title: title.into(),
             emoji: None,
             is_public: false,
+            private: false,
+            created_by: None,
             count: 0,
         };
         assert_eq!(SpaceKind::Wiki.default_title(&[]), "Wiki");
@@ -255,6 +265,8 @@ mod tests {
             title: "x".into(),
             emoji: None,
             is_public: false,
+            private: false,
+            created_by: None,
             count,
         };
         assert_eq!(space(SpaceKind::Pages, 0).summary(), "No pages yet");

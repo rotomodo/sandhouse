@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notifications n USING work_items w\n             WHERE n.work_item_id = w.id AND w.space_id = $1 AND n.user_id <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fe2a25b8c6be583d442ed8853818ca12f9b6e91a6b1ee70f48c8f1a6e1574f07"
+}

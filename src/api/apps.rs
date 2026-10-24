@@ -11,14 +11,14 @@ use crate::models::app::{App, AppDataStamp, AppEntry};
 
 #[cfg(feature = "server")]
 use crate::{
-    api::boards::{ensure_can, ensure_member},
+    api::boards::ensure_in,
     models::{
         app::{MAX_KEYS, MAX_TOTAL, SetOutcome, validate_key, validate_source, validate_value},
         board::Permission,
     },
     server::{
         auth::session::CurrentUser,
-        db,
+        db::{self, spaces::Holder},
         error::{OrInternal, bad_request},
         state::AppState,
     },
@@ -36,7 +36,7 @@ async fn ensure_live(state: &AppState, board: Uuid, space: Uuid) -> Result<(), H
 /// The space's app, or `None` if nobody has written it yet.
 #[get("/api/boards/{board}/spaces/{space}/app", user: CurrentUser, state: Extension<AppState>)]
 pub async fn get_app(board: Uuid, space: Uuid) -> Result<Option<App>, HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
     ensure_live(&state, board, space).await?;
     db::apps::get(&state.db, board, space).await.or_internal()
 }
@@ -46,7 +46,7 @@ pub async fn get_app(board: Uuid, space: Uuid) -> Result<Option<App>, HttpError>
 #[post("/api/boards/{board}/spaces/{space}/app", user: CurrentUser, state: Extension<AppState>)]
 pub async fn save_app(board: Uuid, space: Uuid, source: String) -> Result<i32, HttpError> {
     user.require_verified()?;
-    ensure_can(&state, board, user.0.id, Permission::Spaces).await?;
+    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Spaces)).await?;
     validate_source(&source).map_err(bad_request)?;
     let source = if source.trim().is_empty() { "" } else { source.as_str() };
     let saved = db::apps::save(&state.db, board, space, user.0.id, source).await.or_internal()?;
@@ -59,7 +59,7 @@ pub async fn save_app(board: Uuid, space: Uuid, source: String) -> Result<i32, H
 /// by key.
 #[get("/api/boards/{board}/spaces/{space}/app-data?prefix", user: CurrentUser, state: Extension<AppState>)]
 pub async fn app_data_list(board: Uuid, space: Uuid, prefix: String) -> Result<Vec<AppEntry>, HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
     ensure_live(&state, board, space).await?;
     db::apps::list(&state.db, board, space, &prefix).await.or_internal()
 }
@@ -67,14 +67,14 @@ pub async fn app_data_list(board: Uuid, space: Uuid, prefix: String) -> Result<V
 /// How much the app keeps and when it last changed, for checking often.
 #[get("/api/boards/{board}/spaces/{space}/app-data-stamp", user: CurrentUser, state: Extension<AppState>)]
 pub async fn app_data_stamp(board: Uuid, space: Uuid) -> Result<AppDataStamp, HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
     db::apps::stamp(&state.db, board, space).await.or_internal()
 }
 
 /// One value, or `None` if nothing's kept under `key`.
 #[post("/api/boards/{board}/spaces/{space}/app-data/get", user: CurrentUser, state: Extension<AppState>)]
 pub async fn app_data_get(board: Uuid, space: Uuid, key: String) -> Result<Option<AppEntry>, HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
     ensure_live(&state, board, space).await?;
     validate_key(&key).map_err(bad_request)?;
     db::apps::get_value(&state.db, board, space, &key).await.or_internal()
@@ -83,7 +83,7 @@ pub async fn app_data_get(board: Uuid, space: Uuid, key: String) -> Result<Optio
 /// Keeps `value` (JSON text) under `key`, in place of what was there.
 #[post("/api/boards/{board}/spaces/{space}/app-data/set", user: CurrentUser, state: Extension<AppState>)]
 pub async fn app_data_set(board: Uuid, space: Uuid, key: String, value: String) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Edit)).await?;
     validate_key(&key).map_err(bad_request)?;
     validate_value(&value).map_err(bad_request)?;
     let value: serde_json::Value =
@@ -101,7 +101,7 @@ pub async fn app_data_set(board: Uuid, space: Uuid, key: String, value: String) 
 /// Forgets what's kept under `key`, if anything.
 #[post("/api/boards/{board}/spaces/{space}/app-data/delete", user: CurrentUser, state: Extension<AppState>)]
 pub async fn app_data_delete(board: Uuid, space: Uuid, key: String) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Edit).await?;
+    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Edit)).await?;
     validate_key(&key).map_err(bad_request)?;
     let deleted = db::apps::delete(&state.db, board, space, &key).await.or_internal()?;
     deleted.or_not_found("no such app space, or it's in the trash")

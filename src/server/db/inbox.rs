@@ -63,7 +63,8 @@ pub async fn notify_managers(db: &PgPool, board: Uuid, kind: NoticeKind, actor: 
     Ok(())
 }
 
-/// Tells everyone on the board but `actor`.
+/// Tells everyone on the board but `actor`; nobody, for a work item on a
+/// private todo board.
 pub async fn notify_members(
     db: &PgPool,
     board: Uuid,
@@ -74,7 +75,9 @@ pub async fn notify_members(
     sqlx::query!(
         "INSERT INTO notifications (user_id, kind, board_id, actor_id, work_item_id)
          SELECT user_id, $2, board_id, $3, $4 FROM board_members
-         WHERE board_id = $1 AND joined_at IS NOT NULL AND user_id <> $3",
+         WHERE board_id = $1 AND joined_at IS NOT NULL AND user_id <> $3
+           AND NOT EXISTS (SELECT 1 FROM work_items w JOIN spaces s ON s.id = w.space_id
+                           WHERE w.id = $4 AND s.private_to IS NOT NULL)",
         board,
         kind.slug(),
         actor,
@@ -99,7 +102,8 @@ pub async fn forget_request(db: &PgPool, board: Uuid, actor: Uuid) -> sqlx::Resu
 }
 
 /// `user`'s notices, newest first, leaving out those about people either
-/// side has blocked since.
+/// side has blocked since, and those about work items that have since gone
+/// private to someone else.
 pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<Notice>> {
     let rows = sqlx::query!(
         r#"SELECT n.id, n.kind, n.board_id, b.name AS board_name, n.created_at, n.read_at,
@@ -125,6 +129,9 @@ pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<No
                  SELECT 1 FROM user_blocks ub
                  WHERE (ub.blocker_id = $1 AND ub.blocked_id = n.actor_id)
                     OR (ub.blocker_id = n.actor_id AND ub.blocked_id = $1))
+             AND NOT EXISTS (
+                 SELECT 1 FROM spaces ws
+                 WHERE ws.id = w.space_id AND ws.private_to IS NOT NULL AND ws.private_to <> $1)
            ORDER BY n.created_at DESC, n.id
            LIMIT $2"#,
         user,

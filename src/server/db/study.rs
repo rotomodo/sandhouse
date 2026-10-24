@@ -215,18 +215,21 @@ pub async fn trash_deck(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::R
 }
 
 /// The decks in the board's trash, most recently trashed first. Not those
-/// in a space that's in the trash: they're in it with their space.
-pub async fn trashed_decks(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<TrashedDeck>> {
+/// in a space that's in the trash: they're in it with their space. Nor
+/// those in someone else's private space.
+pub async fn trashed_decks(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedDeck>> {
     let rows = sqlx::query!(
-        r#"SELECT d.id, d.title, d.trashed_at AS "trashed_at!",
+        r#"SELECT d.id, d.space_id, d.title, d.trashed_at AS "trashed_at!",
                   (SELECT count(*) FROM study_cards c WHERE c.deck_id = d.id) AS "cards!",
                   u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
            FROM study_decks d
            JOIN spaces s ON s.id = d.space_id
            LEFT JOIN users u ON u.id = d.trashed_by
            WHERE d.board_id = $1 AND d.trashed_at IS NOT NULL AND s.trashed_at IS NULL
+             AND (s.private_to IS NULL OR s.private_to = $2)
            ORDER BY d.trashed_at DESC, d.id"#,
         board,
+        viewer,
     )
     .fetch_all(db)
     .await?;
@@ -234,6 +237,7 @@ pub async fn trashed_decks(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<Trashed
         .into_iter()
         .map(|row| TrashedDeck {
             id: row.id,
+            space_id: row.space_id,
             title: row.title,
             cards: row.cards,
             trashed_at: row.trashed_at,

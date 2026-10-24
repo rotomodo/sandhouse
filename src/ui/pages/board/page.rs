@@ -242,8 +242,8 @@ fn PageEditor(page: Page) -> Element {
     let board = ctx.id();
     let page_id = page.id;
     let space_id = page.space_id;
-    let can_edit = ctx.can(Permission::Edit);
-    let can_delete = ctx.can(Permission::Delete);
+    let can_edit = ctx.can_in(space_id, Permission::Edit);
+    let can_delete = ctx.can_in(space_id, Permission::Delete);
     let is_wiki = ctx.space(space_id).is_some_and(|space| space.kind == SpaceKind::Wiki);
     // A wiki page's [[links]], resolved against its wiki's pages, so the
     // preview shows them as the reader will.

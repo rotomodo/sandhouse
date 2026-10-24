@@ -35,7 +35,7 @@ pub(super) fn PagesSpace(space: Space) -> Element {
     let busy = use_signal(|| false);
     let board_name = ctx.board.read().name.clone();
     let space_id = space.id;
-    let can_edit = ctx.can(Permission::Edit);
+    let can_edit = ctx.can_in(space_id, Permission::Edit);
     let rows: Vec<(PageSummary, usize)> = {
         let nav = ctx.nav.read();
         let mine: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == space_id).cloned().collect();
@@ -126,7 +126,7 @@ fn WikiRow(page: PageSummary, depth: usize, error: Signal<Option<String>>) -> El
                     }
                     span { class: "wk-row-when", "edited {when_edited(&ago(page.updated_at))}" }
                 }
-                if ctx.can(Permission::Edit) {
+                if ctx.can_in(page.space_id, Permission::Edit) {
                     PageActions { page: page.clone(), place: "list",
                         on_rename: move |_| renaming.set(true),
                         onerror: move |err| error.set(Some(err)),

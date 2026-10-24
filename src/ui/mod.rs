@@ -12,7 +12,8 @@ mod voice;
 
 use crate::{api, models::account::Theme};
 use pages::{
-    AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Feed,
+    AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
+    DocsArticle, Feed,
     FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
     NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
     ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
@@ -69,6 +70,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/meetings.css"),
     asset!("/assets/styles/not_found.css"),
     asset!("/assets/styles/privacy.css"),
+    asset!("/assets/styles/docs.css"),
 ];
 
 #[derive(Clone, Debug, PartialEq, Routable)]
@@ -179,6 +181,11 @@ enum Route {
         PublicWiki { space: Uuid },
         #[route("/w/:space/:page")]
         PublicWikiPage { space: Uuid, page: Uuid },
+        // The help centre: articles on how to use SandHouse (`pages::docs`).
+        #[route("/docs")]
+        Docs {},
+        #[route("/docs/:slug")]
+        DocsArticle { slug: String },
         #[route("/privacy")]
         Privacy {},
         #[route("/terms")]

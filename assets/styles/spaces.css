@@ -217,3 +217,15 @@
 @media (max-width: 480px) {
   .settings-role { grid-template-columns: 1fr; gap: 2px; }
 }
+/* A private space's lock, in the side panel. */
+.bw-private {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  background: none;
+  color: var(--muted);
+}
+
+/* Who can see a space: the board, or only its creator. */
+.space-who { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 0; padding: 0; border: 0; min-width: 0; }
+.space-who legend { padding: 0; margin-bottom: 4px; }

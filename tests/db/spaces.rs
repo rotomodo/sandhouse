@@ -8,23 +8,23 @@ use ant::{
         space::SpaceKind,
         work_item::{WorkItemInput, WorkItemState},
     },
-    server::db::{boards, pages, spaces, work_items},
+    server::db::{boards, inbox, pages, spaces, spaces::Holder, users, work_items},
 };
 use sqlx::PgPool;
 
-use crate::user;
+use crate::{ANYONE, user};
 
 #[sqlx::test]
 async fn a_new_board_has_no_spaces_until_one_is_added(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    assert!(spaces::list(&pool, board).await.unwrap().is_empty());
+    assert!(spaces::list(&pool, board, ANYONE).await.unwrap().is_empty());
 
-    let todo = spaces::create(&pool, board, SpaceKind::Todo, "Sprint", None, maya.id).await.unwrap();
-    let notes = spaces::create(&pool, board, SpaceKind::Pages, "Notes", Some("📝"), maya.id).await.unwrap();
-    let wiki = spaces::create(&pool, board, SpaceKind::Wiki, "Guide", None, maya.id).await.unwrap();
+    let todo = spaces::create(&pool, board, SpaceKind::Todo, "Sprint", None, maya.id, false).await.unwrap();
+    let notes = spaces::create(&pool, board, SpaceKind::Pages, "Notes", Some("📝"), maya.id, false).await.unwrap();
+    let wiki = spaces::create(&pool, board, SpaceKind::Wiki, "Guide", None, maya.id, false).await.unwrap();
     // Two of a kind is fine.
-    let more = spaces::create(&pool, board, SpaceKind::Pages, "More notes", None, maya.id).await.unwrap();
+    let more = spaces::create(&pool, board, SpaceKind::Pages, "More notes", None, maya.id, false).await.unwrap();
     assert_eq!((notes.kind, notes.emoji.as_deref(), notes.is_public), (SpaceKind::Pages, Some("📝"), false));
 
     // Counts: open work items for a todo board, pages otherwise.
@@ -35,7 +35,7 @@ async fn a_new_board_has_no_spaces_until_one_is_added(pool: PgPool) {
     pages::create(&pool, board, notes.id, None, maya.id, "Two").await.unwrap().unwrap();
     pages::create(&pool, board, wiki.id, None, maya.id, "Home").await.unwrap().unwrap();
 
-    let listed = spaces::list(&pool, board).await.unwrap();
+    let listed = spaces::list(&pool, board, ANYONE).await.unwrap();
     let shown = listed.iter().map(|space| (space.title.as_str(), space.count)).collect::<Vec<_>>();
     assert_eq!(shown, [("Sprint", 1), ("Notes", 2), ("Guide", 1), ("More notes", 0)], "in the order they were added");
 
@@ -43,7 +43,7 @@ async fn a_new_board_has_no_spaces_until_one_is_added(pool: PgPool) {
     assert!(spaces::place(&pool, board, more.id, Some(todo.id)).await.unwrap());
     assert!(spaces::place(&pool, board, notes.id, None).await.unwrap());
     let titles = |list: Vec<ant::models::space::Space>| list.into_iter().map(|space| space.title).collect::<Vec<_>>();
-    assert_eq!(titles(spaces::list(&pool, board).await.unwrap()), ["More notes", "Sprint", "Guide", "Notes"]);
+    assert_eq!(titles(spaces::list(&pool, board, ANYONE).await.unwrap()), ["More notes", "Sprint", "Guide", "Notes"]);
 
     // Renamed, and back to the kind's icon.
     assert!(spaces::update(&pool, board, notes.id, "Design notes", None).await.unwrap());
@@ -56,9 +56,9 @@ async fn what_goes_in_a_space_stays_on_its_board_and_kind(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let puzzle = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    let todo = spaces::create(&pool, puzzle, SpaceKind::Todo, "Todo", None, maya.id).await.unwrap();
-    let notes = spaces::create(&pool, puzzle, SpaceKind::Pages, "Notes", None, maya.id).await.unwrap();
-    let other = spaces::create(&pool, puzzle, SpaceKind::Pages, "Other", None, maya.id).await.unwrap();
+    let todo = spaces::create(&pool, puzzle, SpaceKind::Todo, "Todo", None, maya.id, false).await.unwrap();
+    let notes = spaces::create(&pool, puzzle, SpaceKind::Pages, "Notes", None, maya.id, false).await.unwrap();
+    let other = spaces::create(&pool, puzzle, SpaceKind::Pages, "Other", None, maya.id, false).await.unwrap();
     let input = WorkItemInput::new("Title screen".into(), WorkItemState::Todo);
 
     // Not another board's space, and pages don't go on a todo board nor
@@ -78,7 +78,7 @@ async fn what_goes_in_a_space_stays_on_its_board_and_kind(pool: PgPool) {
     assert_eq!(pages::in_space(&pool, notes.id).await.unwrap().len(), 1);
 
     // Each todo board has its own items; numbers are the board's.
-    let second = spaces::create(&pool, puzzle, SpaceKind::Todo, "Later", None, maya.id).await.unwrap();
+    let second = spaces::create(&pool, puzzle, SpaceKind::Todo, "Later", None, maya.id, false).await.unwrap();
     assert_eq!(work_items::create(&pool, puzzle, todo.id, maya.id, &input).await.unwrap(), Some(1));
     assert_eq!(work_items::create(&pool, puzzle, second.id, maya.id, &input).await.unwrap(), Some(2));
     let numbers = |list: Vec<ant::models::work_item::WorkItem>| list.into_iter().map(|item| item.number).collect::<Vec<_>>();
@@ -90,8 +90,8 @@ async fn what_goes_in_a_space_stays_on_its_board_and_kind(pool: PgPool) {
 async fn a_trashed_space_takes_what_is_in_it_along(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let notes = spaces::create(&pool, board, SpaceKind::Pages, "Notes", None, maya.id).await.unwrap();
-    let todo = spaces::create(&pool, board, SpaceKind::Todo, "Todo", None, maya.id).await.unwrap();
+    let notes = spaces::create(&pool, board, SpaceKind::Pages, "Notes", None, maya.id, false).await.unwrap();
+    let todo = spaces::create(&pool, board, SpaceKind::Todo, "Todo", None, maya.id, false).await.unwrap();
     let design = pages::create(&pool, board, notes.id, None, maya.id, "Design").await.unwrap().unwrap();
     let old = pages::create(&pool, board, notes.id, None, maya.id, "Old").await.unwrap().unwrap();
     assert!(pages::trash(&pool, board, old, maya.id).await.unwrap());
@@ -105,16 +105,16 @@ async fn a_trashed_space_takes_what_is_in_it_along(pool: PgPool) {
     assert!(spaces::trash(&pool, board, notes.id, maya.id).await.unwrap());
     assert!(!spaces::trash(&pool, board, notes.id, maya.id).await.unwrap(), "already there");
     assert!(spaces::trash(&pool, board, todo.id, maya.id).await.unwrap());
-    assert!(spaces::list(&pool, board).await.unwrap().is_empty());
-    let trash = spaces::trashed(&pool, board).await.unwrap();
+    assert!(spaces::list(&pool, board, ANYONE).await.unwrap().is_empty());
+    let trash = spaces::trashed(&pool, board, ANYONE).await.unwrap();
     assert_eq!(trash.iter().map(|space| space.title.as_str()).collect::<Vec<_>>(), ["Todo", "Notes"], "newest first");
     assert_eq!(trash[0].trashed_by.as_ref().map(|user| user.id), Some(maya.id));
 
     // Its pages and items leave the side panel and the trash's own lists,
     // and can't be changed or added to.
-    assert!(pages::list(&pool, board).await.unwrap().is_empty());
-    assert!(pages::trashed(&pool, board).await.unwrap().is_empty());
-    assert!(work_items::trashed(&pool, board).await.unwrap().is_empty());
+    assert!(pages::list(&pool, board, ANYONE).await.unwrap().is_empty());
+    assert!(pages::trashed(&pool, board, ANYONE).await.unwrap().is_empty());
+    assert!(work_items::trashed(&pool, board, ANYONE).await.unwrap().is_empty());
     assert!(pages::create(&pool, board, notes.id, None, maya.id, "Late").await.unwrap().is_none());
     assert!(work_items::create(&pool, board, todo.id, maya.id, &input).await.unwrap().is_none());
     assert!(!work_items::set_state(&pool, board, number, WorkItemState::Done).await.unwrap());
@@ -123,8 +123,8 @@ async fn a_trashed_space_takes_what_is_in_it_along(pool: PgPool) {
 
     // Back with everything, the page trashed on its own still in the trash.
     assert!(spaces::restore(&pool, board, notes.id).await.unwrap());
-    assert_eq!(pages::list(&pool, board).await.unwrap().iter().map(|page| page.id).collect::<Vec<_>>(), [design]);
-    assert_eq!(pages::trashed(&pool, board).await.unwrap().iter().map(|page| page.id).collect::<Vec<_>>(), [old]);
+    assert_eq!(pages::list(&pool, board, ANYONE).await.unwrap().iter().map(|page| page.id).collect::<Vec<_>>(), [design]);
+    assert_eq!(pages::trashed(&pool, board, ANYONE).await.unwrap().iter().map(|page| page.id).collect::<Vec<_>>(), [old]);
 
     // Deleted for good, with its contents.
     assert!(spaces::delete(&pool, board, todo.id).await.unwrap());
@@ -136,8 +136,8 @@ async fn a_trashed_space_takes_what_is_in_it_along(pool: PgPool) {
 async fn only_public_wikis_can_be_read_by_anyone(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let wiki = spaces::create(&pool, board, SpaceKind::Wiki, "Player guide", Some("🧩"), maya.id).await.unwrap();
-    let notes = spaces::create(&pool, board, SpaceKind::Pages, "Notes", None, maya.id).await.unwrap();
+    let wiki = spaces::create(&pool, board, SpaceKind::Wiki, "Player guide", Some("🧩"), maya.id, false).await.unwrap();
+    let notes = spaces::create(&pool, board, SpaceKind::Pages, "Notes", None, maya.id, false).await.unwrap();
     let home = pages::create(&pool, board, wiki.id, None, maya.id, "How to play").await.unwrap().unwrap();
     let gone = pages::create(&pool, board, wiki.id, None, maya.id, "Scrapped").await.unwrap().unwrap();
     assert!(pages::trash(&pool, board, gone, maya.id).await.unwrap());
@@ -227,4 +227,93 @@ async fn the_owner_keeps_their_role_and_their_board(pool: PgPool) {
     assert_eq!(boards::role(&pool, board, priya.id).await.unwrap(), None);
     assert!(boards::access(&pool, board, priya.id).await.unwrap().is_none_or(|(_, role)| role.is_none()));
     assert!(boards::request(&pool, board, priya.id).await.unwrap());
+}
+
+#[sqlx::test]
+async fn a_private_space_is_its_creators_alone(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Biology study group").await.unwrap();
+    boards::request(&pool, board, jonah.id).await.unwrap();
+    assert!(boards::accept(&pool, board, maya.id, jonah.id).await.unwrap());
+
+    let shared = spaces::create(&pool, board, SpaceKind::Todo, "Group todo", None, maya.id, false).await.unwrap();
+    let mine = spaces::create(&pool, board, SpaceKind::Pages, "My notes", None, jonah.id, true).await.unwrap();
+    let my_todo = spaces::create(&pool, board, SpaceKind::Todo, "My todo", None, jonah.id, true).await.unwrap();
+    assert!(mine.private && !shared.private);
+    assert_eq!(mine.created_by, Some(jonah.id));
+
+    let page = pages::create(&pool, board, mine.id, None, jonah.id, "Krebs cycle").await.unwrap().unwrap();
+    let input = WorkItemInput::new("Revise mitosis".into(), WorkItemState::Todo);
+    let number = work_items::create(&pool, board, my_todo.id, jonah.id, &input).await.unwrap().unwrap();
+    let item = work_items::find(&pool, board, number).await.unwrap().unwrap();
+
+    // Listed for jonah only; to everyone else it isn't there.
+    let titles = |list: Vec<ant::models::space::Space>| list.into_iter().map(|space| space.title).collect::<Vec<_>>();
+    assert_eq!(titles(spaces::list(&pool, board, jonah.id).await.unwrap()), ["Group todo", "My notes", "My todo"]);
+    assert_eq!(titles(spaces::list(&pool, board, maya.id).await.unwrap()), ["Group todo"]);
+    assert_eq!(pages::list(&pool, board, jonah.id).await.unwrap().len(), 1);
+    assert!(pages::list(&pool, board, maya.id).await.unwrap().is_empty());
+    assert_eq!(pages::search(&pool, board, jonah.id, "krebs", 10).await.unwrap().len(), 1);
+    assert!(pages::search(&pool, board, maya.id, "krebs", 10).await.unwrap().is_empty());
+    assert!(work_items::search(&pool, board, maya.id, "mitosis", 10).await.unwrap().is_empty());
+
+    // What the API checks before reaching into a space: who it's private to.
+    assert_eq!(spaces::private_to(&pool, board, Holder::Space(mine.id)).await.unwrap(), Some(jonah.id));
+    assert_eq!(spaces::private_to(&pool, board, Holder::Page(page)).await.unwrap(), Some(jonah.id));
+    assert_eq!(spaces::private_to(&pool, board, Holder::WorkItem(number)).await.unwrap(), Some(jonah.id));
+    assert_eq!(spaces::private_to(&pool, board, Holder::Space(shared.id)).await.unwrap(), None);
+
+    // Nobody hears about work on a private todo board.
+    inbox::notify_members(&pool, board, ant::models::inbox::NoticeKind::WorkItem, jonah.id, Some(item.id)).await.unwrap();
+    assert!(inbox::notices(&pool, maya.id, 10).await.unwrap().iter().all(|notice| notice.work_item.is_none()));
+
+    // Its trash is theirs too.
+    assert!(pages::trash(&pool, board, page, jonah.id).await.unwrap());
+    assert_eq!(pages::trashed(&pool, board, jonah.id).await.unwrap().len(), 1);
+    assert!(pages::trashed(&pool, board, maya.id).await.unwrap().is_empty());
+    assert!(spaces::trash(&pool, board, my_todo.id, jonah.id).await.unwrap());
+    assert_eq!(spaces::trashed(&pool, board, jonah.id).await.unwrap().len(), 1);
+    assert!(spaces::trashed(&pool, board, maya.id).await.unwrap().is_empty());
+
+    // Deleting the account deletes their private spaces, nothing else.
+    assert!(users::delete(&pool, jonah.id).await.unwrap());
+    assert!(spaces::find(&pool, board, mine.id).await.unwrap().is_none());
+    assert!(spaces::find(&pool, board, shared.id).await.unwrap().is_some());
+}
+
+#[sqlx::test]
+async fn only_the_creator_makes_a_space_private_and_shares_it_again(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Biology study group").await.unwrap();
+    boards::request(&pool, board, jonah.id).await.unwrap();
+    assert!(boards::accept(&pool, board, maya.id, jonah.id).await.unwrap());
+    let wiki = spaces::create(&pool, board, SpaceKind::Wiki, "Handbook", None, maya.id, false).await.unwrap();
+    let todo = spaces::create(&pool, board, SpaceKind::Todo, "Todo", None, maya.id, false).await.unwrap();
+    let input = WorkItemInput::new("Lab report".into(), WorkItemState::Todo);
+    let number = work_items::create(&pool, board, todo.id, maya.id, &input).await.unwrap().unwrap();
+    let item = work_items::find(&pool, board, number).await.unwrap().unwrap();
+    inbox::notify_members(&pool, board, ant::models::inbox::NoticeKind::WorkItem, maya.id, Some(item.id)).await.unwrap();
+    assert!(inbox::notices(&pool, jonah.id, 10).await.unwrap().iter().any(|notice| notice.work_item.is_some()));
+
+    // Not jonah's to hide.
+    assert!(!spaces::set_private(&pool, board, todo.id, jonah.id, true).await.unwrap());
+    // Maya's: private, and jonah's notice about it goes.
+    assert!(spaces::set_private(&pool, board, todo.id, maya.id, true).await.unwrap());
+    assert!(!spaces::set_private(&pool, board, todo.id, maya.id, true).await.unwrap(), "already");
+    assert!(inbox::notices(&pool, jonah.id, 10).await.unwrap().iter().all(|notice| notice.work_item.is_none()));
+    // Only she can share it again.
+    assert!(!spaces::set_private(&pool, board, todo.id, jonah.id, false).await.unwrap());
+    assert!(spaces::set_private(&pool, board, todo.id, maya.id, false).await.unwrap());
+    assert_eq!(spaces::list(&pool, board, jonah.id).await.unwrap().len(), 2);
+
+    // A public wiki stops being public when it goes private, and a private
+    // one can't be published.
+    assert!(spaces::set_public(&pool, board, wiki.id, true).await.unwrap());
+    assert!(spaces::set_private(&pool, board, wiki.id, maya.id, true).await.unwrap());
+    let (found, _) = spaces::find(&pool, board, wiki.id).await.unwrap().unwrap();
+    assert!(found.private && !found.is_public);
+    assert!(!spaces::set_public(&pool, board, wiki.id, true).await.unwrap());
+    assert!(spaces::public_wiki(&pool, wiki.id).await.unwrap().is_none());
 }

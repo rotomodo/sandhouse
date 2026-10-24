@@ -3,6 +3,7 @@ mod account;
 mod admin;
 mod board;
 mod boards;
+mod docs;
 mod feed;
 mod inbox;
 mod messages;
@@ -26,6 +27,7 @@ pub use board::{
     SpacePage, TextChannel, Trash, VoiceChannel, WikiReader, WorkItemPage,
 };
 pub use boards::Boards;
+pub use docs::{Docs, DocsArticle};
 pub use feed::{Feed, FeedQuery, FeedView};
 pub(crate) use feed::{provide_feed_memory, use_feed_memory};
 pub use inbox::InboxPage;

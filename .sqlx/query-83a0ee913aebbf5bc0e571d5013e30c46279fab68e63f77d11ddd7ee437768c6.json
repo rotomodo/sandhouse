@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT w.number, w.space_id, w.title, w.state AS \"state: WorkItemState\", w.trashed_at AS \"trashed_at!\",\n                  u.id AS \"u_id?\", u.username AS \"u_username?\", u.avatar_url AS u_avatar_url\n           FROM work_items w\n           JOIN spaces s ON s.id = w.space_id\n           LEFT JOIN users u ON u.id = w.trashed_by\n           WHERE w.board_id = $1 AND w.trashed_at IS NOT NULL AND s.trashed_at IS NULL\n           ORDER BY w.trashed_at DESC, w.number DESC",
+  "query": "SELECT w.number, w.space_id, w.title, w.state AS \"state: WorkItemState\", w.trashed_at AS \"trashed_at!\",\n                  u.id AS \"u_id?\", u.username AS \"u_username?\", u.avatar_url AS u_avatar_url\n           FROM work_items w\n           JOIN spaces s ON s.id = w.space_id\n           LEFT JOIN users u ON u.id = w.trashed_by\n           WHERE w.board_id = $1 AND w.trashed_at IS NOT NULL AND s.trashed_at IS NULL\n             AND (s.private_to IS NULL OR s.private_to = $2)\n           ORDER BY w.trashed_at DESC, w.number DESC",
   "describe": {
     "columns": [
       {
@@ -59,6 +59,7 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -73,5 +74,5 @@
       true
     ]
   },
-  "hash": "bd46cd488a3e8ea0dafe5a48ff616b2f18aaf7c88c208df43ad36aff1324357e"
+  "hash": "83a0ee913aebbf5bc0e571d5013e30c46279fab68e63f77d11ddd7ee437768c6"
 }

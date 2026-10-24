@@ -3,8 +3,13 @@
 use ant::server::db::{self, link_sites};
 use sqlx::PgPool;
 
-use crate::{post, user, without_username};
-use ant::models::post::PostKind;
+use crate::{post, space_of, user, without_username};
+use ant::models::{
+    diagram::DiagramDoc,
+    post::PostKind,
+    space::SpaceKind,
+    work_item::{WorkItemInput, WorkItemState},
+};
 
 #[sqlx::test]
 async fn profiles_are_found_by_username_in_any_case_or_by_id(pool: PgPool) {
@@ -79,6 +84,32 @@ async fn deleting_an_account_deletes_its_posts(pool: PgPool) {
     assert!(db::users::delete(&pool, maya.id).await.unwrap());
     assert!(db::posts::find(&pool, None, post).await.unwrap().is_none());
     assert!(db::users::find_profile(&pool, "maya").await.unwrap().is_none());
+}
+
+#[sqlx::test]
+async fn deleting_an_account_deletes_its_boards_with_everything_in_them(pool: PgPool) {
+    // Deleting the user sets created_by to NULL on what they made while the
+    // board's cascade deletes its spaces; that used to trip the decks' and
+    // diagrams' (space_id, board_id) keys (migration 20261030000001).
+    let maya = user(&pool, "maya").await;
+    let board = db::boards::create(&pool, maya.id, "Study group").await.unwrap();
+    let study = space_of(&pool, board, SpaceKind::Study).await;
+    let diagram = space_of(&pool, board, SpaceKind::Diagram).await;
+    let app = space_of(&pool, board, SpaceKind::App).await;
+    let pages = space_of(&pool, board, SpaceKind::Pages).await;
+    let todo = space_of(&pool, board, SpaceKind::Todo).await;
+    db::study::create_deck(&pool, board, study, maya.id, "Cells", "").await.unwrap().unwrap();
+    db::diagrams::create(&pool, board, diagram, maya.id, "Map", &DiagramDoc::default()).await.unwrap().unwrap();
+    db::apps::save(&pool, board, app, maya.id, "<p>hi</p>").await.unwrap().unwrap();
+    db::pages::create(&pool, board, pages, None, maya.id, "Notes").await.unwrap().unwrap();
+    db::work_items::create(&pool, board, todo, maya.id, &WorkItemInput::new("Read".into(), WorkItemState::Todo))
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert!(db::users::delete(&pool, maya.id).await.unwrap());
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM spaces WHERE board_id = $1").bind(board).fetch_one(&pool).await.unwrap();
+    assert_eq!(left, 0);
 }
 
 #[sqlx::test]

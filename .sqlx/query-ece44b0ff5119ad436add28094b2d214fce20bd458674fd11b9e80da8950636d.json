@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.board_id, s.kind AS \"kind: SpaceKind\", s.title, s.emoji, s.is_public, b.name AS board_name,\n                  0::bigint AS \"count!\"\n           FROM spaces s JOIN boards b ON b.id = s.board_id\n           WHERE s.id = $1 AND s.kind = 'wiki' AND s.is_public AND s.trashed_at IS NULL",
+  "query": "SELECT s.id, s.board_id, s.kind AS \"kind: SpaceKind\", s.title, s.emoji, s.is_public, b.name AS board_name,\n                  s.private_to, s.created_by, 0::bigint AS \"count!\"\n           FROM spaces s JOIN boards b ON b.id = s.board_id\n           WHERE s.id = $1 AND s.kind = 'wiki' AND s.is_public AND s.trashed_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -54,6 +54,16 @@
       },
       {
         "ordinal": 7,
+        "name": "private_to",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
         "name": "count!",
         "type_info": "Int8"
       }
@@ -71,8 +81,10 @@
       true,
       false,
       false,
+      true,
+      true,
       null
     ]
   },
-  "hash": "f0c9e9d605776721766435ba622865c2fc7938e2c9ceacbb8056f5938a910c1c"
+  "hash": "ece44b0ff5119ad436add28094b2d214fce20bd458674fd11b9e80da8950636d"
 }

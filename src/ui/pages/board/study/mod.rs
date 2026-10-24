@@ -73,7 +73,7 @@ pub fn StudySpace(space: Space) -> Element {
     let mut adding = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let busy = use_signal(|| false);
-    let can_edit = ctx.can(Permission::Edit);
+    let can_edit = ctx.can_in(space_id, Permission::Edit);
     let board_name = ctx.board.read().name.clone();
 
     let loaded = use_server_future(use_reactive!(|(board, space_id)| async move {

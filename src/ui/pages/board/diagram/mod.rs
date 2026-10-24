@@ -44,7 +44,7 @@ pub fn DiagramSpace(space: Space) -> Element {
     let space_id = space.id;
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
-    let can_edit = ctx.can(Permission::Edit);
+    let can_edit = ctx.can_in(space_id, Permission::Edit);
     let board_name = ctx.board.read().name.clone();
 
     let loaded = use_server_future(use_reactive!(|(board, space_id)| async move {
@@ -177,8 +177,8 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
     };
     let trashed = found.trashed_at.is_some();
     let space_live = ctx.space(found.space_id).is_some();
-    let can_edit = ctx.can(Permission::Edit) && !trashed && space_live;
-    let can_delete = ctx.can(Permission::Delete);
+    let can_edit = ctx.can_in(found.space_id, Permission::Edit) && !trashed && space_live;
+    let can_delete = ctx.can_in(found.space_id, Permission::Delete);
     let title = title_now().unwrap_or_else(|| found.title.clone());
     let diagram_id = found.id;
     let space_id = found.space_id;

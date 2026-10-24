@@ -16,8 +16,8 @@ second doc of a new kind shows up.
     throwaway Postgres databases.
   - [Board spaces and roles](guides/spaces-and-roles.md): what a board
     holds (pages, todo boards, wikis, study, diagrams, custom apps,
-    meetings), who may do what, and how to add a kind of space or gate
-    something by role.
+    meetings), private spaces, who may do what, and how to add a kind of
+    space or gate something by role.
   - [Board settings](guides/board-settings.md): the settings page's tabs,
     how a board looks, who can find and join it, posts about it, deleting
     it.
@@ -32,3 +32,11 @@ second doc of a new kind shows up.
     production image it pushes to GHCR, and running that image.
 
 When you add a doc, link it here.
+
+## Help for users
+
+These docs are for people working on SandHouse. Help for people *using*
+it, the help centre at `/docs`, is one Markdown file per article in
+`src/ui/pages/docs/`, listed in that folder's `mod.rs`. When a change
+renames something users click, adds a setting, or changes what a role can
+do, fix the article it makes wrong in the same change.

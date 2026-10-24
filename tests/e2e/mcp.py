@@ -1,0 +1,392 @@
+"""End-to-end check of the MCP server (docs/guides/mcp.md): every tool, and
+who may do what, against a running server and the dev stack's database.
+
+It makes its own users, boards and tokens straight in the database (users
+`e2e_*` with `@mcp-e2e.test` addresses) and deletes them when it's done,
+even if a check fails. Deleting them also checks that accounts owning
+boards full of spaces delete cleanly.
+
+    python3 tests/e2e/mcp.py http://localhost:8035
+    python3 tests/e2e/mcp.py <url> --keep     # leave them, print a token
+    python3 tests/e2e/mcp.py <url> --cleanup  # then remove them
+
+Needs the dev stack's database container (`ant_dev_db`) and Python 3.10+.
+"""
+import hashlib, http.client, json, secrets, subprocess, sys, urllib.parse, uuid
+
+BASE = sys.argv[1].rstrip("/")
+KEEP = "--keep" in sys.argv
+CLEANUP_ONLY = "--cleanup" in sys.argv
+HOST = urllib.parse.urlsplit(BASE).netloc
+TAG = "mcp-e2e"
+FAILED = []
+
+
+def sql(query):
+    out = subprocess.run(
+        ["docker", "exec", "-i", "ant_dev_db", "psql", "-U", "ant", "-d", "ant", "-qAt", "-v", "ON_ERROR_STOP=1"],
+        input=query, capture_output=True, text=True,
+    )
+    if out.returncode:
+        raise SystemExit("SQL failed: " + out.stderr)
+    return out.stdout.strip()
+
+
+def cleanup():
+    # Deleting the users deletes their boards and everything in them, which
+    # is also a check of migration 20261030000001.
+    sql(f"DELETE FROM users WHERE email LIKE '%@{TAG}.test';")
+
+
+def check(label, ok, extra=""):
+    print(("PASS " if ok else "FAIL ") + label + (f"  [{str(extra)[:300]}]" if not ok and extra != "" else ""))
+    if not ok:
+        FAILED.append(label)
+
+
+def fetch(method, path, body=None, headers=None):
+    conn = http.client.HTTPConnection(HOST, timeout=30)
+    conn.request(method, path, body=body, headers=headers or {})
+    r = conn.getresponse()
+    return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read().decode()
+
+
+class Client:
+    def __init__(self, token):
+        self.token = token
+        self.n = 0
+
+    def rpc(self, method, params=None):
+        self.n += 1
+        body = json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params or {}})
+        s, _, text = fetch("POST", "/mcp", body, {"Content-Type": "application/json", "Authorization": "Bearer " + self.token})
+        assert s == 200, (s, text)
+        return json.loads(text)
+
+    def call(self, name, **args):
+        reply = self.rpc("tools/call", {"name": name, "arguments": args})
+        if "error" in reply:
+            return False, reply["error"]["message"]
+        result = reply["result"]
+        if result["isError"]:
+            return False, result["content"][0]["text"]
+        return True, result.get("structuredContent", result["content"][0]["text"])
+
+    def ok(self, label, name, **args):
+        ok, data = self.call(name, **args)
+        check(label, ok, data)
+        return data if ok else {}
+
+    def refused(self, label, name, expect, **args):
+        ok, data = self.call(name, **args)
+        check(label, not ok and expect.lower() in str(data).lower(), data)
+
+    def tool_names(self):
+        return {tool["name"] for tool in self.rpc("tools/list")["result"]["tools"]}
+
+
+def user(name, verified=True):
+    uid = str(uuid.uuid4())
+    sql(f"INSERT INTO users (id, username, email, email_verified) VALUES ('{uid}', '{name}', '{name}@{TAG}.test', {str(verified).lower()});")
+    return uid
+
+
+def token(uid, access="write", boards=None, name="e2e"):
+    raw = "sh_pat_" + secrets.token_urlsafe(32)
+    digest = hashlib.sha256(raw.encode()).hexdigest()
+    boards_sql = "NULL" if boards is None else "ARRAY[" + ",".join(f"'{b}'::uuid" for b in boards) + "]"
+    sql(f"""INSERT INTO api_tokens (user_id, name, token_hash, prefix, access, board_ids)
+            VALUES ('{uid}', '{name}', decode('{digest}', 'hex'), '{raw[:12]}', '{access}', {boards_sql});""")
+    return Client(raw)
+
+
+def board(owner, name, mcp=False):
+    bid = str(uuid.uuid4())
+    sql(f"""INSERT INTO boards (id, owner_id, name, mcp_enabled) VALUES ('{bid}', '{owner}', '{name}', {str(mcp).lower()});
+            INSERT INTO board_members (board_id, user_id, role, joined_at) VALUES ('{bid}', '{owner}', 'owner', now());""")
+    return bid
+
+
+def join(bid, uid, role="collaborator", custom=None):
+    custom_sql = "NULL" if custom is None else f"'{custom}'"
+    sql(f"INSERT INTO board_members (board_id, user_id, role, custom_role_id, joined_at) VALUES ('{bid}', '{uid}', '{role}', {custom_sql}, now());")
+
+
+if CLEANUP_ONLY:
+    cleanup()
+    print("cleaned up")
+    sys.exit(0)
+
+cleanup()
+try:
+    owner = user("e2e_owner")
+    collab = user("e2e_collab")
+    viewer = user("e2e_viewer")
+    reader = user("e2e_reader")
+    unverified = user("e2e_unverified", verified=False)
+    outsider = user("e2e_outsider")
+
+    b1 = board(owner, "MCP e2e board")
+    b2 = board(owner, "MCP e2e other board", mcp=True)
+    join(b1, collab)
+    join(b1, viewer, "viewer")
+    join(b1, unverified)
+    role_id = str(uuid.uuid4())
+    sql(f"""INSERT INTO board_custom_roles (id, board_id, name, permissions)
+            VALUES ('{role_id}', '{b1}', 'Reader+', ARRAY['content.edit', 'mcp.read']);""")
+    join(b1, reader, "collaborator", custom=role_id)
+
+    O = token(owner)
+    O_read = token(owner, "read")
+    O_b2 = token(owner, "write", [b2])
+    C = token(collab)
+    V = token(viewer)
+    R = token(reader)
+    U = token(unverified)
+    X = token(outsider)
+
+    # --- Protocol ----------------------------------------------------------
+    init = O.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "0"}})
+    check("initialize answers with instructions", "instructions" in init["result"])
+    all_tools = O.tool_names()
+    read_tools = O_read.tool_names()
+    check("write token sees write tools", {"create_page", "update_diagram", "set_app"} <= all_tools)
+    check("read-only token sees no write tools", not ({"create_page", "update_page", "create_diagram", "trash_page"} & read_tools), read_tools)
+    check("read-only token still sees reading tools", {"get_diagram", "read_page", "list_boards"} <= read_tools)
+
+    # --- MCP off on the board ----------------------------------------------
+    ok, data = O.call("list_boards")
+    mine = {b["id"]: b for b in data["boards"]} if ok else {}
+    check("list_boards shows MCP off on the board", mine.get(b1, {}).get("mcp") == "off" and mine[b1]["can_read"] is False, mine.get(b1))
+    O.refused("get_board refused while MCP is off", "get_board", "MCP is off", board_id=b1)
+    O.refused("create_space refused while MCP is off", "create_space", "MCP is off", board_id=b1, kind="pages")
+
+    # Turning it on through the board's own setting needs board.settings.
+    sql(f"UPDATE boards SET mcp_enabled = true WHERE id = '{b1}';")
+    ok, data = O.call("list_boards")
+    mine = {b["id"]: b for b in data["boards"]}
+    check("list_boards shows MCP on and writable", mine[b1]["mcp"] == "on" and mine[b1]["can_write"] is True, mine[b1])
+
+    # --- Owner writes every kind of space ------------------------------------
+    spaces = {}
+    for kind in ["pages", "todo", "wiki", "study", "diagram", "app"]:
+        spaces[kind] = O.ok(f"owner adds a {kind} space", "create_space", board_id=b1, kind=kind).get("id")
+    O.refused("unknown space kind refused", "create_space", "kind is one of", board_id=b1, kind="spreadsheet")
+    got = O.ok("get_board lists the spaces", "get_board", board_id=b1)
+    check("get_board has all six spaces", len(got.get("spaces", [])) == 6, got.get("spaces"))
+    check("get_board lists members and permissions", "mcp.write" in got.get("your_permissions", []) and len(got.get("members", [])) >= 4)
+
+    # Pages
+    page = O.ok("create a page", "create_page", board_id=b1, space_id=spaces["pages"], title="Launch plan", body="# Launch\n\nWe ship in **November**.")
+    child = O.ok("create a child page", "create_page", board_id=b1, space_id=spaces["pages"], title="Budget", body="About $500.", parent_id=page.get("id"))
+    check("child page nests", child.get("parent_id") == page.get("id"))
+    O.refused("page into a todo space refused", "create_page", "this needs", board_id=b1, space_id=spaces["todo"], title="x")
+    O.refused("parent from another space refused", "create_page", "parent_id", board_id=b1, space_id=spaces["wiki"], title="x", parent_id=page.get("id"))
+    upd = O.ok("append to a page", "update_page", board_id=b1, page_id=page.get("id"), body="Venue booked.", mode="append")
+    check("append keeps the old text", "November" in upd.get("body", "") and upd.get("body", "").endswith("Venue booked."), upd.get("body"))
+    read = O.ok("read the page", "read_page", board_id=b1, page_id=page.get("id"))
+    check("read_page gives Markdown and a link", read.get("body", "").startswith("# Launch") and "/pages/" in read.get("url", ""))
+    listed = O.ok("list pages in a space", "list_pages", board_id=b1, space_id=spaces["pages"])
+    check("list_pages has both pages", len(listed.get("pages", [])) == 2)
+    wiki = O.ok("create a wiki page", "create_page", board_id=b1, space_id=spaces["wiki"], title="Onboarding", body="See [[Launch plan]].")
+    found = O.ok("search finds the page", "search", board_id=b1, query="november")
+    check("search result points at the page", any(p["id"] == page.get("id") for p in found.get("pages", [])), found)
+
+    # Work items
+    item = O.ok("create a work item", "create_work_item", board_id=b1, title="Book venue", priority="high", assignee="e2e_collab", due_on="2026-11-30")
+    check("work item assigned and numbered", item.get("assignee") == "e2e_collab" and item.get("number", 0) >= 1, item)
+    O.refused("assignee must be on the board", "create_work_item", "nobody called", board_id=b1, title="x", assignee="e2e_outsider")
+    O.refused("bad date refused", "create_work_item", "due_on", board_id=b1, title="x", due_on="next week")
+    moved = O.ok("move a work item to done", "update_work_item", board_id=b1, number=item.get("number"), state="done")
+    check("state changed", moved.get("state") == "done")
+    open_items = O.ok("list open work items", "list_work_items", board_id=b1)
+    check("done item hidden by default", all(i["number"] != item.get("number") for i in open_items.get("work_items", [])))
+    closed = O.ok("list including closed", "list_work_items", board_id=b1, include_closed=True)
+    check("done item shown when asked", any(i["number"] == item.get("number") for i in closed.get("work_items", [])))
+    O.ok("get a work item", "get_work_item", board_id=b1, number=item.get("number"))
+
+    # Study
+    deck = O.ok("create a deck with cards", "create_deck", board_id=b1, space_id=spaces["study"], title="Water cycle",
+                cards=[{"front": "Evaporation?", "back": "Water to vapour"}, {"front": "Condensation?", "back": "Vapour to droplets"}])
+    check("deck has two cards", len(deck.get("cards", [])) == 2, deck)
+    added = O.ok("add cards", "add_cards", board_id=b1, deck_id=deck.get("id"), cards=[{"front": "Precipitation?", "back": "Rain, snow, hail"}])
+    card_id = (added.get("added") or [{}])[0].get("id")
+    O.ok("change a card", "update_card", board_id=b1, card_id=card_id, front="Precipitation is?", back="Water falling")
+    O.refused("empty card refused", "update_card", "", board_id=b1, card_id=card_id, front="", back="")
+    O.ok("list decks", "list_decks", board_id=b1)
+
+    # Diagrams
+    shapes = [
+        {"id": "user", "kind": "ellipse", "x": 0, "y": 40, "text": "User"},
+        {"id": "web", "kind": "rounded", "x": 220, "y": 40, "text": "Web app"},
+        {"id": "api", "kind": "rect", "x": 440, "y": 40, "text": "API"},
+        {"id": "db", "kind": "cylinder", "x": 660, "y": 30, "text": "Postgres"},
+        {"id": "cache", "kind": "cylinder", "x": 440, "y": 220, "text": "Redis"},
+    ]
+    edges = [
+        {"from": "user", "to": "web", "label": "HTTPS"},
+        {"from": "web", "to": "api", "label": "JSON"},
+        {"from": "api", "to": "db", "label": "SQL"},
+    ]
+    diagram = O.ok("draw a diagram", "create_diagram", board_id=b1, space_id=spaces["diagram"], title="Architecture", shapes=shapes, edges=edges)
+    check("diagram saved with shapes and arrows", len(diagram.get("shapes", [])) == 5 and len(diagram.get("edges", [])) == 3, diagram)
+    O.refused("arrow to a missing shape refused", "create_diagram", "no shape", board_id=b1, space_id=spaces["diagram"], title="Bad",
+              shapes=shapes[:1], edges=[{"from": "user", "to": "nowhere"}])
+    got = O.ok("read the diagram", "get_diagram", board_id=b1, diagram_id=diagram.get("id"))
+    version = got.get("version")
+    # Add an arrow to the cache, sending back what we read.
+    back_shapes = got.get("shapes", [])
+    back_edges = got.get("edges", []) + [{"from": back_shapes[2]["id"], "to": back_shapes[4]["id"], "label": "cache", "dashed": True}]
+    redrawn = O.ok("redraw with the version", "update_diagram", board_id=b1, diagram_id=diagram.get("id"), version=version,
+                   shapes=back_shapes, edges=back_edges)
+    check("ids survive a round trip", {s["id"] for s in redrawn.get("shapes", [])} == {s["id"] for s in back_shapes})
+    check("version moved on", redrawn.get("version", 0) > version)
+    O.refused("stale version refused", "update_diagram", "someone saved", board_id=b1, diagram_id=diagram.get("id"), version=version,
+              shapes=back_shapes, edges=[])
+    O.ok("list diagrams", "list_diagrams", board_id=b1)
+
+    # Apps
+    O.ok("write an app", "set_app", board_id=b1, space_id=spaces["app"], source="<!doctype html><title>Votes</title><p>Hello</p>")
+    app = O.ok("read the app", "get_app", board_id=b1, space_id=spaces["app"])
+    check("app source comes back", "Hello" in app.get("source", ""))
+    O.ok("read the app's data", "get_app_data", board_id=b1, space_id=spaces["app"])
+    O.ok("list meetings", "list_meetings", board_id=b1)
+
+    # --- Trash -------------------------------------------------------------
+    O.ok("owner trashes a work item", "trash_work_item", board_id=b1, number=item.get("number"))
+    O.refused("can't change a trashed work item", "update_work_item", "trash", board_id=b1, number=item.get("number"), title="y")
+    sql(f"UPDATE spaces SET trashed_at = now() WHERE id = '{spaces['wiki']}';")
+    O.refused("can't add to a trashed space", "create_page", "trash", board_id=b1, space_id=spaces["wiki"], title="x")
+    ok, _ = O.call("update_page", board_id=b1, page_id=wiki.get("id"), body="changed")
+    check("can't edit a page in a trashed space", not ok)
+    sql(f"UPDATE spaces SET trashed_at = NULL WHERE id = '{spaces['wiki']}';")
+
+    # --- Collaborator: edits, but no deleting --------------------------------
+    C.ok("collaborator edits a page", "update_page", board_id=b1, page_id=page.get("id"), body="Rewritten.", mode="append")
+    C.ok("collaborator adds a space", "create_space", board_id=b1, kind="pages", title="Collab notes")
+    C.refused("collaborator can't trash a page", "trash_page", "", board_id=b1, page_id=child.get("id"))
+    C.refused("collaborator can't delete a card", "delete_card", "", board_id=b1, card_id=card_id)
+    O.ok("owner can delete that card", "delete_card", board_id=b1, card_id=card_id)
+    O.ok("owner can trash that page", "trash_page", board_id=b1, page_id=child.get("id"))
+
+    # The board takes mcp.write away from collaborators.
+    sql(f"""INSERT INTO board_role_permissions (board_id, role, permissions)
+            VALUES ('{b1}', 'collaborator', ARRAY['content.edit', 'spaces.manage', 'meetings.schedule', 'mcp.read']);""")
+    C.refused("collaborator without mcp.write can't write", "update_page", "can read through MCP but not make changes",
+              board_id=b1, page_id=page.get("id"), body="nope")
+    C.ok("but can still read", "read_page", board_id=b1, page_id=page.get("id"))
+    ok, data = C.call("list_boards")
+    b = {x["id"]: x for x in data["boards"]}.get(b1, {}) if ok else {}
+    check("list_boards says the collaborator can't write", b.get("can_read") is True and b.get("can_write") is False, b)
+    sql(f"UPDATE board_role_permissions SET permissions = ARRAY['content.edit'] WHERE board_id = '{b1}' AND role = 'collaborator';")
+    C.refused("collaborator without mcp.read can't read", "read_page", "doesn't include MCP access", board_id=b1, page_id=page.get("id"))
+    sql(f"DELETE FROM board_role_permissions WHERE board_id = '{b1}';")
+    C.ok("collaborator back to the defaults", "read_page", board_id=b1, page_id=page.get("id"))
+
+    # --- Private spaces -----------------------------------------------------
+    mine = C.ok("collaborator adds a private pages space", "create_space", board_id=b1, kind="pages", title="My notes", private=True)
+    check("private space says so", mine.get("private") is True, mine)
+    secret = C.ok("collaborator writes in it", "create_page", board_id=b1, space_id=mine.get("id"), title="Secret plan", body="zebra-umbrella")
+    C.ok("collaborator can trash in their own private space (no Delete in role)", "create_page", board_id=b1, space_id=mine.get("id"), title="Scrap")
+    scrap = [p for p in C.ok("list own private pages", "list_pages", board_id=b1, space_id=mine.get("id")).get("pages", []) if p["title"] == "Scrap"]
+    C.ok("trash a page in own private space", "trash_page", board_id=b1, page_id=scrap[0]["id"] if scrap else None)
+    C.refused("but still can't trash in a shared space", "trash_page", "", board_id=b1, page_id=page.get("id"))
+    got = O.ok("owner reads the board", "get_board", board_id=b1)
+    check("owner's get_board hides the private space", all(sp["id"] != mine.get("id") for sp in got.get("spaces", [])))
+    got = C.ok("collaborator reads the board", "get_board", board_id=b1)
+    check("collaborator's get_board shows it", any(sp["id"] == mine.get("id") and sp.get("private") for sp in got.get("spaces", [])))
+    O.refused("owner can't read a page in it", "read_page", "not found", board_id=b1, page_id=secret.get("id"))
+    O.refused("owner can't edit a page in it", "update_page", "not found", board_id=b1, page_id=secret.get("id"), body="x")
+    O.refused("owner can't trash a page in it", "trash_page", "", board_id=b1, page_id=secret.get("id"))
+    O.refused("owner can't add to it", "create_page", "not found", board_id=b1, space_id=mine.get("id"), title="x")
+    hidden = O.ok("owner lists pages in it", "list_pages", board_id=b1, space_id=mine.get("id"))
+    check("and sees none (as for a space that doesn't exist)", hidden.get("pages") == [], hidden)
+    listed = O.ok("owner lists all pages", "list_pages", board_id=b1)
+    check("owner's page list leaves out private pages", all(pg["id"] != secret.get("id") for pg in listed.get("pages", [])))
+    found = O.ok("owner searches", "search", board_id=b1, query="zebra-umbrella")
+    check("search doesn't find private pages for others", not found.get("pages"), found)
+    found = C.ok("collaborator searches", "search", board_id=b1, query="zebra-umbrella")
+    check("search finds them for their owner", len(found.get("pages", [])) == 1, found)
+    # Other kinds, owned by the owner and hidden from the collaborator.
+    pd = O.ok("owner adds a private diagram space", "create_space", board_id=b1, kind="diagram", title="Draft", private=True)
+    pdiag = O.ok("owner draws in it", "create_diagram", board_id=b1, space_id=pd.get("id"), title="Secret map", shapes=shapes[:2], edges=[])
+    C.refused("collaborator can't read that diagram", "get_diagram", "not found", board_id=b1, diagram_id=pdiag.get("id"))
+    C.refused("collaborator can't redraw it", "update_diagram", "not found", board_id=b1, diagram_id=pdiag.get("id"), shapes=[], edges=[])
+    dl = C.ok("collaborator lists diagrams", "list_diagrams", board_id=b1)
+    check("diagram list leaves it out", all(d["id"] != pdiag.get("id") for d in dl.get("diagrams", [])))
+    pt = O.ok("owner adds a private todo board", "create_space", board_id=b1, kind="todo", title="Mine", private=True)
+    pitem = O.ok("owner adds an item to it", "create_work_item", board_id=b1, space_id=pt.get("id"), title="Private chore")
+    C.refused("collaborator can't get that item", "get_work_item", "", board_id=b1, number=pitem.get("number"))
+    C.refused("collaborator can't change that item", "update_work_item", "", board_id=b1, number=pitem.get("number"), title="x")
+    wl = C.ok("collaborator lists work items", "list_work_items", board_id=b1, include_closed=True)
+    check("work item list leaves it out", all(i["number"] != pitem.get("number") for i in wl.get("work_items", [])))
+    ps = O.ok("owner adds a private study space", "create_space", board_id=b1, kind="study", title="Mine", private=True)
+    pdeck = O.ok("owner makes a deck there", "create_deck", board_id=b1, space_id=ps.get("id"), title="Secret deck", cards=[{"front": "a", "back": "b"}])
+    C.refused("collaborator can't open that deck", "get_deck", "", board_id=b1, deck_id=pdeck.get("id"))
+    C.refused("collaborator can't add cards to it", "add_cards", "", board_id=b1, deck_id=pdeck.get("id"), cards=[{"front": "c", "back": "d"}])
+    C.refused("collaborator can't change its cards", "update_card", "", board_id=b1, card_id=pdeck.get("cards", [{}])[0].get("id"), front="x", back="y")
+    pa = O.ok("owner adds a private app space", "create_space", board_id=b1, kind="app", title="Mine", private=True)
+    C.refused("collaborator can't read that app", "get_app", "", board_id=b1, space_id=pa.get("id"))
+    C.refused("collaborator can't write that app", "set_app", "", board_id=b1, space_id=pa.get("id"), source="<p>x</p>")
+    # A role that may use MCP but not edit shared content can still add and fill its own private space.
+    mcp_role = str(uuid.uuid4())
+    sql(f"INSERT INTO board_custom_roles (id, board_id, name, permissions) VALUES ('{mcp_role}', '{b1}', 'MCP only', ARRAY['mcp.read', 'mcp.write']);")
+    sql(f"UPDATE board_members SET custom_role_id = '{mcp_role}' WHERE board_id = '{b1}' AND user_id = '{reader}';")
+    R.refused("MCP-only role can't add a shared space", "create_space", "", board_id=b1, kind="pages")
+    own = R.ok("MCP-only role adds a private space", "create_space", board_id=b1, kind="pages", private=True)
+    R.ok("and writes in it", "create_page", board_id=b1, space_id=own.get("id"), title="Mine")
+    R.refused("but not in shared spaces", "create_page", "", board_id=b1, space_id=spaces["pages"], title="x")
+    V.refused("viewer without MCP can't add a private space either", "create_space", "doesn't include MCP access", board_id=b1, kind="pages", private=True)
+    O_read.refused("read-only token can't add a private space", "create_space", "read only", board_id=b1, kind="pages", private=True)
+    sql(f"UPDATE board_members SET custom_role_id = '{role_id}' WHERE board_id = '{b1}' AND user_id = '{reader}';")
+
+    # --- Why writing is refused -----------------------------------------------
+    ok, data = O_read.call("list_boards")
+    check("read-only token: connection says read only", ok and data.get("connection") == "read only", data)
+    b = {x["id"]: x for x in data.get("boards", [])}.get(b1, {})
+    check("read-only token: reason names the connection", "read only" in str(b.get("cant_write_because")), b)
+    ok, data = O.call("list_boards")
+    b = {x["id"]: x for x in data.get("boards", [])}.get(b1, {})
+    check("write token: no reason when it can write", data.get("connection") == "read and write" and b.get("cant_write_because") is None, b)
+    ok, data = R.call("list_boards")
+    b = {x["id"]: x for x in data.get("boards", [])}.get(b1, {})
+    check("role without mcp.write: reason names the role", "role" in str(b.get("cant_write_because")), b)
+
+    # --- Other roles and people --------------------------------------------
+    V.refused("viewer has no MCP by default", "get_board", "doesn't include MCP access", board_id=b1)
+    R.ok("custom role with mcp.read reads", "get_diagram", board_id=b1, diagram_id=diagram.get("id"))
+    R.refused("custom role without mcp.write can't write", "create_page", "not make changes", board_id=b1, space_id=spaces["pages"], title="x")
+    U.ok("unverified member reads", "list_pages", board_id=b1)
+    U.refused("unverified member can't write", "create_page", "verify your email", board_id=b1, space_id=spaces["pages"], title="x")
+    X.refused("outsider refused", "get_board", "aren't on it", board_id=b1)
+    ok, data = X.call("list_boards")
+    check("outsider's list_boards doesn't show the board", ok and all(x["id"] != b1 for x in data["boards"]))
+
+    # --- Token limits -----------------------------------------------------------
+    O_read.refused("read-only token can't write", "create_page", "read only", board_id=b1, space_id=spaces["pages"], title="x")
+    O_read.ok("read-only token reads", "read_page", board_id=b1, page_id=page.get("id"))
+    O_b2.refused("board-limited token refused elsewhere", "get_board", "isn't for that board", board_id=b1)
+    ok, data = O_b2.call("list_boards")
+    check("board-limited token lists only its board", ok and [x["id"] for x in data["boards"]] == [b2], data)
+    O_b2.refused("ids from another board don't work", "read_page", "no such page", board_id=b2, page_id=page.get("id"))
+
+    # --- MCP off again stops everything ----------------------------------------
+    sql(f"UPDATE boards SET mcp_enabled = false WHERE id = '{b1}';")
+    O.refused("owner refused once MCP is off", "read_page", "MCP is off", board_id=b1, page_id=page.get("id"))
+    C.refused("collaborator refused once MCP is off", "update_page", "MCP is off", board_id=b1, page_id=page.get("id"), body="x")
+    sql(f"UPDATE boards SET mcp_enabled = true WHERE id = '{b1}';")
+
+    # --- Revoked token ------------------------------------------------------
+    sql(f"UPDATE api_tokens SET revoked_at = now() WHERE user_id = '{outsider}';")
+    s, h, _ = fetch("POST", "/mcp", json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+                   {"Content-Type": "application/json", "Authorization": "Bearer " + X.token})
+    check("revoked token gets 401", s == 401 and "invalid_token" in h.get("www-authenticate", ""))
+
+    if KEEP:
+        print(json.dumps({"token": O.token, "read_token": O_read.token, "board": b1, "spaces": spaces, "diagram": diagram.get("id")}))
+finally:
+    if not KEEP:
+        cleanup()
+
+print(f"\n{'all good' if not FAILED else str(len(FAILED)) + ' failed: ' + ', '.join(FAILED)}")
+sys.exit(1 if FAILED else 0)
