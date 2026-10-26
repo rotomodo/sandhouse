@@ -26,4 +26,17 @@ ignore = [
     # needs p256 0.14; drop this once an openidconnect release moves to it
     # (4.0.1, the newest, is on p256 0.13).
     "RUSTSEC-2026-0387",
+    # paste is unmaintained: a warning that no one looks after it, not a
+    # known bug. It's a compile-time macro crate, so nothing of it runs in
+    # the app, and it comes in only through tokenizers (the embedding
+    # model's), which still uses it in 0.23.2. Drop this once we're on a
+    # tokenizers without it (1.0, out as release candidates so far).
+    "RUSTSEC-2024-0436",
+    # lru 0.16 `LruCache::pop()` can leave a freed node linked if a key's
+    # Drop panics. lru comes in only through dioxus-server 0.7, for its
+    # incremental rendering cache, which we don't turn on; and its keys
+    # are Strings, whose Drop can't panic. The fix is lru 0.18.2, which
+    # dioxus-server 0.7.10 can't take (it wants ^0.16); drop this once
+    # we're on a dioxus that depends on lru 0.18.2 or later.
+    "RUSTSEC-2026-0253",
 ]
