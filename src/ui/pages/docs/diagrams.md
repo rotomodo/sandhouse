@@ -19,7 +19,7 @@ Double-click a shape to type in it. **Select** (V) moves and resizes shapes; hol
 
 ## Connect
 
-Use the **Arrow** tool (L) and drag from one shape to another. You can also select a shape and drag one of its blue arrows to the next shape. Arrows stay attached when you move the shapes.
+Use the **Arrow** tool (L) and drag from one shape to another; it goes back to **Select** after each arrow, so the next drag moves shapes again. You can also select a shape and drag one of its blue arrows to the next shape. Arrows stay attached when you move the shapes.
 
 Select an arrow to change how it looks: **Elbow** or **Straight** lines, **Dashed**, and arrowheads at the end, at both ends, or none. Double-click an arrow to label it ("yes", "sends invoice").
 

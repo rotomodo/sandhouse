@@ -1,7 +1,8 @@
 //! The diagram editor: a canvas to pan and zoom, shapes to add from the
 //! toolbar (a click drops one in the middle, a drag drops it where it's
 //! let go), and arrows drawn from a shape's blue arrows or with the arrow
-//! tool. Double-click writes in a shape or on an arrow.
+//! tool (one arrow, then it's back to Select). Double-click writes in a
+//! shape or on an arrow.
 //!
 //! Every pointer press lands on the canvas itself, which takes the pointer
 //! for the rest of the gesture (`setPointerCapture`), and works out what's
@@ -519,7 +520,7 @@ impl Ed {
                         return Hit::Resize(shape.id, handle);
                     }
                 }
-                for side in Side::ALL {
+                for side in quick_sides(&doc, shape, zoom) {
                     if near(side.arrow_at(shape, ARROW_GAP / zoom), 9.0) {
                         return Hit::Arrow(shape.id, side);
                     }
@@ -791,7 +792,21 @@ impl Ed {
                 }
             }
             Gesture::Resize { before, .. } | Gesture::Reconnect { before, .. } => self.remember(before),
-            Gesture::Connect { from, side, moved, .. } => self.connect(from, side, at, moved),
+            Gesture::Connect { from, side, moved, .. } => {
+                self.connect(from, side, at, moved);
+                // The arrow tool draws one arrow, then it's back to moving
+                // things; a click with it selects what's there.
+                let mut tool = self.tool;
+                if *tool.peek() == Tool::Line {
+                    tool.set(Tool::Select);
+                    if !moved {
+                        match self.hit(at) {
+                            Hit::Shape(id) | Hit::Edge(id) => self.select(vec![id]),
+                            _ => self.select(Vec::new()),
+                        }
+                    }
+                }
+            }
             Gesture::Marquee { from, add, .. } => {
                 let (x0, y0) = (from.0.min(at.0), from.1.min(at.1));
                 let (x1, y1) = (from.0.max(at.0), from.1.max(at.1));
@@ -1009,6 +1024,18 @@ impl Ed {
             doc.shapes = if to_front { rest.into_iter().chain(picked).collect() } else { picked.into_iter().chain(rest).collect() };
         });
     }
+}
+
+/// The sides whose blue arrows `shape` shows: not one that would sit on
+/// another shape, where a press should take that shape instead.
+fn quick_sides(doc: &DiagramDoc, shape: &Shape, zoom: f64) -> Vec<Side> {
+    Side::ALL
+        .into_iter()
+        .filter(|side| {
+            let at = side.arrow_at(shape, ARROW_GAP / zoom);
+            doc.shape_at(at).is_none_or(|other| other.id == shape.id)
+        })
+        .collect()
 }
 
 /// To the nearest grid line.
@@ -1398,7 +1425,7 @@ pub fn DiagramCanvas(uid: Uuid, state: DiagramState, can_edit: bool, #[props(def
                             }
                         }
                         if let Some(shape) = single_shape.filter(|_| can_edit && gesture.is_none() && editing.is_none()) {
-                            for side in Side::ALL {
+                            for side in quick_sides(&doc, &shape, zoom) {
                                 polygon {
                                     key: "arrow-{side:?}",
                                     class: "dg-quick",
@@ -1560,7 +1587,7 @@ fn Toolbar(ed: Ed) -> Element {
             button {
                 class: if tool == Tool::Line { "dg-tool dg-tool-on" } else { "dg-tool" },
                 r#type: "button",
-                title: "Arrow (L): drag from one shape to another",
+                title: "Arrow (L): drag from one shape to another, for one arrow",
                 "aria-label": "Arrow",
                 "aria-pressed": tool == Tool::Line,
                 onclick: move |_| {
@@ -1822,6 +1849,17 @@ mod tests {
         assert_eq!(snap(14.0), 10.0);
         assert_eq!(snap(15.0), 20.0);
         assert_eq!(snap(-14.0), -10.0);
+    }
+
+    #[test]
+    fn blue_arrows_give_way_to_shapes_beside() {
+        let shape = Shape::new(ShapeKind::Rect, 0.0, 0.0, 100.0, 60.0);
+        // 20 below: the bottom arrow, 22 out, would sit on it.
+        let below = Shape::new(ShapeKind::Rect, 0.0, 80.0, 100.0, 60.0);
+        let doc = DiagramDoc { shapes: vec![shape.clone(), below], edges: Vec::new() };
+        assert_eq!(quick_sides(&doc, &shape, 1.0), vec![Side::Top, Side::Right, Side::Left]);
+        // Zoomed in, the arrow's closer in canvas terms and clear of it.
+        assert_eq!(quick_sides(&doc, &shape, 2.0), Side::ALL.to_vec());
     }
 
     #[test]
