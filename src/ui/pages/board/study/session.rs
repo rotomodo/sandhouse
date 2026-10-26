@@ -1,6 +1,8 @@
 //! `/boards/<id>/decks/<deck>/study`: flipping through a deck's cards, one
 //! at a time. The front shows; flip it (click it, or Space) to see the
-//! back, then say whether you knew it: Again (1) or Got it (2). Each
+//! back, then say whether you knew it: Again (1) or Got it (2). The left
+//! and right arrow keys move between the cards still to go, flipped or
+//! not, without answering (`Session::previous`, `next`). Each
 //! answer moves the card between your boxes (`api::study::answer_card`);
 //! a missed one comes back round a few cards later (`models::study::
 //! Session`) until you get it.
@@ -75,11 +77,25 @@ fn Studying(deck: Deck, all: bool) -> Element {
             }
         });
     };
-    let keys = move |event: KeyboardEvent| {
+    // Space and Enter flip the card, when it has the focus; the rest work
+    // anywhere in the session, its buttons too.
+    let flip_keys = move |event: KeyboardEvent| {
         let key = event.key();
         if key == Key::Character(" ".into()) || key == Key::Enter {
             event.prevent_default();
             flipped.toggle();
+        }
+    };
+    let keys = move |event: KeyboardEvent| {
+        let key = event.key();
+        if key == Key::ArrowRight || key == Key::ArrowLeft {
+            event.prevent_default();
+            if key == Key::ArrowRight {
+                session.write().next();
+            } else {
+                session.write().previous();
+            }
+            flipped.set(false);
         } else if flipped() && key == Key::Character("1".into()) {
             answer(false);
         } else if flipped() && key == Key::Character("2".into()) {
@@ -147,7 +163,7 @@ fn Studying(deck: Deck, all: bool) -> Element {
             }
         }
         Some(card) => rsx! {
-            div { class: "st-session",
+            div { class: "st-session", onkeydown: keys,
                 div { class: "st-session-top",
                     span { class: "st-count", "{done} of {total} done" }
                     button {
@@ -173,13 +189,13 @@ fn Studying(deck: Deck, all: bool) -> Element {
                     onmounted: move |event| async move {
                         let _ = event.set_focus(true).await;
                     },
-                    onkeydown: keys,
+                    onkeydown: flip_keys,
                     CardSide { text: card.front.clone(), diagram: card.front_diagram.clone(), class: "st-flash-front" }
                     if flipped() {
                         span { class: "st-flash-rule", "aria-hidden": "true" }
                         CardSide { text: card.back.clone(), diagram: card.back_diagram.clone(), class: "st-flash-back" }
                     } else {
-                        span { class: "st-flash-hint", Icon { paths: icon::FLIP, size: 14 } "Click or press Space to flip" }
+                        span { class: "st-flash-hint", Icon { paths: icon::FLIP, size: 14 } "Click or press Space to flip, ← → for other cards" }
                     }
                 }
                 if flipped() {

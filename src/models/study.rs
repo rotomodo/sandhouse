@@ -418,6 +418,21 @@ impl Session {
         self.queue.first().copied()
     }
 
+    /// Moves on to the next card without answering this one, which goes
+    /// to the back of what's left.
+    pub fn next(&mut self) {
+        if !self.queue.is_empty() {
+            self.queue.rotate_left(1);
+        }
+    }
+
+    /// Back to the card before, the last of what's left: `next` undone.
+    pub fn previous(&mut self) {
+        if !self.queue.is_empty() {
+            self.queue.rotate_right(1);
+        }
+    }
+
     /// The card showing was got right, and is done with, or missed, and
     /// comes back round.
     pub fn answer(&mut self, right: bool) {
@@ -601,5 +616,32 @@ mod tests {
         assert_eq!(session.queue, [0, 1, 2, 3, 4]);
         session.answer(false);
         assert_eq!(session.first_time(), 0);
+    }
+
+    #[test]
+    fn sessions_step_through_cards_without_answering() {
+        let now = Utc::now();
+        let cards: Vec<Card> = (0..3).map(|n| card(n, "f", "b", None)).collect();
+        let mut session = Session::new(&cards, true, now);
+        session.next();
+        assert_eq!(session.current(), Some(1));
+        session.next();
+        session.next();
+        // Round the end and back to the first.
+        assert_eq!(session.current(), Some(0));
+        session.previous();
+        assert_eq!(session.current(), Some(2));
+        session.next();
+        // Skipping isn't answering: nothing's done or missed.
+        assert_eq!((session.done(), session.misses(), session.queue.len()), (0, 0, 3));
+        session.answer(true);
+        session.next();
+        session.previous();
+        assert_eq!((session.current(), session.done()), (Some(1), 1));
+
+        let mut empty = Session::new(&[], true, now);
+        empty.next();
+        empty.previous();
+        assert!(empty.is_over());
     }
 }

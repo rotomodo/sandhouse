@@ -15,6 +15,7 @@ Each card has a **Front** and a **Back**, written like a page, so lists, code an
 
 - **Study** shows the cards that are due. **Study all** goes through every card.
 - Click the card or press Space to flip it, then pick **Again** (key 1) or **Got it** (key 2). A card you missed comes back three cards later.
+- Press the left and right arrow keys to move between the cards still to go, flipped or not, without answering. A card you skip comes round again at the end.
 - **Shuffle** mixes up the order.
 
 SandHouse spaces out your reviews. Cards move up through five boxes as you get them right, coming back after 1, 3, 7, 16 and then 35 days. A card in the fifth box counts as **Learned**. Getting one wrong sends it back to the first box.
