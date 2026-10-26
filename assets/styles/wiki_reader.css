@@ -173,6 +173,7 @@
   font-size: 22px;
 }
 .wr-public-name { display: flex; flex-direction: column; min-width: 0; }
+.wr-public-print { flex: none; margin-left: auto; }
 .wr-public-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 700; color: var(--text); text-decoration: none; }
 .wr-public-title:hover { text-decoration: underline; }
 .wr-public-board { font-size: 13px; color: var(--muted); }

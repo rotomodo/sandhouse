@@ -71,6 +71,8 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/not_found.css"),
     asset!("/assets/styles/privacy.css"),
     asset!("/assets/styles/docs.css"),
+    // Last, to override the rest on paper.
+    asset!("/assets/styles/print.css"),
 ];
 
 #[derive(Clone, Debug, PartialEq, Routable)]

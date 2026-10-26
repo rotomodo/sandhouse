@@ -33,7 +33,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            ago,
+            PrintButton, ago,
             editor::LiveEditor,
             icon::{self, Icon},
         },
@@ -392,6 +392,7 @@ fn PageEditor(page: Page) -> Element {
                         span { class: "wk-head-label", "Add subpage" }
                     }
                 }
+                PrintButton { class: "wk-icon-button" }
                 Link { class: "wk-icon-button", to: Route::History { id: board, page: page_id },
                     title: "History",
                     "aria-label": "History",

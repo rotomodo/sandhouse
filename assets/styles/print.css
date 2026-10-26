@@ -1,0 +1,46 @@
+/* On paper (the Print buttons on pages and wiki pages, or the browser's
+   own Print): just the page. The app around it goes (the rail, the bars,
+   the board's side panel, the pane's header), every pane lets its content
+   run on instead of scrolling inside the window, and it's always the light
+   theme, black on white. Loaded last, so it wins. */
+
+@page { margin: 16mm 15mm; }
+
+@media print {
+  :root,
+  [data-scheme] { color-scheme: light !important; }
+  body,
+  body:has(.rail) { padding: 0; background: #fff; color: #000; }
+
+  /* The app's frame and anything that floats over it. */
+  .rail, .spacebar, .topbar, .footer, .side-panel, .dropdown-menu,
+  .bw-side, .bw-head,
+  /* A page's own controls: save status, pages inside, the editor's
+     buttons and menus. */
+  .wk-status, .wk-children, .le-plus, .le-menu, .le-placeholder,
+  /* A wiki's ways around: the contents, the pager, what links here, the
+     public copy's Print button. */
+  .wr-side, .wr-fold, .wr-pager, .wr-backlinks, .wr-public-print { display: none !important; }
+
+  /* Panes fill the window and scroll inside it on screen; on paper they
+     run on for as many pages as it takes. */
+  .bw { display: block; height: auto; margin: 0; }
+  .bw-main, .bw-scroll { display: block; overflow: visible; min-height: 0; background: none; }
+  .wr-grid { display: block; max-width: none; padding: 0; }
+  .wk-doc { max-width: none; padding: 0; }
+  .wr-public { padding: 0; }
+  .wr-public-head { max-width: none; padding: 0 0 12px; margin-bottom: 24px; }
+
+  /* Links can't be followed on paper: say where they go. */
+  .markdown a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 0.85em; color: #555; overflow-wrap: anywhere; }
+
+  /* Keep things whole across a page break where they fit. */
+  .markdown h1, .markdown h2, .markdown h3, .markdown h4 { break-after: avoid; }
+  .markdown pre, .markdown blockquote, .markdown tr, .markdown img, .markdown math[display="block"] { break-inside: avoid; }
+  /* Wide code, tables and equations scroll sideways on screen; on paper
+     they'd be cut off, so they wrap or shrink to fit instead. */
+  .markdown pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; }
+  .markdown table { display: table; width: 100%; overflow: visible; }
+  .markdown math[display="block"] { overflow: visible; }
+  .markdown img { max-width: 100%; }
+}

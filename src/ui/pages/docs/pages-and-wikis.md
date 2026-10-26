@@ -19,6 +19,10 @@ Each page's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move
 
 Every page keeps its earlier versions. Open **History** to see them, newest first. Each stretch of someone's editing is one version. **Changes** shows what was added and removed, and **Preview** shows the page as it was. **Restore this version** puts the page back. What it said before stays in the history too, so nothing is lost.
 
+## Print
+
+The printer button at the top of a page prints it, or saves it as a PDF from the print dialog. Only the page goes on paper: its title, when it was last edited, and what it says, in the light theme, with web links written out. It's there on wiki pages too, and on a public wiki for anyone reading it.
+
 ## Wikis
 
 A wiki's pages are written the same way, but read like a docs site: the wiki's pages down the side, the headings of the page you're on under **On this page**, the pages that link to it under **Linked from**, and **Previous** and **Next** at the bottom. Each page has **Read** and **Edit**.

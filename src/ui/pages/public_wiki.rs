@@ -20,7 +20,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            Footer, TopBar,
+            Footer, PrintButton, TopBar,
             icon::{self, Icon},
             markdown::WikiMarkdown,
         },
@@ -103,6 +103,9 @@ fn PublicView(wiki: Wiki, view: Option<WikiPageView>) -> Element {
                     "A wiki on "
                     Link { to: Route::BoardPage { id: wiki.space.board_id }, "{wiki.board_name}" }
                 }
+            }
+            if view.is_some() {
+                PrintButton { class: "wk-icon-button wr-public-print" }
             }
         }
         match view {

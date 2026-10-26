@@ -300,5 +300,12 @@ pub const REDO: &[&str] = &["M13 4.5 16.5 8 13 11.5", "M16.5 8h-8a4.5 4.5 0 0 0 
 /// Four corners: fit to the screen.
 pub const FIT: &[&str] = &["M3.5 7.5v-4h4", "M12.5 3.5h4v4", "M16.5 12.5v4h-4", "M7.5 16.5h-4v-4"];
 
+/// A printer, with a sheet coming out: printing a page.
+pub const PRINTER: &[&str] = &[
+    "M6 7.5V3.5h8v4",
+    "M6 13.5H4.5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H14",
+    "M6 11.5h8v5H6Z",
+];
+
 /// An arrow down onto a tray: download.
 pub const DOWNLOAD: &[&str] = &["M10 3.5v9", "M6 8.5l4 4 4-4", "M3.5 13.5v2a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-2"];

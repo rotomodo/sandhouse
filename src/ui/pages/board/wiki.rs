@@ -20,7 +20,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            ago,
+            PrintButton, ago,
             icon::{self, Icon},
         },
         error_text, keyed,
@@ -195,6 +195,7 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
                     }
                     SpaceActions { space, place: "head", onerror: move |err| error.set(Some(err)) }
                 }
+                PrintButton { class: "wk-icon-button" }
                 Link { class: "wk-icon-button", to: Route::History { id: board, page: page_id },
                     title: "History",
                     "aria-label": "History",
