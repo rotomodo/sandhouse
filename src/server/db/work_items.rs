@@ -18,6 +18,7 @@ use crate::models::{
     user::PublicUser,
     work_item::{Priority, TrashedWorkItem, WorkItem, WorkItemInput, WorkItemState},
 };
+use super::{Affects, boards::lock_board};
 
 /// Builds a `WorkItem` from a row of the item's columns plus its assignee's
 /// and creator's (`a_*`, `c_*`, all nullable). Each `query!` has its own row
@@ -34,9 +35,9 @@ macro_rules! work_item {
             description: row.description,
             state: row.state,
             priority: row.priority,
-            assignee: row.a_id.map(|id| PublicUser { id, username: row.a_username, avatar_url: row.a_avatar_url }),
+            assignee: PublicUser::maybe(row.a_id, row.a_username, row.a_avatar_url),
             due_on: row.due_on,
-            created_by: row.c_id.map(|id| PublicUser { id, username: row.c_username, avatar_url: row.c_avatar_url }),
+            created_by: PublicUser::maybe(row.c_id, row.c_username, row.c_avatar_url),
             created_at: row.created_at,
             updated_at: row.updated_at,
             trashed_at: row.trashed_at,
@@ -141,7 +142,7 @@ pub async fn create(db: &PgPool, board: Uuid, space: Uuid, by: Uuid, input: &Wor
 /// the trash.
 pub async fn update(db: &PgPool, board: Uuid, number: i32, input: &WorkItemInput) -> sqlx::Result<bool> {
     // In SET, `state` is still the old one.
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE work_items w
          SET title = $3, description = $4, state = $5, priority = $6, assignee_id = $7, due_on = $8,
              position = CASE WHEN w.state = $5 THEN w.position ELSE (
@@ -159,9 +160,8 @@ pub async fn update(db: &PgPool, board: Uuid, number: i32, input: &WorkItemInput
         input.assignee_id,
         input.due_on,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Moves an item to the top of another state's, as its state menu does.
@@ -202,16 +202,6 @@ async fn live_space(tx: &mut Transaction<'_, Postgres>, board: Uuid, number: i32
     )
     .fetch_optional(&mut **tx)
     .await
-}
-
-/// Starts a transaction holding the board's row, so moves on one board take
-/// turns and can't interleave their renumbering.
-async fn lock_board(db: &PgPool, board: Uuid) -> sqlx::Result<Transaction<'static, Postgres>> {
-    let mut tx = db.begin().await?;
-    sqlx::query!("SELECT id FROM boards WHERE id = $1 FOR NO KEY UPDATE", board)
-        .fetch_optional(&mut *tx)
-        .await?;
-    Ok(tx)
 }
 
 /// The numbers of `state`'s items on todo board `space` in order, but for
@@ -267,16 +257,15 @@ async fn place_in(
 /// Moves an item to the trash. False if there's no such item, or it's
 /// there already.
 pub async fn trash(db: &PgPool, board: Uuid, number: i32, by: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE work_items SET trashed_at = now(), trashed_by = $3
          WHERE board_id = $1 AND number = $2 AND trashed_at IS NULL",
         board,
         number,
         by,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// What's in the board's trash, most recently trashed first. Items on a
@@ -305,7 +294,7 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
             title: row.title,
             state: row.state,
             trashed_at: row.trashed_at,
-            trashed_by: row.u_id.map(|id| PublicUser { id, username: row.u_username, avatar_url: row.u_avatar_url }),
+            trashed_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         })
         .collect())
 }
@@ -313,7 +302,7 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
 /// Takes an item out of the trash, on top of its state's. False if there's
 /// no such item in the trash.
 pub async fn restore(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE work_items w
          SET trashed_at = NULL, trashed_by = NULL,
              position = (SELECT COALESCE(min(o.position), 0) - 1 FROM work_items o
@@ -322,22 +311,20 @@ pub async fn restore(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<bool
         board,
         number,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Deletes an item for good. Only from the trash: false if there's no such
 /// item there. Its number isn't handed out again.
 pub async fn delete(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "DELETE FROM work_items WHERE board_id = $1 AND number = $2 AND trashed_at IS NOT NULL",
         board,
         number,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Work items on the board whose title or description contains `text`

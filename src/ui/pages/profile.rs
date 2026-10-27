@@ -16,6 +16,7 @@ use crate::{
         },
         address, error_text,
         pages::FeedQuery,
+        shell::use_me,
     },
 };
 
@@ -26,11 +27,7 @@ pub fn Profile(handle: String) -> Element {
     let profile = use_server_future(use_reactive!(|handle| async move {
         api::profiles::profile(handle).await.map_err(|err| error_text(&err))
     }))?;
-    let me = use_server_future(api::current_user)?;
-    let my_id = match &*me.read() {
-        Some(Ok(Some(user))) => Some(user.id),
-        _ => None,
-    };
+    let my_id = use_me().map(|user| user.id);
 
     let body = match &*profile.read() {
         None => rsx! { p { class: "feed-note", "Loading…" } },

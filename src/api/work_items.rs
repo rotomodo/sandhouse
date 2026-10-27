@@ -15,7 +15,7 @@ use crate::{
     server::{
         auth::session::CurrentUser,
         db::{self, spaces::Holder},
-        error::{OrInternal, bad_request},
+        error::{Found, OrInternal, bad_request},
         state::AppState,
     },
 };
@@ -34,8 +34,7 @@ pub async fn list_work_items(board: Uuid, space: Uuid) -> Result<Vec<WorkItem>, 
 #[get("/api/boards/{board}/items/{number}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn get_work_item(board: Uuid, number: i32) -> Result<WorkItem, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::WorkItem(number), None).await?;
-    let item = db::work_items::find(&state.db, board, number).await.or_internal()?;
-    item.or_not_found("no such work item")
+    db::work_items::find(&state.db, board, number).await.found_or("no such work item")
 }
 
 /// Adds an item to todo board `space` with the board's next number, on top
@@ -44,10 +43,8 @@ pub async fn get_work_item(board: Uuid, number: i32) -> Result<WorkItem, HttpErr
 pub async fn create_work_item(board: Uuid, space: Uuid, input: WorkItemInput) -> Result<WorkItem, HttpError> {
     user.require_verified()?;
     let input = checked(&state, board, user.0.id, Holder::Space(space), input).await?;
-    let number = db::work_items::create(&state.db, board, space, user.0.id, &input).await.or_internal()?;
-    let number = number.or_not_found("no such todo board, or it's in the trash")?;
-    let item = db::work_items::find(&state.db, board, number).await.or_internal()?;
-    let item = item.or_not_found("no such work item")?;
+    let number = db::work_items::create(&state.db, board, space, user.0.id, &input).await.found_or("no such todo board, or it's in the trash")?;
+    let item = db::work_items::find(&state.db, board, number).await.found_or("no such work item")?;
     db::inbox::notify_members(&state.db, board, NoticeKind::WorkItem, user.0.id, Some(item.id)).await.or_internal()?;
     Ok(item)
 }
@@ -56,10 +53,8 @@ pub async fn create_work_item(board: Uuid, space: Uuid, input: WorkItemInput) ->
 #[post("/api/boards/{board}/items/{number}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn update_work_item(board: Uuid, number: i32, input: WorkItemInput) -> Result<WorkItem, HttpError> {
     let input = checked(&state, board, user.0.id, Holder::WorkItem(number), input).await?;
-    let updated = db::work_items::update(&state.db, board, number, &input).await.or_internal()?;
-    updated.or_not_found("no such work item, or it's in the trash")?;
-    let item = db::work_items::find(&state.db, board, number).await.or_internal()?;
-    item.or_not_found("no such work item")
+    db::work_items::update(&state.db, board, number, &input).await.found_or("no such work item, or it's in the trash")?;
+    db::work_items::find(&state.db, board, number).await.found_or("no such work item")
 }
 
 /// Moves an item to the top of another state's, without touching the rest
@@ -67,8 +62,7 @@ pub async fn update_work_item(board: Uuid, number: i32, input: WorkItemInput) ->
 #[post("/api/boards/{board}/items/{number}/state", user: CurrentUser, state: Extension<AppState>)]
 pub async fn set_work_item_state(board: Uuid, number: i32, to: WorkItemState) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::WorkItem(number), Some(Permission::Edit)).await?;
-    let moved = db::work_items::set_state(&state.db, board, number, to).await.or_internal()?;
-    moved.or_not_found("no such work item, or it's in the trash")
+    db::work_items::set_state(&state.db, board, number, to).await.found_or("no such work item, or it's in the trash")
 }
 
 /// Drops an item where it was dragged: into state `to`, just before item
@@ -76,15 +70,13 @@ pub async fn set_work_item_state(board: Uuid, number: i32, to: WorkItemState) ->
 #[post("/api/boards/{board}/items/{number}/move", user: CurrentUser, state: Extension<AppState>)]
 pub async fn move_work_item(board: Uuid, number: i32, to: WorkItemState, before: Option<i32>) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::WorkItem(number), Some(Permission::Edit)).await?;
-    let moved = db::work_items::place(&state.db, board, number, to, before).await.or_internal()?;
-    moved.or_not_found("no such work item, or it's in the trash")
+    db::work_items::place(&state.db, board, number, to, before).await.found_or("no such work item, or it's in the trash")
 }
 
 #[post("/api/boards/{board}/items/{number}/trash", user: CurrentUser, state: Extension<AppState>)]
 pub async fn trash_work_item(board: Uuid, number: i32) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::WorkItem(number), Some(Permission::Delete)).await?;
-    let trashed = db::work_items::trash(&state.db, board, number, user.0.id).await.or_internal()?;
-    trashed.or_not_found("no such work item, or it's in the trash already")
+    db::work_items::trash(&state.db, board, number, user.0.id).await.found_or("no such work item, or it's in the trash already")
 }
 
 /// The items in the board's trash, most recently trashed first.
@@ -97,16 +89,14 @@ pub async fn trashed_work_items(board: Uuid) -> Result<Vec<TrashedWorkItem>, Htt
 #[post("/api/boards/{board}/items/{number}/restore", user: CurrentUser, state: Extension<AppState>)]
 pub async fn restore_work_item(board: Uuid, number: i32) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::WorkItem(number), Some(Permission::Delete)).await?;
-    let restored = db::work_items::restore(&state.db, board, number).await.or_internal()?;
-    restored.or_not_found("no such work item in the trash")
+    db::work_items::restore(&state.db, board, number).await.found_or("no such work item in the trash")
 }
 
 /// Deletes an item in the trash for good.
 #[post("/api/boards/{board}/items/{number}/delete", user: CurrentUser, state: Extension<AppState>)]
 pub async fn delete_work_item(board: Uuid, number: i32) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::WorkItem(number), Some(Permission::Delete)).await?;
-    let deleted = db::work_items::delete(&state.db, board, number).await.or_internal()?;
-    deleted.or_not_found("no such work item in the trash")
+    db::work_items::delete(&state.db, board, number).await.found_or("no such work item in the trash")
 }
 
 /// Trims and validates an input from a member of `board` who may edit

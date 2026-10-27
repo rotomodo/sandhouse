@@ -16,6 +16,7 @@ use crate::models::{
     meeting::{Answer, BoardMeetings, LOOKAHEAD_DAYS, Meeting, MeetingInput, Occurrence, REMIND_MINUTES, Repeat, Rsvp},
     user::PublicUser,
 };
+use super::Affects;
 
 /// How long, in days, answers, skips and finished meetings are kept once
 /// they're past.
@@ -104,7 +105,7 @@ async fn list(db: &PgPool, board: Uuid, only: Option<Uuid>) -> sqlx::Result<Vec<
             repeat: row.repeat,
             repeat_until: row.repeat_until,
             channel_id: row.channel_id,
-            created_by: row.u_id.map(|id| PublicUser { id, username: row.u_username, avatar_url: row.u_avatar_url }),
+            created_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         })
         .collect())
 }
@@ -169,7 +170,7 @@ async fn forget_lost_times(tx: &mut sqlx::PgConnection, meeting: Uuid) -> sqlx::
 /// Calls off one occurrence of a series. False unless it's a series of the
 /// board's and `occurs_at` one of its times.
 pub async fn skip(db: &PgPool, board: Uuid, meeting: Uuid, occurs_at: DateTime<Utc>) -> sqlx::Result<bool> {
-    let skipped = sqlx::query!(
+    sqlx::query!(
         "INSERT INTO meeting_skips (meeting_id, occurs_at)
          SELECT m.id, $3 FROM board_meetings m
          WHERE m.id = $2 AND m.board_id = $1 AND m.repeat <> 'none'
@@ -180,9 +181,8 @@ pub async fn skip(db: &PgPool, board: Uuid, meeting: Uuid, occurs_at: DateTime<U
         meeting,
         occurs_at,
     )
-    .execute(db)
-    .await?;
-    Ok(skipped.rows_affected() > 0)
+    .any(db)
+    .await
 }
 
 /// Stops a series repeating after the occurrence at `last`. False unless
@@ -211,10 +211,7 @@ pub async fn stop_after(db: &PgPool, board: Uuid, meeting: Uuid, last: DateTime<
 /// Deletes a meeting, every occurrence of it, with its answers and
 /// notices. Callers check who may.
 pub async fn cancel(db: &PgPool, board: Uuid, meeting: Uuid) -> sqlx::Result<bool> {
-    let deleted = sqlx::query!("DELETE FROM board_meetings WHERE id = $2 AND board_id = $1", board, meeting)
-        .execute(db)
-        .await?;
-    Ok(deleted.rows_affected() > 0)
+    sqlx::query!("DELETE FROM board_meetings WHERE id = $2 AND board_id = $1", board, meeting).any(db).await
 }
 
 /// `user`'s answer to an occurrence, or `None` to take it back. False
@@ -241,7 +238,7 @@ pub async fn answer(
         .await?;
         return Ok(true);
     };
-    let answered = sqlx::query!(
+    sqlx::query!(
         "INSERT INTO meeting_rsvps (meeting_id, occurs_at, user_id, answer)
          SELECT m.id, $3, $4, $5 FROM board_meetings m
          WHERE m.id = $2 AND m.board_id = $1
@@ -256,9 +253,8 @@ pub async fn answer(
         user,
         answer as Answer,
     )
-    .execute(db)
-    .await?;
-    Ok(answered.rows_affected() > 0)
+    .any(db)
+    .await
 }
 
 /// The board's meetings on now or coming up: one-off meetings however far
@@ -302,7 +298,7 @@ pub async fn upcoming(db: &PgPool, board: Uuid, limit: i64) -> sqlx::Result<Boar
     let mut answers: HashMap<(Uuid, DateTime<Utc>), Vec<Rsvp>> = HashMap::new();
     for row in rsvps {
         answers.entry((row.meeting_id, row.occurs_at)).or_default().push(Rsvp {
-            user: PublicUser { id: row.user_id, username: row.username, avatar_url: row.avatar_url },
+            user: PublicUser::new(row.user_id, row.username, row.avatar_url),
             answer: row.answer,
         });
     }

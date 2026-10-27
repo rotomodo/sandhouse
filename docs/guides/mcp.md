@@ -122,15 +122,20 @@ in the app on purpose.
 
 ## Adding a tool
 
-1. A `Tool` in `TOOLS`: a snake_case name, a title, a description written
-   for the model (what it does, what ids it takes and where they come
-   from), `writes`, `destructive`, and its JSON Schema (`object(...)`,
-   with every required field among the properties; a unit test checks).
-2. An arm in `run`, and a handler that starts with
-   `ctx.board(board, Need::Read)` or `Need::Write(<the app's permission>)`,
-   then does what the app's server function does, with the same
-   validation and the same `db` calls. Refuse with `refused(...)`, worded
-   for the assistant to fix or pass on.
+1. A `Tool` in `TOOLS`: a snake_case name, its handler
+   (`run: handler!(the_fn)`, which parses the arguments into the fn's
+   `Deserialize` struct), a title, a description written for the model
+   (what it does, what ids it takes and where they come from), `writes`,
+   `destructive`, and its JSON Schema (`object(...)`, with every required
+   field among the properties; a unit test checks).
+2. The handler, which starts with `ctx.board(board, need)`, or
+   `ctx.within(board, thing, need)` for something in a space, where `need`
+   is `Need::Read` or `Need::Write(<the app's permission>)`, then does
+   what the app's server function does, with the same validation and the
+   same `db` calls. Each looks up the caller's access once; a tool that
+   checks twice takes it from `ctx.reach` and passes it on (see
+   `create_work_item`). Refuse with `refused(...)`, worded for the
+   assistant to fix or pass on.
 3. New queries get a database test (`tests/db/`); see
    [Testing](testing.md).
 4. The list above, and `TokenAccess::description` if what a token can do

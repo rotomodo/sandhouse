@@ -307,7 +307,7 @@ pub async fn nearest_people(
     Ok(rows
         .into_iter()
         .map(|r| PersonMatch {
-            user: PublicUser { id: r.id, username: r.username, avatar_url: r.avatar_url },
+            user: PublicUser::new(r.id, r.username, r.avatar_url),
             bio: r.bio,
         })
         .collect())

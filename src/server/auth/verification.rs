@@ -19,7 +19,7 @@ pub const RESEND_SECONDS: f64 = 60.0;
 pub async fn send_link(state: &AppState, user: &User) -> sqlx::Result<()> {
     let (token, token_hash) = session::new_token();
     db::email_verifications::create(&state.db, user.id, &user.email, &token_hash, LINK_HOURS).await?;
-    let link = format!("{}/api/auth/verify?token={token}", state.public_url);
+    let link = state.url(&format!("/api/auth/verify?token={token}"));
 
     let Some(mailer) = &state.mailer else {
         tracing::info!(user_id = %user.id, "no SMTP configured; verification link: {link}");

@@ -42,7 +42,7 @@ use axum::{
 };
 use axum_extra::extract::{
     CookieJar,
-    cookie::{Cookie, SameSite},
+    cookie::Cookie,
 };
 use base64::{Engine, engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD}};
 use serde::Deserialize;
@@ -57,7 +57,7 @@ use crate::{
         token::{NewToken, TokenAccess},
     },
     server::{
-        auth::session::{CurrentUser, MaybeUser, hash_token, new_token},
+        auth::session::{self, CurrentUser, MaybeUser, hash_token, new_token},
         db::{
             self,
             oauth::{ACCESS_TOKEN_SECONDS, NewRequest, NewTokens, Redeemed, Refreshed},
@@ -105,25 +105,20 @@ pub fn router() -> Router<AppState> {
         .route("/api/oauth/consent", post(consent))
 }
 
-/// The site's address without a trailing slash: the issuer.
-fn base(state: &AppState) -> &str {
-    state.public_url.trim_end_matches('/')
-}
-
 /// The MCP endpoint's URL: what tokens are for (the "resource").
 pub fn resource(state: &AppState) -> String {
-    format!("{}/mcp", base(state))
+    state.url("/mcp")
 }
 
 /// Where `/mcp`'s 401 points clients.
 pub fn resource_metadata_url(state: &AppState) -> String {
-    format!("{}/.well-known/oauth-protected-resource/mcp", base(state))
+    state.url("/.well-known/oauth-protected-resource/mcp")
 }
 
 async fn resource_metadata(State(state): State<AppState>) -> Response {
     json_ok(json!({
         "resource": resource(&state),
-        "authorization_servers": [base(&state)],
+        "authorization_servers": [state.public_url.as_str()],
         "scopes_supported": [SCOPE_READ, SCOPE_WRITE],
         "bearer_methods_supported": ["header"],
         "resource_name": "SandHouse",
@@ -131,7 +126,8 @@ async fn resource_metadata(State(state): State<AppState>) -> Response {
 }
 
 async fn server_metadata(State(state): State<AppState>) -> Response {
-    let base = base(&state);
+    // The issuer: the site's address, PUBLIC_URL without a trailing slash.
+    let base = state.public_url.as_str();
     json_ok(json!({
         "issuer": base,
         "authorization_endpoint": format!("{base}/oauth/authorize"),
@@ -332,7 +328,7 @@ async fn authorize(
         if let Some(app_state) = app_state.as_deref() {
             pairs.push(("state", app_state));
         }
-        redirect_with(&redirect_uri, &pairs, base(&state))
+        redirect_with(&redirect_uri, &pairs, state.public_url.as_str())
     };
     if params.response_type.as_deref() != Some("code") {
         return back("unsupported_response_type", "only response_type=code is supported");
@@ -349,7 +345,7 @@ async fn authorize(
     let canonical = resource(&state);
     if let Some(asked) = params.resource.as_deref()
         && asked.trim_end_matches('/') != canonical
-        && asked.trim_end_matches('/') != base(&state)
+        && asked.trim_end_matches('/') != state.public_url.as_str()
     {
         return back("invalid_target", "tokens here are only for this site's MCP server");
     }
@@ -360,13 +356,7 @@ async fn authorize(
         if path.len() > 3500 {
             return error_page("This sign-in link is too long. Try connecting from the app again.");
         }
-        let cookie = Cookie::build((RETURN_COOKIE, path))
-            .path("/")
-            .http_only(true)
-            .secure(state.secure_cookies)
-            .same_site(SameSite::Lax)
-            .max_age(time::Duration::minutes(15))
-            .build();
+        let cookie = session::app_cookie(RETURN_COOKIE, path, "/", time::Duration::minutes(15), state.secure_cookies);
         return (jar.add(cookie), Redirect::to("/signin")).into_response();
     };
 
@@ -426,7 +416,7 @@ async fn consent(State(state): State<AppState>, user: CurrentUser, headers: Head
     // The session cookie is SameSite=Lax, so other sites can't post this
     // signed in anyway; this says no to any that try.
     if let Some(origin) = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok())
-        && origin.trim_end_matches('/') != base(&state)
+        && origin.trim_end_matches('/') != state.public_url.as_str()
     {
         return error_page("That form came from another site.");
     }
@@ -443,7 +433,7 @@ async fn consent(State(state): State<AppState>, user: CurrentUser, headers: Head
                 if let Some(app_state) = answer.state.as_deref() {
                     params.push(("state", app_state));
                 }
-                redirect_with(&answer.redirect_uri, &params, base(&state))
+                redirect_with(&answer.redirect_uri, &params, state.public_url.as_str())
             }
             Ok(None) => error_page("This sign-in has expired or was already answered. You can close this page."),
             Err(err) => {
@@ -485,7 +475,7 @@ async fn consent(State(state): State<AppState>, user: CurrentUser, headers: Head
             if let Some(app_state) = answer.state.as_deref() {
                 params.push(("state", app_state));
             }
-            redirect_with(&answer.redirect_uri, &params, base(&state))
+            redirect_with(&answer.redirect_uri, &params, state.public_url.as_str())
         }
         Ok(None) => error_page("This sign-in has expired or was already answered. Start again from the app."),
         Err(err) => {
@@ -531,7 +521,7 @@ async fn token(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -
             if !pkce_matches(verifier, &code.code_challenge) {
                 return token_error(StatusCode::BAD_REQUEST, "invalid_grant", "code_verifier doesn't match the code_challenge");
             }
-            if field("resource").is_some_and(|asked| asked.trim_end_matches('/') != code.resource && asked.trim_end_matches('/') != base(&state)) {
+            if field("resource").is_some_and(|asked| asked.trim_end_matches('/') != code.resource && asked.trim_end_matches('/') != state.public_url.as_str()) {
                 return token_error(StatusCode::BAD_REQUEST, "invalid_target", "tokens here are only for this site's MCP server");
             }
             let grant = match db::oauth::create_grant(&state.db, &code).await {

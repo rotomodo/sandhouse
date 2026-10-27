@@ -29,12 +29,26 @@ pub fn hash_token(token: &str) -> Vec<u8> {
 }
 
 pub fn session_cookie(token: String, secure: bool) -> Cookie<'static> {
-    Cookie::build((SESSION_COOKIE, token))
-        .path("/")
+    app_cookie(SESSION_COOKIE, token, "/", time::Duration::days(SESSION_DAYS.into()), secure)
+}
+
+/// The shape of every cookie the server sets (the session, Google's sign-in
+/// flow, the OAuth return path): out of scripts' reach, `Secure` when the
+/// site is https (`AppState::secure_cookies`), and `SameSite=Lax`, so it
+/// still rides the top-level redirects back to us from Google or an app.
+pub fn app_cookie(
+    name: &'static str,
+    value: String,
+    path: &'static str,
+    max_age: time::Duration,
+    secure: bool,
+) -> Cookie<'static> {
+    Cookie::build((name, value))
+        .path(path)
         .http_only(true)
         .secure(secure)
         .same_site(SameSite::Lax)
-        .max_age(time::Duration::days(SESSION_DAYS.into()))
+        .max_age(max_age)
         .build()
 }
 

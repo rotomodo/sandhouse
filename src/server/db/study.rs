@@ -24,6 +24,7 @@ use crate::models::{
     study::{Card, CardInput, CardProgress, Deck, DeckSummary, MemberProgress, TOP_BOX, TrashedDeck, due_after, next_box},
     user::PublicUser,
 };
+use super::Affects;
 
 /// The decks in a study space, but those in the trash, in their order,
 /// with `viewer`'s due and learned counts. Empty if the space isn't one of
@@ -133,7 +134,7 @@ pub async fn deck(db: &PgPool, board: Uuid, id: Uuid, viewer: Uuid) -> sqlx::Res
         description: row.description,
         cards,
         members: members(db, board, id).await?,
-        created_by: row.u_id.map(|id| PublicUser { id, username: row.u_username, avatar_url: row.u_avatar_url }),
+        created_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         updated_at: row.updated_at,
         trashed_at: row.trashed_at,
     }))
@@ -170,7 +171,7 @@ async fn members(db: &PgPool, board: Uuid, deck: Uuid) -> sqlx::Result<Vec<Membe
     Ok(rows
         .into_iter()
         .map(|row| MemberProgress {
-            user: PublicUser { id: row.id, username: row.username, avatar_url: row.avatar_url },
+            user: PublicUser::new(row.id, row.username, row.avatar_url),
             seen: row.seen,
             learned: row.learned,
             last_quiz: row.correct.zip(row.total),
@@ -185,7 +186,7 @@ async fn members(db: &PgPool, board: Uuid, deck: Uuid) -> sqlx::Result<Vec<Membe
 /// A new title and description. False if there's no such deck, or it (or
 /// its space) is in the trash. Already validated.
 pub async fn update_deck(db: &PgPool, board: Uuid, id: Uuid, title: &str, description: &str) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE study_decks d SET title = $3, description = $4
          WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL
            AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = d.space_id AND s.trashed_at IS NULL)",
@@ -194,24 +195,22 @@ pub async fn update_deck(db: &PgPool, board: Uuid, id: Uuid, title: &str, descri
         title,
         description,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Moves a deck, with its cards, to the trash. False if there's no such
 /// deck, or it's there already.
 pub async fn trash_deck(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE study_decks SET trashed_at = now(), trashed_by = $3
          WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL",
         board,
         id,
         by,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// The decks in the board's trash, most recently trashed first. Not those
@@ -241,35 +240,33 @@ pub async fn trashed_decks(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Resu
             title: row.title,
             cards: row.cards,
             trashed_at: row.trashed_at,
-            trashed_by: row.u_id.map(|id| PublicUser { id, username: row.u_username, avatar_url: row.u_avatar_url }),
+            trashed_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         })
         .collect())
 }
 
 /// Takes a deck out of the trash. False if there's no such deck there.
 pub async fn restore_deck(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE study_decks SET trashed_at = NULL, trashed_by = NULL
          WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
         board,
         id,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Deletes a deck for good, with its cards and everyone's progress. Only
 /// from the trash: false if there's no such deck there.
 pub async fn delete_deck(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "DELETE FROM study_decks WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
         board,
         id,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Adds cards after the deck's others, in the order given, and returns
@@ -455,7 +452,7 @@ pub async fn record_answer(db: &PgPool, board: Uuid, card: Uuid, user: Uuid, rig
 /// its space) is in the trash. `correct <= total`, and `total > 0`, are
 /// already checked.
 pub async fn record_quiz(db: &PgPool, board: Uuid, deck: Uuid, user: Uuid, correct: i16, total: i16) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "INSERT INTO study_quiz_attempts (deck_id, user_id, correct, total)
          SELECT d.id, $3, $4, $5 FROM study_decks d JOIN spaces s ON s.id = d.space_id
          WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
@@ -465,9 +462,8 @@ pub async fn record_quiz(db: &PgPool, board: Uuid, deck: Uuid, user: Uuid, corre
         correct,
         total,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Forgets `user`'s progress through the deck's cards, so every card is

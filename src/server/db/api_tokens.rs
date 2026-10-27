@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::models::token::{ApiToken, NewToken, TokenAccess, TokenBoard};
+use super::Affects;
 
 /// Adds a token for `user` and returns it as their list shows it. Callers
 /// validate the input, check the boards are theirs, and make the secret.
@@ -67,14 +68,13 @@ pub async fn list(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<ApiToken>> {
 /// Revokes one of `user`'s tokens: it stops working at once. False if
 /// it isn't theirs, or was revoked already.
 pub async fn revoke(db: &PgPool, user: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE api_tokens SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
         id,
         user,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// A token in use, as the MCP server needs it.

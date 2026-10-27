@@ -29,7 +29,7 @@ use crate::{
     server::{
         auth::session::CurrentUser,
         db,
-        error::{OrInternal, bad_request},
+        error::{Found, OrInternal, bad_request},
         state::AppState,
     },
 };
@@ -54,8 +54,7 @@ pub async fn create_channel(board: Uuid, kind: ChannelKind, name: String) -> Res
 #[post("/api/boards/{board}/channels/{channel}/delete", user: CurrentUser, state: Extension<AppState>)]
 pub async fn delete_channel(board: Uuid, channel: Uuid) -> Result<(), HttpError> {
     ensure_can(&state, board, user.0.id, Permission::Channels).await?;
-    let deleted = db::channels::delete(&state.db, board, channel).await.or_internal()?;
-    deleted.or_not_found("no such channel")?;
+    db::channels::delete(&state.db, board, channel).await.found_or("no such channel")?;
     state.voice.end(channel);
     Ok(())
 }
@@ -94,8 +93,7 @@ pub async fn send_channel_message(board: Uuid, channel: Uuid, body: String) -> R
 #[post("/api/boards/{board}/channels/{channel}/messages/{message}/delete", user: CurrentUser, state: Extension<AppState>)]
 pub async fn delete_channel_message(board: Uuid, channel: Uuid, message: Uuid) -> Result<(), HttpError> {
     ensure_text_channel(&state, board, channel, user.0.id).await?;
-    let deleted = db::channels::delete_message(&state.db, channel, message, user.0.id).await.or_internal()?;
-    deleted.or_not_found("no such message of yours")
+    db::channels::delete_message(&state.db, channel, message, user.0.id).await.found_or("no such message of yours")
 }
 
 /// Puts you in a voice channel, and out of any other you're in.
@@ -103,8 +101,7 @@ pub async fn delete_channel_message(board: Uuid, channel: Uuid, message: Uuid) -
 pub async fn join_voice(board: Uuid, channel: Uuid) -> Result<(), HttpError> {
     user.require_verified()?;
     ensure_member(&state, board, user.0.id).await?;
-    let found = db::channels::find(&state.db, board, channel).await.or_internal()?;
-    let found = found.or_not_found("no such channel")?;
+    let found = db::channels::find(&state.db, board, channel).await.found_or("no such channel")?;
     (found.kind == ChannelKind::Voice).or_bad_request("that's a text channel")?;
     let joined = db::channels::join_voice(&state.db, channel, user.0.id).await.or_internal()?;
     if !joined {
@@ -143,8 +140,7 @@ pub async fn voice_call(
     options: WebSocketOptions,
 ) -> Result<Websocket<ToServer, ToBrowser>, HttpError> {
     ensure_member(&state, board, user.0.id).await?;
-    let found = db::channels::find(&state.db, board, channel).await.or_internal()?;
-    let found = found.or_not_found("no such channel")?;
+    let found = db::channels::find(&state.db, board, channel).await.found_or("no such channel")?;
     (found.kind == ChannelKind::Voice).or_bad_request("that's a text channel")?;
     // Nobody listens in without showing up in the channel.
     let joined = db::channels::in_voice(&state.db, channel, user.0.id).await.or_internal()?;
@@ -203,8 +199,7 @@ pub async fn voice_call(
 #[cfg(feature = "server")]
 async fn ensure_text_channel(state: &AppState, board: Uuid, channel: Uuid, user: Uuid) -> Result<(), HttpError> {
     ensure_member(state, board, user).await?;
-    let found = db::channels::find(&state.db, board, channel).await.or_internal()?;
-    let found = found.or_not_found("no such channel")?;
+    let found = db::channels::find(&state.db, board, channel).await.found_or("no such channel")?;
     (found.kind == ChannelKind::Text).or_bad_request("that's a voice channel")?;
     Ok(())
 }

@@ -46,7 +46,7 @@ pub async fn get(db: &PgPool, board: Uuid, space: Uuid) -> sqlx::Result<Option<A
         source: row.source,
         version: row.version,
         updated_at: row.updated_at,
-        updated_by: row.u_id.map(|id| PublicUser { id, username: row.u_username, avatar_url: row.u_avatar_url }),
+        updated_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
     }))
 }
 
@@ -86,7 +86,7 @@ macro_rules! entry {
             key: row.key,
             value: row.value,
             updated_at: row.updated_at,
-            updated_by: row.u_id.map(|id| PublicUser { id, username: row.u_username, avatar_url: row.u_avatar_url }),
+            updated_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         }
     }};
 }

@@ -25,7 +25,7 @@ struct ProfileRow {
 impl From<ProfileRow> for Profile {
     fn from(row: ProfileRow) -> Self {
         Profile {
-            user: PublicUser { id: row.id, username: row.username, avatar_url: row.avatar_url },
+            user: PublicUser::new(row.id, row.username, row.avatar_url),
             bio: row.bio,
             social_links: row.social_links,
             joined_at: row.created_at,

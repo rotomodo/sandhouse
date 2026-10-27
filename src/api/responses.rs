@@ -13,7 +13,7 @@ use crate::{
     server::{
         auth::session::CurrentUser,
         db,
-        error::{OrInternal, bad_request},
+        error::{Found, OrInternal, bad_request},
         state::AppState,
     },
 };
@@ -26,8 +26,7 @@ pub async fn respond(id: Uuid, mut input: ResponseInput) -> Result<PostResponse,
     input.normalize();
     input.validate().map_err(bad_request)?;
 
-    let post = db::posts::author_and_status(&state.db, id).await.or_internal()?;
-    let (author, status) = post.or_not_found("no such post")?;
+    let (author, status) = db::posts::author_and_status(&state.db, id).await.found_or("no such post")?;
     (author != user.0.id).or_bad_request("you can't respond to your own post")?;
     ensure_not_blocked(&state, user.0.id, author).await?;
     (status == PostStatus::Open).or_bad_request("this post isn't taking responses")?;
@@ -91,8 +90,7 @@ pub async fn decline_response(id: Uuid) -> Result<(), HttpError> {
 /// Take back a response you sent.
 #[delete("/api/responses/{id}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn withdraw_response(id: Uuid) -> Result<(), HttpError> {
-    let deleted = db::responses::delete(&state.db, id, user.0.id).await.or_internal()?;
-    deleted.or_not_found("no such response of yours")
+    db::responses::delete(&state.db, id, user.0.id).await.found_or("no such response of yours")
 }
 
 /// 404 unless `user` wrote the post the response is to.

@@ -21,7 +21,7 @@ use crate::{
 const CACHE: &str = "public, max-age=3600";
 
 pub async fn robots(State(state): State<AppState>) -> Response {
-    text("text/plain; charset=utf-8", robots_txt(site(&state)))
+    text("text/plain; charset=utf-8", robots_txt(&state.public_url))
 }
 
 pub async fn sitemap(State(state): State<AppState>) -> Result<Response, ApiError> {
@@ -30,11 +30,7 @@ pub async fn sitemap(State(state): State<AppState>) -> Result<Response, ApiError
     entries.extend(public.boards.into_iter().map(|(id, at)| (public_paths::board(id), Some(at))));
     entries.extend(public.posts.into_iter().map(|(id, at)| (public_paths::post(id), Some(at))));
     entries.extend(public.wiki_pages.into_iter().map(|(space, page, at)| (public_paths::wiki_page(space, page), Some(at))));
-    Ok(text("application/xml; charset=utf-8", sitemap_xml(site(&state), &entries)))
-}
-
-fn site(state: &AppState) -> &str {
-    state.public_url.trim_end_matches('/')
+    Ok(text("application/xml; charset=utf-8", sitemap_xml(&state.public_url, &entries)))
 }
 
 fn text(content_type: &'static str, body: String) -> Response {

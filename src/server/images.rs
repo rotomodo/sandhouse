@@ -6,11 +6,15 @@
 
 use std::{io::Cursor, sync::LazyLock};
 
+use axum::http::StatusCode;
+use dioxus::{fullstack::FileStream, prelude::HttpError};
 use image::{
     DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, codecs::jpeg::JpegEncoder,
     imageops::FilterType,
 };
 use tokio::sync::Semaphore;
+
+use crate::server::error::bad_request;
 
 /// Bigger than any phone photo; keeps a tiny file that claims to be huge
 /// from asking for gigabytes.
@@ -39,6 +43,54 @@ pub struct Encoded {
 pub enum ImageError {
     NotAnImage,
     Internal,
+}
+
+/// A picture uploaded as a server function's body, read (see
+/// `read_upload`), checked it isn't empty, and redrawn to `fit`. Errors are
+/// ready for the browser: 413, 400 for an empty file or one that isn't a
+/// picture, 500.
+pub async fn accept(file: FileStream, max: usize, fit: Fit) -> Result<Encoded, HttpError> {
+    let upload = read_upload(file, max).await?;
+    if upload.is_empty() {
+        return Err(bad_request("pick a picture first".into()));
+    }
+    Ok(process(upload, fit).await?)
+}
+
+/// A 429 once `recent`, someone's uploads in the last hour, reaches `limit`.
+pub fn ensure_under_hourly_limit(recent: i64, limit: i64) -> Result<(), HttpError> {
+    if recent >= limit {
+        return Err(HttpError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "that's a lot of pictures for one hour; try again later",
+        ));
+    }
+    Ok(())
+}
+
+/// The whole upload, or a 413 as soon as it passes `max` bytes. Server
+/// functions' body isn't size-limited, so this is what stops a huge one.
+async fn read_upload(mut file: FileStream, max: usize) -> Result<Vec<u8>, HttpError> {
+    use futures_util::StreamExt;
+
+    let too_big = || {
+        let mb = max / (1024 * 1024);
+        HttpError::new(StatusCode::PAYLOAD_TOO_LARGE, format!("pictures can be up to {mb} MB"))
+    };
+    // The browser says how big it is up front; no point reading a file
+    // that's too big.
+    if file.size().is_some_and(|size| size > max as u64) {
+        return Err(too_big());
+    }
+    let mut upload = Vec::new();
+    while let Some(chunk) = file.next().await {
+        let chunk = chunk.map_err(|_| bad_request("the upload broke off; try again".into()))?;
+        if upload.len() + chunk.len() > max {
+            return Err(too_big());
+        }
+        upload.extend_from_slice(&chunk);
+    }
+    Ok(upload)
 }
 
 /// Turns an upload into the image to store.

@@ -34,3 +34,28 @@ pub mod spaces;
 pub mod study;
 pub mod users;
 pub mod work_items;
+
+use sqlx::postgres::{PgArguments, PgExecutor};
+use sqlx::query::Query;
+use sqlx::Postgres;
+
+/// Runs a write and says whether it touched rows, for the many queries whose
+/// answer is "did that exist / was it allowed": `query!(...).one(db).await?`
+/// in place of `.execute(db).await?.rows_affected() == 1`. Works with a pool
+/// or `&mut *tx`.
+pub(crate) trait Affects {
+    /// Whether exactly one row changed.
+    async fn one<'c, E: PgExecutor<'c>>(self, db: E) -> sqlx::Result<bool>;
+    /// Whether any row changed.
+    async fn any<'c, E: PgExecutor<'c>>(self, db: E) -> sqlx::Result<bool>;
+}
+
+impl Affects for Query<'_, Postgres, PgArguments> {
+    async fn one<'c, E: PgExecutor<'c>>(self, db: E) -> sqlx::Result<bool> {
+        Ok(self.execute(db).await?.rows_affected() == 1)
+    }
+
+    async fn any<'c, E: PgExecutor<'c>>(self, db: E) -> sqlx::Result<bool> {
+        Ok(self.execute(db).await?.rows_affected() > 0)
+    }
+}

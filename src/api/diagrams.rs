@@ -18,7 +18,7 @@ use crate::{
     server::{
         auth::session::CurrentUser,
         db::{self, spaces::Holder},
-        error::{OrInternal, bad_request},
+        error::{Found, OrInternal, bad_request},
         state::AppState,
     },
 };
@@ -46,24 +46,21 @@ pub async fn create_diagram(board: Uuid, space: Uuid, title: String) -> Result<U
         typed => typed,
     };
     validate_title(title).map_err(bad_request)?;
-    let id = db::diagrams::create(&state.db, board, space, user.0.id, title, &DiagramDoc::default()).await.or_internal()?;
-    id.or_not_found("no such diagram space, or it's in the trash")
+    db::diagrams::create(&state.db, board, space, user.0.id, title, &DiagramDoc::default()).await.found_or("no such diagram space, or it's in the trash")
 }
 
 /// A diagram, in the trash or not (`trashed_at` says).
 #[get("/api/boards/{board}/diagrams/{diagram}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn get_diagram(board: Uuid, diagram: Uuid) -> Result<Diagram, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), None).await?;
-    let found = db::diagrams::find(&state.db, board, diagram).await.or_internal()?;
-    found.or_not_found("no such diagram")
+    db::diagrams::find(&state.db, board, diagram).await.found_or("no such diagram")
 }
 
 /// A diagram's version, so the editor can tell when someone else saved.
 #[get("/api/boards/{board}/diagrams/{diagram}/version", user: CurrentUser, state: Extension<AppState>)]
 pub async fn diagram_version(board: Uuid, diagram: Uuid) -> Result<i32, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), None).await?;
-    let found = db::diagrams::version(&state.db, board, diagram).await.or_internal()?;
-    found.or_not_found("no such diagram")
+    db::diagrams::version(&state.db, board, diagram).await.found_or("no such diagram")
 }
 
 /// Saves the drawing over version `base`: `Saved::Saved` with the new
@@ -72,8 +69,7 @@ pub async fn diagram_version(board: Uuid, diagram: Uuid) -> Result<i32, HttpErro
 pub async fn save_diagram(board: Uuid, diagram: Uuid, base: i32, doc: DiagramDoc) -> Result<Saved, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), Some(Permission::Edit)).await?;
     doc.validate().map_err(bad_request)?;
-    let saved = db::diagrams::save(&state.db, board, diagram, base, &doc, user.0.id).await.or_internal()?;
-    saved.or_not_found("this diagram has been moved to the trash or deleted")
+    db::diagrams::save(&state.db, board, diagram, base, &doc, user.0.id).await.found_or("this diagram has been moved to the trash or deleted")
 }
 
 #[post("/api/boards/{board}/diagrams/{diagram}/rename", user: CurrentUser, state: Extension<AppState>)]
@@ -81,8 +77,7 @@ pub async fn rename_diagram(board: Uuid, diagram: Uuid, title: String) -> Result
     ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), Some(Permission::Edit)).await?;
     let title = title.trim();
     validate_title(title).map_err(bad_request)?;
-    let renamed = db::diagrams::rename(&state.db, board, diagram, title).await.or_internal()?;
-    renamed.or_not_found("this diagram has been moved to the trash or deleted")
+    db::diagrams::rename(&state.db, board, diagram, title).await.found_or("this diagram has been moved to the trash or deleted")
 }
 
 /// Copies a diagram, and returns the copy's id.
@@ -90,15 +85,13 @@ pub async fn rename_diagram(board: Uuid, diagram: Uuid, title: String) -> Result
 pub async fn duplicate_diagram(board: Uuid, diagram: Uuid) -> Result<Uuid, HttpError> {
     user.require_verified()?;
     ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), Some(Permission::Edit)).await?;
-    let copy = db::diagrams::duplicate(&state.db, board, diagram, user.0.id).await.or_internal()?;
-    copy.or_not_found("this diagram has been moved to the trash or deleted")
+    db::diagrams::duplicate(&state.db, board, diagram, user.0.id).await.found_or("this diagram has been moved to the trash or deleted")
 }
 
 #[post("/api/boards/{board}/diagrams/{diagram}/trash", user: CurrentUser, state: Extension<AppState>)]
 pub async fn trash_diagram(board: Uuid, diagram: Uuid) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), Some(Permission::Delete)).await?;
-    let trashed = db::diagrams::trash(&state.db, board, diagram, user.0.id).await.or_internal()?;
-    trashed.or_not_found("no such diagram, or it's in the trash already")
+    db::diagrams::trash(&state.db, board, diagram, user.0.id).await.found_or("no such diagram, or it's in the trash already")
 }
 
 /// The diagrams in the board's trash, most recently trashed first.
@@ -111,13 +104,11 @@ pub async fn trashed_diagrams(board: Uuid) -> Result<Vec<TrashedDiagram>, HttpEr
 #[post("/api/boards/{board}/diagrams/{diagram}/restore", user: CurrentUser, state: Extension<AppState>)]
 pub async fn restore_diagram(board: Uuid, diagram: Uuid) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), Some(Permission::Delete)).await?;
-    let restored = db::diagrams::restore(&state.db, board, diagram).await.or_internal()?;
-    restored.or_not_found("no such diagram in the trash")
+    db::diagrams::restore(&state.db, board, diagram).await.found_or("no such diagram in the trash")
 }
 
 #[post("/api/boards/{board}/diagrams/{diagram}/delete", user: CurrentUser, state: Extension<AppState>)]
 pub async fn delete_diagram(board: Uuid, diagram: Uuid) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), Some(Permission::Delete)).await?;
-    let deleted = db::diagrams::delete(&state.db, board, diagram).await.or_internal()?;
-    deleted.or_not_found("no such diagram in the trash")
+    db::diagrams::delete(&state.db, board, diagram).await.found_or("no such diagram in the trash")
 }

@@ -21,7 +21,7 @@ pub async fn send_link(state: &AppState, user: &User) -> sqlx::Result<()> {
     }
     let (token, token_hash) = session::new_token();
     db::password_resets::create(&state.db, user.id, &user.email, &token_hash, LINK_MINUTES).await?;
-    let link = format!("{}/reset?token={token}", state.public_url);
+    let link = state.url(&format!("/reset?token={token}"));
 
     let Some(mailer) = &state.mailer else {
         tracing::info!(user_id = %user.id, "no SMTP configured; password reset link: {link}");

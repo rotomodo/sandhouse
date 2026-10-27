@@ -12,7 +12,7 @@ use crate::{
     server::{
         auth::session::{CurrentUser, hash_token, new_token},
         db,
-        error::{OrInternal, bad_request},
+        error::{Found, OrInternal, bad_request},
         state::AppState,
     },
 };
@@ -59,8 +59,7 @@ pub async fn create_token(input: NewToken) -> Result<CreatedToken, HttpError> {
 /// Revokes one of your tokens: it stops working at once.
 #[post("/api/account/tokens/{id}/revoke", user: CurrentUser, state: Extension<AppState>)]
 pub async fn revoke_token(id: Uuid) -> Result<(), HttpError> {
-    let revoked = db::api_tokens::revoke(&state.db, user.0.id, id).await.or_internal()?;
-    revoked.or_not_found("no such token, or it's revoked already")
+    db::api_tokens::revoke(&state.db, user.0.id, id).await.found_or("no such token, or it's revoked already")
 }
 
 /// Where MCP clients connect: the site's address and `/mcp`.

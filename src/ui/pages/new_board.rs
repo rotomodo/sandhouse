@@ -15,33 +15,29 @@ use crate::{
     models::board::{MAX_NAME, validate_name},
     ui::{
         Route,
-        components::{Redirect, VerifyEmailNote},
+        components::{RequireSignIn, VerifyEmailNote},
         error_text,
-        shell::use_my_boards,
+        shell::{use_me, use_my_boards},
     },
 };
 
 #[component]
 pub fn NewBoard() -> Element {
-    let user = use_server_future(api::current_user)?;
-
-    let body = match &*user.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        // The server would turn the board down; say why before the form.
-        Some(Ok(Some(user))) if !user.email_verified => rsx! {
-            div { class: "card compose", VerifyEmailNote { email: user.email.clone() } }
-        },
-        Some(Ok(Some(_))) => rsx! { BoardForm {} },
-        Some(Ok(None)) => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't check who's signed in: {err}" } },
-    };
+    // Unconfirmed: the server would turn the board down, so say why
+    // before the form.
+    let unconfirmed = use_me().filter(|user| !user.email_verified).map(|user| user.email);
 
     rsx! {
         document::Title { "New board · SandHouse" }
         main { class: "compose-page",
             h1 { "New board" }
             p { class: "compose-intro", "A board is a place to collaborate: take notes, assign tasks, and more." }
-            {body}
+            RequireSignIn {
+                match unconfirmed {
+                    Some(email) => rsx! { div { class: "card compose", VerifyEmailNote { email } } },
+                    None => rsx! { BoardForm {} },
+                }
+            }
             Link { class: "button button-ghost compose-back", to: Route::Boards {}, "Back to your boards" }
         }
     }

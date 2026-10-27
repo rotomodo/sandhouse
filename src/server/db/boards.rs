@@ -9,7 +9,7 @@
 //! database's `board_member_permissions()`, so queries that need to know
 //! can ask it too; see `models::permission`.
 
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
 
 use crate::models::{
     board::{
@@ -20,6 +20,7 @@ use crate::models::{
     inbox::Invited,
     user::PublicUser,
 };
+use super::Affects;
 
 /// A member's `Access` from what the queries here read: their built-in
 /// role (`None` unless they've joined), their custom role, and the
@@ -149,14 +150,13 @@ pub async fn member_access(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result
 /// already on it or has asked, even if that ask was declined. Callers check
 /// the board exists.
 pub async fn request(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "INSERT INTO board_members (board_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
         board,
         user,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// A manager (`by`) asks `user` onto the board. If `user` had asked to join
@@ -254,10 +254,7 @@ pub async fn accept_invite(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result
 
 /// Turns an invite down; the inviter isn't told. False if there wasn't one.
 pub async fn decline_invite(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!("DELETE FROM board_invites WHERE board_id = $1 AND user_id = $2", board, user)
-        .execute(db)
-        .await?;
-    Ok(result.rows_affected() == 1)
+    sqlx::query!("DELETE FROM board_invites WHERE board_id = $1 AND user_id = $2", board, user).one(db).await
 }
 
 /// Who owns the board; `None` if there's no such board.
@@ -284,7 +281,7 @@ pub async fn withdraw(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<()> 
 /// Lets `user` in, in the board's default role. False unless `by` manages
 /// the board and `user` asked.
 pub async fn accept(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE board_members m SET joined_at = now(), declined_at = NULL,
              role = CASE WHEN b.default_custom_role_id IS NULL THEN b.default_role ELSE 'viewer' END,
              custom_role_id = b.default_custom_role_id
@@ -296,15 +293,14 @@ pub async fn accept(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Res
         by,
         user,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Hides `user`'s request from the managers. They aren't told. False
 /// unless `by` manages the board and the request is pending.
 pub async fn decline(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE board_members m SET declined_at = now()
          WHERE m.board_id = $1 AND m.user_id = $3 AND m.joined_at IS NULL AND m.declined_at IS NULL
            AND 'members.invite' = ANY (board_member_permissions($1, $2))",
@@ -312,9 +308,8 @@ pub async fn decline(db: &PgPool, board: Uuid, by: Uuid, user: Uuid) -> sqlx::Re
         by,
         user,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// The board's page as `viewer` sees it: requests only for managers.
@@ -357,7 +352,7 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
     let mut members = Vec::new();
     let mut requests = Vec::new();
     for row in rows {
-        let user = PublicUser { id: row.id, username: row.username, avatar_url: row.avatar_url };
+        let user = PublicUser::new(row.id, row.username, row.avatar_url);
         if Some(user.id) == viewer {
             membership = match (row.joined_at, is_owner) {
                 (None, _) => Membership::Requested,
@@ -386,7 +381,7 @@ pub async fn find(db: &PgPool, viewer: Option<Uuid>, id: Uuid) -> sqlx::Result<O
         description: if hidden { String::new() } else { board.description },
         visibility,
         join_policy: JoinPolicy::from_slug(&board.join_policy),
-        owner: PublicUser { id: board.owner_id, username: board.username, avatar_url: board.avatar_url },
+        owner: PublicUser::new(board.owner_id, board.username, board.avatar_url),
         members,
         requests,
         membership,
@@ -431,7 +426,7 @@ pub async fn settings(db: &PgPool, board: Uuid) -> sqlx::Result<Option<BoardSett
         .filter_map(|row| {
             let access = access_from(Some(row.role), row.custom_id.zip(row.custom_name), &row.permissions)?;
             Some(BoardMember {
-                user: PublicUser { id: row.id, username: row.username, avatar_url: row.avatar_url },
+                user: PublicUser::new(row.id, row.username, row.avatar_url),
                 access,
                 joined_at: row.joined_at,
             })
@@ -628,11 +623,11 @@ pub async fn delete_custom_role(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Res
     )
     .execute(&mut *tx)
     .await?;
-    let result = sqlx::query!("DELETE FROM board_custom_roles WHERE id = $1 AND board_id = $2", id, board)
-        .execute(&mut *tx)
+    let deleted = sqlx::query!("DELETE FROM board_custom_roles WHERE id = $1 AND board_id = $2", id, board)
+        .one(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(result.rows_affected() == 1)
+    Ok(deleted)
 }
 
 /// A member's built-in role now, if they're on the board: `Viewer` for
@@ -659,7 +654,7 @@ pub async fn set_role(db: &PgPool, board: Uuid, user: Uuid, role: RoleRef) -> sq
         RoleRef::Builtin(role) => (role, None),
         RoleRef::Custom(id) => (Role::Viewer, Some(id)),
     };
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE board_members SET role = $3, custom_role_id = $4
          WHERE board_id = $1 AND user_id = $2 AND joined_at IS NOT NULL AND role <> 'owner'
            AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM board_custom_roles WHERE id = $4 AND board_id = $1))",
@@ -668,23 +663,21 @@ pub async fn set_role(db: &PgPool, board: Uuid, user: Uuid, role: RoleRef) -> sq
         builtin as Role,
         custom,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Takes a member off the board. Never the owner. They can ask to join
 /// again. False if they weren't on it.
 pub async fn remove(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "DELETE FROM board_members
          WHERE board_id = $1 AND user_id = $2 AND joined_at IS NOT NULL AND role <> 'owner'",
         board,
         user,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// What people who join start as: viewer, collaborator or editor (the
@@ -696,7 +689,7 @@ pub async fn set_default_role(db: &PgPool, board: Uuid, role: RoleRef) -> sqlx::
         RoleRef::Builtin(_) => return Ok(false),
         RoleRef::Custom(id) => (Role::Viewer, Some(id)),
     };
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE boards SET default_role = $2, default_custom_role_id = $3
          WHERE id = $1
            AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM board_custom_roles WHERE id = $3 AND board_id = $1))",
@@ -704,18 +697,14 @@ pub async fn set_default_role(db: &PgPool, board: Uuid, role: RoleRef) -> sqlx::
         builtin as Role,
         custom,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// A new name and description. False if there's no such board. Callers
 /// validate them.
 pub async fn set_profile(db: &PgPool, board: Uuid, name: &str, description: &str) -> sqlx::Result<bool> {
-    let result = sqlx::query!("UPDATE boards SET name = $2, description = $3 WHERE id = $1", board, name, description)
-        .execute(db)
-        .await?;
-    Ok(result.rows_affected() == 1)
+    sqlx::query!("UPDATE boards SET name = $2, description = $3 WHERE id = $1", board, name, description).one(db).await
 }
 
 /// The tile color (`None` to pick by id), theme and background. A picture
@@ -728,7 +717,7 @@ pub async fn set_look(
     theme: BoardTheme,
     background: BoardBackground,
 ) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE boards SET color = $2, theme = $3, background = $4
          WHERE id = $1
            AND ($4 <> 'image' OR EXISTS (SELECT 1 FROM board_images WHERE board_id = $1 AND kind = 'background'))",
@@ -737,9 +726,8 @@ pub async fn set_look(
         theme.slug(),
         background.slug(),
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Puts up a board picture, replacing the last one, and returns its URL.
@@ -770,8 +758,8 @@ pub async fn save_image(db: &PgPool, board: Uuid, kind: BoardImageKind, image: &
 /// showing it goes plain. False if there wasn't one.
 pub async fn remove_image(db: &PgPool, board: Uuid, kind: BoardImageKind) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
-    let result = sqlx::query!("DELETE FROM board_images WHERE board_id = $1 AND kind = $2", board, kind.slug())
-        .execute(&mut *tx)
+    let removed = sqlx::query!("DELETE FROM board_images WHERE board_id = $1 AND kind = $2", board, kind.slug())
+        .one(&mut *tx)
         .await?;
     if kind == BoardImageKind::Background {
         sqlx::query!("UPDATE boards SET background = 'none' WHERE id = $1 AND background = 'image'", board)
@@ -779,7 +767,7 @@ pub async fn remove_image(db: &PgPool, board: Uuid, kind: BoardImageKind) -> sql
             .await?;
     }
     tx.commit().await?;
-    Ok(result.rows_affected() == 1)
+    Ok(removed)
 }
 
 pub struct BoardImage {
@@ -802,15 +790,14 @@ pub async fn image(db: &PgPool, board: Uuid, kind: BoardImageKind) -> sqlx::Resu
 /// Who can see the board and how people get on it. False if there's no
 /// such board.
 pub async fn set_access(db: &PgPool, board: Uuid, visibility: Visibility, policy: JoinPolicy) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE boards SET visibility = $2, join_policy = $3 WHERE id = $1",
         board,
         visibility.slug(),
         policy.slug(),
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// How people get on the board, private boards counting as invite only;
@@ -828,7 +815,7 @@ pub async fn is_public(db: &PgPool, board: Uuid) -> sqlx::Result<Option<bool>> {
 /// `user` joins a board anyone can join, at once, in its default role.
 /// False if it isn't one, or they asked before and were turned down.
 pub async fn join_open(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "INSERT INTO board_members (board_id, user_id, joined_at, role, custom_role_id)
          SELECT id, $2, now(),
                 CASE WHEN default_custom_role_id IS NULL THEN default_role ELSE 'viewer' END,
@@ -840,9 +827,8 @@ pub async fn join_open(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<boo
         board,
         user,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// The posts about the board, newest first, open and closed.
@@ -863,7 +849,7 @@ pub async fn posts_about(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result
         .map(|row| BoardPost {
             id: row.id,
             title: row.title,
-            author: PublicUser { id: row.author_id, username: row.username, avatar_url: row.avatar_url },
+            author: PublicUser::new(row.author_id, row.username, row.avatar_url),
             open: row.open,
             mine: row.mine,
             created_at: row.created_at,
@@ -874,17 +860,24 @@ pub async fn posts_about(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result
 /// Takes the board off a post about it; the post stays. False if it
 /// wasn't about the board.
 pub async fn unlink_post(db: &PgPool, board: Uuid, post: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!("UPDATE posts SET board_id = NULL WHERE id = $1 AND board_id = $2", post, board)
-        .execute(db)
+    sqlx::query!("UPDATE posts SET board_id = NULL WHERE id = $1 AND board_id = $2", post, board).one(db).await
+}
+
+/// Starts a transaction holding the board's row, so moves on one board (of
+/// spaces, pages, work items) take turns and can't interleave their
+/// renumbering.
+pub(crate) async fn lock_board(db: &PgPool, board: Uuid) -> sqlx::Result<Transaction<'static, Postgres>> {
+    let mut tx = db.begin().await?;
+    sqlx::query!("SELECT id FROM boards WHERE id = $1 FOR NO KEY UPDATE", board)
+        .fetch_optional(&mut *tx)
         .await?;
-    Ok(result.rows_affected() == 1)
+    Ok(tx)
 }
 
 /// Deletes the board, with everything in it, if `owner` owns it. Posts
 /// about it stay, without it.
 pub async fn delete(db: &PgPool, board: Uuid, owner: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!("DELETE FROM boards WHERE id = $1 AND owner_id = $2", board, owner).execute(db).await?;
-    Ok(result.rows_affected() == 1)
+    sqlx::query!("DELETE FROM boards WHERE id = $1 AND owner_id = $2", board, owner).one(db).await
 }
 
 /// Whether MCP clients may work in the board; `None` if there's no such
@@ -895,17 +888,13 @@ pub async fn mcp_enabled(db: &PgPool, board: Uuid) -> sqlx::Result<Option<bool>>
 
 /// Turns MCP on or off for the board. False if there's no such board.
 pub async fn set_mcp_enabled(db: &PgPool, board: Uuid, enabled: bool) -> sqlx::Result<bool> {
-    let result = sqlx::query!("UPDATE boards SET mcp_enabled = $2 WHERE id = $1", board, enabled).execute(db).await?;
-    Ok(result.rows_affected() == 1)
+    sqlx::query!("UPDATE boards SET mcp_enabled = $2 WHERE id = $1", board, enabled).one(db).await
 }
 
 /// Whether the overview shows the "Coming up" card. False if there's no
 /// such board.
 pub async fn set_show_meetings(db: &PgPool, board: Uuid, show: bool) -> sqlx::Result<bool> {
-    let result = sqlx::query!("UPDATE boards SET show_meetings = $2 WHERE id = $1", board, show)
-        .execute(db)
-        .await?;
-    Ok(result.rows_affected() == 1)
+    sqlx::query!("UPDATE boards SET show_meetings = $2 WHERE id = $1", board, show).one(db).await
 }
 
 /// The boards `user` is on (not just asked to join).
@@ -997,6 +986,6 @@ pub async fn active(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<PublicUser>> {
     .await?;
     Ok(rows
         .into_iter()
-        .map(|row| PublicUser { id: row.id, username: row.username, avatar_url: row.avatar_url })
+        .map(|row| PublicUser::new(row.id, row.username, row.avatar_url))
         .collect())
 }

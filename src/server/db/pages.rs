@@ -26,6 +26,7 @@ use crate::models::{
     user::PublicUser,
     wiki::{link_targets, title_key},
 };
+use super::{Affects, boards::lock_board};
 
 /// How long one person's saves keep going into the same revision, in
 /// minutes, measured from their last save.
@@ -73,8 +74,8 @@ pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Pag
         parent_id: row.parent_id,
         title: row.title,
         body: row.body,
-        created_by: row.c_id.map(|id| PublicUser { id, username: row.c_username, avatar_url: row.c_avatar_url }),
-        updated_by: row.u_id.map(|id| PublicUser { id, username: row.u_username, avatar_url: row.u_avatar_url }),
+        created_by: PublicUser::maybe(row.c_id, row.c_username, row.c_avatar_url),
+        updated_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         created_at: row.created_at,
         updated_at: row.updated_at,
         trashed_at: row.trashed_at,
@@ -140,7 +141,7 @@ pub async fn create(
 /// validated; the last save wins.
 pub async fn save(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, title: &str, body: &str) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
-    let result = sqlx::query!(
+    let saved = sqlx::query!(
         "UPDATE board_pages p SET title = $3, body = $4, updated_by = $5
          WHERE p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL
            AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = p.space_id AND s.trashed_at IS NULL)",
@@ -150,9 +151,8 @@ pub async fn save(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, title: &str, bod
         body,
         by,
     )
-    .execute(&mut *tx)
+    .one(&mut *tx)
     .await?;
-    let saved = result.rows_affected() == 1;
     if saved {
         record(&mut tx, id, by, true).await?;
     }
@@ -164,7 +164,7 @@ pub async fn save(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, title: &str, bod
 /// such page, or it (or its space) is in the trash. Already validated.
 pub async fn rename(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, title: &str) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
-    let result = sqlx::query!(
+    let renamed = sqlx::query!(
         "UPDATE board_pages p SET title = $3, updated_by = $4
          WHERE p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL
            AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = p.space_id AND s.trashed_at IS NULL)",
@@ -173,9 +173,8 @@ pub async fn rename(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, title: &str) -
         title,
         by,
     )
-    .execute(&mut *tx)
+    .one(&mut *tx)
     .await?;
-    let renamed = result.rows_affected() == 1;
     if renamed {
         record(&mut tx, id, by, true).await?;
     }
@@ -313,12 +312,9 @@ pub async fn duplicate(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Re
 /// the trash, or `parent` can't take it: not a page in the same space, in
 /// the trash, or the page itself or one under it.
 pub async fn place(db: &PgPool, board: Uuid, id: Uuid, parent: Option<Uuid>, before: Option<Uuid>) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
     // Moves on one board take turns, so they can't interleave their
     // renumbering or, between them, make a cycle.
-    sqlx::query!("SELECT id FROM boards WHERE id = $1 FOR NO KEY UPDATE", board)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let mut tx = lock_board(db, board).await?;
     let space = sqlx::query_scalar!(
         "SELECT p.space_id FROM board_pages p JOIN spaces s ON s.id = p.space_id
          WHERE p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL AND s.trashed_at IS NULL",
@@ -387,7 +383,7 @@ pub async fn place(db: &PgPool, board: Uuid, id: Uuid, parent: Option<Uuid>, bef
 pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<bool> {
     // Pages under it that were trashed before keep their own `trashed_at`,
     // so they stay apart from this one.
-    let result = sqlx::query!(
+    sqlx::query!(
         "WITH RECURSIVE sub AS (
              SELECT id FROM board_pages WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL
              UNION
@@ -398,9 +394,8 @@ pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result
         id,
         by,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() > 0)
+    .any(db)
+    .await
 }
 
 /// What's in the board's trash, most recently trashed first: each page that
@@ -433,7 +428,7 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
             space_id: row.space_id,
             title: row.title,
             trashed_at: row.trashed_at,
-            trashed_by: row.u_id.map(|id| PublicUser { id, username: row.u_username, avatar_url: row.u_avatar_url }),
+            trashed_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
             inside: row.inside,
         })
         .collect())
@@ -443,7 +438,7 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
 /// If the page it was in is still in the trash, it comes back at the top
 /// instead. False if there's no such page in the trash.
 pub async fn restore(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "WITH RECURSIVE root AS (
              SELECT id, trashed_at FROM board_pages WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL
          ),
@@ -466,22 +461,20 @@ pub async fn restore(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
         board,
         id,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() > 0)
+    .any(db)
+    .await
 }
 
 /// Deletes the page for good, with every page under it. Only from the
 /// trash: false if there's no such page there.
 pub async fn delete(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "DELETE FROM board_pages WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
         board,
         id,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// The page's history, newest first; the first is the page as it is now.
@@ -513,7 +506,7 @@ pub async fn history(db: &PgPool, board: Uuid, page: Uuid) -> sqlx::Result<Optio
             .map(|row| Revision {
                 id: row.id,
                 title: row.title,
-                edited_by: row.u_id.map(|id| PublicUser { id, username: row.u_username, avatar_url: row.u_avatar_url }),
+                edited_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
                 created_at: row.created_at,
                 updated_at: row.updated_at,
             })
@@ -551,7 +544,7 @@ pub async fn revision(db: &PgPool, board: Uuid, page: Uuid, id: Uuid) -> sqlx::R
         revision: Revision {
             id: row.id,
             title: row.title,
-            edited_by: row.u_id.map(|id| PublicUser { id, username: row.u_username, avatar_url: row.u_avatar_url }),
+            edited_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
             created_at: row.created_at,
             updated_at: row.updated_at,
         },
@@ -566,7 +559,7 @@ pub async fn revision(db: &PgPool, board: Uuid, page: Uuid, id: Uuid) -> sqlx::R
 /// or the page (or its space) is in the trash.
 pub async fn restore_revision(db: &PgPool, board: Uuid, page: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
-    let result = sqlx::query!(
+    let restored = sqlx::query!(
         "UPDATE board_pages p SET title = r.title, body = r.body, updated_by = $4
          FROM page_revisions r
          WHERE r.id = $3 AND r.page_id = p.id AND p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL
@@ -576,9 +569,8 @@ pub async fn restore_revision(db: &PgPool, board: Uuid, page: Uuid, id: Uuid, by
         id,
         by,
     )
-    .execute(&mut *tx)
+    .one(&mut *tx)
     .await?;
-    let restored = result.rows_affected() == 1;
     if restored {
         record(&mut tx, page, by, false).await?;
     }

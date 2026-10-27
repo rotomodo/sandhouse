@@ -12,14 +12,13 @@ use axum::{
 };
 use axum_extra::extract::{
     CookieJar, PrivateCookieJar,
-    cookie::{Cookie, SameSite},
+    cookie::Cookie,
 };
 use openidconnect::{
     AuthorizationCode, CsrfToken, Nonce, PkceCodeChallenge, PkceCodeVerifier, Scope, TokenResponse,
     core::CoreAuthenticationFlow,
 };
 use serde::{Deserialize, Serialize};
-use sqlx::types::Uuid;
 
 use crate::{
     models::{
@@ -99,14 +98,8 @@ async fn google_login(
         pkce_verifier: pkce_verifier.secret().clone(),
     };
     let flow_json = serde_json::to_string(&flow).expect("Flow serializes");
-    let cookie = Cookie::build((FLOW_COOKIE, flow_json))
-        .path(FLOW_PATH)
-        .http_only(true)
-        .secure(state.secure_cookies)
-        // Lax still sends it on the top-level redirect back from Google.
-        .same_site(SameSite::Lax)
-        .max_age(time::Duration::minutes(10))
-        .build();
+    // Lax still sends it on the top-level redirect back from Google.
+    let cookie = session::app_cookie(FLOW_COOKIE, flow_json, FLOW_PATH, time::Duration::minutes(10), state.secure_cookies);
 
     Ok((jar.add(cookie), Redirect::to(auth_url.as_str())))
 }
@@ -193,28 +186,39 @@ async fn google_callback(
     if user.suspended_at.is_some() {
         return Ok((flow_jar, session_jar, back_to_signin(AuthError::Suspended)));
     }
-    let session_jar = start_session(&state, session_jar, user.id).await?;
-    tracing::info!(user_id = %user.id, "signed in with Google");
+    let (session_jar, to) = finish_sign_in(&state, session_jar, &user, "signed in with Google").await?;
+    Ok((flow_jar, session_jar, to))
+}
 
-    let (session_jar, back) = oauth::take_return(session_jar);
+/// How every successful sign-in ends (Google, sign-up, password, reset),
+/// once its own checks, the suspended one included, have passed. Starts a
+/// fresh session, replacing whatever cookie the browser had, so a session
+/// planted before sign-in never becomes a signed-in one; logs `event` ("signed
+/// in with Google"); then goes back to the app being connected if sign-in
+/// started at `/oauth/authorize` (`oauth::take_return`), else to `landing`.
+async fn finish_sign_in(
+    state: &AppState,
+    jar: CookieJar,
+    user: &User,
+    event: &str,
+) -> Result<(CookieJar, Redirect), ApiError> {
+    let (token, token_hash) = session::new_token();
+    db::sessions::create(&state.db, &token_hash, user.id, session::SESSION_DAYS).await?;
+    let jar = jar.add(session::session_cookie(token, state.secure_cookies));
+    tracing::info!(user_id = %user.id, "{event}");
+
+    let (jar, back) = oauth::take_return(jar);
     let to = match back {
         Some(back) => back,
-        None => landing(&state, &user).await?.to_owned(),
+        None => landing(state, user).await?.to_owned(),
     };
-    Ok((flow_jar, session_jar, Redirect::to(&to)))
+    Ok((jar, Redirect::to(&to)))
 }
 
-/// A fresh session for `user_id`, replacing whatever cookie the browser had,
-/// so a session planted before sign-in never becomes a signed-in one.
-async fn start_session(state: &AppState, jar: CookieJar, user_id: Uuid) -> Result<CookieJar, ApiError> {
-    let (token, token_hash) = session::new_token();
-    db::sessions::create(&state.db, &token_hash, user_id, session::SESSION_DAYS).await?;
-    Ok(jar.add(session::session_cookie(token, state.secure_cookies)))
-}
-
-/// Where a sign-up or a sign-in from a link ends up: `/welcome` for accounts
-/// that haven't been through onboarding, then home, or the account page for
-/// users who haven't picked a username yet.
+/// Where a sign-in ends up when it isn't going back to an app: `/welcome`
+/// for accounts that haven't been through onboarding (someone who signed up
+/// and left before finishing gets it now), then home, or the account page
+/// for users who haven't picked a username yet.
 async fn landing(state: &AppState, user: &User) -> Result<&'static str, ApiError> {
     if !db::interests::onboarded(&state.db, user.id).await? {
         return Ok("/welcome");
@@ -254,8 +258,6 @@ async fn register(
     let Some(user) = db::passwords::create_user(&state.db, email, &hash).await? else {
         return Ok((jar, back_to_signup(AuthError::EmailTaken)));
     };
-    let jar = start_session(&state, jar, user.id).await?;
-    tracing::info!(user_id = %user.id, "signed up with a password");
     // The account exists either way; a link that failed can be resent from
     // the account page.
     if let Err(err) = verification::send_link(&state, &user).await {
@@ -263,12 +265,7 @@ async fn register(
     }
 
     // Signed up to connect an app: back to that, and onboarding next time.
-    let (jar, back) = oauth::take_return(jar);
-    let to = match back {
-        Some(back) => back,
-        None => landing(&state, &user).await?.to_owned(),
-    };
-    Ok((jar, Redirect::to(&to)))
+    finish_sign_in(&state, jar, &user, "signed up with a password").await
 }
 
 #[derive(Deserialize)]
@@ -344,10 +341,9 @@ async fn reset_password(
     let Some(user) = db::password_resets::consume(&state.db, &token_hash, &hash).await? else {
         return Ok((jar, Redirect::to(&format!("/reset?error={}", ResetError::LinkDead.slug()))));
     };
-    let jar = start_session(&state, jar, user.id).await?;
-    tracing::info!(user_id = %user.id, "reset password");
-
-    Ok((jar, Redirect::to(landing(&state, &user).await?)))
+    // Like any sign-in, goes back to an app being connected: someone who
+    // forgot their password partway through connecting one carries on.
+    finish_sign_in(&state, jar, &user, "reset password").await
 }
 
 async fn login(
@@ -369,23 +365,16 @@ async fn login(
     let (true, Some(user_id)) = (matches, user_id) else {
         return Ok((jar, back_to_signin(AuthError::Invalid)));
     };
+    // Deleted since the password check: as if it never existed.
+    let Some(user) = db::users::find_by_id(&state.db, user_id).await? else {
+        return Ok((jar, back_to_signin(AuthError::Invalid)));
+    };
     // Only said after the right password, so it doesn't reveal accounts.
-    let suspended = db::users::find_by_id(&state.db, user_id).await?.is_some_and(|u| u.suspended_at.is_some());
-    if suspended {
+    if user.suspended_at.is_some() {
         return Ok((jar, back_to_signin(AuthError::Suspended)));
     }
 
-    let jar = start_session(&state, jar, user_id).await?;
-    tracing::info!(%user_id, "signed in with a password");
-    // Signing in to connect an app goes back to that; otherwise, someone
-    // who signed up and left before finishing onboarding gets it now.
-    let (jar, back) = oauth::take_return(jar);
-    let to = match back {
-        Some(back) => back,
-        None if db::interests::onboarded(&state.db, user_id).await? => "/".to_owned(),
-        None => "/welcome".to_owned(),
-    };
-    Ok((jar, Redirect::to(&to)))
+    finish_sign_in(&state, jar, &user, "signed in with a password").await
 }
 
 /// Posted by a plain form, so sign-out works before the wasm has loaded;

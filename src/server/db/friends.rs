@@ -9,6 +9,7 @@ use crate::models::{
     friend::{Friend, FriendLists, Friendship},
     user::PublicUser,
 };
+use super::Affects;
 
 /// The pair as the table keys it, lower id first.
 fn pair(a: Uuid, b: Uuid) -> (Uuid, Uuid) {
@@ -52,16 +53,15 @@ pub async fn request(db: &PgPool, me: Uuid, other: Uuid) -> sqlx::Result<Friends
 /// Accepts `other`'s request. False if there's no request from them.
 pub async fn accept(db: &PgPool, me: Uuid, other: Uuid) -> sqlx::Result<bool> {
     let (low, high) = pair(me, other);
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE friendships SET accepted_at = now()
          WHERE user_low = $1 AND user_high = $2 AND requested_by = $3 AND accepted_at IS NULL",
         low,
         high,
         other,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Unfriends, cancels a request, or declines one: whatever there is between
@@ -88,7 +88,7 @@ pub async fn list(db: &PgPool, me: Uuid) -> sqlx::Result<FriendLists> {
 
     let mut lists = FriendLists::default();
     for row in rows {
-        let user = PublicUser { id: row.id, username: row.username, avatar_url: row.avatar_url };
+        let user = PublicUser::new(row.id, row.username, row.avatar_url);
         let since: DateTime<Utc> = row.accepted_at.unwrap_or(row.created_at);
         let friend = Friend { user, since };
         match (row.accepted_at, row.requested_by == me) {

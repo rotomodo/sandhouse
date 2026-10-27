@@ -9,6 +9,7 @@ use crate::models::{
     conversation::{ConversationSummary, Folder, InboxCounts, Message},
     user::PublicUser,
 };
+use super::Affects;
 
 /// `conversations.direct_key` for the pair: "<lower id>:<higher id>".
 fn direct_key(a: Uuid, b: Uuid) -> String {
@@ -73,15 +74,14 @@ pub async fn direct_with(db: &PgPool, me: Uuid, other: Uuid) -> sqlx::Result<Opt
 /// Moves the conversation into `user`'s Messages (undoing a decline). Takes
 /// a connection to run inside a caller's transaction.
 pub async fn accept_in(conn: &mut PgConnection, conversation: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE conversation_members SET accepted_at = COALESCE(accepted_at, now()), declined_at = NULL
          WHERE conversation_id = $1 AND user_id = $2",
         conversation,
         user,
     )
-    .execute(&mut *conn)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(&mut *conn)
+    .await
 }
 
 /// Accepts a message request. False if `user` isn't in the conversation.
@@ -94,15 +94,14 @@ pub async fn accept(db: &PgPool, conversation: Uuid, user: Uuid) -> sqlx::Result
 /// still can't send more. False unless it's a request `user` hasn't
 /// accepted.
 pub async fn decline(db: &PgPool, conversation: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE conversation_members SET declined_at = now()
          WHERE conversation_id = $1 AND user_id = $2 AND accepted_at IS NULL",
         conversation,
         user,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 struct SummaryRow {
@@ -136,11 +135,7 @@ impl From<SummaryRow> for ConversationSummary {
         };
         ConversationSummary {
             id: row.id,
-            with: PublicUser {
-                id: row.other_id,
-                username: row.other_username,
-                avatar_url: row.other_avatar_url,
-            },
+            with: PublicUser::new(row.other_id, row.other_username, row.other_avatar_url),
             post_id: row.post_id,
             last_message,
             last_message_at: row.last_message_at,

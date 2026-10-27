@@ -85,7 +85,7 @@ pub async fn discover(
                 (Some(me), Some(by), None) if by == me => Friendship::Requested,
                 _ => Friendship::Incoming,
             },
-            user: PublicUser { id: row.id, username: row.username, avatar_url: row.avatar_url },
+            user: PublicUser::new(row.id, row.username, row.avatar_url),
             bio: row.bio,
             kinds: row.kinds,
             tags: row.tags,

@@ -15,10 +15,7 @@ use crate::models::{
     diagram::{Diagram, DiagramDoc, DiagramSummary, Saved, TrashedDiagram},
     user::PublicUser,
 };
-
-fn person(id: Option<Uuid>, username: Option<String>, avatar_url: Option<String>) -> Option<PublicUser> {
-    id.map(|id| PublicUser { id, username, avatar_url })
-}
+use super::Affects;
 
 /// The diagrams in a diagram space, but those in the trash, in their
 /// order. Empty if the space isn't one of the board's.
@@ -43,7 +40,7 @@ pub async fn list(db: &PgPool, board: Uuid, space: Uuid) -> sqlx::Result<Vec<Dia
             title: row.title,
             doc: row.doc.0,
             updated_at: row.updated_at,
-            updated_by: person(row.u_id, row.u_username, row.u_avatar_url),
+            updated_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         })
         .collect())
 }
@@ -96,7 +93,7 @@ pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Dia
         doc: row.doc.0,
         version: row.version,
         updated_at: row.updated_at,
-        updated_by: person(row.u_id, row.u_username, row.u_avatar_url),
+        updated_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         trashed_at: row.trashed_at,
     }))
 }
@@ -148,7 +145,7 @@ pub async fn save(db: &PgPool, board: Uuid, id: Uuid, base: i32, doc: &DiagramDo
 /// A new title. False if there's no such diagram, or it (or its space) is
 /// in the trash. Already validated.
 pub async fn rename(db: &PgPool, board: Uuid, id: Uuid, title: &str) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE diagrams g SET title = $3
          WHERE g.board_id = $1 AND g.id = $2 AND g.trashed_at IS NULL
            AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = g.space_id AND s.trashed_at IS NULL)",
@@ -156,9 +153,8 @@ pub async fn rename(db: &PgPool, board: Uuid, id: Uuid, title: &str) -> sqlx::Re
         id,
         title,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Copies a diagram, just after it in its space, as "Copy of …", and
@@ -205,16 +201,15 @@ pub async fn duplicate(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Re
 /// Moves a diagram to the trash. False if there's no such diagram, or it's
 /// there already.
 pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE diagrams SET trashed_at = now(), trashed_by = $3
          WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL",
         board,
         id,
         by,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// The diagrams in the board's trash, most recently trashed first. Not
@@ -243,7 +238,7 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
             space_title: row.space_title,
             title: row.title,
             trashed_at: row.trashed_at,
-            trashed_by: person(row.u_id, row.u_username, row.u_avatar_url),
+            trashed_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         })
         .collect())
 }
@@ -251,22 +246,20 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
 /// Takes a diagram out of the trash. False if there's no such diagram
 /// there.
 pub async fn restore(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE diagrams SET trashed_at = NULL, trashed_by = NULL
          WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
         board,
         id,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Deletes a diagram for good. Only from the trash: false if there's no
 /// such diagram there.
 pub async fn delete(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!("DELETE FROM diagrams WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL", board, id)
-        .execute(db)
-        .await?;
-    Ok(result.rows_affected() == 1)
+    sqlx::query!("DELETE FROM diagrams WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL", board, id)
+        .one(db)
+        .await
 }

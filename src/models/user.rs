@@ -172,6 +172,16 @@ pub struct PublicUser {
 }
 
 impl PublicUser {
+    pub fn new(id: Uuid, username: Option<String>, avatar_url: Option<String>) -> Self {
+        Self { id, username, avatar_url }
+    }
+
+    /// For a user a query `LEFT JOIN`ed in (who last edited something, its
+    /// assignee…): `None` when there was nobody to join.
+    pub fn maybe(id: Option<Uuid>, username: Option<String>, avatar_url: Option<String>) -> Option<Self> {
+        id.map(|id| Self::new(id, username, avatar_url))
+    }
+
     /// The username, or a placeholder for users who haven't picked one; the
     /// email fallback `User::display_name` uses would leak it.
     pub fn display_name(&self) -> &str {

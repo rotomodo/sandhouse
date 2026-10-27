@@ -12,6 +12,7 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDate;
+use futures_util::future::BoxFuture;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -67,9 +68,25 @@ enum Need {
     Write(Permission),
 }
 
+/// Runs a tool: its arguments parsed, its checks, the change, the answer.
+type Handler = for<'a> fn(&'a Ctx<'a>, &'a Value) -> BoxFuture<'a, ToolResult>;
+
+/// The `Handler` for `tool`, an `async fn(&Ctx, Args) -> ToolResult` taking
+/// its arguments as `Args`, or with `no_args`, an `async fn(&Ctx)` that
+/// takes none (and ignores any it's given).
+macro_rules! handler {
+    ($tool:ident) => {
+        |ctx, args| Box::pin(async move { $tool(ctx, parse(args)?).await })
+    };
+    ($tool:ident, no_args) => {
+        |ctx, _| Box::pin($tool(ctx))
+    };
+}
+
 /// One tool.
 struct Tool {
     name: &'static str,
+    run: Handler,
     title: &'static str,
     description: &'static str,
     /// Whether it changes anything (left out for read-only tokens).
@@ -82,6 +99,7 @@ struct Tool {
 const TOOLS: &[Tool] = &[
     Tool {
         name: "list_boards",
+        run: handler!(list_boards, no_args),
         title: "List boards",
         description: "The boards this token can reach, with your role on each, whether MCP is on there, and what you may do through it (and if not, why).",
         writes: false,
@@ -90,6 +108,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_board",
+        run: handler!(get_board),
         title: "Get a board",
         description: "A board's name, description, your role and permissions, its spaces (pages, todo boards, wikis, study, diagrams, custom apps) with their ids, and its members.",
         writes: false,
@@ -98,6 +117,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "search",
+        run: handler!(search),
         title: "Search a board",
         description: "Finds pages (in pages spaces, wikis and study notes) and work items whose title or text contains the words given, ignoring case.",
         writes: false,
@@ -106,6 +126,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_pages",
+        run: handler!(list_pages),
         title: "List pages",
         description: "The pages on a board, or in one space: id, title and parent_id (pages nest), not their text. Use read_page for that.",
         writes: false,
@@ -114,6 +135,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "read_page",
+        run: handler!(read_page),
         title: "Read a page",
         description: "A page's title and Markdown body.",
         writes: false,
@@ -122,6 +144,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "create_page",
+        run: handler!(create_page),
         title: "Write a new page",
         description: "Adds a page to a pages space, wiki or study space (as a note), optionally under another page. The body is Markdown; wiki pages link to each other with [[Page title]].",
         writes: true,
@@ -141,6 +164,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "update_page",
+        run: handler!(update_page),
         title: "Edit a page",
         description: "Changes a page's title, or its body: replaced, or added to the end with mode \"append\". Each edit is kept in the page's history.",
         writes: true,
@@ -160,6 +184,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "trash_page",
+        run: handler!(trash_page),
         title: "Move a page to the trash",
         description: "Moves a page, with the pages under it, to the board's trash, where members can restore it.",
         writes: true,
@@ -168,6 +193,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_work_items",
+        run: handler!(list_work_items),
         title: "List work items",
         description: "Work items on a board's todo boards (or one of them): number, title, state, priority, assignee, due date. Done and cancelled ones only if asked.",
         writes: false,
@@ -186,6 +212,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_work_item",
+        run: handler!(get_work_item),
         title: "Get a work item",
         description: "A work item in full, with its Markdown description, by its number (#12 is 12).",
         writes: false,
@@ -194,6 +221,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "create_work_item",
+        run: handler!(create_work_item),
         title: "Add a work item",
         description: "Adds a work item to a todo board (the board's first, unless space_id says). Assign it by username; the assignee must be on the board.",
         writes: true,
@@ -202,6 +230,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "update_work_item",
+        run: handler!(update_work_item),
         title: "Change a work item",
         description: "Changes any of a work item's title, description, state, priority, assignee (a username, or \"\" for nobody) and due date (YYYY-MM-DD, or \"\" for none).",
         writes: true,
@@ -210,6 +239,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "trash_work_item",
+        run: handler!(trash_work_item),
         title: "Move a work item to the trash",
         description: "Moves a work item to the board's trash, where members can restore it.",
         writes: true,
@@ -218,6 +248,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_decks",
+        run: handler!(list_decks),
         title: "List flash card decks",
         description: "The flash card decks in a board's study spaces (or one of them), with how many cards each has.",
         writes: false,
@@ -226,6 +257,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_deck",
+        run: handler!(get_deck),
         title: "Get a deck",
         description: "A flash card deck with all its cards (front and back).",
         writes: false,
@@ -234,6 +266,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "create_deck",
+        run: handler!(create_deck),
         title: "Make a flash card deck",
         description: "Adds a deck to a study space, with cards if given. Each side of a card is Markdown (lists, `code`, $math$).",
         writes: true,
@@ -253,6 +286,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "add_cards",
+        run: handler!(add_cards),
         title: "Add flash cards",
         description: "Adds cards to the end of a deck, in order. Each side is Markdown (lists, `code`, $math$).",
         writes: true,
@@ -261,6 +295,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "update_card",
+        run: handler!(update_card),
         title: "Change a flash card",
         description: "Gives a card a new front and back.",
         writes: true,
@@ -274,6 +309,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "delete_card",
+        run: handler!(delete_card),
         title: "Delete a flash card",
         description: "Deletes a card for good, with everyone's progress on it.",
         writes: true,
@@ -282,6 +318,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "create_space",
+        run: handler!(create_space),
         title: "Add a space",
         description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\", \"study\" (flash cards and notes), \"diagram\" (boxes and arrows) or \"app\" (a custom app; write it with set_app). Without a title it's named after its kind. A private one is only yours: nobody else on the board sees it.",
         writes: true,
@@ -301,6 +338,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_meetings",
+        run: handler!(list_meetings),
         title: "List upcoming meetings",
         description: "A board's meetings on now and coming up, soonest first, with their times in UTC.",
         writes: false,
@@ -310,6 +348,7 @@ const TOOLS: &[Tool] = &[
     // App spaces.
     Tool {
         name: "get_app",
+        run: handler!(get_app),
         title: "Read a custom app",
         description: "The HTML of an app space's custom app (empty if nobody has written it yet), with how to write one.",
         writes: false,
@@ -318,6 +357,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "set_app",
+        run: handler!(set_app),
         title: "Write a custom app",
         description: APP_GUIDE,
         writes: true,
@@ -335,6 +375,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_app_data",
+        run: handler!(get_app_data),
         title: "Read a custom app's data",
         description: "What an app space's app keeps (through sandhouse.set): each key with its JSON value, by key, optionally only keys starting with a prefix.",
         writes: false,
@@ -353,6 +394,7 @@ const TOOLS: &[Tool] = &[
     // Diagram spaces.
     Tool {
         name: "list_diagrams",
+        run: handler!(list_diagrams),
         title: "List diagrams",
         description: "The diagrams on a board, or in one diagram space: id, title, and how many shapes and arrows each has.",
         writes: false,
@@ -361,6 +403,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_diagram",
+        run: handler!(get_diagram),
         title: "Read a diagram",
         description: "A diagram's shapes and arrows, in the same form update_diagram takes, and its version.",
         writes: false,
@@ -369,6 +412,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "create_diagram",
+        run: handler!(create_diagram),
         title: "Draw a new diagram",
         description: DIAGRAM_GUIDE,
         writes: true,
@@ -388,6 +432,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "update_diagram",
+        run: handler!(update_diagram),
         title: "Redraw a diagram",
         description: "Replaces a diagram's shapes and arrows with those given (read it with get_diagram first and send it back changed; same form as create_diagram). \
 With `version` from get_diagram, it's refused if someone has saved since, so you don't undo their changes: read it again and retry.",
@@ -445,7 +490,7 @@ pub(super) async fn call(state: &AppState, bearer: &Bearer, params: &Value) -> R
     let result = if tool.writes && bearer.access != TokenAccess::Write {
         refused("this token is read only; make one that can write on your SandHouse account page")
     } else {
-        run(&ctx, name, &args).await
+        (tool.run)(&ctx, &args).await
     };
     match result {
         Ok(data) => {
@@ -467,40 +512,6 @@ pub(super) async fn call(state: &AppState, bearer: &Bearer, params: &Value) -> R
     }
 }
 
-async fn run(ctx: &Ctx<'_>, name: &str, args: &Value) -> ToolResult {
-    match name {
-        "list_boards" => list_boards(ctx).await,
-        "get_board" => get_board(ctx, parse(args)?).await,
-        "search" => search(ctx, parse(args)?).await,
-        "list_pages" => list_pages(ctx, parse(args)?).await,
-        "read_page" => read_page(ctx, parse(args)?).await,
-        "create_page" => create_page(ctx, parse(args)?).await,
-        "update_page" => update_page(ctx, parse(args)?).await,
-        "trash_page" => trash_page(ctx, parse(args)?).await,
-        "list_work_items" => list_work_items(ctx, parse(args)?).await,
-        "get_work_item" => get_work_item(ctx, parse(args)?).await,
-        "create_work_item" => create_work_item(ctx, parse(args)?).await,
-        "update_work_item" => update_work_item(ctx, parse(args)?).await,
-        "trash_work_item" => trash_work_item(ctx, parse(args)?).await,
-        "list_decks" => list_decks(ctx, parse(args)?).await,
-        "get_deck" => get_deck(ctx, parse(args)?).await,
-        "create_deck" => create_deck(ctx, parse(args)?).await,
-        "add_cards" => add_cards(ctx, parse(args)?).await,
-        "update_card" => update_card(ctx, parse(args)?).await,
-        "delete_card" => delete_card(ctx, parse(args)?).await,
-        "create_space" => create_space(ctx, parse(args)?).await,
-        "list_meetings" => list_meetings(ctx, parse(args)?).await,
-        "get_app" => get_app(ctx, parse(args)?).await,
-        "set_app" => set_app(ctx, parse(args)?).await,
-        "get_app_data" => get_app_data(ctx, parse(args)?).await,
-        "list_diagrams" => list_diagrams(ctx, parse(args)?).await,
-        "get_diagram" => get_diagram(ctx, parse(args)?).await,
-        "create_diagram" => create_diagram(ctx, parse(args)?).await,
-        "update_diagram" => update_diagram(ctx, parse(args)?).await,
-        _ => refused(format!("no tool {name}")),
-    }
-}
-
 fn parse<T: DeserializeOwned>(args: &Value) -> Result<T, ToolError> {
     serde_json::from_value(args.clone()).map_err(|err| ToolError::Refused(format!("bad arguments: {err}")))
 }
@@ -519,23 +530,34 @@ impl Ctx<'_> {
     /// The caller's access to `board`, if the token, the board and their
     /// role all allow `need`; else why not.
     async fn board(&self, board: Uuid, need: Need) -> Result<Access, ToolError> {
-        self.check(board, need, false).await
+        let access = self.reach(board).await?;
+        self.allow(access, need, false)
     }
 
     /// `board`, for something in a space (`thing`): in someone else's
     /// private space it's as if it weren't there, and in your own, your
     /// role's permissions don't limit you (MCP's own still do).
     async fn within(&self, board: Uuid, thing: Holder, need: Need) -> Result<Access, ToolError> {
-        self.check(board, Need::Read, false).await?;
-        match db::spaces::private_to(&self.state.db, board, thing).await? {
-            Some(owner) if owner != self.user() => refused("not found on this board"),
-            Some(_) => self.check(board, need, true).await,
-            None => self.check(board, need, false).await,
-        }
+        let access = self.reach(board).await?;
+        self.inside(access, board, thing, need).await
     }
 
-    /// `board`, where `own` means it's in the caller's own private space.
-    async fn check(&self, board: Uuid, need: Need, own: bool) -> Result<Access, ToolError> {
+    /// `within`, with the caller's `access` to `board` (from `reach`)
+    /// already in hand.
+    async fn inside(&self, access: Access, board: Uuid, thing: Holder, need: Need) -> Result<Access, ToolError> {
+        let own = match db::spaces::private_to(&self.state.db, board, thing).await? {
+            Some(owner) if owner != self.user() => return refused("not found on this board"),
+            Some(_) => true,
+            None => false,
+        };
+        self.allow(access, need, own)
+    }
+
+    /// The caller's access to `board`, if they may use MCP there at all
+    /// (to read): the token is for it, they're on it, MCP is on there and
+    /// their role includes it. The only lookups the checks make, so each
+    /// tool makes them once; `allow` then decides what that access permits.
+    async fn reach(&self, board: Uuid) -> Result<Access, ToolError> {
         let db = &self.state.db;
         if !self.bearer.allows_board(board) {
             return refused("this token isn't for that board");
@@ -549,6 +571,13 @@ impl Ctx<'_> {
         if !access.can(Permission::McpRead) {
             return refused(format!("your role on this board ({}) doesn't include MCP access", access.role_name));
         }
+        Ok(access)
+    }
+
+    /// `access` (from `reach`), if it allows `need`; `own` means it's for
+    /// the caller's own private space, where their role's permissions
+    /// don't apply but MCP's and verification still do.
+    fn allow(&self, access: Access, need: Need, own: bool) -> Result<Access, ToolError> {
         if let Need::Write(permission) = need {
             if !access.can(Permission::McpWrite) {
                 return refused(format!("your role on this board ({}) can read through MCP but not make changes", access.role_name));
@@ -655,7 +684,8 @@ struct CreateSpace {
 
 async fn create_space(ctx: &Ctx<'_>, args: CreateSpace) -> ToolResult {
     // A private one is the caller's own, so their role needn't allow it.
-    ctx.check(args.board_id, Need::Write(Permission::Spaces), args.private).await?;
+    let access = ctx.reach(args.board_id).await?;
+    ctx.allow(access, Need::Write(Permission::Spaces), args.private)?;
     let db = &ctx.state.db;
     let Some(kind) = SpaceKind::from_slug(&args.kind) else {
         return refused(format!("kind is one of {}", SpaceKind::ALL.map(SpaceKind::slug).join(", ")));
@@ -692,6 +722,15 @@ async fn live_space(ctx: &Ctx<'_>, board: Uuid, space: Uuid, kinds: &[SpaceKind]
         )),
         None => refused("no such space on this board"),
     }
+}
+
+/// The spaces a tool looks in: `space` if given (a live one of `kind`),
+/// else every space of `kind` on the board the caller can see.
+async fn spaces_of(ctx: &Ctx<'_>, board: Uuid, space: Option<Uuid>, kind: SpaceKind) -> Result<Vec<Uuid>, ToolError> {
+    Ok(match space {
+        Some(space) => vec![live_space(ctx, board, space, &[kind]).await?.id],
+        None => db::spaces::list(&ctx.state.db, board, ctx.user()).await?.into_iter().filter(|s| s.kind == kind).map(|s| s.id).collect(),
+    })
 }
 
 #[derive(Deserialize)]
@@ -880,10 +919,7 @@ async fn list_work_items(ctx: &Ctx<'_>, args: ListWorkItems) -> ToolResult {
         None => None,
         Some(slug) => Some(WorkItemState::from_slug(slug).ok_or_else(|| ToolError::Refused(state_help()))?),
     };
-    let spaces: Vec<Uuid> = match args.space_id {
-        Some(space) => vec![live_space(ctx, args.board_id, space, &[SpaceKind::Todo]).await?.id],
-        None => db::spaces::list(db, args.board_id, ctx.user()).await?.into_iter().filter(|s| s.kind == SpaceKind::Todo).map(|s| s.id).collect(),
-    };
+    let spaces = spaces_of(ctx, args.board_id, args.space_id, SpaceKind::Todo).await?;
     let mut items = Vec::new();
     for space in spaces {
         for item in db::work_items::list(db, args.board_id, space).await? {
@@ -1001,16 +1037,14 @@ async fn member_named(ctx: &Ctx<'_>, board: Uuid, username: &str) -> Result<Uuid
 }
 
 async fn create_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
-    ctx.board(args.board_id, Need::Read).await?;
+    // One lookup of the caller's access for both checks: to see the board's
+    // todo boards, then to add to the one it goes on.
+    let access = ctx.reach(args.board_id).await?;
     let db = &ctx.state.db;
-    let space = match args.space_id {
-        Some(space) => live_space(ctx, args.board_id, space, &[SpaceKind::Todo]).await?.id,
-        None => match db::spaces::list(db, args.board_id, ctx.user()).await?.into_iter().find(|space| space.kind == SpaceKind::Todo) {
-            Some(space) => space.id,
-            None => return refused("the board has no todo board yet; add one with create_space (kind \"todo\")"),
-        },
+    let Some(&space) = spaces_of(ctx, args.board_id, args.space_id, SpaceKind::Todo).await?.first() else {
+        return refused("the board has no todo board yet; add one with create_space (kind \"todo\")");
     };
-    ctx.within(args.board_id, Holder::Space(space), Need::Write(Permission::Edit)).await?;
+    ctx.inside(access, args.board_id, Holder::Space(space), Need::Write(Permission::Edit)).await?;
     if args.title.as_deref().is_none_or(|title| title.trim().is_empty()) {
         return refused("give the work item a title");
     }
@@ -1076,10 +1110,7 @@ struct ListDecks {
 async fn list_decks(ctx: &Ctx<'_>, args: ListDecks) -> ToolResult {
     ctx.board(args.board_id, Need::Read).await?;
     let db = &ctx.state.db;
-    let spaces: Vec<Uuid> = match args.space_id {
-        Some(space) => vec![live_space(ctx, args.board_id, space, &[SpaceKind::Study]).await?.id],
-        None => db::spaces::list(db, args.board_id, ctx.user()).await?.into_iter().filter(|s| s.kind == SpaceKind::Study).map(|s| s.id).collect(),
-    };
+    let spaces = spaces_of(ctx, args.board_id, args.space_id, SpaceKind::Study).await?;
     let mut decks = Vec::new();
     for space in spaces {
         for deck in db::study::decks(db, args.board_id, space, ctx.user()).await? {
@@ -1138,9 +1169,9 @@ fn checked_cards(cards: &[CardInput]) -> Result<Vec<StudyCard>, ToolError> {
         .iter()
         .enumerate()
         .map(|(i, card)| {
-            let (front, back) = (card.front.trim().to_owned(), card.back.trim().to_owned());
-            validate_card(&front, &back).map_err(|err| ToolError::Refused(format!("card {}: {err}", i + 1)))?;
-            Ok(StudyCard::text(front, back))
+            let card = StudyCard::text(card.front.as_str(), card.back.as_str()).trimmed();
+            card.validate().map_err(|err| ToolError::Refused(format!("card {}: {err}", i + 1)))?;
+            Ok(card)
         })
         .collect()
 }
@@ -1342,10 +1373,7 @@ struct ListDiagrams {
 async fn list_diagrams(ctx: &Ctx<'_>, args: ListDiagrams) -> ToolResult {
     ctx.board(args.board_id, Need::Read).await?;
     let db = &ctx.state.db;
-    let spaces: Vec<Uuid> = match args.space_id {
-        Some(space) => vec![live_space(ctx, args.board_id, space, &[SpaceKind::Diagram]).await?.id],
-        None => db::spaces::list(db, args.board_id, ctx.user()).await?.into_iter().filter(|s| s.kind == SpaceKind::Diagram).map(|s| s.id).collect(),
-    };
+    let spaces = spaces_of(ctx, args.board_id, args.space_id, SpaceKind::Diagram).await?;
     let mut diagrams = Vec::new();
     for space in spaces {
         for diagram in db::diagrams::list(db, args.board_id, space).await? {

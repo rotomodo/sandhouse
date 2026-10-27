@@ -8,6 +8,7 @@ use crate::{
     },
     server::db::conversations,
 };
+use super::Affects;
 
 struct ResponseRow {
     id: Uuid,
@@ -27,11 +28,7 @@ impl From<ResponseRow> for PostResponse {
         PostResponse {
             id: row.id,
             post_id: row.post_id,
-            responder: PublicUser {
-                id: row.responder_id,
-                username: row.responder_username,
-                avatar_url: row.responder_avatar_url,
-            },
+            responder: PublicUser::new(row.responder_id, row.responder_username, row.responder_avatar_url),
             message: row.message,
             attachment_url: row.attachment_url,
             status: row.status,
@@ -163,12 +160,11 @@ pub async fn accept(db: &PgPool, id: Uuid) -> sqlx::Result<Uuid> {
 
 /// Withdraws a response; only its responder can. False if it isn't theirs.
 pub async fn delete(db: &PgPool, id: Uuid, responder: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "DELETE FROM post_responses WHERE id = $1 AND responder_id = $2",
         id,
         responder,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }

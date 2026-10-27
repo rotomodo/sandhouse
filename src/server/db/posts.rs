@@ -9,6 +9,7 @@ use crate::{
     },
     server::db::boards,
 };
+use super::Affects;
 
 /// Which posts `list` returns. The default is the browse page: every open
 /// post, newest first.
@@ -56,11 +57,7 @@ impl From<PostRow> for Post {
     fn from(row: PostRow) -> Self {
         Post {
             id: row.id,
-            author: PublicUser {
-                id: row.author_id,
-                username: row.author_username,
-                avatar_url: row.author_avatar_url,
-            },
+            author: PublicUser::new(row.author_id, row.author_username, row.author_avatar_url),
             kind: row.kind,
             status: row.status,
             title: row.title,
@@ -241,7 +238,7 @@ pub async fn create(db: &PgPool, author: Uuid, input: &PostInput, board: Option<
 // else's post; callers turn that into a 404.
 
 pub async fn update(db: &PgPool, id: Uuid, author: Uuid, input: &PostInput) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE posts SET kind = $3, title = $4, body = $5, looking_for = $6, image_url = $7
          WHERE id = $1 AND author_id = $2",
         id,
@@ -252,28 +249,23 @@ pub async fn update(db: &PgPool, id: Uuid, author: Uuid, input: &PostInput) -> s
         &input.looking_for,
         input.image_url,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 pub async fn set_status(db: &PgPool, id: Uuid, author: Uuid, status: PostStatus) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE posts SET status = $3 WHERE id = $1 AND author_id = $2",
         id,
         author,
         status as PostStatus,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 pub async fn delete(db: &PgPool, id: Uuid, author: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!("DELETE FROM posts WHERE id = $1 AND author_id = $2", id, author)
-        .execute(db)
-        .await?;
-    Ok(result.rows_affected() == 1)
+    sqlx::query!("DELETE FROM posts WHERE id = $1 AND author_id = $2", id, author).one(db).await
 }
 
 /// Idempotent: liking twice is still one like.

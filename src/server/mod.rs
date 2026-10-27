@@ -69,9 +69,11 @@ pub async fn state() -> anyhow::Result<AppState> {
 
 /// Where browsers reach us (`PUBLIC_URL`; nginx in dev). Google redirects
 /// back here, email links point here, and pages give it to search engines
-/// as their address (`ui::components::seo`).
+/// as their address (`ui::components::seo`). Without a trailing `/`, so
+/// `format!("{public_url}/path")` (or `AppState::url`) is always one slash.
 pub fn public_url() -> String {
-    env::var("PUBLIC_URL").unwrap_or_else(|_| "http://localhost:8035".to_string())
+    let url = env::var("PUBLIC_URL").unwrap_or_else(|_| "http://localhost:8035".to_string());
+    url.trim_end_matches('/').to_owned()
 }
 
 /// Deletes events past their retention, and OAuth leftovers (abandoned

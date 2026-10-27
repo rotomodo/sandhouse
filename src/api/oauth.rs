@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::models::oauth::{ConnectedApp, ConsentRequest};
 
 #[cfg(feature = "server")]
-use crate::server::{auth::session::CurrentUser, db, error::OrInternal, state::AppState};
+use crate::server::{auth::session::CurrentUser, db, error::{Found, OrInternal}, state::AppState};
 #[cfg(feature = "server")]
 use axum::Extension;
 
@@ -15,8 +15,7 @@ use axum::Extension;
 /// answered, expired, or if it's someone else's.
 #[get("/api/oauth/requests/{id}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn consent_request(id: Uuid) -> Result<ConsentRequest, HttpError> {
-    let pending = db::oauth::pending_request(&state.db, id, user.0.id).await.or_internal()?;
-    let pending = pending.or_not_found("this sign-in has expired or was already answered; start again from the app")?;
+    let pending = db::oauth::pending_request(&state.db, id, user.0.id).await.found_or("this sign-in has expired or was already answered; start again from the app")?;
     let url = url::Url::parse(&pending.redirect_uri).ok();
     let is_local = url.as_ref().is_some_and(|url| matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")));
     let redirect_host = match &url {
@@ -43,6 +42,5 @@ pub async fn connected_apps() -> Result<Vec<ConnectedApp>, HttpError> {
 /// has to ask again.
 #[post("/api/account/apps/{id}/disconnect", user: CurrentUser, state: Extension<AppState>)]
 pub async fn disconnect_app(id: Uuid) -> Result<(), HttpError> {
-    let gone = db::oauth::disconnect(&state.db, user.0.id, id).await.or_internal()?;
-    gone.or_not_found("no such app, or it's disconnected already")
+    db::oauth::disconnect(&state.db, user.0.id, id).await.found_or("no such app, or it's disconnected already")
 }

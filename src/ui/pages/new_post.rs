@@ -20,41 +20,32 @@ use crate::{
     models::{
         board::MyBoards,
         post::{POST_IMAGE_MAX_BYTES, PostInput, PostKind},
-        user::User,
     },
     ui::{
         Route,
-        components::{Redirect, TagField, finish_tag_draft},
+        components::{RequireSignIn, TagField, finish_tag_draft},
         error_text,
         pages::{FeedQuery, use_feed_memory},
-        shell::use_my_boards,
+        shell::{use_me, use_my_boards},
     },
 };
 
 #[component]
 pub fn NewPost(board: String) -> Element {
     let start: Option<Uuid> = board.parse().ok();
-    let user = use_server_future(api::current_user)?;
-
-    let body = match &*user.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Ok(Some(user))) => rsx! { Composer { user: user.clone(), start } },
-        Some(Ok(None)) => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't check who's signed in: {err}" } },
-    };
-
     rsx! {
         document::Title { "New post · SandHouse" }
         main { class: "compose-page",
             h1 { "New post" }
-            {body}
+            RequireSignIn { Composer { start } }
             Link { class: "button button-ghost compose-back", to: Route::Feed { query: FeedQuery::default() }, "Back to the feed" }
         }
     }
 }
 
 #[component]
-fn Composer(user: User, start: Option<Uuid>) -> Element {
+fn Composer(start: Option<Uuid>) -> Element {
+    let no_username = use_me().is_some_and(|user| user.username.is_none());
     let mut kind = use_signal(|| None::<PostKind>);
     let mut title = use_signal(String::new);
     let mut body = use_signal(String::new);
@@ -131,7 +122,7 @@ fn Composer(user: User, start: Option<Uuid>) -> Element {
 
     rsx! {
         form { class: "card form compose", onsubmit: submit,
-            if user.username.is_none() {
+            if no_username {
                 p { class: "compose-note",
                     "You haven't picked a username, so this will show as \"someone\". "
                     Link { to: Route::Account { notice: String::new() }, "Pick one" }

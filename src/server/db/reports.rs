@@ -8,6 +8,7 @@ use crate::models::{
     safety::{ReportReason, ReportStatus, ReportTarget, ReportView},
     user::PublicUser,
 };
+use super::Affects;
 
 /// What's being reported: whose it is and its text, which the report keeps.
 pub struct Target {
@@ -142,12 +143,8 @@ pub async fn open(db: &PgPool, limit: i64) -> sqlx::Result<Vec<ReportView>> {
             reason: r.reason,
             note: r.note,
             excerpt: r.excerpt,
-            reporter: PublicUser { id: r.reporter_id, username: r.reporter_username, avatar_url: r.reporter_avatar_url },
-            subject: r.subject_id.map(|id| PublicUser {
-                id,
-                username: r.subject_username,
-                avatar_url: r.subject_avatar_url,
-            }),
+            reporter: PublicUser::new(r.reporter_id, r.reporter_username, r.reporter_avatar_url),
+            subject: PublicUser::maybe(r.subject_id, r.subject_username, r.subject_avatar_url),
             subject_suspended: r.subject_suspended.unwrap_or(false),
             same_target_count: r.same_target_count,
             created_at: r.created_at,
@@ -192,13 +189,12 @@ pub async fn resolve(db: &PgPool, id: Uuid, status: ReportStatus, admin: Uuid) -
 /// Deletes reported content, whoever wrote it. `false` if it was already
 /// gone; a user can't be "removed" this way (suspend them instead).
 pub async fn remove_content(db: &PgPool, kind: ReportTarget, id: Uuid) -> sqlx::Result<bool> {
-    let result = match kind {
-        ReportTarget::User => return Ok(false),
-        ReportTarget::Post => sqlx::query!("DELETE FROM posts WHERE id = $1", id).execute(db).await?,
-        ReportTarget::Comment => sqlx::query!("DELETE FROM post_comments WHERE id = $1", id).execute(db).await?,
-        ReportTarget::Message => sqlx::query!("DELETE FROM messages WHERE id = $1", id).execute(db).await?,
-    };
-    Ok(result.rows_affected() > 0)
+    match kind {
+        ReportTarget::User => Ok(false),
+        ReportTarget::Post => sqlx::query!("DELETE FROM posts WHERE id = $1", id).any(db).await,
+        ReportTarget::Comment => sqlx::query!("DELETE FROM post_comments WHERE id = $1", id).any(db).await,
+        ReportTarget::Message => sqlx::query!("DELETE FROM messages WHERE id = $1", id).any(db).await,
+    }
 }
 
 /// Suspends an account and ends its sessions. Admins can't be suspended
@@ -221,10 +217,7 @@ pub async fn suspend(db: &PgPool, user: Uuid) -> sqlx::Result<bool> {
 }
 
 pub async fn unsuspend(db: &PgPool, user: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!("UPDATE users SET suspended_at = NULL WHERE id = $1 AND suspended_at IS NOT NULL", user)
-        .execute(db)
-        .await?;
-    Ok(result.rows_affected() > 0)
+    sqlx::query!("UPDATE users SET suspended_at = NULL WHERE id = $1 AND suspended_at IS NOT NULL", user).any(db).await
 }
 
 /// Accounts that are suspended right now, most recent first, so they can be
@@ -239,6 +232,6 @@ pub async fn suspended(db: &PgPool) -> sqlx::Result<Vec<(PublicUser, DateTime<Ut
     .await?;
     Ok(rows
         .into_iter()
-        .map(|r| (PublicUser { id: r.id, username: r.username, avatar_url: r.avatar_url }, r.suspended_at))
+        .map(|r| (PublicUser::new(r.id, r.username, r.avatar_url), r.suspended_at))
         .collect())
 }

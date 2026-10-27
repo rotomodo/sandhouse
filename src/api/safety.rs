@@ -17,7 +17,7 @@ use crate::{
     server::{
         auth::session::{CurrentUser, MaybeUser},
         db,
-        error::{OrInternal, bad_request},
+        error::{Found, OrInternal, bad_request},
         state::AppState,
     },
 };
@@ -28,8 +28,7 @@ use axum::Extension;
 #[post("/api/blocks/{other}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn block_user(other: Uuid) -> Result<(), HttpError> {
     (other != user.0.id).or_bad_request("that's you")?;
-    let exists = db::users::find_by_id(&state.db, other).await.or_internal()?.is_some();
-    exists.or_not_found("no such user")?;
+    db::users::find_by_id(&state.db, other).await.found_or("no such user")?;
     db::blocks::block(&state.db, user.0.id, other).await.or_internal()?;
     tracing::info!(user_id = %user.0.id, "blocked someone");
     Ok(())
@@ -68,8 +67,7 @@ pub async fn report(kind: ReportTarget, target: Uuid, reason: ReportReason, note
         ));
     }
 
-    let found = db::reports::target(&state.db, user.0.id, kind, target).await.or_internal()?;
-    let found = found.or_not_found("couldn't find that to report")?;
+    let found = db::reports::target(&state.db, user.0.id, kind, target).await.found_or("couldn't find that to report")?;
     (found.subject != user.0.id).or_bad_request("you can't report yourself")?;
     db::reports::create(&state.db, user.0.id, kind, target, &found, reason, note.as_deref())
         .await

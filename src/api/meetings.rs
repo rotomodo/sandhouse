@@ -16,7 +16,7 @@ use crate::{
     server::{
         auth::session::CurrentUser,
         db,
-        error::{OrInternal, bad_request},
+        error::{Found, OrInternal, bad_request},
         state::AppState,
     },
 };
@@ -54,7 +54,7 @@ pub async fn update_meeting(board: Uuid, meeting: Uuid, input: MeetingInput) -> 
     let input = input.cleaned();
     input.validate().map_err(bad_request)?;
     ensure_time_zone(&state, &input.time_zone).await?;
-    db::meetings::find(&state.db, board, meeting).await.or_internal()?.or_not_found("no such meeting")?;
+    db::meetings::find(&state.db, board, meeting).await.found_or("no such meeting")?;
     let updated = db::meetings::update(&state.db, board, meeting, &input).await.or_internal()?;
     updated.or_bad_request("that's not one of the board's voice channels")
 }
@@ -63,16 +63,14 @@ pub async fn update_meeting(board: Uuid, meeting: Uuid, input: MeetingInput) -> 
 #[post("/api/boards/{board}/meetings/{meeting}/skip", user: CurrentUser, state: Extension<AppState>)]
 pub async fn skip_meeting(board: Uuid, meeting: Uuid, occurs_at: DateTime<Utc>) -> Result<(), HttpError> {
     ensure_can(&state, board, user.0.id, Permission::Meetings).await?;
-    let skipped = db::meetings::skip(&state.db, board, meeting, occurs_at).await.or_internal()?;
-    skipped.or_not_found("no such meeting, or it doesn't happen then")
+    db::meetings::skip(&state.db, board, meeting, occurs_at).await.found_or("no such meeting, or it doesn't happen then")
 }
 
 /// Stops a series after the time at `last`.
 #[post("/api/boards/{board}/meetings/{meeting}/stop", user: CurrentUser, state: Extension<AppState>)]
 pub async fn stop_meeting(board: Uuid, meeting: Uuid, last: DateTime<Utc>) -> Result<(), HttpError> {
     ensure_can(&state, board, user.0.id, Permission::Meetings).await?;
-    let stopped = db::meetings::stop_after(&state.db, board, meeting, last).await.or_internal()?;
-    stopped.or_not_found("no such meeting, or it doesn't happen then")
+    db::meetings::stop_after(&state.db, board, meeting, last).await.found_or("no such meeting, or it doesn't happen then")
 }
 
 /// Cancels a meeting, every time it happens: your own, or anyone's if your
@@ -80,11 +78,9 @@ pub async fn stop_meeting(board: Uuid, meeting: Uuid, last: DateTime<Utc>) -> Re
 #[post("/api/boards/{board}/meetings/{meeting}/cancel", user: CurrentUser, state: Extension<AppState>)]
 pub async fn cancel_meeting(board: Uuid, meeting: Uuid) -> Result<(), HttpError> {
     let access = ensure_member(&state, board, user.0.id).await?;
-    let found = db::meetings::find(&state.db, board, meeting).await.or_internal()?;
-    let found = found.or_not_found("no such meeting")?;
+    let found = db::meetings::find(&state.db, board, meeting).await.found_or("no such meeting")?;
     found.cancellable_by(user.0.id, &access).or_forbidden("only whoever scheduled it, or someone whose role can delete things, can cancel it")?;
-    let cancelled = db::meetings::cancel(&state.db, board, meeting).await.or_internal()?;
-    cancelled.or_not_found("no such meeting")
+    db::meetings::cancel(&state.db, board, meeting).await.found_or("no such meeting")
 }
 
 /// Whether you're going to one time of a meeting; `None` takes your answer
@@ -97,8 +93,7 @@ pub async fn answer_meeting(
     answer: Option<Answer>,
 ) -> Result<(), HttpError> {
     ensure_member(&state, board, user.0.id).await?;
-    let answered = db::meetings::answer(&state.db, board, meeting, occurs_at, user.0.id, answer).await.or_internal()?;
-    answered.or_not_found("that meeting isn't on then, or it's over")
+    db::meetings::answer(&state.db, board, meeting, occurs_at, user.0.id, answer).await.found_or("that meeting isn't on then, or it's over")
 }
 
 #[cfg(feature = "server")]

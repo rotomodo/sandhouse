@@ -19,7 +19,7 @@ use crate::{
     server::{
         auth::session::CurrentUser,
         db::{self, spaces::Holder},
-        error::{OrInternal, bad_request},
+        error::{Found, OrInternal, bad_request},
         state::AppState,
     },
 };
@@ -29,8 +29,7 @@ use axum::Extension;
 /// 404 unless `space` is one of the board's app spaces, out of the trash.
 #[cfg(feature = "server")]
 async fn ensure_live(state: &AppState, board: Uuid, space: Uuid) -> Result<(), HttpError> {
-    let live = db::apps::is_live(&state.db, board, space).await.or_internal()?;
-    live.or_not_found("no such app space, or it's in the trash")
+    db::apps::is_live(&state.db, board, space).await.found_or("no such app space, or it's in the trash")
 }
 
 /// The space's app, or `None` if nobody has written it yet.
@@ -49,8 +48,7 @@ pub async fn save_app(board: Uuid, space: Uuid, source: String) -> Result<i32, H
     ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Spaces)).await?;
     validate_source(&source).map_err(bad_request)?;
     let source = if source.trim().is_empty() { "" } else { source.as_str() };
-    let saved = db::apps::save(&state.db, board, space, user.0.id, source).await.or_internal()?;
-    let version = saved.or_not_found("no such app space, or it's in the trash")?;
+    let version = db::apps::save(&state.db, board, space, user.0.id, source).await.found_or("no such app space, or it's in the trash")?;
     tracing::info!(board = %board, space = %space, version, "saved an app");
     Ok(version)
 }
@@ -103,6 +101,5 @@ pub async fn app_data_set(board: Uuid, space: Uuid, key: String, value: String) 
 pub async fn app_data_delete(board: Uuid, space: Uuid, key: String) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Edit)).await?;
     validate_key(&key).map_err(bad_request)?;
-    let deleted = db::apps::delete(&state.db, board, space, &key).await.or_internal()?;
-    deleted.or_not_found("no such app space, or it's in the trash")
+    db::apps::delete(&state.db, board, space, &key).await.found_or("no such app space, or it's in the trash")
 }

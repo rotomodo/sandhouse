@@ -27,8 +27,8 @@ use crate::{
         },
         discovery,
         embed::{self, MODEL_ID},
-        error::{OrInternal, bad_request},
-        images::{self, Fit, ImageError},
+        error::{Found, OrInternal, bad_request},
+        images::{self, Fit},
         state::AppState,
     },
 };
@@ -107,7 +107,7 @@ async fn search(state: &AppState, viewer: Option<Uuid>, text: &str, kind: Option
 pub async fn similar_posts(id: Uuid) -> Result<Vec<Post>, HttpError> {
     const LIMIT: i64 = 6;
 
-    let (author, _) = db::posts::author_and_status(&state.db, id).await.or_internal()?.or_not_found("no such post")?;
+    let (author, _) = db::posts::author_and_status(&state.db, id).await.found_or("no such post")?;
     let Some(vector) = db::embeddings::post_vector(&state.db, MODEL_ID, id).await.or_internal()? else {
         return Ok(Vec::new());
     };
@@ -179,8 +179,7 @@ pub async fn people_for_post(id: Uuid) -> Result<Vec<PersonMatch>, HttpError> {
 #[get("/api/posts/{id}", user: MaybeUser, state: Extension<AppState>)]
 pub async fn get_post(id: Uuid) -> Result<Post, HttpError> {
     let viewer = user.0.map(|u| u.id);
-    let post = db::posts::find(&state.db, viewer, id).await.or_internal()?;
-    post.or_not_found("no such post")
+    db::posts::find(&state.db, viewer, id).await.found_or("no such post")
 }
 
 /// With `board`, links the post to a public board whose role lets you post
@@ -192,7 +191,7 @@ pub async fn create_post(mut input: PostInput, board: Option<Uuid>) -> Result<Po
     input.validate().map_err(bad_request)?;
     if let Some(board) = board {
         crate::api::boards::ensure_can(&state, board, user.0.id, Permission::Post).await?;
-        let public = db::boards::is_public(&state.db, board).await.or_internal()?.or_not_found("no such board")?;
+        let public = db::boards::is_public(&state.db, board).await.found_or("no such board")?;
         public.or_bad_request("a private board can't be posted about; make it public first")?;
     }
     let id = db::posts::create(&state.db, user.0.id, &input, board).await.or_internal()?;
@@ -207,83 +206,39 @@ pub async fn create_post(mut input: PostInput, board: Option<Uuid>) -> Result<Po
 pub async fn upload_post_image(file: FileStream) -> Result<String, HttpError> {
     user.require_verified()?;
     let recent = db::post_images::uploaded_last_hour(&state.db, user.0.id).await.or_internal()?;
-    if recent >= POST_IMAGE_HOURLY_LIMIT {
-        return Err(HttpError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "that's a lot of pictures for one hour; try again later",
-        ));
-    }
-
-    let upload = read_upload(file, POST_IMAGE_MAX_BYTES).await?;
-    if upload.is_empty() {
-        return Err(bad_request("pick a picture first".into()));
-    }
-    let image = images::process(upload, Fit::Within(POST_IMAGE_SIDE)).await.map_err(|err| match err {
-        ImageError::NotAnImage => bad_request("that doesn't look like a picture; try a JPEG, PNG, WebP or GIF".into()),
-        ImageError::Internal => HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
-    })?;
+    images::ensure_under_hourly_limit(recent, POST_IMAGE_HOURLY_LIMIT)?;
+    let image = images::accept(file, POST_IMAGE_MAX_BYTES, Fit::Within(POST_IMAGE_SIDE)).await?;
 
     let id = db::post_images::create(&state.db, user.0.id, &image).await.or_internal()?;
     tracing::info!(user_id = %user.0.id, image_id = %id, bytes = image.data.len(), "post image uploaded");
     Ok(post_image_url(id))
 }
 
-/// The whole upload, or a 413 as soon as it passes `max` bytes. Server
-/// functions' body isn't size-limited, so this is what stops a huge one.
-#[cfg(feature = "server")]
-pub(crate) async fn read_upload(mut file: FileStream, max: usize) -> Result<Vec<u8>, HttpError> {
-    use futures_util::StreamExt;
-
-    let too_big = || {
-        let mb = max / (1024 * 1024);
-        HttpError::new(StatusCode::PAYLOAD_TOO_LARGE, format!("pictures can be up to {mb} MB"))
-    };
-    // The browser says how big it is up front; no point reading a file
-    // that's too big.
-    if file.size().is_some_and(|size| size > max as u64) {
-        return Err(too_big());
-    }
-    let mut upload = Vec::new();
-    while let Some(chunk) = file.next().await {
-        let chunk = chunk.map_err(|_| bad_request("the upload broke off; try again".into()))?;
-        if upload.len() + chunk.len() > max {
-            return Err(too_big());
-        }
-        upload.extend_from_slice(&chunk);
-    }
-    Ok(upload)
-}
-
 #[put("/api/posts/{id}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn update_post(id: Uuid, mut input: PostInput) -> Result<Post, HttpError> {
     input.normalize();
     input.validate().map_err(bad_request)?;
-    let updated = db::posts::update(&state.db, id, user.0.id, &input).await.or_internal()?;
-    updated.or_not_found("no such post of yours")?;
-    let post = db::posts::find(&state.db, Some(user.0.id), id).await.or_internal()?;
-    post.or_not_found("no such post")
+    db::posts::update(&state.db, id, user.0.id, &input).await.found_or("no such post of yours")?;
+    db::posts::find(&state.db, Some(user.0.id), id).await.found_or("no such post")
 }
 
 /// Close a post once it's found its people, or reopen it.
 #[post("/api/posts/{id}/status", user: CurrentUser, state: Extension<AppState>)]
 pub async fn set_post_status(id: Uuid, status: PostStatus) -> Result<(), HttpError> {
-    let updated = db::posts::set_status(&state.db, id, user.0.id, status).await.or_internal()?;
-    updated.or_not_found("no such post of yours")
+    db::posts::set_status(&state.db, id, user.0.id, status).await.found_or("no such post of yours")
 }
 
 /// Deletes the post along with its comments, likes and responses.
 #[delete("/api/posts/{id}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn delete_post(id: Uuid) -> Result<(), HttpError> {
-    let deleted = db::posts::delete(&state.db, id, user.0.id).await.or_internal()?;
-    deleted.or_not_found("no such post of yours")
+    db::posts::delete(&state.db, id, user.0.id).await.found_or("no such post of yours")
 }
 
 #[post("/api/posts/{id}/like", user: CurrentUser, state: Extension<AppState>)]
 pub async fn like_post(id: Uuid) -> Result<(), HttpError> {
     // Liking a post that doesn't exist fails its foreign key; check first so
     // that's a 404 rather than a logged 500.
-    let exists = db::posts::author_and_status(&state.db, id).await.or_internal()?;
-    exists.or_not_found("no such post")?;
+    db::posts::author_and_status(&state.db, id).await.found_or("no such post")?;
     db::posts::like(&state.db, id, user.0.id).await.or_internal()?;
     db::events::log(&state.db, user.0.id, EventKind::Like, Some(id), None).await;
     Ok(())
@@ -305,8 +260,7 @@ pub async fn add_comment(id: Uuid, body: String) -> Result<Comment, HttpError> {
     user.require_verified()?;
     let body = body.trim();
     Comment::validate_body(body).map_err(bad_request)?;
-    let exists = db::posts::author_and_status(&state.db, id).await.or_internal()?;
-    let (author, _) = exists.or_not_found("no such post")?;
+    let (author, _) = db::posts::author_and_status(&state.db, id).await.found_or("no such post")?;
     ensure_not_blocked(&state, user.0.id, author).await?;
     db::comments::create(&state.db, id, user.0.id, body).await.or_internal()
 }
@@ -315,6 +269,5 @@ pub async fn add_comment(id: Uuid, body: String) -> Result<Comment, HttpError> {
 /// on their posts.
 #[delete("/api/comments/{id}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn delete_comment(id: Uuid) -> Result<(), HttpError> {
-    let deleted = db::comments::delete(&state.db, id, user.0.id).await.or_internal()?;
-    deleted.or_not_found("no such comment you can delete")
+    db::comments::delete(&state.db, id, user.0.id).await.found_or("no such comment you can delete")
 }

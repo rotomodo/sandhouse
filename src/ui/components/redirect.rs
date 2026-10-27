@@ -9,7 +9,7 @@
 
 use dioxus::prelude::*;
 
-use crate::ui::Route;
+use crate::ui::{Route, shell::use_me};
 
 #[component]
 pub fn Redirect(to: Route, children: Element) -> Element {
@@ -17,4 +17,16 @@ pub fn Redirect(to: Route, children: Element) -> Element {
         navigator().replace(to.clone());
     });
     children
+}
+
+/// `children` for someone signed in; anyone else is sent to sign in. Who's
+/// signed in is the shell's (`shell::use_me`), so it never waits on the
+/// server.
+#[component]
+pub fn RequireSignIn(children: Element) -> Element {
+    if use_me().is_some() {
+        children
+    } else {
+        rsx! { Redirect { to: Route::SignIn { error: String::new() } } }
+    }
 }

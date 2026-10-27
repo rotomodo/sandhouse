@@ -5,7 +5,8 @@
 //! Also the reader itself (`WikiReading`), which the board's own wiki pages
 //! use too (`board/wiki.rs`): the wiki's pages down the side, the page,
 //! "On this page" from its headings, what links to it, and the pages before
-//! and after it.
+//! and after it, in the reader layout the help centre shares
+//! (`components::ReaderFrame`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -15,14 +16,15 @@ use crate::{
     models::{
         page::PageSummary,
         space::{PublicWiki as Wiki, SpaceKind},
-        wiki::{self, Heading, WikiPageView},
+        wiki::{self, WikiPageView},
     },
     ui::{
         Route,
         components::{
-            DESCRIPTION_CHARS, Footer, Missing, PageMeta, PrintButton, TopBar,
+            DESCRIPTION_CHARS, Footer, Missing, PageMeta, PagerLink, PrintButton, ReaderFrame, TopBar,
             icon::{self, Icon},
             markdown::WikiMarkdown,
+            toc_headings,
         },
         address, error_text,
     },
@@ -148,144 +150,52 @@ impl ReadAt {
     }
 }
 
-/// Follows links in the page itself without reloading the app, the way
-/// `Link` does: those to this site go through the router (sent back over
-/// the channel), and those to a heading just scroll there. Others, and
-/// clicks meant for a new tab, are left to the browser. Listens on the
-/// reader's own element, so it goes when the reader does.
-pub(crate) const FOLLOW_JS: &str = r#"
-const [id] = await dioxus.recv();
-const root = document.getElementById(id);
-if (root) {
-    root.addEventListener('click', (event) => {
-        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        const link = event.target.closest && event.target.closest('a[href]');
-        if (!link || !root.contains(link) || !(link.closest('.markdown') || link.hasAttribute('data-jump'))) return;
-        const href = link.getAttribute('href');
-        if (href.startsWith('#')) {
-            const to = document.getElementById(decodeURIComponent(href.slice(1)));
-            if (to) {
-                event.preventDefault();
-                to.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }
-            return;
-        }
-        if (link.target || link.origin !== location.origin) return;
-        event.preventDefault();
-        dioxus.send(link.pathname + link.search + link.hash);
-    });
-}
-// Kept open, so the channel stays up while the reader's there.
-await new Promise(() => {});
-"#;
-
-/// A wiki page, read: the wiki's pages down the left, the page in the
-/// middle, "On this page" on the right; where the pane is too narrow for
-/// those, they fold up above the page. `byline` goes under the title.
+/// A wiki page, read (see `components::ReaderFrame`): the wiki's pages down
+/// the left, the page in the middle, "On this page" on the right; where the
+/// pane is too narrow for those, they fold up above the page. `byline` goes
+/// under the title.
 #[component]
 pub(crate) fn WikiReading(view: WikiPageView, at: ReadAt, #[props(default)] byline: Option<String>) -> Element {
     let page = &view.page;
     let id = page.id;
-    let root_id = format!("wr-{id}");
     let title = page.display_title().to_owned();
     let links = wiki::link_table(&view.pages, |p| at.route(p.id).to_string());
-    let headings: Vec<Heading> = wiki::headings(&page.body).into_iter().filter(|h| h.level <= 3).collect();
     let (prev, next) = wiki::neighbors(&view.pages, id);
-    let (prev, next) = (prev.cloned(), next.cloned());
-    let has_toc = headings.len() > 1;
-
-    {
-        let root_id = root_id.clone();
-        use_effect(move || {
-            let root_id = root_id.clone();
-            spawn(async move {
-                let mut follow = document::eval(FOLLOW_JS);
-                if follow.send((root_id,)).is_err() {
-                    return;
-                }
-                while let Ok(href) = follow.recv::<String>().await {
-                    match href.parse::<Route>() {
-                        Ok(route) => {
-                            navigator().push(route);
-                        }
-                        Err(_) => {
-                            document::eval(&format!("location.href = {href:?};"));
-                        }
-                    }
-                }
-            });
-        });
-    }
+    let pager = |page: &PageSummary| PagerLink { to: at.route(page.id), title: page.display_title().to_owned() };
+    let (prev, next) = (prev.map(pager), next.map(pager));
 
     rsx! {
-        div { class: "wr", id: "{root_id}",
-            div { class: if has_toc { "wr-grid wr-has-toc" } else { "wr-grid" },
-                nav { class: "wr-side wr-side-nav", "aria-label": "Pages in this wiki",
-                    p { class: "wr-side-head", "Pages" }
-                    Contents { pages: view.pages.clone(), current: id, at }
-                }
-                article { class: "wr-article",
-                    details { class: if has_toc { "wr-fold" } else { "wr-fold wr-fold-nav-only" },
-                        summary { class: "wr-fold-summary",
-                            Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
-                            if has_toc { "Pages and contents" } else { "Pages" }
-                        }
-                        div { class: "wr-fold-body",
-                            div { class: "wr-fold-nav",
-                                p { class: "wr-side-head", "Pages" }
-                                Contents { pages: view.pages.clone(), current: id, at }
-                            }
-                            if has_toc {
-                                div { class: "wr-fold-toc",
-                                    p { class: "wr-side-head", "On this page" }
-                                    Toc { headings: headings.clone() }
+        ReaderFrame {
+            root_id: "wr-{id}",
+            nav_label: "Pages in this wiki",
+            nav_name: "Pages",
+            nav: rsx! {
+                p { class: "wr-side-head", "Pages" }
+                Contents { pages: view.pages.clone(), current: id, at }
+            },
+            headings: toc_headings(&page.body),
+            pager_label: "Previous and next pages",
+            prev,
+            next,
+            h1 { class: "wr-title", "{title}" }
+            if let Some(byline) = byline {
+                p { class: "wr-byline", "{byline}" }
+            }
+            div { class: "wr-body",
+                WikiMarkdown { source: page.body.clone(), links, empty: "This page is empty." }
+            }
+            if !view.linked_from.is_empty() {
+                section { class: "wr-backlinks",
+                    h2 { "Linked from" }
+                    ul {
+                        for from in view.linked_from.iter() {
+                            li { key: "{from.id}",
+                                Link { to: at.route(from.id),
+                                    Icon { paths: icon::PAGE, size: 14 }
+                                    span { "{from.display_title()}" }
                                 }
                             }
                         }
-                    }
-                    h1 { class: "wr-title", "{title}" }
-                    if let Some(byline) = byline {
-                        p { class: "wr-byline", "{byline}" }
-                    }
-                    div { class: "wr-body",
-                        WikiMarkdown { source: page.body.clone(), links, empty: "This page is empty." }
-                    }
-                    if !view.linked_from.is_empty() {
-                        section { class: "wr-backlinks",
-                            h2 { "Linked from" }
-                            ul {
-                                for from in view.linked_from.iter() {
-                                    li { key: "{from.id}",
-                                        Link { to: at.route(from.id),
-                                            Icon { paths: icon::PAGE, size: 14 }
-                                            span { "{from.display_title()}" }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if prev.is_some() || next.is_some() {
-                        nav { class: "wr-pager", "aria-label": "Previous and next pages",
-                            if let Some(prev) = prev {
-                                Link { class: "wr-pager-link wr-pager-prev", to: at.route(prev.id), rel: "prev",
-                                    span { class: "wr-pager-dir", "Previous" }
-                                    span { class: "wr-pager-title", "{prev.display_title()}" }
-                                }
-                            }
-                            if let Some(next) = next {
-                                Link { class: "wr-pager-link wr-pager-next", to: at.route(next.id), rel: "next",
-                                    span { class: "wr-pager-dir", "Next" }
-                                    span { class: "wr-pager-title", "{next.display_title()}" }
-                                }
-                            }
-                        }
-                    }
-                }
-                if has_toc {
-                    aside { class: "wr-side wr-side-toc", "aria-label": "On this page",
-                        p { class: "wr-side-head", "On this page" }
-                        Toc { headings }
                     }
                 }
             }
@@ -310,22 +220,6 @@ fn Contents(pages: Vec<PageSummary>, current: Uuid, at: ReadAt) -> Element {
                             "{page.display_title()}"
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-/// "On this page": the page's headings, as links that scroll to them (see
-/// `FOLLOW_JS`), indented by level.
-#[component]
-pub(crate) fn Toc(headings: Vec<Heading>) -> Element {
-    let top = headings.iter().map(|heading| heading.level).min().unwrap_or(1);
-    rsx! {
-        ul { class: "wr-toc",
-            for heading in headings {
-                li { key: "{heading.anchor}", class: "wr-toc-level-{heading.level - top}",
-                    a { href: "#{heading.anchor}", "data-jump": "true", "{heading.text}" }
                 }
             }
         }

@@ -110,6 +110,6 @@ pub async fn list(db: &PgPool, me: Uuid) -> sqlx::Result<Vec<PublicUser>> {
     .await?;
     Ok(rows
         .into_iter()
-        .map(|r| PublicUser { id: r.id, username: r.username, avatar_url: r.avatar_url })
+        .map(|r| PublicUser::new(r.id, r.username, r.avatar_url))
         .collect())
 }

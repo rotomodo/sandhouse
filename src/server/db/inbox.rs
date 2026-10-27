@@ -148,7 +148,7 @@ pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<No
                 kind: NoticeKind::from_slug(&row.kind)?,
                 board_id: row.board_id,
                 board_name: row.board_name,
-                actor: row.a_id.map(|id| PublicUser { id, username: row.a_username, avatar_url: row.a_avatar_url }),
+                actor: PublicUser::maybe(row.a_id, row.a_username, row.a_avatar_url),
                 work_item: row.w_number.zip(row.w_title),
                 meeting: row.mt_title.zip(row.occurs_at).map(|(title, occurs_at)| MeetingNotice {
                     title,

@@ -9,6 +9,7 @@ use crate::models::{
     oauth::ConnectedApp,
     token::{TokenAccess, TokenBoard},
 };
+use super::Affects;
 
 /// How long someone has to answer the consent page.
 const REQUEST_MINUTES: f64 = 10.0;
@@ -397,10 +398,7 @@ pub async fn connected_apps(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Connect
 /// Disconnects one of `user`'s apps: its grant and every token it holds go
 /// at once. False if it isn't theirs, or is gone already.
 pub async fn disconnect(db: &PgPool, user: Uuid, grant: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!("DELETE FROM oauth_grants WHERE id = $1 AND user_id = $2", grant, user)
-        .execute(db)
-        .await?;
-    Ok(result.rows_affected() == 1)
+    sqlx::query!("DELETE FROM oauth_grants WHERE id = $1 AND user_id = $2", grant, user).one(db).await
 }
 
 /// Clears out what's no use any more: sign-ins over a day old, expired

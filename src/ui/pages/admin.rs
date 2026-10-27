@@ -148,12 +148,16 @@ fn SuspendedList(suspended: Vec<(crate::models::user::PublicUser, chrono::DateTi
 #[component]
 fn SuspendedRow(id: Uuid, name: String, since: String, on_done: EventHandler<()>) -> Element {
     let mut busy = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
     let lift = move |_| {
         busy.set(true);
+        error.set(None);
         spawn(async move {
-            let _ = api::admin::unsuspend_user(id).await;
+            match api::admin::unsuspend_user(id).await {
+                Ok(()) => on_done.call(()),
+                Err(err) => error.set(Some(error_text(&err))),
+            }
             busy.set(false);
-            on_done.call(());
         });
     };
     rsx! {
@@ -161,6 +165,9 @@ fn SuspendedRow(id: Uuid, name: String, since: String, on_done: EventHandler<()>
             span { class: "blocked-who", "{name}" }
             span { class: "form-hint", "suspended {since}" }
             button { class: "button button-ghost button-small", r#type: "button", disabled: busy(), onclick: lift, "Lift suspension" }
+            if let Some(err) = error() {
+                p { class: "form-error", role: "alert", "{err}" }
+            }
         }
     }
 }

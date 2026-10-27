@@ -12,7 +12,7 @@ use crate::api::safety::ensure_not_blocked;
 use crate::server::{
     auth::session::{CurrentUser, MaybeUser},
     db,
-    error::OrInternal,
+    error::{Found, OrInternal},
     state::AppState,
 };
 #[cfg(feature = "server")]
@@ -38,8 +38,7 @@ pub async fn friendship(other: Uuid) -> Result<Option<Friendship>, HttpError> {
 pub async fn add_friend(other: Uuid) -> Result<Friendship, HttpError> {
     user.require_verified()?;
     (other != user.0.id).or_bad_request("that's you")?;
-    let exists = db::users::find_by_id(&state.db, other).await.or_internal()?.is_some();
-    exists.or_not_found("no such user")?;
+    db::users::find_by_id(&state.db, other).await.found_or("no such user")?;
     ensure_not_blocked(&state, user.0.id, other).await?;
     db::friends::request(&state.db, user.0.id, other).await.or_internal()
 }
@@ -47,8 +46,7 @@ pub async fn add_friend(other: Uuid) -> Result<Friendship, HttpError> {
 #[post("/api/friends/{other}/accept", user: CurrentUser, state: Extension<AppState>)]
 pub async fn accept_friend(other: Uuid) -> Result<Friendship, HttpError> {
     ensure_not_blocked(&state, user.0.id, other).await?;
-    let accepted = db::friends::accept(&state.db, user.0.id, other).await.or_internal()?;
-    accepted.or_not_found("no friend request from them")?;
+    db::friends::accept(&state.db, user.0.id, other).await.found_or("no friend request from them")?;
     Ok(Friendship::Friends)
 }
 

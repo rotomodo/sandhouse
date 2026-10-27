@@ -12,7 +12,7 @@ use crate::models::{safety::ReportView, user::PublicUser};
 #[cfg(feature = "server")]
 use crate::{
     models::safety::ReportStatus,
-    server::{auth::session::CurrentUser, db, error::OrInternal, state::AppState},
+    server::{auth::session::CurrentUser, db, error::{Found, OrInternal}, state::AppState},
 };
 #[cfg(feature = "server")]
 use axum::Extension;
@@ -43,8 +43,7 @@ pub async fn dismiss_report(id: Uuid) -> Result<(), HttpError> {
 #[post("/api/admin/reports/{id}/remove", user: CurrentUser, state: Extension<AppState>)]
 pub async fn remove_reported(id: Uuid) -> Result<(), HttpError> {
     ensure_admin(&user)?;
-    let report = db::reports::find(&state.db, id).await.or_internal()?;
-    let report = report.or_not_found("no such report")?;
+    let report = db::reports::find(&state.db, id).await.found_or("no such report")?;
     db::reports::remove_content(&state.db, report.target_kind, report.target_id).await.or_internal()?;
     db::reports::resolve(&state.db, id, ReportStatus::Actioned, user.0.id).await.or_internal()?;
     tracing::info!(admin = %user.0.id, report = %id, kind = ?report.target_kind, "removed reported content");
@@ -57,8 +56,7 @@ pub async fn remove_reported(id: Uuid) -> Result<(), HttpError> {
 #[post("/api/admin/reports/{id}/suspend", user: CurrentUser, state: Extension<AppState>)]
 pub async fn suspend_reported(id: Uuid) -> Result<(), HttpError> {
     ensure_admin(&user)?;
-    let report = db::reports::find(&state.db, id).await.or_internal()?;
-    let report = report.or_not_found("no such report")?;
+    let report = db::reports::find(&state.db, id).await.found_or("no such report")?;
     let subject = report.subject_id.or_not_found("that account is already gone")?;
     let suspended = db::reports::suspend(&state.db, subject).await.or_internal()?;
     suspended.or_bad_request("that account is already suspended, or is an admin")?;

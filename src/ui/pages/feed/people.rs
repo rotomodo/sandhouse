@@ -59,7 +59,7 @@ pub(super) fn PeopleList(query: FeedQuery) -> Element {
         if signed_in && !ranked && !query.is_filtered() {
             p { class: "people-note",
                 "The newest people first. "
-                Link { to: Route::AccountInfo { notice: String::new() }, "Add a bio" }
+                Link { to: Route::Account { notice: String::new() }, "Add a bio" }
                 " or post what you're after to see people like you first."
             }
         }

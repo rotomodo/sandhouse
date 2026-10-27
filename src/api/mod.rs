@@ -10,7 +10,9 @@
 //! plain `Result<T>`'s errors as 500 whatever they say, while an `HttpError`
 //! keeps its status on the wire and comes back out of the call in the
 //! browser. `or_not_found` and friends (`OrHttpError`) build them;
-//! `server::error::OrInternal` does it for database errors.
+//! `server::error::OrInternal` does it for database errors, and
+//! `server::error::Found` for a query that should have found a row (500
+//! on a database error, 404 on none).
 
 use dioxus::prelude::*;
 

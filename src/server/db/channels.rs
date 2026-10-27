@@ -11,6 +11,7 @@ use crate::models::{
     user::PublicUser,
     voice::MAX_IN_CALL,
 };
+use super::Affects;
 
 /// Oldest first.
 pub async fn list(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<Channel>> {
@@ -53,10 +54,7 @@ pub async fn create(db: &PgPool, board: Uuid, kind: ChannelKind, name: &str) -> 
 
 /// Deletes the channel and its messages. False if it isn't on `board`.
 pub async fn delete(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!("DELETE FROM board_channels WHERE board_id = $1 AND id = $2", board, id)
-        .execute(db)
-        .await?;
-    Ok(result.rows_affected() == 1)
+    sqlx::query!("DELETE FROM board_channels WHERE board_id = $1 AND id = $2", board, id).one(db).await
 }
 
 /// Up to `limit` messages, newest first, from before `before` (a message's
@@ -86,7 +84,7 @@ pub async fn messages(
         .map(|row| ChannelMessage {
             id: row.id,
             channel_id: row.channel_id,
-            author: PublicUser { id: row.user_id, username: row.username, avatar_url: row.avatar_url },
+            author: PublicUser::new(row.user_id, row.username, row.avatar_url),
             body: row.body,
             created_at: row.created_at,
         })
@@ -110,7 +108,7 @@ pub async fn send(db: &PgPool, channel: Uuid, author: Uuid, body: &str) -> sqlx:
     Ok(ChannelMessage {
         id: row.id,
         channel_id: row.channel_id,
-        author: PublicUser { id: row.user_id, username: row.username, avatar_url: row.avatar_url },
+        author: PublicUser::new(row.user_id, row.username, row.avatar_url),
         body: row.body,
         created_at: row.created_at,
     })
@@ -119,15 +117,14 @@ pub async fn send(db: &PgPool, channel: Uuid, author: Uuid, body: &str) -> sqlx:
 /// Deletes a message of `author`'s in `channel`. False if there's no such
 /// message of theirs.
 pub async fn delete_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "DELETE FROM channel_messages WHERE channel_id = $1 AND id = $2 AND author_id = $3",
         channel,
         id,
         author,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Everyone in one of the board's voice channels who's checked in lately,
@@ -149,7 +146,7 @@ pub async fn voice_members(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<VoiceMe
         .into_iter()
         .map(|row| VoiceMember {
             channel_id: row.channel_id,
-            user: PublicUser { id: row.id, username: row.username, avatar_url: row.avatar_url },
+            user: PublicUser::new(row.id, row.username, row.avatar_url),
             muted: row.muted,
             joined_at: row.joined_at,
         })
@@ -160,7 +157,7 @@ pub async fn voice_members(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<VoiceMe
 /// time, on any board). False, and nothing changes, if `MAX_IN_CALL` others
 /// are in it already. Callers check it's a voice channel.
 pub async fn join_voice(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "INSERT INTO voice_presence (user_id, channel_id)
          SELECT $1, $2
          WHERE (SELECT count(*) FROM voice_presence
@@ -173,9 +170,8 @@ pub async fn join_voice(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<
         MAX_IN_CALL as i64,
         VOICE_TIMEOUT_SECS as f64,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Whether `user` is in `channel`, as far as the board can see (checked in
@@ -199,15 +195,14 @@ pub async fn in_voice(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<bo
 /// muted. False if they're not in it (they joined another one elsewhere,
 /// say), so the browser can let go too.
 pub async fn voice_heartbeat(db: &PgPool, channel: Uuid, user: Uuid, muted: bool) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "UPDATE voice_presence SET seen_at = now(), muted = $3 WHERE user_id = $1 AND channel_id = $2",
         user,
         channel,
         muted,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }
 
 /// Takes `user` out of `channel`. Only that one: a leave that lands after

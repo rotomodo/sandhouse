@@ -34,8 +34,10 @@ use crate::{
     models::conversation::{ConversationSummary, Folder},
     ui::{
         Route,
-        components::{Avatar, Redirect, TopBar, ago},
-        error_text, sleep,
+        components::{Avatar, Redirect, RequireSignIn, TopBar, ago},
+        error_text,
+        shell::use_me,
+        sleep,
     },
 };
 
@@ -97,29 +99,39 @@ pub(crate) fn try_use_inbox() -> Option<InboxState> {
 
 #[component]
 pub fn MessagesLayout() -> Element {
+    match use_me() {
+        // Keyed, so someone else signing in in another tab starts afresh.
+        Some(me) => rsx! { MessagesLoader { key: "{me.id}", me: me.id } },
+        None => rsx! {
+            MessagesPlaceholder { RequireSignIn {} }
+        },
+    }
+}
+
+/// The signed-in user's conversations, then the page.
+#[component]
+fn MessagesLoader(me: Uuid) -> Element {
     // Resolved during server rendering, like the account pages.
-    let loaded = use_server_future(|| async {
-        let Some(me) = api::current_user().await.map_err(|err| err.to_string())? else {
-            return Ok(None);
-        };
-        let list = api::conversations::list_conversations().await.map_err(|err| error_text(&err))?;
-        Ok::<_, String>(Some((me.id, list)))
-    })?;
+    let loaded = use_server_future(|| async { api::conversations::list_conversations().await.map_err(|err| error_text(&err)) })?;
 
     match &*loaded.read() {
-        Some(Ok(Some((me, list)))) => rsx! { MessagesShell { me: *me, initial: list.clone() } },
-        state => {
-            let body = match state {
-                Some(Ok(None)) => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
-                Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load your messages: {err}" } },
-                _ => rsx! { p { class: "feed-note", "Loading…" } },
-            };
-            rsx! {
-                document::Title { "Messages · SandHouse" }
-                TopBar {}
-                div { class: "dm-page", {body} }
-            }
-        }
+        Some(Ok(list)) => rsx! { MessagesShell { me, initial: list.clone() } },
+        Some(Err(err)) => rsx! {
+            MessagesPlaceholder { p { class: "feed-note feed-error", "Couldn't load your messages: {err}" } }
+        },
+        None => rsx! {
+            MessagesPlaceholder { p { class: "feed-note", "Loading…" } }
+        },
+    }
+}
+
+/// The page until the conversations are in: `children` says why.
+#[component]
+fn MessagesPlaceholder(children: Element) -> Element {
+    rsx! {
+        document::Title { "Messages · SandHouse" }
+        TopBar {}
+        div { class: "dm-page", {children} }
     }
 }
 
@@ -257,11 +269,8 @@ fn InboxRow(summary: ConversationSummary, me: Uuid, active: bool) -> Element {
 /// list, with Requests a tab away. A row opens the conversation's page.
 #[component]
 pub(crate) fn MessagesPanel() -> Element {
-    let mut loaded = use_resource(|| async {
-        let me = api::current_user().await.map_err(|err| err.to_string())?.map(|user| user.id);
-        let list = api::conversations::list_conversations().await.map_err(|err| error_text(&err))?;
-        Ok::<_, String>((me, list))
-    });
+    let me = use_me().map(|user| user.id);
+    let mut loaded = use_resource(|| async { api::conversations::list_conversations().await.map_err(|err| error_text(&err)) });
     use_future(move || async move {
         loop {
             sleep(LIST_POLL_MS).await;
@@ -270,16 +279,18 @@ pub(crate) fn MessagesPanel() -> Element {
     });
     let mut folder = use_signal(|| Folder::Messages);
 
-    let (me, list) = match &*loaded.read() {
-        None => return rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => return rsx! { p { class: "feed-note feed-error", "Couldn't load your messages: {err}" } },
-        Some(Ok((None, _))) => return rsx! {
+    let Some(me) = me else {
+        return rsx! {
             p { class: "feed-note",
                 Link { to: Route::SignIn { error: String::new() }, "Sign in" }
                 " to see your messages."
             }
-        },
-        Some(Ok((Some(me), list))) => (*me, list.clone()),
+        };
+    };
+    let list = match &*loaded.read() {
+        None => return rsx! { p { class: "feed-note", "Loading…" } },
+        Some(Err(err)) => return rsx! { p { class: "feed-note feed-error", "Couldn't load your messages: {err}" } },
+        Some(Ok(list)) => list.clone(),
     };
     let requests = list.iter().filter(|row| row.folder == Folder::Requests).count();
     let rows: Vec<ConversationSummary> = list.into_iter().filter(|row| row.folder == folder()).collect();

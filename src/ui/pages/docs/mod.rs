@@ -1,8 +1,9 @@
 //! `/docs` and `/docs/<article>`: the help centre, articles on how to use
 //! SandHouse, for anyone, signed in or not. Each article is a Markdown file
 //! beside this one, listed in `ARTICLES`; they link to each other with
-//! `[[Article title]]`, as wiki pages do, and read like a wiki (the
-//! `wr-*` reader from `public_wiki`), with every article down the side.
+//! `[[Article title]]`, as wiki pages do, and read like a wiki (in the
+//! wikis' reader, `components::ReaderFrame`), with every article down the
+//! side.
 //!
 //! When a change makes an article wrong (a renamed button, a new setting),
 //! fix the article in the same change.
@@ -10,15 +11,10 @@
 use dioxus::prelude::*;
 
 use crate::{
-    models::wiki::{self, Heading},
+    models::wiki,
     ui::{
         Route, address,
-        components::{
-            Footer, Missing, PageMeta, TopBar,
-            icon::{self, Icon},
-            markdown::WikiMarkdown,
-        },
-        pages::public_wiki::{FOLLOW_JS, Toc},
+        components::{Footer, Missing, PageMeta, PagerLink, ReaderFrame, TopBar, markdown::WikiMarkdown, toc_headings},
     },
 };
 
@@ -220,32 +216,10 @@ pub fn DocsArticle(slug: String) -> Element {
             Footer {}
         };
     };
-    let headings: Vec<Heading> = wiki::headings(article.body).into_iter().filter(|h| h.level <= 3).collect();
-    let has_toc = headings.len() > 1;
     let at = ARTICLES.iter().position(|a| a.slug == article.slug).unwrap_or(0);
-    let prev = at.checked_sub(1).and_then(|i| ARTICLES.get(i));
-    let next = ARTICLES.get(at + 1);
-
-    // Links inside the article go through the router, and "On this page"
-    // scrolls, as in a wiki.
-    use_effect(move || {
-        spawn(async move {
-            let mut follow = document::eval(FOLLOW_JS);
-            if follow.send(("docs-reader",)).is_err() {
-                return;
-            }
-            while let Ok(href) = follow.recv::<String>().await {
-                match href.parse::<Route>() {
-                    Ok(route) => {
-                        navigator().push(route);
-                    }
-                    Err(_) => {
-                        document::eval(&format!("location.href = {href:?};"));
-                    }
-                }
-            }
-        });
-    });
+    let pager = |article: &Article| PagerLink { to: Route::DocsArticle { slug: article.slug.to_owned() }, title: article.title.to_owned() };
+    let prev = at.checked_sub(1).and_then(|i| ARTICLES.get(i)).map(pager);
+    let next = ARTICLES.get(at + 1).map(pager);
 
     rsx! {
         PageMeta {
@@ -256,58 +230,24 @@ pub fn DocsArticle(slug: String) -> Element {
         }
         TopBar {}
         main { class: "wr-public docs-article",
-            div { class: "wr", id: "docs-reader",
-                div { class: if has_toc { "wr-grid wr-has-toc" } else { "wr-grid" },
-                    nav { class: "wr-side wr-side-nav", "aria-label": "Help articles",
-                        Contents { current: article.slug }
-                    }
-                    article { class: "wr-article",
-                        details { class: if has_toc { "wr-fold" } else { "wr-fold wr-fold-nav-only" },
-                            summary { class: "wr-fold-summary",
-                                Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
-                                if has_toc { "Articles and contents" } else { "Articles" }
-                            }
-                            div { class: "wr-fold-body",
-                                div { class: "wr-fold-nav",
-                                    Contents { current: article.slug }
-                                }
-                                if has_toc {
-                                    div { class: "wr-fold-toc",
-                                        p { class: "wr-side-head", "On this page" }
-                                        Toc { headings: headings.clone() }
-                                    }
-                                }
-                            }
-                        }
-                        p { class: "docs-crumb",
-                            Link { to: Route::Docs {}, "Help" }
-                            " / {article.section.label()}"
-                        }
-                        h1 { class: "wr-title", "{article.title}" }
-                        div { class: "wr-body",
-                            WikiMarkdown { source: article.body, links: links() }
-                        }
-                        nav { class: "wr-pager", "aria-label": "Previous and next articles",
-                            if let Some(prev) = prev {
-                                Link { class: "wr-pager-link wr-pager-prev", to: Route::DocsArticle { slug: prev.slug.to_owned() }, rel: "prev",
-                                    span { class: "wr-pager-dir", "Previous" }
-                                    span { class: "wr-pager-title", "{prev.title}" }
-                                }
-                            }
-                            if let Some(next) = next {
-                                Link { class: "wr-pager-link wr-pager-next", to: Route::DocsArticle { slug: next.slug.to_owned() }, rel: "next",
-                                    span { class: "wr-pager-dir", "Next" }
-                                    span { class: "wr-pager-title", "{next.title}" }
-                                }
-                            }
-                        }
-                    }
-                    if has_toc {
-                        aside { class: "wr-side wr-side-toc", "aria-label": "On this page",
-                            p { class: "wr-side-head", "On this page" }
-                            Toc { headings }
-                        }
-                    }
+            // Links inside the article go through the router, and "On this
+            // page" scrolls, as in a wiki.
+            ReaderFrame {
+                root_id: "docs-reader",
+                nav_label: "Help articles",
+                nav_name: "Articles",
+                nav: rsx! { Contents { current: article.slug } },
+                headings: toc_headings(article.body),
+                pager_label: "Previous and next articles",
+                prev,
+                next,
+                p { class: "docs-crumb",
+                    Link { to: Route::Docs {}, "Help" }
+                    " / {article.section.label()}"
+                }
+                h1 { class: "wr-title", "{article.title}" }
+                div { class: "wr-body",
+                    WikiMarkdown { source: article.body, links: links() }
                 }
             }
         }

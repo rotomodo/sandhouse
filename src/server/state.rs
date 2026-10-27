@@ -20,7 +20,8 @@ use crate::{
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
-    /// Where browsers reach us (PUBLIC_URL), for links in emails.
+    /// Where browsers reach us (PUBLIC_URL), without a trailing `/`; see
+    /// `url` for links to a page.
     pub public_url: String,
     /// `None` when Google sign-in isn't configured.
     pub google: Option<Arc<Google>>,
@@ -50,6 +51,15 @@ pub struct AppState {
     /// The STUN and TURN servers voice calls use (VOICE_STUN_URLS and
     /// VOICE_TURN_*; see `server::voice::ice_servers_from_env`).
     pub ice_servers: Arc<Vec<IceServer>>,
+}
+
+impl AppState {
+    /// The absolute address of `path` (which starts with `/`) on this site,
+    /// for links that leave the browser: emails, OAuth metadata, sitemaps.
+    pub fn url(&self, path: &str) -> String {
+        debug_assert!(path.is_empty() || path.starts_with('/'), "path {path:?} must start with /");
+        format!("{}{path}", self.public_url)
+    }
 }
 
 // Lets PrivateCookieJar find the key in the state.

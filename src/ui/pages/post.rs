@@ -26,6 +26,7 @@ use crate::{
         },
         address, error_text,
         pages::{FeedQuery, use_feed_memory},
+        shell::use_me,
     },
 };
 
@@ -39,8 +40,6 @@ struct Loaded {
     comments: Vec<Comment>,
     /// The post's board in full, if it has one and it loaded.
     board: Option<Board>,
-    /// Who's signed in.
-    me: Option<Uuid>,
 }
 
 #[component]
@@ -56,8 +55,7 @@ pub fn PostPage(id: Uuid) -> Element {
             Some(board) => api::boards::board_preview(board.id).await.ok(),
             None => None,
         };
-        let me = api::current_user().await.ok().flatten().map(|user| user.id);
-        Ok::<_, (bool, String)>(Loaded { post, comments, board, me })
+        Ok::<_, (bool, String)>(Loaded { post, comments, board })
     }))?;
 
     let body = match &*loaded.read() {
@@ -85,7 +83,8 @@ pub fn PostPage(id: Uuid) -> Element {
 
 #[component]
 fn PostDetail(loaded: Loaded) -> Element {
-    let Loaded { post, comments, board, me } = loaded;
+    let Loaded { post, comments, board } = loaded;
+    let me = use_me().map(|user| user.id);
     let author = post.author.display_name().to_owned();
     let profile = Route::Profile { handle: post.author.handle() };
     // Its picture, or else its board's, for link previews.

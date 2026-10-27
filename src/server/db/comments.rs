@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::models::{post::Comment, user::PublicUser};
+use super::Affects;
 
 struct CommentRow {
     id: Uuid,
@@ -19,11 +20,7 @@ impl From<CommentRow> for Comment {
         Comment {
             id: row.id,
             post_id: row.post_id,
-            author: PublicUser {
-                id: row.author_id,
-                username: row.author_username,
-                avatar_url: row.author_avatar_url,
-            },
+            author: PublicUser::new(row.author_id, row.author_username, row.author_avatar_url),
             body: row.body,
             created_at: row.created_at,
             updated_at: row.updated_at,
@@ -78,13 +75,12 @@ pub async fn create(db: &PgPool, post: Uuid, author: Uuid, body: &str) -> sqlx::
 /// Deletes a comment if `user` wrote it or wrote the post it's on (authors
 /// moderate their own threads). False if neither, or if it doesn't exist.
 pub async fn delete(db: &PgPool, id: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    let result = sqlx::query!(
+    sqlx::query!(
         "DELETE FROM post_comments c USING posts p
          WHERE c.id = $1 AND p.id = c.post_id AND (c.author_id = $2 OR p.author_id = $2)",
         id,
         user,
     )
-    .execute(db)
-    .await?;
-    Ok(result.rows_affected() == 1)
+    .one(db)
+    .await
 }

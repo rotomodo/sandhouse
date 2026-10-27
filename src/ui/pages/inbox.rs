@@ -15,7 +15,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, BoardTile, Footer, Redirect, TopBar, ago,
+            Avatar, BoardTile, Footer, RequireSignIn, TopBar, ago,
             icon::{self, Icon},
         },
         error_text,
@@ -27,19 +27,12 @@ use crate::{
 
 #[component]
 pub fn InboxPage() -> Element {
-    let me = use_server_future(|| async { api::current_user().await.ok().flatten().map(|user| user.id) })?;
-    let signed_in = me.read().as_ref().map(Option::is_some);
-
     rsx! {
         document::Title { "Inbox · SandHouse" }
         TopBar {}
         main { class: "inbox-page",
             h1 { "Inbox" }
-            match signed_in {
-                Some(false) => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
-                Some(true) => rsx! { InboxFeedView { compact: false } },
-                None => rsx! { p { class: "feed-note", "Loading…" } },
-            }
+            RequireSignIn { InboxFeedView { compact: false } }
         }
         Footer {}
     }
