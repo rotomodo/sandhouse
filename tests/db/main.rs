@@ -31,6 +31,7 @@ mod password_resets;
 mod posts;
 mod roles;
 mod safety;
+mod sitemap;
 mod spaces;
 mod study;
 mod users;

@@ -28,6 +28,7 @@ pub use board::{
 };
 pub use boards::Boards;
 pub use docs::{Docs, DocsArticle};
+pub(crate) use docs::slugs as help_slugs;
 pub use feed::{Feed, FeedQuery, FeedView};
 pub(crate) use feed::{provide_feed_memory, use_feed_memory};
 pub use inbox::InboxPage;

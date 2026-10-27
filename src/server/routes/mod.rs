@@ -3,7 +3,7 @@
 //! `/` (a redirect to your last board or Discover), avatar uploads, and
 //! serving uploaded images (post and board pictures) and link icons, and
 //! the MCP endpoint (`server::mcp`) and OAuth for its clients
-//! (`server::oauth`).
+//! (`server::oauth`), and `robots.txt` and the sitemap for search engines.
 use axum::{
     Router,
     http::{HeaderValue, header},
@@ -21,11 +21,14 @@ pub mod health;
 pub mod home;
 pub mod link_icons;
 pub mod post_images;
+pub mod seo;
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(home::home))
         .route("/api/health", get(health::health))
+        .route("/robots.txt", get(seo::robots))
+        .route("/sitemap.xml", get(seo::sitemap))
         .nest("/api/auth", auth::router())
         .merge(account::router())
         .merge(post_images::router())

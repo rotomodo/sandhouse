@@ -20,17 +20,13 @@ use crate::{
     ui::{
         Route,
         components::{
-            Footer, PrintButton, TopBar,
+            DESCRIPTION_CHARS, Footer, Missing, PageMeta, PrintButton, TopBar,
             icon::{self, Icon},
             markdown::WikiMarkdown,
         },
-        error_text,
+        address, error_text,
     },
 };
-
-/// How long a page's description (for search results and link previews)
-/// can be.
-const DESCRIPTION_CHARS: usize = 150;
 
 /// `/w/<space>`: the wiki's first page.
 #[component]
@@ -68,7 +64,7 @@ fn PublicReader(space: Uuid, page: Option<Uuid>) -> Element {
         None => rsx! { p { class: "feed-note", "Loading…" } },
         Some(Ok((wiki, view))) => rsx! { PublicView { key: "{space}-{page:?}", wiki: wiki.clone(), view: view.clone() } },
         Some(Err((true, _))) => rsx! {
-            document::Title { "Not found · SandHouse" }
+            Missing { title: "Not found · SandHouse" }
             div { class: "wk-empty",
                 span { class: "wk-empty-icon", Icon { paths: icon::WIKI, size: 24 } }
                 h2 { "This wiki isn't here" }
@@ -112,20 +108,19 @@ fn PublicView(wiki: Wiki, view: Option<WikiPageView>) -> Element {
             Some(view) => {
                 let page_title = view.page.display_title().to_owned();
                 let description = wiki::excerpt(&view.page.body, DESCRIPTION_CHARS);
+                // The page's own address, also when it's open at the wiki's
+                // (its first page).
+                let path = address(&Route::PublicWikiPage { space, page: view.page.id });
                 // A date, not "3h ago": the same on the server as in the
                 // browser, and it's what readers outside the board want.
                 let updated = format!("Last updated {}", view.page.updated_at.format("%B %-d, %Y"));
                 rsx! {
-                    document::Title { "{page_title} · {title}" }
-                    if !description.is_empty() {
-                        document::Meta { name: "description", content: "{description}" }
-                    }
-                    document::Meta { property: "og:title", content: "{page_title} · {title}" }
+                    PageMeta { title: "{page_title} · {title}", description, path, kind: "article" }
                     WikiReading { view, at: ReadAt::Public(space), byline: updated }
                 }
             }
             None => rsx! {
-                document::Title { "{title}" }
+                PageMeta { title: "{title}", path: address(&Route::PublicWiki { space }), noindex: true }
                 div { class: "wk-empty",
                     span { class: "wk-empty-icon", Icon { paths: icon::WIKI, size: 24 } }
                     h2 { "Nothing here yet" }

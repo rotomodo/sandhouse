@@ -1,0 +1,60 @@
+//! What `/sitemap.xml` lists (`routes::seo`): what anyone may read without
+//! signing in, with when it last changed. Each list follows the rules of
+//! the page it links to, so the sitemap never names a page that would say
+//! "not here".
+use chrono::{DateTime, Utc};
+use sqlx::{PgPool, types::Uuid};
+
+/// Most of each kind listed, newest first. Together they stay under a
+/// sitemap file's 50,000 URLs; past that it needs splitting into an index.
+const MOST: i64 = 15_000;
+
+pub struct Public {
+    /// Public boards: their overview is open to anyone.
+    pub boards: Vec<(Uuid, DateTime<Utc>)>,
+    /// Open posts by accounts that aren't suspended, as on Discover.
+    /// Closed ones still open by link, but aren't worth sending people to.
+    pub posts: Vec<(Uuid, DateTime<Utc>)>,
+    /// Pages of public wikis, as `(wiki, page, updated)`; neither in the
+    /// trash.
+    pub wiki_pages: Vec<(Uuid, Uuid, DateTime<Utc>)>,
+}
+
+pub async fn public(db: &PgPool) -> sqlx::Result<Public> {
+    let boards = sqlx::query!(
+        "SELECT id, updated_at FROM boards WHERE visibility = 'public' ORDER BY updated_at DESC LIMIT $1",
+        MOST,
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .map(|row| (row.id, row.updated_at))
+    .collect();
+
+    let posts = sqlx::query!(
+        "SELECT p.id, p.updated_at FROM posts p JOIN users u ON u.id = p.author_id
+         WHERE p.status = 'open' AND u.suspended_at IS NULL
+         ORDER BY p.updated_at DESC LIMIT $1",
+        MOST,
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .map(|row| (row.id, row.updated_at))
+    .collect();
+
+    let wiki_pages = sqlx::query!(
+        r#"SELECT p.space_id AS "space_id!", p.id, p.updated_at
+           FROM board_pages p JOIN spaces s ON s.id = p.space_id
+           WHERE s.kind = 'wiki' AND s.is_public AND s.trashed_at IS NULL AND p.trashed_at IS NULL
+           ORDER BY p.updated_at DESC LIMIT $1"#,
+        MOST,
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .map(|row| (row.space_id, row.id, row.updated_at))
+    .collect();
+
+    Ok(Public { boards, posts, wiki_pages })
+}

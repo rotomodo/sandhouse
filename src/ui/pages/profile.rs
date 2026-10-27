@@ -7,14 +7,14 @@ use uuid::Uuid;
 
 use crate::{
     api,
-    models::{safety::ReportTarget, user::Profile as ProfileData},
+    models::{safety::ReportTarget, user::Profile as ProfileData, wiki},
     ui::{
         Route,
         components::{
-            Avatar, BlockButton, Footer, FriendButton, PostCard, ProfileCard, ProfileLinks, ReportButton, TopBar,
-            joined,
+            Avatar, BlockButton, DESCRIPTION_CHARS, Footer, FriendButton, Missing, PageMeta, PostCard, ProfileCard, ProfileLinks,
+            ReportButton, TopBar, joined,
         },
-        error_text,
+        address, error_text,
         pages::FeedQuery,
     },
 };
@@ -36,7 +36,7 @@ pub fn Profile(handle: String) -> Element {
         None => rsx! { p { class: "feed-note", "Loading…" } },
         Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load this profile: {err}" } },
         Some(Ok(None)) => rsx! {
-            document::Title { "No such person · SandHouse" }
+            Missing { title: "No such person · SandHouse" }
             div { class: "feed-empty",
                 p { "Nobody here goes by that name." }
                 Link { to: Route::Feed { query: FeedQuery::default() }, "Back to the feed" }
@@ -66,8 +66,19 @@ fn PublicProfile(profile: ProfileData, mine: bool, signed_in: bool) -> Element {
     let mut changed = use_signal(|| None::<bool>);
     let blocked = changed().or_else(|| *loaded.read()).unwrap_or(false);
 
+    let description = match profile.bio.as_deref().map(str::trim) {
+        Some(bio) if !bio.is_empty() => wiki::excerpt(bio, DESCRIPTION_CHARS),
+        _ => format!("{name} on SandHouse: their posts and the boards they're on."),
+    };
+
     rsx! {
-        document::Title { "{name} · SandHouse" }
+        PageMeta {
+            title: "{name} · SandHouse",
+            description,
+            path: address(&Route::Profile { handle: profile.user.handle() }),
+            image: profile.user.avatar_url.clone(),
+            kind: "profile",
+        }
         ProfileCard {
             avatar: rsx! {
                 Avatar { user_id: profile.user.id, url: profile.user.avatar_url.clone(), size: 96 }

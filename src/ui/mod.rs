@@ -237,17 +237,53 @@ impl Route {
     }
 }
 
+/// A route's address as its page gives it to search engines: without the
+/// empty `?` the router leaves on routes with an optional query.
+fn address(route: &Route) -> String {
+    let path = route.to_string();
+    path.strip_suffix('?').map(str::to_owned).unwrap_or(path)
+}
+
+/// The addresses of what anyone may read, for the sitemap
+/// (`server::routes::seo`). Made by the router like every link, so they're
+/// the same as the canonical address each of those pages gives.
+pub mod public_paths {
+    use uuid::Uuid;
+
+    use super::{Route, address, pages::{FeedQuery, help_slugs}};
+
+    pub fn board(id: Uuid) -> String {
+        address(&Route::BoardPage { id })
+    }
+
+    pub fn post(id: Uuid) -> String {
+        address(&Route::PostPage { id })
+    }
+
+    pub fn wiki_page(space: Uuid, page: Uuid) -> String {
+        address(&Route::PublicWikiPage { space, page })
+    }
+
+    /// What's always there: Discover, the help centre and its articles,
+    /// the policies.
+    pub fn fixed() -> Vec<String> {
+        let mut paths = vec![address(&Route::Feed { query: FeedQuery::default() }), address(&Route::Docs {})];
+        paths.extend(help_slugs().map(|slug| address(&Route::DocsArticle { slug: slug.to_owned() })));
+        paths.extend([address(&Route::Privacy {}), address(&Route::Terms {})]);
+        paths
+    }
+}
+
 /// Latin Modern Math (GUST Font License), as pulldown-latex suggests.
 const MATH_FONT: Asset = asset!("/assets/fonts/latinmodern-math.woff2");
 
 #[component]
 pub fn App() -> Element {
+    components::use_site_url_provider();
     rsx! {
+        // Pages give their own description (`components::PageMeta`); one
+        // here would be a second.
         document::Title { {TAGLINE} }
-        document::Meta {
-            name: "description",
-            content: "Find collaborators and build something great.",
-        }
         // The tab icon: the brand's ant, dark or light to suit the browser.
         document::Link { rel: "icon", r#type: "image/svg+xml", href: components::LOGO }
         for href in STYLESHEETS {

@@ -97,7 +97,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, BoardTile, Footer, NewBoardLink, TopBar,
+            Avatar, BoardTile, Footer, Missing, NewBoardLink, TopBar,
             icon::{self, Icon},
         },
         error_text, keyed,
@@ -326,7 +326,7 @@ fn BoardLoader(id: Uuid) -> Element {
         },
         Some(Err((true, _))) => rsx! {
             TopBar {}
-            document::Title { "No such board · SandHouse" }
+            Missing { title: "No such board · SandHouse" }
             main { class: "board-page",
                 div { class: "feed-empty",
                     p { "There's no board here. It may have been deleted." }

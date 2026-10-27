@@ -30,6 +30,9 @@ second doc of a new kind shows up.
     reviewing reports, suspending accounts, and what blocking covers.
   - [CI and deploying](guides/ci-and-deploy.md): what CI checks, the
     production image it pushes to GHCR, and running that image.
+  - [Search engines](guides/search-engines.md): page titles,
+    descriptions and canonical addresses, 404s, robots.txt and the
+    sitemap, and what a new public page needs.
 
 When you add a doc, link it here.
 

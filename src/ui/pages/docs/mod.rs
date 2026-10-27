@@ -12,9 +12,9 @@ use dioxus::prelude::*;
 use crate::{
     models::wiki::{self, Heading},
     ui::{
-        Route,
+        Route, address,
         components::{
-            Footer, TopBar,
+            Footer, Missing, PageMeta, TopBar,
             icon::{self, Icon},
             markdown::WikiMarkdown,
         },
@@ -145,6 +145,11 @@ const ARTICLES: &[Article] = &[
     },
 ];
 
+/// Every article's slug, for the sitemap.
+pub(crate) fn slugs() -> impl Iterator<Item = &'static str> {
+    ARTICLES.iter().map(|article| article.slug)
+}
+
 fn find(slug: &str) -> Option<&'static Article> {
     ARTICLES.iter().find(|article| article.slug == slug)
 }
@@ -164,8 +169,11 @@ fn links() -> Vec<(String, String)> {
 #[component]
 pub fn Docs() -> Element {
     rsx! {
-        document::Title { "Help · SandHouse" }
-        document::Meta { name: "description", content: "How to use SandHouse: boards, spaces, roles, and connecting AI assistants." }
+        PageMeta {
+            title: "Help · SandHouse",
+            description: "How to use SandHouse: boards, spaces, roles, and connecting AI assistants.",
+            path: address(&Route::Docs {}),
+        }
         TopBar {}
         main { class: "docs-index",
             header { class: "docs-index-head",
@@ -200,7 +208,7 @@ pub fn Docs() -> Element {
 pub fn DocsArticle(slug: String) -> Element {
     let Some(article) = find(&slug) else {
         return rsx! {
-            document::Title { "Not found · SandHouse help" }
+            Missing { title: "Not found · SandHouse help" }
             TopBar {}
             main { class: "docs-index",
                 h1 { "No such article" }
@@ -240,8 +248,12 @@ pub fn DocsArticle(slug: String) -> Element {
     });
 
     rsx! {
-        document::Title { "{article.title} · SandHouse help" }
-        document::Meta { name: "description", content: "{article.summary}" }
+        PageMeta {
+            title: "{article.title} · SandHouse help",
+            description: article.summary,
+            path: address(&Route::DocsArticle { slug: article.slug.to_owned() }),
+            kind: "article",
+        }
         TopBar {}
         main { class: "wr-public docs-article",
             div { class: "wr", id: "docs-reader",

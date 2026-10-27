@@ -28,19 +28,28 @@ use crate::{
     ui::{
         Route,
         components::{
-            Dropdown, DropdownLink, DropdownSeparator, Footer, PostCard, SearchBox, TopBar,
+            DESCRIPTION, Dropdown, DropdownLink, DropdownSeparator, Footer, PageMeta, PostCard, SearchBox, TAGLINE, TopBar,
             icon::{self, Icon},
         },
-        history,
-        keyed,
+        address, history, keyed,
     },
 };
 
 #[component]
 pub fn Feed(query: FeedQuery) -> Element {
     let people = query.view == FeedView::People;
+    // A kind or the people view is a page worth finding; a search isn't,
+    // so it's left out of results and points at Discover without it.
+    let searched = !query.text.trim().is_empty();
+    let unsearched = FeedQuery { text: String::new(), ..query.clone() };
 
     rsx! {
+        PageMeta {
+            title: TAGLINE,
+            description: DESCRIPTION,
+            path: address(&Route::Feed { query: unsearched }),
+            noindex: searched,
+        }
         TopBar {}
         DiscoverBar { query: query.clone() }
         main { class: if people { "feed feed-people" } else { "feed" },

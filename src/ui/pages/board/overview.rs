@@ -19,14 +19,15 @@ use crate::{
         board::{Board, JoinRequest, Permission, Visibility},
         channel::ChannelKind,
         user::PublicUser,
+        wiki,
     },
     ui::{
         Route,
         components::{
-            Avatar, BackButton, BoardTile, JoinButton, ago,
+            Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, JoinButton, PageMeta, ago,
             icon::{self, Icon},
         },
-        error_text,
+        address, error_text,
         history::use_trail,
         pages::FeedQuery,
         shell::use_my_boards,
@@ -83,8 +84,22 @@ pub(super) fn BoardView(board: Board) -> Element {
         my_boards.refresh();
     };
 
+    // Private boards show outsiders only a name, and aren't for results.
+    let description = match board.description.trim() {
+        "" => format!("{}, a board on SandHouse started by {owner}.", board.name),
+        text => wiki::excerpt(text, DESCRIPTION_CHARS),
+    };
+
     rsx! {
-        document::Title { "{board.name} · SandHouse" }
+        // Inside the board, non-members see this whatever they opened, so
+        // it's always the overview's address.
+        PageMeta {
+            title: "{board.name} · SandHouse",
+            description,
+            path: address(&Route::BoardPage { id: board.id }),
+            image: board.look.image_url.clone(),
+            noindex: board.visibility == Visibility::Private,
+        }
         if came_in {
             BackButton { fallback: Route::Feed { query: FeedQuery::default() } }
         }

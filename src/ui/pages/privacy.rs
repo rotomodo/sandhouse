@@ -4,14 +4,21 @@
 
 use dioxus::prelude::*;
 
-use crate::ui::components::{Footer, Markdown, TopBar};
+use crate::ui::{
+    Route, address,
+    components::{Footer, Markdown, PageMeta, TopBar},
+};
 
 const POLICY: &str = include_str!("privacy.md");
 
 #[component]
 pub fn Privacy() -> Element {
     rsx! {
-        document::Title { "Privacy policy · SandHouse" }
+        PageMeta {
+            title: "Privacy policy · SandHouse",
+            description: "What SandHouse collects when you use it, who can see it, and how long it's kept.",
+            path: address(&Route::Privacy {}),
+        }
         TopBar {}
         main { class: "legal-page",
             Markdown { source: POLICY }

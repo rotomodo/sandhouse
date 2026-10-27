@@ -39,9 +39,7 @@ pub async fn state() -> anyhow::Result<AppState> {
     sqlx::migrate!("./migrations").run(&db).await?;
     tracing::info!("migrations applied");
 
-    // Where browsers reach us (nginx in dev); Google redirects back here, and
-    // email links point here.
-    let public_url = env::var("PUBLIC_URL").unwrap_or_else(|_| "http://localhost:8035".to_string());
+    let public_url = public_url();
 
     auth::password::warm_up();
 
@@ -67,6 +65,13 @@ pub async fn state() -> anyhow::Result<AppState> {
         ice_servers: Arc::new(voice::ice_servers_from_env()),
         public_url,
     })
+}
+
+/// Where browsers reach us (`PUBLIC_URL`; nginx in dev). Google redirects
+/// back here, email links point here, and pages give it to search engines
+/// as their address (`ui::components::seo`).
+pub fn public_url() -> String {
+    env::var("PUBLIC_URL").unwrap_or_else(|_| "http://localhost:8035".to_string())
 }
 
 /// Deletes events past their retention, and OAuth leftovers (abandoned
@@ -115,19 +120,25 @@ fn spawn_meeting_reminders(db: sqlx::PgPool) {
 /// `Extension`.
 pub fn router(app: Router, state: AppState) -> Router {
     app.merge(routes::router().with_state(state.clone()))
-        .layer(axum::middleware::from_fn(no_framing_oauth))
+        .layer(axum::middleware::from_fn(security_headers))
         .layer(Extension(state))
         .layer(TraceLayer::new_for_http())
 }
 
-/// The OAuth pages (`/oauth/authorize`, the consent page) can't be shown in
-/// another site's frame, where a click could be tricked into "Allow".
-async fn no_framing_oauth(request: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+/// Headers on every response: HTTPS only from now on (browsers ignore it
+/// over plain HTTP, so dev is unaffected), no guessing content types, and
+/// only our origin in the referrer other sites see. The OAuth pages
+/// (`/oauth/authorize`, the consent page) also can't be shown in another
+/// site's frame, where a click could be tricked into "Allow".
+async fn security_headers(request: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
     use axum::http::{HeaderValue, header};
     let oauth = request.uri().path().starts_with("/oauth/");
     let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.entry(header::STRICT_TRANSPORT_SECURITY).or_insert(HeaderValue::from_static("max-age=31536000"));
+    headers.entry(header::X_CONTENT_TYPE_OPTIONS).or_insert(HeaderValue::from_static("nosniff"));
+    headers.entry(header::REFERRER_POLICY).or_insert(HeaderValue::from_static("strict-origin-when-cross-origin"));
     if oauth {
-        let headers = response.headers_mut();
         headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
         headers.entry(header::CONTENT_SECURITY_POLICY).or_insert(HeaderValue::from_static("frame-ancestors 'none'"));
     }

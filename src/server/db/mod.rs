@@ -29,6 +29,7 @@ pub mod posts;
 pub mod reports;
 pub mod responses;
 pub mod sessions;
+pub mod sitemap;
 pub mod spaces;
 pub mod study;
 pub mod users;

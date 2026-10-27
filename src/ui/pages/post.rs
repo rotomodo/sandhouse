@@ -16,14 +16,15 @@ use crate::{
         board::Board,
         post::{Comment, Post, PostStatus},
         safety::ReportTarget,
+        wiki,
     },
     ui::{
         Route,
         components::{
-            Avatar, BackButton, BoardTile, Footer, JoinButton, ReportButton, TopBar, ago,
+            Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, Footer, JoinButton, Missing, PageMeta, ReportButton, TopBar, ago,
             icon::{self, Icon},
         },
-        error_text,
+        address, error_text,
         pages::{FeedQuery, use_feed_memory},
     },
 };
@@ -62,7 +63,7 @@ pub fn PostPage(id: Uuid) -> Element {
     let body = match &*loaded.read() {
         None => rsx! { p { class: "feed-note", "Loading…" } },
         Some(Err((true, _))) => rsx! {
-            document::Title { "Post not found · SandHouse" }
+            Missing { title: "Post not found · SandHouse" }
             div { class: "feed-empty",
                 p { "This post isn't here. It may have been deleted." }
             }
@@ -87,9 +88,17 @@ fn PostDetail(loaded: Loaded) -> Element {
     let Loaded { post, comments, board, me } = loaded;
     let author = post.author.display_name().to_owned();
     let profile = Route::Profile { handle: post.author.handle() };
+    // Its picture, or else its board's, for link previews.
+    let image = post.image_url.clone().or_else(|| post.board.as_ref().and_then(|board| board.image_url.clone()));
 
     rsx! {
-        document::Title { "{post.title} · SandHouse" }
+        PageMeta {
+            title: "{post.title} · SandHouse",
+            description: wiki::excerpt(&post.body, DESCRIPTION_CHARS),
+            path: address(&Route::PostPage { id: post.id }),
+            image,
+            kind: "article",
+        }
         article { class: "card post-full",
             if let Some(url) = &post.image_url {
                 img { class: "post-full-image", src: "{url}", alt: "" }
