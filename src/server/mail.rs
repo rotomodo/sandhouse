@@ -1,12 +1,12 @@
-//! Outgoing email over SMTP: Resend in prod, Mailpit in dev (see
-//! build/dev/docker-compose.yml), or nothing, in which case callers log what
-//! they would have sent.
+//! Outgoing email (plain text, with an HTML copy) over SMTP: Resend in
+//! prod, Mailpit in dev (see build/dev/docker-compose.yml), or nothing, in
+//! which case callers log what they would have sent.
 
 use std::{env, sync::Arc};
 
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
-    message::{Mailbox, header::ContentType},
+    message::{Mailbox, MultiPart},
     transport::smtp::authentication::Credentials,
 };
 
@@ -60,7 +60,7 @@ impl Mailer {
         Ok(Self { transport: builder.build(), from: from.parse()? })
     }
 
-    /// Sends a plain-text email in the background: a slow or failing SMTP
+    /// Sends an email in the background: a slow or failing SMTP
     /// server never holds up the request that asked for it. Failures go to
     /// the log.
     pub fn send(self: &Arc<Self>, to: &str, subject: &str, body: String) {
@@ -94,9 +94,87 @@ impl Mailer {
         if let Some(reply_to) = reply_to {
             builder = builder.reply_to(reply_to.parse()?);
         }
-        Ok(builder
-            .subject(subject)
-            .header(ContentType::TEXT_PLAIN)
-            .body(body)?)
+        let html = html(&body);
+        Ok(builder.subject(subject).multipart(MultiPart::alternative_plain_html(body, html))?)
+    }
+}
+
+/// The HTML half of each email, made from its plain text: escaped, blank
+/// lines as paragraphs, web addresses as links. Spam filters mark down
+/// text-only mail, and this way each email is written once.
+fn html(text: &str) -> String {
+    let paragraphs: String = text
+        .replace("\r\n", "\n")
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|paragraph| !paragraph.is_empty())
+        .map(|paragraph| {
+            let lines: Vec<String> = paragraph.lines().map(linkify).collect();
+            format!("<p>{}</p>\n", lines.join("<br>\n"))
+        })
+        .collect();
+    format!(
+        "<!doctype html>\n\
+         <html><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width\"></head>\n\
+         <body style=\"margin:0;padding:24px 16px;color:#1b1c1f;font:16px/1.5 -apple-system,\
+         'Segoe UI',Roboto,Helvetica,Arial,sans-serif\">\n\
+         <div style=\"max-width:560px;margin:0 auto;overflow-wrap:anywhere\">\n\
+         {paragraphs}</div>\n</body></html>\n"
+    )
+}
+
+/// One line, escaped, with each http(s) address made a link.
+fn linkify(line: &str) -> String {
+    line.split(' ')
+        .map(|word| {
+            let escaped = escape(word);
+            if word.starts_with("https://") || word.starts_with("http://") {
+                format!("<a href=\"{escaped}\" style=\"color:#2563eb\">{escaped}</a>")
+            } else {
+                escaped
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::html;
+
+    #[test]
+    fn html_has_paragraphs_and_links() {
+        let html = html("Hi,\n\nOpen this link:\n\nhttps://sandhouse.app/verify?token=a&b=c\n\nSandHouse\n");
+        assert!(html.contains("<p>Hi,</p>"));
+        assert!(html.contains(
+            "<a href=\"https://sandhouse.app/verify?token=a&amp;b=c\" style=\"color:#2563eb\">\
+             https://sandhouse.app/verify?token=a&amp;b=c</a>"
+        ));
+        assert!(html.contains("<p>SandHouse</p>"));
+    }
+
+    #[test]
+    fn html_escapes_what_people_write() {
+        let html = html("From: a@b.c\nSent.\n\n<script>alert('x')</script> & \"javascript:x\"");
+        assert!(html.contains("<p>From: a@b.c<br>\nSent.</p>"));
+        assert!(html.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;javascript:x&quot;"));
+        assert!(!html.contains("<script>"));
+        assert!(!html.contains("<a "));
     }
 }
