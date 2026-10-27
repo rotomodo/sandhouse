@@ -15,7 +15,7 @@ use crate::{
     },
     ui::{
         Route,
-        components::{Avatar, ago},
+        components::{Avatar, ErrorLine, ago, use_mutation},
         error_text,
         pages::board::use_board,
     },
@@ -66,35 +66,21 @@ pub(super) fn Posts() -> Element {
 #[component]
 fn PostRow(board: Uuid, post: BoardPost, on_change: EventHandler<()>) -> Element {
     let ctx = use_board();
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let action = use_mutation();
+    let failed = |err: HttpError| Some(capitalized(&error_text(&err)));
     let id = post.id;
     let can_unlink = ctx.can(Permission::Settings);
     let author = post.author.display_name().to_owned();
 
     let unlink = move |_| {
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::boards::unlink_board_post(board, id).await {
-                Ok(()) => on_change.call(()),
-                Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-            }
-            busy.set(false);
-        });
+        action.clear();
+        action.run_with(api::boards::unlink_board_post(board, id), move |()| on_change.call(()), failed);
     };
     let open = post.open;
     let toggle = move |_| {
-        busy.set(true);
-        error.set(None);
+        action.clear();
         let status = if open { PostStatus::Closed } else { PostStatus::Open };
-        spawn(async move {
-            match api::posts::set_post_status(id, status).await {
-                Ok(()) => on_change.call(()),
-                Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-            }
-            busy.set(false);
-        });
+        action.run_with(api::posts::set_post_status(id, status), move |()| on_change.call(()), failed);
     };
 
     rsx! {
@@ -109,7 +95,7 @@ fn PostRow(board: Uuid, post: BoardPost, on_change: EventHandler<()>) -> Element
             }
             div { class: "bs-post-actions",
                 if post.mine {
-                    button { class: "button button-ghost button-small", r#type: "button", disabled: busy(), onclick: toggle,
+                    button { class: "button button-ghost button-small", r#type: "button", disabled: action.busy(), onclick: toggle,
                         if post.open { "Close" } else { "Reopen" }
                     }
                 }
@@ -117,16 +103,14 @@ fn PostRow(board: Uuid, post: BoardPost, on_change: EventHandler<()>) -> Element
                     button {
                         class: "button button-ghost button-small",
                         r#type: "button",
-                        disabled: busy(),
+                        disabled: action.busy(),
                         title: "The post stays up, without the board.",
                         onclick: unlink,
                         "Unlink"
                     }
                 }
             }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: action.error() }
         }
     }
 }

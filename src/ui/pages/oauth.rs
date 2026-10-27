@@ -39,7 +39,7 @@ pub fn OAuthConsent(id: Uuid) -> Element {
                     h1 { class: "auth-title", "Couldn't connect the app" }
                     p { class: "form-error", role: "alert", "{err}" }
                     p { class: "auth-switch",
-                        Link { to: Route::SignIn { error: String::new() }, "Sign in" }
+                        Link { to: Route::sign_in(), "Sign in" }
                         " and start again from the app."
                     }
                 },

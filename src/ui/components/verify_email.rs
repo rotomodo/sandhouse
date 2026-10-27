@@ -11,7 +11,7 @@
 
 use dioxus::prelude::*;
 
-use super::icon::{self, Icon};
+use super::{ErrorLine, PopoverDialog, use_mutation};
 use crate::{
     api,
     models::user::User,
@@ -58,24 +58,7 @@ pub fn VerifyEmailDialog() -> Element {
         return rsx! {};
     };
     rsx! {
-        div {
-            id: DIALOG,
-            class: "contact verify-dialog",
-            role: "dialog",
-            "aria-labelledby": "verify-email-title",
-            "popover": "auto",
-            div { class: "contact-head",
-                h2 { id: "verify-email-title", "Confirm your email first" }
-                button {
-                    class: "contact-close",
-                    r#type: "button",
-                    title: "Close",
-                    "aria-label": "Close",
-                    "popovertarget": DIALOG,
-                    "popovertargetaction": "hide",
-                    Icon { paths: icon::CLOSE, size: 18 }
-                }
-            }
+        PopoverDialog { id: DIALOG, class: "verify-dialog", title: "Confirm your email first",
             VerifyEmailNote { email: user.email }
         }
     }
@@ -84,16 +67,14 @@ pub fn VerifyEmailDialog() -> Element {
 /// Why it's waiting, where the link went, and a way to get another.
 #[component]
 pub fn VerifyEmailNote(email: String) -> Element {
-    // `None` until asked; then whether it went, or why not.
-    let mut sent = use_signal(|| None::<Result<(), String>>);
-    let mut sending = use_signal(|| false);
+    // Whether the last one went; why not is `send`'s error.
+    let mut sent = use_signal(|| false);
+    let send = use_mutation();
 
     let resend = move |_| {
-        sending.set(true);
-        spawn(async move {
-            let result = api::account::resend_verification().await.map_err(|err| error_text(&err));
-            sent.set(Some(result));
-            sending.set(false);
+        send.run_with(api::account::resend_verification(), move |()| sent.set(true), move |err| {
+            sent.set(false);
+            Some(error_text(&err))
         });
     };
 
@@ -109,17 +90,16 @@ pub fn VerifyEmailNote(email: String) -> Element {
                 button {
                     class: "button button-primary button-small",
                     r#type: "button",
-                    disabled: sending(),
+                    disabled: send.busy(),
                     onclick: resend,
-                    if sending() { "Sending…" } else { "Send the link again" }
+                    if send.busy() { "Sending…" } else { "Send the link again" }
                 }
                 Link { class: "button button-ghost button-small", to: Route::AccountInfo { notice: String::new() }, "Change your email" }
             }
-            match sent() {
-                Some(Ok(())) => rsx! { p { class: "form-saved", role: "status", "Sent. Check your inbox (and spam folder)." } },
-                Some(Err(err)) => rsx! { p { class: "form-error", role: "alert", "{err}" } },
-                None => rsx! {},
+            if sent() {
+                p { class: "form-saved", role: "status", "Sent. Check your inbox (and spam folder)." }
             }
+            ErrorLine { error: send.error() }
         }
     }
 }

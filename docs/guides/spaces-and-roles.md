@@ -12,7 +12,7 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 | Kind  | Label      | Holds                                   | UI                          |
 |-------|------------|-----------------------------------------|-----------------------------|
 | pages | Pages      | `board_pages`, a tree of Markdown notes | `board/pages_space.rs`      |
-| todo  | Todo board | `work_items`, as a list or a kanban     | `board/work_items.rs`       |
+| todo  | Todo board | `work_items`, as a list or a kanban     | `board/work_items/`         |
 | wiki  | Wiki       | `board_pages`, read like a docs site    | `board/wiki.rs`, `pages/public_wiki.rs` |
 | study | Study      | `study_decks` and their cards, plus notes in `board_pages` | `board/study/` |
 | diagram | Diagrams | `diagrams`, each a canvas of shapes and arrows (JSON) | `board/diagram/` |
@@ -109,7 +109,7 @@ each side may also have a drawing (`front_diagram`, `back_diagram`, a
 A diagram space holds diagrams (`models::diagram`, `db::diagrams`), each
 one canvas: shapes (boxes, ellipses, decisions, databases, sticky notes,
 text) and arrows between them, stored whole in `diagrams.doc` (JSONB).
-The editor is `board/diagram/editor.rs`; drawing, shared with the
+The editor is `board/diagram/editor/`; drawing, shared with the
 thumbnails, is `canvas.rs`. Things to keep true:
 
 - **Saves are over a version.** `diagrams.version` goes up on every save,

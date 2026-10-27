@@ -8,7 +8,6 @@ use crate::{
     ui::{
         Route,
         components::{BoardTile, Footer, NewBoardLink, Redirect, TopBar},
-        pages::FeedQuery,
         shell::use_my_boards,
     },
 };
@@ -28,7 +27,7 @@ pub fn Boards() -> Element {
         .is_some_and(|mine| !mine.boards.is_empty());
     let body = match &*state.boards.read() {
         // Signed out.
-        None => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
+        None => rsx! { Redirect { to: Route::sign_in() } },
         Some(mine) if mine.boards.is_empty() => rsx! {
             div { class: "card boards-empty",
                 h2 { "No boards yet" }
@@ -38,7 +37,7 @@ pub fn Boards() -> Element {
                 }
                 div { class: "boards-empty-actions",
                     NewBoardLink { class: "button button-primary", "Start a board" }
-                    Link { class: "button button-ghost", to: Route::Feed { query: FeedQuery::default() }, "Find a board to join" }
+                    Link { class: "button button-ghost", to: Route::discover(), "Find a board to join" }
                 }
             }
         },

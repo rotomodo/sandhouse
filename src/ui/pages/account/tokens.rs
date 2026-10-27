@@ -15,7 +15,10 @@ use crate::{
         oauth::ConnectedApp,
         token::{ApiToken, CreatedToken, NewToken, TokenAccess, TokenBoard, expiry_label},
     },
-    ui::{components::ago, error_text},
+    ui::{
+        components::{ConfirmAction, ErrorLine, Mutation, ago, use_mutation},
+        error_text,
+    },
 };
 
 #[component]
@@ -136,8 +139,7 @@ fn NewTokenForm(boards: Signal<Vec<BoardSummary>>, tokens: Signal<Vec<ApiToken>>
     let mut all_boards = use_signal(|| true);
     let mut picked = use_signal(Vec::<Uuid>::new);
     let mut expiry = use_signal(|| Some(90_i64));
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let make = use_mutation();
 
     let submit = move |event: FormEvent| {
         event.prevent_default();
@@ -148,22 +150,16 @@ fn NewTokenForm(boards: Signal<Vec<BoardSummary>>, tokens: Signal<Vec<ApiToken>>
             expires_in_days: *expiry.peek(),
         };
         if let Err(err) = input.validate() {
-            error.set(Some(capitalized(&err)));
+            make.fail(capitalized(&err));
             return;
         }
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::tokens::create_token(input).await {
-                Ok(made) => {
-                    tokens.write().insert(0, made.token.clone());
-                    created.set(Some(made));
-                    name.set(String::new());
-                }
-                Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-            }
-            busy.set(false);
-        });
+        make.clear();
+        let on_made = move |made: CreatedToken| {
+            tokens.write().insert(0, made.token.clone());
+            created.set(Some(made));
+            name.set(String::new());
+        };
+        make.run_with(api::tokens::create_token(input), on_made, sentence);
     };
 
     rsx! {
@@ -241,11 +237,9 @@ fn NewTokenForm(boards: Signal<Vec<BoardSummary>>, tokens: Signal<Vec<ApiToken>>
                         }
                     }
                 }
-                if let Some(err) = error() {
-                    p { class: "form-error", role: "alert", "{err}" }
-                }
+                ErrorLine { error: make.error() }
                 div {
-                    button { class: "button button-primary", r#type: "submit", disabled: busy(), "Make token" }
+                    button { class: "button button-primary", r#type: "submit", disabled: make.busy(), "Make token" }
                 }
             }
         }
@@ -255,8 +249,6 @@ fn NewTokenForm(boards: Signal<Vec<BoardSummary>>, tokens: Signal<Vec<ApiToken>>
 #[component]
 fn TokenRow(token: ApiToken, tokens: Signal<Vec<ApiToken>>) -> Element {
     let mut tokens = tokens;
-    let mut confirming = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
     let id = token.id;
     let boards = boards_label(token.boards.as_deref());
     let used = token.last_used_at.map_or_else(|| "Never used".to_owned(), |at| format!("Used {}", ago_phrase(at)));
@@ -267,36 +259,38 @@ fn TokenRow(token: ApiToken, tokens: Signal<Vec<ApiToken>>) -> Element {
     };
 
     rsx! {
+        RevocableRow {
+            name: token.name.clone(),
+            badge: token.access.label(),
+            action: "Revoke",
+            on_revoke: move |revoke: Mutation| {
+                revoke.run_with(api::tokens::revoke_token(id), move |()| tokens.write().retain(|token| token.id != id), sentence);
+            },
+            p { class: "token-meta", code { "{token.prefix}…" } " · {boards}" }
+            p { class: "token-meta", "{used} · {expires}" }
+        }
+    }
+}
+
+/// A token or a connected app: its name and what it may do, `children`
+/// saying more, and `action` ("Revoke"), which asks first ("Keep" backs
+/// out) and then calls `on_revoke` to run it.
+#[component]
+fn RevocableRow(name: String, badge: &'static str, action: &'static str, on_revoke: EventHandler<Mutation>, children: Element) -> Element {
+    let revoke = use_mutation();
+    rsx! {
         li { class: "token-row",
             div { class: "token-info",
                 p { class: "token-name",
-                    strong { "{token.name}" }
-                    span { class: "token-badge", "{token.access.label()}" }
+                    strong { "{name}" }
+                    span { class: "token-badge", "{badge}" }
                 }
-                p { class: "token-meta", code { "{token.prefix}…" } " · {boards}" }
-                p { class: "token-meta", "{used} · {expires}" }
-                if let Some(err) = error() {
-                    p { class: "form-error", role: "alert", "{err}" }
-                }
+                {children}
+                ErrorLine { error: revoke.error() }
             }
             div { class: "token-actions",
-                if confirming() {
-                    button {
-                        class: "button button-danger button-small",
-                        r#type: "button",
-                        onclick: move |_| {
-                            spawn(async move {
-                                match api::tokens::revoke_token(id).await {
-                                    Ok(()) => tokens.write().retain(|token| token.id != id),
-                                    Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-                                }
-                            });
-                        },
-                        "Revoke"
-                    }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Keep" }
-                } else {
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(true), "Revoke…" }
+                ConfirmAction { mutation: revoke, label: action, cancel: "Keep", on_confirm: move |_| on_revoke.call(revoke),
+                    "{action}…"
                 }
             }
         }
@@ -343,46 +337,21 @@ fn ConnectedApps() -> Element {
 #[component]
 fn AppRow(app: ConnectedApp, apps: Signal<Vec<ConnectedApp>>) -> Element {
     let mut apps = apps;
-    let mut confirming = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
     let id = app.id;
     let boards = boards_label(app.boards.as_deref());
     let used = app.last_used_at.map_or_else(|| "Never used".to_owned(), |at| format!("Used {}", ago_phrase(at)));
     let connected = app.connected_at.format("%b %-d, %Y").to_string();
 
     rsx! {
-        li { class: "token-row",
-            div { class: "token-info",
-                p { class: "token-name",
-                    strong { "{app.client_name}" }
-                    span { class: "token-badge", "{app.access.label()}" }
-                }
-                p { class: "token-meta", "{boards}" }
-                p { class: "token-meta", "Connected {connected} · {used}" }
-                if let Some(err) = error() {
-                    p { class: "form-error", role: "alert", "{err}" }
-                }
-            }
-            div { class: "token-actions",
-                if confirming() {
-                    button {
-                        class: "button button-danger button-small",
-                        r#type: "button",
-                        onclick: move |_| {
-                            spawn(async move {
-                                match api::oauth::disconnect_app(id).await {
-                                    Ok(()) => apps.write().retain(|app| app.id != id),
-                                    Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-                                }
-                            });
-                        },
-                        "Disconnect"
-                    }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Keep" }
-                } else {
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(true), "Disconnect…" }
-                }
-            }
+        RevocableRow {
+            name: app.client_name.clone(),
+            badge: app.access.label(),
+            action: "Disconnect",
+            on_revoke: move |disconnect: Mutation| {
+                disconnect.run_with(api::oauth::disconnect_app(id), move |()| apps.write().retain(|app| app.id != id), sentence);
+            },
+            p { class: "token-meta", "{boards}" }
+            p { class: "token-meta", "Connected {connected} · {used}" }
         }
     }
 }
@@ -401,6 +370,11 @@ fn ago_phrase(at: chrono::DateTime<Utc>) -> String {
         short if short.ends_with(['m', 'h', 'd']) => format!("{short} ago"),
         date => format!("on {date}"),
     }
+}
+
+/// A server error as the row shows it.
+fn sentence(err: HttpError) -> Option<String> {
+    Some(capitalized(&error_text(&err)))
 }
 
 fn capitalized(text: &str) -> String {

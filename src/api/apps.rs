@@ -13,10 +13,11 @@ use crate::models::app::{App, AppDataStamp, AppEntry};
 use crate::{
     api::boards::ensure_in,
     models::{
-        app::{MAX_KEYS, MAX_TOTAL, SetOutcome, validate_key, validate_source, validate_value},
+        app::{MAX_KEYS, MAX_TOTAL, SetOutcome, validate_key, validate_value},
         board::Permission,
     },
     server::{
+        actions::{self, Actor},
         auth::session::CurrentUser,
         db::{self, spaces::Holder},
         error::{Found, OrInternal, bad_request},
@@ -44,13 +45,7 @@ pub async fn get_app(board: Uuid, space: Uuid) -> Result<Option<App>, HttpError>
 /// its new version.
 #[post("/api/boards/{board}/spaces/{space}/app", user: CurrentUser, state: Extension<AppState>)]
 pub async fn save_app(board: Uuid, space: Uuid, source: String) -> Result<i32, HttpError> {
-    user.require_verified()?;
-    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Spaces)).await?;
-    validate_source(&source).map_err(bad_request)?;
-    let source = if source.trim().is_empty() { "" } else { source.as_str() };
-    let version = db::apps::save(&state.db, board, space, user.0.id, source).await.found_or("no such app space, or it's in the trash")?;
-    tracing::info!(board = %board, space = %space, version, "saved an app");
-    Ok(version)
+    Ok(actions::apps::set(&Actor::app(&state, &user), board, space, &source).await?)
 }
 
 /// The values the app keeps whose keys start with `prefix` (all, for ""),

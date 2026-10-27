@@ -9,33 +9,34 @@ use uuid::Uuid;
 use crate::{
     api,
     models::friend::{Friend, FriendLists},
-    ui::{Route, components::{Avatar, ago}, error_text, panels::use_panels},
+    ui::{
+        Route,
+        components::{Avatar, ErrorLine, ago, use_mutation},
+        error_text,
+        panels::use_panels,
+    },
 };
 
 #[component]
 pub(crate) fn FriendsSection() -> Element {
     let mut lists = use_resource(|| async { api::friends::friends().await.map_err(|err| error_text(&err)) });
-    let mut error = use_signal(|| None::<String>);
+    let answer = use_mutation();
     let panels = use_panels();
 
     // Every answer refetches the lists, which keeps the three in step, and
     // the Messages dot, which counts friend requests.
     let act = move |user: Uuid, accept: bool| {
-        spawn(async move {
-            let result = if accept {
+        let call = async move {
+            if accept {
                 api::friends::accept_friend(user).await
             } else {
                 api::friends::remove_friend(user).await
-            };
-            match result {
-                Ok(_) => {
-                    error.set(None);
-                    lists.restart();
-                    if let Some(panels) = panels {
-                        panels.refresh_counts();
-                    }
-                }
-                Err(err) => error.set(Some(error_text(&err))),
+            }
+        };
+        answer.run(call, move |_| {
+            lists.restart();
+            if let Some(panels) = panels {
+                panels.refresh_counts();
             }
         });
     };
@@ -46,9 +47,7 @@ pub(crate) fn FriendsSection() -> Element {
 
     rsx! {
         section { class: "dm-friends", "aria-label": "Friends",
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: answer.error() }
             if !incoming.is_empty() {
                 h2 { class: "dm-friends-head", "Friend requests" }
                 ul { class: "dm-friend-requests",

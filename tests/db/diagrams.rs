@@ -1,6 +1,6 @@
 //! `db::diagrams`: diagrams in their spaces, saving over a version (and
-//! being turned away when someone saved first), copies, the trash, and
-//! keeping each board's diagrams to itself.
+//! being turned away when someone saved first), copies, the trash (with
+//! the shared `trash` tests), and keeping each board's diagrams to itself.
 
 use ant::{
     models::{
@@ -9,9 +9,41 @@ use ant::{
     },
     server::db::{boards, diagrams, spaces},
 };
-use sqlx::PgPool;
+use sqlx::{PgPool, types::Uuid};
 
-use crate::{space_of, user, ANYONE};
+use crate::{space_of, trash::{Kind, new_space, trash_contract}, user, ANYONE};
+
+struct Diagrams;
+
+impl Kind for Diagrams {
+    type Key = Uuid;
+
+    async fn make(pool: &PgPool, board: Uuid, by: Uuid, private: bool) -> (Uuid, Uuid) {
+        let space = new_space(pool, board, SpaceKind::Diagram, by, private).await;
+        (diagrams::create(pool, board, space, by, "Flow", &drawing()).await.unwrap().unwrap(), space)
+    }
+    async fn trash(pool: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> bool {
+        diagrams::trash(pool, board, id, by).await.unwrap()
+    }
+    async fn restore(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
+        diagrams::restore(pool, board, id).await.unwrap()
+    }
+    async fn delete(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
+        diagrams::delete(pool, board, id).await.unwrap()
+    }
+    async fn trashed(pool: &PgPool, board: Uuid, viewer: Uuid) -> Vec<(Uuid, Option<Uuid>)> {
+        let trashed = diagrams::trashed(pool, board, viewer).await.unwrap();
+        trashed.into_iter().map(|d| (d.id, d.trashed_by.map(|by| by.id))).collect()
+    }
+    async fn listed(pool: &PgPool, board: Uuid, space: Uuid, _: Uuid) -> Vec<Uuid> {
+        diagrams::list(pool, board, space).await.unwrap().into_iter().map(|d| d.id).collect()
+    }
+    async fn opened(pool: &PgPool, board: Uuid, id: Uuid) -> Option<bool> {
+        diagrams::find(pool, board, id).await.unwrap().map(|d| d.trashed_at.is_some())
+    }
+}
+
+trash_contract!(Diagrams in a space);
 
 /// Two boxes and an arrow between them.
 fn drawing() -> DiagramDoc {
@@ -81,13 +113,12 @@ async fn diagrams_only_go_in_live_diagram_spaces(pool: PgPool) {
     assert!(spaces::trash(&pool, board, space, maya.id).await.unwrap());
     assert_eq!(diagrams::save(&pool, board, id, 0, &drawing(), maya.id).await.unwrap(), None);
     assert_eq!(diagrams::create(&pool, board, space, maya.id, "More", &doc).await.unwrap(), None);
-    assert!(diagrams::trashed(&pool, board, ANYONE).await.unwrap().is_empty(), "it's in the trash with its space");
     assert!(spaces::restore(&pool, board, space).await.unwrap());
     assert!(matches!(diagrams::save(&pool, board, id, 0, &drawing(), maya.id).await.unwrap(), Some(Saved::Saved { version: 1 })));
 }
 
 #[sqlx::test]
-async fn diagrams_copy_rename_and_go_through_the_trash(pool: PgPool) {
+async fn diagrams_copy_rename_and_stay_put_in_the_trash(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Platform team").await.unwrap();
     let space = space_of(&pool, board, SpaceKind::Diagram).await;
@@ -103,19 +134,11 @@ async fn diagrams_copy_rename_and_go_through_the_trash(pool: PgPool) {
 
     assert!(diagrams::rename(&pool, board, copy, "Flow v2").await.unwrap());
 
+    // In the trash: can't be saved over or renamed.
     assert!(diagrams::trash(&pool, board, copy, maya.id).await.unwrap());
-    assert!(!diagrams::trash(&pool, board, copy, maya.id).await.unwrap(), "already there");
     assert_eq!(diagrams::save(&pool, board, copy, 0, &DiagramDoc::default(), maya.id).await.unwrap(), None);
     assert!(!diagrams::rename(&pool, board, copy, "Nope").await.unwrap());
     let trashed = diagrams::trashed(&pool, board, ANYONE).await.unwrap();
     assert_eq!(trashed.iter().map(|d| (d.id, d.title.as_str())).collect::<Vec<_>>(), [(copy, "Flow v2")]);
-    assert_eq!(trashed[0].trashed_by.as_ref().map(|by| by.id), Some(maya.id));
     assert_eq!(diagrams::list(&pool, board, space).await.unwrap().len(), 2);
-
-    // Only what's in the trash can be deleted for good.
-    assert!(!diagrams::delete(&pool, board, first).await.unwrap());
-    assert!(diagrams::restore(&pool, board, copy).await.unwrap());
-    assert!(diagrams::trash(&pool, board, copy, maya.id).await.unwrap());
-    assert!(diagrams::delete(&pool, board, copy).await.unwrap());
-    assert!(diagrams::find(&pool, board, copy).await.unwrap().is_none());
 }

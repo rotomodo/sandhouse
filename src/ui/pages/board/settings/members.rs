@@ -13,7 +13,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, ago,
+            Avatar, ConfirmAction, Mutation, ago,
             icon::{self, Icon},
         },
         error_text,
@@ -149,7 +149,8 @@ fn MemberRole(member: BoardMember, is_me: bool, choices: Vec<Choice>, mine: Acce
     let name = user.display_name().to_owned();
     let mut role = use_signal(|| member.access.role_ref());
     let mut confirming = use_signal(|| false);
-    let mut busy = use_signal(|| false);
+    // Its error shows above the list, shared by every member's row.
+    let action = Mutation { busy: use_signal(|| false), error };
     // Not yourself, and only those your role handles.
     let changeable = !is_me && mine.can_handle(&member.access);
     let joined = when_edited(&ago(member.joined_at));
@@ -167,33 +168,18 @@ fn MemberRole(member: BoardMember, is_me: bool, choices: Vec<Choice>, mine: Acce
             return;
         }
         role.set(to);
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::boards::set_member_role(board, id, to).await {
-                Ok(()) => shared.reload(),
-                Err(err) => {
-                    role.set(before);
-                    error.set(Some(format!("Couldn't change their role: {}", error_text(&err))));
-                }
-            }
-            busy.set(false);
+        action.clear();
+        action.run_with(api::boards::set_member_role(board, id, to), move |()| shared.reload(), move |err| {
+            role.set(before);
+            Some(format!("Couldn't change their role: {}", error_text(&err)))
         });
     };
     let remove = move |_| {
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::boards::remove_member(board, id).await {
-                Ok(()) => {
-                    let mut board = ctx.board;
-                    board.write().members.retain(|user| user.id != id);
-                    shared.reload();
-                }
-                Err(err) => error.set(Some(format!("Couldn't remove them: {}", error_text(&err)))),
-            }
-            busy.set(false);
-            confirming.set(false);
+        action.clear();
+        action.run_as("remove them", api::boards::remove_member(board, id), move |()| {
+            let mut board = ctx.board;
+            board.write().members.retain(|user| user.id != id);
+            shared.reload();
         });
     };
 
@@ -213,7 +199,7 @@ fn MemberRole(member: BoardMember, is_me: bool, choices: Vec<Choice>, mine: Acce
                 select {
                     class: "settings-role-select",
                     "aria-label": "{name}'s role",
-                    disabled: busy(),
+                    disabled: action.busy(),
                     onchange: pick,
                     for option in options {
                         option { key: "{option.role.value()}", value: option.role.value(), selected: option.role == role(), "{option.name}" }
@@ -222,8 +208,7 @@ fn MemberRole(member: BoardMember, is_me: bool, choices: Vec<Choice>, mine: Acce
                 if confirming() {
                     span { class: "settings-confirm",
                         "Take {name} off the board?"
-                        button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: remove, "Remove" }
-                        button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
+                        ConfirmAction { mutation: action, open: confirming, label: "Remove", on_confirm: remove }
                     }
                 } else {
                     button {

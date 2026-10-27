@@ -8,12 +8,20 @@
 //! theirs (`work_item.rs`), and spaces, pages and work items by being
 //! dragged onto the side panel's Trash. A space takes everything in it
 //! along, so what's in a trashed space isn't listed on its own.
+//!
+//! Every kind is listed by the same `TrashRow`. Another kind that can go in
+//! the trash takes a `TrashTarget` arm (putting it back, deleting it), a
+//! `TrashEntry` constructor (how its row looks) and a `Trashed` field (its
+//! fetch, and its heading in `sections`).
+
+use std::future::Future;
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{PaneHeader, page::SpaceCrumb, pages_space::when_edited, space::SpaceIcon, use_board, work_items::StateIcon};
+use super::{BoardCtx, PaneHeader, page::SpaceCrumb, pages_space::when_edited, space::SpaceIcon, use_board, work_items::StateIcon};
 use crate::{
     api,
     models::{
@@ -28,8 +36,9 @@ use crate::{
     ui::{
         Route,
         components::{
-            Markdown, ago,
+            ConfirmAction, EmptyState, ErrorLine, LoadError, Loading, Markdown, Mutation, TrashedBanner, ago,
             icon::{self, Icon},
+            use_mutation,
         },
         error_text,
     },
@@ -42,75 +51,38 @@ pub fn Trash(id: Uuid) -> Element {
     let thrown = (ctx.trashed)();
     let mut loaded = use_server_future(use_reactive!(|id, thrown| async move {
         let _ = thrown;
-        let spaces = api::spaces::trashed_spaces(id).await.map_err(|err| error_text(&err))?;
-        let pages = api::pages::trashed_pages(id).await.map_err(|err| error_text(&err))?;
-        let items = api::work_items::trashed_work_items(id).await.map_err(|err| error_text(&err))?;
-        let decks = api::study::trashed_decks(id).await.map_err(|err| error_text(&err))?;
-        let diagrams = api::diagrams::trashed_diagrams(id).await.map_err(|err| error_text(&err))?;
-        Ok::<_, String>((spaces, pages, items, decks, diagrams))
+        Trashed::fetch(id).await.map_err(|err| error_text(&err))
     }))?;
+    // Any row's failure, atop the list.
     let error = use_signal(|| None::<String>);
     let board_name = ctx.board.read().name.clone();
 
     let body = match &*loaded.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't open the trash: {err}" } },
-        Some(Ok((spaces, pages, items, decks, diagrams)))
-            if spaces.is_empty() && pages.is_empty() && items.is_empty() && decks.is_empty() && diagrams.is_empty() =>
-        {
-            rsx! {
-            div { class: "wk-empty",
-                span { class: "wk-empty-icon", Icon { paths: icon::TRASH, size: 24 } }
-                h2 { "The trash is empty" }
-                p {
-                    "Spaces, pages, decks, diagrams and work items moved to the trash wait here until they're put back or deleted for good. "
-                    "Drag one onto Trash in the side panel to move it here."
+        None => rsx! { Loading {} },
+        Some(Err(err)) => rsx! { LoadError { what: "open the trash", err: err.clone() } },
+        Some(Ok(trashed)) => {
+            let sections = trashed.sections(ctx);
+            if sections.iter().all(|(_, entries)| entries.is_empty()) {
+                let kinds = kinds_line(sections.iter().map(|(heading, _)| *heading));
+                rsx! {
+                    EmptyState { icon: icon::TRASH, title: "The trash is empty",
+                        "{kinds} moved to the trash wait here until they're put back or deleted for good. "
+                        "Drag one onto Trash in the side panel to move it here."
+                    }
                 }
-            }
+            } else {
+                rsx! {
+                    for (heading, entries) in sections.into_iter().filter(|(_, entries)| !entries.is_empty()) {
+                        h2 { class: "wk-trash-head", "{heading}" }
+                        ul { class: "wk-list", "aria-label": "{heading} in the trash",
+                            for entry in entries {
+                                TrashRow { key: "{entry.target.key()}", entry, error, on_change: move |_| loaded.restart() }
+                            }
+                        }
+                    }
+                }
             }
         }
-        Some(Ok((spaces, pages, items, decks, diagrams))) => rsx! {
-            if !spaces.is_empty() {
-                h2 { class: "wk-trash-head", "Spaces" }
-                ul { class: "wk-list", "aria-label": "Spaces in the trash",
-                    for space in spaces.clone() {
-                        SpaceTrashRow { key: "{space.id}", space, error, on_change: move |_| loaded.restart() }
-                    }
-                }
-            }
-            if !pages.is_empty() {
-                h2 { class: "wk-trash-head", "Pages" }
-                ul { class: "wk-list", "aria-label": "Pages in the trash",
-                    for page in pages.clone() {
-                        TrashRow { key: "{page.id}", page, error, on_change: move |_| loaded.restart() }
-                    }
-                }
-            }
-            if !decks.is_empty() {
-                h2 { class: "wk-trash-head", "Decks" }
-                ul { class: "wk-list", "aria-label": "Decks in the trash",
-                    for deck in decks.clone() {
-                        DeckTrashRow { key: "{deck.id}", deck, error, on_change: move |_| loaded.restart() }
-                    }
-                }
-            }
-            if !diagrams.is_empty() {
-                h2 { class: "wk-trash-head", "Diagrams" }
-                ul { class: "wk-list", "aria-label": "Diagrams in the trash",
-                    for diagram in diagrams.clone() {
-                        DiagramTrashRow { key: "{diagram.id}", diagram, error, on_change: move |_| loaded.restart() }
-                    }
-                }
-            }
-            if !items.is_empty() {
-                h2 { class: "wk-trash-head", "Work items" }
-                ul { class: "wk-list", "aria-label": "Work items in the trash",
-                    for item in items.clone() {
-                        ItemTrashRow { key: "{item.number}", item, error, on_change: move |_| loaded.restart() }
-                    }
-                }
-            }
-        },
     };
 
     rsx! {
@@ -122,376 +94,282 @@ pub fn Trash(id: Uuid) -> Element {
             }
         }
         div { class: "bw-scroll",
-            if let Some(err) = error() {
-                p { class: "form-error wk-list-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: error(), class: "form-error wk-list-error" }
             {body}
         }
     }
 }
 
-/// One space in the trash: its icon and title, who trashed it when, and
-/// Restore and Delete, which asks first.
-#[component]
-fn SpaceTrashRow(space: TrashedSpace, error: Signal<Option<String>>, on_change: EventHandler<()>) -> Element {
-    let ctx = use_board();
-    let board = ctx.id();
-    let id = space.id;
-    let mut confirming = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let meta = trashed_line(space.trashed_at, space.trashed_by.as_ref(), 0);
-    let shown = Space {
-        id,
-        board_id: board,
-        kind: space.kind,
-        title: space.title.clone(),
-        emoji: space.emoji.clone(),
-        is_public: false,
-        private: space.private,
-        created_by: None,
-        count: 0,
-    };
+/// Everything in the trash, by kind, as the page loads it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Trashed {
+    spaces: Vec<TrashedSpace>,
+    pages: Vec<TrashedPage>,
+    decks: Vec<TrashedDeck>,
+    diagrams: Vec<TrashedDiagram>,
+    items: Vec<TrashedWorkItem>,
+}
 
-    let restore = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::spaces::restore_space(board, id).await {
-                Ok(()) => {
+impl Trashed {
+    async fn fetch(board: Uuid) -> Result<Self, HttpError> {
+        Ok(Self {
+            spaces: api::spaces::trashed_spaces(board).await?,
+            pages: api::pages::trashed_pages(board).await?,
+            decks: api::study::trashed_decks(board).await?,
+            diagrams: api::diagrams::trashed_diagrams(board).await?,
+            items: api::work_items::trashed_work_items(board).await?,
+        })
+    }
+
+    /// Each kind's heading and rows, in the order the page lists them
+    /// (empty ones too: the empty trash names them all).
+    fn sections(&self, ctx: BoardCtx) -> Vec<(&'static str, Vec<TrashEntry>)> {
+        fn rows<T>(all: &[T], entry: impl Fn(&T) -> TrashEntry) -> Vec<TrashEntry> {
+            all.iter().map(entry).collect()
+        }
+        vec![
+            ("Spaces", rows(&self.spaces, |space| TrashEntry::space(space, ctx))),
+            ("Pages", rows(&self.pages, |page| TrashEntry::page(page, ctx))),
+            ("Decks", rows(&self.decks, |deck| TrashEntry::deck(deck, ctx))),
+            ("Diagrams", rows(&self.diagrams, |diagram| TrashEntry::diagram(diagram, ctx))),
+            ("Work items", rows(&self.items, |item| TrashEntry::item(item, ctx))),
+        ]
+    }
+}
+
+/// Something in the trash, to put back or delete for good.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum TrashTarget {
+    Space(Uuid),
+    Page(Uuid),
+    Deck(Uuid),
+    Diagram(Uuid),
+    Item(i32),
+}
+
+impl TrashTarget {
+    /// Its row's key, unique in its list.
+    fn key(self) -> String {
+        match self {
+            Self::Space(id) | Self::Page(id) | Self::Deck(id) | Self::Diagram(id) => id.to_string(),
+            Self::Item(number) => number.to_string(),
+        }
+    }
+
+    /// Takes it out of the trash, then brings the side panel up to date:
+    /// waiting for it with spaces and pages, which it lists, and not with
+    /// decks and diagrams, which only change their space's count.
+    fn restore(self, ctx: BoardCtx) -> impl Future<Output = Result<(), HttpError>> {
+        let board = ctx.id();
+        async move {
+            match self {
+                Self::Space(id) => {
+                    api::spaces::restore_space(board, id).await?;
                     ctx.fetch_nav().await;
-                    on_change.call(());
                 }
-                Err(err) => error.set(Some(format!("Couldn't put it back: {}", error_text(&err)))),
+                Self::Page(id) => {
+                    api::pages::restore_page(board, id).await?;
+                    ctx.fetch_nav().await;
+                }
+                Self::Deck(id) => {
+                    api::study::restore_deck(board, id).await?;
+                    ctx.refresh_nav();
+                }
+                Self::Diagram(id) => {
+                    api::diagrams::restore_diagram(board, id).await?;
+                    ctx.refresh_nav();
+                }
+                Self::Item(number) => api::work_items::restore_work_item(board, number).await?,
             }
-            busy.set(false);
-        });
-    };
-    let delete = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::spaces::delete_space(board, id).await {
-                Ok(()) => on_change.call(()),
-                Err(err) => error.set(Some(format!("Couldn't delete it: {}", error_text(&err)))),
+            Ok(())
+        }
+    }
+
+    async fn delete(self, board: Uuid) -> Result<(), HttpError> {
+        match self {
+            Self::Space(id) => api::spaces::delete_space(board, id).await,
+            Self::Page(id) => api::pages::delete_page(board, id).await,
+            Self::Deck(id) => api::study::delete_deck(board, id).await,
+            Self::Diagram(id) => api::diagrams::delete_diagram(board, id).await,
+            Self::Item(number) => api::work_items::delete_work_item(board, number).await,
+        }
+    }
+}
+
+/// How a `TrashRow` shows one thing in the trash.
+#[derive(Clone, PartialEq)]
+struct TrashEntry {
+    target: TrashTarget,
+    /// Its icon.
+    leading: Element,
+    title: String,
+    /// A page with no title: `title` is the stand-in, greyed.
+    untitled: bool,
+    /// Before the title: a work item's number.
+    badge: Option<String>,
+    /// After it: a space's kind.
+    kind: Option<&'static str>,
+    /// Under it: who trashed it when, and what went with it.
+    meta: String,
+    /// Where the row opens it (read-only); spaces don't open.
+    link: Option<Route>,
+    /// Whether you may put it back or delete it; the row has neither
+    /// button otherwise.
+    can_delete: bool,
+    /// What Delete asks first.
+    prompt: String,
+}
+
+impl TrashEntry {
+    fn space(space: &TrashedSpace, ctx: BoardCtx) -> Self {
+        let shown = Space {
+            id: space.id,
+            board_id: ctx.id(),
+            kind: space.kind,
+            title: space.title.clone(),
+            emoji: space.emoji.clone(),
+            is_public: false,
+            private: space.private,
+            created_by: None,
+            count: 0,
+        };
+        Self {
+            target: TrashTarget::Space(space.id),
+            leading: rsx! { SpaceIcon { space: shown, size: 16 } },
+            title: space.title.clone(),
+            untitled: false,
+            badge: None,
+            kind: Some(space.kind.label()),
+            meta: trashed_line(space.trashed_at, space.trashed_by.as_ref(), 0),
+            link: None,
+            // A private space is its creator's, whatever their role (and
+            // only they see it).
+            can_delete: space.private || ctx.can(Permission::Delete),
+            prompt: "Delete it and everything in it for good?".into(),
+        }
+    }
+
+    fn page(page: &TrashedPage, ctx: BoardCtx) -> Self {
+        Self {
+            target: TrashTarget::Page(page.id),
+            leading: rsx! { Icon { paths: icon::PAGE, size: 16 } },
+            title: page.display_title().to_owned(),
+            untitled: page.title.is_empty(),
+            badge: None,
+            kind: None,
+            meta: trashed_line(page.trashed_at, page.trashed_by.as_ref(), page.inside),
+            link: Some(Route::PageView { id: ctx.id(), page: page.id }),
+            can_delete: ctx.can_in(page.space_id, Permission::Delete),
+            prompt: delete_prompt(page.inside),
+        }
+    }
+
+    fn deck(deck: &TrashedDeck, ctx: BoardCtx) -> Self {
+        let cards = if deck.cards == 1 { "1 card".to_owned() } else { format!("{} cards", deck.cards) };
+        Self {
+            target: TrashTarget::Deck(deck.id),
+            leading: rsx! { Icon { paths: icon::DECK, size: 16 } },
+            title: deck.title.clone(),
+            untitled: false,
+            badge: None,
+            kind: None,
+            meta: format!("{cards} · {}", trashed_line(deck.trashed_at, deck.trashed_by.as_ref(), 0)),
+            link: Some(Route::DeckPage { id: ctx.id(), deck: deck.id }),
+            can_delete: ctx.can_in(deck.space_id, Permission::Delete),
+            prompt: "Delete it and its cards for good?".into(),
+        }
+    }
+
+    fn diagram(diagram: &TrashedDiagram, ctx: BoardCtx) -> Self {
+        Self {
+            target: TrashTarget::Diagram(diagram.id),
+            leading: rsx! { Icon { paths: icon::DIAGRAM, size: 16 } },
+            title: diagram.title.clone(),
+            untitled: false,
+            badge: None,
+            kind: None,
+            meta: format!("in {} · {}", diagram.space_title, trashed_line(diagram.trashed_at, diagram.trashed_by.as_ref(), 0)),
+            link: Some(Route::DiagramPage { id: ctx.id(), diagram: diagram.id }),
+            can_delete: ctx.can_in(diagram.space_id, Permission::Delete),
+            prompt: "Delete this diagram for good?".into(),
+        }
+    }
+
+    fn item(item: &TrashedWorkItem, ctx: BoardCtx) -> Self {
+        Self {
+            target: TrashTarget::Item(item.number),
+            leading: rsx! { StateIcon { state: item.state, size: 16 } },
+            title: item.title.clone(),
+            untitled: false,
+            badge: Some(format!("#{}", item.number)),
+            kind: None,
+            meta: trashed_line(item.trashed_at, item.trashed_by.as_ref(), 0),
+            link: Some(Route::WorkItemPage { id: ctx.id(), number: item.number }),
+            can_delete: ctx.can_in(item.space_id, Permission::Delete),
+            prompt: "Delete for good?".into(),
+        }
+    }
+
+    /// What Delete's label calls it: a work item by its number.
+    fn name(&self) -> &str {
+        self.badge.as_deref().unwrap_or(&self.title)
+    }
+}
+
+/// One thing in the trash: its icon and title (opening it, read-only, if
+/// it opens), who trashed it when, and Restore and Delete, which asks
+/// first. Failures go to `error`, atop the page.
+#[component]
+fn TrashRow(entry: TrashEntry, error: Signal<Option<String>>, on_change: EventHandler<()>) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    let action = Mutation { busy: use_signal(|| false), error };
+    let target = entry.target;
+    let name = entry.name().to_owned();
+    let text = rsx! {
+        {entry.leading}
+        span { class: "wk-trash-text",
+            span { class: if entry.untitled { "wk-row-title wk-untitled" } else { "wk-row-title" },
+                if let Some(badge) = &entry.badge {
+                    span { class: "wk-trash-number", "{badge}" }
+                }
+                "{entry.title}"
+                if let Some(kind) = entry.kind {
+                    span { class: "wk-trash-kind", " · {kind}" }
+                }
             }
-            busy.set(false);
-            confirming.set(false);
-        });
+            span { class: "wk-row-when", "{entry.meta}" }
+        }
     };
 
     rsx! {
         li { class: "wk-row wk-trash-row",
-            div { class: "wk-row-link",
-                SpaceIcon { space: shown, size: 16 }
-                span { class: "wk-trash-text",
-                    span { class: "wk-row-title",
-                        "{space.title}"
-                        span { class: "wk-trash-kind", " · {space.kind.label()}" }
-                    }
-                    span { class: "wk-row-when", "{meta}" }
-                }
+            if let Some(to) = entry.link {
+                Link { class: "wk-row-link", to, {text} }
+            } else {
+                div { class: "wk-row-link", {text} }
             }
-            if space.private || ctx.can(Permission::Delete) {
+            if entry.can_delete {
                 span { class: "wk-trash-actions",
-                    if confirming() {
-                        span { class: "wk-confirm", "Delete it and everything in it for good?" }
-                        button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
-                            if busy() { "Deleting…" } else { "Delete" }
-                        }
-                        button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
-                    } else {
-                        button { class: "button button-ghost button-small", r#type: "button", disabled: busy(), onclick: restore,
-                            Icon { paths: icon::RESTORE, size: 14 }
-                            "Restore"
-                        }
-                        button {
-                            class: "wk-icon-button wk-delete",
-                            r#type: "button",
-                            title: "Delete for good",
-                            "aria-label": "Delete {space.title} for good",
-                            onclick: move |_| confirming.set(true),
-                            Icon { paths: icon::TRASH, size: 16 }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// One deck in the trash: its title (opening it, read-only), how many
-/// cards, who trashed it when, and Restore and Delete, which asks first.
-#[component]
-fn DeckTrashRow(deck: TrashedDeck, error: Signal<Option<String>>, on_change: EventHandler<()>) -> Element {
-    let ctx = use_board();
-    let board = ctx.id();
-    let id = deck.id;
-    let mut confirming = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let cards = if deck.cards == 1 { "1 card".to_owned() } else { format!("{} cards", deck.cards) };
-    let meta = format!("{cards} · {}", trashed_line(deck.trashed_at, deck.trashed_by.as_ref(), 0));
-
-    let restore = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::study::restore_deck(board, id).await {
-                Ok(()) => {
-                    ctx.refresh_nav();
-                    on_change.call(());
-                }
-                Err(err) => error.set(Some(format!("Couldn't put it back: {}", error_text(&err)))),
-            }
-            busy.set(false);
-        });
-    };
-    let delete = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::study::delete_deck(board, id).await {
-                Ok(()) => on_change.call(()),
-                Err(err) => error.set(Some(format!("Couldn't delete it: {}", error_text(&err)))),
-            }
-            busy.set(false);
-            confirming.set(false);
-        });
-    };
-
-    rsx! {
-        li { class: "wk-row wk-trash-row",
-            Link { class: "wk-row-link", to: Route::DeckPage { id: board, deck: id },
-                Icon { paths: icon::DECK, size: 16 }
-                span { class: "wk-trash-text",
-                    span { class: "wk-row-title", "{deck.title}" }
-                    span { class: "wk-row-when", "{meta}" }
-                }
-            }
-            span { class: "wk-trash-actions", hidden: !ctx.can_in(deck.space_id, Permission::Delete),
-                if confirming() {
-                    span { class: "wk-confirm", "Delete it and its cards for good?" }
-                    button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
-                        if busy() { "Deleting…" } else { "Delete" }
-                    }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
-                } else {
-                    button { class: "button button-ghost button-small", r#type: "button", disabled: busy(), onclick: restore,
-                        Icon { paths: icon::RESTORE, size: 14 }
-                        "Restore"
-                    }
-                    button {
-                        class: "wk-icon-button wk-delete",
-                        r#type: "button",
+                    ConfirmAction {
+                        mutation: action,
+                        prompt: entry.prompt,
+                        label: "Delete",
+                        busy_label: "Deleting…",
+                        trigger_class: "wk-icon-button wk-delete",
                         title: "Delete for good",
-                        "aria-label": "Delete {deck.title} for good",
-                        onclick: move |_| confirming.set(true),
-                        Icon { paths: icon::TRASH, size: 16 }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// One diagram in the trash: its title (opening it, read-only), its space,
-/// who trashed it when, and Restore and Delete, which asks first.
-#[component]
-fn DiagramTrashRow(diagram: TrashedDiagram, error: Signal<Option<String>>, on_change: EventHandler<()>) -> Element {
-    let ctx = use_board();
-    let board = ctx.id();
-    let id = diagram.id;
-    let mut confirming = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let meta = format!("in {} · {}", diagram.space_title, trashed_line(diagram.trashed_at, diagram.trashed_by.as_ref(), 0));
-
-    let restore = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::diagrams::restore_diagram(board, id).await {
-                Ok(()) => {
-                    ctx.refresh_nav();
-                    on_change.call(());
-                }
-                Err(err) => error.set(Some(format!("Couldn't put it back: {}", error_text(&err)))),
-            }
-            busy.set(false);
-        });
-    };
-    let delete = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::diagrams::delete_diagram(board, id).await {
-                Ok(()) => on_change.call(()),
-                Err(err) => error.set(Some(format!("Couldn't delete it: {}", error_text(&err)))),
-            }
-            busy.set(false);
-            confirming.set(false);
-        });
-    };
-
-    rsx! {
-        li { class: "wk-row wk-trash-row",
-            Link { class: "wk-row-link", to: Route::DiagramPage { id: board, diagram: id },
-                Icon { paths: icon::DIAGRAM, size: 16 }
-                span { class: "wk-trash-text",
-                    span { class: "wk-row-title", "{diagram.title}" }
-                    span { class: "wk-row-when", "{meta}" }
-                }
-            }
-            span { class: "wk-trash-actions", hidden: !ctx.can_in(diagram.space_id, Permission::Delete),
-                if confirming() {
-                    span { class: "wk-confirm", "Delete this diagram for good?" }
-                    button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
-                        if busy() { "Deleting…" } else { "Delete" }
-                    }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
-                } else {
-                    button { class: "button button-ghost button-small", r#type: "button", disabled: busy(), onclick: restore,
-                        Icon { paths: icon::RESTORE, size: 14 }
-                        "Restore"
-                    }
-                    button {
-                        class: "wk-icon-button wk-delete",
-                        r#type: "button",
-                        title: "Delete for good",
-                        "aria-label": "Delete {diagram.title} for good",
-                        onclick: move |_| confirming.set(true),
-                        Icon { paths: icon::TRASH, size: 16 }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// One work item in the trash: its number and title (opening it), who
-/// trashed it when, and Restore and Delete, which asks first.
-#[component]
-fn ItemTrashRow(item: TrashedWorkItem, error: Signal<Option<String>>, on_change: EventHandler<()>) -> Element {
-    let ctx = use_board();
-    let board = ctx.id();
-    let number = item.number;
-    let mut confirming = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let meta = trashed_line(item.trashed_at, item.trashed_by.as_ref(), 0);
-
-    let restore = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::work_items::restore_work_item(board, number).await {
-                Ok(()) => on_change.call(()),
-                Err(err) => error.set(Some(format!("Couldn't put it back: {}", error_text(&err)))),
-            }
-            busy.set(false);
-        });
-    };
-    let delete = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::work_items::delete_work_item(board, number).await {
-                Ok(()) => on_change.call(()),
-                Err(err) => error.set(Some(format!("Couldn't delete it: {}", error_text(&err)))),
-            }
-            busy.set(false);
-            confirming.set(false);
-        });
-    };
-
-    rsx! {
-        li { class: "wk-row wk-trash-row",
-            Link { class: "wk-row-link", to: Route::WorkItemPage { id: board, number },
-                StateIcon { state: item.state, size: 16 }
-                span { class: "wk-trash-text",
-                    span { class: "wk-row-title",
-                        span { class: "wk-trash-number", "#{number}" }
-                        "{item.title}"
-                    }
-                    span { class: "wk-row-when", "{meta}" }
-                }
-            }
-            span { class: "wk-trash-actions", hidden: !ctx.can_in(item.space_id, Permission::Delete),
-                if confirming() {
-                    span { class: "wk-confirm", "Delete for good?" }
-                    button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
-                        if busy() { "Deleting…" } else { "Delete" }
-                    }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
-                } else {
-                    button { class: "button button-ghost button-small", r#type: "button", disabled: busy(), onclick: restore,
-                        Icon { paths: icon::RESTORE, size: 14 }
-                        "Restore"
-                    }
-                    button {
-                        class: "wk-icon-button wk-delete",
-                        r#type: "button",
-                        title: "Delete for good",
-                        "aria-label": "Delete #{number} for good",
-                        onclick: move |_| confirming.set(true),
-                        Icon { paths: icon::TRASH, size: 16 }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// One page in the trash: its title (opening it, read-only), who trashed it
-/// when, and Restore and Delete, which asks first.
-#[component]
-fn TrashRow(page: TrashedPage, error: Signal<Option<String>>, on_change: EventHandler<()>) -> Element {
-    let ctx = use_board();
-    let board = ctx.id();
-    let id = page.id;
-    let mut confirming = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let title = page.display_title().to_owned();
-    let meta = trashed_line(page.trashed_at, page.trashed_by.as_ref(), page.inside);
-
-    let restore = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match restore(ctx, id).await {
-                Ok(()) => on_change.call(()),
-                Err(err) => error.set(Some(format!("Couldn't put it back: {err}"))),
-            }
-            busy.set(false);
-        });
-    };
-    let delete = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::pages::delete_page(board, id).await {
-                Ok(()) => on_change.call(()),
-                Err(err) => error.set(Some(format!("Couldn't delete it: {}", error_text(&err)))),
-            }
-            busy.set(false);
-            confirming.set(false);
-        });
-    };
-
-    rsx! {
-        li { class: "wk-row wk-trash-row",
-            Link { class: "wk-row-link", to: Route::PageView { id: board, page: id },
-                Icon { paths: icon::PAGE, size: 16 }
-                span { class: "wk-trash-text",
-                    span { class: if page.title.is_empty() { "wk-row-title wk-untitled" } else { "wk-row-title" }, "{title}" }
-                    span { class: "wk-row-when", "{meta}" }
-                }
-            }
-            span { class: "wk-trash-actions", hidden: !ctx.can_in(page.space_id, Permission::Delete),
-                if confirming() {
-                    span { class: "wk-confirm", "{delete_prompt(page.inside)}" }
-                    button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
-                        if busy() { "Deleting…" } else { "Delete" }
-                    }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
-                } else {
-                    button { class: "button button-ghost button-small", r#type: "button", disabled: busy(), onclick: restore,
-                        Icon { paths: icon::RESTORE, size: 14 }
-                        "Restore"
-                    }
-                    button {
-                        class: "wk-icon-button wk-delete",
-                        r#type: "button",
-                        title: "Delete for good",
-                        "aria-label": "Delete {title} for good",
-                        onclick: move |_| confirming.set(true),
+                        aria_label: "Delete {name} for good",
+                        before: rsx! {
+                            button {
+                                class: "button button-ghost button-small",
+                                r#type: "button",
+                                disabled: action.busy(),
+                                onclick: move |_| action.run_as("put it back", target.restore(ctx), move |()| on_change.call(())),
+                                Icon { paths: icon::RESTORE, size: 14 }
+                                "Restore"
+                            }
+                        },
+                        on_confirm: move |_| action.run_as("delete it", target.delete(board), move |()| on_change.call(())),
                         Icon { paths: icon::TRASH, size: 16 }
                     }
                 }
@@ -506,36 +384,11 @@ fn TrashRow(page: TrashedPage, error: Signal<Option<String>>, on_change: EventHa
 pub(super) fn TrashedView(page: Page, on_restored: EventHandler<()>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
-    let id = page.id;
-    let mut confirming = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let target = TrashTarget::Page(page.id);
+    let action = use_mutation();
     let title = page.display_title().to_owned();
     let board_name = ctx.board.read().name.clone();
     let when = page.trashed_at.map(|at| when_edited(&ago(at))).unwrap_or_default();
-
-    let restore = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match restore(ctx, id).await {
-                Ok(()) => on_restored.call(()),
-                Err(err) => error.set(Some(format!("Couldn't put it back: {err}"))),
-            }
-            busy.set(false);
-        });
-    };
-    let delete = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::pages::delete_page(board, id).await {
-                Ok(()) => {
-                    navigator().replace(Route::Trash { id: board });
-                }
-                Err(err) => error.set(Some(format!("Couldn't delete it: {}", error_text(&err)))),
-            }
-            busy.set(false);
-        });
-    };
 
     rsx! {
         document::Title { "{title} (in the trash) · {board_name} · SandHouse" }
@@ -551,29 +404,20 @@ pub(super) fn TrashedView(page: Page, on_restored: EventHandler<()>) -> Element 
             }
         }
         div { class: "bw-scroll",
-            div { class: "wk-trashed-banner", role: "status",
-                Icon { paths: icon::TRASH, size: 16 }
-                span { class: "wk-trashed-text", "This page was moved to the trash {when}." }
-                if !ctx.can_in(page.space_id, Permission::Delete) {
-                } else if confirming() {
-                    span { class: "wk-confirm", "Delete it for good?" }
-                    button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
-                        if busy() { "Deleting…" } else { "Delete" }
-                    }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
-                } else {
-                    button { class: "button button-primary button-small", r#type: "button", disabled: busy(), onclick: restore,
-                        Icon { paths: icon::RESTORE, size: 14 }
-                        "Restore"
-                    }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(true),
-                        "Delete for good"
-                    }
-                }
+            TrashedBanner {
+                noun: "page",
+                when,
+                can_delete: ctx.can_in(page.space_id, Permission::Delete),
+                delete_prompt: "Delete it for good?",
+                mutation: action,
+                on_restore: move |_| action.run_as("put it back", target.restore(ctx), move |()| on_restored.call(())),
+                on_delete: move |_| {
+                    action.run_as("delete it", target.delete(board), move |()| {
+                        navigator().replace(Route::Trash { id: board });
+                    })
+                },
             }
-            if let Some(err) = error() {
-                p { class: "form-error wk-list-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: action.error(), class: "form-error wk-list-error" }
             article { class: "wk-doc",
                 h1 { class: if page.title.is_empty() { "wk-title wk-title-static wk-untitled" } else { "wk-title wk-title-static" }, "{title}" }
                 div { class: "wk-body", Markdown { source: page.body.clone(), empty: "This page was empty." } }
@@ -582,11 +426,15 @@ pub(super) fn TrashedView(page: Page, on_restored: EventHandler<()>) -> Element 
     }
 }
 
-/// Takes the page out of the trash and puts it back in the side panel.
-async fn restore(ctx: super::BoardCtx, id: Uuid) -> Result<(), String> {
-    api::pages::restore_page(ctx.id(), id).await.map_err(|err| error_text(&err))?;
-    ctx.fetch_nav().await;
-    Ok(())
+/// "Spaces, pages and work items", from the trash's headings.
+fn kinds_line<'a>(headings: impl Iterator<Item = &'a str>) -> String {
+    let kinds: Vec<String> =
+        headings.enumerate().map(|(n, heading)| if n == 0 { heading.to_owned() } else { heading.to_lowercase() }).collect();
+    match kinds.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 /// "Trashed 5m ago by maya, with 2 pages inside".
@@ -628,5 +476,16 @@ mod tests {
         assert_eq!(trashed_line(now, Some(&maya()), 3), "Trashed just now by maya, with 3 pages inside");
         assert_eq!(delete_prompt(0), "Delete for good?");
         assert_eq!(delete_prompt(2), "Delete it and the 2 pages inside for good?");
+    }
+
+    #[test]
+    fn the_empty_trash_names_every_kind() {
+        let line = |headings: &[&'static str]| kinds_line(headings.iter().copied());
+        assert_eq!(
+            line(&["Spaces", "Pages", "Decks", "Diagrams", "Work items"]),
+            "Spaces, pages, decks, diagrams and work items"
+        );
+        assert_eq!(line(&["Spaces", "Pages"]), "Spaces and pages");
+        assert_eq!(line(&["Spaces"]), "Spaces");
     }
 }

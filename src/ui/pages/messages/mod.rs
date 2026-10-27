@@ -34,7 +34,7 @@ use crate::{
     models::conversation::{ConversationSummary, Folder},
     ui::{
         Route,
-        components::{Avatar, Redirect, RequireSignIn, TopBar, ago},
+        components::{Avatar, LoadError, Loading, Redirect, RequireSignIn, TopBar, ago},
         error_text,
         shell::use_me,
         sleep,
@@ -117,10 +117,10 @@ fn MessagesLoader(me: Uuid) -> Element {
     match &*loaded.read() {
         Some(Ok(list)) => rsx! { MessagesShell { me, initial: list.clone() } },
         Some(Err(err)) => rsx! {
-            MessagesPlaceholder { p { class: "feed-note feed-error", "Couldn't load your messages: {err}" } }
+            MessagesPlaceholder { LoadError { what: "load your messages", err } }
         },
         None => rsx! {
-            MessagesPlaceholder { p { class: "feed-note", "Loading…" } }
+            MessagesPlaceholder { Loading {} }
         },
     }
 }
@@ -282,14 +282,14 @@ pub(crate) fn MessagesPanel() -> Element {
     let Some(me) = me else {
         return rsx! {
             p { class: "feed-note",
-                Link { to: Route::SignIn { error: String::new() }, "Sign in" }
+                Link { to: Route::sign_in(), "Sign in" }
                 " to see your messages."
             }
         };
     };
     let list = match &*loaded.read() {
-        None => return rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => return rsx! { p { class: "feed-note feed-error", "Couldn't load your messages: {err}" } },
+        None => return rsx! { Loading {} },
+        Some(Err(err)) => return rsx! { LoadError { what: "load your messages", err } },
         Some(Ok(list)) => list.clone(),
     };
     let requests = list.iter().filter(|row| row.folder == Folder::Requests).count();

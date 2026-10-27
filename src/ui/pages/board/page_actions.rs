@@ -7,7 +7,7 @@
 use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
 
-use super::{BoardCtx, is_ancestor, new_page, space::space_route, use_board};
+use super::{BoardCtx, dnd::is_ancestor, new_page, space::space_route, use_board};
 use crate::{
     api,
     models::{

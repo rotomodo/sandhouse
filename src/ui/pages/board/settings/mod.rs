@@ -38,7 +38,10 @@ use crate::{
     models::board::{Access, BoardSettings, Permission},
     ui::{
         Route,
-        components::icon::{self, Icon},
+        components::{
+            EmptyState, LoadError, Loading,
+            icon::{self, Icon},
+        },
         error_text,
     },
 };
@@ -154,11 +157,9 @@ pub fn BoardSettingsPage(id: Uuid, tab: String) -> Element {
             document::Title { "Settings · {board_name} · SandHouse" }
             SettingsHeader { label: "Settings" }
             div { class: "bw-scroll",
-                div { class: "wk-empty",
-                    span { class: "wk-empty-icon", Icon { paths: icon::GEAR, size: 24 } }
-                    h2 { "Nothing to change here" }
-                    p { "Your role on this board doesn't include any of its settings. Its owner and admins can change them." }
-                    Link { class: "button button-ghost button-small", to: Route::BoardPage { id }, "Back to the board" }
+                EmptyState { icon: icon::GEAR, title: "Nothing to change here",
+                    action: rsx! { Link { class: "button button-ghost button-small", to: Route::BoardPage { id }, "Back to the board" } },
+                    "Your role on this board doesn't include any of its settings. Its owner and admins can change them."
                 }
             }
         };
@@ -178,8 +179,8 @@ pub fn BoardSettingsPage(id: Uuid, tab: String) -> Element {
     }))?;
 
     let body = match &*loaded.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load the settings: {err}" } },
+        None => rsx! { Loading {} },
+        Some(Err(err)) => rsx! { LoadError { what: "load the settings", err } },
         Some(Ok((settings, me))) => rsx! {
             Tabs { key: "{id}", settings: settings.clone(), me: *me, board: id, tab: current }
         },

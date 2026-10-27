@@ -23,9 +23,9 @@ use crate::{
     },
     ui::{
         Route,
-        components::{RequireSignIn, TagField, finish_tag_draft},
+        components::{ErrorLine, RequireSignIn, TagField, finish_tag_draft, use_mutation},
         error_text,
-        pages::{FeedQuery, use_feed_memory},
+        pages::use_feed_memory,
         shell::{use_me, use_my_boards},
     },
 };
@@ -38,7 +38,7 @@ pub fn NewPost(board: String) -> Element {
         main { class: "compose-page",
             h1 { "New post" }
             RequireSignIn { Composer { start } }
-            Link { class: "button button-ghost compose-back", to: Route::Feed { query: FeedQuery::default() }, "Back to the feed" }
+            Link { class: "button button-ghost compose-back", to: Route::discover(), "Back to the feed" }
         }
     }
 }
@@ -69,8 +69,7 @@ fn Composer(start: Option<Uuid>) -> Element {
         }
     });
     let uploading = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
-    let mut posting = use_signal(|| false);
+    let post = use_mutation();
     // Only true in the browser once the wasm runs; before that the form
     // can't upload or post.
     let mut hydrated = use_signal(|| false);
@@ -79,15 +78,15 @@ fn Composer(start: Option<Uuid>) -> Element {
 
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
-        if uploading() || posting() {
+        if uploading() || post.busy() {
             return;
         }
         if let Err(err) = finish_tag_draft(tags, tag_draft) {
-            error.set(Some(err));
+            post.fail(err);
             return;
         }
         let Some(kind) = kind() else {
-            error.set(Some("pick what kind of post this is".into()));
+            post.fail("pick what kind of post this is");
             return;
         };
         let mut input = PostInput {
@@ -100,23 +99,14 @@ fn Composer(start: Option<Uuid>) -> Element {
         // Same checks as the server, to answer without a round trip.
         input.normalize();
         if let Err(err) = input.validate() {
-            error.set(Some(err));
+            post.fail(err);
             return;
         }
 
-        error.set(None);
-        posting.set(true);
-        spawn(async move {
-            match api::posts::create_post(input, board()).await {
-                Ok(post) => {
-                    memory.posted(post);
-                    navigator().push(Route::Feed { query: FeedQuery::default() });
-                }
-                Err(err) => {
-                    error.set(Some(error_text(&err)));
-                    posting.set(false);
-                }
-            }
+        post.clear();
+        post.run(api::posts::create_post(input, board()), move |posted| {
+            memory.posted(posted);
+            navigator().push(Route::discover());
         });
     };
 
@@ -182,14 +172,12 @@ fn Composer(start: Option<Uuid>) -> Element {
 
             BoardField { board }
 
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: post.error() }
             button {
                 class: "button button-primary compose-submit",
                 r#type: "submit",
-                disabled: !hydrated() || uploading() || posting(),
-                if posting() { "Posting…" } else if uploading() { "Uploading picture…" } else { "Post" }
+                disabled: !hydrated() || uploading() || post.busy(),
+                if post.busy() { "Posting…" } else if uploading() { "Uploading picture…" } else { "Post" }
             }
         }
     }

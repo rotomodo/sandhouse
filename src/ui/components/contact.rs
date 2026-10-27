@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 
-use super::icon::{self, Icon};
+use super::{ErrorLine, PopoverDialog, popover, use_mutation};
 use crate::{
     api,
     models::contact::{MESSAGE_MAX, SUPPORT_EMAIL, clean_email, clean_message},
@@ -23,9 +23,8 @@ pub fn ContactLink() -> Element {
     let mut email = use_signal(String::new);
     let mut message = use_signal(String::new);
     let mut website = use_signal(String::new);
-    let mut sending = use_signal(|| false);
+    let send = use_mutation();
     let mut sent = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
 
     let open = move |evt: MouseEvent| {
         evt.prevent_default();
@@ -34,47 +33,25 @@ pub fn ContactLink() -> Element {
             message.set(String::new());
             sent.set(false);
         }
-        error.set(None);
-        document::eval(&format!("document.getElementById({DIALOG:?})?.showPopover()"));
+        send.clear();
+        popover::show(DIALOG);
     };
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
         let checked = clean_message(&message()).and_then(|_| if signed_in { Ok(()) } else { clean_email(&email()).map(drop) });
         if let Err(err) = checked {
-            error.set(Some(sentence(&err)));
+            send.fail(sentence(&err));
             return;
         }
-        sending.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::contact::contact(message(), email(), website()).await {
-                Ok(()) => sent.set(true),
-                Err(err) => error.set(Some(sentence(&error_text(&err)))),
-            }
-            sending.set(false);
+        send.clear();
+        send.run_with(api::contact::contact(message(), email(), website()), move |()| sent.set(true), |err| {
+            Some(sentence(&error_text(&err)))
         });
     };
 
     rsx! {
         a { class: "footer-link", href: "mailto:{SUPPORT_EMAIL}", onclick: open, "Contact" }
-        div {
-            id: DIALOG,
-            class: "contact",
-            role: "dialog",
-            "aria-labelledby": "contact-title",
-            "popover": "auto",
-            div { class: "contact-head",
-                h2 { id: "contact-title", "Contact us" }
-                button {
-                    class: "contact-close",
-                    r#type: "button",
-                    title: "Close",
-                    "aria-label": "Close",
-                    "popovertarget": DIALOG,
-                    "popovertargetaction": "hide",
-                    Icon { paths: icon::CLOSE, size: 18 }
-                }
-            }
+        PopoverDialog { id: DIALOG, title: "Contact us",
             if sent() {
                 div { class: "contact-sent", role: "status",
                     p {
@@ -133,12 +110,10 @@ pub fn ContactLink() -> Element {
                             oninput: move |evt| website.set(evt.value()),
                         }
                     }
-                    if let Some(err) = error() {
-                        p { class: "form-error", role: "alert", "{err}" }
-                    }
+                    ErrorLine { error: send.error() }
                     div { class: "contact-actions",
-                        button { class: "button button-primary button-small", r#type: "submit", disabled: sending(),
-                            if sending() { "Sending…" } else { "Send" }
+                        button { class: "button button-primary button-small", r#type: "submit", disabled: send.busy(),
+                            if send.busy() { "Sending…" } else { "Send" }
                         }
                         button {
                             class: "button button-ghost button-small",

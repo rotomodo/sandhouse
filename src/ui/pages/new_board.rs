@@ -15,8 +15,7 @@ use crate::{
     models::board::{MAX_NAME, validate_name},
     ui::{
         Route,
-        components::{RequireSignIn, VerifyEmailNote},
-        error_text,
+        components::{ErrorLine, RequireSignIn, VerifyEmailNote, use_mutation},
         shell::{use_me, use_my_boards},
     },
 };
@@ -47,35 +46,25 @@ pub fn NewBoard() -> Element {
 fn BoardForm() -> Element {
     let mut name = use_signal(String::new);
     let my_boards = use_my_boards();
-    let mut error = use_signal(|| None::<String>);
-    let mut creating = use_signal(|| false);
+    let create = use_mutation();
     let mut hydrated = use_signal(|| false);
     use_effect(move || hydrated.set(true));
 
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
-        if creating() {
+        if create.busy() {
             return;
         }
         let name = name.read().trim().to_owned();
         if let Err(err) = validate_name(&name) {
-            error.set(Some(err));
+            create.fail(err);
             return;
         }
 
-        error.set(None);
-        creating.set(true);
-        spawn(async move {
-            match api::boards::create_board(name).await {
-                Ok(id) => {
-                    my_boards.refresh();
-                    navigator().push(Route::BoardPage { id });
-                }
-                Err(err) => {
-                    error.set(Some(error_text(&err)));
-                    creating.set(false);
-                }
-            }
+        create.clear();
+        create.run(api::boards::create_board(name), move |id| {
+            my_boards.refresh();
+            navigator().push(Route::BoardPage { id });
         });
     };
 
@@ -93,14 +82,12 @@ fn BoardForm() -> Element {
                 oninput: move |evt| name.set(evt.value()),
             }
 
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: create.error() }
             button {
                 class: "button button-primary compose-submit",
                 r#type: "submit",
-                disabled: !hydrated() || creating(),
-                if creating() { "Creating…" } else { "Create board" }
+                disabled: !hydrated() || create.busy(),
+                if create.busy() { "Creating…" } else { "Create board" }
             }
         }
     }

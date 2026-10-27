@@ -21,42 +21,91 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// Something a member may or may not do on a board.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum Permission {
-    /// Add and change pages, work items, decks and cards.
-    Edit,
-    /// Add, rename, reorder and set up spaces.
-    Spaces,
-    /// Schedule meetings and change them.
-    Meetings,
-    /// Move things to the trash, restore them, delete them for good, and
-    /// cancel anyone's meeting.
-    Delete,
-    /// Let people in, invite them, turn down requests to join.
-    Invite,
-    /// Change members' roles, take them off the board, and pick the role
-    /// people who join start with.
-    Members,
-    /// Create, change and delete roles.
-    Roles,
-    /// Add and remove channels.
-    Channels,
-    /// Make wikis public.
-    Publish,
-    /// Change the board's name, picture, color, theme, background and
-    /// overview.
-    Customize,
-    /// Who can find and join the board, the posts about it, and MCP.
-    Settings,
-    /// Post about the board on Discover.
-    Post,
-    /// Read the board through MCP (an AI assistant or other tool acting
-    /// for the member).
-    McpRead,
-    /// Change things through MCP: still only what the rest of the set
-    /// allows.
-    McpWrite,
+use super::slug::slug_enum;
+
+slug_enum! {
+    /// Something a member may or may not do on a board. The slug is what the
+    /// database stores (`TEXT[]`); serde uses the variant names, and sets of
+    /// them (`Permissions`) go over the wire as a bitmask of their positions
+    /// here, so new ones go at the end.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+    pub enum Permission {
+        /// Add and change pages, work items, decks and cards.
+        Edit = "content.edit" {
+            label: "Edit content",
+            description: "Add and change pages, work items, decks and cards.",
+        },
+        /// Add, rename, reorder and set up spaces.
+        Spaces = "spaces.manage" {
+            label: "Manage spaces",
+            description: "Add, rename and reorder project spaces.",
+        },
+        /// Schedule meetings and change them.
+        Meetings = "meetings.schedule" {
+            label: "Schedule meetings",
+            description: "Schedule meetings and change them.",
+        },
+        /// Move things to the trash, restore them, delete them for good, and
+        /// cancel anyone's meeting.
+        Delete = "content.delete" {
+            label: "Delete content",
+            description: "Move things to the trash, restore or delete them, and cancel anyone's meeting.",
+        },
+        /// Let people in, invite them, turn down requests to join.
+        Invite = "members.invite" {
+            label: "Let people in",
+            description: "Let people in, invite them, and turn requests down.",
+        },
+        /// Change members' roles, take them off the board, and pick the role
+        /// people who join start with.
+        Members = "members.manage" {
+            label: "Manage members",
+            description: "Change members' roles, remove them, and pick what people who join start as.",
+        },
+        /// Create, change and delete roles.
+        Roles = "roles.manage" {
+            label: "Manage roles",
+            description: "Create, change and delete roles.",
+        },
+        /// Add and remove channels.
+        Channels = "channels.manage" {
+            label: "Manage channels",
+            description: "Add and remove text and voice channels.",
+        },
+        /// Make wikis public.
+        Publish = "wiki.publish" {
+            label: "Publish wikis",
+            description: "Make wikis readable by anyone with the link.",
+        },
+        /// Change the board's name, picture, color, theme, background and
+        /// overview.
+        Customize = "board.customize" {
+            label: "Customize the board",
+            description: "Change the board's name, picture, color, theme, background and overview.",
+        },
+        /// Who can find and join the board, the posts about it, and MCP.
+        Settings = "board.settings" {
+            label: "Board settings",
+            description: "Decide who can find and join the board, manage posts about it, and turn MCP on.",
+        },
+        /// Post about the board on Discover.
+        Post = "board.post" {
+            label: "Post on Discover",
+            description: "Write posts about the board on Discover.",
+        },
+        /// Read the board through MCP (an AI assistant or other tool acting
+        /// for the member).
+        McpRead = "mcp.read" {
+            label: "Read through MCP",
+            description: "Connect an AI assistant or other MCP client to read the board.",
+        },
+        /// Change things through MCP: still only what the rest of the set
+        /// allows.
+        McpWrite = "mcp.write" {
+            label: "Write through MCP",
+            description: "Let that client make changes, within what the rest of the role allows.",
+        },
+    }
 }
 
 /// Permissions, grouped as the settings page lists them.
@@ -79,85 +128,6 @@ pub const PERMISSION_GROUPS: [(&str, &[Permission]); 3] = [
 ];
 
 impl Permission {
-    pub const ALL: [Permission; 14] = [
-        Permission::Edit,
-        Permission::Spaces,
-        Permission::Meetings,
-        Permission::Delete,
-        Permission::Invite,
-        Permission::Members,
-        Permission::Roles,
-        Permission::Channels,
-        Permission::Publish,
-        Permission::Customize,
-        Permission::Settings,
-        Permission::Post,
-        Permission::McpRead,
-        Permission::McpWrite,
-    ];
-
-    /// What the database stores (`TEXT[]`).
-    pub fn slug(self) -> &'static str {
-        match self {
-            Permission::Edit => "content.edit",
-            Permission::Spaces => "spaces.manage",
-            Permission::Meetings => "meetings.schedule",
-            Permission::Delete => "content.delete",
-            Permission::Invite => "members.invite",
-            Permission::Members => "members.manage",
-            Permission::Roles => "roles.manage",
-            Permission::Channels => "channels.manage",
-            Permission::Publish => "wiki.publish",
-            Permission::Customize => "board.customize",
-            Permission::Settings => "board.settings",
-            Permission::Post => "board.post",
-            Permission::McpRead => "mcp.read",
-            Permission::McpWrite => "mcp.write",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> Option<Permission> {
-        Permission::ALL.into_iter().find(|permission| permission.slug() == slug)
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Permission::Edit => "Edit content",
-            Permission::Spaces => "Manage spaces",
-            Permission::Meetings => "Schedule meetings",
-            Permission::Delete => "Delete content",
-            Permission::Invite => "Let people in",
-            Permission::Members => "Manage members",
-            Permission::Roles => "Manage roles",
-            Permission::Channels => "Manage channels",
-            Permission::Publish => "Publish wikis",
-            Permission::Customize => "Customize the board",
-            Permission::Settings => "Board settings",
-            Permission::Post => "Post on Discover",
-            Permission::McpRead => "Read through MCP",
-            Permission::McpWrite => "Write through MCP",
-        }
-    }
-
-    pub fn description(self) -> &'static str {
-        match self {
-            Permission::Edit => "Add and change pages, work items, decks and cards.",
-            Permission::Spaces => "Add, rename and reorder project spaces.",
-            Permission::Meetings => "Schedule meetings and change them.",
-            Permission::Delete => "Move things to the trash, restore or delete them, and cancel anyone's meeting.",
-            Permission::Invite => "Let people in, invite them, and turn requests down.",
-            Permission::Members => "Change members' roles, remove them, and pick what people who join start as.",
-            Permission::Roles => "Create, change and delete roles.",
-            Permission::Channels => "Add and remove text and voice channels.",
-            Permission::Publish => "Make wikis readable by anyone with the link.",
-            Permission::Customize => "Change the board's name, picture, color, theme, background and overview.",
-            Permission::Settings => "Decide who can find and join the board, manage posts about it, and turn MCP on.",
-            Permission::Post => "Write posts about the board on Discover.",
-            Permission::McpRead => "Connect an AI assistant or other MCP client to read the board.",
-            Permission::McpWrite => "Let that client make changes, within what the rest of the role allows.",
-        }
-    }
-
     /// The error when someone without it tries.
     pub fn refusal(self) -> &'static str {
         match self {
@@ -243,24 +213,40 @@ impl Permissions {
     }
 }
 
-/// A built-in role. Each comes with a default set of permissions
-/// (`default_permissions`), which a board may change for itself; the owner
-/// is whoever started the board.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "board_role", rename_all = "lowercase"))]
-pub enum Role {
-    Viewer,
-    #[default]
-    Collaborator,
-    Editor,
-    Admin,
-    Owner,
+slug_enum! {
+    /// A built-in role. Each comes with a default set of permissions
+    /// (`default_permissions`), which a board may change for itself; the owner
+    /// is whoever started the board. `ALL` is least to most; the description
+    /// says what it's for, for the settings page.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    #[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "board_role", rename_all = "lowercase"))]
+    pub enum Role {
+        Viewer = "viewer" {
+            label: "Viewer",
+            description: "Reads everything, chats, studies, and says whether they're coming to meetings.",
+        },
+        #[default]
+        Collaborator = "collaborator" {
+            label: "Collaborator",
+            description: "Adds and edits pages, work items, spaces, cards and meetings, but doesn't delete them.",
+        },
+        Editor = "editor" {
+            label: "Editor",
+            description: "Can also move things to the trash, restore them, delete them for good, and cancel any meeting.",
+        },
+        Admin = "admin" {
+            label: "Admin",
+            description: "Can also let people in, change their roles, manage channels, publish wikis and change the board's settings.",
+        },
+        Owner = "owner" {
+            label: "Owner",
+            description: "Started the board. Can do everything, including making and removing admins and deleting the board.",
+        },
+    }
 }
 
 impl Role {
-    /// Least to most.
-    pub const ALL: [Role; 5] = [Role::Viewer, Role::Collaborator, Role::Editor, Role::Admin, Role::Owner];
     /// What a member can be given: anything but owner.
     pub const ASSIGNABLE: [Role; 4] = [Role::Viewer, Role::Collaborator, Role::Editor, Role::Admin];
     /// Built-in roles whose permissions a board can change.
@@ -279,41 +265,6 @@ impl Role {
             Role::Editor => Permissions::of(&[Edit, Spaces, Meetings, Delete, McpRead, McpWrite]),
             Role::Admin | Role::Owner => Permissions::all(),
         }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Role::Viewer => "Viewer",
-            Role::Collaborator => "Collaborator",
-            Role::Editor => "Editor",
-            Role::Admin => "Admin",
-            Role::Owner => "Owner",
-        }
-    }
-
-    /// What it's for, for the settings page.
-    pub fn description(self) -> &'static str {
-        match self {
-            Role::Viewer => "Reads everything, chats, studies, and says whether they're coming to meetings.",
-            Role::Collaborator => "Adds and edits pages, work items, spaces, cards and meetings, but doesn't delete them.",
-            Role::Editor => "Can also move things to the trash, restore them, delete them for good, and cancel any meeting.",
-            Role::Admin => "Can also let people in, change their roles, manage channels, publish wikis and change the board's settings.",
-            Role::Owner => "Started the board. Can do everything, including making and removing admins and deleting the board.",
-        }
-    }
-
-    pub fn slug(self) -> &'static str {
-        match self {
-            Role::Viewer => "viewer",
-            Role::Collaborator => "collaborator",
-            Role::Editor => "editor",
-            Role::Admin => "admin",
-            Role::Owner => "owner",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> Option<Role> {
-        Role::ALL.into_iter().find(|role| role.slug() == slug)
     }
 }
 
@@ -467,6 +418,7 @@ impl Access {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::slug::testing::*;
     use Permission::*;
 
     fn member(role: Role) -> Access {
@@ -484,15 +436,23 @@ mod tests {
 
     #[test]
     fn slugs_round_trip_and_unknown_ones_drop() {
-        for permission in Permission::ALL {
-            assert_eq!(Permission::from_slug(permission.slug()), Some(permission));
-        }
+        round_trips::<Permission>();
+        round_trips::<Role>();
         let set = Permissions::of(&[Edit, McpRead]);
         assert_eq!(Permissions::from_slugs(&set.to_slugs()), set);
         assert_eq!(Permissions::from_slugs(&["content.edit", "made.up"]), Permissions::of(&[Edit]));
-        for role in Role::ALL {
-            assert_eq!(Role::from_slug(role.slug()), Some(role));
-        }
+    }
+
+    #[test]
+    fn wire_names_and_bits_are_unchanged() {
+        // Permissions go over the wire by their Rust names, and in sets by
+        // their position.
+        serializes_as(Permission::Edit, "\"Edit\"");
+        serializes_as(Permission::McpWrite, "\"McpWrite\"");
+        assert_eq!(Permission::Edit.bit(), 1);
+        assert_eq!(Permission::McpWrite.bit(), 1 << 13);
+        serde_is_slug::<Role>();
+        serializes_as(Role::Collaborator, "\"collaborator\"");
     }
 
     #[test]

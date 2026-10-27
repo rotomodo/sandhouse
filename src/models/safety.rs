@@ -4,75 +4,41 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::models::user::PublicUser;
+use crate::models::{slug::slug_enum, user::PublicUser};
 
-/// What a report is about. `Comment` has no Report button yet (comments have
-/// no UI yet) but the server takes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "server",
-    derive(sqlx::Type),
-    sqlx(type_name = "report_target", rename_all = "lowercase")
-)]
-pub enum ReportTarget {
-    User,
-    Post,
-    Comment,
-    Message,
-}
-
-impl ReportTarget {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::User => "Profile",
-            Self::Post => "Post",
-            Self::Comment => "Comment",
-            Self::Message => "Message",
-        }
+slug_enum! {
+    /// What a report is about. `Comment` has no Report button yet (comments have
+    /// no UI yet) but the server takes it. Serde uses the variant names; the
+    /// slugs are the database's.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(
+        feature = "server",
+        derive(sqlx::Type),
+        sqlx(type_name = "report_target", rename_all = "lowercase")
+    )]
+    pub enum ReportTarget {
+        User = "user" { label: "Profile" },
+        Post = "post" { label: "Post" },
+        Comment = "comment" { label: "Comment" },
+        Message = "message" { label: "Message" },
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "server",
-    derive(sqlx::Type),
-    sqlx(type_name = "report_reason", rename_all = "lowercase")
-)]
-pub enum ReportReason {
-    Spam,
-    Harassment,
-    Inappropriate,
-    Impersonation,
-    Other,
-}
-
-impl ReportReason {
-    pub const ALL: [ReportReason; 5] =
-        [Self::Spam, Self::Harassment, Self::Inappropriate, Self::Impersonation, Self::Other];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Spam => "Spam or scam",
-            Self::Harassment => "Harassment or bullying",
-            Self::Inappropriate => "Inappropriate or explicit",
-            Self::Impersonation => "Pretending to be someone else",
-            Self::Other => "Something else",
-        }
-    }
-
-    /// The value a form's <select> sends.
-    pub fn slug(self) -> &'static str {
-        match self {
-            Self::Spam => "spam",
-            Self::Harassment => "harassment",
-            Self::Inappropriate => "inappropriate",
-            Self::Impersonation => "impersonation",
-            Self::Other => "other",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|reason| reason.slug() == slug)
+slug_enum! {
+    /// Why something was reported. The slug is the value a form's <select>
+    /// sends, and the database's; serde uses the variant names.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[cfg_attr(
+        feature = "server",
+        derive(sqlx::Type),
+        sqlx(type_name = "report_reason", rename_all = "lowercase")
+    )]
+    pub enum ReportReason {
+        Spam = "spam" { label: "Spam or scam" },
+        Harassment = "harassment" { label: "Harassment or bullying" },
+        Inappropriate = "inappropriate" { label: "Inappropriate or explicit" },
+        Impersonation = "impersonation" { label: "Pretending to be someone else" },
+        Other = "other" { label: "Something else" },
     }
 }
 
@@ -124,13 +90,20 @@ pub struct ReportView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::slug::testing::*;
 
     #[test]
-    fn reason_slugs_round_trip() {
-        for reason in ReportReason::ALL {
-            assert_eq!(ReportReason::from_slug(reason.slug()), Some(reason));
-        }
-        assert_eq!(ReportReason::from_slug("<b>"), None);
+    fn slugs_round_trip() {
+        round_trips::<ReportTarget>();
+        round_trips::<ReportReason>();
+    }
+
+    #[test]
+    fn wire_names_are_unchanged() {
+        // Both go over the wire by their Rust names.
+        serializes_as(ReportTarget::User, "\"User\"");
+        serializes_as(ReportReason::Spam, "\"Spam\"");
+        serializes_as(ReportReason::Impersonation, "\"Impersonation\"");
     }
 
     #[test]

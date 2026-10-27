@@ -24,6 +24,9 @@ second doc of a new kind shows up.
   - [MCP](guides/mcp.md): the MCP server for AI assistants and other
     tools, signing in with OAuth, access tokens, who may do what through
     it, adding a tool, and setting up each assistant.
+  - [Actions](guides/actions.md): a change both the app and MCP make,
+    written once (`server::actions`) with a thin server function and MCP
+    tool over it.
   - [Voice channels](guides/voice.md): how calls go browser to browser,
     what the server passes between them, relays, and trying it locally.
   - [Admins and moderation](guides/admin.md): making someone an admin,
@@ -36,6 +39,9 @@ second doc of a new kind shows up.
   - [iOS and macOS apps](guides/native-apps.md): building and running
     the native apps, which server they talk to, how sign-in, forms and
     images work without a browser, and what's left before the App Store.
+  - [UI building blocks](guides/ui-building-blocks.md): calling the
+    server from a button or form, asking first, loading and empty states,
+    popover dialogs: the shared pieces in `src/ui/components/`.
 
 When you add a doc, link it here.
 

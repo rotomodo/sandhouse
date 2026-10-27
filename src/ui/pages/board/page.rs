@@ -27,13 +27,12 @@ use crate::{
     models::{
         board::{BoardNav, Permission},
         page::{Page, PageSummary},
-        space::SpaceKind,
         user::PublicUser,
     },
     ui::{
         Route,
         components::{
-            PrintButton, ago,
+            ErrorLine, LoadError, Loading, NotHere, PrintButton, ago, not_found,
             editor::LiveEditor,
             icon::{self, Icon},
         },
@@ -53,7 +52,7 @@ pub fn PageView(id: Uuid, page: Uuid) -> Element {
     let mut loaded = use_server_future(use_reactive!(|(id, page)| async move {
         api::pages::get_page(id, page)
             .await
-            .map_err(|err| (err.status == StatusCode::NOT_FOUND, error_text(&err)))
+            .map_err(not_found)
     }))?;
 
     match &*loaded.read() {
@@ -65,22 +64,19 @@ pub fn PageView(id: Uuid, page: Uuid) -> Element {
         Some(Ok(found)) if found.id == page => keyed(rsx! { PageEditor { key: "{found.id}", page: found.clone() } }),
         None | Some(Ok(_)) => rsx! {
             PaneHeader { span { class: "wk-crumb", "Pages" } }
-            p { class: "feed-note", "Loading…" }
+            Loading {}
         },
         Some(Err((true, _))) => rsx! {
             PaneHeader { span { class: "wk-crumb", "Pages" } }
             div { class: "bw-scroll",
-                div { class: "wk-empty",
-                    span { class: "wk-empty-icon", Icon { paths: icon::PAGE, size: 24 } }
-                    h2 { "This page isn't here" }
-                    p { "It may have been deleted for good, along with the page or space it was in." }
-                    Link { class: "button button-ghost button-small", to: Route::BoardPage { id }, "Back to the board" }
+                NotHere { icon: icon::PAGE, noun: "page", back: Route::BoardPage { id },
+                    hint: "It may have been deleted for good, along with the page or space it was in.",
                 }
             }
         },
         Some(Err((false, err))) => rsx! {
             PaneHeader { span { class: "wk-crumb", "Pages" } }
-            p { class: "feed-note feed-error", "Couldn't open this page: {err}" }
+            LoadError { what: "open this page", err }
         },
     }
 }
@@ -244,7 +240,7 @@ fn PageEditor(page: Page) -> Element {
     let space_id = page.space_id;
     let can_edit = ctx.can_in(space_id, Permission::Edit);
     let can_delete = ctx.can_in(space_id, Permission::Delete);
-    let is_wiki = ctx.space(space_id).is_some_and(|space| space.kind == SpaceKind::Wiki);
+    let is_wiki = ctx.space(space_id).is_some_and(|space| space.kind.reads_as_wiki());
     // A wiki page's [[links]], resolved against its wiki's pages, so the
     // preview shows them as the reader will.
     let links = if is_wiki {
@@ -477,9 +473,7 @@ fn PageEditor(page: Page) -> Element {
                     }
                 }
 
-                if let Some(err) = error() {
-                    p { class: "form-error", role: "alert", "{err}" }
-                }
+                ErrorLine { error: error() }
 
                 section { class: "wk-children", "aria-label": "Pages inside",
                     if can_edit || !children.is_empty() {

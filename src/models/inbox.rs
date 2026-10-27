@@ -7,47 +7,28 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::user::PublicUser;
+use super::{slug::slug_enum, user::PublicUser};
 
 /// A channel shows in the inbox with more than this many unread.
 pub const BUSY_CHANNEL: i64 = 10;
 
-/// What a notice is about. The slugs are the `notifications.kind` values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NoticeKind {
-    /// `actor` joined a board of yours (accepting an invite).
-    MemberJoined,
-    /// `actor` asked to join a board of yours.
-    JoinRequest,
-    /// `actor` invited you onto their board.
-    BoardInvite,
-    /// `actor` added a work item on a board you're on.
-    WorkItem,
-    /// `actor` scheduled a meeting on a board you're on.
-    Meeting,
-    /// A meeting on a board you're on starts soon (no actor).
-    MeetingSoon,
-}
-
-impl NoticeKind {
-    pub const ALL: [NoticeKind; 6] =
-        [Self::MemberJoined, Self::JoinRequest, Self::BoardInvite, Self::WorkItem, Self::Meeting, Self::MeetingSoon];
-
-    pub fn slug(self) -> &'static str {
-        match self {
-            Self::MemberJoined => "member_joined",
-            Self::JoinRequest => "join_request",
-            Self::BoardInvite => "board_invite",
-            Self::WorkItem => "work_item",
-            Self::Meeting => "meeting",
-            Self::MeetingSoon => "meeting_soon",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> Option<Self> {
-        Self::ALL.into_iter()
-            .find(|kind| kind.slug() == slug)
+slug_enum! {
+    /// What a notice is about. The slugs are the `notifications.kind` values.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum NoticeKind {
+        /// `actor` joined a board of yours (accepting an invite).
+        MemberJoined = "member_joined",
+        /// `actor` asked to join a board of yours.
+        JoinRequest = "join_request",
+        /// `actor` invited you onto their board.
+        BoardInvite = "board_invite",
+        /// `actor` added a work item on a board you're on.
+        WorkItem = "work_item",
+        /// `actor` scheduled a meeting on a board you're on.
+        Meeting = "meeting",
+        /// A meeting on a board you're on starts soon (no actor).
+        MeetingSoon = "meeting_soon",
     }
 }
 
@@ -126,12 +107,12 @@ pub enum Invited {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::slug::testing::*;
 
     #[test]
     fn kinds_round_trip_through_their_slugs() {
-        for kind in NoticeKind::ALL {
-            assert_eq!(NoticeKind::from_slug(kind.slug()), Some(kind));
-        }
-        assert_eq!(NoticeKind::from_slug("nope"), None);
+        round_trips::<NoticeKind>();
+        serde_is_slug::<NoticeKind>();
+        serializes_as(NoticeKind::MemberJoined, "\"member_joined\"");
     }
 }

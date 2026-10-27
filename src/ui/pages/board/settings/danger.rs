@@ -9,9 +9,13 @@ use crate::{
     models::board::Membership,
     ui::{
         Route,
-        components::icon::{self, Icon},
+        components::{
+            ErrorLine,
+            icon::{self, Icon},
+            use_mutation,
+        },
         error_text,
-        pages::{FeedQuery, board::use_board},
+        pages::board::use_board,
         shell::use_my_boards,
     },
 };
@@ -23,27 +27,21 @@ pub(super) fn Danger() -> Element {
     let board = ctx.id();
     let name = ctx.board.read().name.clone();
     let mut typed = use_signal(String::new);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let deleting = use_mutation();
     let matches = typed().trim() == name;
 
     let submit = move |event: FormEvent| {
         event.prevent_default();
         let confirm = typed.peek().clone();
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::boards::delete_board(board, confirm).await {
-                Ok(()) => {
-                    my_boards.refresh();
-                    navigator().push(Route::Feed { query: FeedQuery::default() });
-                }
-                Err(err) => {
-                    error.set(Some(capitalized(&error_text(&err))));
-                    busy.set(false);
-                }
-            }
-        });
+        deleting.clear();
+        deleting.run_with(
+            api::boards::delete_board(board, confirm),
+            move |()| {
+                my_boards.refresh();
+                navigator().push(Route::discover());
+            },
+            |err| Some(capitalized(&error_text(&err))),
+        );
     };
 
     if ctx.board.read().membership != Membership::Owner {
@@ -72,12 +70,10 @@ pub(super) fn Danger() -> Element {
                     value: "{typed}",
                     oninput: move |event| typed.set(event.value()),
                 }
-                if let Some(err) = error() {
-                    p { class: "form-error", role: "alert", "{err}" }
-                }
+                ErrorLine { error: deleting.error() }
                 div { class: "bs-editor-actions",
-                    button { class: "button button-danger button-small", r#type: "submit", disabled: busy() || !matches,
-                        if busy() { "Deleting…" } else { "Delete the board" }
+                    button { class: "button button-danger button-small", r#type: "submit", disabled: deleting.busy() || !matches,
+                        if deleting.busy() { "Deleting…" } else { "Delete the board" }
                     }
                 }
             }

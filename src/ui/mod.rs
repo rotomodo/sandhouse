@@ -214,6 +214,16 @@ enum Route {
 }
 
 impl Route {
+    /// Sign in, with no error to show.
+    fn sign_in() -> Self {
+        Route::SignIn { error: String::new() }
+    }
+
+    /// Discover, unfiltered.
+    fn discover() -> Self {
+        Route::Feed { query: FeedQuery::default() }
+    }
+
     /// The board a page is inside, if any.
     fn board_id(&self) -> Option<Uuid> {
         match *self {
@@ -252,7 +262,7 @@ fn address(route: &Route) -> String {
 pub mod public_paths {
     use uuid::Uuid;
 
-    use super::{Route, address, pages::{FeedQuery, help_slugs}};
+    use super::{Route, address, pages::help_slugs};
 
     pub fn board(id: Uuid) -> String {
         address(&Route::BoardPage { id })
@@ -269,7 +279,7 @@ pub mod public_paths {
     /// What's always there: Discover, the help centre and its articles,
     /// the policies.
     pub fn fixed() -> Vec<String> {
-        let mut paths = vec![address(&Route::Feed { query: FeedQuery::default() }), address(&Route::Docs {})];
+        let mut paths = vec![address(&Route::discover()), address(&Route::Docs {})];
         paths.extend(help_slugs().map(|slug| address(&Route::DocsArticle { slug: slug.to_owned() })));
         paths.extend([address(&Route::Privacy {}), address(&Route::Terms {})]);
         paths

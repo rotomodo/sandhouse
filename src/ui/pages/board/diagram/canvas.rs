@@ -1,6 +1,6 @@
 //! Drawing a diagram as SVG: each shape and arrow, the same in the editor
 //! and in the space's thumbnails. Only looks; what happens on a click is
-//! the editor's (`editor.rs`), which passes handlers in.
+//! the editor's (`editor/`), which passes handlers in.
 
 use dioxus::prelude::*;
 use crate::models::diagram::{Arrow, DiagramDoc, Edge, Shape, ShapeKind};

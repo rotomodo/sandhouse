@@ -7,54 +7,50 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::user::PublicUser;
+use super::{slug::slug_enum, user::PublicUser};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "space_kind", rename_all = "lowercase"))]
-pub enum SpaceKind {
-    /// Markdown notes that nest, Notion style.
-    Pages,
-    /// Work items, as a list or a kanban.
-    Todo,
-    /// Pages read like a docs site, linking to each other, and publishable.
-    Wiki,
-    /// Flash card decks to learn from together, and notes.
-    Study,
-    /// Boxes and arrows on a canvas, draw.io style.
-    Diagram,
-    /// A small web app the board writes itself (one HTML file), run in a
-    /// sandboxed frame, with somewhere to keep what it saves.
-    App,
+slug_enum! {
+    /// What a space is. `ALL` is in the order the new space dialog offers
+    /// them.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    #[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "space_kind", rename_all = "lowercase"))]
+    pub enum SpaceKind {
+        /// Markdown notes that nest, Notion style.
+        Pages = "pages" {
+            label: "Pages",
+            description: "Notes, plans and docs that nest, written together.",
+        },
+        /// Work items, as a list or a kanban.
+        Todo = "todo" {
+            label: "Todo board",
+            description: "What needs doing, who's on it, and how far along it is.",
+        },
+        /// Pages read like a docs site, linking to each other, and publishable.
+        Wiki = "wiki" {
+            label: "Wiki",
+            description: "In-depth pages that link to each other, and can be made public.",
+        },
+        /// Flash card decks to learn from together, and notes.
+        Study = "study" {
+            label: "Study",
+            description: "Flash card decks, quizzes and notes to learn from together.",
+        },
+        /// Boxes and arrows on a canvas, draw.io style.
+        Diagram = "diagram" {
+            label: "Diagrams",
+            description: "Flowcharts, maps and sketches: boxes and arrows, drawn together.",
+        },
+        /// A small web app the board writes itself (one HTML file), run in a
+        /// sandboxed frame, with somewhere to keep what it saves.
+        App = "app" {
+            label: "Custom app",
+            description: "A small app of your own, written in HTML, or by an AI assistant.",
+        },
+    }
 }
 
 impl SpaceKind {
-    /// In the order the new space dialog offers them.
-    pub const ALL: [SpaceKind; 6] =
-        [SpaceKind::Pages, SpaceKind::Todo, SpaceKind::Wiki, SpaceKind::Study, SpaceKind::Diagram, SpaceKind::App];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            SpaceKind::Pages => "Pages",
-            SpaceKind::Todo => "Todo board",
-            SpaceKind::Wiki => "Wiki",
-            SpaceKind::Study => "Study",
-            SpaceKind::Diagram => "Diagrams",
-            SpaceKind::App => "Custom app",
-        }
-    }
-
-    pub fn description(self) -> &'static str {
-        match self {
-            SpaceKind::Pages => "Notes, plans and docs that nest, written together.",
-            SpaceKind::Todo => "What needs doing, who's on it, and how far along it is.",
-            SpaceKind::Wiki => "In-depth pages that link to each other, and can be made public.",
-            SpaceKind::Study => "Flash card decks, quizzes and notes to learn from together.",
-            SpaceKind::Diagram => "Flowcharts, maps and sketches: boxes and arrows, drawn together.",
-            SpaceKind::App => "A small app of your own, written in HTML, or by an AI assistant.",
-        }
-    }
-
     /// What a new space of this kind is called unless someone names it:
     /// the kind's label ("Wiki"), numbered when the board already has one
     /// by that name ("Wiki 2").
@@ -79,25 +75,48 @@ impl SpaceKind {
         }
     }
 
-    /// Whether it's made of pages (`board_pages`): pages and wikis, and
-    /// study spaces for their notes.
-    pub fn has_pages(self) -> bool {
-        matches!(self, SpaceKind::Pages | SpaceKind::Wiki | SpaceKind::Study)
-    }
+    // What differs by kind. Each is a `match` with no `_` arm, so a new kind
+    // doesn't build until it's answered every one of these (and the other
+    // matches on `SpaceKind`: its view in `ui/pages/board/space.rs`, its
+    // icon in `icon::space_kind`, `Space::summary`).
 
-    pub fn slug(self) -> &'static str {
+    /// Whether it's made of pages (`board_pages`): pages and wikis, and
+    /// study spaces for their notes. (The server's queries name these
+    /// kinds too: `db::pages`.)
+    pub fn has_pages(self) -> bool {
         match self {
-            SpaceKind::Pages => "pages",
-            SpaceKind::Todo => "todo",
-            SpaceKind::Wiki => "wiki",
-            SpaceKind::Study => "study",
-            SpaceKind::Diagram => "diagram",
-            SpaceKind::App => "app",
+            SpaceKind::Pages | SpaceKind::Wiki | SpaceKind::Study => true,
+            SpaceKind::Todo | SpaceKind::Diagram | SpaceKind::App => false,
         }
     }
 
-    pub fn from_slug(slug: &str) -> Option<SpaceKind> {
-        SpaceKind::ALL.into_iter().find(|kind| kind.slug() == slug)
+    /// Whether the side panel shows its pages as a tree under it, with a +
+    /// for a new one. Not study spaces: their notes live on the space's
+    /// own page.
+    pub fn has_page_tree(self) -> bool {
+        match self {
+            SpaceKind::Pages | SpaceKind::Wiki => true,
+            SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::App => false,
+        }
+    }
+
+    /// Whether that tree starts open. Wikis start closed (they have their
+    /// own contents); either opens when one of its pages is open.
+    pub fn starts_expanded(self) -> bool {
+        match self {
+            SpaceKind::Pages => true,
+            SpaceKind::Wiki | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::App => false,
+        }
+    }
+
+    /// Whether its pages read like a docs site: they open in the reader,
+    /// their `[[links]]` resolve to each other, and the space can be made
+    /// public (`/w/<space>`; the server's queries check `kind = 'wiki'`).
+    pub fn reads_as_wiki(self) -> bool {
+        match self {
+            SpaceKind::Wiki => true,
+            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::App => false,
+        }
     }
 }
 
@@ -206,13 +225,13 @@ pub fn clean_emoji(emoji: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::slug::testing::*;
 
     #[test]
-    fn slugs_round_trip() {
-        for kind in SpaceKind::ALL {
-            assert_eq!(SpaceKind::from_slug(kind.slug()), Some(kind));
-        }
-        assert_eq!(SpaceKind::from_slug("nope"), None);
+    fn slugs_round_trip_and_are_the_wire_names() {
+        round_trips::<SpaceKind>();
+        serde_is_slug::<SpaceKind>();
+        serializes_as(SpaceKind::Todo, "\"todo\"");
     }
 
     #[test]

@@ -1,4 +1,5 @@
 //! Server-only code: never compiled into the wasm bundle.
+pub mod actions;
 pub mod auth;
 pub mod images;
 pub mod db;

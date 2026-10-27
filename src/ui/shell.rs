@@ -37,7 +37,7 @@ use crate::{
             icon::{self, Icon},
         },
         history::{RouteTrail, Trail},
-        pages::{FeedQuery, provide_feed_memory},
+        pages::provide_feed_memory,
         panels::{PanelHost, provide_panels},
         voice::use_voice_provider,
     },
@@ -184,7 +184,7 @@ fn Rail() -> Element {
                 if side(&route) == Side::Boards {
                     Link {
                         class: "rail-corner-button",
-                        to: Route::Feed { query: FeedQuery::default() },
+                        to: Route::discover(),
                         title: "Discover",
                         "aria-label": "Discover",
                         Icon { paths: icon::PEOPLE, size: 24 }
@@ -252,7 +252,7 @@ fn Switch(side: Side, boards_to: Route, pending: i64) -> Element {
         div { class: "switch",
             Link {
                 class: if side == Side::Discover { "switch-item switch-item-on" } else { "switch-item" },
-                to: Route::Feed { query: FeedQuery::default() },
+                to: Route::discover(),
                 "aria-current": if side == Side::Discover { "page" },
                 Icon { paths: icon::PEOPLE, size: 22 }
                 span { "Discover" }
@@ -278,7 +278,7 @@ pub fn Home() -> Element {
     let state = use_my_boards();
     let to = match state.boards.peek().as_ref().and_then(|mine| mine.last_visited) {
         Some(id) => Route::BoardPage { id },
-        None => Route::Feed { query: FeedQuery::default() },
+        None => Route::discover(),
     };
     rsx! { Redirect { to } }
 }

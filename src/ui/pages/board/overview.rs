@@ -24,12 +24,12 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, JoinButton, PageMeta, ago,
+            Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, ErrorLine, JoinButton, PageMeta, ago,
             icon::{self, Icon},
+            use_mutation,
         },
-        address, error_text,
+        address,
         history::use_trail,
-        pages::FeedQuery,
         shell::use_my_boards,
     },
 };
@@ -101,7 +101,7 @@ pub(super) fn BoardView(board: Board) -> Element {
             noindex: board.visibility == Visibility::Private,
         }
         if came_in {
-            BackButton { fallback: Route::Feed { query: FeedQuery::default() } }
+            BackButton { fallback: Route::discover() }
         }
         section { class: "card board-head",
             BoardTile { id: board.id, name: board.name.clone(), size: 52, image: board.look.image_url.clone(), color: board.look.color }
@@ -203,31 +203,23 @@ fn MemberRow(user: PublicUser, is_owner: bool) -> Element {
 
 #[component]
 fn RequestRow(board_id: Uuid, request: JoinRequest, onanswer: EventHandler<(JoinRequest, bool)>) -> Element {
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let answering = use_mutation();
     let name = request.user.display_name().to_owned();
     let member = request.user.id;
     let answered = request.clone();
 
     let answer = move |accept: bool| {
         let request = answered.clone();
-        busy.set(true);
-        spawn(async move {
-            let result = match accept {
+        let call = async move {
+            match accept {
                 true => api::boards::accept_member(board_id, member).await,
                 false => api::boards::decline_member(board_id, member).await,
-            };
-            match result {
-                Ok(()) => onanswer.call((request, accept)),
-                Err(err) => {
-                    error.set(Some(error_text(&err)));
-                    busy.set(false);
-                }
             }
-        });
+        };
+        answering.run(call, move |()| onanswer.call((request, accept)));
     };
-    let mut accept = answer.clone();
-    let mut decline = answer;
+    let accept = answer.clone();
+    let decline = answer;
 
     rsx! {
         div { class: "board-person",
@@ -236,17 +228,15 @@ fn RequestRow(board_id: Uuid, request: JoinRequest, onanswer: EventHandler<(Join
                 span { class: "board-person-name", "{name}" }
             }
             span { class: "board-when", "{ago(request.requested_at)}" }
-            button { class: "button button-primary button-small", r#type: "button", disabled: busy(),
+            button { class: "button button-primary button-small", r#type: "button", disabled: answering.busy(),
                 onclick: move |_| accept(true), "Let in"
             }
-            button { class: "button button-ghost button-small", r#type: "button", disabled: busy(),
+            button { class: "button button-ghost button-small", r#type: "button", disabled: answering.busy(),
                 title: "They won't be told.",
                 onclick: move |_| decline(false), "Decline"
             }
         }
-        if let Some(err) = error() {
-            p { class: "form-error", role: "alert", "{err}" }
-        }
+        ErrorLine { error: answering.error() }
     }
 }
 

@@ -15,7 +15,11 @@ use crate::{
         permission::PERMISSION_GROUPS,
     },
     ui::{
-        components::icon::{self, Icon},
+        components::{
+            ConfirmAction, ErrorLine,
+            icon::{self, Icon},
+            use_mutation,
+        },
         error_text,
         pages::board::use_board,
     },
@@ -149,9 +153,10 @@ fn RoleCard(which: Which, mine: Access) -> Element {
     let board = ctx.id();
     let mut editing = use_signal(|| false);
     let mut confirming = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let error = use_signal(|| None::<String>);
-    let saved = use_signal(|| None::<String>);
+    // Resetting and deleting; their errors show in the `Notice`.
+    let action = use_mutation();
+    let failed = |err: HttpError| Some(capitalized(&error_text(&err)));
+    let mut saved = use_signal(|| None::<String>);
     let permissions = which.permissions();
     let is_owner_role = matches!(&which, Which::Builtin(role) if role.role == Role::Owner);
     // Not the owner's, and only roles allowing less than yours.
@@ -177,21 +182,14 @@ fn RoleCard(which: Which, mine: Access) -> Element {
                 return;
             };
             let role = role.role;
-            let mut error = error;
-            let mut saved = saved;
-            busy.set(true);
-            error.set(None);
-            spawn(async move {
-                match api::boards::set_builtin_role_permissions(board, role, role.default_permissions()).await {
-                    Ok(()) => {
-                        saved.set(Some(format!("{} is back to its defaults.", role.label())));
-                        shared.reload();
-                        refresh_board(ctx).await;
-                    }
-                    Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-                }
-                busy.set(false);
-            });
+            action.clear();
+            let call = async move {
+                api::boards::set_builtin_role_permissions(board, role, role.default_permissions()).await?;
+                shared.reload();
+                refresh_board(ctx).await;
+                Ok(())
+            };
+            action.run_with(call, move |()| saved.set(Some(format!("{} is back to its defaults.", role.label()))), failed);
         }
     };
     let delete = {
@@ -201,17 +199,8 @@ fn RoleCard(which: Which, mine: Access) -> Element {
                 return;
             };
             let id = role.id;
-            let mut error = error;
-            busy.set(true);
-            error.set(None);
-            spawn(async move {
-                match api::boards::delete_custom_role(board, id).await {
-                    Ok(()) => shared.reload(),
-                    Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-                }
-                busy.set(false);
-                confirming.set(false);
-            });
+            action.clear();
+            action.run_with(api::boards::delete_custom_role(board, id), move |()| shared.reload(), failed);
         }
     };
 
@@ -235,7 +224,7 @@ fn RoleCard(which: Which, mine: Access) -> Element {
                             "Edit"
                         }
                         if customized {
-                            button { class: "button button-ghost button-small", r#type: "button", disabled: busy(), onclick: reset, "Reset" }
+                            button { class: "button button-ghost button-small", r#type: "button", disabled: action.busy(), onclick: reset, "Reset" }
                         }
                         if matches!(which, Which::Custom(_)) {
                             button {
@@ -253,8 +242,7 @@ fn RoleCard(which: Which, mine: Access) -> Element {
             if confirming() {
                 p { class: "settings-confirm",
                     if count > 0 { "Delete it? Whoever has it becomes a viewer." } else { "Delete it?" }
-                    button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete, "Delete" }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
+                    ConfirmAction { mutation: action, open: confirming, label: "Delete", on_confirm: delete }
                 }
             }
             if editing() {
@@ -271,7 +259,7 @@ fn RoleCard(which: Which, mine: Access) -> Element {
                     }
                 }
             }
-            Notice { saved, error }
+            Notice { saved, error: action.error }
         }
     }
 }
@@ -288,8 +276,7 @@ fn RoleEditor(which: Option<Which>, mine: Access, starts: Vec<(String, Permissio
     let mut name = use_signal(|| which.as_ref().map(Which::name).filter(|_| is_custom).unwrap_or_default());
     let mut description = use_signal(|| which.as_ref().map(Which::description).filter(|_| is_custom).unwrap_or_default());
     let mut permissions = use_signal(|| which.as_ref().map_or(Permissions::NONE, Which::permissions));
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let saving = use_mutation();
     let field = which.as_ref().map_or_else(|| "new".to_owned(), Which::key);
 
     let submit = {
@@ -299,36 +286,30 @@ fn RoleEditor(which: Option<Which>, mine: Access, starts: Vec<(String, Permissio
             event.prevent_default();
             let set = *permissions.peek();
             if !mine.can_grant(Permission::Roles, set) {
-                error.set(Some("A role you change can only allow less than yours: leave at least one of your permissions off.".into()));
+                saving.fail("A role you change can only allow less than yours: leave at least one of your permissions off.");
                 return;
             }
             let mut input = CustomRoleInput { name: name.peek().clone(), description: description.peek().clone(), permissions: set };
             if is_custom {
                 input.normalize();
                 if let Err(err) = input.validate() {
-                    error.set(Some(capitalized(&err)));
+                    saving.fail(capitalized(&err));
                     return;
                 }
             }
-            busy.set(true);
-            error.set(None);
+            saving.clear();
             let which = which.clone();
-            spawn(async move {
-                let result = match &which {
+            let call = async move {
+                match &which {
                     None => api::boards::create_custom_role(board, input).await.map(|_| ()),
                     Some(Which::Custom(role)) => api::boards::update_custom_role(board, role.id, input).await,
                     Some(Which::Builtin(role)) => api::boards::set_builtin_role_permissions(board, role.role, set).await,
-                };
-                match result {
-                    Ok(()) => {
-                        shared.reload();
-                        refresh_board(ctx).await;
-                        on_done.call(());
-                    }
-                    Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-                }
-                busy.set(false);
-            });
+                }?;
+                shared.reload();
+                refresh_board(ctx).await;
+                Ok(())
+            };
+            saving.run_with(call, move |()| on_done.call(()), |err| Some(capitalized(&error_text(&err))));
         }
     };
 
@@ -390,7 +371,7 @@ fn RoleEditor(which: Option<Which>, mine: Access, starts: Vec<(String, Permissio
                             input {
                                 r#type: "checkbox",
                                 checked: permissions().has(permission),
-                                disabled: busy() || !(owner || holds.has(permission)),
+                                disabled: saving.busy() || !(owner || holds.has(permission)),
                                 onchange: move |event: FormEvent| {
                                     let set = permissions.peek().with(permission, event.checked());
                                     permissions.set(set);
@@ -404,11 +385,9 @@ fn RoleEditor(which: Option<Which>, mine: Access, starts: Vec<(String, Permissio
                     }
                 }
             }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: saving.error() }
             div { class: "bs-editor-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
+                button { class: "button button-primary button-small", r#type: "submit", disabled: saving.busy(),
                     if which.is_none() { "Create role" } else { "Save" }
                 }
                 button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_done.call(()), "Cancel" }

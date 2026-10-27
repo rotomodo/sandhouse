@@ -22,9 +22,10 @@ use crate::{
     },
     ui::{
         components::{
-            Markdown,
+            ErrorLine, Markdown,
             editor::LiveEditor,
             icon::{self, Icon},
+            use_mutation,
         },
         error_text, keyed,
         pages::board::diagram::{DiagramCanvas, DiagramState, DiagramThumb, use_diagram_state},
@@ -134,8 +135,8 @@ pub(super) fn CardDialog(deck: Uuid, card: Option<Card>, on_saved: EventHandler<
     let front = use_draft(card.as_ref().map_or("", |c| &c.front), card.as_ref().and_then(|c| c.front_diagram.clone()));
     let back = use_draft(card.as_ref().map_or("", |c| &c.back), card.as_ref().and_then(|c| c.back_diagram.clone()));
     let mut face = use_signal(|| Face::Front);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    // Saving, whose error the picture uploads share.
+    let saving = use_mutation();
     let mut uploading = use_signal(|| false);
     // Bumped to empty the file box, so picking the same file again counts.
     let mut picks = use_signal(|| 0u32);
@@ -157,7 +158,7 @@ pub(super) fn CardDialog(deck: Uuid, card: Option<Card>, on_saved: EventHandler<
     // In a signal, so `save` stays `Copy` for the handlers below.
     let editing_for_save = use_signal(|| editing.clone());
     let mut save = move |another: bool| {
-        if busy() {
+        if saving.busy() {
             return;
         }
         // Not mid-drag on a drawing.
@@ -166,52 +167,50 @@ pub(super) fn CardDialog(deck: Uuid, card: Option<Card>, on_saved: EventHandler<
         }
         let card = input();
         if let Err(err) = card.validate() {
-            error.set(Some(capitalized(&err)));
+            saving.fail(capitalized(&err));
             // To the side that's missing something.
             let front_empty = card.front.is_empty() && card.front_diagram.is_none();
             face.set(if front_empty { Face::Front } else { Face::Back });
             return;
         }
-        busy.set(true);
         let editing = editing_for_save.peek().clone();
-        spawn(async move {
-            let result = match &editing {
+        let call = async move {
+            match &editing {
                 Some(old) => api::study::update_card(board, old.id, card).await.map(|saved| saved.into_card(old.id, old.progress)),
                 None => api::study::add_card(board, deck, card).await,
-            };
-            busy.set(false);
-            match result {
-                Ok(saved) => {
-                    error.set(None);
-                    on_saved.call(saved);
-                    if another {
-                        front.reset("", None);
-                        back.reset("", None);
-                        face.set(Face::Front);
-                        front.focus();
-                    } else {
-                        on_close.call(());
-                    }
-                }
-                Err(err) => error.set(Some(capitalized(&error_text(&err)))),
             }
-        });
+        };
+        saving.run_with(
+            call,
+            move |saved| {
+                on_saved.call(saved);
+                if another {
+                    front.reset("", None);
+                    back.reset("", None);
+                    face.set(Face::Front);
+                    front.focus();
+                } else {
+                    on_close.call(());
+                }
+            },
+            |err| Some(capitalized(&error_text(&err))),
+        );
     };
 
     // A picture: uploaded, then put in the text where the cursor is.
     let mut add_picture = move |file: dioxus::html::FileData| {
         if file.size() > POST_IMAGE_MAX_BYTES as u64 {
             let mb = POST_IMAGE_MAX_BYTES / (1024 * 1024);
-            error.set(Some(format!("That file is too big; pictures can be up to {mb} MB")));
+            saving.fail(format!("That file is too big; pictures can be up to {mb} MB"));
             return;
         }
         let draft = side;
         uploading.set(true);
-        error.set(None);
+        saving.clear();
         spawn(async move {
             match api::study::upload_card_image(board, deck, file.into()).await {
                 Ok(url) => draft.append(&format!("![]({url})")),
-                Err(err) => error.set(Some(capitalized(&error_text(&err)))),
+                Err(err) => saving.fail(capitalized(&error_text(&err))),
             }
             uploading.set(false);
             picks += 1;
@@ -327,18 +326,16 @@ pub(super) fn CardDialog(deck: Uuid, card: Option<Card>, on_saved: EventHandler<
                 }
 
                 footer { class: "st-modal-foot",
-                    if let Some(err) = error() {
-                        p { class: "form-error st-modal-error", role: "alert", "{err}" }
-                    }
+                    ErrorLine { error: saving.error(), class: "form-error st-modal-error" }
                     span { class: "st-modal-keys", "Ctrl+Enter to save" }
                     button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_close.call(()), "Cancel" }
                     if is_new {
-                        button { class: "button button-ghost button-small", r#type: "button", disabled: busy(), onclick: move |_| save(true),
+                        button { class: "button button-ghost button-small", r#type: "button", disabled: saving.busy(), onclick: move |_| save(true),
                             "Save and add another"
                         }
                     }
-                    button { class: "button button-primary button-small", r#type: "button", disabled: busy(), onclick: move |_| save(false),
-                        if busy() { "Saving…" } else if is_new { "Add card" } else { "Save" }
+                    button { class: "button button-primary button-small", r#type: "button", disabled: saving.busy(), onclick: move |_| save(false),
+                        if saving.busy() { "Saving…" } else if is_new { "Add card" } else { "Save" }
                     }
                 }
             }

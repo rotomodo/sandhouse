@@ -27,7 +27,11 @@ use crate::{
         space::Space,
     },
     ui::{
-        components::icon::{self, Icon},
+        components::{
+            ErrorLine, LoadError,
+            icon::{self, Icon},
+            use_mutation,
+        },
         error_text,
         shell::use_me,
         sleep,
@@ -52,8 +56,8 @@ pub fn AppSpace(space: Space) -> Element {
     let mut draft = use_signal(|| None::<String>);
     // What was saved here since it loaded, in place of what loaded.
     let mut saved = use_signal(|| None::<Option<App>>);
-    let mut error = use_signal(|| None::<String>);
-    let mut busy = use_signal(|| false);
+    // Saving it; also what goes wrong in the ⋯ menu.
+    let saving = use_mutation();
 
     let loaded = use_server_future(use_reactive!(|(board, space_id)| async move {
         api::apps::get_app(board, space_id).await.map_err(|err| error_text(&err))
@@ -66,49 +70,41 @@ pub fn AppSpace(space: Space) -> Element {
         },
     };
 
-    let mut save = move |source: String| {
-        if busy() {
+    let save = move |source: String| {
+        if saving.busy() {
             return;
         }
         if let Err(err) = validate_source(&source) {
-            error.set(Some(err));
+            saving.fail(err);
             return;
         }
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::apps::save_app(board, space_id, source.clone()).await {
-                Ok(version) => {
-                    let app = (!source.trim().is_empty()).then(|| App {
-                        space_id,
-                        source,
-                        version,
-                        updated_at: chrono::Utc::now(),
-                        updated_by: None,
-                    });
-                    saved.set(Some(app));
-                    draft.set(None);
-                    // The overview's "not written yet" changes.
-                    ctx.refresh_nav();
-                }
-                Err(err) => error.set(Some(format!("Couldn't save it: {}", error_text(&err)))),
-            }
-            busy.set(false);
+        saving.run_as("save it", api::apps::save_app(board, space_id, source.clone()), move |version| {
+            let app = (!source.trim().is_empty()).then(|| App {
+                space_id,
+                source,
+                version,
+                updated_at: chrono::Utc::now(),
+                updated_by: None,
+            });
+            saved.set(Some(app));
+            draft.set(None);
+            // The overview's "not written yet" changes.
+            ctx.refresh_nav();
         });
     };
 
     let current_source = app.as_ref().ok().cloned().flatten().map(|app| app.source);
     let actions = rsx! {
-        SpaceActions { space: space.clone(), place: "head", onerror: move |err| error.set(Some(err)) }
+        SpaceActions { space: space.clone(), place: "head", onerror: move |err| saving.fail(err) }
         if can_write {
             if let Some(text) = draft() {
-                button { class: "button button-ghost button-small", r#type: "button", disabled: busy(),
-                    onclick: move |_| { draft.set(None); error.set(None); },
+                button { class: "button button-ghost button-small", r#type: "button", disabled: saving.busy(),
+                    onclick: move |_| { draft.set(None); saving.clear(); },
                     "Cancel"
                 }
-                button { class: "button button-primary button-small", r#type: "button", disabled: busy(),
+                button { class: "button button-primary button-small", r#type: "button", disabled: saving.busy(),
                     onclick: move |_| save(text.clone()),
-                    if busy() { "Saving…" } else { "Save" }
+                    if saving.busy() { "Saving…" } else { "Save" }
                 }
             } else if let Some(source) = current_source.clone() {
                 button { class: "button button-ghost button-small", r#type: "button",
@@ -122,12 +118,12 @@ pub fn AppSpace(space: Space) -> Element {
 
     let body = match (&app, draft()) {
         (_, Some(text)) => rsx! {
-            AppEditor { text, busy: busy(),
+            AppEditor { text, busy: saving.busy(),
                 onchange: move |text| draft.set(Some(text)),
                 onsave: save,
             }
         },
-        (Err(err), None) => rsx! { p { class: "feed-note feed-error", "Couldn't open this app: {err}" } },
+        (Err(err), None) => rsx! { LoadError { what: "open this app", err } },
         (Ok(None), None) => rsx! {
             div { class: "bw-scroll",
                 div { class: "wk-empty",
@@ -176,9 +172,7 @@ pub fn AppSpace(space: Space) -> Element {
             SpaceIcon { space: space.clone(), size: 16 }
             span { "{space.title}" }
         }
-        if let Some(err) = error() {
-            p { class: "feed-note feed-error ap-error", role: "alert", "{err}" }
-        }
+        ErrorLine { error: saving.error(), class: "feed-note feed-error ap-error" }
         {body}
     }
 }

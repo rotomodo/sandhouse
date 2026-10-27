@@ -10,7 +10,8 @@ tools, adding one, and setting up each assistant. Board permissions are in
 | What | Where |
 |------|-------|
 | Endpoint, JSON-RPC, auth, origin check | `src/server/mcp/mod.rs` |
-| The tools: schemas, access checks, handlers | `src/server/mcp/tools.rs` |
+| The tools: schemas, handlers | `src/server/mcp/tools.rs` |
+| Access checks, and the changes the app makes too | `src/server/actions/` ([Actions](actions.md)) |
 | Tokens (hash, list, revoke, authenticate) | `src/server/db/api_tokens.rs`, `src/models/token.rs`, `src/api/tokens.rs` |
 | Making tokens | Account → Access tokens (`ui/pages/account/tokens.rs`, `/account/tokens`) |
 | The board's switch and who can use it | Board settings → MCP (`ui/pages/board/settings/mcp.rs`) |
@@ -78,8 +79,9 @@ written at most once a minute. Twenty live tokens per person.
 
 ## Who may do what
 
-A call goes through only if all of these allow it (`Ctx::board` in
-`tools.rs`):
+A call goes through only if all of these allow it (`Actor` in
+`server::actions::actor`, which tools reach through `ctx.actor`,
+`ctx.board` and `ctx.within`):
 
 1. The token: its access (`write` for any change) and its boards.
 2. The board: `boards.mcp_enabled`, off until someone whose role has
@@ -128,14 +130,16 @@ in the app on purpose.
    (what it does, what ids it takes and where they come from), `writes`,
    `destructive`, and its JSON Schema (`object(...)`, with every required
    field among the properties; a unit test checks).
-2. The handler, which starts with `ctx.board(board, need)`, or
-   `ctx.within(board, thing, need)` for something in a space, where `need`
-   is `Need::Read` or `Need::Write(<the app's permission>)`, then does
-   what the app's server function does, with the same validation and the
-   same `db` calls. Each looks up the caller's access once; a tool that
-   checks twice takes it from `ctx.reach` and passes it on (see
-   `create_work_item`). Refuse with `refused(...)`, worded for the
-   assistant to fix or pass on.
+2. The handler. One that changes something the app also changes calls
+   the same action as the app's server function (`actions::pages::save`
+   and so on; see [Actions](actions.md)), with `&ctx.actor`, after its
+   own parsing; write the action first if there isn't one. One that reads
+   starts with `ctx.board(board, need)`, or `ctx.within(board, thing, need)`
+   for something in a space, where `need` is `Need::Read` or
+   `Need::Write(<the app's permission>)`. The actor remembers what it
+   looked up, so checking first and then calling an action, or checking
+   twice (see `create_work_item`), costs no more queries. Refuse with
+   `refused(...)`, worded for the assistant to fix or pass on.
 3. New queries get a database test (`tests/db/`); see
    [Testing](testing.md).
 4. The list above, and `TokenAccess::description` if what a token can do

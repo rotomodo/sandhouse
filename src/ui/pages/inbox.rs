@@ -15,7 +15,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, BoardTile, Footer, RequireSignIn, TopBar, ago,
+            Avatar, BoardTile, ErrorLine, Footer, LoadError, Loading, Mutation, RequireSignIn, TopBar, ago,
             icon::{self, Icon},
         },
         error_text,
@@ -66,8 +66,8 @@ pub(crate) fn InboxFeedView(compact: bool) -> Element {
     };
 
     let body = match &*feed.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load your inbox: {err}" } },
+        None => rsx! { Loading {} },
+        Some(Err(err)) => rsx! { LoadError { what: "load your inbox", err } },
         Some(Ok(InboxFeed { notices, channels })) if notices.is_empty() && channels.is_empty() => rsx! {
             div { class: "inbox-empty",
                 span { class: "inbox-empty-icon", Icon { paths: icon::INBOX, size: 24 } }
@@ -88,9 +88,7 @@ pub(crate) fn InboxFeedView(compact: bool) -> Element {
 
     rsx! {
         div { class: if compact { "inbox inbox-compact" } else { "inbox" },
-            if let Some(err) = error() {
-                p { class: "form-error inbox-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: error(), class: "form-error inbox-error" }
             {body}
         }
     }
@@ -128,7 +126,9 @@ fn meeting_of(notice: &Notice) -> (String, Option<chrono::DateTime<Utc>>) {
 #[component]
 fn NoticeRow(notice: Notice, error: Signal<Option<String>>, on_change: EventHandler<()>) -> Element {
     let boards = use_my_boards();
-    let mut busy = use_signal(|| false);
+    // Busy on its own; its errors show atop the list.
+    let answering = Mutation { busy: use_signal(|| false), error };
+    let busy = answering.busy;
     let board = notice.board_id;
     let actor = notice.actor.clone();
     let who = actor.as_ref().map_or("Someone".to_owned(), |user| user.display_name().to_owned());
@@ -194,30 +194,25 @@ fn NoticeRow(notice: Notice, error: Signal<Option<String>>, on_change: EventHand
     };
 
     // Accept or decline: a request to your board, or an invite to theirs.
-    let mut answer = move |accept: bool| {
-        busy.set(true);
+    let answer = move |accept: bool| {
         let kind = notice.kind;
-        spawn(async move {
-            let result = match (kind, accept, actor_id) {
+        let call = async move {
+            match (kind, accept, actor_id) {
                 (NoticeKind::JoinRequest, true, Some(member)) => api::boards::accept_member(board, member).await,
                 (NoticeKind::JoinRequest, false, Some(member)) => api::boards::decline_member(board, member).await,
                 (NoticeKind::BoardInvite, true, _) => api::boards::accept_invite(board).await,
                 (NoticeKind::BoardInvite, false, _) => api::boards::decline_invite(board).await,
                 _ => Ok(()),
-            };
-            match result {
-                Ok(()) => {
-                    // A board joined, or a request answered: the rail's
-                    // tiles and counts change.
-                    boards.refresh();
-                    on_change.call(());
-                    if kind == NoticeKind::BoardInvite && accept {
-                        navigator().push(Route::BoardPage { id: board });
-                    }
-                }
-                Err(err) => error.set(Some(error_text(&err))),
             }
-            busy.set(false);
+        };
+        answering.run(call, move |()| {
+            // A board joined, or a request answered: the rail's tiles and
+            // counts change.
+            boards.refresh();
+            on_change.call(());
+            if kind == NoticeKind::BoardInvite && accept {
+                navigator().push(Route::BoardPage { id: board });
+            }
         });
     };
     let answerable = notice.pending && matches!(notice.kind, NoticeKind::JoinRequest | NoticeKind::BoardInvite);

@@ -2,7 +2,7 @@
 //!
 //! - pages: the space's pages as a list (`pages_space.rs`), each opening
 //!   in `page.rs`;
-//! - todo boards: work items as a list or kanban (`work_items.rs`);
+//! - todo boards: work items as a list or kanban (`work_items/`);
 //! - wikis: its first page, read (`wiki.rs`);
 //! - study: its decks and notes (`study/`);
 //! - diagrams: its diagrams (`diagram/`), each opening in the editor;
@@ -20,7 +20,10 @@ use crate::{
     models::space::{Space, SpaceKind},
     ui::{
         Route,
-        components::icon::{self, Icon},
+        components::{
+            Loading, NotHere,
+            icon::{self, Icon},
+        },
         keyed,
     },
 };
@@ -42,11 +45,8 @@ pub fn SpacePage(id: Uuid, space: Uuid, layout: String) -> Element {
         None => rsx! {
             PaneHeader { span { "Not here" } }
             div { class: "bw-scroll",
-                div { class: "wk-empty",
-                    span { class: "wk-empty-icon", Icon { paths: icon::GRID, size: 24 } }
-                    h2 { "This space isn't here" }
-                    p { "It may be in the trash, or deleted for good." }
-                    Link { class: "button button-ghost button-small", to: Route::Trash { id }, "Look in the trash" }
+                NotHere { icon: icon::GRID, noun: "space", hint: "It may be in the trash, or deleted for good.",
+                    back: Route::Trash { id }, back_label: "Look in the trash",
                 }
             }
         },
@@ -75,7 +75,7 @@ fn first_of(id: Uuid, kind: SpaceKind, layout: String) -> Element {
     };
     rsx! {
         crate::ui::components::Redirect { to,
-            div { class: "bw-scroll", p { class: "feed-note", "Loading…" } }
+            div { class: "bw-scroll", Loading {} }
         }
     }
 }

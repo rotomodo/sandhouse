@@ -18,6 +18,7 @@ use crate::{
         study::{CARD_IMAGE_HOURLY_LIMIT, CARD_IMAGE_SIDE, QUIZ_LENGTH, card_image_url, parse_bulk, validate_deck},
     },
     server::{
+        actions::{self, Actor, Need},
         auth::session::CurrentUser,
         db::{self, spaces::Holder},
         error::{Found, OrInternal, bad_request},
@@ -42,11 +43,7 @@ pub async fn study_space(board: Uuid, space: Uuid) -> Result<StudySpace, HttpErr
 /// Adds a deck to a study space, after the others, and returns its id.
 #[post("/api/boards/{board}/spaces/{space}/decks", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_deck(board: Uuid, space: Uuid, title: String, description: String) -> Result<Uuid, HttpError> {
-    user.require_verified()?;
-    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Edit)).await?;
-    let (title, description) = (title.trim(), description.trim());
-    validate_deck(title, description).map_err(bad_request)?;
-    db::study::create_deck(&state.db, board, space, user.0.id, title, description).await.found_or("no such study space, or it's in the trash")
+    Ok(actions::study::create_deck(&Actor::app(&state, &user), board, space, &title, &description, &[]).await?)
 }
 
 /// A deck, in the trash or not (`trashed_at` says), with its cards and
@@ -108,10 +105,12 @@ pub async fn add_card(board: Uuid, deck: Uuid, card: CardInput) -> Result<Card, 
 /// line) at the end of the deck, in order, and returns them.
 #[post("/api/boards/{board}/decks/{deck}/cards/bulk", user: CurrentUser, state: Extension<AppState>)]
 pub async fn add_cards(board: Uuid, deck: Uuid, text: String) -> Result<Vec<Card>, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Deck(deck), Some(Permission::Edit)).await?;
+    // Checked before the text is, as ever; the action's own check is then free.
+    let actor = Actor::app(&state, &user);
+    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Edit)).await?;
     let cards: Vec<CardInput> =
         parse_bulk(&text).map_err(bad_request)?.into_iter().map(|(front, back)| CardInput::text(front, back)).collect();
-    db::study::add_cards(&state.db, board, deck, user.0.id, &cards).await.found_or("this deck has been moved to the trash or deleted")
+    Ok(actions::study::add_cards(&actor, board, deck, &cards).await?)
 }
 
 /// A card's new front and back, drawings and all, and the card as saved.
@@ -149,8 +148,7 @@ pub async fn upload_card_image(board: Uuid, deck: Uuid, file: FileStream) -> Res
 /// Deletes a card for good, with everyone's progress on it.
 #[post("/api/boards/{board}/cards/{card}/delete", user: CurrentUser, state: Extension<AppState>)]
 pub async fn delete_card(board: Uuid, card: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Card(card), Some(Permission::Delete)).await?;
-    db::study::delete_card(&state.db, board, card).await.found_or("no such card, or its deck is in the trash")
+    Ok(actions::study::delete_card(&Actor::app(&state, &user), board, card).await?)
 }
 
 /// You got a card right or not, studying: it moves up a box or back to

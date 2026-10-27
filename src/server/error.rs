@@ -52,11 +52,14 @@ pub trait OrInternal<T> {
 
 impl<T> OrInternal<T> for sqlx::Result<T> {
     fn or_internal(self) -> Result<T, HttpError> {
-        self.map_err(|err| {
-            tracing::error!("database error: {err}");
-            HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
-        })
+        self.map_err(internal)
     }
+}
+
+/// A database error as `or_internal` answers it: logged, and a bare 500.
+pub fn internal(err: sqlx::Error) -> HttpError {
+    tracing::error!("database error: {err}");
+    HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
 }
 
 /// For server functions: a lookup or a change that should have hit a row.

@@ -28,6 +28,7 @@ use crate::{
 };
 #[cfg(feature = "server")]
 use crate::server::{
+    actions::{Actor, Need},
     auth::session::{CurrentUser, MaybeUser},
     db,
     error::{Found, OrInternal, bad_request},
@@ -419,19 +420,17 @@ pub async fn board_nav(id: Uuid) -> Result<BoardNav, HttpError> {
 
 /// 404 if there's no such board, 403 unless `user` is on it. Everything
 /// inside a board goes through this (or `ensure_can`) first; returns their
-/// role and what it allows.
+/// role and what it allows. (These are `server::actions::Actor`'s checks,
+/// for server functions with no action of their own.)
 #[cfg(feature = "server")]
 pub(crate) async fn ensure_member(state: &AppState, board: Uuid, user: Uuid) -> Result<Access, HttpError> {
-    let (_, access) = db::boards::access(&state.db, board, user).await.found_or("no such board")?;
-    access.or_forbidden("only the board's members can see inside it")
+    Ok(Actor::checking(state, user).reach(board).await?)
 }
 
 /// `ensure_member`, and 403 unless their role allows `permission`.
 #[cfg(feature = "server")]
 pub(crate) async fn ensure_can(state: &AppState, board: Uuid, user: Uuid, permission: Permission) -> Result<Access, HttpError> {
-    let access = ensure_member(state, board, user).await?;
-    access.can(permission).or_forbidden(permission.refusal())?;
-    Ok(access)
+    Ok(Actor::checking(state, user).board(board, Need::Write(permission)).await?)
 }
 
 /// For anything inside a space (`thing`): `ensure_member`, then 404 if the
@@ -446,15 +445,5 @@ pub(crate) async fn ensure_in(
     thing: db::spaces::Holder,
     permission: Option<Permission>,
 ) -> Result<Access, HttpError> {
-    let access = ensure_member(state, board, user).await?;
-    match db::spaces::private_to(&state.db, board, thing).await.or_internal()? {
-        Some(owner) if owner == user => {}
-        Some(_) => return HttpError::not_found("not found, or it's in someone's private space"),
-        None => {
-            if let Some(permission) = permission {
-                access.can(permission).or_forbidden(permission.refusal())?;
-            }
-        }
-    }
-    Ok(access)
+    Ok(Actor::checking(state, user).within(board, thing, permission.into()).await?)
 }

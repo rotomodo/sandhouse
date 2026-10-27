@@ -23,8 +23,9 @@ use crate::{
     ui::{
         Route,
         components::{
-            Dropdown, DropdownAction, DropdownSeparator,
+            Dropdown, DropdownAction, DropdownSeparator, ErrorLine, PopoverDialog,
             icon::{self, Icon},
+            popover,
         },
         copy_link, error_text, keyed,
         shell::use_me,
@@ -38,11 +39,11 @@ pub(super) fn open(ctx: BoardCtx, space: Option<Space>) {
     let mut dialog = ctx.dialog;
     let opened = dialog.peek().0 + 1;
     dialog.set((opened, space));
-    document::eval(&format!("document.getElementById({DIALOG:?})?.showPopover()"));
+    popover::show(DIALOG);
 }
 
 fn close() {
-    document::eval(&format!("document.getElementById({DIALOG:?})?.hidePopover()"));
+    popover::hide(DIALOG);
 }
 
 /// Moves a space, with everything in it, to the trash. If what's open
@@ -73,19 +74,7 @@ pub(super) fn SpaceDialog() -> Element {
     let (opened, space) = ctx.dialog.read().clone();
     let title = if space.is_some() { "Space settings" } else { "New project space" };
     rsx! {
-        div { id: DIALOG, class: "contact space-dialog", role: "dialog", "aria-labelledby": "space-dialog-title", "popover": "auto",
-            div { class: "contact-head",
-                h2 { id: "space-dialog-title", "{title}" }
-                button {
-                    class: "contact-close",
-                    r#type: "button",
-                    title: "Close",
-                    "aria-label": "Close",
-                    "popovertarget": DIALOG,
-                    "popovertargetaction": "hide",
-                    Icon { paths: icon::CLOSE, size: 18 }
-                }
-            }
+        PopoverDialog { id: DIALOG, class: "space-dialog", title,
             // Keyed, so each opening starts with a fresh form.
             {keyed(rsx! { SpaceForm { key: "{opened}", space } })}
         }
@@ -225,7 +214,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
         created_by: None,
         count: 0,
     };
-    let is_wiki = editing.as_ref().is_some_and(|space| space.kind == SpaceKind::Wiki);
+    let is_wiki = editing.as_ref().is_some_and(|space| space.kind.reads_as_wiki());
     let public_link = editing.as_ref().map(|space| Route::PublicWiki { space: space.id }.to_string());
 
     rsx! {
@@ -381,9 +370,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
                     }
                 }
             }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: error() }
             div { class: "contact-actions space-actions",
                 button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
                     if editing.is_none() { "Create" } else { "Save" }

@@ -14,7 +14,7 @@ use crate::{
     },
     ui::{
         components::{
-            BoardTile,
+            BoardTile, Mutation,
             icon::{self, Icon},
         },
         error_text,
@@ -174,8 +174,9 @@ fn ImageUpload(kind: BoardImageKind, look: Signal<BoardLook>, error: Signal<Opti
     let my_boards = use_my_boards();
     let board = ctx.id();
     let mut look = look;
-    let mut error = error;
-    let mut busy = use_signal(|| false);
+    // Its error shows under the whole tab's.
+    let upload = Mutation { busy: use_signal(|| false), error };
+    let failed = |err: HttpError| Some(capitalized(&error_text(&err)));
     // Bumped after every pick, so the input comes back empty and picking
     // the same file again still counts.
     let mut picks = use_signal(|| 0u32);
@@ -216,40 +217,30 @@ fn ImageUpload(kind: BoardImageKind, look: Signal<BoardLook>, error: Signal<Opti
             return;
         };
         if file.size() > POST_IMAGE_MAX_BYTES as u64 {
-            error.set(Some(format!("That file is too big; pictures can be up to {max_mb} MB.")));
+            upload.fail(format!("That file is too big; pictures can be up to {max_mb} MB."));
             picks += 1;
             return;
         }
-        error.set(None);
-        busy.set(true);
+        upload.clear();
         let mut apply = apply;
-        spawn(async move {
-            match api::boards::upload_board_image(board, kind.slug().to_owned(), file.into()).await {
-                Ok(url) => apply(Some(url)),
-                Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-            }
-            busy.set(false);
+        let call = async move {
+            let result = api::boards::upload_board_image(board, kind.slug().to_owned(), file.into()).await;
             picks += 1;
-        });
+            result
+        };
+        upload.run_with(call, move |url| apply(Some(url)), failed);
     };
     let remove = move |_| {
-        busy.set(true);
-        error.set(None);
+        upload.clear();
         let mut apply = apply;
-        spawn(async move {
-            match api::boards::remove_board_image(board, kind.slug().to_owned()).await {
-                Ok(()) => apply(None),
-                Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-            }
-            busy.set(false);
-        });
+        upload.run_with(api::boards::remove_board_image(board, kind.slug().to_owned()), move |()| apply(None), failed);
     };
 
     rsx! {
         div { class: "bs-upload",
             label { class: "button button-ghost button-small bs-upload-button", r#for: "{input_id}",
                 Icon { paths: icon::IMAGE, size: 14 }
-                if busy() { "Uploading…" } else { "{label}" }
+                if upload.busy() { "Uploading…" } else { "{label}" }
             }
             input {
                 key: "{picks}",
@@ -257,11 +248,11 @@ fn ImageUpload(kind: BoardImageKind, look: Signal<BoardLook>, error: Signal<Opti
                 class: "bs-file",
                 r#type: "file",
                 accept: "image/jpeg,image/png,image/webp,image/gif",
-                disabled: busy(),
+                disabled: upload.busy(),
                 onchange: pick,
             }
             if has {
-                button { class: "button button-ghost button-small", r#type: "button", disabled: busy(), onclick: remove, "Remove" }
+                button { class: "button button-ghost button-small", r#type: "button", disabled: upload.busy(), onclick: remove, "Remove" }
             }
             span { class: "form-hint", "JPEG, PNG, WebP or GIF, up to {max_mb} MB." }
         }

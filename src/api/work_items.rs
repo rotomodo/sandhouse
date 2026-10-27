@@ -11,11 +11,12 @@ use crate::models::work_item::{TrashedWorkItem, WorkItem, WorkItemInput, WorkIte
 #[cfg(feature = "server")]
 use crate::{
     api::boards::{ensure_in, ensure_member},
-    models::{board::Permission, inbox::NoticeKind},
+    models::board::Permission,
     server::{
+        actions::{self, Actor},
         auth::session::CurrentUser,
         db::{self, spaces::Holder},
-        error::{Found, OrInternal, bad_request},
+        error::{Found, OrInternal},
         state::AppState,
     },
 };
@@ -41,20 +42,13 @@ pub async fn get_work_item(board: Uuid, number: i32) -> Result<WorkItem, HttpErr
 /// of its state's.
 #[post("/api/boards/{board}/spaces/{space}/items", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_work_item(board: Uuid, space: Uuid, input: WorkItemInput) -> Result<WorkItem, HttpError> {
-    user.require_verified()?;
-    let input = checked(&state, board, user.0.id, Holder::Space(space), input).await?;
-    let number = db::work_items::create(&state.db, board, space, user.0.id, &input).await.found_or("no such todo board, or it's in the trash")?;
-    let item = db::work_items::find(&state.db, board, number).await.found_or("no such work item")?;
-    db::inbox::notify_members(&state.db, board, NoticeKind::WorkItem, user.0.id, Some(item.id)).await.or_internal()?;
-    Ok(item)
+    Ok(actions::work_items::create(&Actor::app(&state, &user), board, space, input).await?)
 }
 
 /// Saves the whole item as changed, and returns it as saved.
 #[post("/api/boards/{board}/items/{number}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn update_work_item(board: Uuid, number: i32, input: WorkItemInput) -> Result<WorkItem, HttpError> {
-    let input = checked(&state, board, user.0.id, Holder::WorkItem(number), input).await?;
-    db::work_items::update(&state.db, board, number, &input).await.found_or("no such work item, or it's in the trash")?;
-    db::work_items::find(&state.db, board, number).await.found_or("no such work item")
+    Ok(actions::work_items::update(&Actor::app(&state, &user), board, number, input).await?)
 }
 
 /// Moves an item to the top of another state's, without touching the rest
@@ -75,8 +69,7 @@ pub async fn move_work_item(board: Uuid, number: i32, to: WorkItemState, before:
 
 #[post("/api/boards/{board}/items/{number}/trash", user: CurrentUser, state: Extension<AppState>)]
 pub async fn trash_work_item(board: Uuid, number: i32) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::WorkItem(number), Some(Permission::Delete)).await?;
-    db::work_items::trash(&state.db, board, number, user.0.id).await.found_or("no such work item, or it's in the trash already")
+    Ok(actions::work_items::trash(&Actor::app(&state, &user), board, number).await?)
 }
 
 /// The items in the board's trash, most recently trashed first.
@@ -97,19 +90,4 @@ pub async fn restore_work_item(board: Uuid, number: i32) -> Result<(), HttpError
 pub async fn delete_work_item(board: Uuid, number: i32) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::WorkItem(number), Some(Permission::Delete)).await?;
     db::work_items::delete(&state.db, board, number).await.found_or("no such work item in the trash")
-}
-
-/// Trims and validates an input from a member of `board` who may edit
-/// `thing` (a todo board, or an item on one), and checks its assignee is on
-/// the board too.
-#[cfg(feature = "server")]
-async fn checked(state: &AppState, board: Uuid, user: Uuid, thing: Holder, input: WorkItemInput) -> Result<WorkItemInput, HttpError> {
-    ensure_in(state, board, user, thing, Some(Permission::Edit)).await?;
-    let input = input.trimmed();
-    input.validate().map_err(bad_request)?;
-    if let Some(assignee) = input.assignee_id {
-        let theirs = db::boards::membership(&state.db, board, assignee).await.or_internal()?;
-        theirs.is_some_and(|m| m.is_member()).or_bad_request("they aren't on this board")?;
-    }
-    Ok(input)
 }

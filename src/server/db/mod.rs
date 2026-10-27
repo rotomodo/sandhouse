@@ -32,6 +32,7 @@ pub mod sessions;
 pub mod sitemap;
 pub mod spaces;
 pub mod study;
+pub(crate) mod trash;
 pub mod users;
 pub mod work_items;
 

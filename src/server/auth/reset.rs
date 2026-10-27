@@ -38,8 +38,7 @@ fn body(link: &str) -> String {
          Someone asked to reset the password for your SandHouse account. To pick a new one, \
          open this link:\n\n\
          {link}\n\n\
-         It works for {LINK_MINUTES} minutes. If it wasn't you, ignore this email; your \
-         password stays the same.\n\n\
+         It works for {LINK_MINUTES} minutes. If it wasn't you, ignore this email \n\n\
          SandHouse\n"
     )
 }

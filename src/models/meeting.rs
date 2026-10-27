@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::{
     board::{Access, Permission},
+    slug::slug_enum,
     user::PublicUser,
 };
 
@@ -27,59 +28,28 @@ pub const REMIND_MINUTES: i32 = 15;
 /// How long before an occurrence starts, in minutes, Join shows.
 pub const JOIN_EARLY_MINUTES: i64 = 10;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "meeting_repeat", rename_all = "lowercase"))]
-pub enum Repeat {
-    None,
-    Weekly,
-    Biweekly,
-}
-
-impl Repeat {
-    pub const ALL: [Repeat; 3] = [Repeat::None, Repeat::Weekly, Repeat::Biweekly];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::None => "Doesn't repeat",
-            Self::Weekly => "Every week",
-            Self::Biweekly => "Every two weeks",
-        }
-    }
-
-    /// For a `<select>`'s values.
-    pub fn slug(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Weekly => "weekly",
-            Self::Biweekly => "biweekly",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|repeat| repeat.slug() == slug)
+slug_enum! {
+    /// How often a meeting comes round. The slugs are also a `<select>`'s
+    /// values.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    #[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "meeting_repeat", rename_all = "lowercase"))]
+    pub enum Repeat {
+        None = "none" { label: "Doesn't repeat" },
+        Weekly = "weekly" { label: "Every week" },
+        Biweekly = "biweekly" { label: "Every two weeks" },
     }
 }
 
-/// Whether someone's coming to an occurrence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "meeting_answer", rename_all = "snake_case"))]
-pub enum Answer {
-    Going,
-    Maybe,
-    NotGoing,
-}
-
-impl Answer {
-    pub const ALL: [Answer; 3] = [Answer::Going, Answer::Maybe, Answer::NotGoing];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Going => "Going",
-            Self::Maybe => "Maybe",
-            Self::NotGoing => "Can't go",
-        }
+slug_enum! {
+    /// Whether someone's coming to an occurrence.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    #[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "meeting_answer", rename_all = "snake_case"))]
+    pub enum Answer {
+        Going = "going" { label: "Going" },
+        Maybe = "maybe" { label: "Maybe" },
+        NotGoing = "not_going" { label: "Can't go" },
     }
 }
 
@@ -265,6 +235,7 @@ impl BoardMeetings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::slug::testing::*;
     use crate::models::board::Role;
 
     fn input() -> MeetingInput {
@@ -370,10 +341,12 @@ mod tests {
     }
 
     #[test]
-    fn slugs_round_trip() {
-        for repeat in Repeat::ALL {
-            assert_eq!(Repeat::from_slug(repeat.slug()), Some(repeat));
-        }
+    fn slugs_round_trip_and_are_the_wire_names() {
+        round_trips::<Repeat>();
+        round_trips::<Answer>();
         assert_eq!(Repeat::from_slug("daily"), None);
+        serde_is_slug::<Repeat>();
+        serde_is_slug::<Answer>();
+        serializes_as(Answer::NotGoing, "\"not_going\"");
     }
 }

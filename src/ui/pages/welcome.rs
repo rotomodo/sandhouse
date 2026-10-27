@@ -19,9 +19,8 @@ use crate::{
     },
     ui::{
         Route,
-        components::{Brand, Redirect, TagField, finish_tag_draft},
+        components::{Brand, ErrorLine, LoadError, Loading, Redirect, TagField, finish_tag_draft, use_mutation},
         error_text,
-        pages::FeedQuery,
     },
 };
 
@@ -32,11 +31,11 @@ pub fn Welcome() -> Element {
     })?;
 
     let body = match &*status.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Ok(None)) => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
-        Some(Ok(Some(status))) if status.done => rsx! { Redirect { to: Route::Feed { query: FeedQuery::default() } } },
+        None => rsx! { Loading {} },
+        Some(Ok(None)) => rsx! { Redirect { to: Route::sign_in() } },
+        Some(Ok(Some(status))) if status.done => rsx! { Redirect { to: Route::discover() } },
         Some(Ok(Some(status))) => rsx! { WelcomeForm { user: status.user.clone() } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load this page: {err}" } },
+        Some(Err(err)) => rsx! { LoadError { what: "load this page", err } },
     };
 
     rsx! {
@@ -60,42 +59,32 @@ fn WelcomeForm(user: User) -> Element {
     let tags = use_signal(Vec::<String>::new);
     let tag_draft = use_signal(String::new);
     let mut bio = use_signal(String::new);
-    let mut error = use_signal(|| None::<String>);
-    let mut saving = use_signal(|| false);
+    let finish = use_mutation();
     let mut hydrated = use_signal(|| false);
     use_effect(move || hydrated.set(true));
 
     // Both buttons end up here: Continue with the form, Skip with nothing.
-    let mut save = move |mut input: OnboardingInput| {
-        if saving() {
+    let save = move |mut input: OnboardingInput| {
+        if finish.busy() {
             return;
         }
         // Same checks as the server, to answer without a round trip.
         input.normalize();
         if let Err(err) = input.validate() {
-            error.set(Some(err));
+            finish.fail(err);
             return;
         }
-        error.set(None);
-        saving.set(true);
-        spawn(async move {
-            match api::onboarding::finish_onboarding(input).await {
-                // Replace, so Back doesn't come back here.
-                Ok(_) => {
-                    navigator().replace(Route::Feed { query: FeedQuery::default() });
-                }
-                Err(err) => {
-                    error.set(Some(error_text(&err)));
-                    saving.set(false);
-                }
-            }
+        finish.clear();
+        finish.run(api::onboarding::finish_onboarding(input), |_| {
+            // Replace, so Back doesn't come back here.
+            navigator().replace(Route::discover());
         });
     };
 
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
         if let Err(err) = finish_tag_draft(tags, tag_draft) {
-            error.set(Some(err));
+            finish.fail(err);
             return;
         }
         save(OnboardingInput { username: username(), kinds: kinds(), tags: tags(), bio: bio() });
@@ -171,20 +160,18 @@ fn WelcomeForm(user: User) -> Element {
             }
             p { id: "welcome-bio-hint", class: "form-hint", "Shown on your profile." }
 
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: finish.error() }
             div { class: "welcome-actions",
                 button {
                     class: "button button-primary",
                     r#type: "submit",
-                    disabled: !hydrated() || saving(),
-                    if saving() { "Saving…" } else { "Continue" }
+                    disabled: !hydrated() || finish.busy(),
+                    if finish.busy() { "Saving…" } else { "Continue" }
                 }
                 button {
                     class: "button button-ghost",
                     r#type: "button",
-                    disabled: !hydrated() || saving(),
+                    disabled: !hydrated() || finish.busy(),
                     onclick: move |_| save(OnboardingInput::default()),
                     "Skip for now"
                 }

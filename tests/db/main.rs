@@ -12,6 +12,7 @@
 //! setup lives here.
 
 mod account;
+mod actions;
 mod api_tokens;
 mod apps;
 mod boards;
@@ -34,6 +35,7 @@ mod safety;
 mod sitemap;
 mod spaces;
 mod study;
+mod trash;
 mod users;
 mod wiki;
 mod work_items;

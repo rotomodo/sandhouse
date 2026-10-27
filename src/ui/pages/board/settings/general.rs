@@ -7,7 +7,7 @@ use super::{Notice, capitalized, use_settings};
 use crate::{
     api,
     models::board::{MAX_DESCRIPTION, MAX_NAME, validate_description, validate_name},
-    ui::{error_text, pages::board::use_board, shell::use_my_boards},
+    ui::{components::use_mutation, error_text, pages::board::use_board, shell::use_my_boards},
 };
 
 #[component]
@@ -27,37 +27,34 @@ fn Profile() -> Element {
     let board = ctx.id();
     let mut name = use_signal(|| shared.settings.peek().name.clone());
     let mut description = use_signal(|| shared.settings.peek().description.clone());
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let saving = use_mutation();
     let mut saved = use_signal(|| None::<String>);
 
     let submit = move |event: FormEvent| {
         event.prevent_default();
         let (new_name, new_description) = (name.peek().trim().to_owned(), description.peek().trim().to_owned());
         if let Err(err) = validate_name(&new_name).and_then(|()| validate_description(&new_description)) {
-            error.set(Some(capitalized(&err)));
+            saving.fail(capitalized(&err));
             return;
         }
-        busy.set(true);
-        error.set(None);
+        saving.clear();
         saved.set(None);
-        spawn(async move {
-            match api::boards::update_board_profile(board, new_name.clone(), new_description.clone()).await {
-                Ok(()) => {
-                    let mut shared_board = ctx.board;
-                    {
-                        let mut board = shared_board.write();
-                        board.name = new_name;
-                        board.description = new_description;
-                    }
-                    my_boards.refresh();
-                    shared.reload();
-                    saved.set(Some("Saved.".into()));
+        let call = api::boards::update_board_profile(board, new_name.clone(), new_description.clone());
+        saving.run_with(
+            call,
+            move |()| {
+                let mut shared_board = ctx.board;
+                {
+                    let mut board = shared_board.write();
+                    board.name = new_name;
+                    board.description = new_description;
                 }
-                Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-            }
-            busy.set(false);
-        });
+                my_boards.refresh();
+                shared.reload();
+                saved.set(Some("Saved.".into()));
+            },
+            |err| Some(capitalized(&error_text(&err))),
+        );
     };
 
     rsx! {
@@ -83,10 +80,10 @@ fn Profile() -> Element {
                     oninput: move |event| description.set(event.value()),
                 }
                 div { class: "bs-editor-actions",
-                    button { class: "button button-primary button-small", r#type: "submit", disabled: busy(), "Save" }
+                    button { class: "button button-primary button-small", r#type: "submit", disabled: saving.busy(), "Save" }
                 }
             }
-            Notice { saved, error }
+            Notice { saved, error: saving.error }
         }
     }
 }

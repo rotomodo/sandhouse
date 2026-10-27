@@ -7,7 +7,7 @@
 
 use dioxus::prelude::*;
 
-use super::{AccountContext, FormStatus, StatusLine, use_account};
+use super::{AccountContext, use_account};
 use crate::{
     api,
     models::{
@@ -16,7 +16,7 @@ use crate::{
     },
     ui::{
         Route,
-        components::{Avatar, LinkIcon, PostForm, ProfileCard, joined},
+        components::{Avatar, FormStatus, LinkIcon, PostForm, ProfileCard, StatusLine, joined},
         error_text,
     },
 };

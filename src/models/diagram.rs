@@ -17,7 +17,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::user::PublicUser;
+use super::{slug::slug_enum, user::PublicUser};
 
 pub const MAX_TITLE: usize = 120;
 pub const MAX_SHAPES: usize = 1000;
@@ -28,48 +28,26 @@ pub const MAX_COORD: f64 = 1_000_000.0;
 pub const MIN_SIZE: f64 = 4.0;
 pub const MAX_SIZE: f64 = 100_000.0;
 
-/// What a shape looks like.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ShapeKind {
-    Rect,
-    Rounded,
-    Ellipse,
-    Diamond,
-    Parallelogram,
-    Cylinder,
-    /// A sticky note, yellow unless filled otherwise.
-    Note,
-    /// Just text, with no outline.
-    Text,
+slug_enum! {
+    /// What a shape looks like. `ALL` is in the order the toolbar offers
+    /// them; the slugs are their wire names.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum ShapeKind {
+        Rect = "rect" { label: "Rectangle" },
+        Rounded = "rounded" { label: "Rounded rectangle" },
+        Ellipse = "ellipse" { label: "Ellipse" },
+        Diamond = "diamond" { label: "Decision" },
+        Parallelogram = "parallelogram" { label: "Input / output" },
+        Cylinder = "cylinder" { label: "Database" },
+        /// A sticky note, yellow unless filled otherwise.
+        Note = "note" { label: "Sticky note" },
+        /// Just text, with no outline.
+        Text = "text" { label: "Text" },
+    }
 }
 
 impl ShapeKind {
-    /// In the order the toolbar offers them.
-    pub const ALL: [ShapeKind; 8] = [
-        ShapeKind::Rect,
-        ShapeKind::Rounded,
-        ShapeKind::Ellipse,
-        ShapeKind::Diamond,
-        ShapeKind::Parallelogram,
-        ShapeKind::Cylinder,
-        ShapeKind::Note,
-        ShapeKind::Text,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            ShapeKind::Rect => "Rectangle",
-            ShapeKind::Rounded => "Rounded rectangle",
-            ShapeKind::Ellipse => "Ellipse",
-            ShapeKind::Diamond => "Decision",
-            ShapeKind::Parallelogram => "Input / output",
-            ShapeKind::Cylinder => "Database",
-            ShapeKind::Note => "Sticky note",
-            ShapeKind::Text => "Text",
-        }
-    }
-
     /// The size it's dropped in at with a click.
     pub fn default_size(self) -> (f64, f64) {
         match self {
@@ -95,32 +73,24 @@ impl ShapeKind {
     }
 }
 
-/// How big a shape's or arrow's text is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum TextSize {
-    Small,
-    #[default]
-    Medium,
-    Large,
+slug_enum! {
+    /// How big a shape's or arrow's text is.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum TextSize {
+        Small = "small" { label: "S" },
+        #[default]
+        Medium = "medium" { label: "M" },
+        Large = "large" { label: "L" },
+    }
 }
 
 impl TextSize {
-    pub const ALL: [TextSize; 3] = [TextSize::Small, TextSize::Medium, TextSize::Large];
-
     pub fn px(self) -> u32 {
         match self {
             TextSize::Small => 12,
             TextSize::Medium => 14,
             TextSize::Large => 20,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            TextSize::Small => "S",
-            TextSize::Medium => "M",
-            TextSize::Large => "L",
         }
     }
 }
@@ -215,36 +185,28 @@ impl End {
     }
 }
 
-/// Which ends of an arrow have heads.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Arrow {
-    None,
-    #[default]
-    End,
-    Both,
-}
-
-impl Arrow {
-    pub const ALL: [Arrow; 3] = [Arrow::None, Arrow::End, Arrow::Both];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Arrow::None => "No arrowheads",
-            Arrow::End => "Arrowhead at the end",
-            Arrow::Both => "Arrowheads at both ends",
-        }
+slug_enum! {
+    /// Which ends of an arrow have heads.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum Arrow {
+        None = "none" { label: "No arrowheads" },
+        #[default]
+        End = "end" { label: "Arrowhead at the end" },
+        Both = "both" { label: "Arrowheads at both ends" },
     }
 }
 
-/// How an arrow gets from one end to the other.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Routing {
-    Straight,
-    /// Right angles only, like draw.io's default.
-    #[default]
-    Elbow,
+slug_enum! {
+    /// How an arrow gets from one end to the other.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum Routing {
+        Straight = "straight",
+        /// Right angles only, like draw.io's default.
+        #[default]
+        Elbow = "elbow",
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -387,6 +349,66 @@ impl DiagramDoc {
         points[0]
     }
 
+    /// The shapes among `ids`, with the arrows between them and those among
+    /// `ids` not stuck to a shape left out, as a drawing of their own: what
+    /// copying a selection takes.
+    pub fn part(&self, ids: &HashSet<Uuid>) -> DiagramDoc {
+        let shapes: Vec<Shape> = self.shapes.iter().filter(|shape| ids.contains(&shape.id)).cloned().collect();
+        let inside: HashSet<Uuid> = shapes.iter().map(|shape| shape.id).collect();
+        let ok = |end: &End| end.shape.is_none_or(|id| inside.contains(&id));
+        let edges = self
+            .edges
+            .iter()
+            .filter(|edge| {
+                let between = edge.from.shape.is_some_and(|id| inside.contains(&id)) && edge.to.shape.is_some_and(|id| inside.contains(&id));
+                (ids.contains(&edge.id) || between) && ok(&edge.from) && ok(&edge.to)
+            })
+            .cloned()
+            .collect();
+        DiagramDoc { shapes, edges }
+    }
+
+    /// A copy with new ids throughout, its arrows stuck to the copied
+    /// shapes, moved by `offset`: for pasting it beside the original.
+    pub fn copied(&self, offset: (f64, f64)) -> DiagramDoc {
+        let mut ids: HashMap<Uuid, Uuid> = HashMap::new();
+        let shapes: Vec<Shape> = self
+            .shapes
+            .iter()
+            .map(|shape| {
+                let id = Uuid::new_v4();
+                ids.insert(shape.id, id);
+                Shape { id, x: shape.x + offset.0, y: shape.y + offset.1, ..shape.clone() }
+            })
+            .collect();
+        let end = |end: &End| End {
+            shape: end.shape.and_then(|id| ids.get(&id).copied()),
+            x: end.x + offset.0,
+            y: end.y + offset.1,
+        };
+        let edges: Vec<Edge> =
+            self.edges.iter().map(|edge| Edge { id: Uuid::new_v4(), from: end(&edge.from), to: end(&edge.to), ..edge.clone() }).collect();
+        DiagramDoc { shapes, edges }
+    }
+
+    /// Moves the shapes among `ids` to the top of the pile (`to_front`) or
+    /// the bottom, in the order they were.
+    pub fn restack(&mut self, ids: &HashSet<Uuid>, to_front: bool) {
+        let (picked, rest): (Vec<Shape>, Vec<Shape>) = self.shapes.drain(..).partition(|shape| ids.contains(&shape.id));
+        self.shapes = if to_front { rest.into_iter().chain(picked).collect() } else { picked.into_iter().chain(rest).collect() };
+    }
+
+    /// The shapes, then the arrows, wholly inside the box with corners `a`
+    /// and `b` (either way round): what a drag across them picks.
+    pub fn within(&self, a: (f64, f64), b: (f64, f64)) -> Vec<Uuid> {
+        let (x0, y0) = (a.0.min(b.0), a.1.min(b.1));
+        let (x1, y1) = (a.0.max(b.0), a.1.max(b.1));
+        let inside = |p: (f64, f64)| p.0 >= x0 && p.0 <= x1 && p.1 >= y0 && p.1 <= y1;
+        let shapes = self.shapes.iter().filter(|shape| inside((shape.x, shape.y)) && inside((shape.x + shape.w, shape.y + shape.h)));
+        let edges = self.edges.iter().filter(|edge| self.route(edge).iter().all(|p| inside(*p)));
+        shapes.map(|shape| shape.id).chain(edges.map(|edge| edge.id)).collect()
+    }
+
     /// What everything covers, or `None` for an empty diagram.
     pub fn bounds(&self) -> Option<Rect> {
         let mut points: Vec<(f64, f64)> = Vec::new();
@@ -471,6 +493,22 @@ impl DiagramDoc {
 
 fn distance(a: (f64, f64), b: (f64, f64)) -> f64 {
     ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt()
+}
+
+/// How far `at` is from the nearest part of a line through `route` (an
+/// arrow's, from `DiagramDoc::route`).
+pub fn distance_to_route(route: &[(f64, f64)], at: (f64, f64)) -> f64 {
+    route
+        .windows(2)
+        .map(|pair| {
+            let (a, b) = (pair[0], pair[1]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let length = dx * dx + dy * dy;
+            let t = if length == 0.0 { 0.0 } else { (((at.0 - a.0) * dx + (at.1 - a.1) * dy) / length).clamp(0.0, 1.0) };
+            let (px, py) = (a.0 + dx * t, a.1 + dy * t);
+            ((at.0 - px).powi(2) + (at.1 - py).powi(2)).sqrt()
+        })
+        .fold(f64::INFINITY, f64::min)
 }
 
 /// `#rrggbb`, or none.
@@ -588,6 +626,7 @@ pub fn validate_title(title: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::slug::testing::*;
 
     fn rect(x: f64, y: f64) -> Shape {
         Shape::new(ShapeKind::Rect, x, y, 100.0, 50.0)
@@ -699,6 +738,101 @@ mod tests {
         first.shapes.insert(0, new.clone());
         let merged = DiagramDoc::merge(&base, &first, &base);
         assert_eq!(merged.shapes[0].id, new.id);
+    }
+
+    #[test]
+    fn distance_to_a_bent_line() {
+        let route = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)];
+        assert_eq!(distance_to_route(&route, (5.0, 3.0)), 3.0);
+        assert_eq!(distance_to_route(&route, (12.0, 5.0)), 2.0);
+        assert_eq!(distance_to_route(&route, (-4.0, 3.0)), 5.0);
+        // A route that's a single point.
+        assert_eq!(distance_to_route(&[(0.0, 0.0), (0.0, 0.0)], (3.0, 4.0)), 5.0);
+    }
+
+    #[test]
+    fn a_part_takes_the_arrows_it_can() {
+        let (a, b, c) = (rect(0.0, 0.0), rect(200.0, 0.0), rect(400.0, 0.0));
+        let ab = Edge::new(End::on(&a), End::on(&b));
+        let bc = Edge::new(End::on(&b), End::on(&c));
+        let loose = Edge::new(End::at(0.0, 300.0), End::at(50.0, 300.0));
+        let half = Edge::new(End::on(&a), End::at(0.0, 400.0));
+        let doc = DiagramDoc { shapes: vec![a.clone(), b.clone(), c], edges: vec![ab.clone(), bc.clone(), loose.clone(), half.clone()] };
+
+        // a and b: the arrow between them comes along, not b's to c, nor
+        // a's loose one unless it's picked too.
+        let part = doc.part(&HashSet::from([a.id, b.id]));
+        assert_eq!(part.shapes, vec![a.clone(), b.clone()]);
+        assert_eq!(part.edges, vec![ab]);
+        let part = doc.part(&HashSet::from([a.id, half.id]));
+        assert_eq!(part.edges, vec![half.clone()]);
+        // A picked arrow stuck to a shape left out stays behind.
+        assert!(doc.part(&HashSet::from([bc.id])).edges.is_empty());
+        assert!(doc.part(&HashSet::from([half.id])).edges.is_empty());
+        assert_eq!(doc.part(&HashSet::from([loose.id])).edges, vec![loose]);
+    }
+
+    #[test]
+    fn copies_get_new_ids_and_keep_their_arrows() {
+        let (a, b) = (rect(0.0, 0.0), rect(200.0, 0.0));
+        let ab = Edge::new(End::on(&a), End::on(&b));
+        // Stuck to a shape that isn't in what's copied: comes loose.
+        let out = Edge::new(End::on(&a), End { shape: Some(Uuid::new_v4()), x: 7.0, y: 8.0 });
+        let doc = DiagramDoc { shapes: vec![a.clone(), b.clone()], edges: vec![ab.clone(), out] };
+        let copy = doc.copied((20.0, 30.0));
+        assert_eq!(copy.shapes.len(), 2);
+        assert!(copy.shapes.iter().all(|shape| shape.id != a.id && shape.id != b.id));
+        assert_eq!((copy.shapes[0].x, copy.shapes[0].y), (20.0, 30.0));
+        assert_eq!(copy.edges[0].from.shape, Some(copy.shapes[0].id));
+        assert_eq!(copy.edges[0].to.shape, Some(copy.shapes[1].id));
+        assert_ne!(copy.edges[0].id, ab.id);
+        assert_eq!(copy.edges[1].to, End::at(27.0, 38.0));
+        // Pasted in beside the original, it's still a valid drawing.
+        let original = DiagramDoc { edges: vec![ab], ..doc.clone() };
+        let mut both = original.clone();
+        let copy = original.copied((20.0, 30.0));
+        both.shapes.extend(copy.shapes);
+        both.edges.extend(copy.edges);
+        assert!(both.validate().is_ok());
+    }
+
+    #[test]
+    fn restacking_keeps_the_order_among_those_moved() {
+        let (a, b, c, d) = (rect(0.0, 0.0), rect(1.0, 0.0), rect(2.0, 0.0), rect(3.0, 0.0));
+        let mut doc = DiagramDoc { shapes: vec![a.clone(), b.clone(), c.clone(), d.clone()], edges: vec![] };
+        let ids = |doc: &DiagramDoc| doc.shapes.iter().map(|shape| shape.id).collect::<Vec<_>>();
+        doc.restack(&HashSet::from([a.id, c.id]), true);
+        assert_eq!(ids(&doc), vec![b.id, d.id, a.id, c.id]);
+        doc.restack(&HashSet::from([d.id, c.id]), false);
+        assert_eq!(ids(&doc), vec![d.id, c.id, b.id, a.id]);
+    }
+
+    #[test]
+    fn within_takes_only_what_fits_whole() {
+        let (a, b) = (rect(0.0, 0.0), rect(200.0, 0.0));
+        let ab = Edge::new(End::on(&a), End::on(&b));
+        let loose = Edge::new(End::at(10.0, 100.0), End::at(60.0, 100.0));
+        let doc = DiagramDoc { shapes: vec![a.clone(), b.clone()], edges: vec![ab.clone(), loose.clone()] };
+        assert_eq!(doc.within((-10.0, -10.0), (110.0, 110.0)), vec![a.id, loose.id]);
+        // Dragged up and to the left: the same.
+        assert_eq!(doc.within((110.0, 110.0), (-10.0, -10.0)), vec![a.id, loose.id]);
+        assert_eq!(doc.within((-10.0, -10.0), (390.0, 110.0)), vec![a.id, b.id, ab.id, loose.id]);
+        assert!(doc.within((0.0, 0.0), (50.0, 50.0)).is_empty());
+    }
+
+    #[test]
+    fn slugs_round_trip_and_are_the_wire_names() {
+        round_trips::<ShapeKind>();
+        round_trips::<TextSize>();
+        round_trips::<Arrow>();
+        round_trips::<Routing>();
+        serde_is_slug::<ShapeKind>();
+        serde_is_slug::<TextSize>();
+        serde_is_slug::<Arrow>();
+        serde_is_slug::<Routing>();
+        serializes_as(ShapeKind::Parallelogram, "\"parallelogram\"");
+        serializes_as(Arrow::None, "\"none\"");
+        serializes_as(Routing::Elbow, "\"elbow\"");
     }
 
     #[test]

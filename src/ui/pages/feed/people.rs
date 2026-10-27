@@ -15,7 +15,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, BoardTile, Dropdown, DropdownAction, DropdownLabel, DropdownLink, DropdownSeparator,
+            Avatar, BoardTile, Dropdown, DropdownAction, DropdownLabel, DropdownLink, DropdownSeparator, LoadError, Loading,
             icon::{self, Icon},
         },
         error_text,
@@ -38,8 +38,8 @@ pub(super) fn PeopleList(query: FeedQuery) -> Element {
     let signed_in = use_my_boards().boards.read().is_some();
 
     let People { people, ranked } = match &*loaded.read() {
-        None => return rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => return rsx! { p { class: "feed-note feed-error", "Couldn't load people: {err}" } },
+        None => return rsx! { Loading {} },
+        Some(Err(err)) => return rsx! { LoadError { what: "load people", err } },
         Some(Ok(people)) => people.clone(),
     };
     if people.is_empty() {
@@ -196,7 +196,7 @@ fn PersonCard(person: Person, signed_in: bool) -> Element {
                         }
                     }
                 } else {
-                    DropdownLink { to: Route::SignIn { error: String::new() },
+                    DropdownLink { to: Route::sign_in(),
                         Icon { paths: icon::PERSON, size: 16 }
                         span { class: "dropdown-item-text", "Sign in to connect" }
                     }

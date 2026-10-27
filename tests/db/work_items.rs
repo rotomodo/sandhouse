@@ -1,14 +1,48 @@
-//! `db::work_items`: numbering, changes, order, the trash, and keeping each
-//! board's items to itself.
+//! `db::work_items`: numbering, changes, order, the trash (with the shared
+//! `trash` tests), and keeping each board's items to itself.
 
 use ant::{
     models::work_item::{Priority, WorkItemInput, WorkItemState},
     server::db::{boards, work_items},
 };
 use chrono::NaiveDate;
-use sqlx::PgPool;
+use ant::models::space::SpaceKind;
+use sqlx::{PgPool, types::Uuid};
 
-use crate::{todo, user, ANYONE};
+use crate::{todo, trash::{Kind, new_space, trash_contract}, user, ANYONE};
+
+struct WorkItems;
+
+impl Kind for WorkItems {
+    type Key = i32;
+
+    async fn make(pool: &PgPool, board: Uuid, by: Uuid, private: bool) -> (i32, Uuid) {
+        let space = new_space(pool, board, SpaceKind::Todo, by, private).await;
+        let input = WorkItemInput::new("Title screen".into(), WorkItemState::Todo);
+        (work_items::create(pool, board, space, by, &input).await.unwrap().unwrap(), space)
+    }
+    async fn trash(pool: &PgPool, board: Uuid, number: i32, by: Uuid) -> bool {
+        work_items::trash(pool, board, number, by).await.unwrap()
+    }
+    async fn restore(pool: &PgPool, board: Uuid, number: i32) -> bool {
+        work_items::restore(pool, board, number).await.unwrap()
+    }
+    async fn delete(pool: &PgPool, board: Uuid, number: i32) -> bool {
+        work_items::delete(pool, board, number).await.unwrap()
+    }
+    async fn trashed(pool: &PgPool, board: Uuid, viewer: Uuid) -> Vec<(i32, Option<Uuid>)> {
+        let trashed = work_items::trashed(pool, board, viewer).await.unwrap();
+        trashed.into_iter().map(|w| (w.number, w.trashed_by.map(|by| by.id))).collect()
+    }
+    async fn listed(pool: &PgPool, board: Uuid, space: Uuid, _: Uuid) -> Vec<i32> {
+        work_items::list(pool, board, space).await.unwrap().into_iter().map(|w| w.number).collect()
+    }
+    async fn opened(pool: &PgPool, board: Uuid, number: i32) -> Option<bool> {
+        work_items::find(pool, board, number).await.unwrap().map(|w| w.trashed_at.is_some())
+    }
+}
+
+trash_contract!(WorkItems in a space);
 
 #[sqlx::test]
 async fn items_are_numbered_per_board_and_numbers_arent_reused(pool: PgPool) {
@@ -74,11 +108,6 @@ async fn one_boards_items_cant_be_reached_through_another(pool: PgPool) {
     assert!(!work_items::update(&pool, zine, number, &input).await.unwrap());
     assert!(!work_items::set_state(&pool, zine, number, WorkItemState::Done).await.unwrap());
     assert!(!work_items::place(&pool, zine, number, WorkItemState::Done, None).await.unwrap());
-    assert!(!work_items::trash(&pool, zine, number, maya.id).await.unwrap());
-    assert!(work_items::trash(&pool, puzzle, number, maya.id).await.unwrap());
-    assert!(!work_items::restore(&pool, zine, number).await.unwrap());
-    assert!(!work_items::delete(&pool, zine, number).await.unwrap());
-    assert!(work_items::trashed(&pool, zine, ANYONE).await.unwrap().is_empty());
     assert!(work_items::find(&pool, puzzle, number).await.unwrap().is_some());
 }
 
@@ -125,7 +154,7 @@ async fn items_keep_the_order_theyre_dragged_into(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn trashed_items_leave_the_list_until_put_back(pool: PgPool) {
+async fn trashed_items_cant_change_and_come_back_on_top(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let input = |title: &str| WorkItemInput::new(title.into(), WorkItemState::Todo);
@@ -133,31 +162,17 @@ async fn trashed_items_leave_the_list_until_put_back(pool: PgPool) {
     work_items::create(&pool, board, todo(&pool, board).await, maya.id, &input("Level 1")).await.unwrap().unwrap();
 
     assert!(work_items::trash(&pool, board, 1, maya.id).await.unwrap());
-    assert!(!work_items::trash(&pool, board, 1, maya.id).await.unwrap(), "already there");
     assert_eq!(order(&pool, board, WorkItemState::Todo).await, [2]);
 
-    // Still opens, says so, and can't be changed or moved.
-    let item = work_items::find(&pool, board, 1).await.unwrap().unwrap();
-    assert!(item.trashed_at.is_some());
+    // Can't be changed or moved.
     assert!(!work_items::update(&pool, board, 1, &input("Changed")).await.unwrap());
     assert!(!work_items::set_state(&pool, board, 1, WorkItemState::Done).await.unwrap());
     assert!(!work_items::place(&pool, board, 1, WorkItemState::Todo, None).await.unwrap());
 
     let trashed = work_items::trashed(&pool, board, ANYONE).await.unwrap();
-    assert_eq!(trashed.len(), 1);
-    assert_eq!((trashed[0].number, trashed[0].title.as_str()), (1, "Title screen"));
-    assert_eq!(trashed[0].trashed_by.as_ref().map(|user| user.id), Some(maya.id));
+    assert_eq!(trashed.iter().map(|w| (w.number, w.title.as_str())).collect::<Vec<_>>(), [(1, "Title screen")]);
 
     // Back on top of its state's.
     assert!(work_items::restore(&pool, board, 1).await.unwrap());
-    assert!(!work_items::restore(&pool, board, 1).await.unwrap(), "not in the trash any more");
     assert_eq!(order(&pool, board, WorkItemState::Todo).await, [1, 2]);
-    assert!(work_items::find(&pool, board, 1).await.unwrap().unwrap().trashed_at.is_none());
-
-    // Deleted for good only from the trash.
-    assert!(!work_items::delete(&pool, board, 1).await.unwrap());
-    assert!(work_items::trash(&pool, board, 1, maya.id).await.unwrap());
-    assert!(work_items::delete(&pool, board, 1).await.unwrap());
-    assert!(work_items::find(&pool, board, 1).await.unwrap().is_none());
-    assert!(work_items::trashed(&pool, board, ANYONE).await.unwrap().is_empty());
 }

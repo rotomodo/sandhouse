@@ -3,7 +3,7 @@
 //! - `/boards/<id>/s/<space>` (`DiagramSpace`, here): the space's diagrams,
 //!   each as a card with a thumbnail of it.
 //! - `/boards/<id>/diagrams/<diagram>` (`DiagramPage`, here): one, in the
-//!   editor (`editor.rs`), which saves by itself and takes in what others
+//!   editor (`editor/`), which saves by itself and takes in what others
 //!   draw at the same time.
 //!
 //! Drawing is `canvas.rs`, shared by the editor and the thumbnails.
@@ -22,8 +22,9 @@ use crate::{
     ui::{
         Route,
         components::{
-            Dropdown, DropdownAction, DropdownSeparator, ago,
+            Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, ago,
             icon::{self, Icon},
+            use_mutation,
         },
         copy_link, error_text, keyed,
     },
@@ -42,8 +43,8 @@ pub fn DiagramSpace(space: Space) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let space_id = space.id;
-    let mut error = use_signal(|| None::<String>);
-    let mut busy = use_signal(|| false);
+    // Adding one; also what goes wrong in the ⋯ menu.
+    let adding = use_mutation();
     let can_edit = ctx.can_in(space_id, Permission::Edit);
     let board_name = ctx.board.read().name.clone();
 
@@ -51,43 +52,29 @@ pub fn DiagramSpace(space: Space) -> Element {
         api::diagrams::diagram_space(board, space_id).await.map_err(|err| error_text(&err))
     }))?;
 
-    let mut add = move || {
-        if busy() {
-            return;
-        }
-        busy.set(true);
-        spawn(async move {
-            match api::diagrams::create_diagram(board, space_id, String::new()).await {
-                Ok(diagram) => {
-                    ctx.refresh_nav();
-                    navigator().push(Route::DiagramPage { id: board, diagram });
-                }
-                Err(err) => {
-                    error.set(Some(format!("Couldn't add a diagram: {}", error_text(&err))));
-                    busy.set(false);
-                }
-            }
+    let add = move || {
+        adding.run_as("add a diagram", api::diagrams::create_diagram(board, space_id, String::new()), move |diagram| {
+            ctx.refresh_nav();
+            navigator().push(Route::DiagramPage { id: board, diagram });
         });
     };
 
     let body = match &*loaded.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't open this space: {err}" } },
+        None => rsx! { Loading {} },
+        Some(Err(err)) => rsx! { LoadError { what: "open this space", err } },
         Some(Ok(diagrams)) if diagrams.is_empty() => rsx! {
-            div { class: "wk-empty",
-                span { class: "wk-empty-icon", Icon { paths: icon::DIAGRAM, size: 24 } }
-                h2 { "No diagrams yet" }
-                p {
-                    "Draw flowcharts, system maps, org charts and sketches together: drop in boxes, "
-                    "join them with arrows, write in them. Everyone on the board sees changes as they're made."
-                }
-                if can_edit {
-                    button { class: "button button-primary button-small", r#type: "button", disabled: busy(),
-                        onclick: move |_| add(),
-                        Icon { paths: icon::PLUS, size: 14 }
-                        "New diagram"
+            EmptyState { icon: icon::DIAGRAM, title: "No diagrams yet",
+                action: rsx! {
+                    if can_edit {
+                        button { class: "button button-primary button-small", r#type: "button", disabled: adding.busy(),
+                            onclick: move |_| add(),
+                            Icon { paths: icon::PLUS, size: 14 }
+                            "New diagram"
+                        }
                     }
-                }
+                },
+                "Draw flowcharts, system maps, org charts and sketches together: drop in boxes, "
+                "join them with arrows, write in them. Everyone on the board sees changes as they're made."
             }
         },
         Some(Ok(diagrams)) => rsx! {
@@ -103,9 +90,9 @@ pub fn DiagramSpace(space: Space) -> Element {
         document::Title { "{space.title} · {board_name} · SandHouse" }
         PaneHeader {
             actions: rsx! {
-                SpaceActions { space: space.clone(), place: "head", onerror: move |err| error.set(Some(err)) }
+                SpaceActions { space: space.clone(), place: "head", onerror: move |err| adding.fail(err) }
                 if can_edit {
-                    button { class: "button button-primary button-small", r#type: "button", disabled: busy(),
+                    button { class: "button button-primary button-small", r#type: "button", disabled: adding.busy(),
                         onclick: move |_| add(),
                         Icon { paths: icon::PLUS, size: 14 }
                         "New diagram"
@@ -116,9 +103,7 @@ pub fn DiagramSpace(space: Space) -> Element {
             span { "{space.title}" }
         }
         div { class: "bw-scroll",
-            if let Some(err) = error() {
-                p { class: "feed-note feed-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: adding.error(), class: "feed-note feed-error" }
             {body}
         }
     }
@@ -155,7 +140,9 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
         api::diagrams::get_diagram(id, diagram).await.map_err(|err| error_text(&err))
     }))?;
     let status = use_signal(String::new);
-    let mut error = use_signal(|| None::<String>);
+    // The ⋯ menu's duplicate, trash and restore; it and the rest fail into
+    // the banner.
+    let menu = use_mutation();
     let mut renaming = use_signal(|| false);
     let mut title_now = use_signal(|| None::<String>);
 
@@ -164,13 +151,13 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
         None => {
             return rsx! {
                 PaneHeader { span { "Diagram" } }
-                div { class: "bw-scroll", p { class: "feed-note", "Loading…" } }
+                div { class: "bw-scroll", Loading {} }
             };
         }
         Some(Err(err)) => {
             return rsx! {
                 PaneHeader { span { "Diagram" } }
-                div { class: "bw-scroll", p { class: "feed-note feed-error", "Couldn't open this diagram: {err}" } }
+                div { class: "bw-scroll", LoadError { what: "open this diagram", err } }
             };
         }
         Some(Ok(found)) => found,
@@ -184,39 +171,24 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
     let space_id = found.space_id;
 
     let on_duplicate = move |_| {
-        spawn(async move {
-            match api::diagrams::duplicate_diagram(id, diagram_id).await {
-                Ok(copy) => {
-                    navigator().push(Route::DiagramPage { id, diagram: copy });
-                }
-                Err(err) => error.set(Some(format!("Couldn't duplicate it: {}", error_text(&err)))),
-            }
+        menu.run_as("duplicate it", api::diagrams::duplicate_diagram(id, diagram_id), move |copy| {
+            navigator().push(Route::DiagramPage { id, diagram: copy });
         });
     };
     let on_trash = move |_| {
-        spawn(async move {
-            match api::diagrams::trash_diagram(id, diagram_id).await {
-                Ok(()) => {
-                    ctx.refresh_nav();
-                    let to = match ctx.space(space_id) {
-                        Some(space) => super::space::space_route(&space),
-                        None => Route::BoardPage { id },
-                    };
-                    navigator().push(to);
-                }
-                Err(err) => error.set(Some(format!("Couldn't move it to the trash: {}", error_text(&err)))),
-            }
+        menu.run_as("move it to the trash", api::diagrams::trash_diagram(id, diagram_id), move |()| {
+            ctx.refresh_nav();
+            let to = match ctx.space(space_id) {
+                Some(space) => super::space::space_route(&space),
+                None => Route::BoardPage { id },
+            };
+            navigator().push(to);
         });
     };
     let on_restore = move |_| {
-        spawn(async move {
-            match api::diagrams::restore_diagram(id, diagram_id).await {
-                Ok(()) => {
-                    ctx.refresh_nav();
-                    reload += 1;
-                }
-                Err(err) => error.set(Some(format!("Couldn't put it back: {}", error_text(&err)))),
-            }
+        menu.run_as("put it back", api::diagrams::restore_diagram(id, diagram_id), move |()| {
+            ctx.refresh_nav();
+            reload += 1;
         });
     };
     let mut copied = use_signal(|| false);
@@ -225,7 +197,7 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
             if copy_link(&Route::DiagramPage { id, diagram: diagram_id }).await {
                 copied.set(true);
             } else {
-                error.set(Some("Couldn't copy the link; copy it from the address bar instead".into()));
+                menu.fail("Couldn't copy the link; copy it from the address bar instead");
             }
         });
     };
@@ -235,7 +207,7 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
         spawn(async move {
             let ok = document::eval(&download_svg_script(&name, &editor::canvas_id(diagram_id))).join::<bool>().await.unwrap_or(false);
             if !ok {
-                error.set(Some("Couldn't make the picture; try again".into()));
+                menu.fail("Couldn't make the picture; try again");
             }
         });
     };
@@ -296,7 +268,7 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
                         spawn(async move {
                             if let Err(err) = api::diagrams::rename_diagram(id, diagram_id, next).await {
                                 title_now.set(before);
-                                error.set(Some(format!("Couldn't rename it: {}", error_text(&err))));
+                                menu.fail(format!("Couldn't rename it: {}", error_text(&err)));
                             }
                         });
                     },
@@ -315,10 +287,10 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
                 }
             }
         }
-        if let Some(err) = error() {
+        if let Some(err) = menu.error() {
             div { class: "dg-banner dg-banner-error", role: "alert",
                 span { "{err}" }
-                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| error.set(None), "Dismiss" }
+                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| menu.clear(), "Dismiss" }
             }
         }
         // Keyed by version too when it's reloaded, so the editor starts

@@ -24,7 +24,10 @@ use crate::{
     models::study::{Deck, Session},
     ui::{
         Route,
-        components::icon::{self, Icon},
+        components::{
+            EmptyState, ErrorLine,
+            icon::{self, Icon},
+        },
         error_text, keyed,
     },
 };
@@ -116,24 +119,22 @@ fn Studying(deck: Deck, all: bool) -> Element {
         _ if total == 0 => {
             let next = deck.cards.iter().filter_map(|card| card.progress.map(|p| p.due_at)).min();
             rsx! {
-                div { class: "wk-empty",
-                    span { class: "wk-empty-icon", Icon { paths: icon::CHECK, size: 24 } }
-                    h2 { if deck.cards.is_empty() { "No cards to study" } else { "Nothing due" } }
-                    p {
-                        if deck.cards.is_empty() {
-                            "This deck has no cards yet."
-                        } else if let Some(next) = next {
-                            "You're up to date with this deck. The next card comes back {due_in(next)}."
-                        } else {
-                            "You're up to date with this deck."
+                EmptyState { icon: icon::CHECK, title: if deck.cards.is_empty() { "No cards to study" } else { "Nothing due" },
+                    action: rsx! {
+                        if !deck.cards.is_empty() {
+                            Link { class: "button button-primary button-small", to: Route::DeckStudy { id: board, deck: id, mode: "all".into() },
+                                "Study them all anyway"
+                            }
                         }
+                        Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: id }, "Back to the deck" }
+                    },
+                    if deck.cards.is_empty() {
+                        "This deck has no cards yet."
+                    } else if let Some(next) = next {
+                        "You're up to date with this deck. The next card comes back {due_in(next)}."
+                    } else {
+                        "You're up to date with this deck."
                     }
-                    if !deck.cards.is_empty() {
-                        Link { class: "button button-primary button-small", to: Route::DeckStudy { id: board, deck: id, mode: "all".into() },
-                            "Study them all anyway"
-                        }
-                    }
-                    Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: id }, "Back to the deck" }
                 }
             }
         }
@@ -224,9 +225,7 @@ fn Studying(deck: Deck, all: bool) -> Element {
             DeckCrumbs { deck: deck.clone(), here: Some(label.to_owned()) }
         }
         div { class: "bw-scroll",
-            if let Some(err) = error() {
-                p { class: "form-error wk-list-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: error(), class: "form-error wk-list-error" }
             {body}
         }
     }

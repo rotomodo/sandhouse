@@ -27,6 +27,6 @@ pub fn RequireSignIn(children: Element) -> Element {
     if use_me().is_some() {
         children
     } else {
-        rsx! { Redirect { to: Route::SignIn { error: String::new() } } }
+        rsx! { Redirect { to: Route::sign_in() } }
     }
 }

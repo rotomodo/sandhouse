@@ -18,7 +18,7 @@ use crate::models::{
     user::PublicUser,
     work_item::{Priority, TrashedWorkItem, WorkItem, WorkItemInput, WorkItemState},
 };
-use super::{Affects, boards::lock_board};
+use super::{Affects, boards::lock_board, trash::trash_ops};
 
 /// Builds a `WorkItem` from a row of the item's columns plus its assignee's
 /// and creator's (`a_*`, `c_*`, all nullable). Each `query!` has its own row
@@ -254,18 +254,14 @@ async fn place_in(
     Ok(())
 }
 
-/// Moves an item to the trash. False if there's no such item, or it's
-/// there already.
-pub async fn trash(db: &PgPool, board: Uuid, number: i32, by: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE work_items SET trashed_at = now(), trashed_by = $3
-         WHERE board_id = $1 AND number = $2 AND trashed_at IS NULL",
-        board,
-        number,
-        by,
-    )
-    .one(db)
-    .await
+// `restore` is written out below: an item comes back on top of its column.
+trash_ops! { "work_items", "number": i32;
+    /// Moves an item to the trash. False if there's no such item, or it's
+    /// there already.
+    trash => pub trash;
+    /// Deletes an item for good. Only from the trash: false if there's no
+    /// such item there. Its number isn't handed out again.
+    delete => pub delete;
 }
 
 /// What's in the board's trash, most recently trashed first. Items on a
@@ -308,18 +304,6 @@ pub async fn restore(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<bool
              position = (SELECT COALESCE(min(o.position), 0) - 1 FROM work_items o
                          WHERE o.space_id = w.space_id AND o.state = w.state AND o.trashed_at IS NULL)
          WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NOT NULL",
-        board,
-        number,
-    )
-    .one(db)
-    .await
-}
-
-/// Deletes an item for good. Only from the trash: false if there's no such
-/// item there. Its number isn't handed out again.
-pub async fn delete(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "DELETE FROM work_items WHERE board_id = $1 AND number = $2 AND trashed_at IS NOT NULL",
         board,
         number,
     )

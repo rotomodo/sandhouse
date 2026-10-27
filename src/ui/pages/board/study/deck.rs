@@ -28,8 +28,9 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, ago,
+            Avatar, ConfirmAction, ErrorLine, TrashedBanner, ago,
             icon::{self, Icon},
+            use_mutation,
         },
         error_text, keyed,
     },
@@ -62,9 +63,9 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
     let mut title = use_signal(|| deck.title.clone());
     let mut description = use_signal(|| deck.description.clone());
     let mut saved = use_signal(|| (deck.title.clone(), deck.description.clone()));
-    let mut error = use_signal(|| None::<String>);
+    // Moving to the trash, restoring, deleting; saving shares its error.
+    let action = use_mutation();
     let mut confirming = use_signal(|| false);
-    let mut busy = use_signal(|| false);
     // The card popup: `Some(None)` adding one, `Some(Some(card))` changing
     // it.
     let mut dialog = use_signal(|| None::<Option<Card>>);
@@ -89,48 +90,31 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
             match api::study::update_deck(board, id, new_title.clone(), new_description.clone()).await {
                 Ok(()) => {
                     saved.set((new_title, new_description));
-                    error.set(None);
+                    action.clear();
                 }
-                Err(err) => error.set(Some(format!("Couldn't save: {}", error_text(&err)))),
+                Err(err) => action.fail(format!("Couldn't save: {}", error_text(&err))),
             }
         });
     };
     let mut save_title = save;
     let mut save_description = save;
 
-    let trash = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::study::trash_deck(board, id).await {
-                Ok(()) => on_reload.call(()),
-                Err(err) => error.set(Some(format!("Couldn't move it to the trash: {}", error_text(&err)))),
-            }
-            ctx.refresh_nav();
-            busy.set(false);
-            confirming.set(false);
-        });
+    // Trashing or restoring changes the side panel either way.
+    let reload = move |()| {
+        on_reload.call(());
+        ctx.refresh_nav();
     };
-    let restore = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::study::restore_deck(board, id).await {
-                Ok(()) => on_reload.call(()),
-                Err(err) => error.set(Some(format!("Couldn't put it back: {}", error_text(&err)))),
-            }
+    let failed = move |what: &'static str| {
+        move |err: HttpError| {
             ctx.refresh_nav();
-            busy.set(false);
-        });
+            Some(format!("Couldn't {what}: {}", error_text(&err)))
+        }
     };
+    let trash = move |_| action.run_with(api::study::trash_deck(board, id), reload, failed("move it to the trash"));
+    let restore = move |_| action.run_with(api::study::restore_deck(board, id), reload, failed("put it back"));
     let delete = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::study::delete_deck(board, id).await {
-                Ok(()) => {
-                    navigator().replace(Route::Trash { id: board });
-                }
-                Err(err) => error.set(Some(format!("Couldn't delete it: {}", error_text(&err)))),
-            }
-            busy.set(false);
+        action.run_as("delete it", api::study::delete_deck(board, id), move |()| {
+            navigator().replace(Route::Trash { id: board });
         });
     };
 
@@ -174,41 +158,29 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
         }
         div { class: "bw-scroll",
             if trashed {
-                div { class: "wk-trashed-banner", role: "status",
-                    Icon { paths: icon::TRASH, size: 16 }
-                    span { class: "wk-trashed-text",
-                        "This deck was moved to the trash {when_edited(&ago(deck.trashed_at.unwrap_or(now)))}."
-                    }
-                    if can_delete {
-                        if confirming() {
-                            span { class: "wk-confirm", "Delete it and its cards for good?" }
-                            button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
-                                if busy() { "Deleting…" } else { "Delete" }
-                            }
-                            button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
-                        } else {
-                            button { class: "button button-primary button-small", r#type: "button", disabled: busy(), onclick: restore,
-                                Icon { paths: icon::RESTORE, size: 14 }
-                                "Restore"
-                            }
-                            button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(true),
-                                "Delete for good"
-                            }
-                        }
-                    }
+                TrashedBanner {
+                    noun: "deck",
+                    when: when_edited(&ago(deck.trashed_at.unwrap_or(now))),
+                    can_delete,
+                    delete_prompt: "Delete it and its cards for good?",
+                    mutation: action,
+                    on_restore: restore,
+                    on_delete: delete,
                 }
             } else if confirming() {
                 div { class: "wk-trashed-banner", role: "alert",
-                    span { class: "wk-trashed-text", "Move this deck and its cards to the trash? Everyone's progress goes with it, and comes back if it's put back." }
-                    button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: trash,
-                        if busy() { "Moving…" } else { "Move to trash" }
+                    ConfirmAction {
+                        mutation: action,
+                        open: confirming,
+                        prompt: "Move this deck and its cards to the trash? Everyone's progress goes with it, and comes back if it's put back.",
+                        prompt_class: "wk-trashed-text",
+                        label: "Move to trash",
+                        busy_label: "Moving…",
+                        on_confirm: trash,
                     }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
                 }
             }
-            if let Some(err) = error() {
-                p { class: "form-error wk-list-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: action.error(), class: "form-error wk-list-error" }
             div { class: "st-page",
                 input {
                     class: "wk-title st-title",
@@ -311,9 +283,7 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
 fn YourProgress(cards: Vec<Card>, deck: Uuid, can_reset: bool, on_reset: EventHandler<()>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
-    let mut confirming = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let reset = use_mutation();
     let total = cards.len() as i64;
     let seen = cards.iter().filter(|card| card.progress.is_some()).count() as i64;
     let learned = cards.iter().filter(|card| card.progress.is_some_and(|p| p.box_ >= TOP_BOX)).count() as i64;
@@ -324,18 +294,6 @@ fn YourProgress(cards: Vec<Card>, deck: Uuid, can_reset: bool, on_reset: EventHa
     let next_due = cards.iter().filter_map(|card| card.progress.map(|p| p.due_at)).filter(|at| *at > Utc::now()).min();
     let due_now = cards.iter().filter(|card| card.is_due(Utc::now())).count();
     let percent = learned_percent(learned, total);
-
-    let reset = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::study::reset_progress(board, deck).await {
-                Ok(()) => on_reset.call(()),
-                Err(err) => error.set(Some(format!("Couldn't start over: {}", error_text(&err)))),
-            }
-            busy.set(false);
-            confirming.set(false);
-        });
-    };
 
     rsx! {
         section { class: "st-section st-you",
@@ -371,24 +329,18 @@ fn YourProgress(cards: Vec<Card>, deck: Uuid, can_reset: bool, on_reset: EventHa
                 }
                 if can_reset {
                     div { class: "st-you-actions",
-                        if confirming() {
-                            span { class: "wk-confirm", "Forget your progress on every card here?" }
-                            button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: reset,
-                                "Start over"
-                            }
-                            button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Cancel" }
-                        } else {
-                            button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(true),
-                                Icon { paths: icon::RESTORE, size: 14 }
-                                "Start over"
-                            }
+                        ConfirmAction {
+                            mutation: reset,
+                            prompt: "Forget your progress on every card here?",
+                            label: "Start over",
+                            on_confirm: move |_| reset.run_as("start over", api::study::reset_progress(board, deck), move |()| on_reset.call(())),
+                            Icon { paths: icon::RESTORE, size: 14 }
+                            "Start over"
                         }
                     }
                 }
             }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: reset.error() }
         }
     }
 }
@@ -423,24 +375,9 @@ fn CardRow(card: Card, can_edit: bool, can_delete: bool, on_edit: EventHandler<C
     let ctx = use_board();
     let board = ctx.id();
     let id = card.id;
-    let mut confirming = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let delete = use_mutation();
     let progress = card.progress;
     let editable = card.clone();
-
-    let delete = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::study::delete_card(board, id).await {
-                Ok(()) => on_delete.call(id),
-                Err(err) => {
-                    error.set(Some(capitalized(&error_text(&err))));
-                    busy.set(false);
-                }
-            }
-        });
-    };
 
     rsx! {
         li { class: "st-card-row",
@@ -465,24 +402,23 @@ fn CardRow(card: Card, can_edit: bool, can_delete: bool, on_edit: EventHandler<C
                     }
                 }
                 if can_delete {
-                    if confirming() {
-                        button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete, "Delete" }
-                        button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Keep" }
-                    } else {
-                        button {
-                            class: "wk-icon-button wk-delete",
-                            r#type: "button",
-                            title: "Delete",
-                            "aria-label": "Delete this card",
-                            onclick: move |_| confirming.set(true),
-                            Icon { paths: icon::TRASH, size: 14 }
-                        }
+                    ConfirmAction {
+                        mutation: delete,
+                        label: "Delete",
+                        cancel: "Keep",
+                        trigger_class: "wk-icon-button wk-delete",
+                        title: "Delete",
+                        aria_label: "Delete this card",
+                        on_confirm: move |_| {
+                            delete.run_with(api::study::delete_card(board, id), move |()| on_delete.call(id), |err| {
+                                Some(capitalized(&error_text(&err)))
+                            });
+                        },
+                        Icon { paths: icon::TRASH, size: 14 }
                     }
                 }
             }
-            if let Some(err) = error() {
-                p { class: "form-error st-card-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: delete.error(), class: "form-error st-card-error" }
         }
     }
 }
@@ -495,28 +431,23 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<Card>>, on_open: EventHandler
     let board = ctx.id();
     let mut several = use_signal(|| false);
     let mut pasted = use_signal(String::new);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let adding = use_mutation();
 
     let add_many = move |event: FormEvent| {
         event.prevent_default();
         if let Err(err) = parse_bulk(&pasted()) {
-            error.set(Some(capitalized(&err)));
+            adding.fail(capitalized(&err));
             return;
         }
-        busy.set(true);
-        spawn(async move {
-            match api::study::add_cards(board, deck, pasted()).await {
-                Ok(cards) => {
-                    on_added.call(cards);
-                    pasted.set(String::new());
-                    error.set(None);
-                    several.set(false);
-                }
-                Err(err) => error.set(Some(capitalized(&error_text(&err)))),
-            }
-            busy.set(false);
-        });
+        adding.run_with(
+            api::study::add_cards(board, deck, pasted()),
+            move |cards| {
+                on_added.call(cards);
+                pasted.set(String::new());
+                several.set(false);
+            },
+            |err| Some(capitalized(&error_text(&err))),
+        );
     };
     // A count of what's ready, as you paste.
     let ready = match parse_bulk(&pasted()) {
@@ -532,7 +463,7 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<Card>>, on_open: EventHandler
                 button { class: "st-link-button", r#type: "button",
                     onclick: move |_| {
                         several.toggle();
-                        error.set(None);
+                        adding.clear();
                     },
                     if several() { "One at a time" } else { "Paste a list" }
                 }
@@ -552,8 +483,8 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<Card>>, on_open: EventHandler
                         oninput: move |event| pasted.set(event.value()),
                     }
                     div { class: "st-form-actions",
-                        button { class: "button button-primary button-small", r#type: "submit", disabled: busy() || pasted().trim().is_empty(),
-                            if busy() { "Adding…" } else { "Add them" }
+                        button { class: "button button-primary button-small", r#type: "submit", disabled: adding.busy() || pasted().trim().is_empty(),
+                            if adding.busy() { "Adding…" } else { "Add them" }
                         }
                         span { class: "st-hint", "{ready}" }
                     }
@@ -565,9 +496,7 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<Card>>, on_open: EventHandler
                     span { class: "st-hint", "Text, pictures, equations and drawings, front and back" }
                 }
             }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: adding.error() }
         }
     }
 }

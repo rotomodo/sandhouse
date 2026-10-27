@@ -19,7 +19,7 @@ use crate::{
     },
     ui::{
         Route,
-        components::{Avatar, ReportButton, ago},
+        components::{Avatar, Loading, ReportButton, ago},
         error_text, keyed, sleep,
     },
 };
@@ -36,7 +36,7 @@ pub fn Thread(id: Uuid) -> Element {
     }))?;
 
     match &*loaded.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
+        None => rsx! { Loading {} },
         Some(Err(err)) => rsx! {
             div { class: "dm-placeholder",
                 p { "Couldn't open this conversation: {err}" }

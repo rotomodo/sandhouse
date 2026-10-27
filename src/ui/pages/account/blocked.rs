@@ -5,7 +5,11 @@ use dioxus::prelude::*;
 use crate::{
     api,
     models::user::PublicUser,
-    ui::{Route, components::Avatar, error_text},
+    ui::{
+        Route,
+        components::{Avatar, ErrorLine, use_mutation},
+        error_text,
+    },
 };
 
 #[component]
@@ -40,20 +44,8 @@ pub fn BlockedSection() -> Element {
 
 #[component]
 fn BlockedRow(person: PublicUser, on_unblock: EventHandler<()>) -> Element {
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let unblock = use_mutation();
     let id = person.id;
-
-    let unblock = move |_| {
-        busy.set(true);
-        spawn(async move {
-            match api::safety::unblock_user(id).await {
-                Ok(()) => on_unblock.call(()),
-                Err(err) => error.set(Some(error_text(&err))),
-            }
-            busy.set(false);
-        });
-    };
 
     rsx! {
         li { class: "blocked-row",
@@ -61,10 +53,11 @@ fn BlockedRow(person: PublicUser, on_unblock: EventHandler<()>) -> Element {
                 Avatar { user_id: person.id, url: person.avatar_url.clone(), size: 28 }
                 span { "{person.display_name()}" }
             }
-            button { class: "button button-ghost button-small", r#type: "button", disabled: busy(), onclick: unblock, "Unblock" }
-            if let Some(err) = error() {
-                span { class: "form-error", role: "alert", "{err}" }
+            button { class: "button button-ghost button-small", r#type: "button", disabled: unblock.busy(),
+                onclick: move |_| unblock.run(api::safety::unblock_user(id), move |()| on_unblock.call(())),
+                "Unblock"
             }
+            ErrorLine { error: unblock.error(), inline: true }
         }
     }
 }

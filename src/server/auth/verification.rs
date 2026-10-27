@@ -35,8 +35,7 @@ fn body(link: &str) -> String {
         "Hi,\n\n\
          Confirm this is your email address for SandHouse by opening this link:\n\n\
          {link}\n\n\
-         It works for {LINK_HOURS} hours. If you didn't sign up for SandHouse, ignore this \
-         email and nothing will happen.\n\n\
+         It works for {LINK_HOURS} hours. If you didn't sign up for SandHouse, ignore this email.\n\n\
          SandHouse\n"
     )
 }

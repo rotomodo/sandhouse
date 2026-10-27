@@ -18,11 +18,12 @@ use crate::models::space::{PublicWiki, Space, SpaceKind, TrashedSpace};
 #[cfg(feature = "server")]
 use crate::{
     api::boards::{ensure_can, ensure_in, ensure_member},
-    models::{board::Permission, space::clean_emoji},
+    models::board::Permission,
     server::{
+        actions::{self, Actor},
         auth::session::CurrentUser,
         db::{self, spaces::Holder},
-        error::{Found, OrInternal, bad_request},
+        error::{Found, OrInternal},
         state::AppState,
     },
 };
@@ -40,25 +41,14 @@ pub async fn create_space(
     emoji: Option<String>,
     private: bool,
 ) -> Result<Space, HttpError> {
-    user.require_verified()?;
-    if private {
-        ensure_member(&state, board, user.0.id).await?;
-    } else {
-        ensure_can(&state, board, user.0.id, Permission::Spaces).await?;
-    }
-    let title = match title.trim() {
-        "" => kind.default_title(&db::spaces::list(&state.db, board, user.0.id).await.or_internal()?),
-        typed => typed.to_owned(),
-    };
-    let (title, emoji) = checked(&title, emoji)?;
-    db::spaces::create(&state.db, board, kind, &title, emoji.as_deref(), user.0.id, private).await.or_internal()
+    Ok(actions::spaces::create(&Actor::app(&state, &user), board, kind, &title, emoji, private).await?)
 }
 
 /// A new title, and an emoji or (`None`) the kind's icon.
 #[post("/api/boards/{board}/spaces/{space}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn update_space(board: Uuid, space: Uuid, title: String, emoji: Option<String>) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Spaces)).await?;
-    let (title, emoji) = checked(&title, emoji)?;
+    let (title, emoji) = actions::spaces::checked(&title, emoji)?;
     db::spaces::update(&state.db, board, space, &title, emoji.as_deref()).await.found_or("no such space, or it's in the trash")
 }
 
@@ -132,17 +122,4 @@ pub async fn delete_space(board: Uuid, space: Uuid) -> Result<(), HttpError> {
 #[get("/api/wikis/{space}", state: Extension<AppState>)]
 pub async fn public_wiki(space: Uuid) -> Result<PublicWiki, HttpError> {
     db::spaces::public_wiki(&state.db, space).await.found_or("no such wiki")
-}
-
-/// The title, trimmed and checked, and the emoji, cleaned (`None` when
-/// empty).
-#[cfg(feature = "server")]
-fn checked(title: &str, emoji: Option<String>) -> Result<(String, Option<String>), HttpError> {
-    let title = title.trim().to_owned();
-    Space::validate_title(&title).map_err(bad_request)?;
-    let emoji = match emoji.as_deref().map(str::trim) {
-        None | Some("") => None,
-        Some(emoji) => Some(clean_emoji(emoji).map_err(bad_request)?),
-    };
-    Ok((title, emoji))
 }

@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 
-use crate::ui::{Route, pages::FeedQuery};
+use crate::ui::Route;
 
 /// The ant (`assets/icons/logo.svg`): the brand mark, and the tab icon.
 pub const LOGO: Asset = asset!("/assets/icons/logo.svg");
@@ -15,7 +15,7 @@ pub const DESCRIPTION: &str = "Find collaborators and build something great.";
 #[component]
 pub fn Brand() -> Element {
     rsx! {
-        Link { class: "brand", to: Route::Feed { query: FeedQuery::default() },
+        Link { class: "brand", to: Route::discover(),
             span {
                 class: "brand-mark",
                 "aria-hidden": "true",

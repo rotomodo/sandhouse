@@ -16,6 +16,7 @@ use crate::{
     api::boards::{ensure_in, ensure_member},
     models::{board::Permission, diagram::validate_title, space::SpaceKind},
     server::{
+        actions::{self, Actor},
         auth::session::CurrentUser,
         db::{self, spaces::Holder},
         error::{Found, OrInternal, bad_request},
@@ -39,14 +40,11 @@ pub async fn diagram_space(board: Uuid, space: Uuid) -> Result<Vec<DiagramSummar
 /// its id. With no title, it's "Untitled diagram".
 #[post("/api/boards/{board}/spaces/{space}/diagrams", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_diagram(board: Uuid, space: Uuid, title: String) -> Result<Uuid, HttpError> {
-    user.require_verified()?;
-    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Edit)).await?;
     let title = match title.trim() {
         "" => "Untitled diagram",
         typed => typed,
     };
-    validate_title(title).map_err(bad_request)?;
-    db::diagrams::create(&state.db, board, space, user.0.id, title, &DiagramDoc::default()).await.found_or("no such diagram space, or it's in the trash")
+    Ok(actions::diagrams::create(&Actor::app(&state, &user), board, space, title, &DiagramDoc::default()).await?)
 }
 
 /// A diagram, in the trash or not (`trashed_at` says).
@@ -67,9 +65,7 @@ pub async fn diagram_version(board: Uuid, diagram: Uuid) -> Result<i32, HttpErro
 /// version, or `Saved::Behind` with someone else's newer one.
 #[post("/api/boards/{board}/diagrams/{diagram}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn save_diagram(board: Uuid, diagram: Uuid, base: i32, doc: DiagramDoc) -> Result<Saved, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), Some(Permission::Edit)).await?;
-    doc.validate().map_err(bad_request)?;
-    db::diagrams::save(&state.db, board, diagram, base, &doc, user.0.id).await.found_or("this diagram has been moved to the trash or deleted")
+    Ok(actions::diagrams::save(&Actor::app(&state, &user), board, diagram, base, &doc).await?)
 }
 
 #[post("/api/boards/{board}/diagrams/{diagram}/rename", user: CurrentUser, state: Extension<AppState>)]

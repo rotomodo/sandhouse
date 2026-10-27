@@ -21,11 +21,12 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, Footer, JoinButton, Missing, PageMeta, ReportButton, TopBar, ago,
+            Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, Footer, ErrorLine, JoinButton, LoadError, Loading, Missing, PageMeta, ReportButton, TopBar, ago,
+            not_found, use_mutation,
             icon::{self, Icon},
         },
         address, error_text,
-        pages::{FeedQuery, use_feed_memory},
+        pages::use_feed_memory,
         shell::use_me,
     },
 };
@@ -46,9 +47,7 @@ struct Loaded {
 pub fn PostPage(id: Uuid) -> Element {
     // Rendered on the server, so a shared link arrives filled in.
     let loaded = use_server_future(use_reactive!(|id| async move {
-        let post = api::posts::get_post(id)
-            .await
-            .map_err(|err| (err.status == StatusCode::NOT_FOUND, error_text(&err)))?;
+        let post = api::posts::get_post(id).await.map_err(not_found)?;
         let comments = api::posts::list_comments(id).await.map_err(|err| (false, error_text(&err)))?;
         // The post stands without it.
         let board = match &post.board {
@@ -59,14 +58,14 @@ pub fn PostPage(id: Uuid) -> Element {
     }))?;
 
     let body = match &*loaded.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
+        None => rsx! { Loading {} },
         Some(Err((true, _))) => rsx! {
             Missing { title: "Post not found · SandHouse" }
             div { class: "feed-empty",
                 p { "This post isn't here. It may have been deleted." }
             }
         },
-        Some(Err((_, err))) => rsx! { p { class: "feed-note feed-error", "Couldn't load this post: {err}" } },
+        Some(Err((_, err))) => rsx! { LoadError { what: "load this post", err } },
         // Keyed, so going from one post to another starts fresh.
         Some(Ok(loaded)) => rsx! { PostDetail { key: "{loaded.post.id}", loaded: loaded.clone() } },
     };
@@ -74,7 +73,7 @@ pub fn PostPage(id: Uuid) -> Element {
     rsx! {
         TopBar {}
         main { class: "post-page",
-            BackButton { fallback: Route::Feed { query: FeedQuery::default() } }
+            BackButton { fallback: Route::discover() }
             {body}
         }
         Footer {}
@@ -172,8 +171,7 @@ fn LikeButton(post_id: Uuid, liked: bool, count: i64) -> Element {
     let memory = use_feed_memory();
     let mut liked = use_signal(|| liked);
     let mut count = use_signal(|| count);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let action = use_mutation();
 
     // Shown straight away, and put back if it fails.
     let mut show = move |on: bool| {
@@ -181,37 +179,34 @@ fn LikeButton(post_id: Uuid, liked: bool, count: i64) -> Element {
         count += if on { 1 } else { -1 };
     };
     let toggle = move |_| {
-        if busy() {
+        if action.busy() {
             return;
         }
         let like = !liked();
         show(like);
-        busy.set(true);
-        spawn(async move {
-            let result = match like {
-                true => api::posts::like_post(post_id).await,
-                false => api::posts::unlike_post(post_id).await,
-            };
-            match result {
-                Ok(()) => {
-                    error.set(None);
-                    let (liked, count) = (liked(), count());
-                    memory.update_post(post_id, |post| {
-                        post.liked = liked;
-                        post.like_count = count;
-                    });
+        action.run_with(
+            async move {
+                match like {
+                    true => api::posts::like_post(post_id).await,
+                    false => api::posts::unlike_post(post_id).await,
                 }
-                Err(err) if err.status == StatusCode::UNAUTHORIZED => {
-                    show(!like);
-                    navigator().push(Route::SignIn { error: String::new() });
+            },
+            move |()| {
+                let (liked, count) = (liked(), count());
+                memory.update_post(post_id, |post| {
+                    post.liked = liked;
+                    post.like_count = count;
+                });
+            },
+            move |err| {
+                show(!like);
+                if err.status == StatusCode::UNAUTHORIZED {
+                    navigator().push(Route::sign_in());
+                    return None;
                 }
-                Err(err) => {
-                    show(!like);
-                    error.set(Some(error_text(&err)));
-                }
-            }
-            busy.set(false);
-        });
+                Some(error_text(&err))
+            },
+        );
     };
 
     let label = if liked() { "Unlike" } else { "Like" };
@@ -225,9 +220,7 @@ fn LikeButton(post_id: Uuid, liked: bool, count: i64) -> Element {
             span { "aria-hidden": "true", "♥" }
             "{count}"
         }
-        if let Some(err) = error() {
-            span { class: "post-full-error", role: "alert", "{err}" }
-        }
+        ErrorLine { error: action.error(), class: "post-full-error", inline: true }
     }
 }
 
@@ -300,8 +293,7 @@ fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bo
     let memory = use_feed_memory();
     let mut comments = use_signal(|| initial);
     let mut draft = use_signal(String::new);
-    let mut sending = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let send = use_mutation();
     let mut hydrated = use_signal(|| false);
     use_effect(move || hydrated.set(true));
 
@@ -313,25 +305,17 @@ fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bo
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
         let body = draft().trim().to_owned();
-        if sending() || body.is_empty() {
+        if send.busy() || body.is_empty() {
             return;
         }
         if let Err(err) = Comment::validate_body(&body) {
-            error.set(Some(err));
+            send.fail(err);
             return;
         }
-        sending.set(true);
-        spawn(async move {
-            match api::posts::add_comment(post_id, body).await {
-                Ok(comment) => {
-                    comments.write().push(comment);
-                    count_changed();
-                    draft.set(String::new());
-                    error.set(None);
-                }
-                Err(err) => error.set(Some(error_text(&err))),
-            }
-            sending.set(false);
+        send.run(api::posts::add_comment(post_id, body), move |comment| {
+            comments.write().push(comment);
+            count_changed();
+            draft.set(String::new());
         });
     };
 
@@ -341,9 +325,9 @@ fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bo
                 Ok(()) => {
                     comments.write().retain(|comment| comment.id != id);
                     count_changed();
-                    error.set(None);
+                    send.clear();
                 }
-                Err(err) => error.set(Some(error_text(&err))),
+                Err(err) => send.fail(error_text(&err)),
             }
         });
     };
@@ -393,9 +377,7 @@ fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bo
                     }
                 }
             }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: send.error() }
             if me.is_some() {
                 form { class: "form comment-form", onsubmit: submit,
                     textarea {
@@ -410,13 +392,13 @@ fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bo
                     button {
                         class: "button button-primary button-small",
                         r#type: "submit",
-                        disabled: !hydrated() || sending() || draft.read().trim().is_empty(),
-                        if sending() { "Posting…" } else { "Comment" }
+                        disabled: !hydrated() || send.busy() || draft.read().trim().is_empty(),
+                        if send.busy() { "Posting…" } else { "Comment" }
                     }
                 }
             } else {
                 p { class: "post-full-quiet",
-                    Link { to: Route::SignIn { error: String::new() }, "Sign in" }
+                    Link { to: Route::sign_in(), "Sign in" }
                     " to comment."
                 }
             }

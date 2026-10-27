@@ -20,6 +20,7 @@ use crate::{
     api::boards::{ensure_in, ensure_member},
     models::{board::Permission, wiki},
     server::{
+        actions::{self, Actor},
         auth::session::CurrentUser,
         db::{self, spaces::Holder},
         error::{Found, OrInternal, bad_request},
@@ -40,21 +41,13 @@ pub async fn get_page(board: Uuid, page: Uuid) -> Result<Page, HttpError> {
 /// id.
 #[post("/api/boards/{board}/pages", user: CurrentUser, state: Extension<AppState>)]
 pub async fn create_page(board: Uuid, space: Uuid, parent: Option<Uuid>, title: String) -> Result<Uuid, HttpError> {
-    user.require_verified()?;
-    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Edit)).await?;
-    let title = title.trim();
-    Page::validate(title, "").map_err(bad_request)?;
-    db::pages::create(&state.db, board, space, parent, user.0.id, title).await.found_or("no such space, or page to put it under")
+    Ok(actions::pages::create(&Actor::app(&state, &user), board, space, parent, &title, "").await?)
 }
 
 /// Saves the title and body, and returns the page as saved.
 #[post("/api/boards/{board}/pages/{page}", user: CurrentUser, state: Extension<AppState>)]
 pub async fn save_page(board: Uuid, page: Uuid, title: String, body: String) -> Result<Page, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Edit)).await?;
-    let title = title.trim();
-    Page::validate(title, &body).map_err(bad_request)?;
-    db::pages::save(&state.db, board, page, user.0.id, title, &body).await.found_or("this page has been moved to the trash or deleted")?;
-    db::pages::find(&state.db, board, page).await.found_or("no such page")
+    Ok(actions::pages::save(&Actor::app(&state, &user), board, page, &title, &body).await?)
 }
 
 /// Gives the page a new title, leaving its body be.
@@ -92,8 +85,7 @@ pub async fn move_page(board: Uuid, page: Uuid, parent: Option<Uuid>, before: Op
 /// Moves the page, with every page under it, to the trash.
 #[post("/api/boards/{board}/pages/{page}/trash", user: CurrentUser, state: Extension<AppState>)]
 pub async fn trash_page(board: Uuid, page: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Delete)).await?;
-    db::pages::trash(&state.db, board, page, user.0.id).await.found_or("no such page")
+    Ok(actions::pages::trash(&Actor::app(&state, &user), board, page).await?)
 }
 
 /// The pages in the board's trash, most recently trashed first.

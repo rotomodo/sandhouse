@@ -1,9 +1,13 @@
 //! What MCP clients can do: one `Tool` per action, each with its JSON
-//! Schema (what `tools/list` shows) and its handler. Handlers check access
-//! first (`Ctx::board`), then do what the app's own server function does,
-//! with the same validation, through the same `db` functions, as the
-//! token's user: pages they write keep a revision in their name, work items
-//! they add notify the board, and so on.
+//! Schema (what `tools/list` shows) and its handler. A handler that changes
+//! something calls the same `server::actions` function the app's server
+//! function does, as the token's user (`Ctx::actor`): the same checks,
+//! validation and `db` calls, so pages they write keep a revision in their
+//! name, work items they add notify the board, and so on. Around it, the
+//! handler does what only assistants need: arguments by username or slug,
+//! partial edits, clearer refusals for the wrong kind of space. Reads check
+//! access (`Ctx::board`, `Ctx::within`) and answer in a shape made for
+//! assistants.
 //!
 //! A failed call (no access, a bad argument, nothing by that id) is a tool
 //! result with `isError`, worded for the assistant to act on; only an
@@ -20,20 +24,21 @@ use uuid::Uuid;
 use super::{INTERNAL_ERROR, INVALID_PARAMS, RpcError};
 use crate::{
     models::{
-        app::{MAX_SOURCE, validate_source},
+        app::MAX_SOURCE,
         board::{Access, Permission},
         diagram::{
             Arrow, DiagramDoc, Edge, End, MAX_EDGES, MAX_SHAPES, MAX_TITLE as MAX_DIAGRAM_TITLE, Routing, Saved, Shape, ShapeKind,
             TextSize, validate_title as validate_diagram_title,
         },
         page::Page,
-        space::{Space, SpaceKind, clean_emoji},
-        study::{CardInput as StudyCard, MAX_BACK, MAX_BULK, MAX_FRONT, validate_card, validate_deck},
+        slug::Slugged,
+        space::{Space, SpaceKind},
+        study::{CardInput as StudyCard, MAX_BACK, MAX_BULK, MAX_FRONT, validate_card},
         token::TokenAccess,
         work_item::{Priority, WorkItemInput, WorkItemState},
-        inbox::NoticeKind,
     },
     server::{
+        actions::{self, ActionError, Actor, Need},
         db::{self, api_tokens::Bearer, spaces::Holder},
         state::AppState,
     },
@@ -54,18 +59,22 @@ impl From<sqlx::Error> for ToolError {
     }
 }
 
+/// An action's refusal, as worded for MCP (`Actor::say`), is the
+/// assistant's to act on; a database error stays internal.
+impl From<ActionError> for ToolError {
+    fn from(err: ActionError) -> Self {
+        match err {
+            ActionError::Internal(err) => ToolError::Internal(err),
+            ActionError::BadRequest(message) => ToolError::Refused(message),
+            ActionError::NotFound(message) | ActionError::Forbidden(message) => ToolError::Refused(message.into_owned()),
+        }
+    }
+}
+
 type ToolResult = Result<Value, ToolError>;
 
 fn refused<T>(message: impl Into<String>) -> Result<T, ToolError> {
     Err(ToolError::Refused(message.into()))
-}
-
-/// What a tool needs on its board.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Need {
-    Read,
-    /// A change, which also needs this permission in the app.
-    Write(Permission),
 }
 
 /// Runs a tool: its arguments parsed, its checks, the change, the answer.
@@ -327,7 +336,7 @@ const TOOLS: &[Tool] = &[
             object(
                 json!({
                     "board_id": board_id(),
-                    "kind": { "type": "string", "enum": SpaceKind::ALL.map(SpaceKind::slug) },
+                    "kind": enum_schema::<SpaceKind>(),
                     "title": { "type": "string", "maxLength": Space::MAX_TITLE },
                     "emoji": { "type": "string", "description": "One emoji shown in place of the kind's icon." },
                     "private": { "type": "boolean", "description": "Only you see it; any member can add one. Default false (shared with the board)." },
@@ -486,7 +495,7 @@ pub(super) async fn call(state: &AppState, bearer: &Bearer, params: &Value) -> R
         None | Some(Value::Null) => json!({}),
         Some(args) => args.clone(),
     };
-    let ctx = Ctx { state, bearer };
+    let ctx = Ctx { state, bearer, actor: Actor::mcp(state, bearer) };
     let result = if tool.writes && bearer.access != TokenAccess::Write {
         refused("this token is read only; make one that can write on your SandHouse account page")
     } else {
@@ -520,6 +529,10 @@ fn parse<T: DeserializeOwned>(args: &Value) -> Result<T, ToolError> {
 struct Ctx<'a> {
     state: &'a AppState,
     bearer: &'a Bearer,
+    /// The caller, for actions and access checks (docs/guides/mcp.md#who-may-do-what).
+    /// It remembers what the checks looked up, so a tool that checks
+    /// before its own steps and then calls an action looks once.
+    actor: Actor<'a>,
 }
 
 impl Ctx<'_> {
@@ -530,66 +543,14 @@ impl Ctx<'_> {
     /// The caller's access to `board`, if the token, the board and their
     /// role all allow `need`; else why not.
     async fn board(&self, board: Uuid, need: Need) -> Result<Access, ToolError> {
-        let access = self.reach(board).await?;
-        self.allow(access, need, false)
+        Ok(self.actor.board(board, need).await?)
     }
 
     /// `board`, for something in a space (`thing`): in someone else's
     /// private space it's as if it weren't there, and in your own, your
     /// role's permissions don't limit you (MCP's own still do).
     async fn within(&self, board: Uuid, thing: Holder, need: Need) -> Result<Access, ToolError> {
-        let access = self.reach(board).await?;
-        self.inside(access, board, thing, need).await
-    }
-
-    /// `within`, with the caller's `access` to `board` (from `reach`)
-    /// already in hand.
-    async fn inside(&self, access: Access, board: Uuid, thing: Holder, need: Need) -> Result<Access, ToolError> {
-        let own = match db::spaces::private_to(&self.state.db, board, thing).await? {
-            Some(owner) if owner != self.user() => return refused("not found on this board"),
-            Some(_) => true,
-            None => false,
-        };
-        self.allow(access, need, own)
-    }
-
-    /// The caller's access to `board`, if they may use MCP there at all
-    /// (to read): the token is for it, they're on it, MCP is on there and
-    /// their role includes it. The only lookups the checks make, so each
-    /// tool makes them once; `allow` then decides what that access permits.
-    async fn reach(&self, board: Uuid) -> Result<Access, ToolError> {
-        let db = &self.state.db;
-        if !self.bearer.allows_board(board) {
-            return refused("this token isn't for that board");
-        }
-        let Some(access) = db::boards::member_access(db, board, self.user()).await? else {
-            return refused("no such board, or you aren't on it");
-        };
-        if db::boards::mcp_enabled(db, board).await? != Some(true) {
-            return refused("MCP is off for this board; its owner or an admin can turn it on in the board's Settings, under MCP");
-        }
-        if !access.can(Permission::McpRead) {
-            return refused(format!("your role on this board ({}) doesn't include MCP access", access.role_name));
-        }
-        Ok(access)
-    }
-
-    /// `access` (from `reach`), if it allows `need`; `own` means it's for
-    /// the caller's own private space, where their role's permissions
-    /// don't apply but MCP's and verification still do.
-    fn allow(&self, access: Access, need: Need, own: bool) -> Result<Access, ToolError> {
-        if let Need::Write(permission) = need {
-            if !access.can(Permission::McpWrite) {
-                return refused(format!("your role on this board ({}) can read through MCP but not make changes", access.role_name));
-            }
-            if !self.bearer.verified {
-                return refused("verify your email address on SandHouse before making changes");
-            }
-            if !own && !access.can(permission) {
-                return refused(permission.refusal());
-            }
-        }
-        Ok(access)
+        Ok(self.actor.within(board, thing, need).await?)
     }
 
     /// A link to something on the site.
@@ -684,22 +645,14 @@ struct CreateSpace {
 
 async fn create_space(ctx: &Ctx<'_>, args: CreateSpace) -> ToolResult {
     // A private one is the caller's own, so their role needn't allow it.
-    let access = ctx.reach(args.board_id).await?;
-    ctx.allow(access, Need::Write(Permission::Spaces), args.private)?;
-    let db = &ctx.state.db;
+    // Checked before the kind, as ever; the action's own check is then free.
+    let access = ctx.actor.reach(args.board_id).await?;
+    ctx.actor.allow(access, Need::Write(Permission::Spaces), args.private)?;
     let Some(kind) = SpaceKind::from_slug(&args.kind) else {
-        return refused(format!("kind is one of {}", SpaceKind::ALL.map(SpaceKind::slug).join(", ")));
+        return refused(one_of::<SpaceKind>("kind"));
     };
-    let title = match args.title.as_deref().map(str::trim) {
-        None | Some("") => kind.default_title(&db::spaces::list(db, args.board_id, ctx.user()).await?),
-        Some(title) => title.to_owned(),
-    };
-    Space::validate_title(&title).map_err(ToolError::Refused)?;
-    let emoji = match args.emoji.as_deref().map(str::trim) {
-        None | Some("") => None,
-        Some(emoji) => Some(clean_emoji(emoji).map_err(ToolError::Refused)?),
-    };
-    let space = db::spaces::create(db, args.board_id, kind, &title, emoji.as_deref(), ctx.user(), args.private).await?;
+    let title = args.title.unwrap_or_default();
+    let space = actions::spaces::create(&ctx.actor, args.board_id, kind, &title, args.emoji, args.private).await?;
     Ok(json!({
         "id": space.id,
         "kind": space.kind.slug(),
@@ -830,17 +783,9 @@ struct CreatePage {
 
 async fn create_page(ctx: &Ctx<'_>, args: CreatePage) -> ToolResult {
     ctx.within(args.board_id, Holder::Space(args.space_id), Need::Write(Permission::Edit)).await?;
-    let db = &ctx.state.db;
     live_space(ctx, args.board_id, args.space_id, &[SpaceKind::Pages, SpaceKind::Wiki, SpaceKind::Study]).await?;
-    let title = args.title.trim();
-    Page::validate(title, &args.body).map_err(ToolError::Refused)?;
-    let Some(id) = db::pages::create(db, args.board_id, args.space_id, args.parent_id, ctx.user(), title).await? else {
-        return refused("parent_id isn't a page in that space, or it's in the trash");
-    };
-    if !args.body.is_empty() {
-        db::pages::save(db, args.board_id, id, ctx.user(), title, &args.body).await?;
-    }
-    let Some(page) = db::pages::find(db, args.board_id, id).await? else {
+    let id = actions::pages::create(&ctx.actor, args.board_id, args.space_id, args.parent_id, &args.title, &args.body).await?;
+    let Some(page) = db::pages::find(&ctx.state.db, args.board_id, id).await? else {
         return refused("the page vanished as it was made");
     };
     Ok(page_json(ctx, &page))
@@ -864,10 +809,10 @@ enum BodyMode {
     Append,
 }
 
+/// A partial edit or an append, made whole and saved by the app's action.
 async fn update_page(ctx: &Ctx<'_>, args: UpdatePage) -> ToolResult {
     ctx.within(args.board_id, Holder::Page(args.page_id), Need::Write(Permission::Edit)).await?;
-    let db = &ctx.state.db;
-    let Some(page) = db::pages::find(db, args.board_id, args.page_id).await? else {
+    let Some(page) = db::pages::find(&ctx.state.db, args.board_id, args.page_id).await? else {
         return refused("no such page on this board");
     };
     if page.trashed_at.is_some() {
@@ -883,21 +828,12 @@ async fn update_page(ctx: &Ctx<'_>, args: UpdatePage) -> ToolResult {
         (Some(more), BodyMode::Append) if page.body.trim().is_empty() => more,
         (Some(more), BodyMode::Append) => format!("{}\n\n{more}", page.body.trim_end()),
     };
-    Page::validate(&title, &body).map_err(ToolError::Refused)?;
-    if !db::pages::save(db, args.board_id, args.page_id, ctx.user(), &title, &body).await? {
-        return refused("that page has been moved to the trash or deleted");
-    }
-    let Some(page) = db::pages::find(db, args.board_id, args.page_id).await? else {
-        return refused("no such page on this board");
-    };
+    let page = actions::pages::save(&ctx.actor, args.board_id, args.page_id, &title, &body).await?;
     Ok(page_json(ctx, &page))
 }
 
 async fn trash_page(ctx: &Ctx<'_>, args: PageArgs) -> ToolResult {
-    ctx.within(args.board_id, Holder::Page(args.page_id), Need::Write(Permission::Delete)).await?;
-    if !db::pages::trash(&ctx.state.db, args.board_id, args.page_id, ctx.user()).await? {
-        return refused("no such page, or it's in the trash already");
-    }
+    actions::pages::trash(&ctx.actor, args.board_id, args.page_id).await?;
     Ok(json!({ "trashed": args.page_id }))
 }
 
@@ -917,7 +853,7 @@ async fn list_work_items(ctx: &Ctx<'_>, args: ListWorkItems) -> ToolResult {
     let db = &ctx.state.db;
     let state = match args.state.as_deref() {
         None => None,
-        Some(slug) => Some(WorkItemState::from_slug(slug).ok_or_else(|| ToolError::Refused(state_help()))?),
+        Some(slug) => Some(WorkItemState::from_slug(slug).ok_or_else(|| ToolError::Refused(one_of::<WorkItemState>("state")))?),
     };
     let spaces = spaces_of(ctx, args.board_id, args.space_id, SpaceKind::Todo).await?;
     let mut items = Vec::new();
@@ -991,7 +927,7 @@ struct WorkItemFields {
     due_on: Option<String>,
 }
 
-/// `fields` applied to `input`.
+/// `fields` applied to `input` (which the action then trims and checks).
 async fn apply(ctx: &Ctx<'_>, board: Uuid, fields: &WorkItemFields, mut input: WorkItemInput) -> Result<WorkItemInput, ToolError> {
     if let Some(title) = &fields.title {
         input.title = title.clone();
@@ -1000,11 +936,11 @@ async fn apply(ctx: &Ctx<'_>, board: Uuid, fields: &WorkItemFields, mut input: W
         input.description = description.clone();
     }
     if let Some(state) = &fields.state {
-        input.state = WorkItemState::from_slug(state).ok_or_else(|| ToolError::Refused(state_help()))?;
+        input.state = WorkItemState::from_slug(state).ok_or_else(|| ToolError::Refused(one_of::<WorkItemState>("state")))?;
     }
     if let Some(priority) = &fields.priority {
         input.priority = Priority::from_slug(priority)
-            .ok_or_else(|| ToolError::Refused("priority is one of urgent, high, medium, low and none".into()))?;
+            .ok_or_else(|| ToolError::Refused(one_of::<Priority>("priority")))?;
     }
     if let Some(assignee) = &fields.assignee {
         input.assignee_id = match assignee.trim().trim_start_matches('@') {
@@ -1021,8 +957,6 @@ async fn apply(ctx: &Ctx<'_>, board: Uuid, fields: &WorkItemFields, mut input: W
             ),
         };
     }
-    let input = input.trimmed();
-    input.validate().map_err(ToolError::Refused)?;
     Ok(input)
 }
 
@@ -1037,28 +971,23 @@ async fn member_named(ctx: &Ctx<'_>, board: Uuid, username: &str) -> Result<Uuid
 }
 
 async fn create_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
-    // One lookup of the caller's access for both checks: to see the board's
-    // todo boards, then to add to the one it goes on.
-    let access = ctx.reach(args.board_id).await?;
-    let db = &ctx.state.db;
+    // One lookup of the caller's access for both checks (the actor keeps
+    // it): to see the board's todo boards, then to add to the one it goes on.
+    ctx.actor.reach(args.board_id).await?;
     let Some(&space) = spaces_of(ctx, args.board_id, args.space_id, SpaceKind::Todo).await?.first() else {
         return refused("the board has no todo board yet; add one with create_space (kind \"todo\")");
     };
-    ctx.inside(access, args.board_id, Holder::Space(space), Need::Write(Permission::Edit)).await?;
+    ctx.within(args.board_id, Holder::Space(space), Need::Write(Permission::Edit)).await?;
     if args.title.as_deref().is_none_or(|title| title.trim().is_empty()) {
         return refused("give the work item a title");
     }
     let input = apply(ctx, args.board_id, &args, WorkItemInput::new(String::new(), WorkItemState::Todo)).await?;
-    let Some(number) = db::work_items::create(db, args.board_id, space, ctx.user(), &input).await? else {
-        return refused("that todo board is gone or in the trash");
-    };
-    let Some(item) = db::work_items::find(db, args.board_id, number).await? else {
-        return refused("the work item vanished as it was made");
-    };
-    db::inbox::notify_members(db, args.board_id, NoticeKind::WorkItem, ctx.user(), Some(item.id)).await?;
+    let item = actions::work_items::create(&ctx.actor, args.board_id, space, input).await?;
     Ok(item_json(ctx, &item))
 }
 
+/// A partial change, by usernames and slugs, made whole and saved by the
+/// app's action.
 async fn update_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
     let Some(number) = args.number else {
         return refused("which work item? Give its number");
@@ -1073,30 +1002,19 @@ async fn update_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
     }
     let state_before = item.state;
     let input = apply(ctx, args.board_id, &args, WorkItemInput::from_item(&item)).await?;
-    if !db::work_items::update(db, args.board_id, number, &input).await? {
-        return refused("that work item is gone or in the trash");
+    let item = actions::work_items::update(&ctx.actor, args.board_id, number, input).await?;
+    // A new state puts it on top of its new column, as dragging it there
+    // would. (`update` has already; this only renumbers the column, which
+    // changes nothing the item says.)
+    if item.state != state_before {
+        db::work_items::set_state(db, args.board_id, number, item.state).await?;
     }
-    // A new state puts it on top of its new column, as dragging it there would.
-    if input.state != state_before {
-        db::work_items::set_state(db, args.board_id, number, input.state).await?;
-    }
-    let Some(item) = db::work_items::find(db, args.board_id, number).await? else {
-        return refused(format!("no work item #{number} on this board"));
-    };
     Ok(item_json(ctx, &item))
 }
 
 async fn trash_work_item(ctx: &Ctx<'_>, args: ItemArgs) -> ToolResult {
-    ctx.within(args.board_id, Holder::WorkItem(args.number), Need::Write(Permission::Delete)).await?;
-    if !db::work_items::trash(&ctx.state.db, args.board_id, args.number, ctx.user()).await? {
-        return refused(format!("no work item #{}, or it's in the trash already", args.number));
-    }
+    actions::work_items::trash(&ctx.actor, args.board_id, args.number).await?;
     Ok(json!({ "trashed": args.number }))
-}
-
-fn state_help() -> String {
-    let states: Vec<&str> = WorkItemState::ALL.iter().map(|state| state.slug()).collect();
-    format!("state is one of {}", states.join(", "))
 }
 
 // --- Study --------------------------------------------------------------------
@@ -1160,20 +1078,9 @@ struct CardInput {
     back: String,
 }
 
-/// Cards trimmed and checked, at most `MAX_BULK` at once.
-fn checked_cards(cards: &[CardInput]) -> Result<Vec<StudyCard>, ToolError> {
-    if cards.len() > MAX_BULK {
-        return refused(format!("add at most {MAX_BULK} cards at a time"));
-    }
-    cards
-        .iter()
-        .enumerate()
-        .map(|(i, card)| {
-            let card = StudyCard::text(card.front.as_str(), card.back.as_str()).trimmed();
-            card.validate().map_err(|err| ToolError::Refused(format!("card {}: {err}", i + 1)))?;
-            Ok(card)
-        })
-        .collect()
+/// The cards as the app's `CardInput`, for `actions::study::checked_cards`.
+fn study_cards(cards: &[CardInput]) -> Vec<StudyCard> {
+    cards.iter().map(|card| StudyCard::text(card.front.as_str(), card.back.as_str())).collect()
 }
 
 #[derive(Deserialize)]
@@ -1189,17 +1096,8 @@ struct CreateDeck {
 
 async fn create_deck(ctx: &Ctx<'_>, args: CreateDeck) -> ToolResult {
     ctx.within(args.board_id, Holder::Space(args.space_id), Need::Write(Permission::Edit)).await?;
-    let db = &ctx.state.db;
     live_space(ctx, args.board_id, args.space_id, &[SpaceKind::Study]).await?;
-    let (title, description) = (args.title.trim(), args.description.trim());
-    validate_deck(title, description).map_err(ToolError::Refused)?;
-    let cards = checked_cards(&args.cards)?;
-    let Some(deck) = db::study::create_deck(db, args.board_id, args.space_id, ctx.user(), title, description).await? else {
-        return refused("that study space is gone or in the trash");
-    };
-    if !cards.is_empty() {
-        db::study::add_cards(db, args.board_id, deck, ctx.user(), &cards).await?;
-    }
+    let deck = actions::study::create_deck(&ctx.actor, args.board_id, args.space_id, &args.title, &args.description, &study_cards(&args.cards)).await?;
     get_deck(ctx, DeckArgs { board_id: args.board_id, deck_id: deck }).await
 }
 
@@ -1212,13 +1110,11 @@ struct AddCards {
 
 async fn add_cards(ctx: &Ctx<'_>, args: AddCards) -> ToolResult {
     ctx.within(args.board_id, Holder::Deck(args.deck_id), Need::Write(Permission::Edit)).await?;
-    let cards = checked_cards(&args.cards)?;
+    let cards = actions::study::checked_cards(&study_cards(&args.cards))?;
     if cards.is_empty() {
         return refused("give at least one card");
     }
-    let Some(added) = db::study::add_cards(&ctx.state.db, args.board_id, args.deck_id, ctx.user(), &cards).await? else {
-        return refused("no such deck, or it's in the trash");
-    };
+    let added = actions::study::add_cards(&ctx.actor, args.board_id, args.deck_id, &cards).await?;
     Ok(json!({ "added": added.iter().map(|card| json!({ "id": card.id, "front": card.front, "back": card.back })).collect::<Vec<_>>() }))
 }
 
@@ -1247,10 +1143,7 @@ struct CardArgs {
 }
 
 async fn delete_card(ctx: &Ctx<'_>, args: CardArgs) -> ToolResult {
-    ctx.within(args.board_id, Holder::Card(args.card_id), Need::Write(Permission::Delete)).await?;
-    if !db::study::delete_card(&ctx.state.db, args.board_id, args.card_id).await? {
-        return refused("no such card, or its deck is in the trash");
-    }
+    actions::study::delete_card(&ctx.actor, args.board_id, args.card_id).await?;
     Ok(json!({ "deleted": args.card_id }))
 }
 
@@ -1321,11 +1214,7 @@ struct SetApp {
 async fn set_app(ctx: &Ctx<'_>, args: SetApp) -> ToolResult {
     ctx.within(args.board_id, Holder::Space(args.space_id), Need::Write(Permission::Spaces)).await?;
     live_space(ctx, args.board_id, args.space_id, &[SpaceKind::App]).await?;
-    validate_source(&args.source).map_err(ToolError::Refused)?;
-    let source = if args.source.trim().is_empty() { "" } else { args.source.as_str() };
-    let Some(version) = db::apps::save(&ctx.state.db, args.board_id, args.space_id, ctx.user(), source).await? else {
-        return refused("no such app space, or it's in the trash");
-    };
+    let version = actions::apps::set(&ctx.actor, args.board_id, args.space_id, &args.source).await?;
     Ok(json!({
         "version": version,
         "url": ctx.url(format!("/boards/{}/s/{}", args.board_id, args.space_id)),
@@ -1536,12 +1425,10 @@ struct CreateDiagram {
 async fn create_diagram(ctx: &Ctx<'_>, args: CreateDiagram) -> ToolResult {
     ctx.within(args.board_id, Holder::Space(args.space_id), Need::Write(Permission::Edit)).await?;
     live_space(ctx, args.board_id, args.space_id, &[SpaceKind::Diagram]).await?;
-    let title = args.title.trim();
-    validate_diagram_title(title).map_err(ToolError::Refused)?;
+    // The title's checked before the drawing, as ever (the action checks it again).
+    validate_diagram_title(args.title.trim()).map_err(ToolError::Refused)?;
     let doc = diagram_doc(args.shapes, args.edges)?;
-    let Some(id) = db::diagrams::create(&ctx.state.db, args.board_id, args.space_id, ctx.user(), title, &doc).await? else {
-        return refused("that diagram space is gone or in the trash");
-    };
+    let id = actions::diagrams::create(&ctx.actor, args.board_id, args.space_id, &args.title, &doc).await?;
     get_diagram(ctx, DiagramArgs { board_id: args.board_id, diagram_id: id }).await
 }
 
@@ -1570,15 +1457,11 @@ async fn update_diagram(ctx: &Ctx<'_>, args: UpdateDiagram) -> ToolResult {
             None => return refused("no such diagram on this board"),
         },
     };
-    match db::diagrams::save(db, args.board_id, args.diagram_id, base, &doc, ctx.user()).await? {
-        None => return refused("no such diagram, or it (or its space) is in the trash"),
-        Some(Saved::Behind { latest }) => {
-            return refused(format!(
-                "someone saved this diagram since version {base} (it's at version {} now); read it again with get_diagram and redo your change on that",
-                latest.version
-            ));
-        }
-        Some(Saved::Saved { .. }) => {}
+    if let Saved::Behind { latest } = actions::diagrams::save(&ctx.actor, args.board_id, args.diagram_id, base, &doc).await? {
+        return refused(format!(
+            "someone saved this diagram since version {base} (it's at version {} now); read it again with get_diagram and redo your change on that",
+            latest.version
+        ));
     }
     if let Some(title) = title {
         db::diagrams::rename(db, args.board_id, args.diagram_id, title).await?;
@@ -1609,7 +1492,24 @@ fn number_schema() -> Value {
 }
 
 fn state_schema() -> Value {
-    json!({ "type": "string", "enum": WorkItemState::ALL.iter().map(|state| state.slug()).collect::<Vec<_>>() })
+    enum_schema::<WorkItemState>()
+}
+
+/// A string that's one of `T`'s slugs, in declaration order.
+fn enum_schema<T: Slugged>() -> Value {
+    slugs_schema(T::ALL)
+}
+
+/// A string that's one of `values`' slugs, in the order given: for a schema
+/// that lists them other than as declared.
+fn slugs_schema<T: Slugged>(values: &[T]) -> Value {
+    json!({ "type": "string", "enum": values.iter().map(|value| value.slug()).collect::<Vec<_>>() })
+}
+
+/// "`field` is one of a, b, c", for a slug the enum doesn't know.
+fn one_of<T: Slugged>(field: &str) -> String {
+    let slugs: Vec<&str> = T::ALL.iter().map(|value| value.slug()).collect();
+    format!("{field} is one of {}", slugs.join(", "))
 }
 
 fn cards_schema() -> Value {
@@ -1632,7 +1532,7 @@ fn work_item_fields(new: bool) -> Value {
         "title": { "type": "string", "maxLength": WorkItemInput::MAX_TITLE },
         "description": { "type": "string", "maxLength": WorkItemInput::MAX_DESCRIPTION, "description": "Markdown." },
         "state": state_schema(),
-        "priority": { "type": "string", "enum": Priority::ALL.iter().map(|priority| priority.slug()).collect::<Vec<_>>() },
+        "priority": enum_schema::<Priority>(),
         "assignee": { "type": "string", "description": "A board member's username; \"\" for nobody." },
         "due_on": { "type": "string", "description": "YYYY-MM-DD; \"\" for no due date." },
     });
@@ -1691,7 +1591,7 @@ fn shapes_schema() -> Value {
             "type": "object",
             "properties": {
                 "id": { "type": "string", "description": "Any name, unique in the diagram, that edges use to point at it." },
-                "kind": { "type": "string", "enum": ["rect", "rounded", "ellipse", "diamond", "parallelogram", "cylinder", "note", "text"] },
+                "kind": enum_schema::<ShapeKind>(),
                 "x": { "type": "number" },
                 "y": { "type": "number" },
                 "w": { "type": "number", "minimum": 4 },
@@ -1699,7 +1599,7 @@ fn shapes_schema() -> Value {
                 "text": { "type": "string" },
                 "fill": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
                 "stroke": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
-                "text_size": { "type": "string", "enum": ["small", "medium", "large"] },
+                "text_size": enum_schema::<TextSize>(),
                 "bold": { "type": "boolean" },
             },
             "required": ["id", "kind", "x", "y"],
@@ -1724,8 +1624,9 @@ fn edges_schema() -> Value {
                 "from": end.clone(),
                 "to": end,
                 "label": { "type": "string" },
-                "arrow": { "type": "string", "enum": ["none", "end", "both"] },
-                "routing": { "type": "string", "enum": ["elbow", "straight"] },
+                "arrow": enum_schema::<Arrow>(),
+                // Elbow, the default, first.
+                "routing": slugs_schema(&[Routing::Elbow, Routing::Straight]),
                 "dashed": { "type": "boolean" },
                 "stroke": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
             },

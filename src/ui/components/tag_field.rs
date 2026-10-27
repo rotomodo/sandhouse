@@ -4,6 +4,7 @@
 
 use dioxus::prelude::*;
 
+use super::ErrorLine;
 use crate::models::post::PostInput;
 
 /// Tags as chips, plus a box for the next one: Enter or a comma adds it,
@@ -82,9 +83,7 @@ pub fn TagField(
             }
         }
         p { id: "{hint_id}", class: "form-hint", "{hint}" }
-        if let Some(err) = error() {
-            p { class: "form-error", role: "alert", "{err}" }
-        }
+        ErrorLine { error: error() }
     }
 }
 

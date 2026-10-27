@@ -21,7 +21,10 @@ use crate::{
     models::study::{Deck, answer_matches, quiz},
     ui::{
         Route,
-        components::icon::{self, Icon},
+        components::{
+            EmptyState,
+            icon::{self, Icon},
+        },
         error_text, keyed,
     },
 };
@@ -65,11 +68,9 @@ fn Quiz(deck: Deck) -> Element {
         return rsx! {
             PaneHeader { DeckCrumbs { deck: deck.clone(), here: Some("Quiz".to_owned()) } }
             div { class: "bw-scroll",
-                div { class: "wk-empty",
-                    span { class: "wk-empty-icon", Icon { paths: icon::DECK, size: 24 } }
-                    h2 { "Not enough cards for a quiz" }
-                    p { "A quiz needs at least two cards with different answers, to have something to choose between." }
-                    Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: id }, "Back to the deck" }
+                EmptyState { icon: icon::DECK, title: "Not enough cards for a quiz",
+                    action: rsx! { Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: id }, "Back to the deck" } },
+                    "A quiz needs at least two cards with different answers, to have something to choose between."
                 }
             }
         };

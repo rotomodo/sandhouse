@@ -1,6 +1,8 @@
 //! Email + password sign-in rules, shared so the sign-in page can show the
 //! same limits the server enforces.
 
+use super::slug::slug_enum;
+
 /// NIST 800-63B: at least 8, no composition rules, and room for passphrases.
 pub const PASSWORD_MIN_CHARS: usize = 8;
 /// Bounds the work a single sign-in attempt can ask Argon2 for.
@@ -8,37 +10,23 @@ pub const PASSWORD_MAX_CHARS: usize = 128;
 /// The longest address SMTP allows.
 pub const EMAIL_MAX_CHARS: usize = 254;
 
-/// Why a sign-in or sign-up form was turned away. The server redirects to
-/// `/signin?error=<slug>`, so only these fixed messages ever reach the page,
-/// never text from the query string.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AuthError {
-    /// Wrong email or password. Deliberately doesn't say which.
-    Invalid,
-    EmailTaken,
-    BadEmail,
-    BadPassword,
-    /// An admin suspended the account.
-    Suspended,
+slug_enum! {
+    /// Why a sign-in or sign-up form was turned away. The server redirects to
+    /// `/signin?error=<slug>`, so only these fixed messages ever reach the page,
+    /// never text from the query string.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum AuthError {
+        /// Wrong email or password. Deliberately doesn't say which.
+        Invalid = "invalid",
+        EmailTaken = "taken",
+        BadEmail = "email",
+        BadPassword = "password",
+        /// An admin suspended the account.
+        Suspended = "suspended",
+    }
 }
 
 impl AuthError {
-    pub fn slug(self) -> &'static str {
-        match self {
-            Self::Invalid => "invalid",
-            Self::EmailTaken => "taken",
-            Self::BadEmail => "email",
-            Self::BadPassword => "password",
-            Self::Suspended => "suspended",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> Option<Self> {
-        [Self::Invalid, Self::EmailTaken, Self::BadEmail, Self::BadPassword, Self::Suspended]
-            .into_iter()
-            .find(|err| err.slug() == slug)
-    }
-
     pub fn message(self) -> &'static str {
         match self {
             Self::Invalid => "Wrong email or password. If you signed up with Google, continue with Google.",
@@ -50,29 +38,20 @@ impl AuthError {
     }
 }
 
-/// Why the reset-password form was turned away. The server redirects to
-/// `/reset?error=<slug>` (plus the token, when it's still good), so only
-/// these fixed messages reach the page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResetError {
-    BadPassword,
-    /// Unknown, used, expired, or sent to an address the account has since
-    /// changed. The fix is the same for all: ask for another.
-    LinkDead,
+slug_enum! {
+    /// Why the reset-password form was turned away. The server redirects to
+    /// `/reset?error=<slug>` (plus the token, when it's still good), so only
+    /// these fixed messages reach the page.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ResetError {
+        BadPassword = "password",
+        /// Unknown, used, expired, or sent to an address the account has since
+        /// changed. The fix is the same for all: ask for another.
+        LinkDead = "link",
+    }
 }
 
 impl ResetError {
-    pub fn slug(self) -> &'static str {
-        match self {
-            Self::BadPassword => "password",
-            Self::LinkDead => "link",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> Option<Self> {
-        [Self::BadPassword, Self::LinkDead].into_iter().find(|err| err.slug() == slug)
-    }
-
     pub fn message(self) -> &'static str {
         match self {
             Self::BadPassword => AuthError::BadPassword.message(),
@@ -104,16 +83,13 @@ pub fn check_password(password: &str) -> Result<(), AuthError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::slug::testing::*;
 
     #[test]
     fn slugs_round_trip() {
-        for err in [AuthError::Invalid, AuthError::EmailTaken, AuthError::BadEmail, AuthError::BadPassword, AuthError::Suspended] {
-            assert_eq!(AuthError::from_slug(err.slug()), Some(err));
-        }
+        round_trips::<AuthError>();
+        round_trips::<ResetError>();
         assert_eq!(AuthError::from_slug("<script>"), None);
-        for err in [ResetError::BadPassword, ResetError::LinkDead] {
-            assert_eq!(ResetError::from_slug(err.slug()), Some(err));
-        }
         assert_eq!(ResetError::from_slug("invalid"), None);
     }
 

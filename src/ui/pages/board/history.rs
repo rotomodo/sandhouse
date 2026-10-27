@@ -19,8 +19,9 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, Markdown, ago,
+            Avatar, EmptyState, ErrorLine, LoadError, Loading, Markdown, NotHere, ago,
             icon::{self, Icon},
+            not_found, use_mutation,
         },
         error_text, keyed,
     },
@@ -34,7 +35,7 @@ pub fn History(id: Uuid, page: Uuid) -> Element {
     let mut loaded = use_server_future(use_reactive!(|(id, page)| async move {
         api::pages::page_history(id, page)
             .await
-            .map_err(|err| (err.status == StatusCode::NOT_FOUND, error_text(&err)))
+            .map_err(not_found)
     }))?;
 
     match &*loaded.read() {
@@ -43,22 +44,19 @@ pub fn History(id: Uuid, page: Uuid) -> Element {
         }),
         None | Some(Ok(_)) => rsx! {
             PaneHeader { span { class: "wk-crumb", "History" } }
-            p { class: "feed-note", "Loading…" }
+            Loading {}
         },
         Some(Err((true, _))) => rsx! {
             PaneHeader { span { class: "wk-crumb", "History" } }
             div { class: "bw-scroll",
-                div { class: "wk-empty",
-                    span { class: "wk-empty-icon", Icon { paths: icon::HISTORY, size: 24 } }
-                    h2 { "This page isn't here" }
-                    p { "It may have been deleted for good, and its history with it." }
-                    Link { class: "button button-ghost button-small", to: Route::BoardPage { id }, "Back to the board" }
+                NotHere { icon: icon::HISTORY, noun: "page", back: Route::BoardPage { id },
+                    hint: "It may have been deleted for good, and its history with it.",
                 }
             }
         },
         Some(Err((false, err))) => rsx! {
             PaneHeader { span { class: "wk-crumb", "History" } }
-            p { class: "feed-note feed-error", "Couldn't load the history: {err}" }
+            LoadError { what: "load the history", err }
         },
     }
 }
@@ -99,10 +97,8 @@ fn HistoryView(history: PageHistory, on_restored: EventHandler<()>) -> Element {
                 }
             }
             if revisions.is_empty() {
-                div { class: "wk-empty",
-                    span { class: "wk-empty-icon", Icon { paths: icon::HISTORY, size: 24 } }
-                    h2 { "No history yet" }
-                    p { "Each stretch of editing is kept here once the page has something in it." }
+                EmptyState { icon: icon::HISTORY, title: "No history yet",
+                    "Each stretch of editing is kept here once the page has something in it."
                 }
             } else {
                 div { class: "hs",
@@ -194,34 +190,25 @@ fn RevisionPane(page: Uuid, revision: Revision, is_current: bool, can_restore: b
     let loaded = use_resource(move || async move { api::pages::page_revision(board, page, id).await.map_err(|err| error_text(&err)) });
     let mut preview = use_signal(|| false);
     let mut confirming = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let restoring = use_mutation();
     let name = editor_name(&revision);
 
     let restore = move |_| {
-        if busy() {
-            return;
-        }
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::pages::restore_revision(board, page, id).await {
-                Ok(()) => {
-                    // The page's title may be back to an old one.
-                    ctx.fetch_nav().await;
-                    on_restored.call(());
-                }
-                Err(err) => {
-                    error.set(Some(format!("Couldn't restore it: {}", error_text(&err))));
-                    busy.set(false);
-                }
-            }
+        restoring.run_as("restore it", api::pages::restore_revision(board, page, id), move |()| {
+            // Still busy until the page reloads.
+            let mut busy = restoring.busy;
+            busy.set(true);
+            spawn(async move {
+                // The page's title may be back to an old one.
+                ctx.fetch_nav().await;
+                on_restored.call(());
+            });
         });
     };
 
     let content = match &*loaded.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load this version: {err}" } },
+        None => rsx! { Loading {} },
+        Some(Err(err)) => rsx! { LoadError { what: "load this version", err } },
         Some(Ok(view)) => {
             let renamed = view.old_title.clone();
             let changed = view.diff.iter().any(|line| line.kind != DiffKind::Same);
@@ -284,15 +271,13 @@ fn RevisionPane(page: Uuid, revision: Revision, is_current: bool, can_restore: b
             if confirming() {
                 div { class: "hs-confirm", role: "alertdialog", "aria-label": "Restore this version?",
                     span { "Put the page back to this version? What it says now stays in the history." }
-                    button { class: "button button-primary button-small", r#type: "button", disabled: busy(), onclick: restore, "Restore" }
-                    button { class: "button button-ghost button-small", r#type: "button", disabled: busy(),
+                    button { class: "button button-primary button-small", r#type: "button", disabled: restoring.busy(), onclick: restore, "Restore" }
+                    button { class: "button button-ghost button-small", r#type: "button", disabled: restoring.busy(),
                         onclick: move |_| confirming.set(false), "Cancel"
                     }
                 }
             }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: restoring.error() }
             {content}
         }
     }

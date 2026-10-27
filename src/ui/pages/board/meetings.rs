@@ -27,8 +27,9 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, Dropdown, DropdownAction, DropdownSeparator,
+            Avatar, Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, PopoverDialog,
             icon::{self, Icon},
+            popover,
         },
         error_text, keyed,
         local_time::{self, clock, day_heading, day_of, when},
@@ -96,23 +97,21 @@ pub fn MeetingsPage(id: Uuid) -> Element {
     let can_schedule = ctx.can(Permission::Meetings);
 
     let body = match &*loaded.data.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load the meetings: {err}" } },
+        None => rsx! { Loading {} },
+        Some(Err(err)) => rsx! { LoadError { what: "load the meetings", err } },
         Some(Ok(list)) if list.occurrences.is_empty() => rsx! {
-            div { class: "wk-empty",
-                span { class: "wk-empty-icon", Icon { paths: icon::CALENDAR, size: 24 } }
-                h2 { "No meetings coming up" }
-                p {
+            EmptyState { icon: icon::CALENDAR, title: "No meetings coming up",
+                action: rsx! {
                     if can_schedule {
-                        "Schedule one for the board to get together, once or every week, in a voice channel or anywhere."
-                    } else {
-                        "When someone schedules one, it shows up here and in your inbox."
+                        button { class: "button button-primary button-small", r#type: "button", onclick: move |_| open(dialog, None),
+                            "Schedule a meeting"
+                        }
                     }
-                }
+                },
                 if can_schedule {
-                    button { class: "button button-primary button-small", r#type: "button", onclick: move |_| open(dialog, None),
-                        "Schedule a meeting"
-                    }
+                    "Schedule one for the board to get together, once or every week, in a voice channel or anywhere."
+                } else {
+                    "When someone schedules one, it shows up here and in your inbox."
                 }
             }
         },
@@ -164,9 +163,7 @@ pub fn MeetingsPage(id: Uuid) -> Element {
         }
         div { class: "bw-scroll",
             div { class: "mt-page",
-                if let Some(err) = error() {
-                    p { class: "form-error", role: "alert", "{err}" }
-                }
+                ErrorLine { error: error() }
                 {body}
                 p { class: "mt-zone-note", "Times are in your time zone." }
             }
@@ -202,7 +199,8 @@ fn OccurrenceCard(
     let ctx = use_board();
     let board = ctx.id();
     let mut confirming = use_signal(|| false);
-    let mut busy = use_signal(|| false);
+    // Its errors show atop the page.
+    let action = Mutation { busy: use_signal(|| false), error };
     let at = occurrence.occurs_at;
     let id = meeting.id;
     let mine = you.as_ref().and_then(|you| occurrence.answer_of(you.id));
@@ -231,24 +229,25 @@ fn OccurrenceCard(
             }
         });
     };
-    let mut run = move |action: Action| {
-        busy.set(true);
-        spawn(async move {
-            let result = match action {
+    let run = move |which: Action| {
+        let call = async move {
+            match which {
                 Action::Skip => api::meetings::skip_meeting(board, id, at).await,
                 Action::Stop => api::meetings::stop_meeting(board, id, at).await,
                 Action::Cancel => api::meetings::cancel_meeting(board, id).await,
-            };
-            match result {
-                Ok(()) => {
-                    error.set(None);
-                    loaded.reload();
-                }
-                Err(err) => error.set(Some(format!("Couldn't change the meeting: {}", error_text(&err)))),
             }
-            confirming.set(false);
-            busy.set(false);
-        });
+        };
+        action.run_with(
+            call,
+            move |()| {
+                confirming.set(false);
+                loaded.reload();
+            },
+            move |err| {
+                confirming.set(false);
+                Some(format!("Couldn't change the meeting: {}", error_text(&err)))
+            },
+        );
     };
     let edit = meeting.clone();
     let answers = Answer::ALL.map(|option| {
@@ -336,7 +335,7 @@ fn OccurrenceCard(
                         p {
                             if series { "Cancel every time this meets, for everyone?" } else { "Cancel this meeting for everyone?" }
                         }
-                        button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: move |_| run(Action::Cancel),
+                        button { class: "button button-danger button-small", r#type: "button", disabled: action.busy(), onclick: move |_| run(Action::Cancel),
                             if series { "Cancel the series" } else { "Cancel it" }
                         }
                         button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| confirming.set(false), "Keep it" }
@@ -459,11 +458,7 @@ fn capitalized(text: &str) -> String {
 fn open(mut dialog: Signal<(u64, Option<Meeting>)>, meeting: Option<Meeting>) {
     let opened = dialog.peek().0 + 1;
     dialog.set((opened, meeting));
-    document::eval(&format!("document.getElementById({DIALOG:?})?.showPopover()"));
-}
-
-fn close() {
-    document::eval(&format!("document.getElementById({DIALOG:?})?.hidePopover()"));
+    popover::show(DIALOG);
 }
 
 /// Scheduling a meeting, or changing one (a series, all of it). A popover,
@@ -473,19 +468,7 @@ fn MeetingDialog(dialog: Signal<(u64, Option<Meeting>)>, loaded: Loaded) -> Elem
     let (opened, meeting) = dialog.read().clone();
     let title = if meeting.is_some() { "Change the meeting" } else { "Schedule a meeting" };
     rsx! {
-        div { id: DIALOG, class: "contact mt-dialog", role: "dialog", "aria-labelledby": "meeting-dialog-title", "popover": "auto",
-            div { class: "contact-head",
-                h2 { id: "meeting-dialog-title", "{title}" }
-                button {
-                    class: "contact-close",
-                    r#type: "button",
-                    title: "Close",
-                    "aria-label": "Close",
-                    "popovertarget": DIALOG,
-                    "popovertargetaction": "hide",
-                    Icon { paths: icon::CLOSE, size: 18 }
-                }
-            }
+        PopoverDialog { id: DIALOG, class: "mt-dialog", title,
             // Keyed, so each opening starts with a fresh form.
             {keyed(rsx! { MeetingForm { key: "{opened}", meeting, loaded } })}
         }
@@ -566,7 +549,7 @@ fn MeetingForm(meeting: Option<Meeting>, loaded: Loaded) -> Element {
             };
             match result {
                 Ok(()) => {
-                    close();
+                    popover::hide(DIALOG);
                     loaded.reload();
                 }
                 Err(err) => error.set(Some(capitalized(&err))),
@@ -662,9 +645,7 @@ fn MeetingForm(meeting: Option<Meeting>, loaded: Loaded) -> Element {
             if editing.is_some() {
                 p { class: "form-hint", "Moving it clears answers for times it no longer meets." }
             }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: error() }
             div { class: "contact-actions",
                 button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
                     if editing.is_none() { "Schedule" } else { "Save" }

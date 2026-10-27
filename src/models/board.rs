@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::{
     channel::{Channel, VoiceMember},
     page::PageSummary,
+    slug::slug_enum,
     space::Space,
     user::PublicUser,
 };
@@ -38,78 +39,42 @@ impl Membership {
     }
 }
 
-/// The accent color inside a board: buttons, links, what's selected.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BoardTheme {
-    /// The site's own blue.
-    #[default]
-    Default,
-    Forest,
-    Sunset,
-    Berry,
-    Grape,
-    Ember,
-    Slate,
-}
-
-impl BoardTheme {
-    pub const ALL: [BoardTheme; 7] = [
-        BoardTheme::Default,
-        BoardTheme::Forest,
-        BoardTheme::Sunset,
-        BoardTheme::Berry,
-        BoardTheme::Grape,
-        BoardTheme::Ember,
-        BoardTheme::Slate,
-    ];
-
-    /// What the database stores, and the board's `data-board-theme`
+slug_enum! {
+    #![from_slug_or_default]
+    /// The accent color inside a board: buttons, links, what's selected. The
+    /// slug is what the database stores, and the board's `data-board-theme`
     /// (see board_themes.css).
-    pub fn slug(self) -> &'static str {
-        match self {
-            BoardTheme::Default => "default",
-            BoardTheme::Forest => "forest",
-            BoardTheme::Sunset => "sunset",
-            BoardTheme::Berry => "berry",
-            BoardTheme::Grape => "grape",
-            BoardTheme::Ember => "ember",
-            BoardTheme::Slate => "slate",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            BoardTheme::Default => "Sky",
-            BoardTheme::Forest => "Forest",
-            BoardTheme::Sunset => "Sunset",
-            BoardTheme::Berry => "Berry",
-            BoardTheme::Grape => "Grape",
-            BoardTheme::Ember => "Ember",
-            BoardTheme::Slate => "Slate",
-        }
-    }
-
-    /// Unknown slugs read as the default, so a value this build doesn't
-    /// know never breaks a page.
-    pub fn from_slug(slug: &str) -> BoardTheme {
-        BoardTheme::ALL.into_iter().find(|theme| theme.slug() == slug).unwrap_or_default()
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum BoardTheme {
+        /// The site's own blue.
+        #[default]
+        Default = "default" { label: "Sky" },
+        Forest = "forest" { label: "Forest" },
+        Sunset = "sunset" { label: "Sunset" },
+        Berry = "berry" { label: "Berry" },
+        Grape = "grape" { label: "Grape" },
+        Ember = "ember" { label: "Ember" },
+        Slate = "slate" { label: "Slate" },
     }
 }
 
-/// What's behind a board's panes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BoardBackground {
-    #[default]
-    None,
-    Dots,
-    Grid,
-    Dawn,
-    Dusk,
-    Meadow,
-    /// The board's background picture (`BoardImageKind::Background`).
-    Image,
+slug_enum! {
+    #![from_slug_or_default]
+    /// What's behind a board's panes.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum BoardBackground {
+        #[default]
+        None = "none" { label: "Plain" },
+        Dots = "dots" { label: "Dots" },
+        Grid = "grid" { label: "Grid" },
+        Dawn = "dawn" { label: "Dawn" },
+        Dusk = "dusk" { label: "Dusk" },
+        Meadow = "meadow" { label: "Meadow" },
+        /// The board's background picture (`BoardImageKind::Background`).
+        Image = "image" { label: "Picture" },
+    }
 }
 
 impl BoardBackground {
@@ -122,62 +87,21 @@ impl BoardBackground {
         BoardBackground::Dusk,
         BoardBackground::Meadow,
     ];
-
-    pub fn slug(self) -> &'static str {
-        match self {
-            BoardBackground::None => "none",
-            BoardBackground::Dots => "dots",
-            BoardBackground::Grid => "grid",
-            BoardBackground::Dawn => "dawn",
-            BoardBackground::Dusk => "dusk",
-            BoardBackground::Meadow => "meadow",
-            BoardBackground::Image => "image",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            BoardBackground::None => "Plain",
-            BoardBackground::Dots => "Dots",
-            BoardBackground::Grid => "Grid",
-            BoardBackground::Dawn => "Dawn",
-            BoardBackground::Dusk => "Dusk",
-            BoardBackground::Meadow => "Meadow",
-            BoardBackground::Image => "Picture",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> BoardBackground {
-        BoardBackground::PRESETS
-            .into_iter()
-            .chain([BoardBackground::Image])
-            .find(|background| background.slug() == slug)
-            .unwrap_or_default()
-    }
 }
 
-/// A board's pictures.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BoardImageKind {
-    /// Its square, in place of the initials.
-    Icon,
-    /// Behind its panes.
-    Background,
+slug_enum! {
+    /// A board's pictures.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum BoardImageKind {
+        /// Its square, in place of the initials.
+        Icon = "icon",
+        /// Behind its panes.
+        Background = "background",
+    }
 }
 
 impl BoardImageKind {
-    pub fn slug(self) -> &'static str {
-        match self {
-            BoardImageKind::Icon => "icon",
-            BoardImageKind::Background => "background",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> Option<BoardImageKind> {
-        [BoardImageKind::Icon, BoardImageKind::Background].into_iter().find(|kind| kind.slug() == slug)
-    }
-
     /// Where it's served; `version` (when it was uploaded) changes with
     /// each new one, so the URL can be cached for good.
     pub fn url(self, board: Uuid, version: i64) -> String {
@@ -217,90 +141,52 @@ pub fn validate_description(description: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Who can see a board from outside it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Visibility {
-    /// Anyone can see its overview, and posts can link it.
-    #[default]
-    Public,
-    /// Only its members and people invited onto it.
-    Private,
-}
-
-impl Visibility {
-    pub const ALL: [Visibility; 2] = [Visibility::Public, Visibility::Private];
-
-    pub fn slug(self) -> &'static str {
-        match self {
-            Visibility::Public => "public",
-            Visibility::Private => "private",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> Visibility {
-        Visibility::ALL.into_iter().find(|v| v.slug() == slug).unwrap_or_default()
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Visibility::Public => "Public",
-            Visibility::Private => "Private",
-        }
-    }
-
-    pub fn description(self) -> &'static str {
-        match self {
-            Visibility::Public => "Anyone can see the board's name, description and members, and you can post about it on Discover. What's inside stays for members.",
-            Visibility::Private => "Only members and people you invite know it's there. Nobody can ask to join, and it can't be posted about.",
-        }
+slug_enum! {
+    #![from_slug_or_default]
+    /// Who can see a board from outside it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum Visibility {
+        /// Anyone can see its overview, and posts can link it.
+        #[default]
+        Public = "public" {
+            label: "Public",
+            description: "Anyone can see the board's name, description and members, and you can post about it on Discover. What's inside stays for members.",
+        },
+        /// Only its members and people invited onto it.
+        Private = "private" {
+            label: "Private",
+            description: "Only members and people you invite know it's there. Nobody can ask to join, and it can't be posted about.",
+        },
     }
 }
 
-/// How people get onto a board.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum JoinPolicy {
-    /// Anyone signed in joins at once, in the default role.
-    Open,
-    /// They ask, and someone who lets people in answers.
-    #[default]
-    Request,
-    /// Only people invited.
-    Invite,
+slug_enum! {
+    #![from_slug_or_default]
+    /// How people get onto a board.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum JoinPolicy {
+        /// Anyone signed in joins at once, in the default role.
+        Open = "open" {
+            label: "Anyone can join",
+            description: "Whoever wants to join is in straight away, in the role people who join start with.",
+        },
+        /// They ask, and someone who lets people in answers.
+        #[default]
+        Request = "request" {
+            label: "People ask to join",
+            description: "People ask, and someone whose role lets people in says yes or no.",
+        },
+        /// Only people invited.
+        Invite = "invite" {
+            label: "Invite only",
+            description: "Only people a member with that permission invites can join.",
+        },
+    }
 }
 
 impl JoinPolicy {
-    pub const ALL: [JoinPolicy; 3] = [JoinPolicy::Open, JoinPolicy::Request, JoinPolicy::Invite];
-
-    pub fn slug(self) -> &'static str {
-        match self {
-            JoinPolicy::Open => "open",
-            JoinPolicy::Request => "request",
-            JoinPolicy::Invite => "invite",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> JoinPolicy {
-        JoinPolicy::ALL.into_iter().find(|p| p.slug() == slug).unwrap_or_default()
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            JoinPolicy::Open => "Anyone can join",
-            JoinPolicy::Request => "People ask to join",
-            JoinPolicy::Invite => "Invite only",
-        }
-    }
-
-    pub fn description(self) -> &'static str {
-        match self {
-            JoinPolicy::Open => "Whoever wants to join is in straight away, in the role people who join start with.",
-            JoinPolicy::Request => "People ask, and someone whose role lets people in says yes or no.",
-            JoinPolicy::Invite => "Only people a member with that permission invites can join.",
-        }
-    }
-
     /// How it works for a board that's `visibility`: a private board takes
     /// invites only, whatever it says.
     pub fn effective(self, visibility: Visibility) -> JoinPolicy {
@@ -494,6 +380,7 @@ pub fn validate_name(name: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::slug::testing::*;
 
     #[test]
     fn names_need_something_and_must_fit() {
@@ -501,6 +388,23 @@ mod tests {
         assert!(validate_name("").is_err());
         assert!(validate_name(&"x".repeat(MAX_NAME)).is_ok());
         assert!(validate_name(&"x".repeat(MAX_NAME + 1)).is_err());
+    }
+
+    #[test]
+    fn slugs_round_trip_and_are_the_wire_names() {
+        round_trips::<BoardTheme>();
+        round_trips::<BoardBackground>();
+        round_trips::<BoardImageKind>();
+        round_trips::<Visibility>();
+        round_trips::<JoinPolicy>();
+        serde_is_slug::<BoardTheme>();
+        serde_is_slug::<BoardBackground>();
+        serde_is_slug::<BoardImageKind>();
+        serde_is_slug::<Visibility>();
+        serde_is_slug::<JoinPolicy>();
+        serializes_as(BoardTheme::Default, "\"default\"");
+        serializes_as(BoardBackground::None, "\"none\"");
+        serializes_as(JoinPolicy::Request, "\"request\"");
     }
 
     #[test]
@@ -528,9 +432,7 @@ mod tests {
     fn private_boards_take_invites_only() {
         assert_eq!(JoinPolicy::Open.effective(Visibility::Private), JoinPolicy::Invite);
         assert_eq!(JoinPolicy::Open.effective(Visibility::Public), JoinPolicy::Open);
-        for policy in JoinPolicy::ALL {
-            assert_eq!(JoinPolicy::from_slug(policy.slug()), policy);
-        }
+        assert_eq!(JoinPolicy::from_slug("invite"), JoinPolicy::Invite);
         assert_eq!(Visibility::from_slug("secret"), Visibility::Public);
     }
 

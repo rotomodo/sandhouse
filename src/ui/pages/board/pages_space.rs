@@ -19,7 +19,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            ago,
+            EmptyState, ErrorLine, ago,
             icon::{self, Icon},
         },
     },
@@ -66,28 +66,24 @@ pub(super) fn PagesSpace(space: Space) -> Element {
             }
         }
         div { class: "bw-scroll",
-            if let Some(err) = error() {
-                p { class: "form-error wk-list-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: error(), class: "form-error wk-list-error" }
             if rows.is_empty() {
-                div { class: "wk-empty",
-                    span { class: "wk-empty-icon", Icon { paths: icon::PAGE, size: 24 } }
-                    h2 { "No pages yet" }
-                    p {
-                        "Pages are for what should outlast the chat: plans, specs, how-tos and meeting notes. "
-                        "They're written in Markdown, everyone on the board can read them, and they nest, so a "
-                        "page can hold pages of its own."
-                    }
-                    if can_edit {
-                        button {
-                            class: "button button-primary button-small",
-                            r#type: "button",
-                            disabled: busy(),
-                            onclick: move |_| add_page(ctx, space_id, None, busy, error),
-                            Icon { paths: icon::PLUS, size: 14 }
-                            "New page"
+                EmptyState { icon: icon::PAGE, title: "No pages yet",
+                    action: rsx! {
+                        if can_edit {
+                            button {
+                                class: "button button-primary button-small",
+                                r#type: "button",
+                                disabled: busy(),
+                                onclick: move |_| add_page(ctx, space_id, None, busy, error),
+                                Icon { paths: icon::PLUS, size: 14 }
+                                "New page"
+                            }
                         }
-                    }
+                    },
+                    "Pages are for what should outlast the chat: plans, specs, how-tos and meeting notes. "
+                    "They're written in Markdown, everyone on the board can read them, and they nest, so a "
+                    "page can hold pages of its own."
                 }
             } else {
                 ul { class: "wk-list", "aria-label": "Pages",

@@ -1,10 +1,47 @@
 //! `db::pages`: the page tree and its order, moving pages, saving and
-//! renaming, duplicating, and the trash.
+//! renaming, duplicating, and the trash (with the shared `trash` tests).
 
-use ant::server::db::{boards, pages};
-use sqlx::PgPool;
+use ant::{
+    models::space::SpaceKind,
+    server::db::{boards, pages},
+};
+use sqlx::{PgPool, types::Uuid};
 
-use crate::{notes, user, ANYONE};
+use crate::{notes, trash::{Kind, new_space, trash_contract}, user, ANYONE};
+
+/// One page at a time; the trash taking the pages under a page along is
+/// tested below.
+struct Pages;
+
+impl Kind for Pages {
+    type Key = Uuid;
+
+    async fn make(pool: &PgPool, board: Uuid, by: Uuid, private: bool) -> (Uuid, Uuid) {
+        let space = new_space(pool, board, SpaceKind::Pages, by, private).await;
+        (pages::create(pool, board, space, None, by, "Design").await.unwrap().unwrap(), space)
+    }
+    async fn trash(pool: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> bool {
+        pages::trash(pool, board, id, by).await.unwrap()
+    }
+    async fn restore(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
+        pages::restore(pool, board, id).await.unwrap()
+    }
+    async fn delete(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
+        pages::delete(pool, board, id).await.unwrap()
+    }
+    async fn trashed(pool: &PgPool, board: Uuid, viewer: Uuid) -> Vec<(Uuid, Option<Uuid>)> {
+        let trashed = pages::trashed(pool, board, viewer).await.unwrap();
+        trashed.into_iter().map(|p| (p.id, p.trashed_by.map(|by| by.id))).collect()
+    }
+    async fn listed(pool: &PgPool, _: Uuid, space: Uuid, _: Uuid) -> Vec<Uuid> {
+        pages::in_space(pool, space).await.unwrap().into_iter().map(|p| p.id).collect()
+    }
+    async fn opened(pool: &PgPool, board: Uuid, id: Uuid) -> Option<bool> {
+        pages::find(pool, board, id).await.unwrap().map(|p| p.trashed_at.is_some())
+    }
+}
+
+trash_contract!(Pages in a space);
 
 #[sqlx::test]
 async fn pages_nest_only_under_pages_on_their_own_board(pool: PgPool) {

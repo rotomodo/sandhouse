@@ -25,7 +25,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar,
+            Avatar, ErrorLine,
             icon::{self, Icon},
         },
         keyed,
@@ -187,9 +187,7 @@ fn VoiceView(channel: Channel, me: Option<PublicUser>) -> Element {
                 if let Some(notice) = notice {
                     p { class: "vc-hint", role: "status", "{notice}" }
                 }
-                if let Some(err) = error() {
-                    p { class: "form-error vc-error", role: "alert", "{err}" }
-                }
+                ErrorLine { error: error(), class: "form-error vc-error" }
                 p { class: "vc-note",
                     "Calls go straight between the browsers in them, so the people in a call can see your IP address. Nothing is recorded."
                 }

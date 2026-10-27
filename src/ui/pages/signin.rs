@@ -66,7 +66,7 @@ pub fn SignUp(error: String) -> Element {
             }
             p { class: "auth-switch",
                 "Already have an account? "
-                Link { to: Route::SignIn { error: String::new() }, "Sign in" }
+                Link { to: Route::sign_in(), "Sign in" }
             }
             // Covers Google as well as the form: both make an account here.
             p { class: "auth-legal",

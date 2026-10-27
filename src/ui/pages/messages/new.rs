@@ -11,7 +11,11 @@ use super::{
 use crate::{
     api,
     models::{conversation::Message, friend::Friendship, user::PublicUser},
-    ui::{Route, components::Redirect, error_text, keyed},
+    ui::{
+        Route,
+        components::{ErrorLine, Loading, Redirect, use_mutation},
+        error_text, keyed,
+    },
 };
 
 #[component]
@@ -28,7 +32,7 @@ pub fn NewMessage(handle: String) -> Element {
     let inbox = use_inbox();
 
     match &*loaded.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
+        None => rsx! { Loading {} },
         Some(Err(err)) => rsx! { div { class: "dm-placeholder", p { "Couldn't load this person: {err}" } } },
         Some(Ok(None)) => rsx! { div { class: "dm-placeholder", p { "Nobody here goes by that name." } } },
         Some(Ok(Some((user, _, _)))) if user.id == inbox.me => rsx! {
@@ -50,33 +54,23 @@ pub fn NewMessage(handle: String) -> Element {
 fn FirstMessage(to: PublicUser, friendship: Friendship) -> Element {
     let inbox = use_inbox();
     let draft = use_signal(String::new);
-    let mut sending = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let sending = use_mutation();
     let name = to.display_name().to_owned();
     let friends = friendship == Friendship::Friends;
     let to_id = to.id;
 
     let send = move |_| {
         let body = draft.read().trim().to_owned();
-        if body.is_empty() || sending() {
+        if body.is_empty() || sending.busy() {
             return;
         }
         if let Err(err) = Message::validate_body(&body) {
-            error.set(Some(err));
+            sending.fail(err);
             return;
         }
-        sending.set(true);
-        spawn(async move {
-            match api::conversations::start_conversation(to_id, body).await {
-                Ok(id) => {
-                    inbox.refresh();
-                    navigator().replace(Route::Thread { id });
-                }
-                Err(err) => {
-                    error.set(Some(error_text(&err)));
-                    sending.set(false);
-                }
-            }
+        sending.run(api::conversations::start_conversation(to_id, body), move |id| {
+            inbox.refresh();
+            navigator().replace(Route::Thread { id });
         });
     };
 
@@ -93,13 +87,11 @@ fn FirstMessage(to: PublicUser, friendship: Friendship) -> Element {
                 }
             }
         }
-        if let Some(err) = error() {
-            p { class: "form-error dm-error", role: "alert", "{err}" }
-        }
+        ErrorLine { error: sending.error(), class: "form-error dm-error" }
         Composer {
             draft,
             disabled: false,
-            sending: sending(),
+            sending: sending.busy(),
             placeholder: format!("Message {name}"),
             onsend: send,
         }

@@ -20,10 +20,11 @@ use crate::{
     ui::{
         Route,
         components::{
-            PrintButton, ago,
+            ErrorLine, LoadError, Loading, NotHere, PrintButton, ago,
             icon::{self, Icon},
+            not_found,
         },
-        error_text, keyed,
+        keyed,
         pages::public_wiki::{ReadAt, WikiReading},
     },
 };
@@ -76,9 +77,7 @@ fn EmptyWiki(space: Space) -> Element {
             span { "{space.title}" }
         }
         div { class: "bw-scroll",
-            if let Some(err) = error() {
-                p { class: "form-error wk-list-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: error(), class: "form-error wk-list-error" }
             div { class: "wk-empty",
                 span { class: "wk-empty-icon", Icon { paths: icon::WIKI, size: 24 } }
                 h2 { "No pages yet" }
@@ -111,7 +110,7 @@ pub fn WikiReader(id: Uuid, page: Uuid) -> Element {
     let loaded = use_server_future(use_reactive!(|(id, page)| async move {
         api::pages::wiki_page(id, page)
             .await
-            .map_err(|err| (err.status == StatusCode::NOT_FOUND, error_text(&err)))
+            .map_err(not_found)
     }))?;
 
     match &*loaded.read() {
@@ -123,22 +122,19 @@ pub fn WikiReader(id: Uuid, page: Uuid) -> Element {
         Some(Ok(view)) if view.page.id == page => rsx! { BoardReader { key: "{page}", view: view.clone() } },
         None | Some(Ok(_)) => rsx! {
             PaneHeader { span { class: "wk-crumb", "Wiki" } }
-            p { class: "feed-note", "Loading…" }
+            Loading {}
         },
         Some(Err((true, _))) => rsx! {
             PaneHeader { span { class: "wk-crumb", "Wiki" } }
             div { class: "bw-scroll",
-                div { class: "wk-empty",
-                    span { class: "wk-empty-icon", Icon { paths: icon::WIKI, size: 24 } }
-                    h2 { "This page isn't here" }
-                    p { "It may have been deleted for good, along with the page or space it was in." }
-                    Link { class: "button button-ghost button-small", to: Route::BoardPage { id }, "Back to the board" }
+                NotHere { icon: icon::WIKI, noun: "page", back: Route::BoardPage { id },
+                    hint: "It may have been deleted for good, along with the page or space it was in.",
                 }
             }
         },
         Some(Err((false, err))) => rsx! {
             PaneHeader { span { class: "wk-crumb", "Wiki" } }
-            p { class: "feed-note feed-error", "Couldn't open this page: {err}" }
+            LoadError { what: "open this page", err }
         },
     }
 }
@@ -239,9 +235,7 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
             }
         }
         div { class: "bw-scroll",
-            if let Some(err) = error() {
-                p { class: "form-error wk-list-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: error(), class: "form-error wk-list-error" }
             WikiReading { view, at: ReadAt::Board(board), byline }
         }
     }

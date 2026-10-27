@@ -92,7 +92,7 @@ fn AccountLinks() -> Element {
             UserMenu { user }
         },
         None => rsx! {
-            Link { class: "button button-ghost", to: Route::SignIn { error: String::new() }, "Sign in" }
+            Link { class: "button button-ghost", to: Route::sign_in(), "Sign in" }
         },
     }
 }

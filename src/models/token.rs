@@ -8,41 +8,22 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// Whether a token may change things, or only read.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum TokenAccess {
-    #[default]
-    Read,
-    Write,
-}
+use super::slug::slug_enum;
 
-impl TokenAccess {
-    pub const ALL: [TokenAccess; 2] = [TokenAccess::Read, TokenAccess::Write];
-
-    pub fn slug(self) -> &'static str {
-        match self {
-            TokenAccess::Read => "read",
-            TokenAccess::Write => "write",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> Option<TokenAccess> {
-        TokenAccess::ALL.into_iter().find(|access| access.slug() == slug)
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            TokenAccess::Read => "Read only",
-            TokenAccess::Write => "Read and write",
-        }
-    }
-
-    pub fn description(self) -> &'static str {
-        match self {
-            TokenAccess::Read => "Reads pages, work items, decks and meetings.",
-            TokenAccess::Write => "Also writes pages, adds and changes work items and cards, and makes spaces, within what your role allows.",
-        }
+slug_enum! {
+    /// Whether a token may change things, or only read.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum TokenAccess {
+        #[default]
+        Read = "read" {
+            label: "Read only",
+            description: "Reads pages, work items, decks and meetings.",
+        },
+        Write = "write" {
+            label: "Read and write",
+            description: "Also writes pages, adds and changes work items and cards, and makes spaces, within what your role allows.",
+        },
     }
 }
 
@@ -142,6 +123,7 @@ pub fn expiry_label(days: Option<i64>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::slug::testing::*;
 
     fn input(name: &str) -> NewToken {
         NewToken { name: name.into(), access: TokenAccess::Read, boards: None, expires_in_days: Some(30) }
@@ -159,9 +141,9 @@ mod tests {
     }
 
     #[test]
-    fn access_slugs_round_trip() {
-        for access in TokenAccess::ALL {
-            assert_eq!(TokenAccess::from_slug(access.slug()), Some(access));
-        }
+    fn access_slugs_round_trip_and_are_the_wire_names() {
+        round_trips::<TokenAccess>();
+        serde_is_slug::<TokenAccess>();
+        serializes_as(TokenAccess::Write, "\"write\"");
     }
 }

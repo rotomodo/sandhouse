@@ -24,7 +24,7 @@ use crate::models::{
     study::{Card, CardInput, CardProgress, Deck, DeckSummary, MemberProgress, TOP_BOX, TrashedDeck, due_after, next_box},
     user::PublicUser,
 };
-use super::Affects;
+use super::{Affects, trash::trash_ops};
 
 /// The decks in a study space, but those in the trash, in their order,
 /// with `viewer`'s due and learned counts. Empty if the space isn't one of
@@ -199,18 +199,15 @@ pub async fn update_deck(db: &PgPool, board: Uuid, id: Uuid, title: &str, descri
     .await
 }
 
-/// Moves a deck, with its cards, to the trash. False if there's no such
-/// deck, or it's there already.
-pub async fn trash_deck(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE study_decks SET trashed_at = now(), trashed_by = $3
-         WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL",
-        board,
-        id,
-        by,
-    )
-    .one(db)
-    .await
+trash_ops! { "study_decks", "id": Uuid;
+    /// Moves a deck, with its cards, to the trash. False if there's no such
+    /// deck, or it's there already.
+    trash => pub trash_deck;
+    /// Takes a deck out of the trash. False if there's no such deck there.
+    restore => pub restore_deck;
+    /// Deletes a deck for good, with its cards and everyone's progress.
+    /// Only from the trash: false if there's no such deck there.
+    delete => pub delete_deck;
 }
 
 /// The decks in the board's trash, most recently trashed first. Not those
@@ -243,30 +240,6 @@ pub async fn trashed_decks(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Resu
             trashed_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         })
         .collect())
-}
-
-/// Takes a deck out of the trash. False if there's no such deck there.
-pub async fn restore_deck(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE study_decks SET trashed_at = NULL, trashed_by = NULL
-         WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
-        board,
-        id,
-    )
-    .one(db)
-    .await
-}
-
-/// Deletes a deck for good, with its cards and everyone's progress. Only
-/// from the trash: false if there's no such deck there.
-pub async fn delete_deck(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "DELETE FROM study_decks WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
-        board,
-        id,
-    )
-    .one(db)
-    .await
 }
 
 /// Adds cards after the deck's others, in the order given, and returns

@@ -34,7 +34,7 @@ use crate::{
     models::{account::AccountDetails, user::User},
     ui::{
         Route,
-        components::{Redirect, TopBar},
+        components::{LoadError, Loading, Redirect, TopBar},
         error_text,
     },
 };
@@ -61,10 +61,10 @@ pub fn AccountLayout() -> Element {
     })?;
 
     let body = match &*details.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
+        None => rsx! { Loading {} },
         Some(Ok(Some(details))) => rsx! { AccountShell { details: details.clone() } },
-        Some(Ok(None)) => rsx! { Redirect { to: Route::SignIn { error: String::new() } } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load your account: {err}" } },
+        Some(Ok(None)) => rsx! { Redirect { to: Route::sign_in() } },
+        Some(Err(err)) => rsx! { LoadError { what: "load your account", err } },
     };
 
     rsx! {
@@ -162,40 +162,6 @@ fn NavIcon(icon: Icon) -> Element {
             for d in paths {
                 path { d: *d }
             }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Form plumbing, shared by the sections
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Debug, PartialEq)]
-enum FormStatus {
-    Idle,
-    Saving,
-    Saved(&'static str),
-    Failed(String),
-}
-
-#[component]
-fn StatusLine(status: Signal<FormStatus>) -> Element {
-    match status() {
-        FormStatus::Saved(message) => rsx! { p { class: "form-saved", role: "status", "{message}" } },
-        FormStatus::Failed(message) => rsx! { p { class: "form-error", role: "alert", "{message}" } },
-        FormStatus::Idle | FormStatus::Saving => rsx! {},
-    }
-}
-
-#[component]
-fn SubmitButton(status: Signal<FormStatus>, disabled: bool, label: &'static str) -> Element {
-    let saving = status() == FormStatus::Saving;
-    rsx! {
-        button {
-            class: "button button-primary",
-            r#type: "submit",
-            disabled: saving || disabled,
-            if saving { "Saving…" } else { "{label}" }
         }
     }
 }

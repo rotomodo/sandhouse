@@ -23,6 +23,7 @@ pub mod person;
 pub mod post;
 pub mod response;
 pub mod safety;
+pub mod slug;
 pub mod space;
 pub mod study;
 pub mod token;

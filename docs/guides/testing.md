@@ -48,6 +48,23 @@ database is left behind for a look, and cleaned up on a later run.
 - `main.rs`: shared setup, like `user(&pool, "maya")` and
   `post(&pool, author, kind, title)`.
 - One module per `src/server/db/` module (`users.rs`, `posts.rs`, …).
+- `actions.rs`: the shared actions in `src/server/actions/` (see
+  [Actions](actions.md)), for what they add on top of their queries: who
+  may (an `Actor::app` or `Actor::mcp`, with a `Bearer` built by hand),
+  and side effects like notices and revisions. Its `state(&pool)` is an
+  `AppState` with nothing optional configured (no mail, Google or
+  embedding model).
+
+### The trash
+
+What every kind with a trash does the same way (goes in once, still opens,
+comes back, is deleted only from the trash, stays on its board, private
+spaces' trash is their owner's) is tested once, in `tests/db/trash.rs`. A
+kind's test module implements its `Kind` trait (make one, trash, restore,
+delete, list) and calls `trash_contract!(Diagrams in a space)` (just
+`trash_contract!(Spaces)` for spaces), which adds those tests as
+`diagrams::trash::*`. Its own tests then cover only what's particular to
+it, like what can't be changed while it's in the trash.
 
 ### Writing one
 

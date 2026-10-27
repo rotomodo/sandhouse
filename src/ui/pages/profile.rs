@@ -11,11 +11,10 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, BlockButton, DESCRIPTION_CHARS, Footer, FriendButton, Missing, PageMeta, PostCard, ProfileCard, ProfileLinks,
+            Avatar, BlockButton, DESCRIPTION_CHARS, Footer, FriendButton, LoadError, Loading, Missing, PageMeta, PostCard, ProfileCard, ProfileLinks,
             ReportButton, TopBar, joined,
         },
         address, error_text,
-        pages::FeedQuery,
         shell::use_me,
     },
 };
@@ -30,13 +29,13 @@ pub fn Profile(handle: String) -> Element {
     let my_id = use_me().map(|user| user.id);
 
     let body = match &*profile.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load this profile: {err}" } },
+        None => rsx! { Loading {} },
+        Some(Err(err)) => rsx! { LoadError { what: "load this profile", err } },
         Some(Ok(None)) => rsx! {
             Missing { title: "No such person · SandHouse" }
             div { class: "feed-empty",
                 p { "Nobody here goes by that name." }
-                Link { to: Route::Feed { query: FeedQuery::default() }, "Back to the feed" }
+                Link { to: Route::discover(), "Back to the feed" }
             }
         },
         Some(Ok(Some(profile))) => rsx! {
@@ -98,7 +97,7 @@ fn PublicProfile(profile: ProfileData, mine: bool, signed_in: bool) -> Element {
                     if signed_in {
                         Link { class: "button button-primary button-small", to: Route::NewMessage { handle: profile.user.handle() }, "Message" }
                     } else {
-                        Link { class: "button button-primary button-small", to: Route::SignIn { error: String::new() }, "Message" }
+                        Link { class: "button button-primary button-small", to: Route::sign_in(), "Message" }
                     }
                     FriendButton { user_id: profile.user.id, signed_in }
                     // Where inviting will go; shown now so the page has its
@@ -136,8 +135,8 @@ fn ProfilePosts(author: Uuid) -> Element {
     }))?;
 
     match &*posts.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load posts: {err}" } },
+        None => rsx! { Loading {} },
+        Some(Err(err)) => rsx! { LoadError { what: "load posts", err } },
         Some(Ok(posts)) if posts.is_empty() => rsx! { p { class: "profile-posts-empty", "Nothing posted yet." } },
         Some(Ok(posts)) => rsx! {
             div { class: "posts",

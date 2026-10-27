@@ -89,7 +89,7 @@ fn BackToSignIn() -> Element {
     rsx! {
         p { class: "auth-switch",
             "Remembered it? "
-            Link { to: Route::SignIn { error: String::new() }, "Sign in" }
+            Link { to: Route::sign_in(), "Sign in" }
         }
     }
 }

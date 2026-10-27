@@ -26,7 +26,7 @@ use crate::models::{
     user::PublicUser,
     wiki::{link_targets, title_key},
 };
-use super::{Affects, boards::lock_board};
+use super::{Affects, boards::lock_board, trash::trash_ops};
 
 /// How long one person's saves keep going into the same revision, in
 /// minutes, measured from their last save.
@@ -465,16 +465,12 @@ pub async fn restore(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
     .await
 }
 
-/// Deletes the page for good, with every page under it. Only from the
-/// trash: false if there's no such page there.
-pub async fn delete(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "DELETE FROM board_pages WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
-        board,
-        id,
-    )
-    .one(db)
-    .await
+// `trash` and `restore` are written out above: they take the pages under
+// the page along.
+trash_ops! { "board_pages", "id": Uuid;
+    /// Deletes the page for good, with every page under it. Only from the
+    /// trash: false if there's no such page there.
+    delete => pub delete;
 }
 
 /// The page's history, newest first; the first is the page as it is now.

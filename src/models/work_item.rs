@@ -8,109 +8,53 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{post::check_len, user::PublicUser};
+use super::{post::check_len, slug::slug_enum, user::PublicUser};
 
-/// Plane's default states, one from each of its state groups.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(
-    feature = "server",
-    derive(sqlx::Type),
-    sqlx(type_name = "work_item_state", rename_all = "snake_case")
-)]
-pub enum WorkItemState {
-    Backlog,
-    Todo,
-    InProgress,
-    Done,
-    Cancelled,
+slug_enum! {
+    /// Plane's default states, one from each of its state groups, in board
+    /// order: the list's groups and the kanban's columns. The slug is what
+    /// the database and the wire use, and the CSS modifier
+    /// (`state-in_progress`) that picks its color.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    #[cfg_attr(
+        feature = "server",
+        derive(sqlx::Type),
+        sqlx(type_name = "work_item_state", rename_all = "snake_case")
+    )]
+    pub enum WorkItemState {
+        Backlog = "backlog" { label: "Backlog" },
+        Todo = "todo" { label: "Todo" },
+        InProgress = "in_progress" { label: "In Progress" },
+        Done = "done" { label: "Done" },
+        Cancelled = "cancelled" { label: "Cancelled" },
+    }
 }
 
 impl WorkItemState {
-    /// In board order: the list's groups and the kanban's columns.
-    pub const ALL: [WorkItemState; 5] = [
-        WorkItemState::Backlog,
-        WorkItemState::Todo,
-        WorkItemState::InProgress,
-        WorkItemState::Done,
-        WorkItemState::Cancelled,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            WorkItemState::Backlog => "Backlog",
-            WorkItemState::Todo => "Todo",
-            WorkItemState::InProgress => "In Progress",
-            WorkItemState::Done => "Done",
-            WorkItemState::Cancelled => "Cancelled",
-        }
-    }
-
-    /// What the database and the wire use; also the CSS modifier
-    /// (`state-in_progress`) that picks its color.
-    pub fn slug(self) -> &'static str {
-        match self {
-            WorkItemState::Backlog => "backlog",
-            WorkItemState::Todo => "todo",
-            WorkItemState::InProgress => "in_progress",
-            WorkItemState::Done => "done",
-            WorkItemState::Cancelled => "cancelled",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> Option<WorkItemState> {
-        WorkItemState::ALL.into_iter().find(|state| state.slug() == slug)
-    }
-
     /// Done or cancelled: off the list of what's left to do.
     pub fn is_closed(self) -> bool {
         matches!(self, WorkItemState::Done | WorkItemState::Cancelled)
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[cfg_attr(
-    feature = "server",
-    derive(sqlx::Type),
-    sqlx(type_name = "work_item_priority", rename_all = "lowercase")
-)]
-pub enum Priority {
-    Urgent,
-    High,
-    Medium,
-    Low,
-    None,
-}
-
-impl Priority {
-    /// Most pressing first, as Plane lists them.
-    pub const ALL: [Priority; 5] = [Priority::Urgent, Priority::High, Priority::Medium, Priority::Low, Priority::None];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Priority::Urgent => "Urgent",
-            Priority::High => "High",
-            Priority::Medium => "Medium",
-            Priority::Low => "Low",
-            Priority::None => "No priority",
-        }
-    }
-
-    /// What the database and the wire use; also the CSS modifier
-    /// (`priority-urgent`) that picks its color.
-    pub fn slug(self) -> &'static str {
-        match self {
-            Priority::Urgent => "urgent",
-            Priority::High => "high",
-            Priority::Medium => "medium",
-            Priority::Low => "low",
-            Priority::None => "none",
-        }
-    }
-
-    pub fn from_slug(slug: &str) -> Option<Priority> {
-        Priority::ALL.into_iter().find(|priority| priority.slug() == slug)
+slug_enum! {
+    /// Most pressing first, as Plane lists them. The slug is what the
+    /// database and the wire use, and the CSS modifier (`priority-urgent`)
+    /// that picks its color.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    #[cfg_attr(
+        feature = "server",
+        derive(sqlx::Type),
+        sqlx(type_name = "work_item_priority", rename_all = "lowercase")
+    )]
+    pub enum Priority {
+        Urgent = "urgent" { label: "Urgent" },
+        High = "high" { label: "High" },
+        Medium = "medium" { label: "Medium" },
+        Low = "low" { label: "Low" },
+        None = "none" { label: "No priority" },
     }
 }
 
@@ -205,16 +149,16 @@ impl WorkItemInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::slug::testing::*;
 
     #[test]
-    fn slugs_round_trip() {
-        for state in WorkItemState::ALL {
-            assert_eq!(WorkItemState::from_slug(state.slug()), Some(state));
-        }
-        for priority in Priority::ALL {
-            assert_eq!(Priority::from_slug(priority.slug()), Some(priority));
-        }
-        assert_eq!(WorkItemState::from_slug("nope"), None);
+    fn slugs_round_trip_and_are_the_wire_names() {
+        round_trips::<WorkItemState>();
+        round_trips::<Priority>();
+        serde_is_slug::<WorkItemState>();
+        serde_is_slug::<Priority>();
+        serializes_as(WorkItemState::InProgress, "\"in_progress\"");
+        serializes_as(Priority::None, "\"none\"");
     }
 
     #[test]

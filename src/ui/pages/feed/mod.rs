@@ -28,7 +28,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            DESCRIPTION, Dropdown, DropdownLink, DropdownSeparator, Footer, PageMeta, PostCard, SearchBox, TAGLINE, TopBar,
+            DESCRIPTION, Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, Loading, PageMeta, PostCard, SearchBox, TAGLINE, TopBar,
             icon::{self, Icon},
         },
         address, history, keyed,
@@ -184,8 +184,8 @@ fn FreshPosts(query: FeedQuery) -> Element {
     use_effect(move || memory.shown_just_posted());
 
     let (mut first, ranked) = match &*first.read() {
-        None => return rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => return rsx! { p { class: "feed-note feed-error", "Couldn't load posts: {err}" } },
+        None => return rsx! { Loading {} },
+        Some(Err(err)) => return rsx! { LoadError { what: "load posts", err } },
         Some(Ok(page)) => page.clone(),
     };
     if let Some(post) = just_posted.filter(|_| !query.is_filtered()) {
@@ -198,7 +198,7 @@ fn FreshPosts(query: FeedQuery) -> Element {
             div { class: "feed-empty",
                 p { "Nobody's posted that yet." }
                 if query.is_filtered() {
-                    Link { to: Route::Feed { query: FeedQuery::default() }, "Clear search and filters" }
+                    Link { to: Route::discover(), "Clear search and filters" }
                 }
             }
         };
@@ -319,7 +319,7 @@ fn Posts(initial: SavedFeed, scroll_to: Option<f64>) -> Element {
             }
         }
         if let Some(err) = error() {
-            p { class: "feed-note feed-error", "Couldn't load more: {err}" }
+            LoadError { what: "load more", err }
         }
         if has_more {
             button {

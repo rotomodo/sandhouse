@@ -15,7 +15,7 @@ use crate::models::{
     diagram::{Diagram, DiagramDoc, DiagramSummary, Saved, TrashedDiagram},
     user::PublicUser,
 };
-use super::Affects;
+use super::{trash::trash_ops, Affects};
 
 /// The diagrams in a diagram space, but those in the trash, in their
 /// order. Empty if the space isn't one of the board's.
@@ -198,18 +198,16 @@ pub async fn duplicate(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Re
     Ok(Some(copy))
 }
 
-/// Moves a diagram to the trash. False if there's no such diagram, or it's
-/// there already.
-pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE diagrams SET trashed_at = now(), trashed_by = $3
-         WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL",
-        board,
-        id,
-        by,
-    )
-    .one(db)
-    .await
+trash_ops! { "diagrams", "id": Uuid;
+    /// Moves a diagram to the trash. False if there's no such diagram, or
+    /// it's there already.
+    trash => pub trash;
+    /// Takes a diagram out of the trash. False if there's no such diagram
+    /// there.
+    restore => pub restore;
+    /// Deletes a diagram for good. Only from the trash: false if there's no
+    /// such diagram there.
+    delete => pub delete;
 }
 
 /// The diagrams in the board's trash, most recently trashed first. Not
@@ -241,25 +239,4 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
             trashed_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         })
         .collect())
-}
-
-/// Takes a diagram out of the trash. False if there's no such diagram
-/// there.
-pub async fn restore(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE diagrams SET trashed_at = NULL, trashed_by = NULL
-         WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
-        board,
-        id,
-    )
-    .one(db)
-    .await
-}
-
-/// Deletes a diagram for good. Only from the trash: false if there's no
-/// such diagram there.
-pub async fn delete(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!("DELETE FROM diagrams WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL", board, id)
-        .one(db)
-        .await
 }

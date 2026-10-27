@@ -2,31 +2,36 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{board::BoardSummary, user::PublicUser};
+use super::{board::BoardSummary, slug::slug_enum, user::PublicUser};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[cfg_attr(
-    feature = "server",
-    derive(sqlx::Type),
-    sqlx(type_name = "post_kind", rename_all = "lowercase")
-)]
-pub enum PostKind {
-    Passion,
-    School,
-    Education,
-    Research,
-    Art,
-    Music,
-    Game,
-    App,
-    Travel,
-    Startup,
-    Fandom,
-    /// Paid work. Not offered for now (see `OFFERED`), while the site sticks
-    /// to non-monetary projects; kept so existing posts still load.
-    Contract,
-    Other,
+slug_enum! {
+    #![own_from_slug]
+    /// What a post is about. The slug is the lowercase name the database and
+    /// the wire use, which also goes in URLs (`/?kind=travel`).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    #[cfg_attr(
+        feature = "server",
+        derive(sqlx::Type),
+        sqlx(type_name = "post_kind", rename_all = "lowercase")
+    )]
+    pub enum PostKind {
+        Passion = "passion" { label: "Passion project" },
+        School = "school" { label: "School project" },
+        Education = "education" { label: "Educational" },
+        Research = "research" { label: "Research" },
+        Art = "art" { label: "Art" },
+        Music = "music" { label: "Music" },
+        Game = "game" { label: "Game" },
+        App = "app" { label: "App" },
+        Travel = "travel" { label: "Travel" },
+        Startup = "startup" { label: "Startup" },
+        Fandom = "fandom" { label: "Fandom" },
+        /// Paid work. Not offered for now (see `OFFERED`), while the site sticks
+        /// to non-monetary projects; kept so existing posts still load.
+        Contract = "contract" { label: "Contract position" },
+        Other = "other" { label: "Other" },
+    }
 }
 
 impl PostKind {
@@ -47,45 +52,8 @@ impl PostKind {
         PostKind::Other,
     ];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            PostKind::Passion => "Passion project",
-            PostKind::School => "School project",
-            PostKind::Education => "Educational",
-            PostKind::Research => "Research",
-            PostKind::Art => "Art",
-            PostKind::Music => "Music",
-            PostKind::Game => "Game",
-            PostKind::App => "App",
-            PostKind::Travel => "Travel",
-            PostKind::Startup => "Startup",
-            PostKind::Fandom => "Fandom",
-            PostKind::Contract => "Contract position",
-            PostKind::Other => "Other",
-        }
-    }
-
-    /// The lowercase name the database and the wire use, which also goes in
-    /// URLs (`/?kind=travel`).
-    pub fn slug(self) -> &'static str {
-        match self {
-            PostKind::Passion => "passion",
-            PostKind::School => "school",
-            PostKind::Education => "education",
-            PostKind::Research => "research",
-            PostKind::Art => "art",
-            PostKind::Music => "music",
-            PostKind::Game => "game",
-            PostKind::App => "app",
-            PostKind::Travel => "travel",
-            PostKind::Startup => "startup",
-            PostKind::Fandom => "fandom",
-            PostKind::Contract => "contract",
-            PostKind::Other => "other",
-        }
-    }
-
     /// Only offered kinds, so a URL or form can't pick one that's off.
+    /// (`Slugged::from_slug` reads any kind.)
     pub fn from_slug(slug: &str) -> Option<PostKind> {
         PostKind::OFFERED.into_iter().find(|kind| kind.slug() == slug)
     }
@@ -255,6 +223,7 @@ pub(crate) fn check_url(url: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::slug::testing::*;
 
     fn input(image_url: &str) -> PostInput {
         PostInput {
@@ -270,6 +239,14 @@ mod tests {
     fn accepts_uploaded_pictures_and_https_links() {
         assert!(input(&post_image_url(Uuid::nil())).validate().is_ok());
         assert!(input("https://example.com/a.jpg").validate().is_ok());
+    }
+
+    #[test]
+    fn kind_slugs_round_trip_and_are_the_wire_names() {
+        round_trips::<PostKind>();
+        serde_is_slug::<PostKind>();
+        serializes_as(PostKind::Passion, "\"passion\"");
+        serializes_as(PostKind::Contract, "\"contract\"");
     }
 
     #[test]

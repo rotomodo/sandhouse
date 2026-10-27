@@ -108,6 +108,21 @@ the feed). So:
 If a set of values will churn, consider `TEXT` with a `CHECK` constraint or
 a lookup table instead of an enum.
 
+### Enums with slugs
+
+An enum whose values also go in URLs, form values, CSS or a `TEXT` column
+is declared with `slug_enum!` (`src/models/slug.rs`): each variant is
+written once with its slug, and a label and description if it has them
+(`InProgress = "in_progress" { label: "In Progress" },`). That generates
+`ALL`, `slug()`, `from_slug()`, `label()`/`description()`, `Display` and
+the `Slugged` trait, so a new variant is one line. The macro doesn't touch
+serde or sqlx: keep the enum's `rename_all` agreeing with its slugs, and
+add it to its module's test with `round_trips::<T>()` and, where the wire
+name is the slug, `serde_is_slug::<T>()`.
+MCP tool schemas list the slugs from `ALL` too (`enum_schema::<T>()` in
+`src/server/mcp/tools.rs`), so a new variant is offered to assistants as
+soon as it's declared.
+
 ### Columns on a table people already have rows in
 
 Add new columns as nullable or with a `DEFAULT`, or the migration fails on
@@ -140,6 +155,43 @@ and spaces and what's in them, which find theirs with `pg_temp.space_of`).
 A `TEXT[]` column maps to `Vec<String>` with no wrapper, so it works on
 tables read with `SELECT *` (`users.social_links`, `posts.looking_for`).
 Cap its length with `CHECK (cardinality(col) <= n)`.
+
+### A new kind of thing in a space, and its trash
+
+Things in a space (pages, work items, decks, diagrams) and spaces
+themselves share one trash. To give a new kind of thing one:
+
+1. Its table gets `board_id`, `space_id`, `trashed_at TIMESTAMPTZ` and
+   `trashed_by UUID REFERENCES users (id) ON DELETE SET NULL`.
+2. In its `src/server/db/` module, `trash_ops!` (see `db::trash`) writes
+   `trash`, `restore` and `delete` from the table name and key column.
+   Leave one out and write it by hand if it does more (pages take the pages
+   under them along; a work item comes back on top of its column). The
+   SQL is still checked like any `query!`; regenerate `.sqlx/` (step 5)
+   for the new table's queries.
+3. Write its `trashed` list by hand: it joins the space, to leave out
+   things whose space is in the trash or private to someone else.
+4. Add a `Holder` variant and arm to `db::spaces::private_to`.
+5. Test it with the shared trash tests: see [Testing](testing.md#the-trash).
+6. List it on the trash page (`src/ui/pages/board/trash.rs`): a
+   `TrashTarget` arm (its restore and delete calls), a `TrashEntry`
+   constructor (its icon, title, link and what Delete asks) and a
+   `Trashed` field with its fetch and heading. The empty trash's line
+   names it from that heading.
+
+### A new kind of space
+
+`SpaceKind` (`src/models/space.rs`) is a Postgres enum: the migration
+first (`ALTER TYPE space_kind ADD VALUE …`), then the variant in its
+`slug_enum!`. From there the compiler points you to every place that
+differs by kind: its view (`ui/pages/board/space.rs`), its icon
+(`icon::space_kind`), `Space::summary`, and the `SpaceKind` methods
+(`has_pages`, `has_page_tree`, `starts_expanded`, `reads_as_wiki`, …),
+each a `match` with no `_` arm. Keep new checks that way: a method with
+an exhaustive `match` on `SpaceKind`, not `matches!` or `==` at the call
+site, which a new kind would slip past. What the compiler can't see is SQL
+naming kinds (`kind = 'wiki'`, `kind IN ('pages', 'wiki', 'study')`):
+grep `src/server/db/` for them, and the MCP tools for `SpaceKind::`.
 
 ## JSON columns (`JSONB`)
 

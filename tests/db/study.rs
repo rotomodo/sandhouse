@@ -1,5 +1,6 @@
 //! `db::study`: decks and cards, each member's progress through them,
-//! quizzes, the trash, and keeping each board's decks to itself.
+//! quizzes, the trash (with the shared `trash` tests), and keeping each
+//! board's decks to itself.
 
 use ant::{
     models::{
@@ -11,7 +12,39 @@ use ant::{
 use chrono::Utc;
 use sqlx::{PgPool, types::Uuid};
 
-use crate::{space_of, user, ANYONE};
+use crate::{space_of, trash::{Kind, new_space, trash_contract}, user, ANYONE};
+
+struct Decks;
+
+impl Kind for Decks {
+    type Key = Uuid;
+
+    async fn make(pool: &PgPool, board: Uuid, by: Uuid, private: bool) -> (Uuid, Uuid) {
+        let space = new_space(pool, board, SpaceKind::Study, by, private).await;
+        (study::create_deck(pool, board, space, by, "Cells", "").await.unwrap().unwrap(), space)
+    }
+    async fn trash(pool: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> bool {
+        study::trash_deck(pool, board, id, by).await.unwrap()
+    }
+    async fn restore(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
+        study::restore_deck(pool, board, id).await.unwrap()
+    }
+    async fn delete(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
+        study::delete_deck(pool, board, id).await.unwrap()
+    }
+    async fn trashed(pool: &PgPool, board: Uuid, viewer: Uuid) -> Vec<(Uuid, Option<Uuid>)> {
+        let trashed = study::trashed_decks(pool, board, viewer).await.unwrap();
+        trashed.into_iter().map(|d| (d.id, d.trashed_by.map(|by| by.id))).collect()
+    }
+    async fn listed(pool: &PgPool, board: Uuid, space: Uuid, viewer: Uuid) -> Vec<Uuid> {
+        study::decks(pool, board, space, viewer).await.unwrap().into_iter().map(|d| d.id).collect()
+    }
+    async fn opened(pool: &PgPool, board: Uuid, id: Uuid) -> Option<bool> {
+        study::deck(pool, board, id, Uuid::nil()).await.unwrap().map(|d| d.trashed_at.is_some())
+    }
+}
+
+trash_contract!(Decks in a space);
 
 /// Cards from pairs, as `add_cards` takes them.
 fn cards(pairs: &[(&str, &str)]) -> Vec<CardInput> {
@@ -141,10 +174,7 @@ async fn decks_in_the_trash_cant_be_changed_or_studied(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let (board, space, deck, ids) = deck_of_three(&pool, maya.id).await;
 
-    assert!(!study::delete_deck(&pool, board, deck).await.unwrap(), "only from the trash");
     assert!(study::trash_deck(&pool, board, deck, maya.id).await.unwrap());
-    assert!(!study::trash_deck(&pool, board, deck, maya.id).await.unwrap());
-    assert!(study::decks(&pool, board, space, maya.id).await.unwrap().is_empty());
 
     // Still opens, says so, and can't be changed or studied.
     assert!(study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().trashed_at.is_some());
@@ -155,36 +185,25 @@ async fn decks_in_the_trash_cant_be_changed_or_studied(pool: PgPool) {
     assert!(study::record_answer(&pool, board, ids[0], maya.id, true).await.unwrap().is_none());
     assert!(!study::record_quiz(&pool, board, deck, maya.id, 1, 1).await.unwrap());
 
+    // The trash counts its cards.
     let trashed = study::trashed_decks(&pool, board, ANYONE).await.unwrap();
     assert_eq!(trashed.iter().map(|d| (d.id, d.cards)).collect::<Vec<_>>(), [(deck, 3)]);
-    assert_eq!(trashed[0].trashed_by.as_ref().unwrap().id, maya.id);
-
     assert!(study::restore_deck(&pool, board, deck).await.unwrap());
-    assert!(!study::restore_deck(&pool, board, deck).await.unwrap());
     assert_eq!(study::decks(&pool, board, space, maya.id).await.unwrap().len(), 1);
-
-    assert!(study::trash_deck(&pool, board, deck, maya.id).await.unwrap());
-    assert!(study::delete_deck(&pool, board, deck).await.unwrap());
-    assert!(study::deck(&pool, board, deck, maya.id).await.unwrap().is_none());
-    assert!(study::trashed_decks(&pool, board, ANYONE).await.unwrap().is_empty());
 }
 
 #[sqlx::test]
 async fn a_trashed_space_takes_its_decks_out_of_sight(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let (board, space, deck, ids) = deck_of_three(&pool, maya.id).await;
-    let other = study::create_deck(&pool, board, space, maya.id, "Genetics", "").await.unwrap().unwrap();
-    assert!(study::trash_deck(&pool, board, other, maya.id).await.unwrap());
 
     assert!(spaces::trash(&pool, board, space, maya.id).await.unwrap());
-    assert!(study::trashed_decks(&pool, board, ANYONE).await.unwrap().is_empty(), "in the trash with their space");
     assert!(study::create_deck(&pool, board, space, maya.id, "New", "").await.unwrap().is_none());
     assert!(study::record_answer(&pool, board, ids[0], maya.id, true).await.unwrap().is_none());
     assert!(!study::update_deck(&pool, board, deck, "Late", "").await.unwrap());
 
     assert!(spaces::restore(&pool, board, space).await.unwrap());
     assert_eq!(study::decks(&pool, board, space, maya.id).await.unwrap().iter().map(|d| d.id).collect::<Vec<_>>(), [deck]);
-    assert_eq!(study::trashed_decks(&pool, board, ANYONE).await.unwrap().iter().map(|d| d.id).collect::<Vec<_>>(), [other]);
 }
 
 #[sqlx::test]
@@ -211,11 +230,6 @@ async fn one_boards_decks_cant_be_reached_through_another(pool: PgPool) {
     assert!(study::record_answer(&pool, zine, ids[0], maya.id, true).await.unwrap().is_none());
     assert!(!study::record_quiz(&pool, zine, deck, maya.id, 1, 1).await.unwrap());
     assert!(!study::reset_progress(&pool, zine, deck, maya.id).await.unwrap());
-    assert!(!study::trash_deck(&pool, zine, deck, maya.id).await.unwrap());
-    assert!(study::trash_deck(&pool, board, deck, maya.id).await.unwrap());
-    assert!(study::trashed_decks(&pool, zine, ANYONE).await.unwrap().is_empty());
-    assert!(!study::restore_deck(&pool, zine, deck).await.unwrap());
-    assert!(!study::delete_deck(&pool, zine, deck).await.unwrap());
     assert!(study::deck(&pool, board, deck, maya.id).await.unwrap().is_some());
 }
 

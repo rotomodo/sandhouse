@@ -37,8 +37,9 @@ use crate::{
     ui::{
         Route,
         components::{
-            ago,
+            EmptyState, ErrorLine, LoadError, Loading, NotHere, ago,
             icon::{self, Icon},
+            not_found, use_mutation,
         },
         error_text,
     },
@@ -88,23 +89,21 @@ pub fn StudySpace(space: Space) -> Element {
     let note_count = notes.len();
 
     let decks = match &*loaded.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't open this space: {err}" } },
+        None => rsx! { Loading {} },
+        Some(Err(err)) => rsx! { LoadError { what: "open this space", err } },
         Some(Ok(found)) if found.decks.is_empty() && !adding() => rsx! {
-            div { class: "wk-empty",
-                span { class: "wk-empty-icon", Icon { paths: icon::DECK, size: 24 } }
-                h2 { "No decks yet" }
-                p {
-                    "A deck is a stack of flash cards: a question or term on the front, the answer on the back. "
-                    "Everyone on the board studies the same cards, each at their own pace: cards you know come "
-                    "back less often, ones you miss come back soon. There's a quiz for each deck, too."
-                }
-                if can_edit {
-                    button { class: "button button-primary button-small", r#type: "button", onclick: move |_| adding.set(true),
-                        Icon { paths: icon::PLUS, size: 14 }
-                        "New deck"
+            EmptyState { icon: icon::DECK, title: "No decks yet",
+                action: rsx! {
+                    if can_edit {
+                        button { class: "button button-primary button-small", r#type: "button", onclick: move |_| adding.set(true),
+                            Icon { paths: icon::PLUS, size: 14 }
+                            "New deck"
+                        }
                     }
-                }
+                },
+                "A deck is a stack of flash cards: a question or term on the front, the answer on the back. "
+                "Everyone on the board studies the same cards, each at their own pace: cards you know come "
+                "back less often, ones you miss come back soon. There's a quiz for each deck, too."
             }
         },
         Some(Ok(found)) => rsx! {
@@ -118,20 +117,18 @@ pub fn StudySpace(space: Space) -> Element {
 
     let notes_body = if notes.is_empty() {
         rsx! {
-            div { class: "wk-empty",
-                span { class: "wk-empty-icon", Icon { paths: icon::PAGE, size: 24 } }
-                h2 { "No notes yet" }
-                p {
-                    "Notes are pages for what you're studying: summaries, worked examples, past questions, "
-                    "who's covering which chapter. They're written in Markdown and nest, like any page."
-                }
-                if can_edit {
-                    button { class: "button button-primary button-small", r#type: "button", disabled: busy(),
-                        onclick: move |_| add_note(ctx, space_id, busy, error),
-                        Icon { paths: icon::PLUS, size: 14 }
-                        "New note"
+            EmptyState { icon: icon::PAGE, title: "No notes yet",
+                action: rsx! {
+                    if can_edit {
+                        button { class: "button button-primary button-small", r#type: "button", disabled: busy(),
+                            onclick: move |_| add_note(ctx, space_id, busy, error),
+                            Icon { paths: icon::PLUS, size: 14 }
+                            "New note"
+                        }
                     }
-                }
+                },
+                "Notes are pages for what you're studying: summaries, worked examples, past questions, "
+                "who's covering which chapter. They're written in Markdown and nest, like any page."
             }
         }
     } else {
@@ -199,9 +196,7 @@ pub fn StudySpace(space: Space) -> Element {
                     if note_count > 0 { span { class: "wk-count", "{note_count}" } }
                 }
             }
-            if let Some(err) = error() {
-                p { class: "form-error wk-list-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: error(), class: "form-error wk-list-error" }
             if tab() == Tab::Decks {
                 if adding() {
                     NewDeck { space: space_id, on_cancel: move |_| adding.set(false) }
@@ -281,30 +276,24 @@ fn NewDeck(space: Uuid, on_cancel: EventHandler<()>) -> Element {
     let ctx = use_board();
     let mut title = use_signal(String::new);
     let mut description = use_signal(String::new);
-    let mut error = use_signal(|| None::<String>);
-    let mut busy = use_signal(|| false);
+    let creating = use_mutation();
 
     let create = move |event: FormEvent| {
         event.prevent_default();
         let (title, description) = (title().trim().to_owned(), description().trim().to_owned());
         if let Err(err) = validate_deck(&title, &description) {
-            error.set(Some(capitalized(&err)));
+            creating.fail(capitalized(&err));
             return;
         }
-        busy.set(true);
-        spawn(async move {
-            let board = ctx.id();
-            match api::study::create_deck(board, space, title, description).await {
-                Ok(deck) => {
-                    ctx.refresh_nav();
-                    navigator().push(Route::DeckPage { id: board, deck });
-                }
-                Err(err) => {
-                    error.set(Some(capitalized(&error_text(&err))));
-                    busy.set(false);
-                }
-            }
-        });
+        let board = ctx.id();
+        creating.run_with(
+            api::study::create_deck(board, space, title, description),
+            move |deck| {
+                ctx.refresh_nav();
+                navigator().push(Route::DeckPage { id: board, deck });
+            },
+            |err| Some(capitalized(&error_text(&err))),
+        );
     };
 
     rsx! {
@@ -328,12 +317,10 @@ fn NewDeck(space: Uuid, on_cancel: EventHandler<()>) -> Element {
                 maxlength: MAX_DECK_DESCRIPTION as i64,
                 oninput: move |event| description.set(event.value()),
             }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: creating.error() }
             div { class: "st-form-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
-                    if busy() { "Creating…" } else { "Create deck" }
+                button { class: "button button-primary button-small", r#type: "submit", disabled: creating.busy(),
+                    if creating.busy() { "Creating…" } else { "Create deck" }
                 }
                 button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_cancel.call(()), "Cancel" }
             }
@@ -394,16 +381,13 @@ fn DeckMissing(error: Option<(bool, String)>) -> Element {
         PaneHeader { span { class: "wk-crumb", Icon { paths: icon::DECK, size: 16 } "Deck" } }
         div { class: "bw-scroll",
             match error {
-                None => rsx! { p { class: "feed-note", "Loading…" } },
+                None => rsx! { Loading {} },
                 Some((true, _)) => rsx! {
-                    div { class: "wk-empty",
-                        span { class: "wk-empty-icon", Icon { paths: icon::DECK, size: 24 } }
-                        h2 { "This deck isn't here" }
-                        p { "It may have been deleted for good, along with the space it was in." }
-                        Link { class: "button button-ghost button-small", to: Route::BoardPage { id: board }, "Back to the board" }
+                    NotHere { icon: icon::DECK, noun: "deck", back: Route::BoardPage { id: board },
+                        hint: "It may have been deleted for good, along with the space it was in."
                     }
                 },
-                Some((false, err)) => rsx! { p { class: "feed-note feed-error", "Couldn't open this deck: {err}" } },
+                Some((false, err)) => rsx! { LoadError { what: "open this deck", err } },
             }
         }
     }
@@ -411,9 +395,7 @@ fn DeckMissing(error: Option<(bool, String)>) -> Element {
 
 /// Loads a deck for its pages: `(not found?, message)` when it can't be.
 async fn load_deck(board: Uuid, deck: Uuid) -> Result<Deck, (bool, String)> {
-    api::study::get_deck(board, deck)
-        .await
-        .map_err(|err| (err.status == StatusCode::NOT_FOUND, error_text(&err)))
+    api::study::get_deck(board, deck).await.map_err(not_found)
 }
 
 /// How much of a deck is learned, as a whole percentage for a bar.

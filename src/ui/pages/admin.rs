@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::{
     api,
     models::safety::{ReportTarget, ReportView},
-    ui::{Route, components::{Footer, TopBar, ago}, error_text},
+    ui::{Route, components::{ErrorLine, Footer, LoadError, Loading, TopBar, ago, use_mutation}, error_text},
 };
 
 #[component]
@@ -22,8 +22,8 @@ pub fn Admin() -> Element {
     };
 
     let body = match &*reports.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
-        Some(Err(err)) => rsx! { p { class: "feed-note feed-error", "Couldn't load reports: {err}" } },
+        None => rsx! { Loading {} },
+        Some(Err(err)) => rsx! { LoadError { what: "load reports", err } },
         Some(Ok(None)) => rsx! { p { class: "feed-note", "This page is for SandHouse admins." } },
         Some(Ok(Some(list))) => rsx! {
             section { "aria-labelledby": "reports-heading",
@@ -59,24 +59,19 @@ enum Action {
 
 #[component]
 fn ReportCard(report: ReportView, on_done: EventHandler<()>) -> Element {
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let review = use_mutation();
     let id = report.id;
+    let busy = review.busy;
 
-    let mut act = move |action: Action| {
-        busy.set(true);
-        spawn(async move {
-            let result = match action {
+    let act = move |action: Action| {
+        let call = async move {
+            match action {
                 Action::Dismiss => api::admin::dismiss_report(id).await,
                 Action::Remove => api::admin::remove_reported(id).await,
                 Action::Suspend => api::admin::suspend_reported(id).await,
-            };
-            match result {
-                Ok(()) => on_done.call(()),
-                Err(err) => error.set(Some(error_text(&err))),
             }
-            busy.set(false);
-        });
+        };
+        review.run(call, move |()| on_done.call(()));
     };
 
     let subject = report.subject.clone();
@@ -121,9 +116,7 @@ fn ReportCard(report: ReportView, on_done: EventHandler<()>) -> Element {
                     }
                 }
             }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: review.error() }
         }
     }
 }
@@ -147,27 +140,17 @@ fn SuspendedList(suspended: Vec<(crate::models::user::PublicUser, chrono::DateTi
 
 #[component]
 fn SuspendedRow(id: Uuid, name: String, since: String, on_done: EventHandler<()>) -> Element {
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let unsuspend = use_mutation();
     let lift = move |_| {
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::admin::unsuspend_user(id).await {
-                Ok(()) => on_done.call(()),
-                Err(err) => error.set(Some(error_text(&err))),
-            }
-            busy.set(false);
-        });
+        unsuspend.clear();
+        unsuspend.run(api::admin::unsuspend_user(id), move |()| on_done.call(()));
     };
     rsx! {
         li { class: "blocked-row",
             span { class: "blocked-who", "{name}" }
             span { class: "form-hint", "suspended {since}" }
-            button { class: "button button-ghost button-small", r#type: "button", disabled: busy(), onclick: lift, "Lift suspension" }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "{err}" }
-            }
+            button { class: "button button-ghost button-small", r#type: "button", disabled: unsuspend.busy(), onclick: lift, "Lift suspension" }
+            ErrorLine { error: unsuspend.error() }
         }
     }
 }

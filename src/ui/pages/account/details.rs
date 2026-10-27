@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 
-use super::{AccountContext, FormStatus, StatusLine, SubmitButton, blocked::BlockedSection, use_account};
+use super::{AccountContext, blocked::BlockedSection, use_account};
 use crate::{
     api,
     models::{
@@ -11,7 +11,10 @@ use crate::{
         auth::{EMAIL_MAX_CHARS, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS},
         user::User,
     },
-    ui::{components::PostForm, error_text},
+    ui::{
+        components::{FormStatus, PostForm, StatusLine, SubmitButton},
+        error_text,
+    },
 };
 
 #[component]

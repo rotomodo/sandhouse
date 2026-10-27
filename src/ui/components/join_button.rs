@@ -4,7 +4,11 @@ use uuid::Uuid;
 use crate::{
     api,
     models::board::{JoinPolicy, Membership},
-    ui::{Route, error_text},
+    ui::{
+        Route,
+        components::{ErrorLine, use_mutation},
+        error_text,
+    },
 };
 
 /// Ask to join a board (or, where anyone can, join it), or take the
@@ -22,30 +26,26 @@ pub fn JoinButton(
 ) -> Element {
     // What the last click left it at; until then, what was loaded.
     let mut changed = use_signal(|| None::<Membership>);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let action = use_mutation();
     let status = changed().unwrap_or(membership);
 
-    let mut act = move |join: bool| {
-        busy.set(true);
-        spawn(async move {
-            let result = match join {
+    let act = move |join: bool| {
+        let call = async move {
+            match join {
                 true => api::boards::join_board(board_id).await,
                 false => api::boards::leave_board(board_id).await,
-            };
-            match result {
-                Ok(status) => {
-                    changed.set(Some(status));
-                    error.set(None);
-                }
-                Err(err) if err.status == StatusCode::UNAUTHORIZED => {
-                    navigator().push(Route::SignIn { error: String::new() });
-                }
-                Err(err) => error.set(Some(error_text(&err))),
             }
-            busy.set(false);
+        };
+        action.run_with(call, move |status| changed.set(Some(status)), |err| {
+            // Signed out: sign in, rather than an error.
+            if err.status == StatusCode::UNAUTHORIZED {
+                navigator().push(Route::sign_in());
+                return None;
+            }
+            Some(error_text(&err))
         });
     };
+    let busy = action.busy();
 
     let board = Route::BoardPage { id: board_id };
     rsx! {
@@ -54,13 +54,13 @@ pub fn JoinButton(
                 span { class: "join-invite-only", title: "Only people invited can join this board.", "Invite only" }
             },
             Membership::None => rsx! {
-                button { class: "button button-primary button-small", r#type: "button", disabled: busy(),
+                button { class: "button button-primary button-small", r#type: "button", disabled: busy,
                     onclick: move |_| act(true),
                     if join_policy == JoinPolicy::Open { "Join" } else { "Ask to join" }
                 }
             },
             Membership::Requested => rsx! {
-                button { class: "button button-ghost button-small", r#type: "button", disabled: busy(),
+                button { class: "button button-ghost button-small", r#type: "button", disabled: busy,
                     title: "You asked to join. Click to take it back.",
                     onclick: move |_| act(false), "✓ Requested"
                 }
@@ -77,8 +77,6 @@ pub fn JoinButton(
                 Link { class: "button button-ghost button-small", to: board, "Open board" }
             },
         }
-        if let Some(err) = error() {
-            span { class: "form-error join-error", role: "alert", "{err}" }
-        }
+        ErrorLine { error: action.error(), class: "form-error join-error", inline: true }
     }
 }

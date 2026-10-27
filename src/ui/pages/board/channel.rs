@@ -27,7 +27,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar,
+            Avatar, ErrorLine, LoadError, Loading, Mutation,
             icon::{self, Icon},
         },
         error_text, keyed, sleep,
@@ -112,12 +112,12 @@ pub fn TextChannel(id: Uuid, channel: Uuid) -> Element {
         Some(Err(err)) => rsx! {
             ChannelHead { channel: found.clone() }
             div { class: "bw-scroll",
-                p { class: "feed-note feed-error", "Couldn't load #{found.name}: {err}" }
+                LoadError { what: format!("load #{}", found.name), err }
             }
         },
         _ => rsx! {
             ChannelHead { channel: found }
-            div { class: "bw-scroll", p { class: "feed-note", "Loading…" } }
+            div { class: "bw-scroll", Loading {} }
         },
     }
 }
@@ -131,7 +131,7 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
     let mut has_older = use_signal(|| newest_first.len() as i64 == PAGE_SIZE);
     let mut loading_older = use_signal(|| false);
     let mut draft = use_signal(String::new);
-    let mut sending = use_signal(|| false);
+    let sending = use_signal(|| false);
     let mut refocus = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     // Before the wasm loads, a submit would reload the page.
@@ -213,30 +213,23 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
         });
     };
 
+    let composing = Mutation { busy: sending, error };
     let mut send = move || {
         let body = draft.read().trim().to_owned();
         if body.is_empty() || sending() {
             return;
         }
         if let Err(err) = ChannelMessage::validate_body(&body) {
-            error.set(Some(err));
+            composing.fail(err);
             return;
         }
-        sending.set(true);
         refocus.set(true);
-        spawn(async move {
-            match api::channels::send_channel_message(board, id, body).await {
-                Ok(message) => {
-                    // A check for new ones may have brought it in already.
-                    if !messages.peek().iter().any(|seen| seen.id == message.id) {
-                        messages.write().push(message);
-                    }
-                    draft.set(String::new());
-                    error.set(None);
-                }
-                Err(err) => error.set(Some(error_text(&err))),
+        composing.run(api::channels::send_channel_message(board, id, body), move |message| {
+            // A check for new ones may have brought it in already.
+            if !messages.peek().iter().any(|seen| seen.id == message.id) {
+                messages.write().push(message);
             }
-            sending.set(false);
+            draft.set(String::new());
         });
     };
 
@@ -300,9 +293,7 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
                     evt.prevent_default();
                     send();
                 },
-                if let Some(err) = error() {
-                    p { class: "form-error ch-error", role: "alert", "{err}" }
-                }
+                ErrorLine { error: error(), class: "form-error ch-error" }
                 div { class: "ch-box",
                     textarea {
                         id: "ch-input",
@@ -470,9 +461,7 @@ fn DeleteChannel(channel: Channel) -> Element {
 
     rsx! {
         div { class: "ch-delete-wrap",
-            if let Some(err) = error() {
-                span { class: "ch-delete-error", role: "alert", "{err}" }
-            }
+            ErrorLine { error: error(), class: "ch-delete-error", inline: true }
             if confirming() {
                 span { class: "ch-delete-ask", "Delete {label}?" }
                 button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,

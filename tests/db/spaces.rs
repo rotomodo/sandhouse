@@ -1,5 +1,5 @@
 //! `db::spaces` (a board's project spaces: their order, what they hold, the
-//! trash, public wikis) and roles in `db::boards` (who joins as what, and
+//! trash (with the shared `trash` tests), public wikis) and roles in `db::boards` (who joins as what, and
 //! who may change that).
 
 use ant::{
@@ -10,9 +10,41 @@ use ant::{
     },
     server::db::{boards, inbox, pages, spaces, spaces::Holder, users, work_items},
 };
-use sqlx::PgPool;
+use sqlx::{PgPool, types::Uuid};
 
-use crate::{ANYONE, user};
+use crate::{ANYONE, trash::{Kind, new_space, trash_contract}, user};
+
+struct Spaces;
+
+impl Kind for Spaces {
+    type Key = Uuid;
+
+    async fn make(pool: &PgPool, board: Uuid, by: Uuid, private: bool) -> (Uuid, Uuid) {
+        let space = new_space(pool, board, SpaceKind::Pages, by, private).await;
+        (space, space)
+    }
+    async fn trash(pool: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> bool {
+        spaces::trash(pool, board, id, by).await.unwrap()
+    }
+    async fn restore(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
+        spaces::restore(pool, board, id).await.unwrap()
+    }
+    async fn delete(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
+        spaces::delete(pool, board, id).await.unwrap()
+    }
+    async fn trashed(pool: &PgPool, board: Uuid, viewer: Uuid) -> Vec<(Uuid, Option<Uuid>)> {
+        let trashed = spaces::trashed(pool, board, viewer).await.unwrap();
+        trashed.into_iter().map(|s| (s.id, s.trashed_by.map(|by| by.id))).collect()
+    }
+    async fn listed(pool: &PgPool, board: Uuid, _: Uuid, viewer: Uuid) -> Vec<Uuid> {
+        spaces::list(pool, board, viewer).await.unwrap().into_iter().map(|s| s.id).collect()
+    }
+    async fn opened(pool: &PgPool, board: Uuid, id: Uuid) -> Option<bool> {
+        spaces::find(pool, board, id).await.unwrap().map(|(_, trashed_at)| trashed_at.is_some())
+    }
+}
+
+trash_contract!(Spaces);
 
 #[sqlx::test]
 async fn a_new_board_has_no_spaces_until_one_is_added(pool: PgPool) {
@@ -69,7 +101,6 @@ async fn what_goes_in_a_space_stays_on_its_board_and_kind(pool: PgPool) {
     assert!(work_items::create(&pool, puzzle, notes.id, maya.id, &input).await.unwrap().is_none());
     assert!(spaces::find(&pool, zine, notes.id).await.unwrap().is_none());
     assert!(!spaces::update(&pool, zine, notes.id, "Mine now", None).await.unwrap());
-    assert!(!spaces::trash(&pool, zine, notes.id, maya.id).await.unwrap());
 
     // A page goes under pages of its own space only.
     let design = pages::create(&pool, puzzle, notes.id, None, maya.id, "Design").await.unwrap().unwrap();
@@ -98,17 +129,10 @@ async fn a_trashed_space_takes_what_is_in_it_along(pool: PgPool) {
     let input = WorkItemInput::new("Title screen".into(), WorkItemState::Todo);
     let number = work_items::create(&pool, board, todo.id, maya.id, &input).await.unwrap().unwrap();
 
-    // Only from the trash.
-    assert!(!spaces::delete(&pool, board, notes.id).await.unwrap());
-    assert!(!spaces::restore(&pool, board, notes.id).await.unwrap());
-
     assert!(spaces::trash(&pool, board, notes.id, maya.id).await.unwrap());
-    assert!(!spaces::trash(&pool, board, notes.id, maya.id).await.unwrap(), "already there");
     assert!(spaces::trash(&pool, board, todo.id, maya.id).await.unwrap());
-    assert!(spaces::list(&pool, board, ANYONE).await.unwrap().is_empty());
     let trash = spaces::trashed(&pool, board, ANYONE).await.unwrap();
     assert_eq!(trash.iter().map(|space| space.title.as_str()).collect::<Vec<_>>(), ["Todo", "Notes"], "newest first");
-    assert_eq!(trash[0].trashed_by.as_ref().map(|user| user.id), Some(maya.id));
 
     // Its pages and items leave the side panel and the trash's own lists,
     // and can't be changed or added to.
@@ -267,14 +291,7 @@ async fn a_private_space_is_its_creators_alone(pool: PgPool) {
     // Nobody hears about work on a private todo board.
     inbox::notify_members(&pool, board, ant::models::inbox::NoticeKind::WorkItem, jonah.id, Some(item.id)).await.unwrap();
     assert!(inbox::notices(&pool, maya.id, 10).await.unwrap().iter().all(|notice| notice.work_item.is_none()));
-
-    // Its trash is theirs too.
-    assert!(pages::trash(&pool, board, page, jonah.id).await.unwrap());
-    assert_eq!(pages::trashed(&pool, board, jonah.id).await.unwrap().len(), 1);
-    assert!(pages::trashed(&pool, board, maya.id).await.unwrap().is_empty());
-    assert!(spaces::trash(&pool, board, my_todo.id, jonah.id).await.unwrap());
-    assert_eq!(spaces::trashed(&pool, board, jonah.id).await.unwrap().len(), 1);
-    assert!(spaces::trashed(&pool, board, maya.id).await.unwrap().is_empty());
+    // (Its trash is theirs too: see each kind's `trash` tests.)
 
     // Deleting the account deletes their private spaces, nothing else.
     assert!(users::delete(&pool, jonah.id).await.unwrap());

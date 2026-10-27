@@ -21,12 +21,13 @@ use crate::{
     ui::{
         Route,
         components::{
-            DESCRIPTION_CHARS, Footer, Missing, PageMeta, PagerLink, PrintButton, ReaderFrame, TopBar,
+            DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, Missing, PageMeta, PagerLink, PrintButton, ReaderFrame, TopBar,
+            not_found,
             icon::{self, Icon},
             markdown::WikiMarkdown,
             toc_headings,
         },
-        address, error_text,
+        address,
     },
 };
 
@@ -52,7 +53,6 @@ pub fn PublicWikiPage(space: Uuid, page: Uuid) -> Element {
 #[component]
 fn PublicReader(space: Uuid, page: Option<Uuid>) -> Element {
     let loaded = use_server_future(use_reactive!(|(space, page)| async move {
-        let not_found = |err: HttpError| (err.status == StatusCode::NOT_FOUND, error_text(&err));
         let wiki = api::spaces::public_wiki(space).await.map_err(not_found)?;
         let page = page.or_else(|| wiki::reading_order(&wiki.pages).first().map(|first| first.id));
         let view = match page {
@@ -63,18 +63,16 @@ fn PublicReader(space: Uuid, page: Option<Uuid>) -> Element {
     }))?;
 
     let body = match &*loaded.read() {
-        None => rsx! { p { class: "feed-note", "Loading…" } },
+        None => rsx! { Loading {} },
         Some(Ok((wiki, view))) => rsx! { PublicView { key: "{space}-{page:?}", wiki: wiki.clone(), view: view.clone() } },
         Some(Err((true, _))) => rsx! {
             Missing { title: "Not found · SandHouse" }
-            div { class: "wk-empty",
-                span { class: "wk-empty-icon", Icon { paths: icon::WIKI, size: 24 } }
-                h2 { "This wiki isn't here" }
-                p { "It may not be public any more, or the page may have been moved or deleted." }
-                Link { class: "button button-ghost button-small", to: Route::Home {}, "Go to SandHouse" }
+            EmptyState { icon: icon::WIKI, title: "This wiki isn't here",
+                action: rsx! { Link { class: "button button-ghost button-small", to: Route::Home {}, "Go to SandHouse" } },
+                "It may not be public any more, or the page may have been moved or deleted."
             }
         },
-        Some(Err((false, err))) => rsx! { p { class: "feed-note feed-error", "Couldn't open this wiki: {err}" } },
+        Some(Err((false, err))) => rsx! { LoadError { what: "open this wiki", err } },
     };
     rsx! {
         TopBar {}
@@ -123,11 +121,7 @@ fn PublicView(wiki: Wiki, view: Option<WikiPageView>) -> Element {
             }
             None => rsx! {
                 PageMeta { title: "{title}", path: address(&Route::PublicWiki { space }), noindex: true }
-                div { class: "wk-empty",
-                    span { class: "wk-empty-icon", Icon { paths: icon::WIKI, size: 24 } }
-                    h2 { "Nothing here yet" }
-                    p { "This wiki doesn't have any pages yet. Come back later." }
-                }
+                EmptyState { icon: icon::WIKI, title: "Nothing here yet", "This wiki doesn't have any pages yet. Come back later." }
             },
         }
     }
