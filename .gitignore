@@ -36,3 +36,8 @@ build/*/env/.env.local
 # ignored notes
 tmp.md
 notes.md
+
+# Understand-Anything knowledge graph (regenerate with /understand)
+/.ua/*
+!/.ua/.understandignore
+!/.ua/config.json

@@ -246,7 +246,7 @@ pub fn App() -> Element {
         document::Title { {TAGLINE} }
         document::Meta {
             name: "description",
-            content: "SandHouse brings together people with the same ambitions, whether that's a trip, a startup, a research project or something else, so they can go after it together.",
+            content: "Find collaborators and build something great.",
         }
         // The tab icon: the brand's ant, dark or light to suit the browser.
         document::Link { rel: "icon", r#type: "image/svg+xml", href: components::LOGO }
