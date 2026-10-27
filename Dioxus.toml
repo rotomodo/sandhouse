@@ -1,0 +1,32 @@
+# dx settings. Only the iOS and macOS apps need any (see src/ui/native.rs);
+# everything else is dx's defaults, which the web and server builds use.
+
+[bundle]
+# Reverse DNS of sandhouse.app. Shared by the iOS and macOS apps, so they can
+# be one App Store listing later. Changing it after release makes a new app.
+identifier = "app.sandhouse"
+publisher = "SandHouse"
+category = "SocialNetworking"
+short_description = "Go after a big goal together."
+
+# Mapped to each platform's usage strings (NSMicrophoneUsageDescription on
+# Apple). Voice channels and meetings use the microphone.
+[permissions]
+microphone = { description = "SandHouse uses the microphone for voice channels and meetings." }
+
+[ios]
+deployment_target = "17.0"
+
+[ios.plist]
+# The home screen shows this, not the crate's name ("Ant").
+CFBundleDisplayName = "SandHouse"
+# Only standard HTTPS (rustls); saves the export-compliance question on
+# every App Store upload.
+ITSAppUsesNonExemptEncryption = false
+
+[macos]
+minimum_system_version = "13.0"
+bundle_name = "SandHouse"
+
+[macos.plist]
+CFBundleDisplayName = "SandHouse"

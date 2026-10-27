@@ -7,6 +7,9 @@
 //! build/dev) and trusts the proxy for rate limiting.
 //!
 //! Web: hydrates the server-rendered page.
+//!
+//! iOS and macOS (`mobile`, `desktop`): the same UI in a native window, with
+//! server functions going to a remote server (see `ui::native`).
 
 use ant::ui::App;
 
@@ -27,5 +30,8 @@ fn main() {
 
 #[cfg(not(feature = "server"))]
 fn main() {
+    // The iOS and macOS apps talk to a remote server (see ui::native).
+    #[cfg(feature = "native")]
+    ant::ui::native::init();
     dioxus::launch(App);
 }

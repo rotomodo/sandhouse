@@ -24,8 +24,11 @@ pub fn use_site_url_provider() {
 fn site_url() -> String {
     #[cfg(feature = "server")]
     return crate::server::public_url().trim_end_matches('/').to_owned();
+    // The native apps have no server rendering to hand them the value.
+    #[cfg(all(feature = "native", not(feature = "server")))]
+    return crate::ui::native::server_url().to_owned();
     // Never runs: `use_server_cached` hands the browser the server's value.
-    #[cfg(not(feature = "server"))]
+    #[cfg(not(any(feature = "server", feature = "native")))]
     String::new()
 }
 

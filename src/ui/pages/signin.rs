@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 
 use crate::{
     models::auth::{AuthError, EMAIL_MAX_CHARS, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS},
-    ui::{Route, components::Brand},
+    ui::{Route, components::{Brand, PostForm}},
 };
 
 #[component]
@@ -19,7 +19,7 @@ pub fn SignIn(error: String) -> Element {
     rsx! {
         document::Title { "Sign in · SandHouse" }
         AuthPage { title: "Sign in to SandHouse", error,
-            form { class: "form", method: "post", action: "/api/auth/login",
+            PostForm { class: "form", action: "/api/auth/login",
                 EmailField { id: "signin-email" }
                 label { r#for: "signin-password", "Password" }
                 input {
@@ -46,7 +46,7 @@ pub fn SignUp(error: String) -> Element {
     rsx! {
         document::Title { "Create an account · SandHouse" }
         AuthPage { title: "Create your SandHouse account", error,
-            form { class: "form", method: "post", action: "/api/auth/register",
+            PostForm { class: "form", action: "/api/auth/register",
                 EmailField { id: "signup-email" }
                 label { r#for: "signup-password", "Password" }
                 input {
@@ -95,9 +95,13 @@ fn AuthPage(title: &'static str, error: String, children: Element) -> Element {
                 p { class: "form-error", role: "alert", "{error.message()}" }
             }
             // A plain link, not the router: the browser has to follow the
-            // redirects to Google and back. Signs up as well as in.
-            a { class: "button button-ghost auth-google", href: "/api/auth/google/login", "Continue with Google" }
-            p { class: "auth-or", "or" }
+            // redirects to Google and back. Signs up as well as in. Not in
+            // the native apps yet: Google refuses sign-in inside an app's
+            // web view, so they'll need the system's sign-in sheet.
+            if cfg!(not(feature = "native")) {
+                a { class: "button button-ghost auth-google", href: "/api/auth/google/login", "Continue with Google" }
+                p { class: "auth-or", "or" }
+            }
             {children}
         }
     }

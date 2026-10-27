@@ -18,7 +18,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, Brand, Dropdown, DropdownLink, DropdownSeparator,
+            Avatar, Brand, Dropdown, DropdownLink, DropdownSeparator, PostForm,
             icon::{self, Icon},
         },
         pages::try_use_inbox,
@@ -140,7 +140,7 @@ fn UserMenu(user: User) -> Element {
             DropdownSeparator {}
             // A form, like the Account page's: works before the wasm loads,
             // and the server's redirect home resets everything.
-            form { method: "post", action: "/api/auth/logout",
+            PostForm { action: "/api/auth/logout",
                 button { class: "dropdown-item", r#type: "submit", role: "menuitem",
                     Icon { paths: icon::LOG_OUT, size: 16 }
                     span { class: "dropdown-item-text", "Log out" }

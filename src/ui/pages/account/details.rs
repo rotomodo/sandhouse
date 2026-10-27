@@ -11,7 +11,7 @@ use crate::{
         auth::{EMAIL_MAX_CHARS, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS},
         user::User,
     },
-    ui::error_text,
+    ui::{components::PostForm, error_text},
 };
 
 #[component]
@@ -256,7 +256,7 @@ fn SignOutSection() -> Element {
             h2 { id: "signout-heading", "Sign out" }
             // A form, not a fetch: works before the wasm loads, and the
             // server's redirect home refreshes everything that depends on it.
-            form { class: "account-actions", method: "post", action: "/api/auth/logout",
+            PostForm { class: "account-actions", action: "/api/auth/logout",
                 button { class: "button button-primary", r#type: "submit", "Sign out" }
             }
             hr { class: "account-divider" }

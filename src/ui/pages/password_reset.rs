@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 
 use crate::{
     models::auth::{EMAIL_MAX_CHARS, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS, ResetError},
-    ui::{Route, components::Brand},
+    ui::{Route, components::{Brand, PostForm}},
 };
 
 #[component]
@@ -19,7 +19,7 @@ pub fn ForgotPassword(sent: String) -> Element {
             h1 { class: "auth-title", "Reset your password" }
             if sent.is_empty() {
                 p { class: "auth-lead", "Enter your account's email and we'll send you a link to choose a new password." }
-                form { class: "form", method: "post", action: "/api/auth/password/forgot",
+                PostForm { class: "form", action: "/api/auth/password/forgot",
                     label { r#for: "forgot-email", "Email" }
                     input {
                         id: "forgot-email",
@@ -60,7 +60,7 @@ pub fn ResetPassword(token: String, error: String) -> Element {
             if error == Some(ResetError::LinkDead) {
                 Link { class: "button button-primary auth-submit", to: Route::ForgotPassword { sent: String::new() }, "Send a new link" }
             } else {
-                form { class: "form", method: "post", action: "/api/auth/password/reset",
+                PostForm { class: "form", action: "/api/auth/password/reset",
                     input { r#type: "hidden", name: "token", value: "{token}" }
                     label { r#for: "reset-password", "New password" }
                     input {

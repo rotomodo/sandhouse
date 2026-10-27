@@ -7,7 +7,10 @@
   handles container builds: they're slow, and repeated rebuilds eat disk space.
 - Verify changes on the host instead: `cargo build`, `cargo clippy`,
   `cargo test` (server + shared code), and for the wasm half
-  `cargo clippy --no-default-features --features web --target wasm32-unknown-unknown`.
+  `cargo clippy --no-default-features --features web --target wasm32-unknown-unknown`,
+  and for the iOS/macOS apps
+  `cargo clippy --no-default-features --features desktop`
+  (see `docs/guides/native-apps.md`).
   With no database reachable, sqlx checks queries against the committed
   `.sqlx/`; after adding or changing a query, regenerate it on the host with
   the stack up (see step 5 of `docs/guides/model-changes.md`; not
@@ -19,8 +22,8 @@
 
 ## Code layout
 
-- One crate, built twice by `dx`: `server` feature -> axum binary, `web` ->
-  wasm. `src/models` (wire types), `src/api` (server functions) and `src/ui`
+- One crate, built by `dx`: `server` feature -> axum binary, `web` ->
+  wasm, `mobile` / `desktop` -> the iOS / macOS apps (`src/ui/native.rs`). `src/models` (wire types), `src/api` (server functions) and `src/ui`
   compile into both; `src/server` is server-only and must stay behind
   `#[cfg(feature = "server")]`.
 - Dev example data lives in `build/dev/seed.sql`, not in `migrations/`

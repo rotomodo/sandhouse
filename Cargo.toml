@@ -15,6 +15,16 @@ rust-version = "1.90"
 [features]
 default = ["web", "server"]
 web = ["dioxus/web", "dep:gloo-timers"]
+# The iOS and macOS apps: the same UI in a native window, calling the
+# server functions on a remote server (see `native` and src/ui/native.rs).
+# `dx` turns off the default features and picks one of these by platform:
+#   dx serve --ios        dx bundle --ios
+#   dx serve --desktop    dx bundle --macos
+mobile = ["dioxus/mobile", "native"]
+desktop = ["dioxus/desktop", "native"]
+# What both native apps share: timers, and the session token in the
+# Keychain. Not a platform of its own; use `mobile` or `desktop`.
+native = ["dep:tokio", "dep:security-framework"]
 # Builds the database tests (tests/db/), which need a Postgres to make
 # throwaway databases in; see docs/guides/testing.md.
 db-tests = ["server"]
@@ -64,6 +74,9 @@ uuid = { version = "1.26.1", features = ["serde", "v4", "js"] }
 
 # Browser only: timers for polling (new messages, badges).
 gloo-timers = { version = "0.3.0", features = ["futures"], optional = true }
+
+# Native apps only: the session token, kept in the Keychain.
+security-framework = { version = "3.7.0", optional = true }
 
 # Server only.
 anyhow = { version = "1.0", optional = true }

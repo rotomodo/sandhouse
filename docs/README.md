@@ -33,6 +33,9 @@ second doc of a new kind shows up.
   - [Search engines](guides/search-engines.md): page titles,
     descriptions and canonical addresses, 404s, robots.txt and the
     sitemap, and what a new public page needs.
+  - [iOS and macOS apps](guides/native-apps.md): building and running
+    the native apps, which server they talk to, how sign-in, forms and
+    images work without a browser, and what's left before the App Store.
 
 When you add a doc, link it here.
 

@@ -16,7 +16,7 @@ use crate::{
     },
     ui::{
         Route,
-        components::{Avatar, LinkIcon, ProfileCard, joined},
+        components::{Avatar, LinkIcon, PostForm, ProfileCard, joined},
         error_text,
     },
 };
@@ -121,11 +121,10 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
         ProfileCard {
             avatar: rsx! {
                 // Picking a file uploads it straight away.
-                form {
+                PostForm {
                     id: "avatar-form",
-                    method: "post",
                     action: "/api/account/avatar",
-                    enctype: "multipart/form-data",
+                    multipart: true,
                     label {
                         class: "profile-photo-edit",
                         r#for: "avatar-file",
@@ -257,7 +256,7 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
             }
             if current.avatar_url.is_some() {
                 // A plain post, like the upload; the server redirects back.
-                form { method: "post", action: "/api/account/avatar/remove",
+                PostForm { action: "/api/account/avatar/remove",
                     button { class: "button button-ghost button-small", r#type: "submit", "Remove photo" }
                 }
             }

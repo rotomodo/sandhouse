@@ -5,6 +5,8 @@ use dioxus::prelude::*;
 mod components;
 mod history;
 mod local_time;
+#[cfg(feature = "native")]
+pub mod native;
 mod pages;
 mod panels;
 mod shell;
@@ -294,6 +296,25 @@ pub fn App() -> Element {
         document::Style {
             "@font-face {{ font-family: 'Latin Modern Math'; src: local('Latin Modern Math'), local('LatinModernMath-Regular'), url({MATH_FONT}) format('woff2'); font-display: swap; }}"
         }
+        Session {}
+    }
+}
+
+/// The router in the user's theme. In the native apps, everything under
+/// here loads again after signing in or out (see `native::SessionEpoch`),
+/// as the browser's redirect would make it.
+#[component]
+fn Session() -> Element {
+    #[cfg(feature = "native")]
+    {
+        native::use_api_proxy();
+        let epoch = native::use_session_epoch_provider();
+        keyed(rsx! {
+            Themed { key: "{epoch}", Router::<Route> {} }
+        })
+    }
+    #[cfg(not(feature = "native"))]
+    rsx! {
         Themed { Router::<Route> {} }
     }
 }
@@ -325,7 +346,10 @@ pub fn use_theme() -> Signal<Theme> {
 async fn sleep(ms: u32) {
     #[cfg(all(feature = "web", target_arch = "wasm32"))]
     gloo_timers::future::TimeoutFuture::new(ms).await;
-    #[cfg(not(all(feature = "web", target_arch = "wasm32")))]
+    // The native apps poll like the browser does.
+    #[cfg(feature = "native")]
+    tokio::time::sleep(std::time::Duration::from_millis(ms.into())).await;
+    #[cfg(not(any(all(feature = "web", target_arch = "wasm32"), feature = "native")))]
     {
         let _ = ms;
         std::future::pending::<()>().await;
@@ -336,7 +360,12 @@ async fn sleep(ms: u32) {
 /// link" button. False if the browser wouldn't (no permission, say).
 async fn copy_link(route: &Route) -> bool {
     let path = route.to_string();
-    document::eval(&format!("await navigator.clipboard.writeText(location.origin + {path:?}); return true;"))
+    // The app's own pages aren't at a web address; the website's are.
+    #[cfg(feature = "native")]
+    let origin = format!("{:?}", native::server_url());
+    #[cfg(not(feature = "native"))]
+    let origin = "location.origin";
+    document::eval(&format!("await navigator.clipboard.writeText({origin} + {path:?}); return true;"))
         .join::<bool>()
         .await
         .is_ok()
