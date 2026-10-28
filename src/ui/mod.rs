@@ -41,6 +41,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/dropdown.css"),
     asset!("/assets/styles/search_box.css"),
     asset!("/assets/styles/top_bar.css"),
+    asset!("/assets/styles/screen_bar.css"),
     asset!("/assets/styles/tag_field.css"),
     asset!("/assets/styles/footer.css"),
     asset!("/assets/styles/post_card.css"),
@@ -238,8 +239,9 @@ impl Route {
     }
 
     /// Whether this page is somewhere in a board worth coming back to: a
-    /// channel, a space, a page, a deck or a diagram. Not the overview (where
-    /// the side panel is), settings, the trash, history or a study session.
+    /// channel, a space, a page, a deck, a diagram or a presentation. Not the
+    /// overview (where the side panel is), settings, the trash, history, a
+    /// study session or presenting.
     /// Opening one records it (`MyBoardsState::placed`), and `/` and the
     /// Boards switch go back to it.
     fn is_place(&self) -> bool {
@@ -252,7 +254,8 @@ impl Route {
             | Route::PageView { .. }
             | Route::WikiReader { .. }
             | Route::DeckPage { .. }
-            | Route::DiagramPage { .. } => true,
+            | Route::DiagramPage { .. }
+            | Route::PresentationPage { .. } => true,
             Route::BoardPage { .. }
             | Route::BoardSettingsPage { .. }
             | Route::LegacyItems { .. }
@@ -260,7 +263,8 @@ impl Route {
             | Route::Trash { .. }
             | Route::History { .. }
             | Route::DeckStudy { .. }
-            | Route::DeckQuiz { .. } => false,
+            | Route::DeckQuiz { .. }
+            | Route::PresentPage { .. } => false,
             _ => false,
         }
     }

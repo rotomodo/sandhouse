@@ -8,8 +8,9 @@
 //! The finger drags the screens like pages: moving right shows the one to
 //! the left. From what's open that's the board's nav (as its back arrow
 //! does), and moving left goes on to Messages, then the inbox. Same in the
-//! app and the browser at phone width; `swipes.js` decides what counts as a
-//! swipe, and this, where it leads.
+//! app and the browser at phone width. `swipes.js` moves the screen with the
+//! finger and decides when a swipe goes through; this says which ways lead
+//! anywhere from each screen, and where.
 
 use dioxus::prelude::*;
 
@@ -28,6 +29,7 @@ enum Finger {
 /// `swipes.js` checks for itself, so a window resized to phone width
 /// starts swiping without a reload.
 pub(crate) fn use_swipes(boards: MyBoardsState) {
+    // Installed first, so it's there for the effect below.
     use_effect(move || {
         let engine = ENGINE.replace("__IN_APP__", if cfg!(feature = "native") { "true" } else { "false" });
         let mut swipes = document::eval(&format!("{engine}\nawait new Promise(() => {{}});"));
@@ -45,6 +47,17 @@ pub(crate) fn use_swipes(boards: MyBoardsState) {
             }
         });
     });
+
+    // On every new screen (and when where you were last changes): tell the
+    // engine which ways lead anywhere, and let a screen swiped to slide in.
+    let route = use_route::<Route>();
+    use_effect(use_reactive!(|route| {
+        let way = |finger| next(&route, finger, |board| boards.place(board), || main(boards)).is_some();
+        let (left, right) = (way(Finger::Left), way(Finger::Right));
+        document::eval(&format!(
+            "window.shSwipeCan = {{ left: {left}, right: {right} }}; window.shSwipeArrived && window.shSwipeArrived();"
+        ));
+    }));
 }
 
 /// What's open in the last board you were in: the screen to the left of

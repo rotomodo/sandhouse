@@ -136,10 +136,22 @@
 .dm-input:disabled { background: var(--layer); cursor: not-allowed; }
 .dm-composer .button { border-radius: 19px; height: 38px; }
 
-/* Phones: the list or the conversation, full width. */
+/* Phones: the list or the conversation, filling the screen edge to edge
+   under the slim bar (the list, components::ScreenBar) or the
+   conversation's own header; no top bar or switch (screen_bar.css). */
 @media (max-width: 720px) {
-  .dm-page { padding: 8px 0 12px; }
-  .dm-shell { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 140px - var(--spacebar-h)); }
+  .dm-page { padding: 0; }
+  .dm-shell {
+    grid-template-columns: minmax(0, 1fr);
+    height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 44px);
+    min-height: 0;
+    margin: 0 calc(-1 * var(--gutter));
+    border: 0;
+    border-radius: 0;
+  }
+  .dm-shell[data-view="thread"] { height: calc(100dvh - var(--safe-top) - var(--safe-bottom)); }
+  /* The slim bar says "Messages". */
+  .dm-side-head { display: none; }
   .dm-shell[data-view="list"] .dm-main { display: none; }
   .dm-shell[data-view="thread"] .dm-side { display: none; }
   .dm-side { border-right: 0; }

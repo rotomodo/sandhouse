@@ -34,9 +34,9 @@ use crate::{
     models::conversation::{ConversationSummary, Folder},
     ui::{
         Route,
-        components::{Avatar, LoadError, Loading, Redirect, RequireSignIn, TopBar, ago},
+        components::{Avatar, LoadError, Loading, Redirect, RequireSignIn, ScreenBar, TopBar, ago},
         error_text,
-        shell::use_me,
+        shell::{use_me, use_my_boards},
         sleep,
     },
 };
@@ -154,11 +154,18 @@ fn MessagesShell(me: Uuid, initial: Vec<ConversationSummary>) -> Element {
     };
     // Phones show the list or a conversation, not both.
     let view = if matches!(route, Route::Thread { .. } | Route::NewMessage { .. }) { "thread" } else { "list" };
+    // Phones: the screen to the left of Messages (see `ui::swipes`).
+    let back = use_my_boards().main_screen();
 
     rsx! {
         document::Title { "Messages · SandHouse" }
-        // Inside the provider, so its badge counts from this list.
+        // Inside the provider, so its badge counts from this list. Phones
+        // swap it for the slim bar over the list, and a conversation's own
+        // header (screen_bar.css).
         TopBar {}
+        if view == "list" {
+            ScreenBar { title: "Messages", back, back_label: "Back" }
+        }
         div { class: "dm-page",
             div { class: "dm-shell", "data-view": view,
                 InboxList { folder }

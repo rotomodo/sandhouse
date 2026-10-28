@@ -24,6 +24,7 @@ mod profile_card;
 mod reader;
 mod redirect;
 mod report_button;
+mod screen_bar;
 mod search_box;
 mod seo;
 mod state;
@@ -53,6 +54,7 @@ pub use seo::{DESCRIPTION_CHARS, Missing, PageMeta, StructuredData, use_site_url
 pub use reader::{PagerLink, ReaderFrame, toc_headings};
 pub use redirect::{Redirect, RequireSignIn};
 pub use report_button::ReportButton;
+pub use screen_bar::ScreenBar;
 pub use search_box::SearchBox;
 pub use state::{EmptyState, LoadError, Loading, NotHere, not_found};
 pub use tag_field::{TagField, finish_tag_draft};

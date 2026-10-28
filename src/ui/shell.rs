@@ -118,6 +118,14 @@ impl MyBoardsState {
         (route.is_place() && route.board_id() == Some(id)).then_some(route)
     }
 
+    /// The screen left of Messages on phones (`components::ScreenBar`, and
+    /// swiping): what's open in your last board, or Discover if you aren't on
+    /// one.
+    pub fn main_screen(self) -> Route {
+        let on_a_board = self.boards.read().as_ref().is_some_and(|mine| mine.last_visited.is_some());
+        if on_a_board { self.target() } else { Route::discover() }
+    }
+
     /// Where the Boards switch and `/` go: where you were last in the last
     /// board you were in, else that board's overview, else the list.
     pub fn target(self) -> Route {

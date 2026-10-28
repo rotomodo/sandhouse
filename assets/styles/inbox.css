@@ -2,6 +2,11 @@
    panel (.inbox-compact). New things have a dot on the left. */
 .inbox-page { max-width: 680px; margin: 0 auto; padding: 24px 0 48px; }
 .inbox-page h1 { font-size: 22px; margin-bottom: 12px; }
+/* Phones: the slim bar says "Inbox" (components::ScreenBar). */
+@media (max-width: 720px) {
+  .inbox-page { padding-top: 12px; }
+  .inbox-page > h1 { display: none; }
+}
 .inbox-page .inbox { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
 
 .inbox-list { list-style: none; margin: 0; padding: 0; }

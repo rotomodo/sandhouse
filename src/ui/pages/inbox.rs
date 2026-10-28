@@ -15,7 +15,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            Avatar, BoardTile, ErrorLine, Footer, LoadError, Loading, Mutation, RequireSignIn, TopBar, ago,
+            Avatar, BoardTile, ErrorLine, Footer, LoadError, Loading, Mutation, RequireSignIn, ScreenBar, TopBar, ago,
             icon::{self, Icon},
         },
         error_text,
@@ -30,6 +30,9 @@ pub fn InboxPage() -> Element {
     rsx! {
         document::Title { "Inbox · SandHouse" }
         TopBar {}
+        // Phones: instead of the top bar, back to Messages, the screen to its
+        // left (see `ui::swipes`).
+        ScreenBar { title: "Inbox", back: Route::Inbox {}, back_label: "Messages" }
         main { class: "inbox-page",
             h1 { "Inbox" }
             RequireSignIn { InboxFeedView { compact: false } }
