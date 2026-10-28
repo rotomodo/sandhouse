@@ -3,7 +3,8 @@
 //! `/` (a redirect to your last board or Discover), avatar uploads, and
 //! serving uploaded images (post and board pictures) and link icons, and
 //! the MCP endpoint (`server::mcp`) and OAuth for its clients
-//! (`server::oauth`), and `robots.txt` and the sitemap for search engines.
+//! (`server::oauth`), `robots.txt` and the sitemap for search engines, and
+//! the logo mail apps show next to our emails (`/bimi.svg`).
 use axum::{
     Router,
     http::{HeaderValue, header},
@@ -29,6 +30,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/health", get(health::health))
         .route("/robots.txt", get(seo::robots))
         .route("/sitemap.xml", get(seo::sitemap))
+        .route("/bimi.svg", get(bimi_logo))
         .nest("/api/auth", auth::router())
         .merge(account::router())
         .merge(post_images::router())
@@ -37,6 +39,19 @@ pub fn router() -> Router<AppState> {
         .merge(link_icons::router())
         .merge(crate::server::mcp::router())
         .merge(crate::server::oauth::router())
+}
+
+/// The logo mail apps show beside our emails, found through the
+/// `default._bimi` DNS record. BIMI wants SVG Tiny PS at a fixed address,
+/// which `asset!` (hashed names) can't give: square, a solid background, a
+/// `<title>`, no `<style>`. So it's its own file, not `logo.svg`.
+async fn bimi_logo() -> Response {
+    let headers = [
+        (header::CONTENT_TYPE, HeaderValue::from_static("image/svg+xml")),
+        (header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=86400")),
+        (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
+    ];
+    (headers, include_str!("../../../assets/icons/bimi.svg")).into_response()
 }
 
 /// An image we stored (see `server::images`). Its URL never serves other

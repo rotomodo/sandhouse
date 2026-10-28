@@ -79,3 +79,20 @@ Environment (`build/dev/env/.env.example` explains each one):
 | `VOICE_STUN_URLS` | No | STUN servers for voice calls, comma-separated. Default Google's `stun:stun.l.google.com:19302`; empty for none |
 | `VOICE_TURN_URLS`, `VOICE_TURN_USERNAME`, `VOICE_TURN_PASSWORD` | No | A TURN relay (coturn, say) for calls between browsers that can't reach each other directly; see [voice.md](voice.md) |
 | `RUST_LOG` | No | Default `info` |
+
+## Email DNS
+
+Mail goes out through Resend from `mail.sandhouse.app`; the DNS is on
+Cloudflare. What keeps it out of spam is mostly these records, not code:
+
+| Record | What it's for |
+|---|---|
+| `resend._domainkey.mail` TXT | Resend's DKIM key (from Resend's domain page) |
+| `rsend.mail` CNAME | Resend's bounce address, which carries the SPF |
+| `_dmarc` and `_dmarc.mail` TXT | DMARC, reports to `dmarc@rotomodo.com`. Another domain only gets reports if it says so: `rotomodo.com` has `sandhouse.app._report._dmarc` TXT `v=DMARC1` |
+| `default._bimi.mail` TXT | The logo mail apps show (BIMI): `v=BIMI1; l=https://sandhouse.app/bimi.svg;`. Only counts with DMARC at `p=quarantine` or `p=reject`; Gmail and Apple Mail also want a mark certificate (`a=`) |
+
+`/bimi.svg` is `assets/icons/bimi.svg`, a copy of the logo in SVG Tiny PS
+(square, solid background, `<title>`, no `<style>`). Redo it from
+`logo.svg` if the logo changes. To check a change, send a password reset to
+a [mail-tester](https://www.mail-tester.com) address.
