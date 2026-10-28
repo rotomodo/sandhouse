@@ -111,6 +111,7 @@ use crate::{
         },
         error_text, keyed,
         shell::use_my_boards,
+        swipes::use_phone_nav,
         sleep,
         voice::use_voice,
     },
@@ -228,7 +229,8 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
         }
     });
 
-    let view = if matches!(route, Route::BoardPage { .. }) { "overview" } else { "pane" };
+    // On phones, the side panel over what's open, or what's open alone.
+    let view = if use_phone_nav().is_open() { "nav" } else { "pane" };
     // The board's own accent and background (board_themes.css).
     let look = board.read().look.clone();
     let backdrop = match (look.background, &look.background_url) {
@@ -264,16 +266,16 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
 /// The bar along the top of what's open, Plane style: where you are on the
 /// left (`children`, usually a few `span`s and links), actions on the right.
 /// On phones it's the only bar (the board's top bar and the Discover |
-/// Boards switch are hidden; see board.css), so it starts with a way back to
-/// the overview, where the side panel is, and ends with Messages and the
-/// inbox.
+/// Boards switch are hidden; see board.css), so it starts with a way to the
+/// board's nav (`PhoneNav`) and ends with Messages and the inbox. `phone`
+/// keeps it off wide screens, for pages that don't otherwise have one.
 #[component]
-pub(crate) fn PaneHeader(children: Element, actions: Option<Element>) -> Element {
-    let ctx = use_board();
-    let id = ctx.id();
+pub(crate) fn PaneHeader(children: Element, actions: Option<Element>, #[props(default)] phone: bool) -> Element {
+    let nav = use_phone_nav();
     rsx! {
-        header { class: "bw-head",
-            Link { class: "bw-back", to: Route::BoardPage { id }, title: "Back to the board", "aria-label": "Back to the board",
+        header { class: if phone { "bw-head bw-head-phone" } else { "bw-head" },
+            button { class: "bw-back", r#type: "button", title: "The board's channels and spaces", "aria-label": "Open the board's nav",
+                onclick: move |_| nav.open(),
                 span { class: "bw-back-icon", Icon { paths: icon::CHEVRON_RIGHT, size: 18 } }
             }
             div { class: "bw-crumbs", {children} }

@@ -123,6 +123,14 @@
   addEventListener('touchend', release, { passive: true });
   addEventListener('touchcancel', release, { passive: true });
 
+  // A link tapped in a board's nav: close the nav onto what it opens. A new
+  // page closes it anyway; this is for the one that's open already.
+  addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('.bw[data-view="nav"] .bw-side a[href]')) {
+      window.shSwipeSend('close');
+    }
+  });
+
   // Called by Rust once the next screen has rendered: slide it in from the
   // side the finger came from.
   window.shSwipeArrived = () => {

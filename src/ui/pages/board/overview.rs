@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    BoardCtx,
+    BoardCtx, PaneHeader,
     meetings::ComingUp,
     space::{SpaceIcon, space_route},
     space_dialog, use_board,
@@ -41,6 +41,13 @@ pub fn BoardPage(id: Uuid) -> Element {
     let ctx = use_board();
     let board = ctx.board.read().clone();
     rsx! {
+        // Phones only: elsewhere the side panel is right there.
+        PaneHeader { phone: true,
+            span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
+                Icon { paths: icon::HOME, size: 16 }
+                span { class: "wk-crumb-label", "Overview" }
+            }
+        }
         div { class: "bw-scroll",
             div { class: "board-page", BoardView { key: "{id}", board } }
         }

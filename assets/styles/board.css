@@ -294,6 +294,7 @@ button.bw-tree-toggle:hover { background: color-mix(in srgb, var(--text) 7%, tra
 .bw-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
 .bw-head { flex: none; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 20px; border-bottom: 1px solid var(--border); }
 .bw-back { display: none; }
+.bw-head-phone { display: none; }
 .bw-crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; }
 .bw-crumbs .icon { flex: none; color: var(--muted); }
 .bw-crumbs a:hover { color: var(--text); text-decoration: underline; }
@@ -304,13 +305,13 @@ button.bw-tree-toggle:hover { background: color-mix(in srgb, var(--text) 7%, tra
 .bw-scroll { flex: 1; min-height: 0; overflow: auto; }
 .bw-scroll > .board-page { padding: 24px 20px 48px; }
 
-/* Phones: one thing at a time. The overview is the board's nav: its top
-   bar, the side panel above the overview, and the Discover | Boards switch.
-   Anything else open (a channel, a space, a page) gets the whole screen:
-   only its own header, with the way back to the nav on the left and
-   Messages and the inbox on the right, and no switch along the bottom.
-   Swiping moves between them (ui::swipes). The window scrolls rather than
-   each pane. */
+/* Phones: one thing at a time. What's open (the overview, a channel, a
+   space, a page) gets the whole screen: only its own header, with the way
+   to the board's nav on the left and Messages and the inbox on the right,
+   and no switch along the bottom. The nav (data-view="nav", ui::swipes) is
+   the side panel instead of it, what's open lit up, with the board's top
+   bar and the Discover | Boards switch. Swiping moves between them. The
+   window scrolls rather than each pane. */
 @media (max-width: 720px) {
   body:has(.bw[data-view="pane"]) {
     /* What the bars' heights feed: sticky offsets, full-height panes, the
@@ -332,11 +333,14 @@ button.bw-tree-toggle:hover { background: color-mix(in srgb, var(--text) 7%, tra
   .bw-inbox { display: flex; align-items: center; gap: 2px; flex: none; }
   .bw { display: block; height: auto; }
   .bw[data-view="pane"] .bw-side { display: none; }
+  .bw[data-view="pane"] .bw-head-phone { display: flex; }
+  .bw[data-view="nav"] .bw-main { display: none; }
+  .bw[data-view="nav"] .bw-side { min-height: calc(100dvh - var(--topbar-h) - var(--spacebar-h)); border-bottom: none; }
   .bw-side { border-right: none; border-bottom: 1px solid var(--border); }
   .bw-side-scroll { overflow: visible; }
   .bw-main { overflow: visible; min-height: calc(100dvh - var(--topbar-h) - var(--spacebar-h)); }
   .bw-head { padding: 0 12px 0 4px; gap: 6px; }
-  .bw-back { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-sm); color: var(--muted); }
+  .bw-back { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: none; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; }
   .bw-back:hover { background: var(--layer-hover); color: var(--text); }
   .bw-back-icon { display: flex; transform: rotate(180deg); }
   .bw-scroll { overflow: visible; }

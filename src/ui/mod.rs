@@ -238,15 +238,16 @@ impl Route {
         Route::Feed { query: FeedQuery::default() }
     }
 
-    /// Whether this page is somewhere in a board worth coming back to: a
-    /// channel, a space, a page, a deck, a diagram or a presentation. Not the
-    /// overview (where the side panel is), settings, the trash, history, a
-    /// study session or presenting.
+    /// Whether this page is somewhere in a board worth coming back to: the
+    /// overview, a channel, a space, a page, a deck, a diagram or a
+    /// presentation. Not settings, the trash, history, a study session or
+    /// presenting.
     /// Opening one records it (`MyBoardsState::placed`), and `/` and the
     /// Boards switch go back to it.
     fn is_place(&self) -> bool {
         match self {
-            Route::TextChannel { .. }
+            Route::BoardPage { .. }
+            | Route::TextChannel { .. }
             | Route::VoiceChannel { .. }
             | Route::MeetingsPage { .. }
             | Route::SpacePage { .. }
@@ -256,8 +257,7 @@ impl Route {
             | Route::DeckPage { .. }
             | Route::DiagramPage { .. }
             | Route::PresentationPage { .. } => true,
-            Route::BoardPage { .. }
-            | Route::BoardSettingsPage { .. }
+            Route::BoardSettingsPage { .. }
             | Route::LegacyItems { .. }
             | Route::LegacyPages { .. }
             | Route::Trash { .. }
@@ -480,8 +480,13 @@ mod tests {
         let page = format!("/boards/{board}/pages/{}", Uuid::new_v4());
         assert_eq!(board_place(board, &page), Some(page));
 
-        // The overview, settings and the like aren't places.
-        assert_eq!(board_place(board, &format!("/boards/{board}")), None);
+        // The overview, as the router writes it (with the slash) however
+        // it's sent.
+        let overview = format!("/boards/{board}/");
+        assert_eq!(board_place(board, &format!("/boards/{board}")), Some(overview.clone()));
+        assert_eq!(board_place(board, &overview), Some(overview));
+
+        // Settings and the like aren't places.
         assert_eq!(board_place(board, &format!("/boards/{board}/settings?tab=")), None);
         assert_eq!(board_place(board, &format!("/boards/{board}/trash")), None);
         // Another board's, pages outside boards, and other sites never are.
