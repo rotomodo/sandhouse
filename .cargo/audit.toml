@@ -39,4 +39,24 @@ ignore = [
     # dioxus-server 0.7.10 can't take (it wants ^0.16); drop this once
     # we're on a dioxus that depends on lru 0.18.2 or later.
     "RUSTSEC-2026-0253",
+    # The next four come in only through dioxus-desktop's webview (wry), on
+    # platforms we don't ship: the server, the wasm bundle and the iOS /
+    # macOS apps contain none of them (`cargo tree -i <crate> --target
+    # <triple>` with each build's features). wry 0.53 pins them
+    # (kuchikiki =0.8.8-speedreader, gtk 0.18), so no update within
+    # dioxus 0.7 drops them; re-check when moving to dioxus 0.8.
+    #
+    # fxhash unmaintained (a warning, not a bug): via kuchikiki -> selectors,
+    # Android builds only.
+    "RUSTSEC-2025-0057",
+    # rand 0.7.3 unsound with a custom logger: a build-time dependency of
+    # selectors (phf_codegen), so it runs in the compiler, never in the app,
+    # and only for Android builds.
+    "RUSTSEC-2026-0097",
+    # glib 0.18 `VariantStrIter` unsound: via gtk, the Linux desktop build's
+    # webview toolkit. We don't ship a Linux app.
+    "RUSTSEC-2024-0429",
+    # proc-macro-error unmaintained: a compile-time macro crate for glib's
+    # macros, same Linux-only path as above.
+    "RUSTSEC-2024-0370",
 ]
