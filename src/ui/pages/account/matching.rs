@@ -49,7 +49,8 @@ fn MatchForm(card: MatchProfile, filters: MatchFilters, verified: bool) -> Eleme
     let mut saved = use_signal(|| false);
     let save = use_mutation();
     let student = card.member == Some(Member::Student);
-    let has_school = !card.school.is_empty();
+    let school = card.school.clone();
+    let has_school = !school.is_empty();
 
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
