@@ -210,6 +210,7 @@ pub(super) fn SlidesEditor(board: Uuid, presentation: Presentation, can_edit: bo
                 span { class: "sl-toolbar-gap" }
                 button { class: "button button-ghost button-small", r#type: "button", disabled: empty,
                     title: "Open your notes, the next slide and a timer in a window of their own, and present here",
+                    "aria-label": "Presenter view",
                     onclick: move |_| {
                         let (audience, presenter) = (audience.clone(), presenter.clone());
                         spawn(async move {
@@ -220,7 +221,8 @@ pub(super) fn SlidesEditor(board: Uuid, presentation: Presentation, can_edit: bo
                         });
                     },
                     Icon { paths: icon::NOTES, size: 14 }
-                    "Presenter view"
+                    // Just the icon on phones (slides.css).
+                    span { class: "sl-toolbar-label", "Presenter view" }
                 }
                 button { class: "button button-primary button-small", r#type: "button", disabled: empty,
                     onclick: {

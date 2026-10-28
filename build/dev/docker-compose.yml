@@ -45,6 +45,12 @@ services:
     image: ant/app:dev
     container_name: ant_dev_app
     restart: unless-stopped
+    # dx and the server log a lot at debug; keep the last 150 MB, not all.
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     depends_on:
       db:
         condition: service_healthy

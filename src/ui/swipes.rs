@@ -7,9 +7,10 @@
 //! 3. Messages.
 //! 4. The inbox.
 //!
-//! The nav isn't a page of its own: it's the side panel over whatever's
-//! open, so it can show where you are, and it closes again when you open
-//! something (or the same thing) from it.
+//! The nav isn't a page of its own: it's a drawer under whatever's open
+//! (board.css), so it can show where you are, and it closes again when you
+//! open something (or the same thing) from it. The finger drags the drawer
+//! itself, in `swipes.js`, which says "open" or "close" once it's at rest.
 //!
 //! The finger drags the screens like pages: moving right shows the one to
 //! the left. From what's open that's the board's nav (as its back arrow
@@ -81,8 +82,13 @@ pub(crate) fn use_swipes(boards: MyBoardsState) {
                 let finger = match way.as_str() {
                     "left" => Finger::Left,
                     "right" => Finger::Right,
-                    // A link in the nav tapped: what it opens fills the
-                    // screen, even when it's what was open already.
+                    // The drawer dragged open, or shut (or a link in it
+                    // tapped: what it opens fills the screen, even when
+                    // it's what was open already).
+                    "open" => {
+                        nav.open();
+                        continue;
+                    }
                     "close" => {
                         nav.close();
                         continue;
@@ -90,7 +96,10 @@ pub(crate) fn use_swipes(boards: MyBoardsState) {
                     _ => continue,
                 };
                 let here = router().current::<Route>();
-                match next(&here, *nav.0.peek(), finger, || main(boards)) {
+                // Read before the match: a borrow in its head would last
+                // through the arms, which write to it.
+                let open = *nav.0.peek();
+                match next(&here, open, finger, || main(boards)) {
                     Some(Move::To(to)) => {
                         navigator().push(to);
                     }

@@ -6,6 +6,8 @@ It's a social site, not a SaaS product. There's no landing page: you arrive in a
 # Start
 To start the dev application run the `./build.sh all` script and visit http://localhost:8035
 
+Give Docker at least 12 GB of memory (Docker Desktop → Settings → Resources). At 8 GB, the app container's builds get killed for memory (the server, wasm-bindgen and `dx` peak together), and every change then fails with `Build failed: Failed to write executable … No such file or directory`.
+
 ## Database
 I'll start with a Postgres database with the pgvector extension to embed posts as vectors for similarity search while maintaining the relational data necessary for user activity.
 

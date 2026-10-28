@@ -307,39 +307,82 @@ button.bw-tree-toggle:hover { background: color-mix(in srgb, var(--text) 7%, tra
 
 /* Phones: one thing at a time. What's open (the overview, a channel, a
    space, a page) gets the whole screen: only its own header, with the way
-   to the board's nav on the left and Messages and the inbox on the right,
-   and no switch along the bottom. The nav (data-view="nav", ui::swipes) is
-   the side panel instead of it, what's open lit up, with the board's top
-   bar and the Discover | Boards switch. Swiping moves between them. The
-   window scrolls rather than each pane. */
+   to the board's nav on the left and Messages and the inbox on the right.
+   The window scrolls it, rather than it scrolling itself.
+   The nav is a drawer under it, as Slack's and Discord's apps have: the
+   board's top bar, the side panel with what's open lit up, and the
+   Discover | Boards switch, fixed in place. Opening it (data-view="nav",
+   ui::swipes) slides what's open off to the right; swiping drags it there
+   with the finger (swipes.js, which marks the body .sh-drawer while it
+   does, so both show). Ionic's iOS menu curve. */
 @media (max-width: 720px) {
-  body:has(.bw[data-view="pane"]) {
+  body:has(.bw) {
     /* What the bars' heights feed: sticky offsets, full-height panes, the
-       channel composer's spot above the switch. */
+       channel composer's spot. The pane covers the bars, so only the status
+       bar strip and the home indicator's. */
     --topbar-h: calc(44px + var(--safe-top));
     --spacebar-h: var(--safe-bottom);
+    --drawer-ease: cubic-bezier(0.32, 0.72, 0, 1);
   }
-  body:has(.bw[data-view="pane"]) .topbar-board,
-  body:has(.bw[data-view="pane"]) .spacebar { display: none; }
-  /* Its header is inside it now, so only the status bar strip and the
-     home indicator come off the screen's height. */
-  .bw[data-view="pane"] .bw-main { min-height: calc(100dvh - var(--safe-top) - var(--safe-bottom)); }
-  .bw[data-view="pane"] .bw-head {
+  .bw { display: block; height: auto; overflow-x: clip; }
+
+  /* The drawer: fixed, under what's open. */
+  body:has(.bw) .topbar-board {
+    position: fixed;
+    top: var(--safe-top);
+    left: 0;
+    right: 0;
+    z-index: 4;
+    height: 58px;
+    margin: 0;
+    padding-block: 0;
+  }
+  body:has(.bw) .spacebar { z-index: 4; height: calc(60px + var(--safe-bottom)); }
+  .bw-side {
+    position: fixed;
+    top: calc(58px + var(--safe-top));
+    bottom: calc(60px + var(--safe-bottom));
+    left: 0;
+    right: 0;
+    z-index: 4;
+    border: none;
+  }
+  .bw-side-scroll { overscroll-behavior: contain; }
+
+  /* What's open: on top, covering the drawer. */
+  .bw-main {
+    position: relative;
+    z-index: 5;
+    overflow: visible;
+    min-height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
+    box-shadow: -12px 0 32px rgb(0 0 0 / 0.18);
+  }
+
+  /* Each at rest, and how it gets there when it isn't the finger moving it.
+     What's hidden waits for the slide to finish before going. */
+  .bw-main,
+  .bw-side,
+  body:has(.bw) :is(.topbar-board, .spacebar) {
+    transition: transform 300ms var(--drawer-ease), visibility 0s;
+  }
+  .bw[data-view="nav"] .bw-main { transform: translateX(100%); }
+  body:has(.bw[data-view="pane"]) :is(.bw-side, .topbar-board, .spacebar) { transform: translateX(-30%); }
+  body:not(.sh-drawer) .bw[data-view="nav"] .bw-main,
+  body:not(.sh-drawer):has(.bw[data-view="pane"]) :is(.bw-side, .topbar-board, .spacebar) {
+    visibility: hidden;
+    transition-delay: 0s, 300ms;
+  }
+
+  .bw-head {
     position: sticky;
     top: var(--safe-top);
     z-index: 10;
+    padding: 0 12px 0 4px;
+    gap: 6px;
     background: var(--bg);
   }
+  .bw-head-phone { display: flex; }
   .bw-inbox { display: flex; align-items: center; gap: 2px; flex: none; }
-  .bw { display: block; height: auto; }
-  .bw[data-view="pane"] .bw-side { display: none; }
-  .bw[data-view="pane"] .bw-head-phone { display: flex; }
-  .bw[data-view="nav"] .bw-main { display: none; }
-  .bw[data-view="nav"] .bw-side { min-height: calc(100dvh - var(--topbar-h) - var(--spacebar-h)); border-bottom: none; }
-  .bw-side { border-right: none; border-bottom: 1px solid var(--border); }
-  .bw-side-scroll { overflow: visible; }
-  .bw-main { overflow: visible; min-height: calc(100dvh - var(--topbar-h) - var(--spacebar-h)); }
-  .bw-head { padding: 0 12px 0 4px; gap: 6px; }
   .bw-back { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: none; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; }
   .bw-back:hover { background: var(--layer-hover); color: var(--text); }
   .bw-back-icon { display: flex; transform: rotate(180deg); }
