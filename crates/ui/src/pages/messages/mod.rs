@@ -29,16 +29,21 @@ use friends::FriendsSection;
 pub use new::NewMessage;
 pub use thread::Thread;
 
-use models::conversation::{ConversationSummary, Folder};
+use models::{
+    conversation::{ConversationSummary, Folder},
+    gateway::Topic,
+};
 use crate::{
     Route,
     components::{Avatar, LoadError, Loading, Redirect, RequireSignIn, ScreenBar, TopBar, ago},
     error_text,
+    gateway::use_topic,
     shell::{use_me, use_my_boards},
-    sleep,
 };
 
-/// How often the list checks for new messages, in milliseconds.
+/// How often the list checks for new messages while the gateway isn't
+/// saying (a new message, read or request changes your badges: `Inbox`),
+/// in milliseconds.
 const LIST_POLL_MS: u32 = 10_000;
 
 /// The signed-in user's conversations, shared by the list and the page on
@@ -136,9 +141,10 @@ fn MessagesPlaceholder(children: Element) -> Element {
 fn MessagesShell(me: Uuid, initial: Vec<ConversationSummary>) -> Element {
     let list = use_signal(|| initial);
     let inbox = use_context_provider(|| InboxState { me, list });
+    let news = use_topic(Topic::Inbox(me));
     use_future(move || async move {
         loop {
-            sleep(LIST_POLL_MS).await;
+            news.changed(LIST_POLL_MS).await;
             inbox.refresh();
         }
     });
@@ -275,9 +281,10 @@ fn InboxRow(summary: ConversationSummary, me: Uuid, active: bool) -> Element {
 pub(crate) fn MessagesPanel() -> Element {
     let me = use_me().map(|user| user.id);
     let mut loaded = use_resource(|| async { api::conversations::list_conversations().await.map_err(|err| error_text(&err)) });
+    let news = use_topic(me.map(Topic::Inbox));
     use_future(move || async move {
         loop {
-            sleep(LIST_POLL_MS).await;
+            news.changed(LIST_POLL_MS).await;
             loaded.restart();
         }
     });

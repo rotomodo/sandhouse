@@ -100,7 +100,7 @@ Which topic (`models::gateway::Topic`):
 | A direct message thread | `Conversation(conversation id)` |
 | The board's side panel: channels, spaces, unread, who's in voice | `BoardNav(board id)` |
 | A space's contents: work items, an app's data | `Space(space id)` |
-| Your badge counts | `Inbox(your user id)` |
+| Your badge counts, or your list of conversations | `Inbox(your user id)` |
 
 Something none of them covers needs a new topic, and the server to publish
 it, before its page can stop polling.

@@ -76,5 +76,8 @@ trigger's `WHEN` lists the column.
   everyone on the board; it catches up on the safety poll.
 - **Being active, and dropping out of voice by timeout**, change nothing in
   the database, so they show on the next nav fetch, not at once.
+- **Voice presence over the gateway**: being in a voice channel is still a
+  heartbeat (`voice_heartbeat`), and being active still a nav fetch. Both
+  could ride the gateway's connection instead.
 - The gateway runs inside the app for now. A separate `gateway` service
   (its own binary and container) is step 4 of the system design.
