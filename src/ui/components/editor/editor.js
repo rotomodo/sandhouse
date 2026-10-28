@@ -15,7 +15,10 @@ let menuOpen = false;
 const grows = !(window.CSS && CSS.supports("field-sizing", "content"));
 
 const input = (el) => el && el.classList && el.classList.contains("le-input") && root.contains(el) ? el : null;
+// A box in a table's grid (TableGrid in mod.rs).
+const cell = (el) => el && el.classList && el.classList.contains("le-cell") && root.contains(el) ? el : null;
 const keyOf = (el) => Number(el.closest("[data-key]").dataset.key);
+const cellOf = (el) => ({ key: keyOf(el), row: Number(el.dataset.row), col: Number(el.dataset.col) });
 
 function grow(el) {
   if (!grows || !el) return;
@@ -46,6 +49,11 @@ function caretXY(ta, pos) {
 }
 
 root.addEventListener("keydown", (e) => {
+  const c = cell(e.target);
+  if (c) {
+    cellKey(e, c);
+    return;
+  }
   const ta = input(e.target);
   if (!ta || e.isComposing) return;
   const key = keyOf(ta);
@@ -104,7 +112,47 @@ root.addEventListener("keydown", (e) => {
   }
 }, true);
 
+// Keys in a table's cell: round the grid like a sheet. Tab and Shift+Tab
+// go along, Enter and Shift+Enter down and up, the arrows to the next
+// cell at the text's ends. Rust says where that is (Dir in mod.rs).
+function cellKey(e, c) {
+  if (e.isComposing) return;
+  const [start, end] = [c.selectionStart, c.selectionEnd];
+  const collapsed = start === end;
+  const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+  const mods = e.altKey || e.ctrlKey || e.metaKey;
+  if (menuOpen && ["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"].includes(e.key)) {
+    e.preventDefault();
+    send({ t: "menu_key", key: e.key });
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.length === 1 && "bike".includes(e.key.toLowerCase())) {
+    e.preventDefault();
+    send({ t: "cell_format", ...cellOf(c), value: c.value, letter: e.key.toLowerCase(), start, end });
+    return;
+  }
+  if (e.key === "Escape") {
+    e.preventDefault();
+    send({ t: "escape" });
+    return;
+  }
+  let dir = null;
+  if (e.key === "Tab" && !mods) dir = e.shiftKey ? "prev" : "next";
+  else if (e.key === "Enter" && !mods) dir = e.shiftKey ? "up" : "enter";
+  else if (e.key === "ArrowUp" && plain) dir = "up";
+  else if (e.key === "ArrowDown" && plain) dir = "down";
+  else if (e.key === "ArrowLeft" && plain && collapsed && start === 0) dir = "left";
+  else if (e.key === "ArrowRight" && plain && collapsed && end === c.value.length) dir = "right";
+  if (!dir) return;
+  e.preventDefault();
+  send({ t: "cell_key", ...cellOf(c), value: c.value, dir });
+}
+
 root.addEventListener("input", (e) => {
+  if (cell(e.target)) {
+    grow(e.target);
+    return;
+  }
   const ta = input(e.target);
   if (!ta) return;
   grow(ta);
@@ -121,6 +169,14 @@ root.addEventListener("input", (e) => {
 // Right-click on selected text: the formatting menu, instead of the
 // browser's.
 root.addEventListener("contextmenu", (e) => {
+  // In a table's cell: the table's menu, or with text selected, formatting.
+  const c = cell(e.target);
+  if (c) {
+    e.preventDefault();
+    const box = c.closest(".le-block").getBoundingClientRect();
+    send({ t: "cell_context", ...cellOf(c), value: c.value, start: c.selectionStart, end: c.selectionEnd, x: e.clientX - box.left, y: e.clientY - box.top });
+    return;
+  }
   const ta = input(e.target);
   if (!ta) {
     contextRendered(e);
@@ -137,7 +193,16 @@ root.addEventListener("contextmenu", (e) => {
 function contextRendered(e) {
   const shown = e.target.closest && e.target.closest(".le-rendered");
   const sel = window.getSelection();
-  if (!shown || !root.contains(shown) || !sel || sel.isCollapsed || sel.rangeCount === 0) return;
+  if (!shown || !root.contains(shown)) return;
+  // A rendered table's cell, nothing selected: the grid, with its menu.
+  const at = renderedCell(shown, e.target);
+  if (at && (!sel || sel.isCollapsed)) {
+    e.preventDefault();
+    const box = shown.parentElement.getBoundingClientRect();
+    send({ t: "cell_menu", key: keyOf(shown), row: at[0], col: at[1], x: e.clientX - box.left, y: e.clientY - box.top });
+    return;
+  }
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
   const range = sel.getRangeAt(0);
   if (!shown.contains(range.startContainer) || !shown.contains(range.endContainer)) return;
   const selected = range.toString();
@@ -151,9 +216,18 @@ function contextRendered(e) {
   send({ t: "context_rendered", key: keyOf(shown), before: head.toString(), selected, rendered: shown.textContent, x: e.clientX - box.left, y: e.clientY - box.top });
 }
 
+// The [row, col] of the cell `target` is in, when `shown` is a table (the
+// header row is 0), or null.
+function renderedCell(shown, target) {
+  const td = target.closest && target.closest("td, th");
+  const table = td && td.closest("table");
+  if (!table || table.parentElement !== shown) return null;
+  return [Array.prototype.indexOf.call(table.rows, td.parentElement), td.cellIndex];
+}
+
 // A click on rendered text: edit that block, with the cursor about where
-// the click was. Not for links, boxes and buttons, or after selecting text
-// to copy it.
+// the click was (in a table, that cell). Not for links, boxes and buttons,
+// or after selecting text to copy it.
 root.addEventListener("click", (e) => {
   const shown = e.target.closest && e.target.closest(".le-rendered");
   if (!shown || !root.contains(shown) || e.target.closest("a, input, button, summary")) return;
@@ -174,7 +248,7 @@ root.addEventListener("click", (e) => {
     range.setEnd(node, offset);
     before = range.toString();
   }
-  send({ t: "click", key: keyOf(shown), before, rendered: shown.textContent });
+  send({ t: "click", key: keyOf(shown), before, rendered: shown.textContent, cell: renderedCell(shown, e.target) });
 });
 
 // Focus leaving the editor altogether (menus keep it, see mousedown in
@@ -188,13 +262,14 @@ document.addEventListener("mousedown", (e) => {
   if (menuOpen && !(e.target.closest && e.target.closest(".le-menu, .le-plus"))) send({ t: "dismiss" });
 }, true);
 
-// Focuses block `key`'s text box once it's drawn with the text Rust has
-// (`len` units: a box whose text was just changed shows the old text for a
-// frame), then selects `start..end`.
-function focusBlock(key, start, end, len, tries) {
-  const ta = document.getElementById(`${init.id}-b${key}`);
+// Focuses block `key`'s text box (or `cell`, [row, col], in its grid) once
+// it's drawn with the text Rust has (`len` units: a box whose text was just
+// changed shows the old text for a frame), then selects `start..end`.
+function focusBlock({ key, cell, start, end, len }, tries) {
+  const id = cell ? `${init.id}-b${key}-r${cell[0]}-c${cell[1]}` : `${init.id}-b${key}`;
+  const ta = document.getElementById(id);
   if (!ta || (ta.value.length !== len && tries < 30)) {
-    if (tries < 30) requestAnimationFrame(() => focusBlock(key, start, end, len, tries + 1));
+    if (tries < 30) requestAnimationFrame(() => focusBlock({ key, cell, start, end, len }, tries + 1));
     return;
   }
   ta.focus({ preventScroll: true });
@@ -206,7 +281,7 @@ function focusBlock(key, start, end, len, tries) {
 
 while (true) {
   const msg = await dioxus.recv();
-  if (msg.t === "focus") focusBlock(msg.key, msg.start, msg.end, msg.len, 0);
+  if (msg.t === "focus") focusBlock(msg, 0);
   else if (msg.t === "menu") {
     menuOpen = msg.open;
     if (menuOpen) requestAnimationFrame(() => root.querySelector(".le-menu-item-on")?.scrollIntoView({ block: "nearest" }));

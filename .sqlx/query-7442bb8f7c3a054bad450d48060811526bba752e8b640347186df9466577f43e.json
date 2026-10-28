@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO presentations (board_id, space_id, title, doc, created_by, updated_by, position)\n         SELECT $1, $2, $3, $4, $5, $5,\n                (SELECT COALESCE(max(position), -1) + 1 FROM presentations WHERE space_id = $2)\n         WHERE EXISTS (SELECT 1 FROM spaces\n                       WHERE id = $2 AND board_id = $1 AND kind = 'slides' AND trashed_at IS NULL)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Jsonb",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7442bb8f7c3a054bad450d48060811526bba752e8b640347186df9466577f43e"
+}

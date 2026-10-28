@@ -18,7 +18,7 @@ A role is a set of these permissions:
 
 **Content**
 
-- **Edit content**: add and change pages, work items, decks, cards, diagrams and a custom app's data.
+- **Edit content**: add and change pages, work items, decks, cards, diagrams, presentations and a custom app's data.
 - **Manage spaces**: add, rename and reorder project spaces, and write custom apps.
 - **Schedule meetings**
 - **Delete content**: move things to the trash, restore them, and delete them for good.

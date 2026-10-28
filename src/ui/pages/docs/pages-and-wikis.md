@@ -10,6 +10,7 @@ Pages are written in Markdown, but you don't need to know it. Each block shows f
 - Select text and right-click to format it.
 - Shortcuts: Ctrl/Cmd+B for bold, I for italic, K for a link, E for an equation.
 - Enter starts a new block. Shift+Enter starts a new line in the same block.
+- Tables: **/table** makes one, and clicking a table opens it as a grid to type in, like a spreadsheet. Tab and Enter move between cells, the **+** on the right adds a column and the one below adds a row, and right-click a cell to add or delete rows and columns. **Edit as Markdown** in that menu shows the table's text instead.
 - Equations: `$E = mc^2$` in a line, or `$$…$$` on a line of its own.
 - Pictures: paste an `https://` link to one as Markdown, `![what it shows](https://…)`. Pages don't take uploads yet.
 

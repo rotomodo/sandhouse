@@ -112,6 +112,13 @@ const ARTICLES: &[Article] = &[
         body: include_str!("diagrams.md"),
     },
     Article {
+        slug: "slides",
+        title: "Slides",
+        summary: "Make presentations together, present them full screen with speaker notes, and let the board follow along live.",
+        section: Section::Spaces,
+        body: include_str!("slides.md"),
+    },
+    Article {
         slug: "custom-apps",
         title: "Custom apps",
         summary: "Give a board a small app of its own, written in HTML by you or an AI assistant.",

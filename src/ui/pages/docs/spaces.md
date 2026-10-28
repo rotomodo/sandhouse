@@ -9,6 +9,7 @@ A board's work lives in its project spaces. A board starts with none: add the ki
 | **Wiki** | In-depth pages that link to each other, and can be made public. See [[Pages and wikis]]. |
 | **Study** | Flash card decks, quizzes and notes to learn from together. See [[Study spaces]]. |
 | **Diagrams** | Flowcharts, maps and sketches: boxes and arrows, drawn together. See [[Diagrams]]. |
+| **Slides** | Presentations to make together, then present, with the board following along. See [[Slides]]. |
 | **Custom app** | A small app of your own, written in HTML, or by an AI assistant. See [[Custom apps]]. |
 
 ## Add one

@@ -48,7 +48,7 @@ Everyone answers **Are you going?** with **Going**, **Maybe** or **Can't go**. M
 
 ## The trash
 
-Spaces, pages, decks, diagrams and work items you move to the trash wait in **Trash** (in the side panel) until someone puts them back with **Restore** or removes them with **Delete for good**. You can also drag something onto **Trash** to move it there. Only roles with **Delete content** (editors and up, by default) see the trash.
+Spaces, pages, decks, diagrams, presentations and work items you move to the trash wait in **Trash** (in the side panel) until someone puts them back with **Restore** or removes them with **Delete for good**. You can also drag something onto **Trash** to move it there. Only roles with **Delete content** (editors and up, by default) see the trash.
 
 ## Posting about it
 

@@ -7,6 +7,7 @@ use crate::{post, space_of, user, without_username};
 use ant::models::{
     diagram::DiagramDoc,
     post::PostKind,
+    slides::SlideDoc,
     space::SpaceKind,
     work_item::{WorkItemInput, WorkItemState},
 };

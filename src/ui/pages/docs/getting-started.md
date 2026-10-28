@@ -1,4 +1,4 @@
-SandHouse is where people find others to build things with, and then build them together. You post what you're working on, find people on **Discover**, and work together on a **board**: a shared space with chat, voice, meetings, and project spaces for notes, tasks, wikis, flash cards, diagrams and small apps.
+SandHouse is where people find others to build things with, and then build them together. You post what you're working on, find people on **Discover**, and work together on a **board**: a shared space with chat, voice, meetings, and project spaces for notes, tasks, wikis, flash cards, diagrams, slides and small apps.
 
 ## Make an account
 

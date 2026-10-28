@@ -69,6 +69,63 @@
   .le-block-on > .le-plus { opacity: 1; }
 }
 
+/* A table being written, as a grid (TableGrid): a box per cell, drawn
+   like the rendered table (markdown.css) so a click doesn't move it, with
+   a + down its right for a column and along its foot for a row. */
+.le-grid {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) 22px;
+  grid-template-rows: auto 22px;
+  gap: 4px;
+  max-width: 100%;
+}
+.le-grid-scroll { min-width: 0; overflow-x: auto; }
+.le-table { border-collapse: collapse; }
+.le-table th, .le-table td { padding: 0; border: 1px solid var(--border-strong); vertical-align: top; }
+.le-table th { background: var(--layer); }
+.le-cell {
+  display: block;
+  box-sizing: border-box;
+  width: 10em;
+  min-width: 100%;
+  max-width: 24em;
+  margin: 0;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.6;
+}
+/* Where the browser can size a box to its text, cells fit what's in them. */
+@supports (field-sizing: content) { .le-cell { width: auto; min-width: max(100%, 5em); } }
+.le-table th .le-cell { font-weight: 600; }
+.le-cell:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+.le-grid-add {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--placeholder);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 100ms ease-out;
+}
+.le-grid-add-col { grid-column: 2; grid-row: 1; }
+.le-grid-add-row { grid-column: 1; grid-row: 2; }
+.le-grid:hover .le-grid-add, .le-grid:focus-within .le-grid-add { opacity: 1; }
+.le-grid-add:hover { background: var(--layer-hover); color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .le-grid-add { transition: none; } }
+@media (hover: none) { .le-grid-add { opacity: 1; } }
+
 /* A click below the text writes on at the end. */
 .le-tail { min-height: 96px; cursor: text; }
 

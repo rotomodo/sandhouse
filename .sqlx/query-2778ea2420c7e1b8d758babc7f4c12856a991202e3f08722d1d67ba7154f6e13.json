@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE presentations p SET title = $3\n         WHERE p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL\n           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = p.space_id AND s.trashed_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2778ea2420c7e1b8d758babc7f4c12856a991202e3f08722d1d67ba7154f6e13"
+}

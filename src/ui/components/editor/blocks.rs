@@ -1,6 +1,7 @@
 //! The editor's document model: Markdown cut into blocks (a paragraph, a
 //! heading, a list, a table, an equation…), each edited on its own as
-//! plain Markdown and shown rendered otherwise. The text saved is the
+//! plain Markdown (or a table as a grid of cells, `super::table`) and
+//! shown rendered otherwise. The text saved is the
 //! blocks with a blank line between, so a page reads the same in any other
 //! Markdown viewer.
 //!
@@ -9,7 +10,10 @@
 
 use pulldown_cmark::{Event, Parser};
 
-use super::format::{LineKind, line_span, list_prefix, numbered_prefix, task_prefix};
+use super::{
+    format::{LineKind, line_span, list_prefix, numbered_prefix, task_prefix},
+    table::NEW,
+};
 use crate::models::wiki::MARKDOWN;
 
 /// `source` cut into its top-level blocks, each trimmed of the blank lines
@@ -284,6 +288,8 @@ pub enum Action {
     /// A block of its own, with `select` (bytes) selected or the cursor
     /// there.
     Block { text: &'static str, select: (usize, usize) },
+    /// A new table (`table::NEW`), opened as a grid.
+    Table,
     Divider,
 }
 
@@ -304,12 +310,7 @@ pub const COMMANDS: &[Command] = &[
     Command { label: "Inline equation", hint: "$x$", keywords: "math latex formula tex", action: Action::Wrap { mark: "$", placeholder: "x^2" } },
     Command { label: "Block equation", hint: "$$", keywords: "math latex formula tex display", action: Action::Block { text: "$$\n\n$$", select: (3, 3) } },
     Command { label: "Code block", hint: "```", keywords: "pre snippet program", action: Action::Block { text: "```\n\n```", select: (4, 4) } },
-    Command {
-        label: "Table",
-        hint: "| a | b |",
-        keywords: "grid columns rows",
-        action: Action::Block { text: "| Column | Column |\n| --- | --- |\n|  |  |", select: (2, 8) },
-    },
+    Command { label: "Table", hint: "| a | b |", keywords: "grid columns rows sheet", action: Action::Table },
     Command { label: "Divider", hint: "---", keywords: "rule line separator hr", action: Action::Divider },
 ];
 
@@ -330,13 +331,15 @@ pub fn find(query: &str) -> Vec<&'static Command> {
 
 /// What a command leaves: the block's text and selection, and any blocks
 /// it adds after it, with which of them (0 being the block itself) gets
-/// the cursor, and where.
+/// the cursor, and where. With `grid`, that block is a table to open as
+/// one, at its first cell, and `select` doesn't count.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Applied {
     pub text: String,
     pub after: Vec<String>,
     pub focus: usize,
     pub select: (usize, usize),
+    pub grid: bool,
 }
 
 /// `/command` typed in a block: `text` with the `/` at `slash` and the
@@ -356,11 +359,11 @@ pub fn apply_new(text: &str, command: &Command) -> Applied {
     }
     let mut after = vec![fresh.text];
     after.extend(fresh.after);
-    Applied { text: text.to_owned(), after, focus: fresh.focus + 1, select: fresh.select }
+    Applied { text: text.to_owned(), after, focus: fresh.focus + 1, ..fresh }
 }
 
 fn apply_at(text: &str, at: usize, command: &Command) -> Applied {
-    let here = |text: String, select| Applied { text, after: Vec::new(), focus: 0, select };
+    let here = |text: String, select| Applied { text, after: Vec::new(), focus: 0, select, grid: false };
     match command.action {
         Action::Line(kind) => {
             let (text, caret) = set_line(text, at, kind);
@@ -377,16 +380,21 @@ fn apply_at(text: &str, at: usize, command: &Command) -> Applied {
         }
         Action::Block { text: block, select } if text.trim().is_empty() => here(block.to_owned(), select),
         Action::Block { text: block, select } => {
-            Applied { text: text.trim_end().to_owned(), after: vec![block.to_owned()], focus: 1, select }
+            Applied { text: text.trim_end().to_owned(), after: vec![block.to_owned()], focus: 1, select, grid: false }
+        }
+        Action::Table if text.trim().is_empty() => Applied { grid: true, ..here(NEW.to_owned(), (0, 0)) },
+        Action::Table => {
+            Applied { text: text.trim_end().to_owned(), after: vec![NEW.to_owned()], focus: 1, select: (0, 0), grid: true }
         }
         Action::Divider if text.trim().is_empty() => {
-            Applied { text: "---".to_owned(), after: vec![String::new()], focus: 1, select: (0, 0) }
+            Applied { text: "---".to_owned(), after: vec![String::new()], focus: 1, select: (0, 0), grid: false }
         }
         Action::Divider => Applied {
             text: text.trim_end().to_owned(),
             after: vec!["---".to_owned(), String::new()],
             focus: 2,
             select: (0, 0),
+            grid: false,
         },
     }
 }
@@ -560,8 +568,9 @@ mod tests {
         let a = apply_slash("area /eq", 5, 8, command("Inline equation"));
         assert_eq!((a.text.as_str(), &a.text[a.select.0..a.select.1]), ("area $x^2$", "x^2"));
         let a = apply_slash("/table", 0, 6, command("Table"));
-        assert_eq!(&a.text[a.select.0..a.select.1], "Column");
-        assert!(a.after.is_empty());
+        assert_eq!((a.text.as_str(), a.after.len(), a.grid), (NEW, 0, true));
+        let a = apply_slash("Sizes: /tab", 7, 11, command("Table"));
+        assert_eq!((a.text.as_str(), a.after.as_slice(), a.focus, a.grid), ("Sizes:", [NEW.to_owned()].as_slice(), 1, true));
         // In a block with something in it, a block goes after.
         let a = apply_slash("text /code", 5, 10, command("Code block"));
         assert_eq!((a.text.as_str(), a.after.as_slice(), a.focus), ("text", ["```\n\n```".to_owned()].as_slice(), 1));
@@ -577,5 +586,7 @@ mod tests {
         assert_eq!((a.text.as_str(), a.focus), ("$$\n\n$$", 0));
         let a = apply_new("x", command("Divider"));
         assert_eq!((a.after.as_slice(), a.focus), (["---".to_owned(), String::new()].as_slice(), 2));
+        let a = apply_new("x", command("Table"));
+        assert_eq!((a.after.as_slice(), a.focus, a.grid), ([NEW.to_owned()].as_slice(), 1, true));
     }
 }

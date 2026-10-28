@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE presentations SET trashed_at = NULL, trashed_by = NULL\n         WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "22e418e58e4c7c67e07a1e030cf2009055fe7bbb4fff2b21bd7a118f28059e7b"
+}

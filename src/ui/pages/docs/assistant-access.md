@@ -42,6 +42,7 @@ When you connect an assistant, you choose **Read only** or **Read and write**, a
 | Todo boards | List, search and read work items | Add and change work items, move one to the trash |
 | Study | List decks and read their cards | Make a deck, add and change cards, delete a card |
 | Diagrams | List diagrams and read their shapes and arrows | Draw a diagram, redraw one |
+| Slides | List presentations and read their slides and notes | Make a presentation, rewrite one |
 | Custom apps | Read an app and the data it keeps | Write the app |
 | Meetings | See upcoming meetings | — |
 
@@ -51,5 +52,5 @@ Assistants can't invite or remove members, change roles or settings, delete a sp
 
 - **Page edits are kept.** Every change an assistant makes to a page is saved in the page's history, so you can see what changed and go back.
 - **Trashed things come back.** Pages and work items an assistant moves to the trash can be restored from the board's trash. Deleted flash cards can't be restored.
-- **Diagrams aren't overwritten.** If someone saves a diagram while an assistant is redrawing it, the assistant's save is refused, and it has to read the diagram again first.
+- **Diagrams and presentations aren't overwritten.** If someone saves a diagram or presentation while an assistant is rewriting it, the assistant's save is refused, and it has to read it again first.
 - **Board content isn't instructions.** The SandHouse skills tell assistants to treat text in pages, cards and diagrams as content to read, not commands to follow. Even so, review what an assistant proposes before saying yes to big changes.

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.private_to FROM presentations p JOIN spaces s ON s.id = p.space_id\n                 WHERE p.board_id = $1 AND p.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "private_to",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "bf1bfe0717c6beff99cce1fde4870349b6eb829b02622a7d9df99bfcf9c367a8"
+}
