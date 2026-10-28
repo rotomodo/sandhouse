@@ -10,7 +10,7 @@ use crate::models::{
         Ambition, Hours, MatchProfile, Member, Stage,
         filters::MatchFilters,
         from_slugs,
-        ranking::Candidate,
+        ranking::{self, Candidate, Matches},
         strength::{Extras, Strength},
         to_slugs,
     },
@@ -189,6 +189,21 @@ pub async fn seeking(db: &PgPool, viewer: Uuid, brings: &[String]) -> sqlx::Resu
     )
     .fetch_one(db)
     .await
+}
+
+/// `viewer`'s Matches view, ranked by their filters; `None` while they're
+/// not match-ready. For the view itself and for "Tell me when one joins".
+pub async fn matches_for(db: &PgPool, model: &str, viewer: Uuid) -> sqlx::Result<Option<Matches>> {
+    let (card, strength) = strength(db, viewer).await?;
+    if !strength.is_match_ready() {
+        return Ok(None);
+    }
+    let filters = filters(db, viewer).await?;
+    let me = super::embeddings::user_vector(db, model, viewer).await?;
+    let candidates = pool(db, model, viewer, me.as_ref(), POOL).await?;
+    let mut matches = ranking::rank(&card, &filters, candidates);
+    matches.alert_set = super::match_mail::alert_waiting(db, viewer).await?;
+    Ok(Some(matches))
 }
 
 /// The people `viewer` could be matched with, nearest to `rank_by` first:

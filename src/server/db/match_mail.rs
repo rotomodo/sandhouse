@@ -4,6 +4,8 @@
 
 use sqlx::{PgPool, types::Uuid};
 
+use super::Affects;
+
 /// Reminders go to people who signed up at least this long ago…
 pub const REMIND_AFTER_HOURS: i32 = 48;
 /// …but not so long ago that it's out of the blue.
@@ -88,11 +90,7 @@ pub async fn waiting_alerts(db: &PgPool, limit: i64) -> sqlx::Result<Vec<Recipie
 /// Marks their alert sent. False if someone else (another server) already
 /// did, in which case don't send it.
 pub async fn claim_alert(db: &PgPool, user: Uuid) -> sqlx::Result<bool> {
-    let claimed = sqlx::query!(
-        "UPDATE match_alerts SET notified_at = now() WHERE user_id = $1 AND notified_at IS NULL",
-        user,
-    )
-    .execute(db)
-    .await?;
-    Ok(claimed.rows_affected() == 1)
+    sqlx::query!("UPDATE match_alerts SET notified_at = now() WHERE user_id = $1 AND notified_at IS NULL", user)
+        .one(db)
+        .await
 }
