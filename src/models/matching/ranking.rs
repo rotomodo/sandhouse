@@ -100,7 +100,7 @@ pub fn rank(me: &MatchProfile, pool: Vec<Candidate>) -> Matches {
     let mut more = Vec::new();
     if exact.len() < FEW {
         let names = names(&wanted);
-        let mine = names_of(&me.brings);
+        let mine = names(&me.brings);
         let major = me.major.clone();
         let mut section = |loosened, heading: String, keep: &dyn Fn(&Candidate, &Fit) -> bool| {
             let picked = take(&mut rest, SECTION_LIMIT, keep);
@@ -109,7 +109,7 @@ pub fn rank(me: &MatchProfile, pool: Vec<Candidate>) -> Matches {
                 more.push(Section { loosened, heading, matches });
             }
         };
-        section(Loosened::FurtherOut, format!("{names}, a little further out"), &|_, fit| fit.mutual(me));
+        section(Loosened::FurtherOut, "A good fit, a little further out".to_owned(), &|_, fit| fit.mutual(me));
         section(Loosened::CloseRoles, format!("Roles close to {}", lower_first(&names)), &|_, fit| {
             fit.they_bring.is_empty() && !fit.close.is_empty()
         });
