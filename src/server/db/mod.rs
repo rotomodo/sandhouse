@@ -19,6 +19,7 @@ pub mod friends;
 pub mod inbox;
 pub mod interests;
 pub mod link_sites;
+pub mod match_profiles;
 pub mod meetings;
 pub mod oauth;
 pub mod pages;

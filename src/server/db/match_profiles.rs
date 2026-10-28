@@ -105,7 +105,7 @@ pub async fn save(db: &PgPool, user: Uuid, card: &MatchProfile) -> sqlx::Result<
 /// links.
 pub async fn extras(db: &PgPool, user: Uuid) -> sqlx::Result<Extras> {
     let row = sqlx::query!(
-        r#"SELECT (u.bio IS NOT NULL OR cardinality(i.kinds) > 0 OR cardinality(i.tags) > 0) AS "has_interests!",
+        r#"SELECT (u.bio IS NOT NULL OR COALESCE(cardinality(i.kinds) > 0 OR cardinality(i.tags) > 0, false)) AS "has_interests!",
                   cardinality(u.social_links) > 0 AS "has_links!"
            FROM users u LEFT JOIN user_interests i ON i.user_id = u.id
            WHERE u.id = $1"#,

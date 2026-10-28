@@ -93,8 +93,12 @@ pub struct UserSource {
     /// Their interests (see `db::interests`); empty without any.
     pub kinds: Vec<PostKind>,
     pub tags: Vec<String>,
-    /// The newest of their own, their interests' and their posts'
-    /// `updated_at`.
+    /// From their match card (`db::match_profiles`), as slugs.
+    pub brings: Vec<String>,
+    pub seeks: Vec<String>,
+    pub major: String,
+    /// The newest of their own, their interests', their match card's and
+    /// their posts' `updated_at`.
     pub version: DateTime<Utc>,
     pub content_hash: Option<Vec<u8>>,
 }
@@ -108,16 +112,20 @@ pub async fn stale_users(db: &PgPool, model: &str, limit: i64) -> sqlx::Result<V
         UserSource,
         r#"SELECT u.id, u.bio,
                   COALESCE(i.kinds, '{}') AS "kinds!: Vec<PostKind>", COALESCE(i.tags, '{}') AS "tags!",
+                  COALESCE(m.brings, '{}') AS "brings!", COALESCE(m.seeks, '{}') AS "seeks!",
+                  COALESCE(m.major, '') AS "major!",
                   v.version AS "version!", e.content_hash AS "content_hash?"
            FROM users u
            LEFT JOIN user_interests i ON i.user_id = u.id
+           LEFT JOIN user_match_profiles m ON m.user_id = u.id
            CROSS JOIN LATERAL (
-               SELECT GREATEST(u.updated_at, i.updated_at,
+               SELECT GREATEST(u.updated_at, i.updated_at, m.updated_at,
                                (SELECT max(p.updated_at) FROM posts p WHERE p.author_id = u.id)) AS version
            ) v
            LEFT JOIN user_embeddings e ON e.user_id = u.id AND e.model = $1
            WHERE (e.user_id IS NULL AND (u.bio IS NOT NULL
                      OR cardinality(i.kinds) > 0 OR cardinality(i.tags) > 0
+                     OR cardinality(m.brings) > 0 OR cardinality(m.seeks) > 0
                      OR EXISTS (SELECT 1 FROM posts p WHERE p.author_id = u.id AND p.status = 'open')))
               OR e.source_version < v.version
               OR e.checked_at < now() - interval '1 day'
