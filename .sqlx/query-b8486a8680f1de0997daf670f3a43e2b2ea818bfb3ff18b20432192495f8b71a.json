@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.avatar_url, u.bio, cardinality(u.social_links) > 0 AS \"has_links!\",\n                  COALESCE(i.kinds, '{}') AS \"kinds!: Vec<PostKind>\", COALESCE(i.tags, '{}') AS \"tags!\",\n                  (SELECT count(*) FROM posts p WHERE p.author_id = u.id AND p.status = 'open') AS \"open_posts!\",\n                  f.requested_by AS \"requested_by?\", f.accepted_at,\n                  m.member, m.school, m.major, m.grad_year, m.goals, m.brings, m.seeks, m.hours, m.stage,\n                  m.ambition, m.utc_offset, m.open_to_partner,\n                  (e.embedding <=> $3) AS distance\n           FROM user_match_profiles m\n           JOIN users u ON u.id = m.user_id\n           LEFT JOIN user_interests i ON i.user_id = u.id\n           LEFT JOIN user_embeddings e ON e.user_id = u.id AND e.model = $1\n           LEFT JOIN friendships f ON f.user_low = LEAST(u.id, $2) AND f.user_high = GREATEST(u.id, $2)\n           WHERE m.open_to_partner\n             AND m.member IS NOT NULL AND cardinality(m.goals) > 0 AND cardinality(m.brings) > 0\n             AND m.hours IS NOT NULL AND m.stage IS NOT NULL AND m.ambition IS NOT NULL\n             AND u.username IS NOT NULL AND u.suspended_at IS NULL AND u.id <> $2\n             AND NOT EXISTS (\n                 SELECT 1 FROM user_blocks ub\n                 WHERE (ub.blocker_id = $2 AND ub.blocked_id = u.id)\n                    OR (ub.blocker_id = u.id AND ub.blocked_id = $2))\n           ORDER BY distance ASC NULLS LAST, u.created_at DESC, u.id\n           LIMIT $4",
+  "query": "SELECT u.id, u.username, u.avatar_url, u.bio, cardinality(u.social_links) > 0 AS \"has_links!\",\n                  COALESCE(i.kinds, '{}') AS \"kinds!: Vec<PostKind>\", COALESCE(i.tags, '{}') AS \"tags!\",\n                  (SELECT count(*) FROM posts p WHERE p.author_id = u.id AND p.status = 'open') AS \"open_posts!\",\n                  f.requested_by AS \"requested_by?\", f.accepted_at,\n                  m.member, m.school, m.major, m.grad_year, m.goals, m.brings, m.seeks, m.hours, m.stage,\n                  m.ambition, m.utc_offset, m.open_to_partner,\n                  (u.email_verified AND m.member = 'student'\n                   AND lower(split_part(u.email, '@', 2)) LIKE '%.edu') AS \"verified_student!\",\n                  (e.embedding <=> $3) AS distance\n           FROM user_match_profiles m\n           JOIN users u ON u.id = m.user_id\n           LEFT JOIN user_interests i ON i.user_id = u.id\n           LEFT JOIN user_embeddings e ON e.user_id = u.id AND e.model = $1\n           LEFT JOIN friendships f ON f.user_low = LEAST(u.id, $2) AND f.user_high = GREATEST(u.id, $2)\n           WHERE m.open_to_partner\n             AND m.member IS NOT NULL AND cardinality(m.goals) > 0 AND cardinality(m.brings) > 0\n             AND m.hours IS NOT NULL AND m.stage IS NOT NULL AND m.ambition IS NOT NULL\n             AND u.username IS NOT NULL AND u.suspended_at IS NULL AND u.id <> $2\n             AND NOT EXISTS (\n                 SELECT 1 FROM user_blocks ub\n                 WHERE (ub.blocker_id = $2 AND ub.blocked_id = u.id)\n                    OR (ub.blocker_id = u.id AND ub.blocked_id = $2))\n           ORDER BY distance ASC NULLS LAST, u.created_at DESC, u.id\n           LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -143,6 +143,11 @@
       },
       {
         "ordinal": 22,
+        "name": "verified_student!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 23,
         "name": "distance",
         "type_info": "Float8"
       }
@@ -183,8 +188,9 @@
       true,
       true,
       false,
+      null,
       null
     ]
   },
-  "hash": "dd8b199df5ba3e08ae0d765e323d027f47c95b35f50490bf588ab5cc4099e312"
+  "hash": "b8486a8680f1de0997daf670f3a43e2b2ea818bfb3ff18b20432192495f8b71a"
 }

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE match_alerts SET notified_at = now() WHERE user_id = $1 AND notified_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6454e7a70ab21298edd26caf621dee1c30d141a41278673e53e3c06f468921ea"
+}

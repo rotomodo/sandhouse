@@ -17,6 +17,10 @@ fit together, and what to touch to change them.
 | The five screens | `src/ui/pages/welcome/` |
 | The Matches view, the gate and the Discover banner | `src/ui/pages/feed/matches.rs` |
 | The Profile section's card and "Open to partner" | `src/ui/pages/account/profile.rs` (`MatchCardPanel`) |
+| Filters (verified only, my school only, time zone, minimum hours) | `src/models/matching/filters.rs`, Settings → Matching (`src/ui/pages/account/matching.rs`) |
+| The reminder and "Tell me when one joins" emails | `src/server/match_mail.rs` (the job), `src/server/db/match_mail.rs` (`match_reminders`, `match_alerts`) |
+| "Ask to partner" (a first message written from your card) | `src/ui/pages/messages/new.rs` (`partner_request`, `?about=partner`) |
+| "Post that you're looking for…" | `src/ui/pages/new_post.rs` (`?looking=Marketing,Sales`) |
 
 ## How a match is made
 
@@ -28,7 +32,8 @@ fit together, and what to touch to change them.
    that stops being true.
 2. **Exact** (`Fit::mutual` and `Fit::in_range`): they bring a role I'm
    looking for, I bring one they're looking for, and hours (within one
-   step), stage and time zone (within 4 hours) line up. Someone not looking
+   step, or at least my minimum), stage and time zone (within 4 hours, or
+   my own range) line up. Someone not looking
    for a role (here to meet people in their field) is matched on what they
    bring themselves, one way.
 3. **Fewer than `FEW` exact matches** adds labelled sections, in this
@@ -37,6 +42,30 @@ fit together, and what to touch to change them.
    (bring what I need, don't need me), same subject at other schools, and
    similar (the rest, nearest first). Empty sections are left out, so the
    page is only blank when nobody is in the pool at all.
+
+## Filters
+
+Two kinds (`MatchFilters`). **Only verified students** and **only my
+school** leave people out of every section. **Time zones** and **time
+they can give** only decide what's exact, so people outside them still
+show under "a little further out", with the reason ("Can give 5–10 hours
+a week"). That keeps a filter from emptying the page.
+
+**Verified student** means a confirmed email whose domain ends in `.edu`
+and a card that says Student. The check is SQL, in
+`db::match_profiles::verified_student` and the pool query.
+
+## The emails
+
+`server::match_mail` runs every 10 minutes, and only when email is set up
+(`SMTP_HOST`). Each email goes once: a row is claimed before it's sent, so
+two servers can't both send it.
+
+- **Reminder:** confirmed, signed up 2 to 7 days ago, short of the first
+  four screens, never reminded (`match_reminders`).
+- **Tell me when one joins:** the button on Your matches when there are no
+  exact matches (`match_alerts`). The first time the person has an exact
+  match, one email, then the alert is done. Asking again starts over.
 
 ## Changing it
 
@@ -54,9 +83,11 @@ fit together, and what to touch to change them.
 
 ## Not built yet
 
-From the plan (`retomodo-network-review/SANDHOUSE-ONBOARDING-MATCHING.md`
-in the company folder): match filters in settings (verified only, my school
-only, time zone, minimum hours), the reminder email two days after an
-incomplete signup, "Tell me when one joins" saved searches, prefilling a
-post from "Post that you're looking for…", .edu verification, and partner
-requests.
+- Verification other than .edu: GitHub, a shipped product, or a reviewed
+  portfolio.
+- Picking the school from a list, or from the .edu domain, rather than
+  typing it.
+- Partner requests as their own thing (accept or decline). For now "Ask to
+  partner" is a first message like any other, so it lands in Requests for
+  people who aren't friends.
+- Moving the ranking into SQL, once the pool outgrows `POOL`.

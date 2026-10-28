@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS (\n               INSERT INTO match_reminders (user_id)\n               SELECT u.id FROM users u\n               LEFT JOIN user_match_profiles m ON m.user_id = u.id\n               WHERE u.email_verified AND u.suspended_at IS NULL\n                 AND u.created_at < now() - make_interval(hours => $1)\n                 AND u.created_at > now() - make_interval(days => $2)\n                 AND NOT EXISTS (SELECT 1 FROM match_reminders r WHERE r.user_id = u.id)\n                 AND (m.user_id IS NULL OR m.member IS NULL OR cardinality(m.goals) = 0\n                      OR cardinality(m.brings) = 0 OR m.hours IS NULL OR m.stage IS NULL OR m.ambition IS NULL)\n               ORDER BY u.created_at\n               LIMIT $3\n               ON CONFLICT DO NOTHING\n               RETURNING user_id\n           )\n           SELECT u.id, u.email, u.username FROM due JOIN users u ON u.id = due.user_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "email",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "username",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "3a33efa4b1b9c753eb7f6cc4223f3b21cc1a2dce86dad85ff41a7588a7337ca6"
+}

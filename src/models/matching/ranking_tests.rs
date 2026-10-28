@@ -19,7 +19,12 @@ fn candidate(name: &str, card: MatchProfile, distance: f64) -> Candidate {
         },
         card,
         distance: Some(distance),
+        verified_student: false,
     }
+}
+
+fn none() -> MatchFilters {
+    MatchFilters::default()
 }
 
 fn card(brings: &[Skill], seeks: &[Skill]) -> MatchProfile {
@@ -47,7 +52,7 @@ fn exact_matches_fit_both_ways_and_come_first() {
         candidate("growth", card(&[Skill::Growth], &[Skill::Design]), 0.1),
         candidate("marketer", card(&[Skill::Marketing], &[Skill::Design]), 0.5),
     ];
-    let matches = rank(&designer(), pool);
+    let matches = rank(&designer(), &none(), pool);
     assert_eq!(names_in(&matches.exact), ["marketer"]);
     assert_eq!(matches.looking_for, [Skill::Marketing]);
 }
@@ -67,7 +72,7 @@ fn no_exact_match_still_shows_something_in_labelled_sections() {
         ),
         candidate("other", card(&[Skill::Backend], &[Skill::Ai]), 0.6),
     ];
-    let matches = rank(&me, pool);
+    let matches = rank(&me, &none(), pool);
     assert!(matches.exact.is_empty());
     let sections: Vec<(Loosened, Vec<String>)> =
         matches.more.iter().map(|s| (s.loosened, names_in(&s.matches))).collect();
@@ -90,7 +95,7 @@ fn enough_exact_matches_skip_the_looser_sections() {
         .map(|i| candidate(&format!("m{i}"), card(&[Skill::Marketing], &[Skill::Design]), i as f64))
         .chain([candidate("growth", card(&[Skill::Growth], &[]), 0.0)])
         .collect();
-    let matches = rank(&designer(), pool);
+    let matches = rank(&designer(), &none(), pool);
     assert_eq!(matches.exact.len(), FEW);
     assert!(matches.more.is_empty());
 }
@@ -98,7 +103,7 @@ fn enough_exact_matches_skip_the_looser_sections() {
 #[test]
 fn empty_sections_are_left_out_and_just_looking_is_skipped() {
     let looking = MatchProfile { goals: vec![Goal::JustLooking], ..card(&[Skill::Marketing], &[Skill::Design]) };
-    let matches = rank(&designer(), vec![candidate("looker", looking, 0.1)]);
+    let matches = rank(&designer(), &none(), vec![candidate("looker", looking, 0.1)]);
     assert!(matches.exact.is_empty());
     assert!(matches.more.is_empty());
 }
@@ -106,7 +111,7 @@ fn empty_sections_are_left_out_and_just_looking_is_skipped() {
 #[test]
 fn time_zones_stay_private() {
     let them = MatchProfile { utc_offset: Some(60), ..card(&[Skill::Marketing], &[Skill::Design]) };
-    let matches = rank(&designer(), vec![candidate("them", them, 0.1)]);
+    let matches = rank(&designer(), &none(), vec![candidate("them", them, 0.1)]);
     assert_eq!(matches.exact[0].card.utc_offset, None);
 }
 
@@ -114,4 +119,22 @@ fn time_zones_stay_private() {
 fn names_join_with_or() {
     assert_eq!(names(&[Skill::Marketing, Skill::Sales]), "Marketing or sales");
     assert_eq!(names(&[]), "People");
+}
+
+#[test]
+fn strict_filters_leave_people_out_everywhere() {
+    let marketer = card(&[Skill::Marketing], &[Skill::Design]);
+    let verified = Candidate { verified_student: true, ..candidate("verified", marketer.clone(), 0.2) };
+    let elsewhere = MatchProfile { school: "UCLA".into(), ..marketer.clone() };
+    let pool = vec![candidate("unverified", marketer, 0.1), verified, candidate("elsewhere", elsewhere, 0.3)];
+
+    let only_verified = MatchFilters { verified_only: true, ..none() };
+    let matches = rank(&designer(), &only_verified, pool.clone());
+    assert_eq!(names_in(&matches.exact), ["verified"]);
+    assert!(matches.exact[0].verified_student);
+    assert!(matches.filtered);
+
+    // The designer is at UMich; the two with no school are left out too.
+    let same_school = MatchFilters { same_school_only: true, ..none() };
+    assert!(rank(&designer(), &same_school, pool).exact.is_empty());
 }

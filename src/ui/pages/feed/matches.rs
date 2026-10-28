@@ -16,7 +16,7 @@ use crate::{
     },
     ui::{
         Route,
-        components::{LoadError, Loading, StrengthBar},
+        components::{ErrorLine, LoadError, Loading, StrengthBar, use_mutation},
         error_text,
     },
 };
@@ -62,24 +62,25 @@ fn Gate(strength: Strength, seeking_you: i64) -> Element {
 #[component]
 fn Ready(matches: Matches) -> Element {
     let wanted = names(&matches.looking_for).to_lowercase();
-    let post = Route::NewPost { board: String::new() };
-    if matches.exact.is_empty() && matches.more.is_empty() {
-        return rsx! {
-            div { class: "feed-empty",
-                p { "No one's looking for a match yet. Post what you're after so the first people in find you." }
-                Link { to: post, "Post that you're looking for {wanted}" }
-            }
-        };
-    }
+    // Starts the post as looking for those roles.
+    let looking = matches.looking_for.iter().map(|skill| skill.label()).collect::<Vec<_>>().join(",");
+    let post = Route::NewPost { board: String::new(), looking };
     rsx! {
+        if matches.filtered {
+            p { class: "people-note",
+                "Your filters are on. "
+                Link { to: Route::MatchSettings {}, "Change them" }
+            }
+        }
         if matches.exact.is_empty() {
             div { class: "match-none",
                 p { class: "match-none-title", "No exact matches for {wanted} yet." }
                 p {
-                    "You might be interested in these. Or "
+                    if matches.more.is_empty() { "No one's in the match pool yet. " } else { "You might be interested in these. Or " }
                     Link { to: post.clone(), "post that you're looking for {wanted}" }
                     ", so they find you."
                 }
+                AlertButton { set: matches.alert_set }
             }
         } else {
             MatchGrid { matches: matches.exact.clone(), note: None }
@@ -93,12 +94,43 @@ fn Ready(matches: Matches) -> Element {
     }
 }
 
+/// "Tell me when one joins": one email, the first time there's an exact
+/// match (`server::match_mail`).
+#[component]
+fn AlertButton(set: bool) -> Element {
+    let mut waiting = use_signal(|| set);
+    let ask = use_mutation();
+    if waiting() {
+        return rsx! {
+            p { class: "match-alert-set", role: "status", "✓ We'll email you once when someone who fits joins." }
+        };
+    }
+    rsx! {
+        button {
+            class: "button button-ghost match-alert",
+            r#type: "button",
+            disabled: ask.busy(),
+            onclick: move |_| ask.run(api::matching::set_match_alert(), move |_| waiting.set(true)),
+            "Tell me when one joins"
+        }
+        ErrorLine { error: ask.error() }
+    }
+}
+
 #[component]
 fn MatchGrid(matches: Vec<Match>, note: Option<&'static str>) -> Element {
     rsx! {
         ul { class: "people-grid",
             for m in matches {
-                PersonCard { key: "{m.person.user.id}", person: m.person, signed_in: true, reasons: m.reasons, note }
+                PersonCard {
+                    key: "{m.person.user.id}",
+                    person: m.person,
+                    signed_in: true,
+                    reasons: m.reasons,
+                    note,
+                    verified: m.verified_student,
+                    partner: true,
+                }
             }
         }
     }

@@ -51,7 +51,7 @@ pub(super) fn Posts() -> Element {
             div { class: "bs-section-head",
                 h2 { "Posts about the board" }
                 if can_post && public {
-                    Link { class: "button button-primary button-small", to: Route::NewPost { board: board.to_string() }, "Write a post" }
+                    Link { class: "button button-primary button-small", to: Route::NewPost { board: board.to_string(), looking: String::new() }, "Write a post" }
                 }
             }
             if can_post && !public {

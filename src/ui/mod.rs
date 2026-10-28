@@ -17,7 +17,7 @@ use crate::{api, models::account::Theme};
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
     DocsArticle, Feed,
-    FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
+    FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard,
     NewMessage, NewPost, NotFound, OAuthConsent, PageView, PresentPage, PresentationPage, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
     ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
@@ -89,9 +89,11 @@ enum Route {
         Home {},
         #[route("/discover?:..query")]
         Feed { query: FeedQuery },
-        // Write a post; `board` (an id) starts it about that board.
-        #[route("/post?:board")]
-        NewPost { board: String },
+        // Write a post; `board` (an id) starts it about that board, and
+        // `looking` (roles, comma-separated) as looking for them (from
+        // "Post that you're looking for…" on Your matches).
+        #[route("/post?:board&:looking")]
+        NewPost { board: String, looking: String },
         #[route("/p/:id")]
         PostPage { id: Uuid },
         #[route("/u/:handle")]
@@ -105,6 +107,8 @@ enum Route {
             Preferences {},
             #[route("/account/tokens")]
             AccessTokens {},
+            #[route("/account/matching")]
+            MatchSettings {},
         #[end_layout]
         // Static segments before `:id`, so they aren't read as an id.
         #[layout(MessagesLayout)]
@@ -112,8 +116,10 @@ enum Route {
             Inbox {},
             #[route("/messages/requests")]
             Requests {},
-            #[route("/messages/new/:handle")]
-            NewMessage { handle: String },
+            #[route("/messages/new/:handle?:about")]
+            // `about=partner` starts it with a partner request written
+            // from your match card (from "Ask to partner" on Your matches).
+            NewMessage { handle: String, about: String },
             #[route("/messages/:id")]
             Thread { id: Uuid },
         #[end_layout]

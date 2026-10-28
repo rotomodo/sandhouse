@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (u.email_verified AND m.member = 'student'\n                   AND lower(split_part(u.email, '@', 2)) LIKE '%.edu') AS \"verified!\"\n           FROM users u JOIN user_match_profiles m ON m.user_id = u.id\n           WHERE u.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "verified!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "624de133efc15580ccdde63f4e612988e295fd20f83dceca5a586d3de3475d23"
+}

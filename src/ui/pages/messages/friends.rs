@@ -75,7 +75,7 @@ pub(crate) fn FriendsSection() -> Element {
                         li { key: "{friend.user.id}",
                             Link {
                                 class: "dm-friend",
-                                to: Route::NewMessage { handle: friend.user.handle() },
+                                to: Route::NewMessage { handle: friend.user.handle(), about: String::new() },
                                 title: "Message {friend.user.display_name()}",
                                 Avatar { user_id: friend.user.id, url: friend.user.avatar_url.clone(), size: 40 }
                                 span { class: "dm-friend-name", "{friend.user.display_name()}" }

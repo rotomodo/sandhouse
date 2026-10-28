@@ -80,6 +80,8 @@ pub(super) fn PersonCard(
     signed_in: bool,
     #[props(default)] reasons: Vec<String>,
     #[props(default)] note: Option<&'static str>,
+    #[props(default)] verified: bool,
+    #[props(default)] partner: bool,
 ) -> Element {
     let user = person.user.clone();
     let name = user.display_name().to_owned();
@@ -160,7 +162,7 @@ pub(super) fn PersonCard(
                 align_end: true,
                 trigger: rsx! { Icon { paths: icon::DOTS, size: 18 } },
                 if signed_in {
-                    DropdownLink { to: Route::NewMessage { handle: user.handle() },
+                    DropdownLink { to: Route::NewMessage { handle: user.handle(), about: String::new() },
                         Icon { paths: icon::CHAT, size: 16 }
                         span { class: "dropdown-item-text", "Message" }
                     }
@@ -208,6 +210,9 @@ pub(super) fn PersonCard(
                     }
                 }
             }
+            if verified {
+                p { class: "person-verified", "✓ Verified student" }
+            }
             if !reasons.is_empty() || note.is_some() {
                 ul { class: "person-reasons",
                     if let Some(note) = note {
@@ -226,6 +231,13 @@ pub(super) fn PersonCard(
                     for tag in tags {
                         li { key: "{tag}", "{tag}" }
                     }
+                }
+            }
+            if partner && signed_in {
+                Link {
+                    class: "button button-small person-partner",
+                    to: Route::NewMessage { handle: user.handle(), about: "partner".to_owned() },
+                    "Ask to partner"
                 }
             }
             if let Some(said) = status() {

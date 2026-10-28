@@ -91,7 +91,7 @@ fn MatchForm(card: MatchProfile, filters: MatchFilters, verified: bool) -> Eleme
                     onchange: move |evt| draft.write().same_school_only = evt.checked(),
                 }
                 span {
-                    if has_school { "Only people at {card.school}" } else { "Only people at my school (add your school to your match card first)" }
+                    if has_school { "Only people at {school}" } else { "Only people at my school (add your school to your match card first)" }
                 }
             }
             label { r#for: "match-gap", "Time zones" }

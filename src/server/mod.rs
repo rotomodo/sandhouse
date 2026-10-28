@@ -9,6 +9,7 @@ pub mod error;
 pub mod hourly_limit;
 pub mod link_icons;
 pub mod mail;
+pub mod match_mail;
 pub mod mcp;
 pub mod oauth;
 pub mod presenting;
@@ -51,12 +52,16 @@ pub async fn state() -> anyhow::Result<AppState> {
     }
     spawn_event_pruning(db.clone());
     spawn_meeting_reminders(db.clone());
+    let mailer = Mailer::from_env();
+    if let Some(mailer) = &mailer {
+        match_mail::spawn(db.clone(), mailer.clone(), public_url.clone());
+    }
 
     Ok(AppState {
         db,
         google: Google::from_env(&public_url).await,
         admin_domain: AdminDomain::from_env(),
-        mailer: Mailer::from_env(),
+        mailer,
         cookie_key: Key::generate(),
         secure_cookies: public_url.starts_with("https://"),
         link_icons: IconClient::new()?,

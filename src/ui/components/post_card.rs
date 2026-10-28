@@ -25,7 +25,7 @@ use crate::{
 pub fn PostCard(post: Post, surface: Option<Surface>, position: Option<usize>) -> Element {
     let author = post.author.display_name().to_owned();
     let profile = Route::Profile { handle: post.author.handle() };
-    let message = Route::NewMessage { handle: post.author.handle() };
+    let message = Route::NewMessage { handle: post.author.handle(), about: String::new() };
     let id = post.id;
     let report_open = move |_| {
         let Some(surface) = surface else {

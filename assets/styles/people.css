@@ -100,3 +100,10 @@
 }
 .match-banner-text { flex: 1 1 260px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--text-2); }
 .match-banner-text strong { font-size: 14px; color: var(--text); }
+
+/* On match cards: the badge, and "Ask to partner" (above the card's
+   whole-card link, like the ⋯ menu). */
+.person-verified { margin: 0; font-size: 12px; font-weight: 600; color: var(--ok); }
+.person-partner { position: relative; z-index: 1; align-self: flex-start; }
+.match-alert { margin-top: 10px; }
+.match-alert-set { margin: 10px 0 0; font-size: 13px; color: var(--ok); }

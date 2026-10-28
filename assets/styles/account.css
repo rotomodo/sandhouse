@@ -118,3 +118,13 @@
 .card .match-panel-head h2 { margin: 0; }
 .match-panel-next { margin: 0 0 8px; font-size: 14px; color: var(--text-2); }
 .match-panel-open { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; cursor: pointer; }
+
+/* The Matching section (ui::pages::account::matching). */
+.match-settings > .button { margin-bottom: 16px; }
+.match-settings-form h2 { margin: 20px 0 4px; font-size: 15px; }
+.match-settings-form select { margin-bottom: 12px; }
+.match-check { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; font-size: 14px; cursor: pointer; }
+.match-check input { margin-top: 3px; }
+.match-check input:disabled + span { color: var(--muted); }
+.match-verified { margin: 4px 0 0; font-size: 14px; font-weight: 600; color: var(--ok); }
+.match-settings-actions { display: flex; align-items: center; gap: 12px; margin-top: 16px; }

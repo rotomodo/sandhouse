@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Goal, MatchProfile, Skill,
+    filters::MatchFilters,
     fit::{Fit, looking_for, reasons},
     strength::Strength,
 };
@@ -26,6 +27,8 @@ pub struct Candidate {
     pub card: MatchProfile,
     /// How far their profile's vector is from the viewer's, when both exist.
     pub distance: Option<f64>,
+    /// A student with a confirmed .edu email.
+    pub verified_student: bool,
 }
 
 /// Someone on the Matches view, with why they're there.
@@ -35,6 +38,7 @@ pub struct Match {
     /// Their card, without the time zone (the reasons say "3h ahead").
     pub card: MatchProfile,
     pub reasons: Vec<String>,
+    pub verified_student: bool,
 }
 
 /// Which way a looser section loosens the search.
@@ -66,6 +70,10 @@ pub struct Matches {
     pub exact: Vec<Match>,
     /// Only when `exact` is short; never an empty section.
     pub more: Vec<Section>,
+    /// Any of the viewer's filters are on (Settings → Matching).
+    pub filtered: bool,
+    /// They've asked to hear when an exact match joins, and haven't yet.
+    pub alert_set: bool,
 }
 
 /// What the Matches view gets.
@@ -78,15 +86,18 @@ pub enum MatchesPage {
     Ready(Matches),
 }
 
-/// Sorts the pool for `me`. Candidates must already leave out `me`,
-/// blocked people, and anyone not match-ready or open to partners.
-pub fn rank(me: &MatchProfile, pool: Vec<Candidate>) -> Matches {
+/// Sorts the pool for `me`, by `filters`. Candidates must already leave
+/// out `me`, blocked people, and anyone not match-ready or open to
+/// partners.
+pub fn rank(me: &MatchProfile, filters: &MatchFilters, pool: Vec<Candidate>) -> Matches {
     let wanted = looking_for(me);
     let mut rest: Vec<(Candidate, Fit)> = pool
         .into_iter()
         .filter(|c| !c.card.goals.iter().all(|goal| *goal == Goal::JustLooking))
+        .filter(|c| !filters.verified_only || c.verified_student)
+        .filter(|c| !filters.same_school_only || (!me.school.is_empty() && c.card.school.eq_ignore_ascii_case(&me.school)))
         .map(|c| {
-            let fit = Fit::of(me, &c.card);
+            let fit = Fit::of(me, &c.card, filters);
             (c, fit)
         })
         .collect();
@@ -123,7 +134,7 @@ pub fn rank(me: &MatchProfile, pool: Vec<Candidate>) -> Matches {
         }
         section(Loosened::Similar, "Into similar things".to_owned(), &|_, _| true);
     }
-    Matches { looking_for: wanted, exact, more }
+    Matches { looking_for: wanted, exact, more, filtered: filters.any(), alert_set: false }
 }
 
 /// Moves up to `limit` of `rest` that pass `keep` out, in order.
@@ -143,7 +154,12 @@ fn take(rest: &mut Vec<(Candidate, Fit)>, limit: usize, keep: impl Fn(&Candidate
 
 fn to_match(me: &MatchProfile, c: Candidate, fit: &Fit) -> Match {
     let reasons = reasons(me, &c.card, fit);
-    Match { person: c.person, card: MatchProfile { utc_offset: None, ..c.card }, reasons }
+    Match {
+        person: c.person,
+        card: MatchProfile { utc_offset: None, ..c.card },
+        reasons,
+        verified_student: c.verified_student,
+    }
 }
 
 /// "Marketing or sales", for headings.

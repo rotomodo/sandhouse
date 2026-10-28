@@ -2,7 +2,7 @@
 //! their time, stage and time zone line up, and the "why you matched"
 //! lines shown on each card.
 
-use super::{Hours, MatchProfile, Skill, Stage};
+use super::{Hours, MatchProfile, Skill, Stage, filters::MatchFilters};
 
 /// Time zones further apart than this (in minutes) fail the exact match.
 pub const MAX_OFFSET_GAP: i16 = 4 * 60;
@@ -16,12 +16,15 @@ pub struct Fit {
     pub i_bring: Vec<Skill>,
     /// What they bring that's close to what I'm looking for (and not it).
     pub close: Vec<(Skill, Skill)>,
-    /// Hours, stage and time zone all line up (or aren't known).
+    /// Hours, stage and time zone all line up (or aren't known), by the
+    /// viewer's filters.
     pub in_range: bool,
+    /// The viewer's, for what the reasons say doesn't line up.
+    pub filters: MatchFilters,
 }
 
 impl Fit {
-    pub fn of(me: &MatchProfile, them: &MatchProfile) -> Self {
+    pub fn of(me: &MatchProfile, them: &MatchProfile, filters: &MatchFilters) -> Self {
         let wanted = looking_for(me);
         let they_bring: Vec<Skill> = them.brings.iter().copied().filter(|skill| wanted.contains(skill)).collect();
         let i_bring: Vec<Skill> = me.brings.iter().copied().filter(|skill| them.seeks.contains(skill)).collect();
@@ -31,7 +34,8 @@ impl Fit {
             .filter(|skill| !wanted.contains(skill))
             .filter_map(|&skill| wanted.iter().find(|want| want.related().contains(&skill)).map(|&want| (skill, want)))
             .collect();
-        Fit { they_bring, i_bring, close, in_range: in_range(me, them) }
+        let in_range = hours_fit(me, them, filters) && stage_fits(me, them) && gap_fits(me, them, filters);
+        Fit { they_bring, i_bring, close, in_range, filters: *filters }
     }
 
     /// Both bring what the other needs. Someone not looking for a role
@@ -51,16 +55,25 @@ pub fn looking_for(me: &MatchProfile) -> Vec<Skill> {
     if me.seeks.is_empty() { me.brings.clone() } else { me.seeks.clone() }
 }
 
-fn in_range(me: &MatchProfile, them: &MatchProfile) -> bool {
-    let hours = match (me.hours, them.hours) {
-        (Some(a), Some(b)) => (a as i32 - b as i32).abs() <= 1,
+/// At least the viewer's minimum, if they set one; otherwise within a
+/// step of the viewer's own hours.
+fn hours_fit(me: &MatchProfile, them: &MatchProfile, filters: &MatchFilters) -> bool {
+    match (filters.min_hours, me.hours, them.hours) {
+        (Some(min), _, Some(theirs)) => theirs >= min,
+        (None, Some(mine), Some(theirs)) => (mine as i32 - theirs as i32).abs() <= 1,
         _ => true,
-    };
-    let stage = match (me.stage, them.stage) {
+    }
+}
+
+fn stage_fits(me: &MatchProfile, them: &MatchProfile) -> bool {
+    match (me.stage, them.stage) {
         (Some(a), Some(b)) => a == b || a == Stage::Any || b == Stage::Any,
         _ => true,
-    };
-    hours && stage && offset_gap(me, them).is_none_or(|gap| gap.abs() <= MAX_OFFSET_GAP)
+    }
+}
+
+fn gap_fits(me: &MatchProfile, them: &MatchProfile, filters: &MatchFilters) -> bool {
+    offset_gap(me, them).is_none_or(|gap| gap.abs() <= filters.max_gap_minutes())
 }
 
 /// How far ahead of me they are, in minutes, when both are known.
@@ -83,7 +96,7 @@ pub fn reasons(me: &MatchProfile, them: &MatchProfile, fit: &Fit) -> Vec<String>
     }
     let gap = offset_gap(me, them).filter(|gap| gap.abs() >= SHOWN_GAP);
     if !fit.in_range {
-        lines.extend(mismatches(me, them));
+        lines.extend(mismatches(me, them, &fit.filters));
     }
     if !me.school.is_empty() && me.school.eq_ignore_ascii_case(&them.school) {
         lines.push(format!("Both at {}", them.school));
@@ -115,24 +128,24 @@ pub const MAX_REASONS: usize = 3;
 const SHOWN_GAP: i16 = 2 * 60;
 
 /// What keeps them out of the exact matches.
-fn mismatches(me: &MatchProfile, them: &MatchProfile) -> Vec<String> {
+fn mismatches(me: &MatchProfile, them: &MatchProfile, filters: &MatchFilters) -> Vec<String> {
     let mut lines = Vec::new();
-    if let (Some(a), Some(b)) = (me.hours, them.hours)
-        && (a as i32 - b as i32).abs() > 1
+    if let Some(b) = them.hours
+        && !hours_fit(me, them, filters)
     {
         lines.push(match b {
             Hours::FullTime => "Can work full time".to_owned(),
             _ => format!("Can give {}", lower(b.label())),
         });
     }
-    if let (Some(a), Some(b)) = (me.stage, them.stage)
-        && a != b
-        && a != Stage::Any
-        && b != Stage::Any
+    if let Some(b) = them.stage
+        && !stage_fits(me, them)
     {
         lines.push(format!("Wants a project that's {}", lower(b.label())));
     }
-    if let Some(gap) = offset_gap(me, them).filter(|gap| gap.abs() > MAX_OFFSET_GAP) {
+    if let Some(gap) = offset_gap(me, them)
+        && !gap_fits(me, them, filters)
+    {
         lines.push(time_apart(gap));
     }
     lines
@@ -161,21 +174,38 @@ mod tests {
         MatchProfile { brings: brings.to_vec(), seeks: seeks.to_vec(), ..Default::default() }
     }
 
+    fn none() -> MatchFilters {
+        MatchFilters::default()
+    }
+
+    #[test]
+    fn filters_replace_the_default_ranges() {
+        let me = MatchProfile { utc_offset: Some(0), hours: Some(Hours::Under5), ..Default::default() };
+        let them = MatchProfile { utc_offset: Some(360), hours: Some(Hours::FullTime), ..Default::default() };
+        assert!(!Fit::of(&me, &them, &none()).in_range);
+        let wide = MatchFilters { max_gap_hours: Some(8), min_hours: Some(Hours::From10To20), ..none() };
+        assert!(Fit::of(&me, &them, &wide).in_range);
+        let part_time = MatchProfile { hours: Some(Hours::From5To10), ..them };
+        let fit = Fit::of(&me, &part_time, &wide);
+        assert!(!fit.in_range);
+        assert_eq!(mismatches(&me, &part_time, &wide), ["Can give 5–10 hours a week"]);
+    }
+
     #[test]
     fn mutual_needs_both_ways() {
         let me = card(&[Skill::Design], &[Skill::Marketing]);
         let both = card(&[Skill::Marketing], &[Skill::Design]);
         let one_way = card(&[Skill::Marketing], &[Skill::Backend]);
-        assert!(Fit::of(&me, &both).mutual(&me));
-        assert!(!Fit::of(&me, &one_way).mutual(&me));
-        assert_eq!(Fit::of(&me, &one_way).they_bring, [Skill::Marketing]);
+        assert!(Fit::of(&me, &both, &none()).mutual(&me));
+        assert!(!Fit::of(&me, &one_way, &none()).mutual(&me));
+        assert_eq!(Fit::of(&me, &one_way, &none()).they_bring, [Skill::Marketing]);
     }
 
     #[test]
     fn related_roles_count_as_close() {
         let me = card(&[Skill::Design], &[Skill::Marketing]);
         let growth = card(&[Skill::Growth], &[]);
-        assert_eq!(Fit::of(&me, &growth).close, [(Skill::Growth, Skill::Marketing)]);
+        assert_eq!(Fit::of(&me, &growth, &none()).close, [(Skill::Growth, Skill::Marketing)]);
     }
 
     #[test]
@@ -184,9 +214,9 @@ mod tests {
         let near = MatchProfile { utc_offset: Some(-480), hours: Some(Hours::From5To10), ..Default::default() };
         let far = MatchProfile { utc_offset: Some(60), ..Default::default() };
         let full_time = MatchProfile { hours: Some(Hours::FullTime), ..Default::default() };
-        assert!(Fit::of(&me, &near).in_range);
-        assert!(!Fit::of(&me, &far).in_range);
-        assert!(!Fit::of(&me, &full_time).in_range);
+        assert!(Fit::of(&me, &near, &none()).in_range);
+        assert!(!Fit::of(&me, &far, &none()).in_range);
+        assert!(!Fit::of(&me, &full_time, &none()).in_range);
     }
 
     #[test]
@@ -203,17 +233,17 @@ mod tests {
             ambition: Some(Ambition::Venture),
             ..card(&[Skill::Marketing], &[Skill::Design])
         };
-        let fit = Fit::of(&me, &them);
+        let fit = Fit::of(&me, &them, &none());
         assert_eq!(reasons(&me, &them, &fit), ["Needs design, which you bring", "Brings marketing", "Both at umich"]);
         let growth = card(&[Skill::Growth], &[]);
-        assert_eq!(reasons(&me, &growth, &Fit::of(&me, &growth)), ["Brings growth, close to marketing"]);
+        assert_eq!(reasons(&me, &growth, &Fit::of(&me, &growth, &none())), ["Brings growth, close to marketing"]);
     }
 
     #[test]
     fn out_of_range_matches_say_what_doesn_t_line_up_first() {
         let me = MatchProfile { hours: Some(Hours::FullTime), school: "UMich".into(), ..card(&[Skill::Design], &[Skill::Marketing]) };
         let them = MatchProfile { hours: Some(Hours::Under5), school: "UCLA".into(), ..card(&[Skill::Marketing], &[Skill::Design]) };
-        let fit = Fit::of(&me, &them);
+        let fit = Fit::of(&me, &them, &none());
         assert!(!fit.in_range);
         assert_eq!(
             reasons(&me, &them, &fit),

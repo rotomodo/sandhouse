@@ -31,25 +31,29 @@ use crate::{
 };
 
 #[component]
-pub fn NewPost(board: String) -> Element {
+pub fn NewPost(board: String, looking: String) -> Element {
     let start: Option<Uuid> = board.parse().ok();
+    // From "Post that you're looking for…" on Your matches.
+    let looking: Vec<String> =
+        looking.split(',').map(str::trim).filter(|role| !role.is_empty()).map(str::to_owned).collect();
     rsx! {
         document::Title { "New post · SandHouse" }
         main { class: "compose-page",
             h1 { "New post" }
-            RequireSignIn { Composer { start } }
+            RequireSignIn { Composer { start, looking } }
             Link { class: "button button-ghost compose-back", to: Route::discover(), "Back to the feed" }
         }
     }
 }
 
 #[component]
-fn Composer(start: Option<Uuid>) -> Element {
+fn Composer(start: Option<Uuid>, looking: Vec<String>) -> Element {
     let no_username = use_me().is_some_and(|user| user.username.is_none());
     let mut kind = use_signal(|| None::<PostKind>);
-    let mut title = use_signal(String::new);
+    let roles = looking.iter().map(|role| role.to_lowercase()).collect::<Vec<_>>().join(" or ");
+    let mut title = use_signal(|| if roles.is_empty() { String::new() } else { format!("Looking for {roles}") });
     let mut body = use_signal(String::new);
-    let tags = use_signal(Vec::<String>::new);
+    let tags = use_signal(|| looking.clone());
     // A tag still being typed; `submit` counts it too.
     let tag_draft = use_signal(String::new);
     let image_url = use_signal(|| None::<String>);

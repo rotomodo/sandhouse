@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::slug::slug_enum;
 
+pub mod filters;
 pub mod fit;
 pub mod ranking;
 pub mod strength;

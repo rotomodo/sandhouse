@@ -2,11 +2,11 @@
 
 use dioxus::prelude::*;
 
-use crate::models::matching::{MatchProfile, ranking::MatchesPage, strength::Strength};
+use crate::models::matching::{MatchProfile, filters::MatchFilters, ranking::MatchesPage, strength::Strength};
 
 #[cfg(feature = "server")]
 use crate::{
-    models::matching::{ranking, to_slugs},
+    models::matching::to_slugs,
     server::{
         auth::session::{CurrentUser, MaybeUser},
         db,
@@ -56,9 +56,29 @@ pub async fn my_matches() -> Result<MatchesPage, HttpError> {
         };
         return Ok(MatchesPage::Gate { strength, seeking_you });
     }
-    let me = db::embeddings::user_vector(&state.db, MODEL_ID, user.id).await.or_internal()?;
-    let pool = db::match_profiles::pool(&state.db, MODEL_ID, user.id, me.as_ref(), db::match_profiles::POOL)
-        .await
-        .or_internal()?;
-    Ok(MatchesPage::Ready(ranking::rank(&card, pool)))
+    let matches = db::match_profiles::matches_for(&state.db, MODEL_ID, user.id).await.or_internal()?;
+    // Not ready only if their card changed in between; the gate again.
+    Ok(matches.map_or(MatchesPage::Gate { strength, seeking_you: 0 }, MatchesPage::Ready))
+}
+
+/// Settings → Matching: their filters, and whether they're a verified
+/// student (a confirmed .edu email), for the badge and its hint.
+#[get("/api/match-filters", user: CurrentUser, state: Extension<AppState>)]
+pub async fn my_match_filters() -> Result<(MatchFilters, bool), HttpError> {
+    let filters = db::match_profiles::filters(&state.db, user.0.id).await.or_internal()?;
+    let verified = db::match_profiles::verified_student(&state.db, user.0.id).await.or_internal()?;
+    Ok((filters, verified))
+}
+
+#[post("/api/match-filters", user: CurrentUser, state: Extension<AppState>)]
+pub async fn save_match_filters(filters: MatchFilters) -> Result<(), HttpError> {
+    filters.validate().map_err(bad_request)?;
+    db::match_profiles::save_filters(&state.db, user.0.id, &filters).await.or_internal()
+}
+
+/// "Tell me when one joins": one email the first time they have an exact
+/// match (see `server::match_mail`).
+#[post("/api/match-alert", user: CurrentUser, state: Extension<AppState>)]
+pub async fn set_match_alert() -> Result<(), HttpError> {
+    db::match_mail::set_alert(&state.db, user.0.id).await.or_internal()
 }
