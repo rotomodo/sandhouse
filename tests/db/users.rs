@@ -95,11 +95,13 @@ async fn deleting_an_account_deletes_its_boards_with_everything_in_them(pool: Pg
     let board = db::boards::create(&pool, maya.id, "Study group").await.unwrap();
     let study = space_of(&pool, board, SpaceKind::Study).await;
     let diagram = space_of(&pool, board, SpaceKind::Diagram).await;
+    let slides = space_of(&pool, board, SpaceKind::Slides).await;
     let app = space_of(&pool, board, SpaceKind::App).await;
     let pages = space_of(&pool, board, SpaceKind::Pages).await;
     let todo = space_of(&pool, board, SpaceKind::Todo).await;
     db::study::create_deck(&pool, board, study, maya.id, "Cells", "").await.unwrap().unwrap();
     db::diagrams::create(&pool, board, diagram, maya.id, "Map", &DiagramDoc::default()).await.unwrap().unwrap();
+    db::presentations::create(&pool, board, slides, maya.id, "Pitch", &SlideDoc::starter()).await.unwrap().unwrap();
     db::apps::save(&pool, board, app, maya.id, "<p>hi</p>").await.unwrap().unwrap();
     db::pages::create(&pool, board, pages, None, maya.id, "Notes").await.unwrap().unwrap();
     db::work_items::create(&pool, board, todo, maya.id, &WorkItemInput::new("Read".into(), WorkItemState::Todo))

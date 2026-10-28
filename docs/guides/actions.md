@@ -10,7 +10,7 @@ calls and side effects (revisions, notices) can't drift apart.
 |------|-------|
 | Who's asking, and may they (`Actor`, `Need`, `Via`) | `src/server/actions/actor.rs` |
 | `ActionError`, and how it becomes an HTTP status | `src/server/actions/mod.rs` |
-| The actions, one module per kind of thing | `src/server/actions/{spaces,pages,work_items,study,diagrams,apps}.rs` |
+| The actions, one module per kind of thing | `src/server/actions/{spaces,pages,work_items,study,diagrams,slides,apps}.rs` |
 
 ## Adding a change both the app and MCP make
 

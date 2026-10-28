@@ -17,7 +17,7 @@ use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
     DocsArticle, Feed,
     FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
-    NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
+    NewMessage, NewPost, NotFound, OAuthConsent, PageView, PresentPage, PresentationPage, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
     ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
@@ -65,6 +65,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/wiki_reader.css"),
     asset!("/assets/styles/study.css"),
     asset!("/assets/styles/diagrams.css"),
+    asset!("/assets/styles/slides.css"),
     asset!("/assets/styles/apps.css"),
     asset!("/assets/styles/spaces.css"),
     asset!("/assets/styles/board_settings.css"),
@@ -178,6 +179,14 @@ enum Route {
                 // A diagram space's diagram, to draw on.
                 #[route("/diagrams/:diagram")]
                 DiagramPage { id: Uuid, diagram: Uuid },
+                // A slide space's presentation, to edit; and presenting it:
+                // `view` "presenter" for the presenter's own window,
+                // "follow" for someone else's live presentation, anything
+                // else for the room. `slide` is where it starts.
+                #[route("/presentations/:presentation")]
+                PresentationPage { id: Uuid, presentation: Uuid },
+                #[route("/presentations/:presentation/present?:view&:slide")]
+                PresentPage { id: Uuid, presentation: Uuid, view: String, slide: String },
             #[end_layout]
         #[end_nest]
         // A public wiki, for anyone with the link, signed in or not.
@@ -246,7 +255,9 @@ impl Route {
             | Route::DeckPage { id, .. }
             | Route::DeckStudy { id, .. }
             | Route::DeckQuiz { id, .. }
-            | Route::DiagramPage { id, .. } => Some(id),
+            | Route::DiagramPage { id, .. }
+            | Route::PresentationPage { id, .. }
+            | Route::PresentPage { id, .. } => Some(id),
             _ => None,
         }
     }

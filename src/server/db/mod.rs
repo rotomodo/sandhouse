@@ -11,6 +11,7 @@ pub mod channels;
 pub mod comments;
 pub mod conversations;
 pub mod diagrams;
+pub mod presentations;
 pub mod email_verifications;
 pub mod embeddings;
 pub mod events;

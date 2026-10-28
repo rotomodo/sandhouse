@@ -57,6 +57,8 @@ pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Sp
                                          WHERE d.space_id = s.id AND d.trashed_at IS NULL)
                       WHEN 'diagram' THEN (SELECT count(*) FROM diagrams g
                                            WHERE g.space_id = s.id AND g.trashed_at IS NULL)
+                      WHEN 'slides' THEN (SELECT count(*) FROM presentations p
+                                          WHERE p.space_id = s.id AND p.trashed_at IS NULL)
                       WHEN 'app' THEN (SELECT count(*) FROM space_apps a WHERE a.space_id = s.id)
                       ELSE (SELECT count(*) FROM board_pages p WHERE p.space_id = s.id AND p.trashed_at IS NULL)
                   END AS "count!"
@@ -199,6 +201,7 @@ pub enum Holder {
     Deck(Uuid),
     Card(Uuid),
     Diagram(Uuid),
+    Presentation(Uuid),
 }
 
 /// Who the space holding `thing` is private to; `None` if it's shared, or
@@ -256,6 +259,16 @@ pub async fn private_to(db: &PgPool, board: Uuid, thing: Holder) -> sqlx::Result
             sqlx::query_scalar!(
                 "SELECT s.private_to FROM diagrams g JOIN spaces s ON s.id = g.space_id
                  WHERE g.board_id = $1 AND g.id = $2",
+                board,
+                id,
+            )
+            .fetch_optional(db)
+            .await?
+        }
+        Holder::Presentation(id) => {
+            sqlx::query_scalar!(
+                "SELECT s.private_to FROM presentations p JOIN spaces s ON s.id = p.space_id
+                 WHERE p.board_id = $1 AND p.id = $2",
                 board,
                 id,
             )

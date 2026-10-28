@@ -11,6 +11,7 @@ pub mod link_icons;
 pub mod mail;
 pub mod mcp;
 pub mod oauth;
+pub mod presenting;
 pub mod routes;
 pub mod state;
 pub mod voice;
@@ -63,6 +64,7 @@ pub async fn state() -> anyhow::Result<AppState> {
         contact_limit: Default::default(),
         oauth_register_limit: Default::default(),
         voice: Default::default(),
+        presenting: Default::default(),
         ice_servers: Arc::new(voice::ice_servers_from_env()),
         public_url,
     })

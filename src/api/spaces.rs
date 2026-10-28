@@ -90,11 +90,20 @@ pub async fn set_space_private(board: Uuid, space: Uuid, private: bool) -> Resul
     Ok(())
 }
 
-/// Moves a space, with everything in it, to the trash.
+/// Moves a space, with everything in it, to the trash, ending any of its
+/// presentations being presented live.
 #[post("/api/boards/{board}/spaces/{space}/trash", user: CurrentUser, state: Extension<AppState>)]
 pub async fn trash_space(board: Uuid, space: Uuid) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Delete)).await?;
-    db::spaces::trash(&state.db, board, space, user.0.id).await.found_or("no such space, or it's in the trash already")
+    db::spaces::trash(&state.db, board, space, user.0.id).await.found_or("no such space, or it's in the trash already")?;
+    for session in state.presenting.live(board) {
+        if let Ok(Some(found)) = db::presentations::find(&state.db, board, session.presentation).await
+            && found.space_id == space
+        {
+            state.presenting.end(session.presentation);
+        }
+    }
+    Ok(())
 }
 
 /// The spaces in the board's trash, most recently trashed first.

@@ -1,0 +1,255 @@
+/* Slide spaces (ui::pages::board::slides): the list of presentations, the
+   editor, which fills the pane under its header, the slides themselves
+   (view.rs) and presenting them over the whole window (present.rs). */
+
+/* ---- A slide ----
+   16:9, as wide as it's given. Everything inside is sized in `cqw` (a
+   hundredth of the slide's width) or `em` from that, so a slide looks the
+   same as a thumbnail and full screen. Each theme sets the slide's colors
+   and redefines the app's tokens that Markdown (markdown.css) uses. */
+
+.sl-theme-paper { --sl-bg: #ffffff; --sl-fg: #1d1f24; --sl-muted: #5b6070; --sl-accent: #2563eb; --sl-layer: #f2f4f7; --sl-line: #dfe3ea; --sl-title-font: inherit; }
+.sl-theme-night { --sl-bg: #121418; --sl-fg: #f2f3f5; --sl-muted: #a4a9b5; --sl-accent: #7cb2ff; --sl-layer: #1d2028; --sl-line: #2f343f; --sl-title-font: inherit; }
+.sl-theme-sand { --sl-bg: #f5ecdd; --sl-fg: #3b2a1a; --sl-muted: #7a644c; --sl-accent: #b4541d; --sl-layer: #ecdfca; --sl-line: #d9c6a8; --sl-title-font: Georgia, "Times New Roman", serif; }
+.sl-theme-ocean { --sl-bg: #0f2d4a; --sl-fg: #f4f8fc; --sl-muted: #b5c8dd; --sl-accent: #7fd3ff; --sl-layer: #173a5c; --sl-line: #2a5680; --sl-title-font: inherit; }
+.sl-theme-mint { --sl-bg: #e3f4ec; --sl-fg: #123227; --sl-muted: #3f6b5b; --sl-accent: #0f7a55; --sl-layer: #d0eadd; --sl-line: #afd8c4; --sl-title-font: inherit; }
+
+.sl-slide {
+  --text: var(--sl-fg);
+  --text-2: var(--sl-muted);
+  --accent: var(--sl-accent);
+  --layer: var(--sl-layer);
+  --border: var(--sl-line);
+  --border-strong: var(--sl-line);
+  --placeholder: var(--sl-muted);
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  container-type: inline-size;
+  overflow: hidden;
+  background: var(--sl-bg);
+  color: var(--sl-fg);
+}
+.sl-slide-inner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2.4cqw;
+  padding: 5.5cqw 7cqw;
+  font-size: 2.3cqw;
+  line-height: 1.35;
+  overflow: hidden;
+}
+.sl-title { font-family: var(--sl-title-font); font-size: 1.75em; font-weight: 650; line-height: 1.15; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.sl-hint, .sl-slide .markdown-empty { color: var(--sl-muted); opacity: 0.5; }
+.sl-body { flex: 1; min-height: 0; overflow: hidden; }
+
+/* Markdown, in slide sizes. */
+.sl-slide .markdown { font-size: 1em; line-height: 1.4; color: var(--sl-fg); }
+.sl-slide .markdown p, .sl-slide .markdown ul, .sl-slide .markdown ol, .sl-slide .markdown blockquote,
+.sl-slide .markdown pre, .sl-slide .markdown table { margin: 0 0 0.6em; }
+.sl-slide .markdown h1, .sl-slide .markdown h2, .sl-slide .markdown h3, .sl-slide .markdown h4 { margin: 0 0 0.4em; font-family: var(--sl-title-font); }
+.sl-slide .markdown h1 { font-size: 1.6em; }
+.sl-slide .markdown h2 { font-size: 1.35em; }
+.sl-slide .markdown h3 { font-size: 1.15em; }
+.sl-slide .markdown h4 { font-size: 1em; }
+.sl-slide .markdown ul, .sl-slide .markdown ol { padding-left: 1.3em; }
+.sl-slide .markdown li + li { margin-top: 0.25em; }
+.sl-slide .markdown code { font-size: 0.85em; }
+.sl-slide .markdown pre { padding: 0.6em 0.8em; font-size: 0.7em; border-radius: 0.3em; }
+.sl-slide .markdown table { font-size: 0.8em; }
+.sl-slide .markdown th, .sl-slide .markdown td { padding: 0.3em 0.6em; }
+.sl-slide .markdown img { display: block; max-width: 100%; max-height: 32cqw; object-fit: contain; border-radius: 0.3em; }
+
+/* Title and section: a big heading with a line under it. */
+.sl-cover { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 1.6cqw; }
+.sl-layout-title .sl-cover { align-items: center; text-align: center; }
+.sl-layout-title .sl-title { font-size: 2.7em; font-weight: 700; }
+.sl-layout-section .sl-cover { padding-left: 3cqw; border-left: 0.7cqw solid var(--sl-accent); }
+.sl-layout-section .sl-title { font-size: 2.3em; font-weight: 700; }
+.sl-subtitle { color: var(--sl-muted); font-size: 1.25em; }
+.sl-subtitle .markdown { color: var(--sl-muted); }
+.sl-subtitle .markdown p:last-child { margin-bottom: 0; }
+
+/* Two columns. */
+.sl-columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4cqw; }
+
+/* A picture filling the slide, with its caption under it. */
+.sl-layout-picture .sl-slide-inner { padding: 3.5cqw; gap: 1.6cqw; }
+.sl-picture { flex: 1; min-height: 0; display: flex; }
+.sl-picture .markdown { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.sl-picture .markdown p { display: contents; }
+.sl-picture .markdown img { max-height: 100%; height: 100%; width: auto; }
+.sl-layout-picture .sl-title { font-size: 0.9em; font-weight: 500; text-align: center; color: var(--sl-muted); }
+
+/* ---- The list: cards with the first slide each ---- */
+.sl-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+  padding: 24px 20px 48px;
+}
+.sl-card { display: flex; flex-direction: column; padding: 0; overflow: hidden; color: inherit; text-decoration: none; transition: border-color 0.15s, box-shadow 0.15s; }
+.sl-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-raised); }
+.sl-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sl-card-thumb { position: relative; border-bottom: 1px solid var(--border); pointer-events: none; }
+.sl-card-empty { display: grid; place-items: center; aspect-ratio: 16 / 9; font-size: 13px; color: var(--muted); background: var(--layer); }
+.sl-card-text { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; min-width: 0; }
+.sl-card-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sl-card-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sl-live-badge { position: absolute; top: 8px; left: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: #d93a3a; color: #fff; font-size: 11px; font-weight: 600; }
+
+/* ---- The page's header and banners ---- */
+.sl-title-button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+}
+button.sl-title-button:hover { background: var(--layer-hover); }
+.sl-title-input { min-width: 0; width: 240px; padding: 3px 6px; font: inherit; font-weight: 600; border: 1px solid var(--accent); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+.sl-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.sl-status-error { color: var(--down); }
+.sl-banner { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px; font-size: 13px; background: var(--accent-soft); border-bottom: 1px solid var(--border); }
+.sl-banner-error { background: color-mix(in srgb, var(--down) 12%, var(--bg)); color: var(--down); }
+.sl-banner-live { background: color-mix(in srgb, #d93a3a 10%, var(--bg)); }
+.sl-banner-live-text { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.sl-banner-live-text svg { color: #d93a3a; }
+
+/* ---- The editor: the slides, the one picked, and its parts ---- */
+.sl-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sl-toolbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.sl-toolbar-gap { flex: 1; }
+.sl-menu-button { display: inline-flex; align-items: center; gap: 6px; }
+.sl-menu-item { display: flex; flex-direction: column; gap: 2px; max-width: 280px; text-align: left; white-space: normal; }
+.sl-menu-item-label { font-weight: 500; }
+.sl-menu-item-hint { font-size: 12px; color: var(--muted); }
+.sl-swatch { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--sl-bg); box-shadow: inset 0 0 0 4px var(--sl-bg), inset 0 0 0 7px var(--sl-accent); }
+
+.sl-work { flex: 1; min-height: 0; display: grid; grid-template-columns: 200px minmax(0, 1fr) 320px; }
+
+.sl-rail { min-height: 0; overflow: auto; padding: 12px 10px 24px 6px; border-right: 1px solid var(--border); }
+.sl-rail-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.sl-rail-item { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 4px; align-items: start; }
+.sl-rail-number { padding-top: 2px; font-size: 12px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sl-rail-thumb { display: block; width: 100%; padding: 0; overflow: hidden; border: 2px solid var(--border); border-radius: 6px; background: none; cursor: pointer; }
+.sl-rail-thumb .sl-slide { pointer-events: none; }
+.sl-rail-thumb:hover { border-color: var(--border-strong); }
+.sl-rail-item-on .sl-rail-thumb { border-color: var(--accent); }
+.sl-rail-thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sl-rail-menu { position: absolute; top: 4px; right: 4px; opacity: 0; background: var(--surface); border-radius: var(--radius-sm); box-shadow: var(--shadow-raised); }
+.sl-rail-item:hover .sl-rail-menu, .sl-rail-item-on .sl-rail-menu, .sl-rail-menu:focus-visible, .sl-rail-menu:has(+ :popover-open) { opacity: 1; }
+
+.sl-preview { container-type: size; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 28px; overflow: hidden; background: var(--layer); }
+.sl-preview-frame { width: min(100cqw, calc(100cqh * 16 / 9)); overflow: hidden; border-radius: 4px; box-shadow: 0 0 0 1px var(--border), 0 4px 16px var(--shadow-tint); }
+.sl-preview-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--muted); }
+.sl-preview-empty p { margin: 0; }
+
+.sl-panel { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 16px 16px 32px; border-left: 1px solid var(--border); }
+.sl-field { display: flex; flex-direction: column; gap: 6px; }
+.sl-field-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.sl-input { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
+.sl-input:focus { outline: none; border-color: var(--accent); }
+.sl-input:disabled { opacity: 0.7; }
+.sl-textarea { resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5; }
+.sl-notes { font-family: inherit; font-size: 14px; }
+.sl-field-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: -6px; }
+.sl-file-button { position: relative; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.sl-file-button[aria-disabled="true"] { opacity: 0.7; cursor: progress; }
+.sl-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.sl-field-error { margin: 0; font-size: 12px; }
+
+/* Narrow: one column, the slides along the top. */
+@media (max-width: 900px) {
+  .sl-work { display: flex; flex-direction: column; overflow: auto; }
+  .sl-rail { flex: none; overflow-x: auto; overflow-y: hidden; padding: 10px 12px; border-right: none; border-bottom: 1px solid var(--border); }
+  .sl-rail-list { flex-direction: row; }
+  .sl-rail-item { flex: none; width: 150px; }
+  .sl-preview { flex: none; container-type: normal; padding: 16px; }
+  .sl-preview-frame { width: 100%; }
+  .sl-panel { flex: none; overflow: visible; border-left: none; }
+}
+
+/* ---- Presenting: the whole window, black around the slide ---- */
+.sl-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  container-type: size;
+  background: #000;
+  color: #fff;
+  outline: none;
+}
+.sl-stage-idle { cursor: none; }
+.sl-stage-frame { width: min(100cqw, calc(100cqh * 16 / 9)); }
+.sl-stage-note { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 420px; padding: 24px; border-radius: var(--radius); background: var(--surface); color: var(--text); }
+.sl-stage-note p { margin: 0; }
+.sl-stage-note-over { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); box-shadow: 0 8px 32px rgb(0 0 0 / 0.5); }
+
+.sl-controls {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 32px);
+  padding: 6px 8px;
+  overflow-x: auto;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgb(24 25 28 / 0.88);
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+.sl-controls-on { opacity: 1; pointer-events: auto; }
+.sl-control { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 34px; height: 34px; padding: 0 8px; border: none; border-radius: 999px; background: none; color: inherit; font: inherit; font-size: 13px; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.sl-control:hover { background: rgb(255 255 255 / 0.12); }
+.sl-control:disabled { opacity: 0.35; cursor: default; background: none; }
+.sl-control:focus-visible { outline: 2px solid #7cb2ff; outline-offset: 1px; }
+.sl-control-live { background: #d93a3a; }
+.sl-control-live:hover { background: #e24b4b; }
+.sl-control-count { flex: none; padding: 0 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sl-control-gap { flex: none; width: 10px; }
+.sl-control-note { flex: none; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #ffb4b4; }
+
+.sl-follow { position: absolute; top: 16px; left: 50%; display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 14px; transform: translateX(-50%); border-radius: 999px; background: rgb(24 25 28 / 0.88); color: #fff; font-size: 13px; white-space: nowrap; }
+.sl-follow-live { display: inline-flex; align-items: center; gap: 6px; }
+.sl-follow-live svg { color: #ff7a7a; }
+
+/* The presenter view: this slide, the next, the notes and a timer. */
+.sl-stage-presenter { align-items: stretch; justify-content: stretch; background: #16171a; color: #eceef2; }
+.sl-presenter { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sl-presenter-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #2a2c31; }
+.sl-presenter-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.sl-presenter-count { flex: none; font-size: 13px; color: #a4a9b5; font-variant-numeric: tabular-nums; }
+.sl-presenter-clock { flex: none; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sl-presenter-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 20px; padding: 20px; }
+.sl-presenter-now { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.sl-presenter-nav { display: flex; justify-content: center; gap: 12px; }
+.sl-presenter-side { min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.sl-presenter-label { margin: 6px 0 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #a4a9b5; }
+.sl-presenter-next { width: 70%; }
+.sl-presenter-end { margin: 0; color: #a4a9b5; font-size: 14px; }
+.sl-presenter-notes { flex: 1; min-height: 120px; overflow: auto; padding: 14px 16px; border-radius: 8px; background: #1f2125; }
+.sl-presenter-notes .markdown { --text: #eceef2; --text-2: #c3c7d0; --layer: #2a2c31; --border: #34373e; --border-strong: #3d4048; font-size: 18px; color: #eceef2; }
+.sl-presenter-notes .markdown-empty { color: #8a8f9a; }
+
+@media (max-width: 800px) {
+  .sl-presenter-main { grid-template-columns: 1fr; overflow: auto; }
+  .sl-presenter-next { width: 50%; }
+  .sl-control-label { display: none; }
+}

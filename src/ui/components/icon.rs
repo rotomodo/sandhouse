@@ -65,9 +65,46 @@ pub fn space_kind(kind: crate::models::space::SpaceKind) -> &'static [&'static s
         SpaceKind::Wiki => WIKI,
         SpaceKind::Study => STUDY,
         SpaceKind::Diagram => DIAGRAM,
+        SpaceKind::Slides => SLIDES,
         SpaceKind::App => APP,
     }
 }
+
+/// A screen on a stand, with bars on it: slide spaces.
+pub const SLIDES: &[&str] = &[
+    "M2.5 3.5h15",
+    "M3.5 3.5V12a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V3.5",
+    "M10 13v3.5",
+    "M7 16.5h6",
+    "M7 10V8.5",
+    "M10 10V6.5",
+    "M13 10V7.5",
+];
+
+/// A triangle pointing right: present, play.
+pub const PLAY: &[&str] = &["M6.5 4.5v11l9-5.5Z"];
+
+/// Two bars: pause.
+pub const PAUSE: &[&str] = &["M7 4.5v11", "M13 4.5v11"];
+
+/// A chevron pointing left: back, the slide before.
+pub const CHEVRON_LEFT: &[&str] = &["M12 5.5 7.5 10 12 14.5"];
+
+/// Four corners pointing in: leave full screen.
+pub const SHRINK: &[&str] = &["M7.5 3.5v4h-4", "M16.5 7.5h-4v-4", "M12.5 16.5v-4h4", "M3.5 12.5h4v4"];
+
+/// A card with lines of text and a speech tail: speaker notes, the
+/// presenter view.
+pub const NOTES: &[&str] = &["M3.5 4.5h13v9h-7l-3.5 3v-3h-2.5Z", "M6.5 7.5h7", "M6.5 10.5h4.5"];
+
+/// A dot with waves either side: presenting live.
+pub const LIVE: &[&str] = &[
+    "M10 11a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z",
+    "M7 7a4.2 4.2 0 0 0 0 6",
+    "M13 7a4.2 4.2 0 0 1 0 6",
+    "M4.5 4.5a8 8 0 0 0 0 11",
+    "M15.5 4.5a8 8 0 0 1 0 11",
+];
 
 /// Two boxes joined by an elbowed line: diagrams.
 pub const DIAGRAM: &[&str] = &[

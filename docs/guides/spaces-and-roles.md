@@ -16,6 +16,7 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 | wiki  | Wiki       | `board_pages`, read like a docs site    | `board/wiki.rs`, `pages/public_wiki.rs` |
 | study | Study      | `study_decks` and their cards, plus notes in `board_pages` | `board/study/` |
 | diagram | Diagrams | `diagrams`, each a canvas of shapes and arrows (JSON) | `board/diagram/` |
+| slides | Slides | `presentations`, each a deck of slides (JSON), presented live | `board/slides/` |
 | app   | Custom app | `space_apps` (one HTML file) and `space_app_data` (what it keeps) | `board/app.rs` |
 
 A board can have several spaces of one kind. `/boards/<id>/s/<space>` shows
@@ -24,7 +25,7 @@ any space; `board/space.rs` picks the component by kind.
 Things to keep true:
 
 - **Contents point at their space and their board.** `work_items`,
-  `board_pages`, `study_decks`, `diagrams` and `space_apps` have `space_id NOT NULL` with a composite
+  `board_pages`, `study_decks`, `diagrams`, `presentations` and `space_apps` have `space_id NOT NULL` with a composite
   foreign key `(space_id, board_id) REFERENCES spaces (id, board_id)`, so a
   row can't sit in another board's space. Writes still check the space's
   kind and that it isn't in the trash (see `db::pages::create`,
@@ -135,6 +136,41 @@ thumbnails, is `canvas.rs`. Things to keep true:
 MCP clients get `list_diagrams`, `get_diagram`, `create_diagram` and
 `update_diagram`, where shapes take any id the assistant likes
 (`"api"`, `"db"`) and arrows point at those (`tools::diagram_doc`).
+
+## Slide spaces
+
+A slide space holds presentations (`models::slides`, `db::presentations`),
+each a deck of slides stored whole in `presentations.doc` (JSONB): a
+theme, and slides that each pick a layout (title, content, two columns,
+section, picture) and fill it with a title, Markdown and speaker notes.
+The editor and the present modes are `board/slides/`. Things to keep true:
+
+- **Saves are over a version**, exactly as for diagrams: `db::presentations::save`
+  answers `Saved::Behind` with the latest when someone saved first, and the
+  browser merges slide by slide (`SlideDoc::merge`, via `models::merge`)
+  and saves again. Anything else that writes one (MCP) goes through `save`.
+- **Slides keep their ids.** The browser makes them (`Slide::new`), MCP
+  keeps the ones it's sent back, and merging and following a live
+  presentation both find slides by id, so a slide moved or edited mid-talk
+  is still the slide people are on.
+- **One check for both sides.** `SlideDoc::validate` (counts, lengths,
+  unique ids) runs in the browser before saving and on the server before
+  writing.
+- **Pictures** are uploaded like flash cards' (`api::slides::upload_slide_image`
+  stores them in `card_images`), so only the board's members see them.
+- **Presenting live** is in memory (`server::presenting::PresentHub`), like
+  voice calls: one presenter per presentation (their other tab takes over),
+  a websocket each for them and every follower (`api::slides::present_live`,
+  `follow_live`), each re-checking access on every ping. Trashing or
+  deleting a presentation ends it (`PresentHub::end`). It's per process; a
+  restart ends every live presentation, and more than one server would
+  need the moves to go through something shared.
+- **Who may:** any member looks, presents and follows; `Permission::Edit`
+  edits, renames and copies; `Permission::Delete` trashes, restores and
+  deletes.
+
+MCP clients get `list_presentations`, `get_presentation`,
+`create_presentation` and `update_presentation`.
 
 ## App spaces
 

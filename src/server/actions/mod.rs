@@ -16,6 +16,7 @@ pub mod actor;
 pub mod apps;
 pub mod diagrams;
 pub mod pages;
+pub mod slides;
 pub mod spaces;
 pub mod study;
 pub mod work_items;

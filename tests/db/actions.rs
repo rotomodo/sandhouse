@@ -42,6 +42,7 @@ fn state(pool: &PgPool) -> AppState {
         contact_limit: Default::default(),
         oauth_register_limit: Default::default(),
         voice: Default::default(),
+        presenting: Default::default(),
         ice_servers: Default::default(),
     }
 }

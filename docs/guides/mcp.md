@@ -106,7 +106,8 @@ Read: `list_boards` (what the token can do on each board), `get_board`
 (spaces with their ids, members, your permissions), `search` (pages and
 work items), `list_pages`, `read_page`, `list_work_items`,
 `get_work_item`, `list_decks`, `get_deck`, `list_meetings`,
-`list_diagrams`, `get_diagram`, `get_app` (a custom app's HTML),
+`list_diagrams`, `get_diagram`, `list_presentations`, `get_presentation`,
+`get_app` (a custom app's HTML),
 `get_app_data`.
 
 Write: `create_space`, `create_page`, `update_page` (replace or append;
@@ -115,7 +116,10 @@ board, like the app), `update_work_item` (assign by username),
 `trash_work_item`, `create_deck` (with cards), `add_cards`,
 `update_card`, `delete_card`, `create_diagram` and `update_diagram`
 (shapes take any id the assistant picks; an update with `version` is
-refused if someone saved since), `set_app` (writes a custom app's HTML;
+refused if someone saved since), `create_presentation` and
+`update_presentation` (slides as layout, title and Markdown; keeping a
+slide's id keeps it the same slide, and `version` works as for diagrams),
+`set_app` (writes a custom app's HTML;
 needs `spaces.manage`, like the app's own editor).
 
 Not yet: meetings (scheduling, RSVPs), restoring from the trash, moving

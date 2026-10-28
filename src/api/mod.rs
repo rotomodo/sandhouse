@@ -36,6 +36,7 @@ pub mod posts;
 pub mod profiles;
 pub mod responses;
 pub mod safety;
+pub mod slides;
 pub mod spaces;
 pub mod study;
 pub mod tokens;

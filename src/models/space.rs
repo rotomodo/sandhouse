@@ -41,6 +41,12 @@ slug_enum! {
             label: "Diagrams",
             description: "Flowcharts, maps and sketches: boxes and arrows, drawn together.",
         },
+        /// Slide decks, laid out in Markdown, presented with the board
+        /// following along.
+        Slides = "slides" {
+            label: "Slides",
+            description: "Presentations to make together, then present, with the board following along.",
+        },
         /// A small web app the board writes itself (one HTML file), run in a
         /// sandboxed frame, with somewhere to keep what it saves.
         App = "app" {
@@ -71,6 +77,7 @@ impl SpaceKind {
             SpaceKind::Wiki => "Handbook",
             SpaceKind::Study => "Biology final",
             SpaceKind::Diagram => "Architecture",
+            SpaceKind::Slides => "Pitch deck",
             SpaceKind::App => "Scoreboard",
         }
     }
@@ -86,7 +93,7 @@ impl SpaceKind {
     pub fn has_pages(self) -> bool {
         match self {
             SpaceKind::Pages | SpaceKind::Wiki | SpaceKind::Study => true,
-            SpaceKind::Todo | SpaceKind::Diagram | SpaceKind::App => false,
+            SpaceKind::Todo | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App => false,
         }
     }
 
@@ -96,7 +103,7 @@ impl SpaceKind {
     pub fn has_page_tree(self) -> bool {
         match self {
             SpaceKind::Pages | SpaceKind::Wiki => true,
-            SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::App => false,
+            SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App => false,
         }
     }
 
@@ -105,7 +112,7 @@ impl SpaceKind {
     pub fn starts_expanded(self) -> bool {
         match self {
             SpaceKind::Pages => true,
-            SpaceKind::Wiki | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::App => false,
+            SpaceKind::Wiki | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App => false,
         }
     }
 
@@ -115,7 +122,7 @@ impl SpaceKind {
     pub fn reads_as_wiki(self) -> bool {
         match self {
             SpaceKind::Wiki => true,
-            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::App => false,
+            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App => false,
         }
     }
 }
@@ -138,7 +145,7 @@ pub struct Space {
     /// Who added it, if they still have an account.
     pub created_by: Option<Uuid>,
     /// What's in it, for the overview: pages (pages and wikis), open work
-    /// items (todo boards), decks (study), diagrams, or for an app, 1 once
+    /// items (todo boards), decks (study), diagrams, presentations, or for an app, 1 once
     /// it's been written.
     pub count: i64,
 }
@@ -165,6 +172,7 @@ impl Space {
             SpaceKind::Todo => ("open work item", "open work items"),
             SpaceKind::Study => ("deck", "decks"),
             SpaceKind::Diagram => ("diagram", "diagrams"),
+            SpaceKind::Slides => ("presentation", "presentations"),
             SpaceKind::App => {
                 return if n == 0 { "Not written yet".into() } else { "A custom app".into() };
             }

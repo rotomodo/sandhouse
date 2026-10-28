@@ -1,4 +1,4 @@
-//! `/boards/<id>/trash`: the board's spaces, pages, decks, diagrams and work items
+//! `/boards/<id>/trash`: the board's spaces, pages, decks, diagrams, presentations and work items
 //! in the trash, to put back or delete for good (editors and up; everyone
 //! else just sees them), and what a page in the trash shows when it's
 //! opened (`TrashedView`), read-only. Spaces go there from their ⋯ menu
@@ -27,6 +27,7 @@ use crate::{
     models::{
         board::Permission,
         diagram::TrashedDiagram,
+        slides::TrashedPresentation,
         page::{Page, TrashedPage},
         space::{Space, TrashedSpace},
         study::TrashedDeck,
@@ -107,6 +108,7 @@ struct Trashed {
     pages: Vec<TrashedPage>,
     decks: Vec<TrashedDeck>,
     diagrams: Vec<TrashedDiagram>,
+    presentations: Vec<TrashedPresentation>,
     items: Vec<TrashedWorkItem>,
 }
 
@@ -117,6 +119,7 @@ impl Trashed {
             pages: api::pages::trashed_pages(board).await?,
             decks: api::study::trashed_decks(board).await?,
             diagrams: api::diagrams::trashed_diagrams(board).await?,
+            presentations: api::slides::trashed_presentations(board).await?,
             items: api::work_items::trashed_work_items(board).await?,
         })
     }
@@ -132,6 +135,7 @@ impl Trashed {
             ("Pages", rows(&self.pages, |page| TrashEntry::page(page, ctx))),
             ("Decks", rows(&self.decks, |deck| TrashEntry::deck(deck, ctx))),
             ("Diagrams", rows(&self.diagrams, |diagram| TrashEntry::diagram(diagram, ctx))),
+            ("Presentations", rows(&self.presentations, |presentation| TrashEntry::presentation(presentation, ctx))),
             ("Work items", rows(&self.items, |item| TrashEntry::item(item, ctx))),
         ]
     }
@@ -144,6 +148,7 @@ enum TrashTarget {
     Page(Uuid),
     Deck(Uuid),
     Diagram(Uuid),
+    Presentation(Uuid),
     Item(i32),
 }
 
@@ -151,14 +156,15 @@ impl TrashTarget {
     /// Its row's key, unique in its list.
     fn key(self) -> String {
         match self {
-            Self::Space(id) | Self::Page(id) | Self::Deck(id) | Self::Diagram(id) => id.to_string(),
+            Self::Space(id) | Self::Page(id) | Self::Deck(id) | Self::Diagram(id) | Self::Presentation(id) => id.to_string(),
             Self::Item(number) => number.to_string(),
         }
     }
 
     /// Takes it out of the trash, then brings the side panel up to date:
     /// waiting for it with spaces and pages, which it lists, and not with
-    /// decks and diagrams, which only change their space's count.
+    /// decks, diagrams and presentations, which only change their space's
+    /// count.
     fn restore(self, ctx: BoardCtx) -> impl Future<Output = Result<(), HttpError>> {
         let board = ctx.id();
         async move {
@@ -179,6 +185,10 @@ impl TrashTarget {
                     api::diagrams::restore_diagram(board, id).await?;
                     ctx.refresh_nav();
                 }
+                Self::Presentation(id) => {
+                    api::slides::restore_presentation(board, id).await?;
+                    ctx.refresh_nav();
+                }
                 Self::Item(number) => api::work_items::restore_work_item(board, number).await?,
             }
             Ok(())
@@ -191,6 +201,7 @@ impl TrashTarget {
             Self::Page(id) => api::pages::delete_page(board, id).await,
             Self::Deck(id) => api::study::delete_deck(board, id).await,
             Self::Diagram(id) => api::diagrams::delete_diagram(board, id).await,
+            Self::Presentation(id) => api::slides::delete_presentation(board, id).await,
             Self::Item(number) => api::work_items::delete_work_item(board, number).await,
         }
     }
@@ -292,6 +303,25 @@ impl TrashEntry {
             link: Some(Route::DiagramPage { id: ctx.id(), diagram: diagram.id }),
             can_delete: ctx.can_in(diagram.space_id, Permission::Delete),
             prompt: "Delete this diagram for good?".into(),
+        }
+    }
+
+    fn presentation(presentation: &TrashedPresentation, ctx: BoardCtx) -> Self {
+        Self {
+            target: TrashTarget::Presentation(presentation.id),
+            leading: rsx! { Icon { paths: icon::SLIDES, size: 16 } },
+            title: presentation.title.clone(),
+            untitled: false,
+            badge: None,
+            kind: None,
+            meta: format!(
+                "in {} · {}",
+                presentation.space_title,
+                trashed_line(presentation.trashed_at, presentation.trashed_by.as_ref(), 0)
+            ),
+            link: Some(Route::PresentationPage { id: ctx.id(), presentation: presentation.id }),
+            can_delete: ctx.can_in(presentation.space_id, Permission::Delete),
+            prompt: "Delete this presentation for good?".into(),
         }
     }
 
@@ -482,8 +512,8 @@ mod tests {
     fn the_empty_trash_names_every_kind() {
         let line = |headings: &[&'static str]| kinds_line(headings.iter().copied());
         assert_eq!(
-            line(&["Spaces", "Pages", "Decks", "Diagrams", "Work items"]),
-            "Spaces, pages, decks, diagrams and work items"
+            line(&["Spaces", "Pages", "Decks", "Diagrams", "Presentations", "Work items"]),
+            "Spaces, pages, decks, diagrams, presentations and work items"
         );
         assert_eq!(line(&["Spaces", "Pages"]), "Spaces and pages");
         assert_eq!(line(&["Spaces"]), "Spaces");

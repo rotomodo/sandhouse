@@ -158,7 +158,7 @@ Cap its length with `CHECK (cardinality(col) <= n)`.
 
 ### A new kind of thing in a space, and its trash
 
-Things in a space (pages, work items, decks, diagrams) and spaces
+Things in a space (pages, work items, decks, diagrams, presentations) and spaces
 themselves share one trash. To give a new kind of thing one:
 
 1. Its table gets `board_id`, `space_id`, `trashed_at TIMESTAMPTZ` and

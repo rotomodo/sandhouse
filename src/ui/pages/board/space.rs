@@ -6,6 +6,7 @@
 //! - wikis: its first page, read (`wiki.rs`);
 //! - study: its decks and notes (`study/`);
 //! - diagrams: its diagrams (`diagram/`), each opening in the editor;
+//! - slides: its presentations (`slides/`), each opening in the editor;
 //! - apps: the board's own app, run sandboxed (`app.rs`).
 //!
 //! The space itself comes from the side panel's copy (`BoardCtx::nav`), so
@@ -15,7 +16,7 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{PaneHeader, app::AppSpace, diagram::DiagramSpace, pages_space::PagesSpace, study::StudySpace, use_board, wiki::WikiHome, work_items::WorkItems};
+use super::{PaneHeader, app::AppSpace, diagram::DiagramSpace, pages_space::PagesSpace, slides::SlidesSpace, study::StudySpace, use_board, wiki::WikiHome, work_items::WorkItems};
 use crate::{
     models::space::{Space, SpaceKind},
     ui::{
@@ -40,6 +41,7 @@ pub fn SpacePage(id: Uuid, space: Uuid, layout: String) -> Element {
             SpaceKind::Wiki => keyed(rsx! { WikiHome { key: "{space}", space: found } }),
             SpaceKind::Study => keyed(rsx! { StudySpace { key: "{space}", space: found } }),
             SpaceKind::Diagram => keyed(rsx! { DiagramSpace { key: "{space}", space: found } }),
+            SpaceKind::Slides => keyed(rsx! { SlidesSpace { key: "{space}", space: found } }),
             SpaceKind::App => keyed(rsx! { AppSpace { key: "{space}", space: found } }),
         },
         None => rsx! {

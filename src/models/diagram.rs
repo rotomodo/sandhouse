@@ -17,7 +17,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{slug::slug_enum, user::PublicUser};
+use super::{merge, slug::slug_enum, user::PublicUser};
 
 pub const MAX_TITLE: usize = 120;
 pub const MAX_SHAPES: usize = 1000;
@@ -483,8 +483,8 @@ impl DiagramDoc {
     /// slotted in after what it followed in mine.
     pub fn merge(base: &DiagramDoc, mine: &DiagramDoc, theirs: &DiagramDoc) -> DiagramDoc {
         let mut merged = DiagramDoc {
-            shapes: merge_list(&base.shapes, &mine.shapes, &theirs.shapes, |shape| shape.id),
-            edges: merge_list(&base.edges, &mine.edges, &theirs.edges, |edge| edge.id),
+            shapes: merge::merge_list(&base.shapes, &mine.shapes, &theirs.shapes, |shape| shape.id),
+            edges: merge::merge_list(&base.edges, &mine.edges, &theirs.edges, |edge| edge.id),
         };
         merged.drop_dangling();
         merged
@@ -522,48 +522,6 @@ fn check_color(color: Option<&str>) -> Result<(), String> {
 
 pub fn is_color(color: &str) -> bool {
     color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit())
-}
-
-/// `DiagramDoc::merge` for one list.
-fn merge_list<T: Clone + PartialEq>(base: &[T], mine: &[T], theirs: &[T], id: impl Fn(&T) -> Uuid) -> Vec<T> {
-    let base_by: HashMap<Uuid, &T> = base.iter().map(|item| (id(item), item)).collect();
-    let mine_by: HashMap<Uuid, &T> = mine.iter().map(|item| (id(item), item)).collect();
-    // What I touched: added or changed (mine differs from base), or
-    // removed (in base, not in mine).
-    let touched = |key: Uuid| -> bool {
-        match (base_by.get(&key), mine_by.get(&key)) {
-            (Some(was), Some(now)) => was != now,
-            (None, Some(_)) | (Some(_), None) => true,
-            (None, None) => false,
-        }
-    };
-    let mut out: Vec<T> = Vec::new();
-    let mut placed: HashSet<Uuid> = HashSet::new();
-    for item in theirs {
-        let key = id(item);
-        let kept = if touched(key) { mine_by.get(&key).map(|mine| (*mine).clone()) } else { Some(item.clone()) };
-        if let Some(kept) = kept {
-            out.push(kept);
-            placed.insert(key);
-        }
-    }
-    // What I have that they don't: mine where I touched it (they removed
-    // what I changed, or I added it); otherwise they removed it, and it
-    // stays removed.
-    let mut after: Option<Uuid> = None;
-    for item in mine {
-        let key = id(item);
-        if !placed.contains(&key) && touched(key) {
-            let at = after.and_then(|prev| out.iter().position(|other| id(other) == prev)).map_or(out.len(), |i| i + 1);
-            let at = if after.is_none() { 0 } else { at };
-            out.insert(at, item.clone());
-            placed.insert(key);
-        }
-        if placed.contains(&key) {
-            after = Some(key);
-        }
-    }
-    out
 }
 
 /// A diagram, as its space lists it: with the drawing itself, small enough

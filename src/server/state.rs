@@ -13,6 +13,7 @@ use crate::{
         hourly_limit::HourlyLimit,
         link_icons::IconClient,
         mail::Mailer,
+        presenting::PresentHub,
         voice::VoiceHub,
     },
 };
@@ -48,6 +49,8 @@ pub struct AppState {
     pub oauth_register_limit: Arc<HourlyLimit<()>>,
     /// Voice calls in progress, for passing WebRTC setup between browsers.
     pub voice: Arc<VoiceHub>,
+    /// Presentations being presented live, and who's following along.
+    pub presenting: Arc<PresentHub>,
     /// The STUN and TURN servers voice calls use (VOICE_STUN_URLS and
     /// VOICE_TURN_*; see `server::voice::ice_servers_from_env`).
     pub ice_servers: Arc<Vec<IceServer>>,

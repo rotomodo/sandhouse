@@ -169,11 +169,11 @@ try:
 
     # --- Owner writes every kind of space ------------------------------------
     spaces = {}
-    for kind in ["pages", "todo", "wiki", "study", "diagram", "app"]:
+    for kind in ["pages", "todo", "wiki", "study", "diagram", "slides", "app"]:
         spaces[kind] = O.ok(f"owner adds a {kind} space", "create_space", board_id=b1, kind=kind).get("id")
     O.refused("unknown space kind refused", "create_space", "kind is one of", board_id=b1, kind="spreadsheet")
     got = O.ok("get_board lists the spaces", "get_board", board_id=b1)
-    check("get_board has all six spaces", len(got.get("spaces", [])) == 6, got.get("spaces"))
+    check("get_board has all seven spaces", len(got.get("spaces", [])) == 7, got.get("spaces"))
     check("get_board lists members and permissions", "mcp.write" in got.get("your_permissions", []) and len(got.get("members", [])) >= 4)
 
     # Pages
@@ -244,6 +244,25 @@ try:
     O.refused("stale version refused", "update_diagram", "someone saved", board_id=b1, diagram_id=diagram.get("id"), version=version,
               shapes=back_shapes, edges=[])
     O.ok("list diagrams", "list_diagrams", board_id=b1)
+
+    # Slides
+    slides = [
+        {"layout": "title", "title": "Launch", "body": "November"},
+        {"title": "Plan", "body": "- Beta\n- Launch", "notes": "Keep it short"},
+    ]
+    deck = O.ok("make a presentation", "create_presentation", board_id=b1, space_id=spaces["slides"], title="Launch talk", theme="ocean", slides=slides)
+    check("presentation saved with its slides and theme", len(deck.get("slides", [])) == 2 and deck.get("theme") == "ocean", deck)
+    check("a slide without a layout is content", deck["slides"][1]["layout"] == "content", deck.get("slides"))
+    O.refused("unknown layout refused", "create_presentation", "layout is one of", board_id=b1, space_id=spaces["slides"], title="Bad",
+              slides=[{"layout": "spiral"}])
+    version = deck.get("version")
+    back = deck.get("slides", []) + [{"layout": "section", "title": "Questions"}]
+    rewritten = O.ok("add a slide with the version", "update_presentation", board_id=b1, presentation_id=deck.get("id"), version=version, slides=back)
+    check("slide ids survive a round trip", [s["id"] for s in rewritten.get("slides", [])][:2] == [s["id"] for s in deck["slides"]])
+    check("the theme stays when left out", rewritten.get("theme") == "ocean", rewritten)
+    O.refused("stale presentation version refused", "update_presentation", "someone saved", board_id=b1, presentation_id=deck.get("id"),
+              version=version, slides=[])
+    O.ok("list presentations", "list_presentations", board_id=b1)
 
     # Apps
     O.ok("write an app", "set_app", board_id=b1, space_id=spaces["app"], source="<!doctype html><title>Votes</title><p>Hello</p>")

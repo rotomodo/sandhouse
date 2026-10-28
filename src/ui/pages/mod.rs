@@ -26,6 +26,7 @@ pub use account::{AccessTokens, Account, AccountInfo, AccountLayout, Preferences
 pub use admin::Admin;
 pub use board::{
     BoardLayout, BoardPage, BoardSettingsPage, DeckPage, DeckQuiz, DeckStudy, DiagramPage, History, LegacyItems, LegacyPages, MeetingsPage, PageView,
+    PresentPage, PresentationPage,
     SpacePage, TextChannel, Trash, VoiceChannel, WikiReader, WorkItemPage,
 };
 pub use boards::Boards;
