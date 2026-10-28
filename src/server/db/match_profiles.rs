@@ -1,0 +1,218 @@
+//! Match cards (`user_match_profiles`, `models::matching`): saving them,
+//! and the pool the Matches view ranks.
+
+use pgvector::HalfVector;
+use sqlx::{PgPool, types::Uuid};
+
+use crate::models::{
+    friend::Friendship,
+    matching::{
+        Ambition, Hours, MatchProfile, Member, Stage, from_slugs,
+        ranking::Candidate,
+        strength::{Extras, Strength},
+        to_slugs,
+    },
+    person::Person,
+    post::PostKind,
+    user::PublicUser,
+};
+
+/// How many of the nearest people `pool` hands to the ranking. Plenty
+/// while the site is small; ranking is in memory (see `ranking::rank`).
+pub const POOL: i64 = 400;
+
+struct Card {
+    member: Option<String>,
+    school: String,
+    major: String,
+    grad_year: Option<i16>,
+    goals: Vec<String>,
+    brings: Vec<String>,
+    seeks: Vec<String>,
+    hours: Option<String>,
+    stage: Option<String>,
+    ambition: Option<String>,
+    utc_offset: Option<i16>,
+    open_to_partner: bool,
+}
+
+impl From<Card> for MatchProfile {
+    fn from(row: Card) -> Self {
+        MatchProfile {
+            member: row.member.as_deref().and_then(Member::from_slug),
+            school: row.school,
+            major: row.major,
+            grad_year: row.grad_year,
+            goals: from_slugs(&row.goals),
+            brings: from_slugs(&row.brings),
+            seeks: from_slugs(&row.seeks),
+            hours: row.hours.as_deref().and_then(Hours::from_slug),
+            stage: row.stage.as_deref().and_then(Stage::from_slug),
+            ambition: row.ambition.as_deref().and_then(Ambition::from_slug),
+            utc_offset: row.utc_offset,
+            open_to_partner: row.open_to_partner,
+        }
+    }
+}
+
+/// Their card; an empty one if they've never saved it.
+pub async fn get(db: &PgPool, user: Uuid) -> sqlx::Result<MatchProfile> {
+    let card = sqlx::query_as!(
+        Card,
+        "SELECT member, school, major, grad_year, goals, brings, seeks, hours, stage, ambition,
+                utc_offset, open_to_partner
+         FROM user_match_profiles WHERE user_id = $1",
+        user,
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(card.map(MatchProfile::from).unwrap_or_default())
+}
+
+/// Replaces their card. `card` must be normalized and validated.
+pub async fn save(db: &PgPool, user: Uuid, card: &MatchProfile) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO user_match_profiles
+             (user_id, member, school, major, grad_year, goals, brings, seeks, hours, stage, ambition,
+              utc_offset, open_to_partner)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         ON CONFLICT (user_id) DO UPDATE SET
+             member = EXCLUDED.member, school = EXCLUDED.school, major = EXCLUDED.major,
+             grad_year = EXCLUDED.grad_year, goals = EXCLUDED.goals, brings = EXCLUDED.brings,
+             seeks = EXCLUDED.seeks, hours = EXCLUDED.hours, stage = EXCLUDED.stage,
+             ambition = EXCLUDED.ambition, utc_offset = EXCLUDED.utc_offset,
+             open_to_partner = EXCLUDED.open_to_partner",
+        user,
+        card.member.map(|m| m.slug()),
+        card.school,
+        card.major,
+        card.grad_year,
+        &to_slugs(&card.goals),
+        &to_slugs(&card.brings),
+        &to_slugs(&card.seeks),
+        card.hours.map(|h| h.slug()),
+        card.stage.map(|s| s.slug()),
+        card.ambition.map(|a| a.slug()),
+        card.utc_offset,
+        card.open_to_partner,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// What their strength goes by besides the card: interests or a bio, and
+/// links.
+pub async fn extras(db: &PgPool, user: Uuid) -> sqlx::Result<Extras> {
+    let row = sqlx::query!(
+        r#"SELECT (u.bio IS NOT NULL OR cardinality(i.kinds) > 0 OR cardinality(i.tags) > 0) AS "has_interests!",
+                  cardinality(u.social_links) > 0 AS "has_links!"
+           FROM users u LEFT JOIN user_interests i ON i.user_id = u.id
+           WHERE u.id = $1"#,
+        user,
+    )
+    .fetch_one(db)
+    .await?;
+    Ok(Extras { has_interests: row.has_interests, has_links: row.has_links })
+}
+
+/// Their strength, from their card and the rest of their profile.
+pub async fn strength(db: &PgPool, user: Uuid) -> sqlx::Result<(MatchProfile, Strength)> {
+    let card = get(db, user).await?;
+    let strength = Strength::of(&card, extras(db, user).await?);
+    Ok((card, strength))
+}
+
+/// How many people open to partners are looking for one of `brings`.
+pub async fn seeking(db: &PgPool, viewer: Uuid, brings: &[String]) -> sqlx::Result<i64> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM user_match_profiles m JOIN users u ON u.id = m.user_id
+           WHERE m.user_id <> $1 AND m.open_to_partner AND m.seeks && $2
+             AND u.username IS NOT NULL AND u.suspended_at IS NULL"#,
+        viewer,
+        brings,
+    )
+    .fetch_one(db)
+    .await
+}
+
+/// The people `viewer` could be matched with, nearest to `rank_by` first:
+/// open to partners and match-ready, leaving out the viewer, people either
+/// side has blocked, suspended accounts and anyone without a username.
+pub async fn pool(
+    db: &PgPool,
+    model: &str,
+    viewer: Uuid,
+    rank_by: Option<&HalfVector>,
+    limit: i64,
+) -> sqlx::Result<Vec<Candidate>> {
+    let rows = sqlx::query!(
+        r#"SELECT u.id, u.username, u.avatar_url, u.bio, cardinality(u.social_links) > 0 AS "has_links!",
+                  COALESCE(i.kinds, '{}') AS "kinds!: Vec<PostKind>", COALESCE(i.tags, '{}') AS "tags!",
+                  (SELECT count(*) FROM posts p WHERE p.author_id = u.id AND p.status = 'open') AS "open_posts!",
+                  f.requested_by AS "requested_by?", f.accepted_at,
+                  m.member, m.school, m.major, m.grad_year, m.goals, m.brings, m.seeks, m.hours, m.stage,
+                  m.ambition, m.utc_offset, m.open_to_partner,
+                  (e.embedding <=> $3) AS distance
+           FROM user_match_profiles m
+           JOIN users u ON u.id = m.user_id
+           LEFT JOIN user_interests i ON i.user_id = u.id
+           LEFT JOIN user_embeddings e ON e.user_id = u.id AND e.model = $1
+           LEFT JOIN friendships f ON f.user_low = LEAST(u.id, $2) AND f.user_high = GREATEST(u.id, $2)
+           WHERE m.open_to_partner
+             AND m.member IS NOT NULL AND cardinality(m.goals) > 0 AND cardinality(m.brings) > 0
+             AND m.hours IS NOT NULL AND m.stage IS NOT NULL AND m.ambition IS NOT NULL
+             AND u.username IS NOT NULL AND u.suspended_at IS NULL AND u.id <> $2
+             AND NOT EXISTS (
+                 SELECT 1 FROM user_blocks ub
+                 WHERE (ub.blocker_id = $2 AND ub.blocked_id = u.id)
+                    OR (ub.blocker_id = u.id AND ub.blocked_id = $2))
+           ORDER BY distance ASC NULLS LAST, u.created_at DESC, u.id
+           LIMIT $4"#,
+        model,
+        viewer,
+        rank_by as _,
+        limit,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            let card = MatchProfile::from(Card {
+                member: row.member,
+                school: row.school,
+                major: row.major,
+                grad_year: row.grad_year,
+                goals: row.goals,
+                brings: row.brings,
+                seeks: row.seeks,
+                hours: row.hours,
+                stage: row.stage,
+                ambition: row.ambition,
+                utc_offset: row.utc_offset,
+                open_to_partner: row.open_to_partner,
+            });
+            let extras = Extras { has_interests: true, has_links: row.has_links };
+            // The SQL is a rough cut; this has the last word (say, on
+            // someone after a partner who hasn't said for what).
+            Strength::of(&card, extras).is_match_ready().then(|| Candidate {
+                person: Person {
+                    friendship: match (row.requested_by, row.accepted_at) {
+                        (None, _) => Friendship::None,
+                        (Some(_), Some(_)) => Friendship::Friends,
+                        (Some(by), None) if by == viewer => Friendship::Requested,
+                        _ => Friendship::Incoming,
+                    },
+                    user: PublicUser::new(row.id, row.username, row.avatar_url),
+                    bio: row.bio,
+                    kinds: row.kinds,
+                    tags: row.tags,
+                    open_posts: row.open_posts,
+                },
+                card,
+                distance: row.distance,
+            })
+        })
+        .collect())
+}
