@@ -323,6 +323,11 @@ pub struct MyBoards {
     /// The one you were in last, where the Boards switch takes you; the
     /// newest joined if you haven't opened any.
     pub last_visited: Option<Uuid>,
+    /// Where in each board you were last (a channel, a space, a page), for
+    /// the boards you've opened something in. The Boards switch and `/`
+    /// open the last board there (see `ui::shell`).
+    #[serde(default)]
+    pub places: Vec<LastPlace>,
 }
 
 impl MyBoards {
@@ -330,6 +335,20 @@ impl MyBoards {
     pub fn pending_count(&self) -> i64 {
         self.boards.iter().map(|board| board.pending_count).sum()
     }
+
+    /// Where you were last in `board`, if you've opened anything in it.
+    pub fn place(&self, board: Uuid) -> Option<&str> {
+        self.places.iter().find(|place| place.board == board).map(|place| place.path.as_str())
+    }
+}
+
+/// Where in a board a member was last: the path of what they had open
+/// (`/boards/<board>/c/<channel>`). Only paths the router reads as a page
+/// inside that board are stored (`ui::is_board_place`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LastPlace {
+    pub board: Uuid,
+    pub path: String,
 }
 
 /// What a member sees down the side of a board: its channels, who's in its

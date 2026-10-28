@@ -155,7 +155,7 @@ fn UserMenu(user: User) -> Element {
 /// friend requests), the inbox for what happened on your boards. On wide
 /// screens they open the side panel (`ui::panels`); narrower, their pages.
 #[component]
-fn InboxLinks() -> Element {
+pub fn InboxLinks() -> Element {
     // The shell's: loaded with the page, so the dots arrive with it, and
     // kept fresh after that.
     let panels = use_panels();

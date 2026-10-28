@@ -69,6 +69,15 @@ pub async fn get_board(id: Uuid) -> Result<Board, HttpError> {
     Ok(board)
 }
 
+/// Notes where in the board you are (a channel, a space, a page), for `/`
+/// and the Boards switch to come back to. `path` must be a page inside the
+/// board (`ui::board_place`); anything else is turned away.
+#[post("/api/boards/{id}/place", user: CurrentUser, state: Extension<AppState>)]
+pub async fn record_place(id: Uuid, path: String) -> Result<(), HttpError> {
+    let path = crate::ui::board_place(id, &path).ok_or_else(|| bad_request("not a place in this board".to_owned()))?;
+    db::boards::place(&state.db, id, user.0.id, &path).await.or_internal()
+}
+
 /// A board as its page would show it, without counting as opening it: for
 /// a post's board, shown with the post.
 #[get("/api/boards/{id}/preview", user: MaybeUser, state: Extension<AppState>)]

@@ -56,5 +56,5 @@ pub use report_button::ReportButton;
 pub use search_box::SearchBox;
 pub use state::{EmptyState, LoadError, Loading, NotHere, not_found};
 pub use tag_field::{TagField, finish_tag_draft};
-pub use top_bar::{BoardBar, TopBar};
+pub use top_bar::{BoardBar, InboxLinks, TopBar};
 pub use verify_email::{NewBoardLink, VerifyEmailDialog, VerifyEmailNote};

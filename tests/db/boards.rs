@@ -179,6 +179,29 @@ async fn your_boards_keep_their_order_and_remember_the_last_one_open(pool: PgPoo
     // Visiting a board you only asked to join counts for nothing.
     boards::visit(&pool, puzzle, sam.id).await.unwrap();
     assert_eq!(boards::mine(&pool, sam.id).await.unwrap().last_visited, None);
+
+    // Where in a board she was: none until she opens something in it.
+    assert!(mine.places.is_empty());
+    let general = format!("/boards/{transit}/c/{}", Uuid::new_v4());
+    boards::place(&pool, transit, maya.id, &general).await.unwrap();
+    let mine = boards::mine(&pool, maya.id).await.unwrap();
+    // Being somewhere in a board makes it the last board, too.
+    assert_eq!(mine.last_visited, Some(transit));
+    assert_eq!(mine.place(transit), Some(general.as_str()));
+    assert_eq!(mine.place(puzzle), None);
+
+    // Each board keeps its own; opening another board's overview keeps it.
+    let page = format!("/boards/{puzzle}/pages/{}", Uuid::new_v4());
+    boards::place(&pool, puzzle, maya.id, &page).await.unwrap();
+    boards::visit(&pool, transit, maya.id).await.unwrap();
+    let mine = boards::mine(&pool, maya.id).await.unwrap();
+    assert_eq!(mine.last_visited, Some(transit));
+    assert_eq!(mine.place(transit), Some(general.as_str()));
+    assert_eq!(mine.place(puzzle), Some(page.as_str()));
+
+    // Someone who only asked to join keeps nothing.
+    boards::place(&pool, puzzle, sam.id, &page).await.unwrap();
+    assert!(boards::mine(&pool, sam.id).await.unwrap().places.is_empty());
 }
 
 #[sqlx::test]

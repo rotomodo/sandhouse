@@ -4,7 +4,7 @@
 use sqlx::{PgPool, types::Uuid};
 
 use crate::models::{
-    board::{ACTIVE_TIMEOUT_SECS, BoardImageKind, BoardSummary, JoinPolicy, Membership, MyBoards, Visibility},
+    board::{ACTIVE_TIMEOUT_SECS, BoardImageKind, BoardSummary, JoinPolicy, LastPlace, Membership, MyBoards, Visibility},
     user::PublicUser,
 };
 
@@ -12,7 +12,7 @@ use crate::models::{
 pub async fn mine(db: &PgPool, user: Uuid) -> sqlx::Result<MyBoards> {
     let rows = sqlx::query!(
         r#"SELECT b.id, b.name, b.color, b.visibility, b.join_policy,
-                  b.owner_id = $1 AS "owner!", m.last_visited_at, m.joined_at AS "joined_at!",
+                  b.owner_id = $1 AS "owner!", m.last_visited_at, m.last_place, m.joined_at AS "joined_at!",
                   (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i
                    WHERE i.board_id = b.id AND i.kind = 'icon') AS icon_version,
                   (SELECT count(*) FROM board_members x
@@ -35,6 +35,10 @@ pub async fn mine(db: &PgPool, user: Uuid) -> sqlx::Result<MyBoards> {
     // Option orders None first, so boards opened at some point beat ones
     // never opened, and among those the newest joined wins.
     let last_visited = rows.iter().max_by_key(|row| (row.last_visited_at, row.joined_at)).map(|row| row.id);
+    let places = rows
+        .iter()
+        .filter_map(|row| Some(LastPlace { board: row.id, path: row.last_place.clone()? }))
+        .collect();
     let boards = rows
         .into_iter()
         .map(|row| BoardSummary {
@@ -50,7 +54,7 @@ pub async fn mine(db: &PgPool, user: Uuid) -> sqlx::Result<MyBoards> {
             can_post: row.can_post,
         })
         .collect();
-    Ok(MyBoards { boards, last_visited })
+    Ok(MyBoards { boards, last_visited, places })
 }
 
 /// Notes that `user` just opened the board. Does nothing unless they're on
@@ -61,6 +65,22 @@ pub async fn visit(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<()> {
          WHERE board_id = $1 AND user_id = $2 AND joined_at IS NOT NULL",
         board,
         user,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Notes where in the board `user` is (`path`, already checked to be a page
+/// inside it), which also makes it the board they were in last. Does nothing
+/// unless they're on it.
+pub async fn place(db: &PgPool, board: Uuid, user: Uuid, path: &str) -> sqlx::Result<()> {
+    sqlx::query!(
+        "UPDATE board_members SET last_place = $3, last_visited_at = now()
+         WHERE board_id = $1 AND user_id = $2 AND joined_at IS NOT NULL",
+        board,
+        user,
+        path,
     )
     .execute(db)
     .await?;

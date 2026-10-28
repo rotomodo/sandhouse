@@ -11,8 +11,9 @@
 //! else. On phones it's a Discover | Boards switch along
 //! the bottom, and the board page's switcher stands in for the tiles.
 //!
-//! `/` picks between them (see `server::routes::home`): your last board if
-//! you're on any, Discover if not.
+//! `/` picks between them (see `server::routes::home`): where you were last
+//! in your last board if you're on any, Discover if not. The Boards switch
+//! goes there too.
 //!
 //! The boards you're on are loaded once here and shared (`MyBoardsState`),
 //! for the rail, the board page's switcher and the boards list. So is who's
@@ -29,7 +30,10 @@ use uuid::Uuid;
 
 use crate::{
     api,
-    models::{board::MyBoards, user::User},
+    models::{
+        board::{LastPlace, MyBoards},
+        user::User,
+    },
     ui::{
         Route,
         components::{
@@ -39,6 +43,7 @@ use crate::{
         history::{RouteTrail, Trail},
         pages::provide_feed_memory,
         panels::{PanelHost, provide_panels},
+        swipes::use_swipes,
         voice::use_voice_provider,
     },
 };
@@ -79,11 +84,46 @@ impl MyBoardsState {
         }
     }
 
-    /// Where the Boards switch goes: the last board you were in, or the
-    /// list.
+    /// Notes where in board `id` you are now (`route`, a `Route::is_place`),
+    /// as `record_place` tells the server, which also makes it the board to
+    /// come back to.
+    pub fn placed(self, id: Uuid, route: &Route) {
+        let Some(path) = super::board_place(id, &route.to_string()) else {
+            return;
+        };
+        let mut boards = self.boards;
+        let same = boards.peek().as_ref().is_some_and(|mine| mine.last_visited == Some(id) && mine.place(id) == Some(&path));
+        if same {
+            return;
+        }
+        spawn({
+            let path = path.clone();
+            async move {
+                let _ = api::boards::record_place(id, path).await;
+            }
+        });
+        if let Some(mine) = boards.write().as_mut() {
+            mine.places.retain(|place| place.board != id);
+            mine.places.push(LastPlace { board: id, path });
+        }
+        self.visited(id);
+    }
+
+    /// Where you were last in board `id`: the channel, space or page, if
+    /// you've opened one there.
+    pub fn place(self, id: Uuid) -> Option<Route> {
+        let boards = self.boards.read();
+        let path = boards.as_ref()?.place(id)?;
+        let route = path.parse::<Route>().ok()?;
+        (route.is_place() && route.board_id() == Some(id)).then_some(route)
+    }
+
+    /// Where the Boards switch and `/` go: where you were last in the last
+    /// board you were in, else that board's overview, else the list.
     pub fn target(self) -> Route {
-        match self.boards.read().as_ref().and_then(|mine| mine.last_visited) {
-            Some(id) => Route::BoardPage { id },
+        let last = self.boards.read().as_ref().and_then(|mine| mine.last_visited);
+        match last {
+            Some(id) => self.place(id).unwrap_or(Route::BoardPage { id }),
             None => Route::Boards {},
         }
     }
@@ -151,6 +191,9 @@ pub fn Shell() -> Element {
         });
     }));
     use_voice_provider();
+    // Phones: swiping between a board's nav, what's open, Messages and the
+    // inbox.
+    use_swipes(use_my_boards());
     // Both outlive the page on screen: the feed as you left it, and the
     // page you came from.
     provide_feed_memory();
@@ -276,9 +319,7 @@ fn Switch(side: Side, boards_to: Route, pending: i64) -> Element {
 #[component]
 pub fn Home() -> Element {
     let state = use_my_boards();
-    let to = match state.boards.peek().as_ref().and_then(|mine| mine.last_visited) {
-        Some(id) => Route::BoardPage { id },
-        None => Route::discover(),
-    };
+    let on_a_board = state.boards.peek().as_ref().is_some_and(|mine| mine.last_visited.is_some());
+    let to = if on_a_board { state.target() } else { Route::discover() };
     rsx! { Redirect { to } }
 }

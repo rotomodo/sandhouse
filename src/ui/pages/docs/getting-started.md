@@ -34,6 +34,12 @@ Click **Start a board** (or **Boards → New board**), give it a **Name**, and c
 
 On a wide screen, Messages and Inbox open beside what you're doing. On a phone, they're full pages.
 
+## On a phone
+
+SandHouse opens where you left off: the channel, space or page you last had open in your last board, filling the screen. The arrow at its top left goes back to the board's side panel, where you can switch boards and open something else.
+
+You can also swipe. From what's open, swipe right for the board's side panel, or left for **Messages**, then left again for **Inbox**. Swipe the other way to come back.
+
 ## Bring an AI assistant
 
 You can connect Claude, ChatGPT, Codex, Cursor or OpenCode to your boards, and have it write pages, flash cards and work items or explain a diagram for you. See [[Connect an AI assistant]].

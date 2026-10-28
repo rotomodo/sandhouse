@@ -298,13 +298,38 @@ button.bw-tree-toggle:hover { background: color-mix(in srgb, var(--text) 7%, tra
 .bw-crumbs .icon { flex: none; color: var(--muted); }
 .bw-crumbs a:hover { color: var(--text); text-decoration: underline; }
 .bw-actions { flex: none; display: flex; align-items: center; gap: 8px; }
+/* Messages and the inbox, on phones only (see the phone rules below); wide
+   screens have them in the top bar. */
+.bw-inbox { display: none; }
 .bw-scroll { flex: 1; min-height: 0; overflow: auto; }
 .bw-scroll > .board-page { padding: 24px 20px 48px; }
 
-/* Phones: one thing at a time. The overview shows the side panel above
-   it; everything else hides the panel and leads back to it. The window
-   scrolls rather than each pane. */
+/* Phones: one thing at a time. The overview is the board's nav: its top
+   bar, the side panel above the overview, and the Discover | Boards switch.
+   Anything else open (a channel, a space, a page) gets the whole screen:
+   only its own header, with the way back to the nav on the left and
+   Messages and the inbox on the right, and no switch along the bottom.
+   Swiping moves between them (ui::swipes). The window scrolls rather than
+   each pane. */
 @media (max-width: 720px) {
+  body:has(.bw[data-view="pane"]) {
+    /* What the bars' heights feed: sticky offsets, full-height panes, the
+       channel composer's spot above the switch. */
+    --topbar-h: calc(44px + var(--safe-top));
+    --spacebar-h: var(--safe-bottom);
+  }
+  body:has(.bw[data-view="pane"]) .topbar-board,
+  body:has(.bw[data-view="pane"]) .spacebar { display: none; }
+  /* Its header is inside it now, so only the status bar strip and the
+     home indicator come off the screen's height. */
+  .bw[data-view="pane"] .bw-main { min-height: calc(100dvh - var(--safe-top) - var(--safe-bottom)); }
+  .bw[data-view="pane"] .bw-head {
+    position: sticky;
+    top: var(--safe-top);
+    z-index: 10;
+    background: var(--bg);
+  }
+  .bw-inbox { display: flex; align-items: center; gap: 2px; flex: none; }
   .bw { display: block; height: auto; }
   .bw[data-view="pane"] .bw-side { display: none; }
   .bw-side { border-right: none; border-bottom: 1px solid var(--border); }

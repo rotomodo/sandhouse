@@ -105,7 +105,7 @@ use crate::{
     ui::{
         Route,
         components::{
-            Footer, LoadError, Loading, Missing, TopBar,
+            Footer, InboxLinks, LoadError, Loading, Missing, TopBar,
             icon::{self, Icon},
             not_found,
         },
@@ -204,9 +204,16 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
     let my_boards = use_my_boards();
     let voice = use_voice();
 
-    // Opening it made it the board to come back to (see `get_board`).
+    // Opening it made it the board to come back to (see `get_board`), and
+    // opening a channel, space or page in it is where in it to come back to.
     let id = board.peek().id;
     use_effect(move || my_boards.visited(id));
+    let route = use_route::<Route>();
+    use_effect(use_reactive!(|route| {
+        if route.is_place() {
+            my_boards.placed(id, &route);
+        }
+    }));
 
     // Who's in voice: straight after you join or leave, and every so often
     // for everyone else.
@@ -221,7 +228,6 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
         }
     });
 
-    let route = use_route::<Route>();
     let view = if matches!(route, Route::BoardPage { .. }) { "overview" } else { "pane" };
     // The board's own accent and background (board_themes.css).
     let look = board.read().look.clone();
@@ -257,8 +263,10 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
 
 /// The bar along the top of what's open, Plane style: where you are on the
 /// left (`children`, usually a few `span`s and links), actions on the right.
-/// On phones it starts with a way back to the overview, where the side panel
-/// is.
+/// On phones it's the only bar (the board's top bar and the Discover |
+/// Boards switch are hidden; see board.css), so it starts with a way back to
+/// the overview, where the side panel is, and ends with Messages and the
+/// inbox.
 #[component]
 pub(crate) fn PaneHeader(children: Element, actions: Option<Element>) -> Element {
     let ctx = use_board();
@@ -272,6 +280,7 @@ pub(crate) fn PaneHeader(children: Element, actions: Option<Element>) -> Element
             if let Some(actions) = actions {
                 div { class: "bw-actions", {actions} }
             }
+            div { class: "bw-inbox", InboxLinks {} }
         }
     }
 }

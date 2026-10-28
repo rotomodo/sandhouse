@@ -10,6 +10,7 @@ pub mod native;
 mod pages;
 mod panels;
 mod shell;
+mod swipes;
 mod voice;
 
 use crate::{api, models::account::Theme};
@@ -236,6 +237,34 @@ impl Route {
         Route::Feed { query: FeedQuery::default() }
     }
 
+    /// Whether this page is somewhere in a board worth coming back to: a
+    /// channel, a space, a page, a deck or a diagram. Not the overview (where
+    /// the side panel is), settings, the trash, history or a study session.
+    /// Opening one records it (`MyBoardsState::placed`), and `/` and the
+    /// Boards switch go back to it.
+    fn is_place(&self) -> bool {
+        match self {
+            Route::TextChannel { .. }
+            | Route::VoiceChannel { .. }
+            | Route::MeetingsPage { .. }
+            | Route::SpacePage { .. }
+            | Route::WorkItemPage { .. }
+            | Route::PageView { .. }
+            | Route::WikiReader { .. }
+            | Route::DeckPage { .. }
+            | Route::DiagramPage { .. } => true,
+            Route::BoardPage { .. }
+            | Route::BoardSettingsPage { .. }
+            | Route::LegacyItems { .. }
+            | Route::LegacyPages { .. }
+            | Route::Trash { .. }
+            | Route::History { .. }
+            | Route::DeckStudy { .. }
+            | Route::DeckQuiz { .. } => false,
+            _ => false,
+        }
+    }
+
     /// The board a page is inside, if any.
     fn board_id(&self) -> Option<Uuid> {
         match *self {
@@ -261,6 +290,15 @@ impl Route {
             _ => None,
         }
     }
+}
+
+/// The place in `board` that `path` is (see `Route::is_place`), as stored:
+/// `None` for anything else, so a stored place is always an app page in
+/// that board and never somewhere outside the site. The server checks what
+/// it's sent with this, and `/` checks again before redirecting there.
+pub(crate) fn board_place(board: Uuid, path: &str) -> Option<String> {
+    let route = path.parse::<Route>().ok()?;
+    (route.is_place() && route.board_id() == Some(board)).then(|| address(&route))
 }
 
 /// A route's address as its page gives it to search engines: without the
@@ -423,4 +461,29 @@ fn keyed(node: Element) -> Element {
 /// What a server function's error says, for showing under a form.
 fn error_text(err: &HttpError) -> String {
     err.message.clone().unwrap_or_else(|| err.status.to_string())
+}
+#[cfg(test)]
+mod tests {
+    use super::board_place;
+    use uuid::Uuid;
+
+    #[test]
+    fn only_pages_inside_the_board_are_places() {
+        let board = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let channel = format!("/boards/{board}/c/{}", Uuid::new_v4());
+        assert_eq!(board_place(board, &channel), Some(channel.clone()));
+        let page = format!("/boards/{board}/pages/{}", Uuid::new_v4());
+        assert_eq!(board_place(board, &page), Some(page));
+
+        // The overview, settings and the like aren't places.
+        assert_eq!(board_place(board, &format!("/boards/{board}")), None);
+        assert_eq!(board_place(board, &format!("/boards/{board}/settings?tab=")), None);
+        assert_eq!(board_place(board, &format!("/boards/{board}/trash")), None);
+        // Another board's, pages outside boards, and other sites never are.
+        assert_eq!(board_place(other, &channel), None);
+        assert_eq!(board_place(board, "/discover"), None);
+        assert_eq!(board_place(board, "https://evil.example/boards"), None);
+        assert_eq!(board_place(board, &format!("//evil.example/boards/{board}/c/{board}")), None);
+    }
 }
