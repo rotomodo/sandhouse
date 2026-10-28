@@ -13,7 +13,7 @@ pub const TITLE: &str = "SandHouse · Find collaborators";
 /// description (it's the home page) and About's. One sentence that says
 /// what it is and for what, in the words people search with. At most
 /// `DESCRIPTION_CHARS`.
-pub const DESCRIPTION: &str = "SandHouse is where people find collaborators for projects: research, games, apps; then build it in a shared space: chat, notes, wikis, todos, slides, and more.";
+pub const DESCRIPTION: &str = "SandHouse is where people find collaborators for projects like research, games and apps, then build them together: chat, notes, wikis, todos and slides.";
 
 #[cfg(test)]
 mod tests {
