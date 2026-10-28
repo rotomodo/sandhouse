@@ -2,7 +2,7 @@
 
 *Last updated October 19, 2026*
 
-SandHouse is run by Rotomodo ("we"). This page says what we collect when you use SandHouse, who can see it, and how long we keep it. Using SandHouse is also covered by our [terms of service](/terms). Questions go to [support@rotomodo.com](mailto:support@rotomodo.com).
+SandHouse is run by Rotomodo. This page says what Rotomodo collects when you use SandHouse and how we use that data. Using SandHouse is also covered by our [terms of service](/terms). Questions go to [support@rotomodo.com](mailto:support@rotomodo.com).
 
 The short version: we keep what you give us so the site can work, we use your activity on SandHouse to suggest posts and people, and we don't sell your data, show ads, or use analytics or tracking scripts.
 

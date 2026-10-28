@@ -45,6 +45,8 @@ slug_enum! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum ResetError {
         BadPassword = "password",
+        /// The two password fields didn't match.
+        Mismatch = "mismatch",
         /// Unknown, used, expired, or sent to an address the account has since
         /// changed. The fix is the same for all: ask for another.
         LinkDead = "link",
@@ -55,6 +57,7 @@ impl ResetError {
     pub fn message(self) -> &'static str {
         match self {
             Self::BadPassword => AuthError::BadPassword.message(),
+            Self::Mismatch => "The passwords don't match. Type the same one twice.",
             Self::LinkDead => "That link has expired or was already used. Ask for a new one below.",
         }
     }

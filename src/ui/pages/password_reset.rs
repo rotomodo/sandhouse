@@ -76,6 +76,16 @@ pub fn ResetPassword(token: String, error: String) -> Element {
                     p { id: "reset-password-hint", class: "form-hint",
                         "At least {PASSWORD_MIN_CHARS} characters. This signs you out everywhere else."
                     }
+                    label { r#for: "reset-confirm", "Confirm new password" }
+                    input {
+                        id: "reset-confirm",
+                        r#type: "password",
+                        name: "confirm",
+                        autocomplete: "new-password",
+                        minlength: "{PASSWORD_MIN_CHARS}",
+                        maxlength: "{PASSWORD_MAX_CHARS}",
+                        required: true,
+                    }
                     button { class: "button button-primary auth-submit", r#type: "submit", "Save and sign in" }
                 }
             }

@@ -39,6 +39,9 @@ second doc of a new kind shows up.
   - [iOS and macOS apps](guides/native-apps.md): building and running
     the native apps, which server they talk to, how sign-in, forms and
     images work without a browser, and what's left before the App Store.
+  - [App Store checklist](guides/app-store.md): everything Apple's review
+    and App Store Connect require of the iOS and Mac apps, and where we
+    stand on each.
   - [UI building blocks](guides/ui-building-blocks.md): calling the
     server from a button or form, asking first, loading and empty states,
     popover dialogs: the shared pieces in `src/ui/components/`.

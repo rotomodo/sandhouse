@@ -1,0 +1,77 @@
+# Sign up, onboarding, staying signed in across a relaunch (the Keychain),
+# signing out, a wrong password, and signing back in. ${EMAIL} and
+# ${PASSWORD} come from run.sh: a fresh @ios-e2e.test account each run.
+appId: app.sandhouse
+name: Sign up, in and out
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 20000
+- tapOn: "Sign in"
+- tapOn: "Create an account"
+- takeScreenshot: auth-01-signup
+- tapOn: "Email"
+- inputText: ${EMAIL}
+- tapOn: "Password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn: "Create account"
+- extendedWaitUntil:
+    visible: "Welcome to SandHouse"
+    timeout: 20000
+- takeScreenshot: auth-02-welcome
+- scrollUntilVisible:
+    element: "Skip for now"
+    direction: DOWN
+- tapOn: "Skip for now"
+- extendedWaitUntil:
+    visible: "Your account.*"
+    timeout: 20000
+- takeScreenshot: auth-03-signed-in
+
+# The session survives the app quitting.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Your account.*"
+    timeout: 20000
+
+- tapOn: "Your account.*"
+- takeScreenshot: auth-04-account-menu
+- tapOn: "Log out"
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 20000
+- assertNotVisible: "Your account.*"
+
+# A wrong password says so, without saying which half was wrong.
+- tapOn: "Sign in"
+- tapOn: "Email"
+- inputText: ${EMAIL}
+- tapOn: "Password"
+- inputText: "not the password"
+- hideKeyboard
+- tapOn:
+    text: "Sign in"
+    index: 1
+- extendedWaitUntil:
+    visible: "Wrong email or password.*"
+    timeout: 20000
+- takeScreenshot: auth-05-wrong-password
+
+- tapOn: "Email"
+- eraseText
+- inputText: ${EMAIL}
+- tapOn: "Password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    text: "Sign in"
+    index: 1
+- extendedWaitUntil:
+    visible: "Your account.*"
+    timeout: 20000
+- takeScreenshot: auth-06-signed-in-again

@@ -316,6 +316,15 @@ pub fn App() -> Element {
         // Pages give their own description (`components::PageMeta`); one
         // here would be a second.
         document::Title { {TITLE} }
+        // The iOS app: let the page run under the status bar and home
+        // indicator, so the top bar can cover the status bar's strip
+        // (`--safe-top` in base.css) instead of the page scrolling there.
+        if cfg!(feature = "native") {
+            document::Meta {
+                name: "viewport",
+                content: "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover",
+            }
+        }
         // The tab icon: the brand's ant, dark or light to suit the browser.
         document::Link { rel: "icon", r#type: "image/svg+xml", href: components::LOGO }
         for href in STYLESHEETS {

@@ -9,6 +9,7 @@ there too (see [CI and deploying](ci-and-deploy.md)).
 | Unit | `#[cfg(test)] mod tests` at the bottom of the file they test | Nothing | `cargo test` |
 | Database | `tests/db/` | A Postgres to make throwaway databases in | see below |
 | MCP end to end | `tests/e2e/mcp.py` | A running server and the dev stack | see [MCP](mcp.md#testing-it-end-to-end) |
+| iOS app end to end | `tests/e2e/ios/` | The dev stack, a booted simulator, Maestro | see [iOS and macOS apps](native-apps.md#usage-tests) |
 
 ## Unit tests
 

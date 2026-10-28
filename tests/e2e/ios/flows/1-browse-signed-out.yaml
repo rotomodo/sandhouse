@@ -1,0 +1,26 @@
+# Signed out: the feed, a post, the Boards tab, the footer pages. Checks
+# the header and bottom bar stay put while scrolling, and that images
+# (served through the app's /api proxy) don't break the page.
+appId: app.sandhouse
+name: Browse signed out
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 20000
+- takeScreenshot: browse-01-feed
+- scroll
+- scroll
+- assertVisible: "SandHouse"
+- takeScreenshot: browse-02-feed-scrolled
+- tapOn: "Boards"
+- takeScreenshot: browse-03-boards-tab
+- tapOn: "Discover"
+- scrollUntilVisible:
+    element: "Privacy"
+    direction: DOWN
+    timeout: 30000
+- tapOn: "Privacy"
+- takeScreenshot: browse-04-privacy

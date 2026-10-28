@@ -1,15 +1,16 @@
 /* Full-bleed and sticky, so search is always one tap away. */
 .topbar {
   position: sticky;
-  top: 0;
+  /* Under the iOS app's status bar strip; 0 elsewhere. */
+  top: var(--safe-top);
   z-index: 10;
   display: flex;
   align-items: center;
   gap: 16px;
   margin: 0 calc(-1 * var(--gutter));
   padding: 10px var(--gutter);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(10px);
+  /* Solid, so the page doesn't tint through as it scrolls under. */
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
 

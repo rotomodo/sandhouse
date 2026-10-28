@@ -313,6 +313,7 @@ async fn forgot_password(State(state): State<AppState>, Form(form): Form<ForgotF
 struct ResetForm {
     token: String,
     password: String,
+    confirm: String,
 }
 
 /// The form on the page a reset link opens. Sets the new password, signs out
@@ -330,9 +331,16 @@ async fn reset_password(
     if !well_formed {
         return Ok((jar, Redirect::to(&format!("/reset?error={}", ResetError::LinkDead.slug()))));
     }
-    if auth::check_password(&form.password).is_err() {
+    let problem = if auth::check_password(&form.password).is_err() {
+        Some(ResetError::BadPassword)
+    } else if form.password != form.confirm {
+        Some(ResetError::Mismatch)
+    } else {
+        None
+    };
+    if let Some(problem) = problem {
         // Back to the form with the token, which is still unused.
-        let back = format!("/reset?token={token}&error={}", ResetError::BadPassword.slug());
+        let back = format!("/reset?token={token}&error={}", problem.slug());
         return Ok((jar, Redirect::to(&back)));
     }
 

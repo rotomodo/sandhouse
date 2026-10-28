@@ -17,8 +17,7 @@
   z-index: 9;
   margin: 0 calc(-1 * var(--gutter));
   padding: 10px var(--gutter);
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
-  backdrop-filter: blur(10px);
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
 .discover-bar-inner { max-width: 680px; margin: 0 auto; }
