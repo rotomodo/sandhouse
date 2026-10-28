@@ -120,6 +120,15 @@ pub(super) fn heading(query: &FeedQuery) -> Heading {
                 .to_owned(),
             share: None,
         },
+        // Yours alone, so never indexed (see `Feed`); the kind and search
+        // don't narrow it.
+        (FeedView::Matches, _) => Heading {
+            title: "Your matches · SandHouse".to_owned(),
+            h1: "Your matches".to_owned(),
+            intro: "People who need what you bring, and bring what you need.".to_owned(),
+            description: DESCRIPTION.to_owned(),
+            share: None,
+        },
         (FeedView::People, Some(words)) => Heading {
             title: format!("People into {} · SandHouse", words.noun),
             h1: format!("People into {}", words.noun),

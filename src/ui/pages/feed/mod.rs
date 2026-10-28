@@ -14,11 +14,13 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 mod heading;
+mod matches;
 mod memory;
 mod people;
 mod query;
 
 pub(crate) use memory::{SavedFeed, provide_feed_memory, use_feed_memory};
+use matches::{MatchBanner, MatchesList};
 use people::PeopleList;
 pub use query::{FeedQuery, FeedView};
 
@@ -41,10 +43,11 @@ use crate::{
 
 #[component]
 pub fn Feed(query: FeedQuery) -> Element {
-    let people = query.view == FeedView::People;
+    let people = query.view != FeedView::Posts;
     // A kind or the people view is a page worth finding; a search isn't,
     // so it's left out of results and points at Discover without it.
-    let searched = !query.text.trim().is_empty();
+    // Matches are yours alone.
+    let searched = !query.text.trim().is_empty() || query.view == FeedView::Matches;
     let unsearched = FeedQuery { text: String::new(), ..query.clone() };
     let heading = heading::heading(&query);
     // Discover, unfiltered, is the home page (`/` redirects here).
@@ -80,12 +83,15 @@ pub fn Feed(query: FeedQuery) -> Element {
             } else {
                 h1 { class: "visually-hidden", "{heading.h1}" }
             }
+            if query.view != FeedView::Matches {
+                MatchBanner {}
+            }
             // Keyed on the query (see `keyed`), so a new search starts from
             // a fresh first page instead of appending to the old one.
-            if people {
-                {keyed(rsx! { PeopleList { key: "{query}", query: query.clone() } })}
-            } else {
-                {keyed(rsx! { PostList { key: "{query}", query: query.clone() } })}
+            match query.view {
+                FeedView::Matches => rsx! { MatchesList {} },
+                FeedView::People => keyed(rsx! { PeopleList { key: "{query}", query: query.clone() } }),
+                FeedView::Posts => keyed(rsx! { PostList { key: "{query}", query: query.clone() } }),
             }
         }
         Footer {}
@@ -103,6 +109,7 @@ fn DiscoverBar(query: FeedQuery) -> Element {
                     nav { class: "view-toggle", "aria-label": "Show",
                         ViewButton { query: query.clone(), view: FeedView::Posts, icon: icon::POSTS, label: "Posts" }
                         ViewButton { query: query.clone(), view: FeedView::People, icon: icon::PEOPLE, label: "People" }
+                        ViewButton { query: query.clone(), view: FeedView::Matches, icon: icon::MATCHES, label: "Your matches" }
                     }
                     // Keyed (see `keyed`) so it shows the new text after
                     // navigating, say on "Clear".
@@ -134,7 +141,7 @@ fn ViewButton(query: FeedQuery, view: FeedView, icon: &'static [&'static str], l
 /// list the post form offers), so it works before the wasm has loaded.
 #[component]
 fn KindFilter(query: FeedQuery) -> Element {
-    let what = if query.view == FeedView::People { "people" } else { "posts" };
+    let what = if query.view == FeedView::Posts { "posts" } else { "people" };
     let current = query.kind.map_or("All kinds", PostKind::label);
     rsx! {
         Dropdown {

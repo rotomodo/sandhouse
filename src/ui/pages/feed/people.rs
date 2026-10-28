@@ -72,9 +72,15 @@ pub(super) fn PeopleList(query: FeedQuery) -> Element {
 }
 
 /// Someone to meet: who they are and what they're into, opening their
-/// profile, with the ⋯ menu.
+/// profile, with the ⋯ menu. On the Matches view, with why they're there
+/// (`reasons`) and, outside the exact matches, a `note` saying so.
 #[component]
-fn PersonCard(person: Person, signed_in: bool) -> Element {
+pub(super) fn PersonCard(
+    person: Person,
+    signed_in: bool,
+    #[props(default)] reasons: Vec<String>,
+    #[props(default)] note: Option<&'static str>,
+) -> Element {
     let user = person.user.clone();
     let name = user.display_name().to_owned();
     let mut friendship = use_signal(|| person.friendship);
@@ -199,6 +205,16 @@ fn PersonCard(person: Person, signed_in: bool) -> Element {
                     DropdownLink { to: Route::sign_in(),
                         Icon { paths: icon::PERSON, size: 16 }
                         span { class: "dropdown-item-text", "Sign in to connect" }
+                    }
+                }
+            }
+            if !reasons.is_empty() || note.is_some() {
+                ul { class: "person-reasons",
+                    if let Some(note) = note {
+                        li { class: "person-reason-note", "{note}" }
+                    }
+                    for reason in reasons {
+                        li { key: "{reason}", "{reason}" }
                     }
                 }
             }
