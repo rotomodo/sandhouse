@@ -1,12 +1,10 @@
 //! `db::work_items`: numbering, changes, order, the trash (with the shared
 //! `trash` tests), and keeping each board's items to itself.
 
-use ant::{
-    models::work_item::{Priority, WorkItemInput, WorkItemState},
-    server::db::{boards, work_items},
-};
+use models::work_item::{Priority, WorkItemInput, WorkItemState};
+use backend::db::{boards, work_items};
 use chrono::NaiveDate;
-use ant::models::space::SpaceKind;
+use models::space::SpaceKind;
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{todo, trash::{Kind, new_space, trash_contract}, user, ANYONE};

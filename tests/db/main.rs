@@ -41,14 +41,12 @@ mod users;
 mod wiki;
 mod work_items;
 
-use ant::{
-    models::{
-        post::{PostInput, PostKind},
-        space::SpaceKind,
-        user::User,
-    },
-    server::db,
+use models::{
+    post::{PostInput, PostKind},
+    space::SpaceKind,
+    user::User,
 };
+use backend::db;
 use sqlx::{PgPool, types::Uuid};
 
 /// A signed-up user called `username`, with a matching email.

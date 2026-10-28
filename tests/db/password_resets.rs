@@ -1,6 +1,6 @@
 //! `db::password_resets`: "Forgot password?" links.
 
-use ant::server::db;
+use backend::db;
 use sqlx::PgPool;
 
 use crate::{user, without_username};

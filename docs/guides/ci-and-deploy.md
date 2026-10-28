@@ -10,17 +10,23 @@ locally before merging (docs/guides/testing.md).
 
 | Job | Does | Fails when |
 |---|---|---|
-| Lint and test | `cargo clippy` for the server (tests included) and for wasm, `-D warnings`; regenerates `.sqlx/` against a Postgres with every migration applied; unit tests with the embedding model present; database tests | Any warning; `.sqlx/` differs from what's committed; any test fails |
+| Lint and test | `cargo clippy` for the server and every crate (tests included) and for wasm, `-D warnings`; regenerates `.sqlx/` against a Postgres with every migration applied; unit tests with the embedding model present; database tests | Any warning; `.sqlx/` differs from what's committed; any test fails |
 | Dependency audit | `cargo audit` on `Cargo.lock` | A crate has a RustSec advisory not ignored, with its reason, in `.cargo/audit.toml` |
 | Production image | Main only, after both above: `dx bundle` on the runner, packages it with `build/prod/Dockerfile`, runs `build/prod/smoke-test.sh` on it, pushes it | The image doesn't come up healthy against an empty database and serve its pages, CSS and wasm |
 
 To see a run fail before you push, run the same things on the host:
 
 ```sh
-cargo clippy --all-targets --features db-tests -- -D warnings
-cargo clippy --no-default-features --features web --target wasm32-unknown-unknown -- -D warnings
-DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests
+cargo lint -- -D warnings
+cargo lint-web -- -D warnings
+cargo test --workspace
+DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests --test db
 ```
+
+`cargo lint` and `cargo lint-web` are aliases in `.cargo/config.toml`, for
+the two clippy runs over the workspace: the server build of every crate,
+tests included, and the browser build of the crates that go into the wasm
+bundle. CI runs the same aliases, so changing one changes both.
 
 `Cargo.lock` is committed, so a `Cargo.toml` change needs its `Cargo.lock`
 change alongside.
@@ -92,7 +98,7 @@ Cloudflare. What keeps it out of spam is mostly these records, not code:
 | `_dmarc` and `_dmarc.mail` TXT | DMARC, reports to `dmarc@rotomodo.com`. Another domain only gets reports if it says so: `rotomodo.com` has `sandhouse.app._report._dmarc` TXT `v=DMARC1` |
 | `default._bimi.mail` TXT | The logo mail apps show (BIMI): `v=BIMI1; l=https://sandhouse.app/bimi.svg;`. Only counts with DMARC at `p=quarantine` or `p=reject`; Gmail and Apple Mail also want a mark certificate (`a=`) |
 
-`/bimi.svg` is `assets/icons/bimi.svg`, a copy of the logo in SVG Tiny PS
-(square, solid background, `<title>`, no `<style>`). Redo it from
+`/bimi.svg` is `crates/ui/assets/icons/bimi.svg`, a copy of the logo in SVG
+Tiny PS (square, solid background, `<title>`, no `<style>`). Redo it from
 `logo.svg` if the logo changes. To check a change, send a password reset to
 a [mail-tester](https://www.mail-tester.com) address.

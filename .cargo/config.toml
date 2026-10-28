@@ -1,0 +1,6 @@
+# Shorthands for the checks in AGENTS.md and CI.
+[alias]
+# Server and shared code, every crate, tests included.
+lint = "clippy --workspace --all-targets --features db-tests"
+# The browser build: only the crates that compile to wasm.
+lint-web = "clippy -p ant -p ant-ui -p ant-api -p ant-models --no-default-features --features web --target wasm32-unknown-unknown"

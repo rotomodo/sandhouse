@@ -1,12 +1,10 @@
 //! `db::apps`: an app space's app and the values it keeps.
 
-use ant::{
-    models::{
-        app::{MAX_KEYS, SetOutcome},
-        space::SpaceKind,
-    },
-    server::db::{apps, boards, spaces},
+use models::{
+    app::{MAX_KEYS, SetOutcome},
+    space::SpaceKind,
 };
+use backend::db::{apps, boards, spaces};
 use serde_json::json;
 use sqlx::PgPool;
 

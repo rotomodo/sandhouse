@@ -1,17 +1,22 @@
-//! ant — entry point for both builds.
+//! ant — entry point for every build. The code is in the workspace's
+//! crates (crates/*); this puts them together.
 //!
 //! Server: axum via `dioxus::serve`, which renders pages, serves the wasm
-//! bundle and assets, and mounts the server functions; our own routes and
-//! state are added by `server::router`. It binds `IP`:`PORT` (set by `dx`, or
-//! the environment in production). In dev it sits behind nginx (see
-//! build/dev) and trusts the proxy for rate limiting.
+//! bundle and assets, and mounts the server functions (`api`); our own
+//! routes and state are added by `backend::router`, plus the few routes
+//! that need the UI's router too (`site`). It binds `IP`:`PORT` (set by
+//! `dx`, or the environment in production). In dev it sits behind nginx
+//! (see build/dev) and trusts the proxy for rate limiting.
 //!
 //! Web: hydrates the server-rendered page.
 //!
 //! iOS and macOS (`mobile`, `desktop`): the same UI in a native window, with
 //! server functions going to a remote server (see `ui::native`).
 
-use ant::ui::App;
+use ui::App;
+
+#[cfg(feature = "server")]
+mod site;
 
 #[cfg(feature = "server")]
 fn main() {
@@ -23,8 +28,9 @@ fn main() {
         .init();
 
     dioxus::serve(|| async move {
-        let state = ant::server::state().await?;
-        Ok(ant::server::router(dioxus::server::router(App), state))
+        let state = backend::state(backend::state::Site { board_place: ui::board_place }).await?;
+        let app = dioxus::server::router(App).merge(site::router(state.clone()));
+        Ok(backend::router(app, state))
     });
 }
 
@@ -32,6 +38,6 @@ fn main() {
 fn main() {
     // The iOS and macOS apps talk to a remote server (see ui::native).
     #[cfg(feature = "native")]
-    ant::ui::native::init();
+    ui::native::init();
     dioxus::launch(App);
 }

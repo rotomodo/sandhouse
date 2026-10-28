@@ -7,15 +7,15 @@ one anyone can read without signing in.
 
 | Piece | Where | What it does |
 |---|---|---|
-| `PageMeta` | `src/ui/components/seo.rs` | The page's title, description, canonical address, Open Graph tags (with a shorter `share` preview when asked), and `noindex` when asked. |
+| `PageMeta` | `crates/ui/src/components/seo.rs` | The page's title, description, canonical address, Open Graph tags (with a shorter `share` preview when asked), and `noindex` when asked. |
 | `StructuredData` | same file | schema.org `Organization` and `WebSite` (name, logo, description), on Discover. |
-| `TAGLINE`, `TITLE`, `DESCRIPTION` | `src/ui/components/brand.rs` | The short line shared links show and the footer; the site's title; the one-sentence description search results and answer engines get. |
-| Discover's headings | `src/ui/pages/feed/heading.rs` | A title, `<h1>`, intro line and description for Discover and for each kind and view, so they aren't duplicates of each other. |
+| `TAGLINE`, `TITLE`, `DESCRIPTION` | `crates/ui/src/components/brand.rs` | The short line shared links show and the footer; the site's title; the one-sentence description search results and answer engines get. |
+| Discover's headings | `crates/ui/src/pages/feed/heading.rs` | A title, `<h1>`, intro line and description for Discover and for each kind and view, so they aren't duplicates of each other. |
 | `Missing` | same file | For a page whose thing isn't there: its title, `noindex`, and a **404** status. |
-| `/robots.txt` | `src/server/routes/seo.rs` | Keeps crawlers off signed-in-only pages (`DISALLOW`); points at the sitemap. |
-| `/sitemap.xml` | same file, `src/server/db/sitemap.rs` | Every public board, open post, public wiki page, help article, About, Discover, and Discover's page of each kind with at least `KIND_PAGE_POSTS` open posts. |
+| `/robots.txt` | `src/site/seo.rs` | Keeps crawlers off signed-in-only pages (`DISALLOW`); points at the sitemap. |
+| `/sitemap.xml` | same file, `crates/backend/src/db/sitemap.rs` | Every public board, open post, public wiki page, help article, About, Discover, and Discover's page of each kind with at least `KIND_PAGE_POSTS` open posts. |
 | Addresses | `ui::address`, `ui::public_paths` | A route as search engines see it; the sitemap builds its links with these too. |
-| Headers | `security_headers` in `src/server/mod.rs` | HSTS, `nosniff` and `Referrer-Policy` on every response. |
+| Headers | `security_headers` in `crates/backend/src/lib.rs` | HSTS, `nosniff` and `Referrer-Policy` on every response. |
 
 ## Rules
 
@@ -35,7 +35,7 @@ one anyone can read without signing in.
   points at Discover without the search; private boards say `noindex`, and
   so does a kind's Discover page while nobody's posted in it.
 - **Discover is the home page.** `/` redirects there (or to your last board
-  once you've signed in; see `server::routes::home`), so Discover carries the
+  once you've signed in; see `src/site/home.rs`), so Discover carries the
   site's title, description and `StructuredData`. Its heading and intro
   show only to the signed out; signed in, the `<h1>` is `visually-hidden`.
   A new kind of post gets its words in `heading.rs` (the match there is
@@ -43,7 +43,7 @@ one anyone can read without signing in.
 - **Two lengths of what the site is.** `TAGLINE` is for shared links (a
   page's `share`, Discover's preview) and stays short; `DESCRIPTION` is
   for results and says what SandHouse is in one sentence. Change the words
-  in `brand.rs`, not where they're used. About (`src/ui/pages/about.md`)
+  in `brand.rs`, not where they're used. About (`crates/ui/src/pages/about.md`)
   says it at length.
 
 ## Adding a public page

@@ -93,7 +93,7 @@ each side may also have a drawing (`front_diagram`, `back_diagram`, a
   `update_card` goes through `db::study::update_card_text`, which leaves a
   card's drawings be.
 - **Pictures on cards** are uploaded (`api::study::upload_card_image`),
-  redrawn by `server::images` like every other upload, kept in
+  redrawn by `backend::images` like every other upload, kept in
   `card_images` and served at `/api/card-images/<id>` only to the board's
   members. Markdown shows pictures from https and from exactly that path
   (`markdown::safe_image`), nowhere else on the site. A picture belongs to
@@ -158,7 +158,7 @@ The editor and the present modes are `board/slides/`. Things to keep true:
   writing.
 - **Pictures** are uploaded like flash cards' (`api::slides::upload_slide_image`
   stores them in `card_images`), so only the board's members see them.
-- **Presenting live** is in memory (`server::presenting::PresentHub`), like
+- **Presenting live** is in memory (`backend::presenting::PresentHub`), like
   voice calls: one presenter per presentation (their other tab takes over),
   a websocket each for them and every follower (`api::slides::present_live`,
   `follow_live`), each re-checking access on every ping. Trashing or
@@ -227,7 +227,7 @@ overview's "Coming up" card (`board/meetings.rs`). Things to keep true:
   reminders (`meeting_reminders`). Writes check `occurs_at` is a real time
   of the meeting, and changing a meeting drops answers and skips for times
   it no longer meets (`db::meetings::forget_lost_times`).
-- **Reminders** come from a loop in `server::spawn_meeting_reminders`,
+- **Reminders** come from a loop in `backend::spawn_meeting_reminders`,
   once a minute: claiming the `meeting_reminders` row first is what stops
   a second server, or a restart, sending them twice. The same loop clears
   out what's a month past.

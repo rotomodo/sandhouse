@@ -1,14 +1,12 @@
 //! `db::blocks` and `db::reports`: blocking, reporting and suspending, and
 //! what they hide.
 
-use ant::{
-    models::{
-        friend::Friendship,
-        post::PostKind,
-        safety::{ReportReason, ReportStatus, ReportTarget},
-    },
-    server::db::{self, posts::PostFilter},
+use models::{
+    friend::Friendship,
+    post::PostKind,
+    safety::{ReportReason, ReportStatus, ReportTarget},
 };
+use backend::db::{self, posts::PostFilter};
 use sqlx::PgPool;
 
 use crate::{post, user};
@@ -42,7 +40,7 @@ async fn blocked_people_disappear_from_each_others_feed(pool: PgPool) {
     let mayas = post(&pool, maya.id, PostKind::Art, "Zine").await;
     db::blocks::block(&pool, maya.id, jonah.id).await.unwrap();
 
-    let ids = |posts: Vec<ant::models::post::Post>| posts.into_iter().map(|p| p.id).collect::<Vec<_>>();
+    let ids = |posts: Vec<models::post::Post>| posts.into_iter().map(|p| p.id).collect::<Vec<_>>();
     let for_maya = ids(db::posts::list(&pool, Some(maya.id), &PostFilter::default(), 50).await.unwrap());
     assert!(!for_maya.contains(&jonahs));
     let for_jonah = ids(db::posts::list(&pool, Some(jonah.id), &PostFilter::default(), 50).await.unwrap());

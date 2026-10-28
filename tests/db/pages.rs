@@ -1,10 +1,8 @@
 //! `db::pages`: the page tree and its order, moving pages, saving and
 //! renaming, duplicating, and the trash (with the shared `trash` tests).
 
-use ant::{
-    models::space::SpaceKind,
-    server::db::{boards, pages},
-};
+use models::space::SpaceKind;
+use backend::db::{boards, pages};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{notes, trash::{Kind, new_space, trash_contract}, user, ANYONE};
@@ -181,7 +179,7 @@ async fn pages_move_and_keep_their_order(pool: PgPool) {
     let cover = pages::create(&pool, zine, notes(&pool, zine).await, None, maya.id, "Cover").await.unwrap().unwrap();
     let edited = pages::find(&pool, board, memo).await.unwrap().unwrap().updated_at;
 
-    let titles = |tree: &[ant::models::page::PageSummary], parent| {
+    let titles = |tree: &[models::page::PageSummary], parent| {
         tree.iter().filter(|p| p.parent_id == parent).map(|p| p.title.clone()).collect::<Vec<_>>()
     };
     let tree = pages::list(&pool, board, ANYONE).await.unwrap();

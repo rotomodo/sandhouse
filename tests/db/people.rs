@@ -1,12 +1,10 @@
 //! `db::people`: who the People view shows, filtered, and where you stand
 //! with them.
 
-use ant::{
-    models::{friend::Friendship, post::PostKind},
-    server::db::{
-        blocks, friends,
-        people::{self, PeopleFilter},
-    },
+use models::{friend::Friendship, post::PostKind};
+use backend::db::{
+    blocks, friends,
+    people::{self, PeopleFilter},
 };
 use sqlx::PgPool;
 

@@ -1,6 +1,6 @@
 # UI building blocks
 
-What a new page, form or button reaches for in `src/ui/components/`
+What a new page, form or button reaches for in `crates/ui/src/components/`
 before writing its own signals and markup. Each keeps the classes the
 pages already used, so swapping one in changes nothing on screen.
 

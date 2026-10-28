@@ -4,55 +4,82 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
 
-# One crate, built twice by `dx`: with `server` into the axum binary, and with
-# `web` into the wasm bundle it hydrates. Anything that can't build for wasm32
-# (sqlx, axum, openidconnect, ...) is optional and pulled in only by `server`.
+# The app: what `dx` builds, from this directory. The code lives in the
+# workspace's crates (crates/*, see docs/guides/workspace.md); this package
+# only puts them together: src/main.rs, and the site routes that need both
+# the server and the UI's router (src/site).
 #
-# Both are on by default so a plain `cargo build` / rust-analyzer sees all the
-# code; the wasm check is
-#   cargo clippy --no-default-features --features web --target wasm32-unknown-unknown
+#   models   wire types (wasm-safe)
+#   backend  server only: database, auth, routes, MCP, embeddings, mail
+#   api      server functions; with `server`, their bodies (and backend)
+#   ui       components and pages
+#
+# `dx` builds it once with `server` (the axum binary) and once with `web`
+# (the wasm bundle it hydrates), or with `mobile` / `desktop` for the native
+# apps. It finds each platform by the `dioxus/*` feature in these features,
+# so each keeps its own besides what it forwards to the crates.
+#
+# Both `web` and `server` are on by default so a plain `cargo build` /
+# rust-analyzer sees all the code. Checks (aliases in .cargo/config.toml):
+#   cargo lint        server and shared code, every crate
+#   cargo lint-web    the browser build
 
 [features]
 default = ["web", "server"]
-web = ["dioxus/web", "dep:gloo-timers"]
+web = ["dioxus/web", "ui/web"]
 # The iOS and macOS apps: the same UI in a native window, calling the
-# server functions on a remote server (see `native` and src/ui/native.rs).
+# server functions on a remote server (see crates/ui/src/native.rs).
 # `dx` turns off the default features and picks one of these by platform:
 #   dx serve --ios        dx bundle --ios
 #   dx serve --desktop    dx bundle --macos
-mobile = ["dioxus/mobile", "native"]
-desktop = ["dioxus/desktop", "native"]
-# What both native apps share: timers, and the session token in the
-# Keychain. Not a platform of its own; use `mobile` or `desktop`.
-native = ["dep:tokio", "dep:security-framework"]
+mobile = ["dioxus/mobile", "ui/mobile", "native"]
+desktop = ["dioxus/desktop", "ui/desktop", "native"]
+# What both native apps share. Not a platform of its own; use `mobile` or
+# `desktop`.
+native = ["ui/native"]
 # Builds the database tests (tests/db/), which need a Postgres to make
 # throwaway databases in; see docs/guides/testing.md.
 db-tests = ["server"]
 server = [
     "dioxus/server",
-    "dep:anyhow",
-    "dep:argon2",
+    "ui/server",
+    "api/server",
+    "dep:backend",
     "dep:axum",
-    "dep:axum-extra",
-    "dep:base64",
-    "dep:image",
-    "dep:lettre",
-    "dep:openidconnect",
-    "dep:ort",
-    "dep:pgvector",
-    "dep:rand",
-    "dep:serde_json",
-    "dep:sha2",
-    "dep:sqlx",
-    "dep:time",
-    "dep:tokenizers",
-    "dep:tokio",
-    "dep:tower-http",
-    "dep:tracing",
     "dep:tracing-subscriber",
 ]
 
 [dependencies]
+models = { package = "ant-models", path = "crates/models" }
+api = { package = "ant-api", path = "crates/api" }
+ui = { package = "ant-ui", path = "crates/ui" }
+backend = { package = "ant-backend", path = "crates/backend", optional = true }
+
+chrono.workspace = true
+dioxus.workspace = true
+uuid.workspace = true
+
+axum = { workspace = true, optional = true }
+tracing-subscriber = { workspace = true, optional = true }
+
+[dev-dependencies]
+axum-extra.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+
+# Each test gets a fresh database with every migration applied
+# (#[sqlx::test]), so this only builds with `--features db-tests`.
+[[test]]
+name = "db"
+path = "tests/db/main.rs"
+required-features = ["db-tests"]
+
+[workspace]
+members = ["crates/*"]
+
+# One version of each dependency for every crate; each crate says which it
+# uses (`dep.workspace = true`) and with which extra features.
+[workspace.dependencies]
 # Shared by both builds.
 chrono = { version = "0.4.45", features = ["serde"] }
 dioxus = { version = "0.7.10", features = ["fullstack", "router"] }
@@ -73,20 +100,20 @@ url = "2.5.8"
 uuid = { version = "1.26.1", features = ["serde", "v4", "js"] }
 
 # Browser only: timers for polling (new messages, badges).
-gloo-timers = { version = "0.3.0", features = ["futures"], optional = true }
+gloo-timers = { version = "0.3.0", features = ["futures"] }
 
 # Native apps only: the session token, kept in the Keychain.
-security-framework = { version = "3.7.0", optional = true }
+security-framework = "3.7.0"
 
 # Server only.
-anyhow = { version = "1.0", optional = true }
-argon2 = { version = "0.6.0", optional = true }
-axum = { version = "0.8.9", optional = true }
-axum-extra = { version = "0.12.6", features = ["cookie-private"], optional = true }
-base64 = { version = "0.23.1", optional = true }
+anyhow = "1.0"
+argon2 = "0.6.0"
+axum = "0.8.9"
+axum-extra = { version = "0.12.6", features = ["cookie-private"] }
+base64 = "0.23.1"
 # Avatar uploads: only the formats we accept, decoded and re-encoded.
-image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"], optional = true }
-# Outgoing email (server::mail) over SMTP, TLS by rustls with ring like sqlx.
+image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+# Outgoing email (backend::mail) over SMTP, TLS by rustls with ring like sqlx.
 lettre = { version = "0.11.23", default-features = false, features = [
     "builder",
     "pool",
@@ -95,16 +122,16 @@ lettre = { version = "0.11.23", default-features = false, features = [
     "tokio1-rustls",
     "ring",
     "webpki-roots",
-], optional = true }
-openidconnect = { version = "4.0.1", optional = true }
-# The embedding model (server::embed): ONNX Runtime, statically linked from
+] }
+openidconnect = "4.0.1"
+# The embedding model (backend::embed): ONNX Runtime, statically linked from
 # prebuilt binaries fetched at build time, and the model's own tokenizer.
-ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "tracing", "download-binaries", "tls-rustls", "api-22"], optional = true }
+ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "tracing", "download-binaries", "tls-rustls", "api-22"] }
 # Embeddings in and out of postgres as pgvector's halfvec.
-pgvector = { version = "0.4.2", features = ["sqlx", "halfvec"], optional = true }
-rand = { version = "0.10.3", optional = true }
-serde_json = { version = "1.0", optional = true }
-sha2 = { version = "0.11.0", optional = true }
+pgvector = { version = "0.4.2", features = ["sqlx", "halfvec"] }
+rand = "0.10.3"
+serde_json = "1.0"
+sha2 = "0.11.0"
 sqlx = { version = "0.8.6", default-features = false, features = [
     "runtime-tokio",
     "tls-rustls-ring",
@@ -114,15 +141,16 @@ sqlx = { version = "0.8.6", default-features = false, features = [
     "uuid",
     "chrono",
     "json",
-], optional = true }
-time = { version = "0.3.55", optional = true }
-tokenizers = { version = "0.22.2", default-features = false, features = ["fancy-regex"], optional = true }
-tokio = { version = "1.53", features = ["macros", "rt", "sync", "time"], optional = true }
-# CORS is for the OAuth endpoints (server::oauth), which clients call from anywhere.
-tower-http = { version = "0.6", features = ["cors", "trace"], optional = true }
-tracing = { version = "0.1", optional = true }
-tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
+] }
+time = "0.3.55"
+tokenizers = { version = "0.22.2", default-features = false, features = ["fancy-regex"] }
+tokio = { version = "1.53", features = ["macros", "rt", "sync", "time"] }
+# CORS is for the OAuth endpoints (backend::oauth), which clients call from anywhere.
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+# Profiles apply to the whole workspace, so they live here.
 [profile.wasm-dev]
 inherits = "dev"
 debug = "line-tables-only"
@@ -130,10 +158,3 @@ debug = "line-tables-only"
 [profile.server-dev]
 inherits = "dev"
 debug = "line-tables-only"
-
-# Each test gets a fresh database with every migration applied
-# (#[sqlx::test]), so this only builds with `--features db-tests`.
-[[test]]
-name = "db"
-path = "tests/db/main.rs"
-required-features = ["db-tests"]

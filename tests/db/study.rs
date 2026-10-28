@@ -2,13 +2,11 @@
 //! quizzes, the trash (with the shared `trash` tests), and keeping each
 //! board's decks to itself.
 
-use ant::{
-    models::{
-        space::SpaceKind,
-        study::{CardInput, TOP_BOX, interval},
-    },
-    server::db::{boards, spaces, study},
+use models::{
+    space::SpaceKind,
+    study::{CardInput, TOP_BOX, interval},
 };
+use backend::db::{boards, spaces, study};
 use chrono::Utc;
 use sqlx::{PgPool, types::Uuid};
 
@@ -235,10 +233,8 @@ async fn one_boards_decks_cant_be_reached_through_another(pool: PgPool) {
 
 #[sqlx::test]
 async fn cards_keep_their_drawings_and_pictures_stay_on_the_board(pool: PgPool) {
-    use ant::{
-        models::diagram::{DiagramDoc, Shape, ShapeKind},
-        server::images::Encoded,
-    };
+    use models::diagram::{DiagramDoc, Shape, ShapeKind};
+    use backend::images::Encoded;
 
     let maya = user(&pool, "maya").await;
     let (board, _space, deck, ids) = deck_of_three(&pool, maya.id).await;

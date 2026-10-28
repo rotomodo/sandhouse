@@ -1,9 +1,7 @@
 //! `db::account`: per-user settings.
 
-use ant::{
-    models::account::{Theme, WorkItemsLayout},
-    server::db::account,
-};
+use models::account::{Theme, WorkItemsLayout};
+use backend::db::account;
 use sqlx::PgPool;
 
 use crate::user;

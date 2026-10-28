@@ -1,0 +1,27 @@
+//! Serving board pictures (a board's square and its background).
+//! Uploading them is a server function (`api::boards::upload_board_image`).
+//! Their URLs carry when they were uploaded (`?v=`), so each URL only ever
+//! serves one picture and can be cached for good.
+
+use axum::{
+    Router,
+    extract::{Path, State},
+    http::StatusCode,
+    response::Response,
+    routing::get,
+};
+use sqlx::types::Uuid;
+
+use models::board::BoardImageKind;
+use crate::{db, error::ApiError, routes::image_response, state::AppState};
+
+pub fn router() -> Router<AppState> {
+    Router::new().route("/api/board-images/{board}/{kind}", get(serve))
+}
+
+async fn serve(State(state): State<AppState>, Path((board, kind)): Path<(Uuid, String)>) -> Result<Response, ApiError> {
+    let not_found = || ApiError::new(StatusCode::NOT_FOUND, "no such picture");
+    let kind = BoardImageKind::from_slug(&kind).ok_or_else(not_found)?;
+    let image = db::boards::image(&state.db, board, kind).await?.ok_or_else(not_found)?;
+    Ok(image_response(&image.content_type, image.data))
+}

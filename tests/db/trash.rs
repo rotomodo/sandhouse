@@ -11,7 +11,8 @@
 
 use std::fmt::Debug;
 
-use ant::{models::space::SpaceKind, server::db::{boards, spaces}};
+use models::space::SpaceKind;
+use backend::db::{boards, spaces};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::user;

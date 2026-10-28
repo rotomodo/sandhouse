@@ -1,9 +1,7 @@
 //! `db::interests`: onboarding, and interests reaching the embedding worker.
 
-use ant::{
-    models::{onboarding::OnboardingInput, post::PostKind},
-    server::db,
-};
+use models::{onboarding::OnboardingInput, post::PostKind};
+use backend::db;
 use sqlx::PgPool;
 
 use crate::{user, without_username};

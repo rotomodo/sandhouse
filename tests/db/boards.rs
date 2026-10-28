@@ -1,14 +1,12 @@
 //! `db::boards`, and boards as posts show them: starting one, linking it
 //! from a post, asking to join, and the owner letting people in or not.
 
-use ant::{
-    models::{
-        board::{ACTIVE_TIMEOUT_SECS, Board, Membership, MyBoards},
-        post::{Post, PostKind},
-        user::PublicUser,
-    },
-    server::db::{self, boards},
+use models::{
+    board::{ACTIVE_TIMEOUT_SECS, Board, Membership, MyBoards},
+    post::{Post, PostKind},
+    user::PublicUser,
 };
+use backend::db::{self, boards};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{post_input, user};
@@ -253,10 +251,8 @@ async fn the_overview_leaves_out_meetings_until_turned_on(pool: PgPool) {
 
 #[sqlx::test]
 async fn a_board_can_change_how_it_looks(pool: PgPool) {
-    use ant::{
-        models::board::{BoardBackground, BoardImageKind, BoardTheme},
-        server::images::Encoded,
-    };
+    use models::board::{BoardBackground, BoardImageKind, BoardTheme};
+    use backend::images::Encoded;
 
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
@@ -295,7 +291,7 @@ async fn a_board_can_change_how_it_looks(pool: PgPool) {
 
 #[sqlx::test]
 async fn private_boards_show_outsiders_only_their_name(pool: PgPool) {
-    use ant::models::board::{JoinPolicy, Visibility};
+    use models::board::{JoinPolicy, Visibility};
 
     let maya = user(&pool, "maya").await;
     let sam = user(&pool, "sam").await;
@@ -317,7 +313,7 @@ async fn private_boards_show_outsiders_only_their_name(pool: PgPool) {
 
 #[sqlx::test]
 async fn anyone_can_join_an_open_board_unless_turned_down(pool: PgPool) {
-    use ant::models::board::{JoinPolicy, Visibility};
+    use models::board::{JoinPolicy, Visibility};
 
     let maya = user(&pool, "maya").await;
     let sam = user(&pool, "sam").await;
@@ -369,7 +365,7 @@ async fn only_the_owner_deletes_a_board_and_its_posts_stay(pool: PgPool) {
 
 #[sqlx::test]
 async fn whoever_may_post_about_a_public_board_sees_it_in_their_list(pool: PgPool) {
-    use ant::models::board::{JoinPolicy, Permission, Role, Visibility};
+    use models::board::{JoinPolicy, Permission, Role, Visibility};
 
     let maya = user(&pool, "maya").await;
     let priya = user(&pool, "priya").await;

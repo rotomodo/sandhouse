@@ -1,0 +1,230 @@
+//! A button that opens a menu of choices, kept inside the window.
+//!
+//! The menu is a `popover`, so the browser draws it above everything else
+//! (no parent's `overflow` clips it, no `z-index` buries it) and closes it
+//! on Esc or a click elsewhere. Where it goes is up to a small script: under
+//! the button, or above it when there's more room there, slid sideways to
+//! stay inside the window, and shortened to scroll when it's taller than
+//! the room it has. It follows the button as the page scrolls or resizes.
+
+use dioxus::prelude::*;
+
+use super::icon::{self, Icon};
+use crate::Route;
+
+/// Which menu the items inside a `Dropdown` close.
+#[derive(Clone)]
+struct MenuId(String);
+
+/// `trigger` inside a button that opens `children`: choices
+/// (`DropdownItem`), actions (`DropdownAction`), links (`DropdownLink`), and
+/// `DropdownLabel`s and `DropdownSeparator`s between them.
+#[component]
+pub fn Dropdown(
+    /// Unique on the page and the same from render to render: it ties the
+    /// button to its menu.
+    id: String,
+    /// The button's classes, on top of `dropdown-trigger`.
+    #[props(default)]
+    class: String,
+    /// What the button is for, shown on hover and read out by screen
+    /// readers.
+    label: String,
+    trigger: Element,
+    /// Line the menu up with the button's right edge, not its left.
+    #[props(default)]
+    align_end: bool,
+    children: Element,
+) -> Element {
+    use_context_provider(|| MenuId(id.clone()));
+    use_effect(install);
+
+    rsx! {
+        button {
+            class: "dropdown-trigger {class}",
+            r#type: "button",
+            title: "{label}",
+            "aria-label": "{label}",
+            "aria-haspopup": "menu",
+            "aria-expanded": "false",
+            "popovertarget": "{id}",
+            {trigger}
+        }
+        div {
+            id: "{id}",
+            class: "dropdown-menu",
+            role: "menu",
+            "aria-label": "{label}",
+            "popover": "auto",
+            "data-align": if align_end { "end" } else { "start" },
+            {children}
+        }
+    }
+}
+
+/// One choice in a `Dropdown`, ticked when `selected`; choosing it closes
+/// the menu.
+#[component]
+pub fn DropdownItem(#[props(default)] selected: bool, onclick: EventHandler<()>, children: Element) -> Element {
+    let MenuId(menu) = use_context::<MenuId>();
+    rsx! {
+        button {
+            class: if selected { "dropdown-item dropdown-item-on" } else { "dropdown-item" },
+            r#type: "button",
+            role: "menuitemradio",
+            "aria-checked": if selected { "true" } else { "false" },
+            "popovertarget": "{menu}",
+            "popovertargetaction": "hide",
+            onclick: move |_| onclick.call(()),
+            {children}
+            span { class: "dropdown-item-check",
+                if selected {
+                    Icon { paths: icon::CHECK, size: 14 }
+                }
+            }
+        }
+    }
+}
+
+/// Something to do, like Rename; `danger` for one that destroys something.
+/// Choosing it closes the menu.
+#[component]
+pub fn DropdownAction(#[props(default)] danger: bool, onclick: EventHandler<()>, children: Element) -> Element {
+    let MenuId(menu) = use_context::<MenuId>();
+    rsx! {
+        button {
+            class: if danger { "dropdown-item dropdown-item-danger" } else { "dropdown-item" },
+            r#type: "button",
+            role: "menuitem",
+            "popovertarget": "{menu}",
+            "popovertargetaction": "hide",
+            onclick: move |_| onclick.call(()),
+            {children}
+        }
+    }
+}
+
+/// Somewhere to go. The menu closes when the page changes (see `install`).
+/// `selected` ticks it, for a menu of places where one is the current one
+/// (like Discover's kinds); a plain link otherwise.
+#[component]
+pub fn DropdownLink(to: Route, #[props(default)] selected: bool, children: Element) -> Element {
+    rsx! {
+        Link {
+            class: if selected { "dropdown-item dropdown-item-on" } else { "dropdown-item" },
+            to,
+            role: "menuitem",
+            "aria-current": if selected { "true" },
+            {children}
+            if selected {
+                span { class: "dropdown-item-check", Icon { paths: icon::CHECK, size: 14 } }
+            }
+        }
+    }
+}
+
+/// A line between groups of items.
+#[component]
+pub fn DropdownSeparator() -> Element {
+    rsx! {
+        div { class: "dropdown-separator", role: "separator" }
+    }
+}
+
+/// A heading over the items after it.
+#[component]
+pub fn DropdownLabel(children: Element) -> Element {
+    rsx! {
+        p { class: "dropdown-label", role: "presentation", {children} }
+    }
+}
+
+/// Installs the placing script, once per page load. Until it has placed a
+/// menu, the menu stays hidden (see `dropdown.css`), so it's never seen in
+/// the browser's default spot, mid-window.
+fn install() {
+    document::eval(
+        "if (!window.__shDropdown) {
+            window.__shDropdown = true;
+            // Between the button and the menu, and between the menu and the
+            // window's edges.
+            const GAP = 4, EDGE = 8;
+            const open = new Set();
+            const anchorOf = (menu) =>
+                document.querySelector(`.dropdown-trigger[popovertarget='${CSS.escape(menu.id)}']`);
+            const place = (menu) => {
+                const anchor = anchorOf(menu);
+                if (!anchor || !menu.isConnected) {
+                    open.delete(menu);
+                    return;
+                }
+                const at = anchor.getBoundingClientRect();
+                // Scrolled out of sight: a menu pointing at nothing.
+                if (at.bottom < 0 || at.top > window.innerHeight) {
+                    menu.hidePopover();
+                    return;
+                }
+                const width = document.documentElement.clientWidth;
+                const height = window.innerHeight;
+                menu.style.maxHeight = '';
+                const below = height - at.bottom - GAP - EDGE;
+                const above = at.top - GAP - EDGE;
+                let tall = menu.offsetHeight;
+                const wide = menu.offsetWidth;
+                const up = tall > below && above > below;
+                const room = Math.max(0, up ? above : below);
+                if (tall > room) {
+                    menu.style.maxHeight = `${room}px`;
+                    tall = room;
+                }
+                const top = up ? at.top - GAP - tall : at.bottom + GAP;
+                const start = menu.dataset.align === 'end' ? at.right - wide : at.left;
+                const left = Math.max(EDGE, Math.min(start, width - EDGE - wide));
+                menu.style.top = `${top}px`;
+                menu.style.left = `${left}px`;
+                menu.dataset.placed = up ? 'above' : 'below';
+            };
+            const placeAll = () => open.forEach(place);
+            // `toggle` doesn't bubble, but a captured listener still hears it.
+            document.addEventListener('toggle', (event) => {
+                const menu = event.target;
+                if (!(menu instanceof HTMLElement) || !menu.classList.contains('dropdown-menu')) return;
+                anchorOf(menu)?.setAttribute('aria-expanded', String(event.newState === 'open'));
+                if (event.newState === 'open') {
+                    open.add(menu);
+                    place(menu);
+                } else {
+                    open.delete(menu);
+                    delete menu.dataset.placed;
+                }
+            }, true);
+            window.addEventListener('resize', placeAll);
+            window.addEventListener('scroll', placeAll, true);
+            // A link inside goes somewhere else; the menu shouldn't stay.
+            document.addEventListener('click', (event) => {
+                const link = event.target.closest?.('a.dropdown-item');
+                link?.closest('.dropdown-menu')?.hidePopover();
+            });
+            // Arrow keys move between the items, and from the button into
+            // its open menu.
+            document.addEventListener('keydown', (event) => {
+                if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                let menu = event.target.closest?.('.dropdown-menu');
+                if (!menu && event.target.matches?.('.dropdown-trigger')) {
+                    menu = document.getElementById(event.target.getAttribute('popovertarget'));
+                    if (!menu?.matches(':popover-open')) return;
+                }
+                if (!menu) return;
+                const items = [...menu.querySelectorAll('.dropdown-item')];
+                if (!items.length) return;
+                event.preventDefault();
+                const at = items.indexOf(document.activeElement);
+                const step = event.key === 'ArrowDown' ? 1 : -1;
+                const next = at < 0
+                    ? (step > 0 ? 0 : items.length - 1)
+                    : (at + step + items.length) % items.length;
+                items[next].focus();
+            });
+        }",
+    );
+}

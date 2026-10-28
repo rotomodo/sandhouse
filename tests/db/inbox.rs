@@ -1,15 +1,13 @@
 //! `db::inbox` and the board invites in `db::boards`: who's told what, what
 //! still waits on them, and busy channels.
 
-use ant::{
-    models::{
-        board::Membership,
-        channel::ChannelKind,
-        inbox::{BUSY_CHANNEL, Invited, NoticeKind},
-        work_item::{WorkItemInput, WorkItemState},
-    },
-    server::db::{blocks, boards, channels, inbox, work_items},
+use models::{
+    board::Membership,
+    channel::ChannelKind,
+    inbox::{BUSY_CHANNEL, Invited, NoticeKind},
+    work_item::{WorkItemInput, WorkItemState},
 };
+use backend::db::{blocks, boards, channels, inbox, work_items};
 use sqlx::PgPool;
 
 use crate::{todo, user};

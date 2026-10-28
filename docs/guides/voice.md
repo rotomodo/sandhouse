@@ -15,7 +15,7 @@ Two separate things make up being in a call:
 | | What | Where |
 |---|---|---|
 | **Being in the channel** | What the board sees: the side panel's list, the tiles. Joined with `join_voice`, kept with `voice_heartbeat` every 10s, gone after `VOICE_TIMEOUT_SECS` without one | `voice_presence` table, `db::channels` |
-| **The call** | A websocket per browser (`api::channels::voice_call`) that passes WebRTC setup (offers, answers, ICE candidates) between the browsers, and who's muted or sharing | `server::voice::VoiceHub`, in memory |
+| **The call** | A websocket per browser (`api::channels::voice_call`) that passes WebRTC setup (offers, answers, ICE candidates) between the browsers, and who's muted or sharing | `backend::voice::VoiceHub`, in memory |
 
 The websocket only lets you in if you're in the channel (`db::channels::
 in_voice`), and checks again every time the browser pings (every

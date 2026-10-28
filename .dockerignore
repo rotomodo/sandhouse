@@ -1,4 +1,5 @@
-# The app image bind-mounts src/ at runtime; keep the build context tiny.
+# The dev app image bind-mounts the sources (src/, crates/) at runtime, and
+# the prod one packages a prebuilt dist/; keep the build context tiny.
 target/
 build-target/
 .git/

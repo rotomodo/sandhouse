@@ -66,11 +66,15 @@ services:
     expose:
       - "6353"
     volumes:
-      - ../../src:/app/src
-      - ../../assets:/app/assets
-      - ../../Cargo.toml:/app/Cargo.toml
+      # The workspace: the root `ant` package (what dx builds) and its crates.
+      - ../../Cargo.toml:/app/Cargo.toml:ro
+      # Writable, as cargo updates it when a dependency changes.
       - ../../Cargo.lock:/app/Cargo.lock
-      - ../../build.rs:/app/build.rs
+      - ../../Dioxus.toml:/app/Dioxus.toml:ro
+      - ../../src:/app/src
+      - ../../crates:/app/crates
+      # Embedded by crates/backend (sqlx::migrate!), and applied by the
+      # entrypoint's `sqlx migrate run`.
       - ../../migrations:/app/migrations
       # Dev example data, run by the entrypoint after migrations.
       - ./seed.sql:/app/seed.sql:ro

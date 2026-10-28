@@ -3,13 +3,11 @@
 //! pages (`db::pages::linked_from`), and public wikis
 //! (`db::spaces::public_wiki`).
 
-use ant::{
-    models::{
-        page::{DiffKind, Revision},
-        space::SpaceKind,
-    },
-    server::db::{boards, pages, spaces},
+use models::{
+    page::{DiffKind, Revision},
+    space::SpaceKind,
 };
+use backend::db::{boards, pages, spaces};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{notes, space_of, user};
