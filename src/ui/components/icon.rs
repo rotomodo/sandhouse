@@ -310,6 +310,9 @@ pub const POSTS: &[&str] = &[
     "M4.5 11.5h11a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z",
 ];
 
+/// Two overlapping circles: your matches, people who fit you.
+pub const MATCHES: &[&str] = &["M7.5 14.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Z", "M12.5 14.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Z"];
+
 /// A magnifying glass: search.
 pub const SEARCH: &[&str] = &["M9 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z", "M16.5 16.5 13.3 13.3"];
 

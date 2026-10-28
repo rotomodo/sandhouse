@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT member, school, major, grad_year, goals, brings, seeks, hours, stage, ambition,\n                utc_offset, open_to_partner\n         FROM user_match_profiles WHERE user_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "member",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "school",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "major",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "grad_year",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 4,
+        "name": "goals",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "brings",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 6,
+        "name": "seeks",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 7,
+        "name": "hours",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "stage",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "ambition",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "utc_offset",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 11,
+        "name": "open_to_partner",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "88b310403b599b8e07a62fc5591f372739b5e58b8bbc3289d9b69b0259da45e0"
+}

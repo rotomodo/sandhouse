@@ -2,7 +2,7 @@
 //! their time, stage and time zone line up, and the "why you matched"
 //! lines shown on each card.
 
-use super::{MatchProfile, Skill, Stage};
+use super::{Hours, MatchProfile, Skill, Stage};
 
 /// Time zones further apart than this (in minutes) fail the exact match.
 pub const MAX_OFFSET_GAP: i16 = 4 * 60;
@@ -84,13 +84,16 @@ pub fn reasons(me: &MatchProfile, them: &MatchProfile, fit: &Fit) -> Vec<String>
     let gap = offset_gap(me, them).filter(|gap| gap.abs() >= SHOWN_GAP);
     if !fit.in_range {
         lines.extend(mismatches(me, them));
-    } else if let Some(gap) = gap {
-        lines.push(time_apart(gap));
     }
     if !me.school.is_empty() && me.school.eq_ignore_ascii_case(&them.school) {
         lines.push(format!("Both at {}", them.school));
     } else if !them.school.is_empty() {
         lines.push(them.school.clone());
+    }
+    if fit.in_range
+        && let Some(gap) = gap
+    {
+        lines.push(time_apart(gap));
     }
     if let (Some(a), Some(b)) = (me.hours, them.hours)
         && a == b
@@ -152,7 +155,7 @@ fn lower(label: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::matching::{Ambition, Hours};
+    use crate::models::matching::Ambition;
 
     fn card(brings: &[Skill], seeks: &[Skill]) -> MatchProfile {
         MatchProfile { brings: brings.to_vec(), seeks: seeks.to_vec(), ..Default::default() }
@@ -204,6 +207,18 @@ mod tests {
         assert_eq!(reasons(&me, &them, &fit), ["Needs design, which you bring", "Brings marketing", "Both at umich"]);
         let growth = card(&[Skill::Growth], &[]);
         assert_eq!(reasons(&me, &growth, &Fit::of(&me, &growth)), ["Brings growth, close to marketing"]);
+    }
+
+    #[test]
+    fn out_of_range_matches_say_what_doesn_t_line_up_first() {
+        let me = MatchProfile { hours: Some(Hours::FullTime), school: "UMich".into(), ..card(&[Skill::Design], &[Skill::Marketing]) };
+        let them = MatchProfile { hours: Some(Hours::Under5), school: "UCLA".into(), ..card(&[Skill::Marketing], &[Skill::Design]) };
+        let fit = Fit::of(&me, &them);
+        assert!(!fit.in_range);
+        assert_eq!(
+            reasons(&me, &them, &fit),
+            ["Needs design, which you bring", "Brings marketing", "Can give under 5 hours a week"]
+        );
     }
 
     #[test]

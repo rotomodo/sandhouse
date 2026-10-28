@@ -110,3 +110,11 @@
 @media (max-width: 560px) {
   .token-row { flex-direction: column; }
 }
+
+/* The match card panel on Profile (ui::pages::account::profile). */
+.match-panel { margin: 0 0 20px; }
+.match-panel-incomplete { border-color: var(--accent); }
+.match-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.card .match-panel-head h2 { margin: 0; }
+.match-panel-next { margin: 0 0 8px; font-size: 14px; color: var(--text-2); }
+.match-panel-open { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; cursor: pointer; }

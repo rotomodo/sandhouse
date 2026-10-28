@@ -5,3 +5,27 @@
 .welcome-kinds .chip { font: inherit; font-size: 13px; cursor: pointer; }
 .welcome-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .form .welcome-actions .button { margin-top: 4px; }
+/* The match card's screens wrap their chips instead of scrolling sideways:
+   up to 14 roles have to be seen at once to pick from. */
+.welcome-kinds .chips { flex-wrap: wrap; overflow: visible; }
+.welcome-progress { display: flex; gap: 6px; margin: 0 0 16px; }
+.welcome-progress-bit { flex: 1; height: 4px; border-radius: 2px; background: var(--border); }
+.welcome-progress-on { background: var(--accent); }
+.welcome-pair { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; }
+.welcome-pair input { width: 100%; }
+.welcome-skip { margin-left: auto; }
+.form .welcome-skip-hint { margin: 10px 0 0; }
+@media (max-width: 480px) {
+  .welcome-pair { grid-template-columns: minmax(0, 1fr); }
+  .welcome-skip { margin-left: 0; }
+}
+
+/* Match card strength (components::StrengthBar): the Matches gate and the
+   account's Profile section. */
+.strength { display: flex; flex-direction: column; gap: 6px; margin: 0 0 14px; }
+.strength-label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); }
+.strength-level { font-weight: 600; color: var(--text); }
+.strength-level-incomplete { color: var(--down); }
+.strength-level-ready, .strength-level-allstar { color: var(--ok); }
+.strength-track { height: 6px; border-radius: 3px; background: var(--layer-hover); overflow: hidden; }
+.strength-fill { height: 100%; border-radius: inherit; background: var(--accent); }

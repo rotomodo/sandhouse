@@ -13,6 +13,7 @@ pub mod event;
 pub mod friend;
 pub mod health;
 pub mod inbox;
+pub mod matching;
 pub mod meeting;
 pub mod merge;
 pub mod oauth;

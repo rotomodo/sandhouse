@@ -4,7 +4,7 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::models::post::PostKind;
+use crate::models::{matching::Skill, post::PostKind};
 
 /// Bodies are cut to this many characters before tokenizing; `MAX_TOKENS`
 /// would cut them anyway, this just saves tokenizing the rest.
@@ -38,12 +38,30 @@ pub struct OwnPost {
     pub looking_for: Vec<String>,
 }
 
+/// What a person's match card says about them, for `person`: what they
+/// bring, what they're looking for and what they study. Empty without any.
+pub fn card(brings: &[Skill], seeks: &[Skill], major: &str) -> String {
+    let labels = |skills: &[Skill]| skills.iter().map(|skill| skill.label()).collect::<Vec<_>>().join(", ");
+    let mut parts = Vec::new();
+    if !brings.is_empty() {
+        parts.push(format!("Brings: {}.", labels(brings)));
+    }
+    if !seeks.is_empty() {
+        parts.push(format!("Looking for: {}.", labels(seeks)));
+    }
+    if !major.trim().is_empty() {
+        parts.push(format!("Studies: {}.", major.trim()));
+    }
+    parts.join(" ")
+}
+
 /// A person: their bio, what they said they're into when they signed up
-/// (post kinds and tags), and what their open posts are about. `None` when
-/// there's none of that, rather than a vector of their username alone.
-pub fn person(bio: Option<&str>, kinds: &[PostKind], tags: &[String], posts: &[OwnPost]) -> Option<String> {
+/// (post kinds and tags), their match card (`card`), and what their open
+/// posts are about. `None` when there's none of that, rather than a vector
+/// of their username alone.
+pub fn person(bio: Option<&str>, kinds: &[PostKind], tags: &[String], card: &str, posts: &[OwnPost]) -> Option<String> {
     let bio = bio.map(str::trim).filter(|bio| !bio.is_empty());
-    if bio.is_none() && kinds.is_empty() && tags.is_empty() && posts.is_empty() {
+    if bio.is_none() && kinds.is_empty() && tags.is_empty() && card.is_empty() && posts.is_empty() {
         return None;
     }
     let mut text = bio.unwrap_or_default().to_owned();
@@ -53,6 +71,12 @@ pub fn person(bio: Option<&str>, kinds: &[PostKind], tags: &[String], posts: &[O
             text.push(' ');
         }
         text.push_str(&format!("Into: {}.", interests.join(", ")));
+    }
+    if !card.is_empty() {
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(card);
     }
     if !posts.is_empty() {
         let projects: Vec<String> = posts
@@ -99,11 +123,11 @@ mod tests {
 
     #[test]
     fn people_without_anything_to_say_get_no_vector() {
-        assert_eq!(person(None, &[], &[], &[]), None);
-        assert_eq!(person(Some("  "), &[], &[], &[]), None);
+        assert_eq!(person(None, &[], &[], "", &[]), None);
+        assert_eq!(person(Some("  "), &[], &[], "", &[]), None);
         let posts = [OwnPost { title: "Zine".into(), looking_for: vec!["Illustration".into()] }];
         assert_eq!(
-            person(Some("I print things."), &[], &[], &posts).unwrap(),
+            person(Some("I print things."), &[], &[], "", &posts).unwrap(),
             "title: none | text: I print things. Working on: Zine (looking for Illustration)."
         );
     }
@@ -112,11 +136,22 @@ mod tests {
     fn interests_go_between_the_bio_and_the_posts() {
         let posts = [OwnPost { title: "Zine".into(), looking_for: vec![] }];
         assert_eq!(
-            person(Some("I print things."), &[PostKind::Art, PostKind::Travel], &["Risograph".into()], &posts).unwrap(),
+            person(Some("I print things."), &[PostKind::Art, PostKind::Travel], &["Risograph".into()], "", &posts).unwrap(),
             "title: none | text: I print things. Into: Art, Travel, Risograph. Working on: Zine."
         );
         // Interests alone are enough for a vector.
-        assert_eq!(person(None, &[PostKind::Music], &[], &[]).unwrap(), "title: none | text: Into: Music.");
+        assert_eq!(person(None, &[PostKind::Music], &[], "", &[]).unwrap(), "title: none | text: Into: Music.");
+    }
+
+    #[test]
+    fn the_match_card_goes_after_interests() {
+        let card = card(&[Skill::Design], &[Skill::Marketing, Skill::Sales], " Business ");
+        assert_eq!(card, "Brings: Design. Looking for: Marketing, Sales. Studies: Business.");
+        assert_eq!(
+            person(None, &[PostKind::Startup], &[], &card, &[]).unwrap(),
+            "title: none | text: Into: Startup. Brings: Design. Looking for: Marketing, Sales. Studies: Business."
+        );
+        assert_eq!(super::card(&[], &[], " "), "");
     }
 
     #[test]

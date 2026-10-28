@@ -12,11 +12,11 @@ use crate::{
     api,
     models::matching::{
         ranking::{Match, Matches, MatchesPage, names},
-        strength::{Level, Strength},
+        strength::Strength,
     },
     ui::{
         Route,
-        components::{LoadError, Loading},
+        components::{LoadError, Loading, StrengthBar},
         error_text,
     },
 };
@@ -101,36 +101,6 @@ fn MatchGrid(matches: Vec<Match>, note: Option<&'static str>) -> Element {
                 PersonCard { key: "{m.person.user.id}", person: m.person, signed_in: true, reasons: m.reasons, note }
             }
         }
-    }
-}
-
-/// "Match card · 3 of 5", as a bar.
-#[component]
-pub(crate) fn StrengthBar(strength: Strength) -> Element {
-    let answered = strength.answered();
-    rsx! {
-        div { class: "strength",
-            div { class: "strength-label",
-                span { class: "strength-level strength-level-{level_slug(strength.level)}", {strength.level.label()} }
-                span { "{answered} of 5 answered" }
-            }
-            div { class: "strength-track", role: "progressbar",
-                "aria-valuemin": "0",
-                "aria-valuemax": "5",
-                "aria-valuenow": "{answered}",
-                "aria-label": "Match card, {answered} of 5 answered",
-                div { class: "strength-fill", style: "width: {answered * 20}%" }
-            }
-        }
-    }
-}
-
-fn level_slug(level: Level) -> &'static str {
-    match level {
-        Level::Incomplete => "incomplete",
-        Level::Basic => "basic",
-        Level::MatchReady => "ready",
-        Level::AllStar => "allstar",
     }
 }
 

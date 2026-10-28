@@ -24,6 +24,7 @@ mod friends;
 mod inbox;
 mod interests;
 mod link_sites;
+mod match_profiles;
 mod meetings;
 mod oauth;
 mod pages;

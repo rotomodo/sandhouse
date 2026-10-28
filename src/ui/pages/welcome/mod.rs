@@ -53,7 +53,7 @@ pub fn Welcome() -> Element {
 }
 
 /// What the screens share: the card, and the last screen's interests.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) struct Draft {
     pub card: Signal<MatchProfile>,
     pub username: Signal<String>,

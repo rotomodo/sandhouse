@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
+    matching::{MatchProfile, strength::Strength},
     post::{PostInput, PostKind, normalize_tags},
     user::{ProfileInput, User},
 };
@@ -15,6 +16,12 @@ pub struct OnboardingStatus {
     pub user: User,
     /// They've been through it already (or signed up before it existed).
     pub done: bool,
+    /// What they've answered so far, to fill the screens in again and to
+    /// start at the first one left (`strength.next`).
+    pub card: MatchProfile,
+    pub strength: Strength,
+    pub kinds: Vec<PostKind>,
+    pub tags: Vec<String>,
 }
 
 /// What the welcome form sends. Everything is optional: skipping sends it

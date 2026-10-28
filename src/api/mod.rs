@@ -27,6 +27,7 @@ pub mod diagrams;
 pub mod events;
 pub mod friends;
 pub mod inbox;
+pub mod matching;
 pub mod meetings;
 pub mod oauth;
 pub mod onboarding;
