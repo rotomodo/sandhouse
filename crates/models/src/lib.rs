@@ -11,6 +11,7 @@ pub mod diagram;
 pub mod discovery;
 pub mod event;
 pub mod friend;
+pub mod gateway;
 pub mod health;
 pub mod inbox;
 pub mod meeting;
