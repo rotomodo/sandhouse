@@ -63,7 +63,7 @@ fn Gate(strength: Strength, seeking_you: i64) -> Element {
 fn Ready(matches: Matches) -> Element {
     let wanted = names(&matches.looking_for).to_lowercase();
     // Starts the post as looking for those roles.
-    let looking = matches.looking_for.iter().map(|skill| skill.label()).collect::<Vec<_>>().join(",");
+    let looking = matches.looking_for.join(",");
     let post = Route::NewPost { board: String::new(), looking };
     rsx! {
         if matches.filtered {

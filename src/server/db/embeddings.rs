@@ -95,7 +95,9 @@ pub struct UserSource {
     pub tags: Vec<String>,
     /// From their match card (`db::match_profiles`), as slugs.
     pub brings: Vec<String>,
+    pub brings_other: String,
     pub seeks: Vec<String>,
+    pub seeks_other: String,
     pub major: String,
     /// The newest of their own, their interests', their match card's and
     /// their posts' `updated_at`.
@@ -112,7 +114,8 @@ pub async fn stale_users(db: &PgPool, model: &str, limit: i64) -> sqlx::Result<V
         UserSource,
         r#"SELECT u.id, u.bio,
                   COALESCE(i.kinds, '{}') AS "kinds!: Vec<PostKind>", COALESCE(i.tags, '{}') AS "tags!",
-                  COALESCE(m.brings, '{}') AS "brings!", COALESCE(m.seeks, '{}') AS "seeks!",
+                  COALESCE(m.brings, '{}') AS "brings!", COALESCE(m.brings_other, '') AS "brings_other!",
+                  COALESCE(m.seeks, '{}') AS "seeks!", COALESCE(m.seeks_other, '') AS "seeks_other!",
                   COALESCE(m.major, '') AS "major!",
                   v.version AS "version!", e.content_hash AS "content_hash?"
            FROM users u
@@ -126,6 +129,7 @@ pub async fn stale_users(db: &PgPool, model: &str, limit: i64) -> sqlx::Result<V
            WHERE (e.user_id IS NULL AND (u.bio IS NOT NULL
                      OR cardinality(i.kinds) > 0 OR cardinality(i.tags) > 0
                      OR cardinality(m.brings) > 0 OR cardinality(m.seeks) > 0
+                     OR m.brings_other <> '' OR m.seeks_other <> ''
                      OR EXISTS (SELECT 1 FROM posts p WHERE p.author_id = u.id AND p.status = 'open')))
               OR e.source_version < v.version
               OR e.checked_at < now() - interval '1 day'

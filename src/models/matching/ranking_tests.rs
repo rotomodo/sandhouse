@@ -3,7 +3,7 @@ use uuid::Uuid;
 use super::*;
 use crate::models::{
     friend::Friendship,
-    matching::{Hours, Member},
+    matching::{Hours, Member, Skill},
     user::PublicUser,
 };
 
@@ -54,7 +54,7 @@ fn exact_matches_fit_both_ways_and_come_first() {
     ];
     let matches = rank(&designer(), &none(), pool);
     assert_eq!(names_in(&matches.exact), ["marketer"]);
-    assert_eq!(matches.looking_for, [Skill::Marketing]);
+    assert_eq!(matches.looking_for, ["Marketing"]);
 }
 
 #[test]
@@ -116,8 +116,22 @@ fn time_zones_stay_private() {
 }
 
 #[test]
+fn typed_in_roles_match_but_rank_below_listed_ones() {
+    let me = MatchProfile { seeks_other: "Video editing".into(), ..designer() };
+    let pool = vec![
+        candidate("editor", MatchProfile { brings_other: "video editor".into(), ..card(&[], &[Skill::Design]) }, 0.1),
+        candidate("marketer", card(&[Skill::Marketing], &[Skill::Design]), 0.5),
+    ];
+    let matches = rank(&me, &none(), pool);
+    assert_eq!(names_in(&matches.exact), ["marketer", "editor"]);
+    assert_eq!(matches.looking_for, ["Marketing", "Video editing"]);
+    assert_eq!(matches.exact[1].reasons, ["Needs design, which you bring", "Brings video editor"]);
+}
+
+#[test]
 fn names_join_with_or() {
-    assert_eq!(names(&[Skill::Marketing, Skill::Sales]), "Marketing or sales");
+    assert_eq!(names(&["Marketing".into(), "Sales".into()]), "Marketing or sales");
+    assert_eq!(names(&["Design".into(), "Video editing".into()]), "Design or video editing");
     assert_eq!(names(&[]), "People");
 }
 

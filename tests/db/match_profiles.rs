@@ -25,6 +25,7 @@ fn ready(brings: &[Skill], seeks: &[Skill]) -> MatchProfile {
         ambition: Some(Ambition::Venture),
         utc_offset: Some(-300),
         open_to_partner: true,
+        ..Default::default()
     }
 }
 
@@ -101,4 +102,23 @@ async fn skipping_keeps_what_was_picked(pool: PgPool) {
     db::interests::skip_onboarding(&pool, maya.id).await.unwrap();
     assert!(db::interests::onboarded(&pool, maya.id).await.unwrap());
     assert_eq!(db::interests::get(&pool, maya.id).await.unwrap().1, ["Rust"]);
+}
+
+#[sqlx::test]
+async fn typed_in_roles_save_and_count_toward_the_limit(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let leo = user(&pool, "leo").await;
+    let card = MatchProfile { seeks_other: "Video editing".into(), ..ready(&[Skill::Design], &[]) };
+    db::match_profiles::save(&pool, maya.id, &card).await.unwrap();
+    assert_eq!(db::match_profiles::get(&pool, maya.id).await.unwrap(), card);
+
+    // Someone who only brings a typed-in role is still in the pool.
+    let editor = MatchProfile { brings_other: "Video editor".into(), ..ready(&[], &[Skill::Design]) };
+    db::match_profiles::save(&pool, leo.id, &editor).await.unwrap();
+    let matches = db::match_profiles::matches_for(&pool, "model", maya.id).await.unwrap().unwrap();
+    assert_eq!(matches.exact.len(), 1);
+    assert_eq!(matches.exact[0].card.brings_other, "Video editor");
+
+    let four = MatchProfile { brings_other: "Legal".into(), ..ready(&[Skill::Design, Skill::Ops, Skill::Sales], &[]) };
+    assert!(db::match_profiles::save(&pool, maya.id, &four).await.is_err(), "the database counts Other too");
 }

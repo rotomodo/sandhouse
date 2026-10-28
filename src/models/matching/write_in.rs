@@ -56,6 +56,11 @@ const MEANS: &[(&str, Skill)] = &[
     ("operations", Skill::Ops),
 ];
 
+/// Trimmed, single-spaced, without commas.
+pub fn clean(text: &str) -> String {
+    text.replace(',', " ").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The listed role a write-in most likely means, for "Did you mean
 /// Design?". `None` for something genuinely new.
 pub fn suggest(text: &str) -> Option<Skill> {
@@ -112,6 +117,11 @@ mod tests {
         assert_eq!(suggest("Hardware and PCB design"), None);
         assert_eq!(suggest("Music production"), None);
         assert_eq!(suggest(""), None);
+    }
+
+    #[test]
+    fn clean_drops_commas_and_extra_spaces() {
+        assert_eq!(clean("  Legal,  finance "), "Legal finance");
     }
 
     #[test]

@@ -13,7 +13,7 @@ use crate::{
     models::{
         conversation::Message,
         friend::Friendship,
-        matching::{Hours, MatchProfile, Skill},
+        matching::{Hours, MatchProfile},
         user::PublicUser,
     },
     ui::{
@@ -121,13 +121,13 @@ fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Elemen
 /// The partner request "Ask to partner" starts with: what you bring and
 /// need, your time and what you want it to become, from your match card.
 fn partner_request(name: &str, card: &MatchProfile) -> String {
-    let list = |skills: &[Skill]| skills.iter().map(|skill| skill.label().to_lowercase()).collect::<Vec<_>>().join(", ");
+    let list = |labels: Vec<String>| labels.iter().map(|label| label.to_lowercase()).collect::<Vec<_>>().join(", ");
     let mut lines = vec![format!("Hi {name}! SandHouse matched us, so I wanted to reach out.")];
-    if !card.brings.is_empty() {
-        lines.push(format!("I bring {}.", list(&card.brings)));
+    if card.brings_count() > 0 {
+        lines.push(format!("I bring {}.", list(card.brings_labels())));
     }
-    if !card.seeks.is_empty() {
-        lines.push(format!("I'm looking for {}.", list(&card.seeks)));
+    if card.seeks_count() > 0 {
+        lines.push(format!("I'm looking for {}.", list(card.seeks_labels())));
     }
     match card.hours {
         Some(Hours::FullTime) => lines.push("I can work on it full time.".to_owned()),
@@ -144,20 +144,21 @@ fn partner_request(name: &str, card: &MatchProfile) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::matching::Ambition;
+    use crate::models::matching::{Ambition, Skill};
 
     #[test]
     fn the_partner_request_says_what_you_bring_and_need() {
         let card = MatchProfile {
             brings: vec![Skill::Design],
-            seeks: vec![Skill::Marketing, Skill::Sales],
+            seeks: vec![Skill::Marketing],
+            seeks_other: "Video editing".into(),
             hours: Some(Hours::From10To20),
             ambition: Some(Ambition::Venture),
             ..Default::default()
         };
         assert_eq!(
             partner_request("leo", &card),
-            "Hi leo! SandHouse matched us, so I wanted to reach out. I bring design. I'm looking for marketing, sales. \
+            "Hi leo! SandHouse matched us, so I wanted to reach out. I bring design. I'm looking for marketing, video editing. \
              I can give 10–20 hours a week. I'd like it to become a venture-scale startup. Want to talk about teaming up?"
         );
         assert_eq!(

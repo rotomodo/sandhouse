@@ -4,7 +4,7 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::models::{matching::Skill, post::PostKind};
+use crate::models::post::PostKind;
 
 /// Bodies are cut to this many characters before tokenizing; `MAX_TOKENS`
 /// would cut them anyway, this just saves tokenizing the rest.
@@ -39,15 +39,15 @@ pub struct OwnPost {
 }
 
 /// What a person's match card says about them, for `person`: what they
-/// bring, what they're looking for and what they study. Empty without any.
-pub fn card(brings: &[Skill], seeks: &[Skill], major: &str) -> String {
-    let labels = |skills: &[Skill]| skills.iter().map(|skill| skill.label()).collect::<Vec<_>>().join(", ");
+/// bring, what they're looking for (as `MatchProfile::brings_labels`
+/// reads them, "Other" included) and what they study. Empty without any.
+pub fn card(brings: &[String], seeks: &[String], major: &str) -> String {
     let mut parts = Vec::new();
     if !brings.is_empty() {
-        parts.push(format!("Brings: {}.", labels(brings)));
+        parts.push(format!("Brings: {}.", brings.join(", ")));
     }
     if !seeks.is_empty() {
-        parts.push(format!("Looking for: {}.", labels(seeks)));
+        parts.push(format!("Looking for: {}.", seeks.join(", ")));
     }
     if !major.trim().is_empty() {
         parts.push(format!("Studies: {}.", major.trim()));
@@ -145,11 +145,11 @@ mod tests {
 
     #[test]
     fn the_match_card_goes_after_interests() {
-        let card = card(&[Skill::Design], &[Skill::Marketing, Skill::Sales], " Business ");
-        assert_eq!(card, "Brings: Design. Looking for: Marketing, Sales. Studies: Business.");
+        let card = card(&["Design".into()], &["Marketing".into(), "Video editing".into()], " Business ");
+        assert_eq!(card, "Brings: Design. Looking for: Marketing, Video editing. Studies: Business.");
         assert_eq!(
             person(None, &[PostKind::Startup], &[], &card, &[]).unwrap(),
-            "title: none | text: Into: Startup. Brings: Design. Looking for: Marketing, Sales. Studies: Business."
+            "title: none | text: Into: Startup. Brings: Design. Looking for: Marketing, Video editing. Studies: Business."
         );
         assert_eq!(super::card(&[], &[], " "), "");
     }

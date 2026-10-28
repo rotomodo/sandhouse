@@ -3,7 +3,10 @@
 
 use dioxus::prelude::*;
 
-use super::Draft;
+use super::{
+    Draft,
+    other_role::{OtherBox, OtherChip, Side},
+};
 use crate::models::{
     matching::{Ambition, Goal, Hours, MatchProfile, Member, Skill, Stage, strength::wants_partners},
     user::User,
@@ -100,21 +103,28 @@ pub(super) fn Roles(draft: Draft) -> Element {
         (read.brings.clone(), read.seeks.clone(), wants_partners(&read))
     };
     let max = MatchProfile::MAX_SKILLS;
+    // "Other" takes one of the slots.
+    let listed = |other_on: Signal<bool>| max - usize::from(other_on());
+    let (brings_max, seeks_max) = (listed(draft.brings_other_on), listed(draft.seeks_other_on));
     rsx! {
         Chips { legend: "I bring… (up to {max})",
             for value in Skill::ALL {
                 Chip { key: "{value.slug()}", label: value.label(), on: brings.contains(&value),
-                    onclick: move |_| toggle(&mut card.write().brings, value, max),
+                    onclick: move |_| toggle(&mut card.write().brings, value, brings_max),
                 }
             }
+            OtherChip { draft, side: Side::Brings }
         }
+        OtherBox { draft, side: Side::Brings }
         Chips { legend: if partners { format!("I'm looking for… (up to {max})") } else { format!("I'm looking for… (optional, up to {max})") },
             for value in Skill::ALL {
                 Chip { key: "{value.slug()}", label: value.label(), on: seeks.contains(&value),
-                    onclick: move |_| toggle(&mut card.write().seeks, value, max),
+                    onclick: move |_| toggle(&mut card.write().seeks, value, seeks_max),
                 }
             }
+            OtherChip { draft, side: Side::Seeks }
         }
+        OtherBox { draft, side: Side::Seeks }
     }
 }
 
@@ -177,14 +187,16 @@ pub(super) fn Chip(label: &'static str, on: bool, onclick: EventHandler<MouseEve
 }
 
 /// Adds `value`, or takes it out if it's there; past `max`, the oldest
-/// pick makes way.
+/// pick makes way (with `max` 0, nothing is added).
 fn toggle<T: PartialEq + Copy>(picked: &mut Vec<T>, value: T, max: usize) {
     if let Some(i) = picked.iter().position(|v| *v == value) {
         picked.remove(i);
         return;
     }
-    if picked.len() >= max {
+    while !picked.is_empty() && picked.len() >= max {
         picked.remove(0);
     }
-    picked.push(value);
+    if max > 0 {
+        picked.push(value);
+    }
 }

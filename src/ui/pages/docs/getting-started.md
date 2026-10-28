@@ -8,7 +8,7 @@ You land on **Welcome to SandHouse**: your match card, five quick screens.
 
 1. A **Username**, and who you are: **Student** (with your school, graduation year and major), **Founder**, **Builder or maker**, **Working professional** or **Between things**.
 2. What you're here to do: find a cofounder, join a project, find people for yours, or meet people in your field.
-3. What you **bring**, and what you're **looking for**: up to 3 roles each, like Design or Marketing. This is what matches you with people.
+3. What you **bring**, and what you're **looking for**: up to 3 roles each, like Design or Marketing. This is what matches you with people. If yours isn't listed, pick **Other** and type it in, like "Video editing" or "Hardware". You'll be matched with people who typed the same thing.
 4. The time you can give, the stage you want to work on, and what you want it to become.
 5. The kinds of projects and **Interests** you're into, and a few lines about you.
 

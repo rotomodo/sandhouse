@@ -2,7 +2,7 @@
 //! their time, stage and time zone line up, and the "why you matched"
 //! lines shown on each card.
 
-use super::{Hours, MatchProfile, Skill, Stage, filters::MatchFilters};
+use super::{Hours, MatchProfile, Skill, Stage, filters::MatchFilters, write_in};
 
 /// Time zones further apart than this (in minutes) fail the exact match.
 pub const MAX_OFFSET_GAP: i16 = 4 * 60;
@@ -14,6 +14,10 @@ pub struct Fit {
     pub they_bring: Vec<Skill>,
     /// What I bring that they're looking for.
     pub i_bring: Vec<Skill>,
+    /// Their "Other" role, when it's the one I typed in too.
+    pub they_bring_other: Option<String>,
+    /// My "Other" role, when it's the one they typed in.
+    pub i_bring_other: Option<String>,
     /// What they bring that's close to what I'm looking for (and not it).
     pub close: Vec<(Skill, Skill)>,
     /// Hours, stage and time zone all line up (or aren't known), by the
@@ -34,25 +38,50 @@ impl Fit {
             .filter(|skill| !wanted.contains(skill))
             .filter_map(|&skill| wanted.iter().find(|want| want.related().contains(&skill)).map(|&want| (skill, want)))
             .collect();
+        let they_bring_other = same_other(&them.brings_other, other_looking_for(me));
+        let i_bring_other = same_other(&me.brings_other, &them.seeks_other);
         let in_range = hours_fit(me, them, filters) && stage_fits(me, them) && gap_fits(me, them, filters);
-        Fit { they_bring, i_bring, close, in_range, filters: *filters }
+        Fit { they_bring, i_bring, they_bring_other, i_bring_other, close, in_range, filters: *filters }
+    }
+
+    /// They bring a role I'm looking for, listed or typed in.
+    pub fn brings_wanted(&self) -> bool {
+        !self.they_bring.is_empty() || self.they_bring_other.is_some()
     }
 
     /// Both bring what the other needs. Someone not looking for a role
     /// (here to meet people in their field) only needs the one way.
     pub fn mutual(&self, me: &MatchProfile) -> bool {
-        !self.they_bring.is_empty() && (me.seeks.is_empty() || !self.i_bring.is_empty())
+        self.brings_wanted() && (me.seeks_count() == 0 || !self.i_bring.is_empty() || self.i_bring_other.is_some())
     }
 
+    /// Listed roles count double: a typed-in match is a looser guess.
     pub fn score(&self) -> usize {
-        self.they_bring.len() + self.i_bring.len()
+        2 * (self.they_bring.len() + self.i_bring.len())
+            + usize::from(self.they_bring_other.is_some())
+            + usize::from(self.i_bring_other.is_some())
     }
+}
+
+/// `theirs`, when it names the same thing as `wanted` (both typed in).
+fn same_other(theirs: &str, wanted: &str) -> Option<String> {
+    (!theirs.is_empty() && !wanted.is_empty() && write_in::overlaps(theirs, wanted)).then(|| theirs.to_owned())
 }
 
 /// The roles to match against: what I'm looking for, or, if nothing,
 /// what I do (to meet people in my field).
 pub fn looking_for(me: &MatchProfile) -> Vec<Skill> {
-    if me.seeks.is_empty() { me.brings.clone() } else { me.seeks.clone() }
+    if me.seeks_count() == 0 { me.brings.clone() } else { me.seeks.clone() }
+}
+
+/// The "Other" side of `looking_for`.
+pub fn other_looking_for(me: &MatchProfile) -> &str {
+    if me.seeks_count() == 0 { &me.brings_other } else { &me.seeks_other }
+}
+
+/// `looking_for` as people read it, "Other" included.
+pub fn looking_for_labels(me: &MatchProfile) -> Vec<String> {
+    if me.seeks_count() == 0 { me.brings_labels() } else { me.seeks_labels() }
 }
 
 /// At least the viewer's minimum, if they set one; otherwise within a
@@ -86,12 +115,13 @@ fn offset_gap(me: &MatchProfile, them: &MatchProfile) -> Option<i16> {
 /// exact matches) what doesn't line up, then what's shared.
 pub fn reasons(me: &MatchProfile, them: &MatchProfile, fit: &Fit) -> Vec<String> {
     let mut lines = Vec::new();
-    for skill in fit.i_bring.iter().take(1) {
-        lines.push(format!("Needs {}, which you bring", lower(skill.label())));
+    if let Some(needs) = fit.i_bring.first().map(|skill| skill.label()).or(fit.i_bring_other.as_deref()) {
+        lines.push(format!("Needs {}, which you bring", lower(needs)));
     }
-    match (fit.they_bring.first(), fit.close.first()) {
-        (Some(skill), _) => lines.push(format!("Brings {}", lower(skill.label()))),
-        (None, Some((skill, want))) => lines.push(format!("Brings {}, close to {}", lower(skill.label()), lower(want.label()))),
+    match (fit.they_bring.first(), &fit.they_bring_other, fit.close.first()) {
+        (Some(skill), _, _) => lines.push(format!("Brings {}", lower(skill.label()))),
+        (None, Some(other), _) => lines.push(format!("Brings {}", lower(other))),
+        (None, None, Some((skill, want))) => lines.push(format!("Brings {}, close to {}", lower(skill.label()), lower(want.label()))),
         _ => {}
     }
     let gap = offset_gap(me, them).filter(|gap| gap.abs() >= SHOWN_GAP);
@@ -260,6 +290,26 @@ mod tests {
             reasons(&me, &them, &fit),
             ["Needs design, which you bring", "Brings marketing", "Can give under 5 hours a week"]
         );
+    }
+
+    #[test]
+    fn typed_in_roles_match_each_other() {
+        let me = MatchProfile { seeks_other: "Video editing".into(), ..card(&[Skill::Design], &[]) };
+        let editor = MatchProfile { brings_other: "Video editor".into(), ..card(&[], &[Skill::Design]) };
+        let fit = Fit::of(&me, &editor, &none());
+        assert!(fit.mutual(&me));
+        assert_eq!(fit.score(), 3, "below a match on two listed roles");
+        assert_eq!(reasons(&me, &editor, &fit), ["Needs design, which you bring", "Brings video editor"]);
+
+        let legal = MatchProfile { brings_other: "Legal".into(), ..card(&[], &[Skill::Design]) };
+        assert!(!Fit::of(&me, &legal, &none()).mutual(&me));
+
+        // Both ways typed in.
+        let me = MatchProfile { brings_other: "Hardware".into(), seeks_other: "Legal".into(), ..Default::default() };
+        let lawyer = MatchProfile { brings_other: "Legal advice".into(), seeks_other: "hardware prototyping".into(), ..Default::default() };
+        let fit = Fit::of(&me, &lawyer, &none());
+        assert!(fit.mutual(&me));
+        assert_eq!(reasons(&me, &lawyer, &fit), ["Needs hardware, which you bring", "Brings legal advice"]);
     }
 
     #[test]

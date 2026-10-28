@@ -9,7 +9,10 @@ use std::{sync::Arc, time::Duration};
 use sqlx::PgPool;
 
 use super::{Embedder, MODEL_ID, text};
-use crate::{models::matching::from_slugs, server::db};
+use crate::{
+    models::matching::{MatchProfile, from_slugs},
+    server::db,
+};
 
 /// Texts per model call. Small batches keep each call short, so a burst of
 /// new posts can't hold the model for long.
@@ -68,7 +71,14 @@ async fn people(db: &PgPool, embedder: &Arc<Embedder>) -> anyhow::Result<usize> 
     let mut changed = Vec::new();
     for user in &stale {
         let posts = db::embeddings::open_posts_of(db, user.id, PERSON_POSTS).await?;
-        let card = text::card(&from_slugs(&user.brings), &from_slugs(&user.seeks), &user.major);
+        let card = MatchProfile {
+            brings: from_slugs(&user.brings),
+            brings_other: user.brings_other.clone(),
+            seeks: from_slugs(&user.seeks),
+            seeks_other: user.seeks_other.clone(),
+            ..Default::default()
+        };
+        let card = text::card(&card.brings_labels(), &card.seeks_labels(), &user.major);
         let Some(doc) = text::person(user.bio.as_deref(), &user.kinds, &user.tags, &card, &posts) else {
             db::embeddings::delete_user(db, user.id, MODEL_ID).await?;
             continue;

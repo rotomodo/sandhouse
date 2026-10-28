@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT member, school, major, grad_year, goals, brings, seeks, hours, stage, ambition,\n                utc_offset, open_to_partner\n         FROM user_match_profiles WHERE user_id = $1",
+  "query": "SELECT member, school, major, grad_year, goals, brings, brings_other, seeks, seeks_other,\n                hours, stage, ambition, utc_offset, open_to_partner\n         FROM user_match_profiles WHERE user_id = $1",
   "describe": {
     "columns": [
       {
@@ -35,31 +35,41 @@
       },
       {
         "ordinal": 6,
+        "name": "brings_other",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
         "name": "seeks",
         "type_info": "TextArray"
       },
       {
-        "ordinal": 7,
-        "name": "hours",
-        "type_info": "Text"
-      },
-      {
         "ordinal": 8,
-        "name": "stage",
+        "name": "seeks_other",
         "type_info": "Text"
       },
       {
         "ordinal": 9,
-        "name": "ambition",
+        "name": "hours",
         "type_info": "Text"
       },
       {
         "ordinal": 10,
+        "name": "stage",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "ambition",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
         "name": "utc_offset",
         "type_info": "Int2"
       },
       {
-        "ordinal": 11,
+        "ordinal": 13,
         "name": "open_to_partner",
         "type_info": "Bool"
       }
@@ -77,6 +87,8 @@
       false,
       false,
       false,
+      false,
+      false,
       true,
       true,
       true,
@@ -84,5 +96,5 @@
       false
     ]
   },
-  "hash": "88b310403b599b8e07a62fc5591f372739b5e58b8bbc3289d9b69b0259da45e0"
+  "hash": "789231c5f5c6dec0fe691bf05f130f871a427b97de66fc402c331f0e43b2eb99"
 }

@@ -116,7 +116,7 @@ fn answered(step: Step, card: &MatchProfile, extras: Extras) -> bool {
         Step::Goals => !card.goals.is_empty(),
         // Someone only here to meet people or look around needn't say
         // what they're looking for.
-        Step::Roles => !card.brings.is_empty() && (!card.seeks.is_empty() || !wants_partners(card)),
+        Step::Roles => card.brings_count() > 0 && (card.seeks_count() > 0 || !wants_partners(card)),
         Step::TimeAndStage => card.hours.is_some() && card.stage.is_some() && card.ambition.is_some(),
         Step::Interests => extras.has_interests,
     }

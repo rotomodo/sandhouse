@@ -30,7 +30,9 @@ struct Card {
     grad_year: Option<i16>,
     goals: Vec<String>,
     brings: Vec<String>,
+    brings_other: String,
     seeks: Vec<String>,
+    seeks_other: String,
     hours: Option<String>,
     stage: Option<String>,
     ambition: Option<String>,
@@ -47,7 +49,9 @@ impl From<Card> for MatchProfile {
             grad_year: row.grad_year,
             goals: from_slugs(&row.goals),
             brings: from_slugs(&row.brings),
+            brings_other: row.brings_other,
             seeks: from_slugs(&row.seeks),
+            seeks_other: row.seeks_other,
             hours: row.hours.as_deref().and_then(Hours::from_slug),
             stage: row.stage.as_deref().and_then(Stage::from_slug),
             ambition: row.ambition.as_deref().and_then(Ambition::from_slug),
@@ -61,8 +65,8 @@ impl From<Card> for MatchProfile {
 pub async fn get(db: &PgPool, user: Uuid) -> sqlx::Result<MatchProfile> {
     let card = sqlx::query_as!(
         Card,
-        "SELECT member, school, major, grad_year, goals, brings, seeks, hours, stage, ambition,
-                utc_offset, open_to_partner
+        "SELECT member, school, major, grad_year, goals, brings, brings_other, seeks, seeks_other,
+                hours, stage, ambition, utc_offset, open_to_partner
          FROM user_match_profiles WHERE user_id = $1",
         user,
     )
@@ -76,14 +80,15 @@ pub async fn save(db: &PgPool, user: Uuid, card: &MatchProfile) -> sqlx::Result<
     sqlx::query!(
         "INSERT INTO user_match_profiles
              (user_id, member, school, major, grad_year, goals, brings, seeks, hours, stage, ambition,
-              utc_offset, open_to_partner)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+              utc_offset, open_to_partner, brings_other, seeks_other)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          ON CONFLICT (user_id) DO UPDATE SET
              member = EXCLUDED.member, school = EXCLUDED.school, major = EXCLUDED.major,
              grad_year = EXCLUDED.grad_year, goals = EXCLUDED.goals, brings = EXCLUDED.brings,
              seeks = EXCLUDED.seeks, hours = EXCLUDED.hours, stage = EXCLUDED.stage,
              ambition = EXCLUDED.ambition, utc_offset = EXCLUDED.utc_offset,
-             open_to_partner = EXCLUDED.open_to_partner",
+             open_to_partner = EXCLUDED.open_to_partner, brings_other = EXCLUDED.brings_other,
+             seeks_other = EXCLUDED.seeks_other",
         user,
         card.member.map(|m| m.slug()),
         card.school,
@@ -97,6 +102,8 @@ pub async fn save(db: &PgPool, user: Uuid, card: &MatchProfile) -> sqlx::Result<
         card.ambition.map(|a| a.slug()),
         card.utc_offset,
         card.open_to_partner,
+        card.brings_other,
+        card.seeks_other,
     )
     .execute(db)
     .await?;
@@ -221,8 +228,8 @@ pub async fn pool(
                   COALESCE(i.kinds, '{}') AS "kinds!: Vec<PostKind>", COALESCE(i.tags, '{}') AS "tags!",
                   (SELECT count(*) FROM posts p WHERE p.author_id = u.id AND p.status = 'open') AS "open_posts!",
                   f.requested_by AS "requested_by?", f.accepted_at,
-                  m.member, m.school, m.major, m.grad_year, m.goals, m.brings, m.seeks, m.hours, m.stage,
-                  m.ambition, m.utc_offset, m.open_to_partner,
+                  m.member, m.school, m.major, m.grad_year, m.goals, m.brings, m.brings_other, m.seeks,
+                  m.seeks_other, m.hours, m.stage, m.ambition, m.utc_offset, m.open_to_partner,
                   (u.email_verified AND m.member = 'student'
                    AND lower(split_part(u.email, '@', 2)) LIKE '%.edu') AS "verified_student!",
                   (e.embedding <=> $3) AS distance
@@ -232,7 +239,8 @@ pub async fn pool(
            LEFT JOIN user_embeddings e ON e.user_id = u.id AND e.model = $1
            LEFT JOIN friendships f ON f.user_low = LEAST(u.id, $2) AND f.user_high = GREATEST(u.id, $2)
            WHERE m.open_to_partner
-             AND m.member IS NOT NULL AND cardinality(m.goals) > 0 AND cardinality(m.brings) > 0
+             AND m.member IS NOT NULL AND cardinality(m.goals) > 0
+             AND (cardinality(m.brings) > 0 OR m.brings_other <> '')
              AND m.hours IS NOT NULL AND m.stage IS NOT NULL AND m.ambition IS NOT NULL
              AND u.username IS NOT NULL AND u.suspended_at IS NULL AND u.id <> $2
              AND NOT EXISTS (
@@ -258,7 +266,9 @@ pub async fn pool(
                 grad_year: row.grad_year,
                 goals: row.goals,
                 brings: row.brings,
+                brings_other: row.brings_other,
                 seeks: row.seeks,
+                seeks_other: row.seeks_other,
                 hours: row.hours,
                 stage: row.stage,
                 ambition: row.ambition,

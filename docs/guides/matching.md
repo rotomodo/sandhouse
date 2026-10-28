@@ -20,6 +20,7 @@ fit together, and what to touch to change them.
 | Filters (verified only, my school only, time zone, minimum hours) | `src/models/matching/filters.rs`, Settings → Matching (`src/ui/pages/account/matching.rs`) |
 | The reminder and "Tell me when one joins" emails | `src/server/match_mail.rs` (the job), `src/server/db/match_mail.rs` (`match_reminders`, `match_alerts`) |
 | "Ask to partner" (a first message written from your card) | `src/ui/pages/messages/new.rs` (`partner_request`, `?about=partner`) |
+| "Other" roles (typed in), "Did you mean…?" and how two write-ins match | `src/models/matching/write_in.rs`, the screen in `src/ui/pages/welcome/other_role.rs` |
 | "Post that you're looking for…" | `src/ui/pages/new_post.rs` (`?looking=Marketing,Sales`) |
 
 ## How a match is made
@@ -36,12 +37,38 @@ fit together, and what to touch to change them.
    my own range) line up. Someone not looking
    for a role (here to meet people in their field) is matched on what they
    bring themselves, one way.
+   A role typed in under **Other** (`brings_other`, `seeks_other`)
+   counts the same way when it shares a word with the other person's
+   ("video editing" and "video editor", `write_in::overlaps`), but scores
+   half a listed role, so it ranks below them.
 3. **Fewer than `FEW` exact matches** adds labelled sections, in this
    order, each person in only one: further out (fits both ways, hours,
    stage or time zone don't), close roles (`Skill::related`), one way
    (bring what I need, don't need me), same subject at other schools, and
    similar (the rest, nearest first). Empty sections are left out, so the
    page is only blank when nobody is in the pool at all.
+
+## Other
+
+Both role questions end with an **Other** chip. It opens a box that must
+be filled in before the screen can continue (an empty one is a
+"Type the role…" error, not a silent drop), takes one of the 3 slots, and
+holds up to 40 characters. Typing something that's really a listed role
+("UI/UX", "SEO", "iOS") offers **Use Design** and the like
+(`write_in::suggest`), which swaps it for the listed role so it matches
+exactly. The write-ins also go into the profile's embedding, so people
+with related ones show under "Into similar things" even without a
+shared word.
+
+To promote a common write-in to a listed role: add it to `Skill`, move
+the people over in a migration (`brings = brings || 'video'`, clear
+`brings_other`), and drop its words from `write_in::MEANS` if they're
+there.
+
+```sql
+SELECT lower(brings_other), count(*) FROM user_match_profiles
+WHERE brings_other <> '' GROUP BY 1 ORDER BY 2 DESC LIMIT 20;
+```
 
 ## Filters
 

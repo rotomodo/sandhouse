@@ -14,6 +14,10 @@
 .welcome-pair { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; }
 .welcome-pair input { width: 100%; }
 .welcome-skip { margin-left: auto; }
+/* "Other" on the roles screen (welcome/other_role.rs). */
+.welcome-other { margin: -4px 0 14px; }
+.welcome-other input { width: 100%; }
+.form .welcome-other-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 0; }
 .form .welcome-skip-hint { margin: 10px 0 0; }
 @media (max-width: 480px) {
   .welcome-pair { grid-template-columns: minmax(0, 1fr); }

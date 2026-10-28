@@ -79,9 +79,15 @@ pub(super) fn OtherBox(draft: Draft, side: Side) -> Element {
     if !on() {
         return rsx! {};
     }
-    let value = text(&mut card.write(), side).clone();
-    let suggestion = write_in::suggest(&value).filter(|skill| !picked(&mut card.write(), side).contains(skill));
-    let use_it = move |skill: Skill| {
+    let (value, suggestion) = {
+        let read = card.read();
+        let (value, roles) = match side {
+            Side::Brings => (&read.brings_other, &read.brings),
+            Side::Seeks => (&read.seeks_other, &read.seeks),
+        };
+        (value.clone(), write_in::suggest(value).filter(|skill| !roles.contains(skill)))
+    };
+    let mut use_it = move |skill: Skill| {
         let mut card = card.write();
         text(&mut card, side).clear();
         let roles = picked(&mut card, side);
@@ -105,7 +111,7 @@ pub(super) fn OtherBox(draft: Draft, side: Side) -> Element {
             if let Some(skill) = suggestion {
                 p { class: "form-hint welcome-other-hint",
                     "Did you mean {skill.label()}? "
-                    button { class: "link-button", r#type: "button", onclick: move |_| use_it(skill), "Use {skill.label()}" }
+                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| use_it(skill), "Use {skill.label()}" }
                 }
             } else {
                 p { class: "form-hint welcome-other-hint", "A word or a few. We'll match it with people who typed the same." }

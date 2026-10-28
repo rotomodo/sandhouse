@@ -13,6 +13,7 @@ pub mod filters;
 pub mod fit;
 pub mod ranking;
 pub mod strength;
+pub mod write_in;
 
 slug_enum! {
     /// "I'm a…": the first question.
@@ -134,7 +135,12 @@ pub struct MatchProfile {
     pub grad_year: Option<i16>,
     pub goals: Vec<Goal>,
     pub brings: Vec<Skill>,
+    /// A role they bring that isn't on the list ("Other"); empty for none.
+    /// Counts toward `MAX_SKILLS`.
+    pub brings_other: String,
     pub seeks: Vec<Skill>,
+    /// A role they're looking for that isn't on the list.
+    pub seeks_other: String,
     pub hours: Option<Hours>,
     pub stage: Option<Stage>,
     pub ambition: Option<Ambition>,
@@ -152,7 +158,9 @@ impl Default for MatchProfile {
             grad_year: None,
             goals: Vec::new(),
             brings: Vec::new(),
+            brings_other: String::new(),
             seeks: Vec::new(),
+            seeks_other: String::new(),
             hours: None,
             stage: None,
             ambition: None,
@@ -171,6 +179,9 @@ impl MatchProfile {
     pub fn normalize(&mut self) {
         self.school = self.school.trim().to_owned();
         self.major = self.major.trim().to_owned();
+        // No commas: a write-in becomes one tag when it starts a post.
+        self.brings_other = write_in::clean(&self.brings_other);
+        self.seeks_other = write_in::clean(&self.seeks_other);
         if self.member != Some(Member::Student) {
             self.school.clear();
             self.grad_year = None;
@@ -185,7 +196,10 @@ impl MatchProfile {
         if self.school.chars().count() > Self::MAX_TEXT || self.major.chars().count() > Self::MAX_TEXT {
             return Err(format!("school and major are at most {} characters", Self::MAX_TEXT));
         }
-        if self.brings.len() > Self::MAX_SKILLS || self.seeks.len() > Self::MAX_SKILLS {
+        if [&self.brings_other, &self.seeks_other].iter().any(|other| other.chars().count() > write_in::MAX_LEN) {
+            return Err(format!("keep \"Other\" to {} characters", write_in::MAX_LEN));
+        }
+        if self.brings_count() > Self::MAX_SKILLS || self.seeks_count() > Self::MAX_SKILLS {
             return Err(format!("pick at most {} roles each", Self::MAX_SKILLS));
         }
         if self.grad_year.is_some_and(|year| !(1950..=2100).contains(&year)) {
@@ -196,6 +210,34 @@ impl MatchProfile {
         }
         Ok(())
     }
+}
+
+impl MatchProfile {
+    /// Roles they bring, "Other" included.
+    pub fn brings_count(&self) -> usize {
+        self.brings.len() + usize::from(!self.brings_other.is_empty())
+    }
+
+    pub fn seeks_count(&self) -> usize {
+        self.seeks.len() + usize::from(!self.seeks_other.is_empty())
+    }
+
+    /// What they bring, as people read it: the labels, then "Other".
+    pub fn brings_labels(&self) -> Vec<String> {
+        labels(&self.brings, &self.brings_other)
+    }
+
+    pub fn seeks_labels(&self) -> Vec<String> {
+        labels(&self.seeks, &self.seeks_other)
+    }
+}
+
+fn labels(skills: &[Skill], other: &str) -> Vec<String> {
+    let mut labels: Vec<String> = skills.iter().map(|skill| skill.label().to_owned()).collect();
+    if !other.is_empty() {
+        labels.push(other.to_owned());
+    }
+    labels
 }
 
 fn dedup<T: PartialEq + Copy>(values: &mut Vec<T>) {
@@ -260,6 +302,10 @@ mod tests {
         assert!(too_many.validate().is_err());
         let bad_year = MatchProfile { grad_year: Some(3000), ..Default::default() };
         assert!(bad_year.validate().is_err());
+        let other_too = MatchProfile { brings: Skill::ALL[..3].to_vec(), brings_other: "Legal".into(), ..Default::default() };
+        assert!(other_too.validate().is_err(), "Other counts toward the 3");
+        let long = MatchProfile { seeks_other: "x".repeat(write_in::MAX_LEN + 1), ..Default::default() };
+        assert!(long.validate().is_err());
     }
 
     #[test]

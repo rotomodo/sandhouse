@@ -6,9 +6,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Goal, MatchProfile, Skill,
+    Goal, MatchProfile,
     filters::MatchFilters,
-    fit::{Fit, looking_for, reasons},
+    fit::{Fit, looking_for_labels, reasons},
     strength::Strength,
 };
 use crate::models::person::Person;
@@ -65,8 +65,9 @@ pub struct Section {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Matches {
-    /// The roles matched against, for "No exact matches for … yet".
-    pub looking_for: Vec<Skill>,
+    /// The roles matched against, as people read them ("Other"
+    /// included), for "No exact matches for … yet".
+    pub looking_for: Vec<String>,
     pub exact: Vec<Match>,
     /// Only when `exact` is short; never an empty section.
     pub more: Vec<Section>,
@@ -90,7 +91,7 @@ pub enum MatchesPage {
 /// out `me`, blocked people, and anyone not match-ready or open to
 /// partners.
 pub fn rank(me: &MatchProfile, filters: &MatchFilters, pool: Vec<Candidate>) -> Matches {
-    let wanted = looking_for(me);
+    let wanted = looking_for_labels(me);
     let mut rest: Vec<(Candidate, Fit)> = pool
         .into_iter()
         .filter(|c| !c.card.goals.iter().all(|goal| *goal == Goal::JustLooking))
@@ -111,7 +112,7 @@ pub fn rank(me: &MatchProfile, filters: &MatchFilters, pool: Vec<Candidate>) -> 
     let mut more = Vec::new();
     if exact.len() < FEW {
         let wanted_names = names(&wanted);
-        let mine = names(&me.brings);
+        let mine = names(&me.brings_labels());
         let major = me.major.clone();
         let mut section = |loosened, heading: String, keep: &dyn Fn(&Candidate, &Fit) -> bool| {
             let picked = take(&mut rest, SECTION_LIMIT, keep);
@@ -122,10 +123,10 @@ pub fn rank(me: &MatchProfile, filters: &MatchFilters, pool: Vec<Candidate>) -> 
         };
         section(Loosened::FurtherOut, "A good fit, a little further out".to_owned(), &|_, fit| fit.mutual(me));
         section(Loosened::CloseRoles, format!("Roles close to {}", lower_first(&wanted_names)), &|_, fit| {
-            fit.they_bring.is_empty() && !fit.close.is_empty()
+            !fit.brings_wanted() && !fit.close.is_empty()
         });
         section(Loosened::OneWay, format!("Bring what you need, not looking for {} yet", lower_first(&mine)), &|_, fit| {
-            !fit.they_bring.is_empty()
+            fit.brings_wanted()
         });
         if !major.is_empty() {
             section(Loosened::SameSubject, format!("Studying {major} at other schools"), &|c, _| {
@@ -162,15 +163,13 @@ fn to_match(me: &MatchProfile, c: Candidate, fit: &Fit) -> Match {
     }
 }
 
-/// "Marketing or sales", for headings.
-pub fn names(skills: &[Skill]) -> String {
-    match skills {
+/// "Marketing or sales", for headings, from `MatchProfile::brings_labels`
+/// and the like.
+pub fn names(labels: &[String]) -> String {
+    match labels {
         [] => "People".to_owned(),
-        [one] => one.label().to_owned(),
-        [init @ .., last] => {
-            let init: Vec<&str> = init.iter().map(|skill| skill.label()).collect();
-            format!("{} or {}", init.join(", "), last.label().to_lowercase())
-        }
+        [one] => one.clone(),
+        [init @ .., last] => format!("{} or {}", init.join(", "), last.to_lowercase()),
     }
 }
 

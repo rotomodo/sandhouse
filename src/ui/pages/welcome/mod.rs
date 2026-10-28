@@ -13,6 +13,7 @@
 use dioxus::prelude::*;
 
 mod interests;
+mod other_role;
 mod steps;
 
 use crate::{
@@ -57,6 +58,11 @@ pub fn Welcome() -> Element {
 pub(super) struct Draft {
     pub card: Signal<MatchProfile>,
     pub username: Signal<String>,
+    /// "Other" is on for what they bring, or what they're looking for
+    /// (`other_role`): kept apart from the text so an empty box blocks
+    /// Continue instead of quietly dropping it.
+    pub brings_other_on: Signal<bool>,
+    pub seeks_other_on: Signal<bool>,
     pub kinds: Signal<Vec<PostKind>>,
     pub tags: Signal<Vec<String>>,
     pub tag_draft: Signal<String>,
@@ -69,6 +75,8 @@ fn Wizard(status: OnboardingStatus) -> Element {
     let draft = Draft {
         card: use_signal(|| status.card.clone()),
         username: use_signal(String::new),
+        brings_other_on: use_signal(|| !status.card.brings_other.is_empty()),
+        seeks_other_on: use_signal(|| !status.card.seeks_other.is_empty()),
         kinds: use_signal(|| status.kinds.clone()),
         tags: use_signal(|| status.tags.clone()),
         tag_draft: use_signal(String::new),
@@ -112,6 +120,10 @@ fn Wizard(status: OnboardingStatus) -> Element {
             save.run(api::onboarding::finish_onboarding(input), |_| {
                 navigator().replace(Route::Feed { query: FeedQuery { view: FeedView::Matches, ..Default::default() } });
             });
+            return;
+        }
+        if let Some(err) = other_role::missing(draft) {
+            save.fail(err);
             return;
         }
         let mut card = (draft.card)();

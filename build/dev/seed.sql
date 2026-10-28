@@ -70,6 +70,11 @@ INSERT INTO user_match_profiles
      '{join_project}', '{marketing,content}', '{frontend,design}', 'under_5', 'any', 'side_income', -480)
 ON CONFLICT DO NOTHING;
 
+-- Priya also brings a role that isn't listed ("Other"), to show write-ins
+-- matching.
+UPDATE user_match_profiles SET brings_other = 'Video editor'
+WHERE user_id = '5eed0000-0000-4000-8000-000000000003' AND brings_other = '';
+
 INSERT INTO posts (id, author_id, kind, status, title, body, looking_for, image_url, created_at, updated_at) VALUES
     ('5eed0001-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001', 'game', 'open',
      'Co-op puzzle game for two',
