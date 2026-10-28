@@ -148,10 +148,6 @@ fn to_match(me: &MatchProfile, c: Candidate, fit: &Fit) -> Match {
 
 /// "Marketing or sales", for headings.
 pub fn names(skills: &[Skill]) -> String {
-    names_of(skills)
-}
-
-fn names_of(skills: &[Skill]) -> String {
     match skills {
         [] => "People".to_owned(),
         [one] => one.label().to_owned(),
