@@ -2,12 +2,14 @@
 //! channels. Members only, viewers included; the owner and admins make and
 //! remove channels.
 //!
-//! Text is polled: the browser asks for new messages every so often. Being
-//! in a voice channel is too: the browser checks in every few seconds
-//! (`voice_heartbeat`), so someone whose tab closed drops out on their own.
-//! The call itself runs over a websocket (`voice_call`), which passes WebRTC
-//! setup between the browsers in the channel; the audio and screens go
-//! browser to browser (see `models::voice`, `server::voice`).
+//! New text messages reach the browser through the gateway
+//! (`api::gateway`), which tells it to fetch again; it still asks every so
+//! often in case a notice goes missing. Being in a voice channel is
+//! polled: the browser checks in every few seconds (`voice_heartbeat`), so
+//! someone whose tab closed drops out on their own. The call itself runs
+//! over a websocket (`voice_call`), which passes WebRTC setup between the
+//! browsers in the channel; the audio and screens go browser to browser
+//! (see `models::voice`, `backend::voice`).
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;

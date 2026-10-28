@@ -1,0 +1,174 @@
+//! The gateway's server side: the triggers that announce changes (the
+//! `change_notices` migration), the bus that carries them between servers
+//! (`bus`), and who may hear about what (`gateway::allowed`).
+
+use std::{collections::HashSet, time::Duration};
+
+use backend::{
+    bus::{self, Bus, Notice},
+    db::{boards, channels, conversations, pages, spaces, work_items},
+    gateway,
+};
+use models::{
+    channel::ChannelKind,
+    gateway::{MAX_TOPICS, Topic},
+    space::SpaceKind,
+    work_item::{WorkItemInput, WorkItemState},
+};
+use sqlx::{PgPool, postgres::PgListener, types::Uuid};
+
+use crate::{actions::state, notes, todo, user};
+
+/// Listens on the notices' channel, as each server's bus does.
+async fn listen(pool: &PgPool) -> PgListener {
+    let mut listener = PgListener::connect_with(pool).await.unwrap();
+    listener.listen(bus::CHANNEL).await.unwrap();
+    listener
+}
+
+/// The topics announced since the last call: everything that arrives within
+/// a moment of each other.
+async fn heard(listener: &mut PgListener) -> HashSet<Topic> {
+    let mut topics = HashSet::new();
+    while let Ok(Ok(notice)) = tokio::time::timeout(Duration::from_millis(300), listener.recv()).await {
+        topics.insert(serde_json::from_str(notice.payload()).expect("a topic"));
+    }
+    topics
+}
+
+#[sqlx::test]
+async fn a_channel_message_reaches_the_channel_and_its_boards_nav(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let mut listener = listen(&pool).await;
+
+    let message = channels::send(&pool, general, maya.id, "Level 3 is done").await.unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Channel(general), Topic::BoardNav(board)]));
+
+    assert!(channels::delete_message(&pool, general, message.id, maya.id).await.unwrap());
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Channel(general), Topic::BoardNav(board)]));
+}
+
+#[sqlx::test]
+async fn a_direct_message_reaches_the_conversation_and_the_others_badges(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let id = conversations::open_direct(&pool, maya.id, jonah.id).await.unwrap();
+    let mut listener = listen(&pool).await;
+
+    conversations::send(&pool, id, maya.id, "Want to team up?").await.unwrap();
+    let topics = heard(&mut listener).await;
+    assert!(topics.contains(&Topic::Conversation(id)));
+    assert!(topics.contains(&Topic::Inbox(jonah.id)), "the one it's for gets a badge");
+    // Sending also reads the conversation for the sender (and accepts a
+    // request), which her own badges can show.
+    assert!(topics.contains(&Topic::Inbox(maya.id)));
+}
+
+#[sqlx::test]
+async fn the_nav_hears_of_renames_but_not_of_page_bodies_or_heartbeats(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let space = notes(&pool, board).await;
+    let page = pages::create(&pool, board, space, None, maya.id, "Ideas").await.unwrap().unwrap();
+    let lounge = channels::list(&pool, board).await.unwrap().into_iter().find(|c| c.kind == ChannelKind::Voice).unwrap().id;
+    assert!(channels::join_voice(&pool, lounge, maya.id).await.unwrap());
+    let mut listener = listen(&pool).await;
+
+    assert!(pages::save(&pool, board, page, maya.id, "Ideas", "Ice world, lava world.").await.unwrap());
+    assert!(channels::voice_heartbeat(&pool, lounge, maya.id, false).await.unwrap());
+    assert_eq!(heard(&mut listener).await, HashSet::new(), "nothing the nav shows changed");
+
+    assert!(pages::rename(&pool, board, page, maya.id, "Level ideas").await.unwrap());
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));
+    // Muting shows next to your name.
+    assert!(channels::voice_heartbeat(&pool, lounge, maya.id, true).await.unwrap());
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));
+    channels::leave_voice(&pool, lounge, maya.id).await.unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));
+}
+
+#[sqlx::test]
+async fn a_work_item_reaches_its_space(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let items = todo(&pool, board).await;
+    let mut listener = listen(&pool).await;
+
+    let item = WorkItemInput::new("Fix the lever".into(), WorkItemState::Todo);
+    work_items::create(&pool, board, items, maya.id, &item).await.unwrap().unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Space(items)]));
+}
+
+#[sqlx::test]
+async fn the_bus_passes_notices_from_postgres_to_this_servers_connections(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let bus = Bus::start(pool.clone());
+    let mut notices = bus.subscribe();
+    // Once it's listening it says to resync: anything before was missed.
+    let first = tokio::time::timeout(Duration::from_secs(5), notices.recv()).await.unwrap().unwrap();
+    assert_eq!(first, Notice::Resync);
+
+    channels::send(&pool, general, maya.id, "Hello").await.unwrap();
+    let mut heard = HashSet::new();
+    while heard.len() < 2 {
+        match tokio::time::timeout(Duration::from_secs(5), notices.recv()).await.unwrap().unwrap() {
+            Notice::Changed(topic) => heard.insert(topic),
+            Notice::Resync => panic!("no reason to resync"),
+        };
+    }
+    assert_eq!(heard, HashSet::from([Topic::Channel(general), Topic::BoardNav(board)]));
+}
+
+#[sqlx::test]
+async fn you_only_hear_about_what_you_could_read(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let state = state(&pool);
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let shared = todo(&pool, board).await;
+    let private = spaces::create(&pool, board, SpaceKind::Pages, "Diary", None, maya.id, true).await.unwrap().id;
+    let chat = conversations::open_direct(&pool, maya.id, jonah.id).await.unwrap();
+    let theirs = conversations::open_direct(&pool, jonah.id, user(&pool, "ana").await.id).await.unwrap();
+
+    let all = vec![
+        Topic::BoardNav(board),
+        Topic::Channel(general),
+        Topic::Space(shared),
+        Topic::Space(private),
+        Topic::Conversation(chat),
+        Topic::Conversation(theirs),
+        Topic::Inbox(maya.id),
+        Topic::Inbox(jonah.id),
+        Topic::Channel(Uuid::new_v4()),
+    ];
+    let mayas = gateway::allowed(&state, maya.id, all.clone()).await;
+    assert_eq!(
+        mayas,
+        [Topic::BoardNav(board), Topic::Channel(general), Topic::Space(shared), Topic::Space(private), Topic::Conversation(chat), Topic::Inbox(maya.id)],
+        "her board, her own private space, her conversation, her badges; nothing that isn't there"
+    );
+    // Jonah isn't on the board.
+    let jonahs = gateway::allowed(&state, jonah.id, all).await;
+    assert_eq!(jonahs, [Topic::Conversation(chat), Topic::Conversation(theirs), Topic::Inbox(jonah.id)]);
+}
+
+#[sqlx::test]
+async fn subscriptions_are_capped_and_repeats_dropped(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let state = state(&pool);
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let mut wanted = vec![Topic::Inbox(maya.id), Topic::Inbox(maya.id)];
+    for n in 0..MAX_TOPICS + 5 {
+        let channel = channels::create(&pool, board, ChannelKind::Text, &format!("room-{n}")).await.unwrap();
+        wanted.push(Topic::Channel(channel.id));
+    }
+    let allowed = gateway::allowed(&state, maya.id, wanted.clone()).await;
+    assert_eq!(allowed.len(), MAX_TOPICS);
+    assert_eq!(allowed[0], Topic::Inbox(maya.id), "in the order asked");
+    assert_eq!(allowed[1..], wanted[2..MAX_TOPICS + 1], "the repeat taken out");
+}

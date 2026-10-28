@@ -26,9 +26,10 @@ use crate::{notes, space_of, todo, user};
 
 /// The server's state around `pool`, with nothing optional configured: no
 /// mail (it's logged), no Google, no embedding model.
-fn state(pool: &PgPool) -> AppState {
+pub(crate) fn state(pool: &PgPool) -> AppState {
     AppState {
         db: pool.clone(),
+        bus: Default::default(),
         site: backend::state::Site { board_place: |_, path| Some(path.to_owned()) },
         public_url: "http://test.invalid".into(),
         google: None,

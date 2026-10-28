@@ -4,12 +4,14 @@
 //! background jobs (`jobs`).
 pub mod actions;
 pub mod auth;
+pub mod bus;
 pub mod images;
 pub mod jobs;
 pub mod db;
 pub mod discovery;
 pub mod embed;
 pub mod error;
+pub mod gateway;
 pub mod link_icons;
 pub mod mail;
 pub mod mcp;
@@ -27,7 +29,7 @@ use sha2::{Digest, Sha512};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tower_http::trace::TraceLayer;
 
-use crate::{auth::{admin_domain::AdminDomain, google::Google}, embed::Embedder, link_icons::IconClient, mail::Mailer, state::{AppState, Site}};
+use crate::{auth::{admin_domain::AdminDomain, google::Google}, bus::Bus, embed::Embedder, link_icons::IconClient, mail::Mailer, state::{AppState, Site}};
 
 /// A pool for `DATABASE_URL`. Lazy: the server comes up even if postgres is
 /// still starting, and /api/health reports the connection state instead of
@@ -63,6 +65,7 @@ pub async fn state(site: Site) -> anyhow::Result<AppState> {
     }
 
     Ok(AppState {
+        bus: Bus::start(db.clone()),
         db,
         site,
         google: Google::from_env(&public_url).await,

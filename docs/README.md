@@ -31,6 +31,9 @@ second doc of a new kind shows up.
   - [Actions](guides/actions.md): a change both the app and MCP make,
     written once (`backend::actions`) with a thin server function and MCP
     tool over it.
+  - [The gateway](guides/gateway.md): how pages hear that what they show
+    changed (topics, the triggers that announce changes, the bus between
+    servers, who may hear what), and how to make something live.
   - [Voice channels](guides/voice.md): how calls go browser to browser,
     what the server passes between them, relays, and trying it locally.
   - [Admins and moderation](guides/admin.md): making someone an admin,

@@ -75,6 +75,12 @@ pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Sp
 
 /// A space on the board, with when it went in the trash if it's there.
 /// Private or not: callers check (`private_to`).
+/// The board a space is on, if there's such a space: for checks that start
+/// from the space alone (the gateway's).
+pub async fn board_of(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar!("SELECT board_id FROM spaces WHERE id = $1", id).fetch_optional(db).await
+}
+
 pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<(Space, Option<DateTime<Utc>>)>> {
     let row = sqlx::query!(
         r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public, s.trashed_at,

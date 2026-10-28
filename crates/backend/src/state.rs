@@ -8,6 +8,7 @@ use uuid::Uuid;
 use models::voice::IceServer;
 use crate::{
     auth::{admin_domain::AdminDomain, google::Google},
+    bus::Bus,
     embed::Embedder,
     link_icons::IconClient,
     mail::Mailer,
@@ -30,6 +31,8 @@ pub struct AppState {
     pub db: PgPool,
     /// What only the UI's router knows; see `Site`.
     pub site: Site,
+    /// Change notices from every server, for the gateway (`bus`).
+    pub bus: Bus,
     /// Where browsers reach us (PUBLIC_URL), without a trailing `/`; see
     /// `url` for links to a page.
     pub public_url: String,

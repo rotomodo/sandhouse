@@ -27,6 +27,12 @@ pub async fn list(db: &PgPool, board: Uuid) -> sqlx::Result<Vec<Channel>> {
 }
 
 /// The channel, if it's on `board`.
+/// The board a channel is in, if there's such a channel: for checks that
+/// start from the channel alone (the gateway's).
+pub async fn board_of(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar!("SELECT board_id FROM board_channels WHERE id = $1", id).fetch_optional(db).await
+}
+
 pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Channel>> {
     sqlx::query_as!(
         Channel,
