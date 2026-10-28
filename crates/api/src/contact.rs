@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 #[cfg(feature = "server")]
 use models::contact::{PER_PERSON_PER_HOUR, SIGNED_OUT_PER_HOUR, SUPPORT_EMAIL, clean_email, clean_message};
 #[cfg(feature = "server")]
-use backend::{auth::session::MaybeUser, error::bad_request, state::AppState};
+use backend::{auth::session::MaybeUser, db, error::{OrInternal, bad_request}, state::AppState};
 #[cfg(feature = "server")]
 use axum::Extension;
 
@@ -30,7 +30,10 @@ pub async fn contact(message: String, email: String, website: String) -> Result<
     }
 
     let max = if user.is_some() { PER_PERSON_PER_HOUR } else { SIGNED_OUT_PER_HOUR };
-    if !state.contact_limit.allow(user.as_ref().map(|user| user.id), max) {
+    // Signed-in senders each have their own allowance; everyone signed out
+    // shares one ("").
+    let key = user.as_ref().map(|user| user.id.to_string()).unwrap_or_default();
+    if !db::rate_limits::allow(&state.db, "contact", &key, max).await.or_internal()? {
         return Err(HttpError::new(
             StatusCode::TOO_MANY_REQUESTS,
             format!("that's a lot of messages for one hour; try again later, or email {SUPPORT_EMAIL}"),

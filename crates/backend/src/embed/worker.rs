@@ -2,11 +2,13 @@
 //! looks for posts and people whose vector from `MODEL_ID` is missing or
 //! older than their last change, and embeds them a few at a time. The same
 //! loop covers new posts, edits, filling in after a deploy and moving to a
-//! new model, and writing a post never waits on it.
+//! new model, and writing a post never waits on it. One of the background
+//! jobs (`jobs`), so only one process runs it.
 
 use std::{sync::Arc, time::Duration};
 
 use sqlx::PgPool;
+use tokio::task::JoinHandle;
 
 use super::{Embedder, MODEL_ID, text};
 use crate::db;
@@ -19,7 +21,7 @@ const PERSON_POSTS: i64 = 10;
 const IDLE: Duration = Duration::from_secs(5);
 const AFTER_ERROR: Duration = Duration::from_secs(60);
 
-pub fn spawn(db: PgPool, embedder: Arc<Embedder>) {
+pub fn spawn(db: PgPool, embedder: Arc<Embedder>) -> JoinHandle<()> {
     tokio::spawn(async move {
         loop {
             match catch_up(&db, &embedder).await {
@@ -32,7 +34,7 @@ pub fn spawn(db: PgPool, embedder: Arc<Embedder>) {
                 }
             }
         }
-    });
+    })
 }
 
 /// One round: a batch of posts, then a batch of people. Returns how many it

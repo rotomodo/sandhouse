@@ -9,11 +9,11 @@ pub const SUPPORT_EMAIL: &str = "support@rotomodo.com";
 pub const MESSAGE_MAX: usize = 5000;
 
 /// Messages one signed-in person can send in an hour.
-pub const PER_PERSON_PER_HOUR: usize = 5;
+pub const PER_PERSON_PER_HOUR: i64 = 5;
 
 /// Messages everyone signed out can send in an hour, together: they can't be
 /// told apart, so they share one allowance.
-pub const SIGNED_OUT_PER_HOUR: usize = 30;
+pub const SIGNED_OUT_PER_HOUR: i64 = 30;
 
 /// The message, trimmed, or why it can't be sent.
 pub fn clean_message(message: &str) -> Result<String, String> {

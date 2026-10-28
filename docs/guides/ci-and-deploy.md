@@ -69,14 +69,31 @@ proxy must pass websocket upgrades through (`Upgrade` and `Connection`
 headers, as `build/dev/nginx/conf.d/proxy_params.inc` does): voice calls run
 over one. It must also pass `/.well-known/` through (MCP clients find
 where to sign in there; see [MCP](mcp.md#oauth)), which a rule hiding
-dotfiles would block. Run a single instance: calls in progress are kept in
-memory, and so is the cap on new OAuth apps an hour.
+dotfiles would block.
+
+Run a single instance for now: voice calls and live presentations in
+progress are kept in each process's memory (they move to a shared gateway
+later; see the system design page on the SandHouse board). The rest is
+ready for more than one:
+
+- **Cookies**: give every instance the same `COOKIE_KEY`, or a Google
+  sign-in that starts on one fails on another.
+- **Background jobs** (embeddings, meeting reminders, pruning;
+  `backend::jobs`) run in one process at a time, whichever holds a postgres
+  advisory lock; another takes over if it stops. `JOBS=off` keeps an
+  instance out, and `ant-worker` (`crates/worker`) runs only the jobs, so
+  the instances answering requests can leave the embedding model's batches
+  to it. It isn't in the image yet.
+- **Rate limits** (contact form, new OAuth apps) are counted in postgres
+  (`db::rate_limits`), shared by every instance.
 
 Environment (`build/dev/env/.env.example` explains each one):
 
 | Variable | Needed | Notes |
 |---|---|---|
 | `DATABASE_URL` | Yes | `postgres://user:pass@db:5432/ant` |
+| `COOKIE_KEY` | Yes | At least 32 random bytes (`openssl rand -base64 48`), the same on every instance and kept across deploys: it encrypts the cookie that carries a Google sign-in across the round trip. Without it each process makes its own and logs a warning, which only works with a single instance and interrupts sign-ins in flight on a restart |
+| `JOBS` | No | `off` keeps this process from running the background jobs (some other instance, or `ant-worker`, must). On by default |
 | `PUBLIC_URL` | Yes | Where browsers reach the site, `https://…`. It sets `Secure` cookies, the links in emails, and the OAuth issuer and MCP address clients are told (no trailing path; a trailing `/` is dropped) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | For email | Without `SMTP_HOST`, emails are only logged. On DigitalOcean use `SMTP_PORT=2465`: 465 and 587 are blocked |
 | `OPENAI_APPS_CHALLENGE` | No | The token ChatGPT's plugin directory gives to check the domain; served at `/.well-known/openai-apps-challenge`. See [MCP](mcp.md#assistants-and-the-plugin) |

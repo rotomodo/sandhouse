@@ -227,10 +227,11 @@ overview's "Coming up" card (`board/meetings.rs`). Things to keep true:
   reminders (`meeting_reminders`). Writes check `occurs_at` is a real time
   of the meeting, and changing a meeting drops answers and skips for times
   it no longer meets (`db::meetings::forget_lost_times`).
-- **Reminders** come from a loop in `backend::spawn_meeting_reminders`,
-  once a minute: claiming the `meeting_reminders` row first is what stops
-  a second server, or a restart, sending them twice. The same loop clears
-  out what's a month past.
+- **Reminders** come from one of the background jobs (`backend::jobs`),
+  once a minute. Only one process runs the jobs at a time, but claiming the
+  `meeting_reminders` row first is what makes sure a handover between
+  processes, or a restart, never sends one twice. The same loop clears out
+  what's a month past.
 - **Times show in the viewer's zone** (`ui::local_time`), so meeting
   lists load in the browser, not with the server's render.
 - **Who may:** any member answers; `Permission::Meetings` schedules, changes,

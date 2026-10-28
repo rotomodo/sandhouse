@@ -113,6 +113,7 @@ dependencies = [
  "dioxus",
  "serde_json",
  "sqlx",
+ "tokio",
  "tracing-subscriber",
  "uuid",
 ]
@@ -201,6 +202,16 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "ant-worker"
+version = "0.1.0"
+dependencies = [
+ "ant-backend",
+ "anyhow",
+ "tokio",
+ "tracing-subscriber",
 ]
 
 [[package]]

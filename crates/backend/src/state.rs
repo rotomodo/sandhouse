@@ -9,7 +9,6 @@ use models::voice::IceServer;
 use crate::{
     auth::{admin_domain::AdminDomain, google::Google},
     embed::Embedder,
-    hourly_limit::HourlyLimit,
     link_icons::IconClient,
     mail::Mailer,
     presenting::PresentHub,
@@ -41,8 +40,8 @@ pub struct AppState {
     /// `None` when SMTP isn't configured; emails are logged instead.
     pub mailer: Option<Arc<Mailer>>,
     /// Encrypts the short-lived cookie that carries sign-in state across the
-    /// round trip to Google. Generated per process: a restart only interrupts
-    /// sign-ins in flight. Multiple instances would need a shared key.
+    /// round trip to Google. From `COOKIE_KEY`, so every instance shares it;
+    /// see `cookie_key` in lib.rs.
     pub cookie_key: Key,
     /// Mark cookies `Secure`; set when PUBLIC_URL is https.
     pub secure_cookies: bool,
@@ -51,12 +50,6 @@ pub struct AppState {
     /// The embedding model; `None` when its files aren't there, and then
     /// search is keywords only and nothing new gets a vector.
     pub embedder: Option<Arc<Embedder>>,
-    /// Contact form messages in the last hour, per signed-in sender, with
-    /// everyone signed out under `None` (see `api::contact`).
-    pub contact_limit: Arc<HourlyLimit<Option<Uuid>>>,
-    /// OAuth clients registered in the last hour, all together (see
-    /// `server::oauth::register`).
-    pub oauth_register_limit: Arc<HourlyLimit<()>>,
     /// Voice calls in progress, for passing WebRTC setup between browsers.
     pub voice: Arc<VoiceHub>,
     /// Presentations being presented live, and who's following along.

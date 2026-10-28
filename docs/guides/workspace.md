@@ -2,7 +2,7 @@
 
 The app is a Cargo workspace. The repo root is the `ant` package, the one
 `dx` builds, and four library crates under `crates/` hold nearly all the
-code. They're split so the browser build can't pull in server code by
+code, with `worker`, a second binary, beside them. They're split so the browser build can't pull in server code by
 accident, and so a change to a page doesn't recompile the database layer.
 
 ## The crates
@@ -10,9 +10,10 @@ accident, and so a change to a page doesn't recompile the database layer.
 | Crate | Package | Path | What it holds | Builds for |
 |---|---|---|---|---|
 | `models` | `ant-models` | `crates/models/` | Wire types: what the server and the browser send each other, and their `validate` methods. | Server and wasm |
-| `backend` | `ant-backend` | `crates/backend/` | Everything only the server runs: `db`, `auth`, `actions`, `mcp`, `oauth`, `embed`, `mail`, `voice`, axum `routes`, `AppState`. | Server only |
+| `backend` | `ant-backend` | `crates/backend/` | Everything only the server runs: `db`, `auth`, `actions`, `mcp`, `oauth`, `embed`, `mail`, `voice`, `jobs`, axum `routes`, `AppState`. | Server only |
 | `api` | `ant-api` | `crates/api/` | Server functions. On the server they run (calling into `backend`); in the browser they become fetches. | Server and wasm |
 | `ui` | `ant-ui` | `crates/ui/` | The router, pages and components, the help articles, and `assets/`. | Server, wasm and the native apps |
+| `worker` | `ant-worker` | `crates/worker/` | A binary that runs only the background jobs (`backend::jobs`), so production can keep them off the instances answering requests. | Server only |
 | `ant` | `ant` | the root | `src/main.rs`, and `src/site/`: the `/` redirect, `robots.txt` and `sitemap.xml`. | Everything |
 
 Code imports them by the short name (`models::board::Board`,

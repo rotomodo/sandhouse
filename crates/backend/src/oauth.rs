@@ -79,7 +79,7 @@ pub const RETURN_COOKIE: &str = "ant_oauth_return";
 /// How many clients may register an hour, all together. Registering is
 /// open to anyone, so this keeps a flood from filling the table; the ones
 /// never approved go after a day (`db::oauth::prune`).
-const REGISTRATIONS_PER_HOUR: usize = 300;
+const REGISTRATIONS_PER_HOUR: i64 = 300;
 
 pub fn router() -> Router<AppState> {
     // Called by clients from anywhere, some of them in a browser (the MCP
@@ -191,7 +191,14 @@ async fn register(State(state): State<AppState>, body: Bytes) -> Response {
     if !grants_ok || !responses_ok {
         return refuse("invalid_client_metadata", "only the authorization_code and refresh_token grants, and the code response type, are supported");
     }
-    if !state.oauth_register_limit.allow((), REGISTRATIONS_PER_HOUR) {
+    let allowed = match db::rate_limits::allow(&state.db, "oauth_register", "", REGISTRATIONS_PER_HOUR).await {
+        Ok(allowed) => allowed,
+        Err(err) => {
+            tracing::error!("checking the OAuth registration limit: {err}");
+            return server_error();
+        }
+    };
+    if !allowed {
         return no_store(
             StatusCode::TOO_MANY_REQUESTS,
             json!({ "error": "temporarily_unavailable", "error_description": "too many new apps this hour; try again later" }),

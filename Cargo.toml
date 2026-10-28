@@ -66,6 +66,7 @@ tracing-subscriber = { workspace = true, optional = true }
 axum-extra.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
+tokio.workspace = true
 
 # Each test gets a fresh database with every migration applied
 # (#[sqlx::test]), so this only builds with `--features db-tests`.

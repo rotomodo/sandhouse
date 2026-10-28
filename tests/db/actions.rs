@@ -38,8 +38,6 @@ fn state(pool: &PgPool) -> AppState {
         secure_cookies: false,
         link_icons: IconClient::new().unwrap(),
         embedder: None,
-        contact_limit: Default::default(),
-        oauth_register_limit: Default::default(),
         voice: Default::default(),
         presenting: Default::default(),
         ice_servers: Default::default(),
