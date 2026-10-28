@@ -25,7 +25,7 @@ fn candidate(name: &str, card: MatchProfile, distance: f64) -> Candidate {
 fn card(brings: &[Skill], seeks: &[Skill]) -> MatchProfile {
     MatchProfile {
         member: Some(Member::Student),
-        goals: vec![Goal::Cofounder],
+        goals: vec![Goal::FindCofounder],
         brings: brings.to_vec(),
         seeks: seeks.to_vec(),
         ..Default::default()

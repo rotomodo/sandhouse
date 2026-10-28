@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::slug::slug_enum;
 
+pub mod fit;
 pub mod ranking;
 pub mod strength;
 
@@ -30,7 +31,7 @@ slug_enum! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "snake_case")]
     pub enum Goal {
-        Cofounder = "find_cofounder" { label: "Find a cofounder" },
+        FindCofounder = "find_cofounder" { label: "Find a cofounder" },
         JoinProject = "join_project" { label: "Join a project" },
         FindPeople = "find_people" { label: "Find people for my project" },
         MeetPeople = "meet_people" { label: "Meet people in my field" },

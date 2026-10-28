@@ -68,7 +68,9 @@ fn offset_gap(me: &MatchProfile, them: &MatchProfile) -> Option<i16> {
     Some(them.utc_offset? - me.utc_offset?)
 }
 
-/// Why they're on my list, most telling first, at most `MAX_REASONS`.
+/// Why they're on my list, most telling first, at most `MAX_REASONS`:
+/// the roles, then (when hours, stage or time zone keep them out of the
+/// exact matches) what doesn't line up, then what's shared.
 pub fn reasons(me: &MatchProfile, them: &MatchProfile, fit: &Fit) -> Vec<String> {
     let mut lines = Vec::new();
     for skill in fit.i_bring.iter().take(1) {
@@ -79,19 +81,21 @@ pub fn reasons(me: &MatchProfile, them: &MatchProfile, fit: &Fit) -> Vec<String>
         (None, Some((skill, want))) => lines.push(format!("Brings {}, close to {}", lower(skill.label()), lower(want.label()))),
         _ => {}
     }
+    let gap = offset_gap(me, them).filter(|gap| gap.abs() >= SHOWN_GAP);
+    if !fit.in_range {
+        lines.extend(mismatches(me, them));
+    } else if let Some(gap) = gap {
+        lines.push(time_apart(gap));
+    }
     if !me.school.is_empty() && me.school.eq_ignore_ascii_case(&them.school) {
         lines.push(format!("Both at {}", them.school));
     } else if !them.school.is_empty() {
         lines.push(them.school.clone());
     }
-    if let Some(gap) = offset_gap(me, them).filter(|gap| gap.abs() >= 60) {
-        let hours = gap.abs() / 60;
-        lines.push(format!("{hours}h {}", if gap > 0 { "ahead" } else { "behind" }));
-    }
-    match (me.hours, them.hours) {
-        (Some(a), Some(b)) if a == b => lines.push(format!("Both {}", lower(b.label()))),
-        (_, Some(b)) if !fit.in_range => lines.push(b.label().to_owned()),
-        _ => {}
+    if let (Some(a), Some(b)) = (me.hours, them.hours)
+        && a == b
+    {
+        lines.push(format!("Both {}", lower(b.label())));
     }
     if let (Some(a), Some(b)) = (me.ambition, them.ambition)
         && a == b
@@ -103,6 +107,37 @@ pub fn reasons(me: &MatchProfile, them: &MatchProfile, fit: &Fit) -> Vec<String>
 }
 
 pub const MAX_REASONS: usize = 3;
+
+/// Time zones closer than this (in minutes) aren't worth a line.
+const SHOWN_GAP: i16 = 2 * 60;
+
+/// What keeps them out of the exact matches.
+fn mismatches(me: &MatchProfile, them: &MatchProfile) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let (Some(a), Some(b)) = (me.hours, them.hours)
+        && (a as i32 - b as i32).abs() > 1
+    {
+        lines.push(match b {
+            Hours::FullTime => "Can work full time".to_owned(),
+            _ => format!("Can give {}", lower(b.label())),
+        });
+    }
+    if let (Some(a), Some(b)) = (me.stage, them.stage)
+        && a != b
+        && a != Stage::Any
+        && b != Stage::Any
+    {
+        lines.push(format!("Wants a project that's {}", lower(b.label())));
+    }
+    if let Some(gap) = offset_gap(me, them).filter(|gap| gap.abs() > MAX_OFFSET_GAP) {
+        lines.push(time_apart(gap));
+    }
+    lines
+}
+
+fn time_apart(gap: i16) -> String {
+    format!("{}h {}", gap.abs() / 60, if gap > 0 { "ahead" } else { "behind" })
+}
 
 /// "Front-end engineering" stays, "AI and ML" stays; only a leading
 /// capital that starts an ordinary word drops.

@@ -124,7 +124,7 @@ fn answered(step: Step, card: &MatchProfile, extras: Extras) -> bool {
 
 /// Here to team up on something, rather than to meet people or look.
 pub fn wants_partners(card: &MatchProfile) -> bool {
-    card.goals.iter().any(|goal| matches!(goal, Goal::Cofounder | Goal::JoinProject | Goal::FindPeople))
+    card.goals.iter().any(|goal| matches!(goal, Goal::FindCofounder | Goal::JoinProject | Goal::FindPeople))
 }
 
 #[cfg(test)]
@@ -135,7 +135,7 @@ mod tests {
     fn ready() -> MatchProfile {
         MatchProfile {
             member: Some(Member::Student),
-            goals: vec![Goal::Cofounder],
+            goals: vec![Goal::FindCofounder],
             brings: vec![Skill::Design],
             seeks: vec![Skill::Marketing],
             hours: Some(Hours::From5To10),
