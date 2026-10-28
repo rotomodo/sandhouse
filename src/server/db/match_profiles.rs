@@ -7,7 +7,9 @@ use sqlx::{PgPool, types::Uuid};
 use crate::models::{
     friend::Friendship,
     matching::{
-        Ambition, Hours, MatchProfile, Member, Stage, from_slugs,
+        Ambition, Hours, MatchProfile, Member, Stage,
+        filters::MatchFilters,
+        from_slugs,
         ranking::Candidate,
         strength::{Extras, Strength},
         to_slugs,
@@ -101,6 +103,59 @@ pub async fn save(db: &PgPool, user: Uuid, card: &MatchProfile) -> sqlx::Result<
     Ok(())
 }
 
+/// Their filters (Settings → Matching); none if they've never set any.
+pub async fn filters(db: &PgPool, user: Uuid) -> sqlx::Result<MatchFilters> {
+    let row = sqlx::query!(
+        "SELECT verified_only, same_school_only, max_gap_hours, min_hours
+         FROM user_match_profiles WHERE user_id = $1",
+        user,
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(row
+        .map(|row| MatchFilters {
+            verified_only: row.verified_only,
+            same_school_only: row.same_school_only,
+            max_gap_hours: row.max_gap_hours,
+            min_hours: row.min_hours.as_deref().and_then(Hours::from_slug),
+        })
+        .unwrap_or_default())
+}
+
+/// Replaces their filters, leaving the card as it is (an empty one if
+/// there's none yet). `filters` must be validated.
+pub async fn save_filters(db: &PgPool, user: Uuid, filters: &MatchFilters) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO user_match_profiles (user_id, verified_only, same_school_only, max_gap_hours, min_hours)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (user_id) DO UPDATE SET
+             verified_only = EXCLUDED.verified_only, same_school_only = EXCLUDED.same_school_only,
+             max_gap_hours = EXCLUDED.max_gap_hours, min_hours = EXCLUDED.min_hours",
+        user,
+        filters.verified_only,
+        filters.same_school_only,
+        filters.max_gap_hours,
+        filters.min_hours.map(|h| h.slug()),
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// A student with a confirmed .edu email: the Verified student badge.
+pub async fn verified_student(db: &PgPool, user: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar!(
+        r#"SELECT (u.email_verified AND m.member = 'student'
+                   AND lower(split_part(u.email, '@', 2)) LIKE '%.edu') AS "verified!"
+           FROM users u JOIN user_match_profiles m ON m.user_id = u.id
+           WHERE u.id = $1"#,
+        user,
+    )
+    .fetch_optional(db)
+    .await
+    .map(|verified| verified.unwrap_or(false))
+}
+
 /// What their strength goes by besides the card: interests or a bio, and
 /// links.
 pub async fn extras(db: &PgPool, user: Uuid) -> sqlx::Result<Extras> {
@@ -153,6 +208,8 @@ pub async fn pool(
                   f.requested_by AS "requested_by?", f.accepted_at,
                   m.member, m.school, m.major, m.grad_year, m.goals, m.brings, m.seeks, m.hours, m.stage,
                   m.ambition, m.utc_offset, m.open_to_partner,
+                  (u.email_verified AND m.member = 'student'
+                   AND lower(split_part(u.email, '@', 2)) LIKE '%.edu') AS "verified_student!",
                   (e.embedding <=> $3) AS distance
            FROM user_match_profiles m
            JOIN users u ON u.id = m.user_id
@@ -212,6 +269,7 @@ pub async fn pool(
                 },
                 card,
                 distance: row.distance,
+                verified_student: row.verified_student,
             })
         })
         .collect())
