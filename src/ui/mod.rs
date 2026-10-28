@@ -14,7 +14,7 @@ mod voice;
 
 use crate::{api, models::account::Theme};
 use pages::{
-    AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
+    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
     DocsArticle, Feed,
     FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
     NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
@@ -22,7 +22,7 @@ use pages::{
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
-use components::TAGLINE;
+use components::TITLE;
 
 /// Every stylesheet, loaded once for the whole app rather than by the page
 /// that uses it, so client-side navigation never shows a page unstyled.
@@ -190,6 +190,9 @@ enum Route {
         Docs {},
         #[route("/docs/:slug")]
         DocsArticle { slug: String },
+        // What SandHouse is, for newcomers and search engines.
+        #[route("/about")]
+        About {},
         #[route("/privacy")]
         Privacy {},
         #[route("/terms")]
@@ -262,7 +265,8 @@ fn address(route: &Route) -> String {
 pub mod public_paths {
     use uuid::Uuid;
 
-    use super::{Route, address, pages::help_slugs};
+    use super::{FeedQuery, Route, address, pages::help_slugs};
+    use crate::models::post::PostKind;
 
     pub fn board(id: Uuid) -> String {
         address(&Route::BoardPage { id })
@@ -272,16 +276,21 @@ pub mod public_paths {
         address(&Route::PostPage { id })
     }
 
+    /// Discover's posts of one kind.
+    pub fn kind(kind: PostKind) -> String {
+        address(&Route::Feed { query: FeedQuery { kind: Some(kind), ..FeedQuery::default() } })
+    }
+
     pub fn wiki_page(space: Uuid, page: Uuid) -> String {
         address(&Route::PublicWikiPage { space, page })
     }
 
     /// What's always there: Discover, the help centre and its articles,
-    /// the policies.
+    /// About, the policies.
     pub fn fixed() -> Vec<String> {
         let mut paths = vec![address(&Route::discover()), address(&Route::Docs {})];
         paths.extend(help_slugs().map(|slug| address(&Route::DocsArticle { slug: slug.to_owned() })));
-        paths.extend([address(&Route::Privacy {}), address(&Route::Terms {})]);
+        paths.extend([address(&Route::About {}), address(&Route::Privacy {}), address(&Route::Terms {})]);
         paths
     }
 }
@@ -295,7 +304,7 @@ pub fn App() -> Element {
     rsx! {
         // Pages give their own description (`components::PageMeta`); one
         // here would be a second.
-        document::Title { {TAGLINE} }
+        document::Title { {TITLE} }
         // The tab icon: the brand's ant, dark or light to suit the browser.
         document::Link { rel: "icon", r#type: "image/svg+xml", href: components::LOGO }
         for href in STYLESHEETS {

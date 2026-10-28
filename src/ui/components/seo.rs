@@ -61,19 +61,27 @@ pub fn PageMeta(
     /// Open Graph's type: "website", "article" or "profile".
     #[props(default = "website")]
     kind: &'static str,
+    /// What a shared link's preview says, when it should be shorter than
+    /// what search results get: `(title, description)`. Discover's is the
+    /// name and the tagline, while results get the full description.
+    #[props(default)]
+    share: Option<(String, String)>,
 ) -> Element {
     let site = use_context::<SiteUrl>().0;
     let url = absolute(&site, &path);
     let image = image.map(|image| absolute(&site, &image));
     let card = if image.is_some() { "summary_large_image" } else { "summary" };
+    let (share_title, share_description) = share.unwrap_or_else(|| (title.clone(), description.clone()));
     rsx! {
         document::Title { "{title}" }
         document::Link { rel: "canonical", href: "{url}" }
         if !description.is_empty() {
             document::Meta { name: "description", content: "{description}" }
-            document::Meta { property: "og:description", content: "{description}" }
         }
-        document::Meta { property: "og:title", content: "{title}" }
+        if !share_description.is_empty() {
+            document::Meta { property: "og:description", content: "{share_description}" }
+        }
+        document::Meta { property: "og:title", content: "{share_title}" }
         document::Meta { property: "og:url", content: "{url}" }
         document::Meta { property: "og:type", content: kind }
         document::Meta { property: "og:site_name", content: "SandHouse" }
@@ -85,6 +93,49 @@ pub fn PageMeta(
             document::Meta { name: "robots", content: "noindex" }
         }
     }
+}
+
+/// What SandHouse is, as schema.org data search engines read for the site's
+/// name and logo: `Organization` and `WebSite`. On Discover only, since
+/// it's the home page (`/` redirects there).
+#[component]
+pub fn StructuredData() -> Element {
+    let site = use_context::<SiteUrl>().0;
+    let json = site_json(&site, &absolute(&site, &super::LOGO.to_string()));
+    rsx! {
+        document::Script { r#type: "application/ld+json", "{json}" }
+    }
+}
+
+fn site_json(site: &str, logo: &str) -> String {
+    let home = format!("{site}/");
+    let org = json_string(&format!("{home}#organization"));
+    let web = json_string(&format!("{home}#website"));
+    let (home, logo) = (json_string(&home), json_string(logo));
+    let (name, description) = (json_string("SandHouse"), json_string(super::DESCRIPTION));
+    let parent = json_string("Rotomodo");
+    format!(
+        r#"{{"@context":"https://schema.org","@graph":[{{"@type":"Organization","@id":{org},"name":{name},"url":{home},"logo":{logo},"description":{description},"parentOrganization":{{"@type":"Organization","name":{parent}}}}},{{"@type":"WebSite","@id":{web},"name":{name},"url":{home},"description":{description},"publisher":{{"@id":{org}}}}}]}}"#
+    )
+}
+
+/// `text` as a JSON string, safe inside `<script>`: Dioxus writes a
+/// script's contents as they are, so `<` is escaped too, or a `</script>`
+/// in it would end the tag.
+fn json_string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '<' => out.push_str("\\u003c"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// For a page whose thing isn't there (a deleted post, a mistyped
@@ -105,7 +156,18 @@ pub fn Missing(title: String) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::absolute;
+    use super::{absolute, json_string, site_json};
+
+    #[test]
+    fn site_data_is_json_that_cant_end_its_script() {
+        assert_eq!(json_string("a\"b\\c</script>\n"), r#""a\"b\\c\u003c/script>\u000a""#);
+        let json = site_json("https://sandhouse.app", "https://sandhouse.app/assets/logo.svg");
+        assert!(json.contains(r#""@id":"https://sandhouse.app/#organization""#));
+        assert!(json.contains(r#""url":"https://sandhouse.app/""#));
+        assert!(json.contains(r#""publisher":{"@id":"https://sandhouse.app/#organization"}"#));
+        #[cfg(feature = "server")]
+        serde_json::from_str::<serde_json::Value>(&json).expect("valid JSON");
+    }
 
     #[test]
     fn paths_get_the_site_and_full_urls_stay() {

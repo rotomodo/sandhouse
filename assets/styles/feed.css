@@ -1,6 +1,12 @@
 .feed { max-width: 680px; margin: 0 auto; padding: 20px 0 48px; }
 .feed-people { max-width: 980px; }
 
+/* What the page is, for those who haven't signed in (see `heading.rs`). */
+.discover-head { margin: 4px 0 20px; }
+.discover-head h1 { font-size: clamp(22px, 3.5vw, 28px); }
+.discover-head p { margin: 6px 0 0; color: var(--muted); font-size: 15px; line-height: 1.5; max-width: 60ch; }
+.discover-head a { color: var(--accent); font-weight: 500; white-space: nowrap; }
+
 /* ---- The bar under the top bar: Posts | People, search, kind ----
    Full-bleed like the top bar, sticking under it. Its content is the same
    width for posts and people, so the search box doesn't jump when

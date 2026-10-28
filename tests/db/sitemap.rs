@@ -35,8 +35,8 @@ async fn closed_posts_and_suspended_authors_posts_are_left_out(pool: PgPool) {
     // Set directly: the admin path isn't what's under test.
     sqlx::query("UPDATE users SET suspended_at = now() WHERE id = $1").bind(jonah.id).execute(&pool).await.unwrap();
 
-    let listed: Vec<_> = sitemap::public(&pool).await.unwrap().posts.into_iter().map(|(id, _)| id).collect();
-    assert_eq!(listed, [open]);
+    let listed: Vec<_> = sitemap::public(&pool).await.unwrap().posts.into_iter().map(|(id, kind, _)| (id, kind)).collect();
+    assert_eq!(listed, [(open, PostKind::Game)]);
 }
 
 #[sqlx::test]

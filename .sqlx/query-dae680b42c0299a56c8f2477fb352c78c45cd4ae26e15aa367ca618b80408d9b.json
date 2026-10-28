@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.kind AS \"kind: PostKind\", p.updated_at FROM posts p JOIN users u ON u.id = p.author_id\n         WHERE p.status = 'open' AND u.suspended_at IS NULL\n         ORDER BY p.updated_at DESC LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind: PostKind",
+        "type_info": {
+          "Custom": {
+            "name": "post_kind",
+            "kind": {
+              "Enum": [
+                "passion",
+                "school",
+                "education",
+                "research",
+                "art",
+                "music",
+                "game",
+                "app",
+                "travel",
+                "startup",
+                "fandom",
+                "contract",
+                "other"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "dae680b42c0299a56c8f2477fb352c78c45cd4ae26e15aa367ca618b80408d9b"
+}

@@ -11,8 +11,10 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use chrono::{DateTime, Utc};
+use uuid::Uuid;
 
 use crate::{
+    models::post::PostKind,
     server::{db, error::ApiError, state::AppState},
     ui::public_paths,
 };
@@ -28,9 +30,26 @@ pub async fn sitemap(State(state): State<AppState>) -> Result<Response, ApiError
     let public = db::sitemap::public(&state.db).await?;
     let mut entries: Vec<(String, Option<DateTime<Utc>>)> = public_paths::fixed().into_iter().map(|path| (path, None)).collect();
     entries.extend(public.boards.into_iter().map(|(id, at)| (public_paths::board(id), Some(at))));
-    entries.extend(public.posts.into_iter().map(|(id, at)| (public_paths::post(id), Some(at))));
+    entries.extend(kind_pages(&public.posts).into_iter().map(|(kind, at)| (public_paths::kind(kind), Some(at))));
+    entries.extend(public.posts.into_iter().map(|(id, _, at)| (public_paths::post(id), Some(at))));
     entries.extend(public.wiki_pages.into_iter().map(|(space, page, at)| (public_paths::wiki_page(space, page), Some(at))));
     Ok(text("application/xml; charset=utf-8", sitemap_xml(&state.public_url, &entries)))
+}
+
+/// How many open posts a kind needs before its Discover page is listed: one
+/// or two make a thin page, and an empty one is `noindex`.
+const KIND_PAGE_POSTS: usize = 3;
+
+/// The kinds with a Discover page worth listing, each with its newest
+/// post's time, in `PostKind::OFFERED` order.
+fn kind_pages(posts: &[(Uuid, PostKind, DateTime<Utc>)]) -> Vec<(PostKind, DateTime<Utc>)> {
+    PostKind::OFFERED
+        .into_iter()
+        .filter_map(|kind| {
+            let times: Vec<_> = posts.iter().filter(|(_, of, _)| *of == kind).map(|(_, _, at)| *at).collect();
+            (times.len() >= KIND_PAGE_POSTS).then(|| (kind, times.into_iter().max().unwrap()))
+        })
+        .collect()
 }
 
 fn text(content_type: &'static str, body: String) -> Response {
@@ -107,6 +126,18 @@ mod tests {
         for public in ["/p/", "/boards/", "/w/", "/discover", "/docs", "/u/"] {
             assert!(!robots.lines().any(|line| line == format!("Disallow: {public}")), "{public} stays crawlable");
         }
+    }
+
+    #[test]
+    fn kinds_are_listed_once_they_have_a_few_posts() {
+        let at = |hour| Utc.with_ymd_and_hms(2026, 10, 27, hour, 0, 0).unwrap();
+        let posts: Vec<_> = [(PostKind::Game, 1), (PostKind::Game, 3), (PostKind::Game, 2), (PostKind::Art, 1), (PostKind::App, 1), (PostKind::App, 2)]
+            .into_iter()
+            .map(|(kind, hour)| (Uuid::new_v4(), kind, at(hour)))
+            .collect();
+        // Two apps aren't enough, and art isn't offered.
+        assert_eq!(kind_pages(&posts), [(PostKind::Game, at(3))]);
+        assert_eq!(public_paths::kind(PostKind::Game), "/discover?kind=game");
     }
 
     #[test]

@@ -1,4 +1,5 @@
 //! One module per route in `ui::Route`.
+mod about;
 mod account;
 mod admin;
 mod board;
@@ -20,6 +21,7 @@ mod signin;
 mod terms;
 mod welcome;
 
+pub use about::About;
 pub use account::{AccessTokens, Account, AccountInfo, AccountLayout, Preferences};
 pub use admin::Admin;
 pub use board::{

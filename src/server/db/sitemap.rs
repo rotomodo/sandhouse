@@ -5,6 +5,8 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
+use crate::models::post::PostKind;
+
 /// Most of each kind listed, newest first. Together they stay under a
 /// sitemap file's 50,000 URLs; past that it needs splitting into an index.
 const MOST: i64 = 15_000;
@@ -12,9 +14,10 @@ const MOST: i64 = 15_000;
 pub struct Public {
     /// Public boards: their overview is open to anyone.
     pub boards: Vec<(Uuid, DateTime<Utc>)>,
-    /// Open posts by accounts that aren't suspended, as on Discover.
-    /// Closed ones still open by link, but aren't worth sending people to.
-    pub posts: Vec<(Uuid, DateTime<Utc>)>,
+    /// Open posts by accounts that aren't suspended, as on Discover, with
+    /// their kind (for Discover's page of each). Closed ones still open by
+    /// link, but aren't worth sending people to.
+    pub posts: Vec<(Uuid, PostKind, DateTime<Utc>)>,
     /// Pages of public wikis, as `(wiki, page, updated)`; neither in the
     /// trash.
     pub wiki_pages: Vec<(Uuid, Uuid, DateTime<Utc>)>,
@@ -32,15 +35,15 @@ pub async fn public(db: &PgPool) -> sqlx::Result<Public> {
     .collect();
 
     let posts = sqlx::query!(
-        "SELECT p.id, p.updated_at FROM posts p JOIN users u ON u.id = p.author_id
+        r#"SELECT p.id, p.kind AS "kind: PostKind", p.updated_at FROM posts p JOIN users u ON u.id = p.author_id
          WHERE p.status = 'open' AND u.suspended_at IS NULL
-         ORDER BY p.updated_at DESC LIMIT $1",
+         ORDER BY p.updated_at DESC LIMIT $1"#,
         MOST,
     )
     .fetch_all(db)
     .await?
     .into_iter()
-    .map(|row| (row.id, row.updated_at))
+    .map(|row| (row.id, row.kind, row.updated_at))
     .collect();
 
     let wiki_pages = sqlx::query!(

@@ -3,7 +3,9 @@
 //! the app (see `ui::shell`). No landing page: someone new arrives here, in
 //! the middle of what people want to do. Signed in and unfiltered, posts
 //! open on what's picked for you (see `PostList`), which what you told
-//! `/welcome` feeds; people, on who's nearest you.
+//! `/welcome` feeds; people, on who's nearest you. It's the home page for
+//! search engines too (`/` redirects here): each view and kind has its own
+//! title, heading and description (`heading.rs`).
 
 use std::collections::HashSet;
 
@@ -11,6 +13,7 @@ use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+mod heading;
 mod memory;
 mod people;
 mod query;
@@ -28,10 +31,11 @@ use crate::{
     ui::{
         Route,
         components::{
-            DESCRIPTION, Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, Loading, PageMeta, PostCard, SearchBox, TAGLINE, TopBar,
+            Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, Loading, PageMeta, PostCard, SearchBox, StructuredData, TopBar,
             icon::{self, Icon},
         },
         address, history, keyed,
+        shell::use_me,
     },
 };
 
@@ -42,17 +46,40 @@ pub fn Feed(query: FeedQuery) -> Element {
     // so it's left out of results and points at Discover without it.
     let searched = !query.text.trim().is_empty();
     let unsearched = FeedQuery { text: String::new(), ..query.clone() };
+    let heading = heading::heading(&query);
+    // Discover, unfiltered, is the home page (`/` redirects here).
+    let home = query == FeedQuery::default();
+    // Those who've signed in know where they are; the heading is for
+    // newcomers, and stays in the page for screen readers and crawlers.
+    let newcomer = use_me().is_none() && !searched;
 
     rsx! {
         PageMeta {
-            title: TAGLINE,
-            description: DESCRIPTION,
+            title: heading.title,
+            description: heading.description,
             path: address(&Route::Feed { query: unsearched }),
             noindex: searched,
+            share: heading.share,
+        }
+        if home {
+            StructuredData {}
         }
         TopBar {}
         DiscoverBar { query: query.clone() }
         main { class: if people { "feed feed-people" } else { "feed" },
+            if newcomer {
+                header { class: "discover-head",
+                    h1 { "{heading.h1}" }
+                    p {
+                        "{heading.intro} "
+                        if home {
+                            Link { to: Route::About {}, "How SandHouse works" }
+                        }
+                    }
+                }
+            } else {
+                h1 { class: "visually-hidden", "{heading.h1}" }
+            }
             // Keyed on the query (see `keyed`), so a new search starts from
             // a fresh first page instead of appending to the old one.
             if people {
@@ -194,7 +221,13 @@ fn FreshPosts(query: FeedQuery) -> Element {
     }
 
     if first.is_empty() {
+        // A kind nobody's posted in yet is no page for results. (A search
+        // is left out already, by `Feed`.)
+        let unlisted = query.kind.is_some() && query.text.trim().is_empty();
         return rsx! {
+            if unlisted {
+                document::Meta { name: "robots", content: "noindex" }
+            }
             div { class: "feed-empty",
                 p { "Nobody's posted that yet." }
                 if query.is_filtered() {
