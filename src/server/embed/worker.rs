@@ -74,11 +74,9 @@ async fn people(db: &PgPool, embedder: &Arc<Embedder>) -> anyhow::Result<usize> 
         let card = MatchProfile {
             brings: from_slugs(&user.brings),
             brings_other: user.brings_other.clone(),
-            seeks: from_slugs(&user.seeks),
-            seeks_other: user.seeks_other.clone(),
             ..Default::default()
         };
-        let card = text::card(&card.brings_labels(), &card.seeks_labels(), &user.major);
+        let card = text::card(&card.brings_labels(), &user.major);
         let Some(doc) = text::person(user.bio.as_deref(), &user.kinds, &user.tags, &card, &posts) else {
             db::embeddings::delete_user(db, user.id, MODEL_ID).await?;
             continue;

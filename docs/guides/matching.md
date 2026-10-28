@@ -56,9 +56,9 @@ be filled in before the screen can continue (an empty one is a
 holds up to 40 characters. Typing something that's really a listed role
 ("UI/UX", "SEO", "iOS") offers **Use Design** and the like
 (`write_in::suggest`), which swaps it for the listed role so it matches
-exactly. The write-ins also go into the profile's embedding, so people
-with related ones show under "Into similar things" even without a
-shared word.
+exactly. What someone brings, write-in included, also goes into the
+profile's embedding, so people with related roles show under "Into
+similar things" even without a shared word.
 
 To promote a common write-in to a listed role: add it to `Skill`, move
 the people over in a migration (`brings = brings || 'video'`, clear
@@ -104,9 +104,12 @@ two servers can't both send it.
 - **What counts as match-ready:** `strength::answered`. The pool's SQL
   makes a rough cut of the same thing, and `Strength::of` has the last
   word, so keep the two close.
-- **The card goes into the profile's embedding** (`embed::text::card`).
-  Changing that text changes people's vectors; see the note at the top of
-  `embed/text.rs`.
+- **Part of the card goes into the profile's embedding**
+  (`embed::text::card`): what they bring and study, not what they seek.
+  The same vector ranks Discover People and a post's "people for this
+  post", which look for who someone *is*; "Looking for: Marketing" would
+  make a person look like a marketer. Changing that text changes people's
+  vectors; see the note at the top of `embed/text.rs`.
 
 ## Not built yet
 

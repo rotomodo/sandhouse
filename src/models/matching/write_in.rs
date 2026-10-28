@@ -5,7 +5,7 @@
 //! listed role ("UI/UX" is Design) so they match exactly, and `overlaps`
 //! matches two write-ins that share a word ("video editing" and "video
 //! editor"). Anything looser is left to the profile's embedding, which
-//! has the write-ins in it (`embed::text::card`).
+//! has the brings write-in in it (`embed::text::card`).
 
 use super::Skill;
 

@@ -39,15 +39,15 @@ pub struct OwnPost {
 }
 
 /// What a person's match card says about them, for `person`: what they
-/// bring, what they're looking for (as `MatchProfile::brings_labels`
-/// reads them, "Other" included) and what they study. Empty without any.
-pub fn card(brings: &[String], seeks: &[String], major: &str) -> String {
+/// bring (as `MatchProfile::brings_labels` reads it, "Other" included) and
+/// what they study. Empty without either. Not what they're looking for:
+/// the vector says what someone is like, and posts look for people by it
+/// (`api::posts::people_for_post`), so someone after a marketer would
+/// look like one.
+pub fn card(brings: &[String], major: &str) -> String {
     let mut parts = Vec::new();
     if !brings.is_empty() {
         parts.push(format!("Brings: {}.", brings.join(", ")));
-    }
-    if !seeks.is_empty() {
-        parts.push(format!("Looking for: {}.", seeks.join(", ")));
     }
     if !major.trim().is_empty() {
         parts.push(format!("Studies: {}.", major.trim()));
@@ -145,13 +145,13 @@ mod tests {
 
     #[test]
     fn the_match_card_goes_after_interests() {
-        let card = card(&["Design".into()], &["Marketing".into(), "Video editing".into()], " Business ");
-        assert_eq!(card, "Brings: Design. Looking for: Marketing, Video editing. Studies: Business.");
+        let card = card(&["Design".into(), "Video editing".into()], " Business ");
+        assert_eq!(card, "Brings: Design, Video editing. Studies: Business.");
         assert_eq!(
             person(None, &[PostKind::Startup], &[], &card, &[]).unwrap(),
-            "title: none | text: Into: Startup. Brings: Design. Looking for: Marketing, Video editing. Studies: Business."
+            "title: none | text: Into: Startup. Brings: Design, Video editing. Studies: Business."
         );
-        assert_eq!(super::card(&[], &[], " "), "");
+        assert_eq!(super::card(&[], " "), "");
     }
 
     #[test]
