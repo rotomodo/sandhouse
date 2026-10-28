@@ -141,7 +141,15 @@ fn mismatches(me: &MatchProfile, them: &MatchProfile, filters: &MatchFilters) ->
     if let Some(b) = them.stage
         && !stage_fits(me, them)
     {
-        lines.push(format!("Wants a project that's {}", lower(b.label())));
+        lines.push(
+            match b {
+                Stage::Idea => "Wants to start from an idea",
+                Stage::Building => "Wants a project already being built",
+                Stage::Launched => "Wants a project that's launched",
+                Stage::Any => "Open to any stage",
+            }
+            .to_owned(),
+        );
     }
     if let Some(gap) = offset_gap(me, them)
         && !gap_fits(me, them, filters)
@@ -189,6 +197,9 @@ mod tests {
         let fit = Fit::of(&me, &part_time, &wide);
         assert!(!fit.in_range);
         assert_eq!(mismatches(&me, &part_time, &wide), ["Can give 5–10 hours a week"]);
+        let idea = MatchProfile { stage: Some(Stage::Idea), ..Default::default() };
+        let built = MatchProfile { stage: Some(Stage::Building), ..Default::default() };
+        assert_eq!(mismatches(&idea, &built, &none()), ["Wants a project already being built"]);
     }
 
     #[test]

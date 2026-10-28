@@ -13,7 +13,7 @@ use crate::{
     models::{
         conversation::Message,
         friend::Friendship,
-        matching::{MatchProfile, Skill},
+        matching::{Hours, MatchProfile, Skill},
         user::PublicUser,
     },
     ui::{
@@ -129,8 +129,10 @@ fn partner_request(name: &str, card: &MatchProfile) -> String {
     if !card.seeks.is_empty() {
         lines.push(format!("I'm looking for {}.", list(&card.seeks)));
     }
-    if let Some(hours) = card.hours {
-        lines.push(format!("I can give {}.", hours.label().to_lowercase()));
+    match card.hours {
+        Some(Hours::FullTime) => lines.push("I can work on it full time.".to_owned()),
+        Some(hours) => lines.push(format!("I can give {}.", hours.label().to_lowercase())),
+        None => {}
     }
     if let Some(ambition) = card.ambition {
         lines.push(format!("I'd like it to become {}.", ambition.label().to_lowercase()));
@@ -142,7 +144,7 @@ fn partner_request(name: &str, card: &MatchProfile) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::matching::{Ambition, Hours};
+    use crate::models::matching::Ambition;
 
     #[test]
     fn the_partner_request_says_what_you_bring_and_need() {

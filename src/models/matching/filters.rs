@@ -20,8 +20,8 @@ pub struct MatchFilters {
 }
 
 impl MatchFilters {
-    /// The time zone choices offered, in hours.
-    pub const GAPS: [i16; 5] = [0, 2, 4, 8, 12];
+    /// The time zone choices offered besides the default (4), in hours.
+    pub const GAPS: [i16; 4] = [0, 2, 8, 12];
 
     pub fn validate(&self) -> Result<(), String> {
         if self.max_gap_hours.is_some_and(|gap| !(0..=24).contains(&gap)) {
