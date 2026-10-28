@@ -99,7 +99,10 @@ use overview::BoardView;
 use sidebar::BoardSidebar;
 use space_dialog::SpaceDialog;
 
-use models::board::{Board, BoardBackground, BoardNav};
+use models::{
+    board::{Board, BoardBackground, BoardNav},
+    gateway::Topic,
+};
 use crate::{
     Route,
     components::{
@@ -107,16 +110,18 @@ use crate::{
         icon::{self, Icon},
         not_found,
     },
-    error_text, keyed,
+    error_text,
+    gateway::use_topic,
+    keyed,
     shell::use_my_boards,
     swipes::use_phone_nav,
-    sleep,
     voice::use_voice,
 };
 
 /// How often the side panel checks who's in voice (and for new channels
-/// and pages), and the top bar who's active, in milliseconds. Well inside
-/// `ACTIVE_TIMEOUT_SECS`, since fetching is what keeps you active.
+/// and pages), and the top bar who's active, in milliseconds, gateway or
+/// not. Well inside `ACTIVE_TIMEOUT_SECS`, since fetching is what keeps you
+/// active.
 const NAV_POLL_MS: u32 = 10_000;
 
 #[component]
@@ -213,15 +218,19 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
         }
     }));
 
-    // Who's in voice: straight after you join or leave, and every so often
-    // for everyone else.
+    // Who's in voice: straight after you join or leave, and when the
+    // gateway says for everyone else.
     use_effect(move || {
         let _ = voice.changed.read();
         ctx.refresh_nav();
     });
+    // Fetching the nav is also what keeps you active on the board, so it
+    // keeps its pace even while the gateway's connected (which only makes
+    // it sooner), rather than slowing to `SAFETY_POLL_MS`.
+    let news = use_topic(Topic::BoardNav(id));
     use_future(move || async move {
         loop {
-            sleep(NAV_POLL_MS).await;
+            news.changed_or_every(NAV_POLL_MS).await;
             ctx.fetch_nav().await;
         }
     });

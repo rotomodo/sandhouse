@@ -192,6 +192,7 @@ dependencies = [
  "ant-models",
  "chrono",
  "dioxus",
+ "futures-channel",
  "futures-util",
  "gloo-timers",
  "pulldown-cmark",

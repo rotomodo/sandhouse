@@ -94,6 +94,10 @@ serde = { version = "1.0.229", features = ["derive"] }
 # Streams of uploaded files on the server; waiting on several things at
 # once in a voice call's loop (select!) in the browser.
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await", "async-await-macro"] }
+# The gateway's client (ui::gateway): waking the loops waiting on it, and
+# telling its connection what to subscribe to. Already in the tree through
+# dioxus.
+futures-channel = "0.3.34"
 # Reading the domain out of profile links, on both sides.
 url = "2.5.8"
 # New ids for shapes and arrows made in the browser (models::diagram), from

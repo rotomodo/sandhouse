@@ -51,7 +51,8 @@ second doc of a new kind shows up.
     stand on each.
   - [UI building blocks](guides/ui-building-blocks.md): calling the
     server from a button or form, asking first, loading and empty states,
-    popover dialogs: the shared pieces in `crates/ui/src/components/`.
+    popover dialogs, keeping a page up to date (the gateway's topics): the
+    shared pieces in `crates/ui/src/components/` and `crates/ui/src/`.
 
 When you add a doc, link it here.
 

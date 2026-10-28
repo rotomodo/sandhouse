@@ -6,9 +6,10 @@
 //! and calls it makes to the site go without anyone signed in. What it can
 //! reach is `sandhouse` (`models::app::BRIDGE`), which posts messages to
 //! this page; `app.js` hands them to `serve` here, which makes the call as
-//! the viewer, with their permissions, and answers. Every few seconds this
-//! page also checks whether what the app keeps has changed, and if so tells
-//! the frame (`onChange`).
+//! the viewer, with their permissions, and answers. When the gateway says
+//! the space has changed (every few seconds while it can't), this page also
+//! checks whether what the app keeps has, and if so tells the frame
+//! (`onChange`).
 //!
 //! A bar above the frame says it's the board's own app, since it can draw
 //! anything, a sign-in form included. Those who can set up spaces edit the
@@ -22,6 +23,7 @@ use super::{PaneHeader, space::SpaceIcon, space_dialog::SpaceActions, use_board}
 use models::{
     app::{App, AppEntry, MAX_SOURCE, STARTER, validate_source, with_bridge},
     board::Permission,
+    gateway::Topic,
     space::Space,
 };
 use crate::{
@@ -31,15 +33,15 @@ use crate::{
         use_mutation,
     },
     error_text,
+    gateway::use_topic,
     shell::use_me,
-    sleep,
 };
 
 /// The page's half of the bridge.
 const PAGE_JS: &str = include_str!("app.js");
 
-/// How often to check whether what the app keeps has changed, in
-/// milliseconds.
+/// How often to check whether what the app keeps has changed while the
+/// gateway isn't saying, in milliseconds.
 const POLL_MS: u32 = 4_000;
 
 #[component]
@@ -252,6 +254,7 @@ fn AppFrame(space_id: Uuid, source: String) -> Element {
     let mut shown = use_signal(|| false);
     use_effect(move || shown.set(true));
     let frame_id = format!("ap-frame-{space_id}");
+    let news = use_topic(Topic::Space(space_id));
 
     let bridge_id = frame_id.clone();
     use_future(move || {
@@ -279,7 +282,7 @@ fn AppFrame(space_id: Uuid, source: String) -> Element {
             let watch = async move {
                 let mut last = api::apps::app_data_stamp(board, space_id).await.ok();
                 loop {
-                    sleep(POLL_MS).await;
+                    news.changed(POLL_MS).await;
                     let Ok(now) = api::apps::app_data_stamp(board, space_id).await else { continue };
                     if last == Some(now) {
                         continue;

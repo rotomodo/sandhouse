@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 
 mod components;
+mod gateway;
 mod history;
 mod local_time;
 #[cfg(feature = "native")]

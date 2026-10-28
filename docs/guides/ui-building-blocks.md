@@ -60,6 +60,51 @@ of the `match` on it:
 a close button (the contact form, the space and meeting dialogs).
 `popover::show(id)` and `popover::hide(id)` open and close it from code.
 
+## Keeping a page up to date
+
+A page that shows what others change (messages, work items, the board's
+side panel) fetches it again when the gateway says it's changed, never on a
+bare `sleep` loop. Ask for the topic in the component (`use_topic`, from
+`crates/ui/src/gateway.rs`), then wait on it in the loop where the `sleep`
+would be, with the interval you'd have polled at:
+
+```rust
+let news = use_topic(Topic::Channel(id));
+use_future(move || async move {
+    loop {
+        news.changed(POLL_MS).await;
+        // fetch again, as on load
+    }
+});
+```
+
+- `changed(poll_ms)` returns when the topic changes, when the gateway says
+  to fetch everything (it reconnected, or fell behind), or after a while
+  anyway: `poll_ms` while the gateway isn't telling this page about the
+  topic (not connected, or outside the shell, where it's just `sleep`),
+  `SAFETY_POLL_MS` (a minute) while it is.
+- `changed_or_every(ms)` keeps to `ms` even while connected, for a fetch
+  that does something on a clock too (the board's nav is what keeps you
+  "active").
+- The topic is fixed when the component mounts: key the component on what
+  it shows, as the pages already are, so another channel gets a new one.
+- Events only say *what* changed, so fetch through the same server
+  function as on load, and keep the loop's checks (a save in flight, a
+  drag) as they were.
+
+Which topic (`models::gateway::Topic`):
+
+| Showing | Topic |
+|---|---|
+| A text channel's messages | `Channel(channel id)` |
+| A direct message thread | `Conversation(conversation id)` |
+| The board's side panel: channels, spaces, unread, who's in voice | `BoardNav(board id)` |
+| A space's contents: work items, an app's data | `Space(space id)` |
+| Your badge counts | `Inbox(your user id)` |
+
+Something none of them covers needs a new topic, and the server to publish
+it, before its page can stop polling.
+
 ## Links
 
 `Route::sign_in()` and `Route::discover()` for the two most linked pages.

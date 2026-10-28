@@ -22,8 +22,9 @@
 //! own would suspend each time, which inside a board left the old board's
 //! bar on the page (see `BoardLoader`). So is the
 //! voice channel you're in (`ui::voice`), so you stay in it as you move
-//! around, and the side panel Messages and the inbox open in on wide
-//! screens (`ui::panels`).
+//! around, the side panel Messages and the inbox open in on wide
+//! screens (`ui::panels`), and the gateway that says when what's on screen
+//! has changed (`ui::gateway`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -38,6 +39,7 @@ use crate::{
         BoardTile, NewBoardLink, Redirect, VerifyEmailDialog,
         icon::{self, Icon},
     },
+    gateway::provide_gateway,
     history::{RouteTrail, Trail},
     pages::provide_feed_memory,
     panels::{PanelHost, provide_panels},
@@ -195,6 +197,9 @@ pub fn Shell() -> Element {
             }
         });
     }));
+    // Hearing what's changed, for every page's checks for news; the dots'
+    // too, so before the panels.
+    provide_gateway(me);
     use_voice_provider();
     // Phones: swiping between a board's nav, what's open, Messages and the
     // inbox.
@@ -204,7 +209,7 @@ pub fn Shell() -> Element {
     provide_feed_memory();
     use_context_provider(|| Trail { prev: Signal::new(None) });
     // Messages and the inbox on wide screens, and the top bar's dots.
-    provide_panels(counts);
+    provide_panels(counts, me.peek().as_ref().map(|me| me.id));
 
     rsx! {
         RouteTrail {}

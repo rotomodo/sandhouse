@@ -1,5 +1,6 @@
 //! `/messages/<id>`: one conversation, oldest message at the top. While it's
-//! open it checks for new messages every few seconds and marks them read.
+//! open it checks for new messages whenever the gateway says there are
+//! (every few seconds while it can't), and marks them read.
 //!
 //! A request from someone who isn't your friend shows Accept and Decline
 //! above it; replying accepts it too. A request you sent shows that you're
@@ -13,16 +14,20 @@ use super::{InboxState, use_inbox};
 use api::{self, conversations::PAGE_SIZE};
 use models::{
     conversation::{ConversationSummary, Folder, Message},
+    gateway::Topic,
     safety::ReportTarget,
     user::PublicUser,
 };
 use crate::{
     Route,
     components::{Avatar, Loading, ReportButton, ago},
-    error_text, keyed, sleep,
+    error_text,
+    gateway::use_topic,
+    keyed,
 };
 
-/// How often an open conversation checks for new messages, in milliseconds.
+/// How often an open conversation checks for new messages while the gateway
+/// isn't saying, in milliseconds.
 const POLL_MS: u32 = 4_000;
 
 #[component]
@@ -75,9 +80,10 @@ fn ThreadView(summary: ConversationSummary, newest_first: Vec<Message>) -> Eleme
         );
     });
 
+    let news = use_topic(Topic::Conversation(id));
     use_future(move || async move {
         loop {
-            sleep(POLL_MS).await;
+            news.changed(POLL_MS).await;
             let Ok(latest) = api::conversations::list_messages(id, None).await else {
                 continue;
             };

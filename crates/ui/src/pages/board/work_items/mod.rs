@@ -13,9 +13,9 @@
 //! alone; the rest is filled in on the item's page (`work_item.rs`), which
 //! reuses the icons and pills from here.
 //!
-//! There's no push yet, so the list is refetched every so often to show
-//! other members' changes, but never over a change still being saved here,
-//! or mid-drag.
+//! The list is fetched again when the gateway says the space has changed,
+//! to show other members' changes, but never over a change still being
+//! saved here, or mid-drag.
 //!
 //! Here: loading them, what's shared while they're shown (`ItemsCtx`), and
 //! the header. `list.rs` and `kanban.rs` are the two layouts, `item.rs`
@@ -42,6 +42,7 @@ use super::{PaneHeader, space::SpaceIcon, space_dialog::SpaceActions, use_board}
 use models::{
     account::WorkItemsLayout,
     board::Permission,
+    gateway::Topic,
     order::insert_before,
     space::Space,
     work_item::{WorkItem, WorkItemInput, WorkItemState},
@@ -52,10 +53,13 @@ use crate::{
         EmptyState, LoadError, Loading,
         icon::{self, Icon},
     },
-    error_text, keyed, sleep,
+    error_text,
+    gateway::use_topic,
+    keyed,
 };
 
-/// How often the list checks for other members' changes, in milliseconds.
+/// How often the list checks for other members' changes while the gateway
+/// isn't saying, in milliseconds.
 const POLL_MS: u32 = 15_000;
 
 #[component]
@@ -327,11 +331,12 @@ fn ItemsView(space: Space, items: Vec<WorkItem>, kanban: bool, remembered: Signa
 
     // Other members' changes. Skipped while a save or a drag is under way,
     // and thrown away if a change was made here while it was fetching.
+    let news = use_topic(Topic::Space(space_id));
     use_future(move || async move {
         let mut items = ctx.items;
         let busy = || *ctx.saving.peek() > 0 || board_ctx.drag.peek().is_some();
         loop {
-            sleep(POLL_MS).await;
+            news.changed(POLL_MS).await;
             if busy() {
                 continue;
             }

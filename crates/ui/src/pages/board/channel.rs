@@ -2,8 +2,9 @@
 //! oldest at the top, in runs by author: the first of a run shows their
 //! photo, name and time, the rest are compact lines with the time on hover.
 //! A line marks each new day, and the box to write in is pinned along the
-//! bottom. Nothing is pushed yet, so while it's open it checks for new
-//! messages every few seconds, and drops any their authors deleted.
+//! bottom. While it's open it fetches the latest messages again whenever the
+//! gateway says the channel has changed (every few seconds while it can't),
+//! and drops any their authors deleted.
 //!
 //! Times are in the browser's time zone once the page is live; the server
 //! doesn't know it, so its render (and the first one in the browser, which
@@ -22,6 +23,7 @@ use api::{self, channels::PAGE_SIZE};
 use models::{
     board::Permission,
     channel::{Channel, ChannelKind, ChannelMessage},
+    gateway::Topic,
 };
 use crate::{
     Route,
@@ -29,11 +31,14 @@ use crate::{
         Avatar, ErrorLine, LoadError, Loading, Mutation,
         icon::{self, Icon},
     },
-    error_text, keyed, sleep,
+    error_text,
+    gateway::use_topic,
+    keyed,
     voice::use_voice,
 };
 
-/// How often an open channel checks for new messages, in milliseconds.
+/// How often an open channel checks for new messages while the gateway
+/// isn't saying, in milliseconds.
 const POLL_MS: u32 = 3_000;
 
 /// Messages from one person at most this far apart run together under one
@@ -173,9 +178,10 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
         }
     });
 
+    let news = use_topic(Topic::Channel(id));
     use_future(move || async move {
         loop {
-            sleep(POLL_MS).await;
+            news.changed(POLL_MS).await;
             let Ok(mut latest) = api::channels::list_channel_messages(board, id, None, None).await else {
                 continue;
             };

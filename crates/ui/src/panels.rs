@@ -4,20 +4,24 @@
 //! Esc anywhere, and when you go to another page.
 //!
 //! The shell also keeps what the top bar's dots are for (`Panels::counts`),
-//! checking every so often, so the buttons and what's opened in the panel
-//! agree: reading the inbox clears its dot straight away.
+//! checking again whenever the gateway says they've changed, so the buttons
+//! and what's opened in the panel agree: reading the inbox clears its dot
+//! straight away.
 
 use dioxus::prelude::*;
 
-use models::conversation::InboxCounts;
+use uuid::Uuid;
+
+use models::{conversation::InboxCounts, gateway::Topic};
 use crate::{
     Route,
     components::icon::{self, Icon},
+    gateway::use_topic,
     pages::{InboxFeedView, MessagesPanel},
-    sleep,
 };
 
-/// How often the dots check for news, in milliseconds.
+/// How often the dots check for news while the gateway isn't saying, in
+/// milliseconds.
 const COUNTS_POLL_MS: u32 = 30_000;
 
 /// What the panel shows.
@@ -76,12 +80,13 @@ pub(crate) fn use_panels() -> Option<Panels> {
 }
 
 /// Provides `Panels`, starting from `counts` (loaded with the page), and
-/// keeps the counts fresh. Called by the shell.
-pub(crate) fn provide_panels(counts: Option<InboxCounts>) -> Panels {
+/// keeps the counts fresh for `me`, who's signed in. Called by the shell.
+pub(crate) fn provide_panels(counts: Option<InboxCounts>, me: Option<Uuid>) -> Panels {
     let panels = use_context_provider(|| Panels { open: Signal::new(None), counts: Signal::new(counts) });
+    let news = use_topic(me.map(Topic::Inbox));
     use_future(move || async move {
         loop {
-            sleep(COUNTS_POLL_MS).await;
+            news.changed(COUNTS_POLL_MS).await;
             if let Ok(Some(fresh)) = api::conversations::inbox_counts().await {
                 let mut counts = panels.counts;
                 if *counts.peek() != Some(fresh) {
