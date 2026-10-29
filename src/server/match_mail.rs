@@ -57,7 +57,7 @@ async fn alert(db: &PgPool, mailer: &Arc<Mailer>, public_url: &str) -> sqlx::Res
             continue;
         }
         let first: Vec<&str> = matches.exact.iter().take(3).map(|m| m.person.user.display_name()).collect();
-        let body = match_found(&who, &names(&matches.looking_for).to_lowercase(), &first, public_url);
+        let body = match_found(&who, &names(&matches.looking_for), &first, public_url);
         mailer.send(&who.email, "Someone on SandHouse fits what you're looking for", body);
         sent += 1;
     }

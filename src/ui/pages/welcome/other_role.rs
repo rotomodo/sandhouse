@@ -102,7 +102,6 @@ pub(super) fn OtherBox(draft: Draft, side: Side) -> Element {
             label { r#for: side.id(), "Other role" }
             input {
                 id: side.id(),
-                required: true,
                 maxlength: "{write_in::MAX_LEN}",
                 placeholder: "Video editing, hardware, legal…",
                 value: "{value}",

@@ -6,9 +6,10 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Goal, MatchProfile,
+    Goal, MatchProfile, Skill,
     filters::MatchFilters,
-    fit::{Fit, looking_for_labels, reasons},
+    fit::{Fit, Reason, looking_for_labels, reasons},
+    lower,
     strength::Strength,
 };
 use crate::models::person::Person;
@@ -37,7 +38,7 @@ pub struct Match {
     pub person: Person,
     /// Their card, without the time zone (the reasons say "3h ahead").
     pub card: MatchProfile,
-    pub reasons: Vec<String>,
+    pub reasons: Vec<Reason>,
     pub verified_student: bool,
 }
 
@@ -80,7 +81,9 @@ pub struct Matches {
 /// What the Matches view gets.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum MatchesPage {
-    SignedOut,
+    /// Signed out: the roles people here are looking for most, with how
+    /// many, so a visitor sees who'd want them before signing up.
+    SignedOut { sought: Vec<(Skill, i64)> },
     /// Not match-ready: the gate, with how many people are looking for
     /// what they bring.
     Gate { strength: Strength, seeking_you: i64 },
@@ -122,10 +125,10 @@ pub fn rank(me: &MatchProfile, filters: &MatchFilters, pool: Vec<Candidate>) -> 
             }
         };
         section(Loosened::FurtherOut, "A good fit, a little further out".to_owned(), &|_, fit| fit.mutual(me));
-        section(Loosened::CloseRoles, format!("Roles close to {}", lower_first(&wanted_names)), &|_, fit| {
+        section(Loosened::CloseRoles, format!("Roles close to {wanted_names}"), &|_, fit| {
             !fit.brings_wanted() && !fit.close.is_empty()
         });
-        section(Loosened::OneWay, format!("Bring what you need, not looking for {} yet", lower_first(&mine)), &|_, fit| {
+        section(Loosened::OneWay, format!("Bring what you need, not looking for {mine} yet"), &|_, fit| {
             fit.brings_wanted()
         });
         if !major.is_empty() {
@@ -166,19 +169,12 @@ fn to_match(me: &MatchProfile, c: Candidate, fit: &Fit) -> Match {
 /// "Marketing or sales", for headings, from `MatchProfile::brings_labels`
 /// and the like.
 pub fn names(labels: &[String]) -> String {
-    match labels {
-        [] => "People".to_owned(),
+    let labels: Vec<String> = labels.iter().map(|label| lower(label)).collect();
+    match labels.as_slice() {
+        [] => "people".to_owned(),
         [one] => one.clone(),
-        [init @ .., last] => format!("{} or {}", init.join(", "), last.to_lowercase()),
+        [init @ .., last] => format!("{} or {last}", init.join(", ")),
     }
-}
-
-fn lower_first(text: &str) -> String {
-    if text.starts_with("AI") {
-        return text.to_owned();
-    }
-    let mut chars = text.chars();
-    chars.next().map(|first| first.to_lowercase().chain(chars).collect()).unwrap_or_default()
 }
 
 #[cfg(test)]

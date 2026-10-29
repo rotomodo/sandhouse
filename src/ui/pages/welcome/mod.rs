@@ -4,10 +4,11 @@
 //! (`Strength::next`).
 //!
 //! Each screen saves as it's left (`api::matching::save_match_card`), so
-//! answering two and skipping keeps those two. "Skip for now" marks
-//! onboarding done without touching anything saved; the profile then
-//! shows as incomplete until the first four are answered, and only then
-//! is someone in the Matches view. Like the new-post page, this needs the
+//! answering two and skipping keeps those two. "Skip for now" saves the
+//! screen it's on too, when what's there is valid, then marks onboarding
+//! done; the profile shows as incomplete until the first four are
+//! answered, and only then is someone in the Matches view. Finishing, or
+//! coming back once match-ready, shows `Done`. Like the new-post page, this needs the
 //! wasm; the buttons stay disabled until it has loaded.
 
 use dioxus::prelude::*;
@@ -19,6 +20,7 @@ mod steps;
 use crate::{
     api,
     models::{
+        account::EmailNotice,
         matching::{MatchProfile, strength::Step},
         onboarding::{OnboardingInput, OnboardingStatus},
         post::PostKind,
@@ -32,7 +34,9 @@ use crate::{
 };
 
 #[component]
-pub fn Welcome() -> Element {
+pub fn Welcome(notice: String) -> Element {
+    // Only the confirm-email link's notice is shown here.
+    let notice = EmailNotice::from_slug(&notice).filter(|notice| *notice == EmailNotice::Verified);
     let status = use_server_future(|| async {
         api::onboarding::onboarding_status().await.map_err(|err| error_text(&err))
     })?;
@@ -48,6 +52,9 @@ pub fn Welcome() -> Element {
         document::Title { "Welcome · SandHouse" }
         main { class: "compose-page",
             Brand {}
+            if let Some(notice) = notice {
+                p { class: "welcome-notice", role: "status", "{notice.message()}" }
+            }
             {body}
         }
     }
@@ -83,6 +90,7 @@ fn Wizard(status: OnboardingStatus) -> Element {
         bio: use_signal(|| status.user.bio.clone().unwrap_or_default()),
     };
     let mut step = use_signal(|| status.strength.next.unwrap_or(Step::Who));
+    let mut done = use_signal(|| status.done && status.strength.is_match_ready());
     let save = use_mutation();
     let mut hydrated = use_signal(|| false);
     use_effect(move || hydrated.set(true));
@@ -117,22 +125,17 @@ fn Wizard(status: OnboardingStatus) -> Element {
                 tags: (draft.tags)(),
                 bio: (draft.bio)(),
             };
-            save.run(api::onboarding::finish_onboarding(input), |_| {
-                navigator().replace(Route::Feed { query: FeedQuery { view: FeedView::Matches, ..Default::default() } });
-            });
+            save.run(api::onboarding::finish_onboarding(input), move |_| done.set(true));
             return;
         }
-        if let Some(err) = other_role::missing(draft) {
-            save.fail(err);
-            return;
-        }
-        let mut card = (draft.card)();
-        card.normalize();
-        if let Err(err) = card.validate() {
-            save.fail(err);
-            return;
-        }
-        let username = needs_username.then(|| draft.username.read().trim().to_owned()).filter(|name| !name.is_empty());
+        let card = match screen(draft, at, needs_username) {
+            Ok(card) => card,
+            Err(err) => {
+                save.fail(err);
+                return;
+            }
+        };
+        let username = username_to_set(draft, needs_username);
         save.run(
             async move {
                 if let Some(name) = username {
@@ -144,11 +147,38 @@ fn Wizard(status: OnboardingStatus) -> Element {
         );
     };
 
+    // Keeps the screen it's on when what's there can be saved, so skipping
+    // never loses an answer; a half-filled screen is left as it was.
     let skip = move |_| {
-        save.run(api::onboarding::skip_onboarding(), |_| {
-            navigator().replace(Route::discover());
-        });
+        save.clear();
+        let card = if last { None } else { screen(draft, at, false).ok() };
+        let username = username_to_set(draft, needs_username);
+        save.run(
+            async move {
+                if let Some(card) = card {
+                    if let Some(name) = username {
+                        api::account::set_username(name).await?;
+                    }
+                    api::matching::save_match_card(card).await?;
+                }
+                api::onboarding::skip_onboarding().await
+            },
+            |_| {
+                navigator().replace(Route::discover());
+            },
+        );
     };
+
+    if done() {
+        return rsx! {
+            Done {
+                edit: move |_| {
+                    done.set(false);
+                    step.set(Step::Who);
+                },
+            }
+        };
+    }
 
     rsx! {
         h1 { {heading(at)} }
@@ -200,7 +230,50 @@ fn Wizard(status: OnboardingStatus) -> Element {
                 }
             }
             p { class: "form-hint welcome-skip-hint",
-                "Skipping keeps what you've answered. Your profile shows as incomplete, and you won't be in anyone's matches, until you finish."
+                "Skipping keeps what you've answered, this screen included. You won't be in anyone's matches until the first four are done."
+            }
+        }
+    }
+}
+
+/// The card as the current screen leaves it, or why it can't be saved yet:
+/// screen 1 needs a username (when they have none) and "I'm a…", the roles
+/// screen a typed role for a ticked "Other".
+fn screen(draft: Draft, at: Step, needs_username: bool) -> Result<MatchProfile, String> {
+    if at == Step::Who {
+        if needs_username && draft.username.read().trim().is_empty() {
+            return Err("Pick a username.".into());
+        }
+        if draft.card.read().member.is_none() {
+            return Err("Choose one under I'm a… to continue.".into());
+        }
+    }
+    if let Some(err) = other_role::missing(draft) {
+        return Err(err);
+    }
+    let mut card = (draft.card)();
+    card.normalize();
+    card.validate()?;
+    Ok(card)
+}
+
+fn username_to_set(draft: Draft, needs_username: bool) -> Option<String> {
+    needs_username.then(|| draft.username.read().trim().to_owned()).filter(|name| !name.is_empty())
+}
+
+/// After Finish (or back here once match-ready): they're in the pool.
+#[component]
+fn Done(edit: EventHandler<MouseEvent>) -> Element {
+    let matches = Route::Feed { query: FeedQuery { view: FeedView::Matches, ..Default::default() } };
+    rsx! {
+        section { class: "card welcome-done",
+            h1 { "You're in the match pool" }
+            p { class: "compose-intro",
+                "People who need what you bring now see you in their matches, and you see the people who fit you."
+            }
+            div { class: "welcome-actions",
+                Link { class: "button button-primary", to: matches, "See your matches" }
+                button { class: "button button-ghost", r#type: "button", onclick: move |evt| edit.call(evt), "Edit your answers" }
             }
         }
     }

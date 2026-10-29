@@ -238,6 +238,9 @@ pub const LINK: &[&str] = &[
 ];
 
 /// A tick: done, copied.
+/// A heart: likes.
+pub const HEART: &[&str] = &["M10 16.5s-6.5-3.9-6.5-8.3A3.5 3.5 0 0 1 10 6.3a3.5 3.5 0 0 1 6.5 1.9c0 4.4-6.5 8.3-6.5 8.3Z"];
+
 pub const CHECK: &[&str] = &["M4.5 10.5 8 14l7.5-8"];
 
 /// Three dots in a row: more actions.

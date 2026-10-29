@@ -13,7 +13,7 @@ use crate::{
     models::{
         conversation::Message,
         friend::Friendship,
-        matching::{Hours, MatchProfile},
+        matching::{Hours, MatchProfile, lower},
         user::PublicUser,
     },
     ui::{
@@ -121,7 +121,7 @@ fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Elemen
 /// The partner request "Ask to partner" starts with: what you bring and
 /// need, your time and what you want it to become, from your match card.
 fn partner_request(name: &str, card: &MatchProfile) -> String {
-    let list = |labels: Vec<String>| labels.iter().map(|label| label.to_lowercase()).collect::<Vec<_>>().join(", ");
+    let list = |labels: Vec<String>| labels.iter().map(|label| lower(label)).collect::<Vec<_>>().join(", ");
     let mut lines = vec![format!("Hi {name}! SandHouse matched us, so I wanted to reach out.")];
     if card.brings_count() > 0 {
         lines.push(format!("I bring {}.", list(card.brings_labels())));
@@ -131,11 +131,11 @@ fn partner_request(name: &str, card: &MatchProfile) -> String {
     }
     match card.hours {
         Some(Hours::FullTime) => lines.push("I can work on it full time.".to_owned()),
-        Some(hours) => lines.push(format!("I can give {}.", hours.label().to_lowercase())),
+        Some(hours) => lines.push(format!("I can give {}.", lower(hours.label()))),
         None => {}
     }
     if let Some(ambition) = card.ambition {
-        lines.push(format!("I'd like it to become {}.", ambition.label().to_lowercase()));
+        lines.push(format!("I'd like it to become {}.", lower(ambition.label())));
     }
     lines.push("Want to talk about teaming up?".to_owned());
     lines.join(" ")

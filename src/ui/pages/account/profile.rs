@@ -60,7 +60,7 @@ fn MatchCardPanel() -> Element {
         section { class: if incomplete { "match-panel card match-panel-incomplete" } else { "match-panel card" },
             div { class: "match-panel-head",
                 h2 { if incomplete { "Your profile is incomplete" } else { "Your match card" } }
-                Link { class: if incomplete { "button button-primary" } else { "button button-ghost" }, to: Route::Welcome {},
+                Link { class: if incomplete { "button button-primary" } else { "button button-ghost" }, to: Route::Welcome { notice: String::new() },
                     if strength.next.is_some() { "Finish match signup" } else { "Edit match card" }
                 }
             }

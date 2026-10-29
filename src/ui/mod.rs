@@ -219,8 +219,8 @@ enum Route {
         #[route("/signup?:error")]
         SignUp { error: String },
         // Where a new account lands; outside the shell, like signing up.
-        #[route("/welcome")]
-        Welcome {},
+        #[route("/welcome?:notice")]
+        Welcome { notice: String },
         #[route("/forgot?:sent")]
         ForgotPassword { sent: String },
         #[route("/reset?:token&:error")]
@@ -237,6 +237,11 @@ impl Route {
     /// Sign in, with no error to show.
     fn sign_in() -> Self {
         Route::SignIn { error: String::new() }
+    }
+
+    /// Sign up, with no error to show.
+    fn sign_up() -> Self {
+        Route::SignUp { error: String::new() }
     }
 
     /// Discover, unfiltered.
@@ -360,6 +365,7 @@ const MATH_FONT: Asset = asset!("/assets/fonts/latinmodern-math.woff2");
 #[component]
 pub fn App() -> Element {
     components::use_site_url_provider();
+    use_page_lang();
     rsx! {
         // Pages give their own description (`components::PageMeta`); one
         // here would be a second.
@@ -385,6 +391,14 @@ pub fn App() -> Element {
         }
         Session {}
     }
+}
+
+/// `<html lang="en">`, which dx's page template leaves out: screen readers
+/// pick their voice by it. Set once the page is live.
+fn use_page_lang() {
+    use_effect(|| {
+        document::eval("document.documentElement.lang = 'en';");
+    });
 }
 
 /// The router in the user's theme. In the native apps, everything under

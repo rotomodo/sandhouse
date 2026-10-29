@@ -71,9 +71,9 @@
 .dropdown-item .board-tile { flex: none; border-radius: 5px; }
 /* Why someone is on the Matches view (ui::pages::feed::matches). */
 .person-reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--text-2); }
-.person-reasons li::before { content: "✓ "; color: var(--ok); }
-.person-reasons .person-reason-note { font-size: 12px; color: var(--muted); }
-.person-reasons .person-reason-note::before { content: none; }
+.person-reasons .person-reason-fits::before { content: "✓ "; color: var(--ok); }
+.person-reasons .person-reason-off { color: var(--muted); }
+.person-reasons .person-reason-off::before { content: "– "; }
 
 /* The Matches view: the gate, "No exact matches…", and the looser
    sections under it. */
@@ -104,6 +104,10 @@
 /* On match cards: the badge, and "Ask to partner" (above the card's
    whole-card link, like the ⋯ menu). */
 .person-verified { margin: 0; font-size: 12px; font-weight: 600; color: var(--ok); }
-.person-partner { position: relative; z-index: 1; align-self: flex-start; }
+.person-partner { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.person-partner-hint { font-size: 12px; color: var(--muted); }
+.match-teaser { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.match-teaser span { color: var(--muted); }
+.match-teaser-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .match-alert { margin-top: 10px; }
 .match-alert-set { margin: 10px 0 0; font-size: 13px; color: var(--ok); }

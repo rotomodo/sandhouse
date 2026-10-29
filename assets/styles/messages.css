@@ -106,7 +106,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.dm-msg-mine .dm-bubble { background: var(--accent); color: var(--on-accent); }
+.dm-msg-mine .dm-bubble { background: var(--accent-fill); color: var(--on-accent); }
 .dm-msg-time { margin: 2px 6px 10px; font-size: 11px; color: var(--placeholder); }
 
 /* A request to you, or yours waiting on them. */

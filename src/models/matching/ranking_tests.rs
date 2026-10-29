@@ -130,9 +130,9 @@ fn typed_in_roles_match_but_rank_below_listed_ones() {
 
 #[test]
 fn names_join_with_or() {
-    assert_eq!(names(&["Marketing".into(), "Sales".into()]), "Marketing or sales");
-    assert_eq!(names(&["Design".into(), "Video editing".into()]), "Design or video editing");
-    assert_eq!(names(&[]), "People");
+    assert_eq!(names(&["Marketing".into(), "Sales".into()]), "marketing or sales");
+    assert_eq!(names(&["Product".into(), "Research".into(), "AI and ML".into()]), "product, research or AI and ML");
+    assert_eq!(names(&[]), "people");
 }
 
 #[test]

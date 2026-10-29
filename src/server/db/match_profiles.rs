@@ -7,7 +7,7 @@ use sqlx::{PgPool, types::Uuid};
 use crate::models::{
     friend::Friendship,
     matching::{
-        Ambition, Hours, MatchProfile, Member, Stage,
+        Ambition, Hours, MatchProfile, Member, Skill, Stage,
         filters::MatchFilters,
         from_slugs,
         ranking::{self, Candidate, Matches},
@@ -196,6 +196,28 @@ pub async fn seeking(db: &PgPool, viewer: Uuid, brings: &[String]) -> sqlx::Resu
     )
     .fetch_one(db)
     .await
+}
+
+/// The roles people open to partners are looking for most, with how many
+/// are, for the signed-out Matches view. Listed roles only.
+pub async fn most_sought(db: &PgPool, limit: i64) -> sqlx::Result<Vec<(Skill, i64)>> {
+    let rows = sqlx::query!(
+        r#"SELECT s.skill AS "skill!", count(*) AS "n!"
+           FROM user_match_profiles m
+           JOIN users u ON u.id = m.user_id
+           CROSS JOIN LATERAL unnest(m.seeks) AS s(skill)
+           WHERE m.open_to_partner AND u.username IS NOT NULL AND u.suspended_at IS NULL
+           GROUP BY s.skill
+           ORDER BY count(*) DESC, s.skill
+           LIMIT $1"#,
+        limit,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| from_slugs::<Skill>(&[row.skill]).pop().map(|skill| (skill, row.n)))
+        .collect())
 }
 
 /// `viewer`'s Matches view, ranked by their filters; `None` while they're

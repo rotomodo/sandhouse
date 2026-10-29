@@ -10,6 +10,7 @@ use crate::{
     models::{
         friend::Friendship,
         inbox::Invited,
+        matching::fit::Reason,
         person::{People, Person},
     },
     ui::{
@@ -73,13 +74,12 @@ pub(super) fn PeopleList(query: FeedQuery) -> Element {
 
 /// Someone to meet: who they are and what they're into, opening their
 /// profile, with the ⋯ menu. On the Matches view, with why they're there
-/// (`reasons`) and, outside the exact matches, a `note` saying so.
+/// (`reasons`, what doesn't line up marked apart) and Ask to partner.
 #[component]
 pub(super) fn PersonCard(
     person: Person,
     signed_in: bool,
-    #[props(default)] reasons: Vec<String>,
-    #[props(default)] note: Option<&'static str>,
+    #[props(default)] reasons: Vec<Reason>,
     #[props(default)] verified: bool,
     #[props(default)] partner: bool,
 ) -> Element {
@@ -213,13 +213,10 @@ pub(super) fn PersonCard(
             if verified {
                 p { class: "person-verified", "✓ Verified student" }
             }
-            if !reasons.is_empty() || note.is_some() {
+            if !reasons.is_empty() {
                 ul { class: "person-reasons",
-                    if let Some(note) = note {
-                        li { class: "person-reason-note", "{note}" }
-                    }
                     for reason in reasons {
-                        li { key: "{reason}", "{reason}" }
+                        li { key: "{reason.text}", class: if reason.fits { "person-reason-fits" } else { "person-reason-off" }, "{reason.text}" }
                     }
                 }
             }
@@ -234,10 +231,13 @@ pub(super) fn PersonCard(
                 }
             }
             if partner && signed_in {
-                Link {
-                    class: "button button-small person-partner",
-                    to: Route::NewMessage { handle: user.handle(), about: "partner".to_owned() },
-                    "Ask to partner"
+                div { class: "person-partner",
+                    Link {
+                        class: "button button-primary button-small",
+                        to: Route::NewMessage { handle: user.handle(), about: "partner".to_owned() },
+                        "Ask to partner"
+                    }
+                    span { class: "person-partner-hint", "Starts a message with what you bring and need. You can edit it first." }
                 }
             }
             if let Some(said) = status() {

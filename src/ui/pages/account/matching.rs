@@ -27,7 +27,7 @@ pub fn MatchSettings() -> Element {
         Some(Ok((None, _))) => rsx! {},
         Some(Ok((Some((card, strength)), (filters, verified)))) => rsx! {
             StrengthBar { strength: strength.clone() }
-            Link { class: "button button-ghost", to: Route::Welcome {},
+            Link { class: "button button-ghost", to: Route::Welcome { notice: String::new() },
                 if strength.next.is_some() { "Finish match signup" } else { "Change your answers" }
             }
             MatchForm { card: card.clone(), filters: *filters, verified: *verified }

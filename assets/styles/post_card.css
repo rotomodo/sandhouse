@@ -55,6 +55,7 @@
 .post-props { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .post-wants-label { font-size: 12px; color: var(--placeholder); margin-left: 4px; }
 .post-counts { display: flex; align-items: center; gap: 14px; flex: none; font-size: 13px; color: var(--placeholder); font-variant-numeric: tabular-nums; }
+.post-counts .count { display: inline-flex; align-items: center; gap: 4px; }
 .count-liked { color: var(--accent); }
 
 /* Plane's property buttons: small, bordered, square-ish. */

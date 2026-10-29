@@ -33,3 +33,10 @@
 .strength-level-ready, .strength-level-allstar { color: var(--ok); }
 .strength-track { height: 6px; border-radius: 3px; background: var(--layer-hover); overflow: hidden; }
 .strength-fill { height: 100%; border-radius: inherit; background: var(--accent); }
+
+/* "Your email is confirmed", over the card when the confirm link lands
+   here. */
+.welcome-notice { margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--ok); border-radius: var(--radius-sm); color: var(--ok); font-size: 14px; }
+/* After Finish: you're in. */
+.welcome-done { display: flex; flex-direction: column; gap: 12px; }
+.welcome-done .compose-intro { margin: 0; }

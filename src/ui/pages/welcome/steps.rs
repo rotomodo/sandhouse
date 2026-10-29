@@ -25,7 +25,7 @@ pub(super) fn Who(draft: Draft, needs_username: bool) -> Element {
                 id: "welcome-username",
                 name: "username",
                 autocomplete: "username",
-                placeholder: "maya",
+                placeholder: "yourname",
                 minlength: "{User::MIN_USERNAME}",
                 maxlength: "{User::MAX_USERNAME}",
                 "aria-describedby": "welcome-username-hint",

@@ -2,7 +2,9 @@
 //! their time, stage and time zone line up, and the "why you matched"
 //! lines shown on each card.
 
-use super::{Hours, MatchProfile, Skill, Stage, filters::MatchFilters, write_in};
+use serde::{Deserialize, Serialize};
+
+use super::{Hours, MatchProfile, Skill, Stage, filters::MatchFilters, lower, write_in};
 
 /// Time zones further apart than this (in minutes) fail the exact match.
 pub const MAX_OFFSET_GAP: i16 = 4 * 60;
@@ -110,31 +112,59 @@ fn offset_gap(me: &MatchProfile, them: &MatchProfile) -> Option<i16> {
     Some(them.utc_offset? - me.utc_offset?)
 }
 
+/// One line on a match: why they're there, or (`fits` false) something
+/// that doesn't line up, which the card marks differently.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Reason {
+    pub text: String,
+    pub fits: bool,
+}
+
+impl From<String> for Reason {
+    fn from(text: String) -> Self {
+        Reason { text, fits: true }
+    }
+}
+
+impl PartialEq<&str> for Reason {
+    fn eq(&self, other: &&str) -> bool {
+        self.text == *other
+    }
+}
+
 /// Why they're on my list, most telling first, at most `MAX_REASONS`:
 /// the roles, then (when hours, stage or time zone keep them out of the
 /// exact matches) what doesn't line up, then what's shared.
-pub fn reasons(me: &MatchProfile, them: &MatchProfile, fit: &Fit) -> Vec<String> {
-    let mut lines = Vec::new();
+pub fn reasons(me: &MatchProfile, them: &MatchProfile, fit: &Fit) -> Vec<Reason> {
+    let mut lines: Vec<Reason> = Vec::new();
+    let mut fits = |text: String| lines.push(Reason { text, fits: true });
     if let Some(needs) = fit.i_bring.first().map(|skill| skill.label()).or(fit.i_bring_other.as_deref()) {
-        lines.push(format!("Needs {}, which you bring", lower(needs)));
+        fits(format!("Needs {}, which you bring", lower(needs)));
     }
     match (fit.they_bring.first(), &fit.they_bring_other, fit.close.first()) {
-        (Some(skill), _, _) => lines.push(format!("Brings {}", lower(skill.label()))),
-        (None, Some(other), _) => lines.push(format!("Brings {}", lower(other))),
-        (None, None, Some((skill, want))) => lines.push(format!("Brings {}, close to {}", lower(skill.label()), lower(want.label()))),
+        (Some(skill), _, _) => fits(format!("Brings {}", lower(skill.label()))),
+        (None, Some(other), _) => fits(format!("Brings {}", lower(other))),
+        (None, None, Some((skill, want))) => fits(format!("Brings {}, close to {}", lower(skill.label()), lower(want.label()))),
         _ => {}
     }
-    let gap = offset_gap(me, them).filter(|gap| gap.abs() >= SHOWN_GAP);
     if !fit.in_range {
-        lines.extend(mismatches(me, them, &fit.filters));
+        lines.extend(mismatches(me, them, &fit.filters).into_iter().map(|text| Reason { text, fits: false }));
     }
+    lines.extend(shared(me, them, fit).into_iter().map(Reason::from));
+    lines.truncate(MAX_REASONS);
+    lines
+}
+
+/// What they and I have in common, for `reasons`.
+fn shared(me: &MatchProfile, them: &MatchProfile, fit: &Fit) -> Vec<String> {
+    let mut lines = Vec::new();
     if !me.school.is_empty() && me.school.eq_ignore_ascii_case(&them.school) {
         lines.push(format!("Both at {}", them.school));
     } else if !them.school.is_empty() {
         lines.push(them.school.clone());
     }
     if fit.in_range
-        && let Some(gap) = gap
+        && let Some(gap) = offset_gap(me, them).filter(|gap| gap.abs() >= SHOWN_GAP)
     {
         lines.push(time_apart(gap));
     }
@@ -148,7 +178,6 @@ pub fn reasons(me: &MatchProfile, them: &MatchProfile, fit: &Fit) -> Vec<String>
     {
         lines.push(format!("Both want {}", lower(b.label())));
     }
-    lines.truncate(MAX_REASONS);
     lines
 }
 
@@ -191,16 +220,6 @@ fn mismatches(me: &MatchProfile, them: &MatchProfile, filters: &MatchFilters) ->
 
 fn time_apart(gap: i16) -> String {
     format!("{}h {}", gap.abs() / 60, if gap > 0 { "ahead" } else { "behind" })
-}
-
-/// "Front-end engineering" stays, "AI and ML" stays; only a leading
-/// capital that starts an ordinary word drops.
-fn lower(label: &str) -> String {
-    let mut chars = label.chars();
-    match (chars.next(), chars.next()) {
-        (Some(first), Some(second)) if second.is_lowercase() => first.to_lowercase().chain(label.chars().skip(1)).collect(),
-        _ => label.to_owned(),
-    }
 }
 
 #[cfg(test)]
@@ -316,5 +335,17 @@ mod tests {
     fn lower_keeps_acronyms() {
         assert_eq!(lower("AI and ML"), "AI and ML");
         assert_eq!(lower("Design"), "design");
+        assert_eq!(lower("A venture-scale startup"), "a venture-scale startup");
+        assert_eq!(lower("5–10 hours a week"), "5–10 hours a week");
+    }
+
+    #[test]
+    fn what_keeps_them_out_is_marked() {
+        let me = MatchProfile { hours: Some(Hours::FullTime), ..card(&[Skill::Design], &[Skill::Marketing]) };
+        let them = MatchProfile { hours: Some(Hours::Under5), ..card(&[Skill::Marketing], &[Skill::Design]) };
+        let fit = Fit::of(&me, &them, &MatchFilters::default());
+        let lines = reasons(&me, &them, &fit);
+        assert!(lines[0].fits && lines[1].fits);
+        assert_eq!(lines[2], Reason { text: "Can give under 5 hours a week".into(), fits: false });
     }
 }

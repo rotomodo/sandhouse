@@ -44,8 +44,11 @@ pub async fn my_match_card() -> Result<Option<(MatchProfile, Strength)>, HttpErr
 /// for what they bring.
 #[get("/api/matches", user: MaybeUser, state: Extension<AppState>)]
 pub async fn my_matches() -> Result<MatchesPage, HttpError> {
+    const SOUGHT: i64 = 3;
+
     let Some(user) = user.0 else {
-        return Ok(MatchesPage::SignedOut);
+        let sought = db::match_profiles::most_sought(&state.db, SOUGHT).await.or_internal()?;
+        return Ok(MatchesPage::SignedOut { sought });
     };
     let (card, strength) = db::match_profiles::strength(&state.db, user.id).await.or_internal()?;
     if !strength.is_match_ready() {

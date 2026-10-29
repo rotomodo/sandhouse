@@ -250,6 +250,18 @@ fn dedup<T: PartialEq + Copy>(values: &mut Vec<T>) {
     *values = kept;
 }
 
+/// A label as it reads mid-sentence: "Design" is "design", "A passion
+/// project" is "a passion project", and an acronym like "AI and ML" stays.
+pub fn lower(label: &str) -> String {
+    let first = label.split_whitespace().next().unwrap_or_default();
+    let acronym = first.chars().filter(|c| c.is_alphabetic()).count() >= 2 && !first.chars().any(char::is_lowercase);
+    if acronym {
+        return label.to_owned();
+    }
+    let mut chars = label.chars();
+    chars.next().map(|c| c.to_lowercase().chain(chars).collect()).unwrap_or_default()
+}
+
 /// Reads stored slugs, skipping any no longer on offer.
 pub fn from_slugs<T: super::slug::Slugged>(slugs: &[String]) -> Vec<T> {
     slugs.iter().filter_map(|slug| T::from_slug(slug)).collect()

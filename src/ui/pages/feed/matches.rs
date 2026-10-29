@@ -11,6 +11,7 @@ use super::people::PersonCard;
 use crate::{
     api,
     models::matching::{
+        Skill,
         ranking::{Match, Matches, MatchesPage, names},
         strength::Strength,
     },
@@ -27,16 +28,38 @@ pub(super) fn MatchesList() -> Element {
     match &*loaded.read() {
         None => rsx! { Loading {} },
         Some(Err(err)) => rsx! { LoadError { what: "load your matches", err } },
-        Some(Ok(MatchesPage::SignedOut)) => rsx! {
-            div { class: "feed-empty",
-                p { "Sign in to see people who fit what you're building." }
-                Link { to: Route::sign_in(), "Sign in" }
-            }
-        },
+        Some(Ok(MatchesPage::SignedOut { sought })) => rsx! { Teaser { sought: sought.clone() } },
         Some(Ok(MatchesPage::Gate { strength, seeking_you })) => rsx! {
             Gate { strength: strength.clone(), seeking_you: *seeking_you }
         },
         Some(Ok(MatchesPage::Ready(matches))) => rsx! { Ready { matches: matches.clone() } },
+    }
+}
+
+/// Signed out: who here is looking for what, and the way in.
+#[component]
+fn Teaser(sought: Vec<(Skill, i64)>) -> Element {
+    rsx! {
+        section { class: "match-gate card",
+            h2 { "Find people who need what you bring" }
+            if sought.is_empty() {
+                p { "Tell us what you bring and who you need. We'll show you the people who fit, and show you to them." }
+            } else {
+                p { "Right now, people here are looking for:" }
+                ul { class: "match-teaser",
+                    for (skill, n) in sought {
+                        li { key: "{skill:?}",
+                            strong { "{skill.label()}" }
+                            span { if n == 1 { " · 1 person" } else { " · {n} people" } }
+                        }
+                    }
+                }
+            }
+            div { class: "match-teaser-actions",
+                Link { class: "button button-primary", to: Route::sign_up(), "Join free" }
+                Link { class: "button button-ghost", to: Route::sign_in(), "Sign in" }
+            }
+        }
     }
 }
 
@@ -54,14 +77,14 @@ fn Gate(strength: Strength, seeking_you: i64) -> Element {
                 }
             }
             StrengthBar { strength: strength.clone() }
-            Link { class: "button button-primary", to: Route::Welcome {}, "Finish match signup" }
+            Link { class: "button button-primary", to: Route::Welcome { notice: String::new() }, "Finish match signup" }
         }
     }
 }
 
 #[component]
 fn Ready(matches: Matches) -> Element {
-    let wanted = names(&matches.looking_for).to_lowercase();
+    let wanted = names(&matches.looking_for);
     // Starts the post as looking for those roles.
     let looking = matches.looking_for.join(",");
     let post = Route::NewPost { board: String::new(), looking };
@@ -74,21 +97,27 @@ fn Ready(matches: Matches) -> Element {
         }
         if matches.exact.is_empty() {
             div { class: "match-none",
-                p { class: "match-none-title", "No exact matches for {wanted} yet." }
+                p { class: "match-none-title",
+                    if matches.more.is_empty() { "You're in the match pool" } else { "Close matches while the pool grows" }
+                }
                 p {
-                    if matches.more.is_empty() { "No one's in the match pool yet. " } else { "You might be interested in these. Or " }
-                    Link { to: post.clone(), "post that you're looking for {wanted}" }
-                    ", so they find you."
+                    if matches.more.is_empty() {
+                        "No one else is yet. "
+                    } else {
+                        "No one is an exact fit for {wanted} yet, so these are the nearest. "
+                    }
+                    Link { to: post.clone(), "Post that you're looking for {wanted}" }
+                    " so they find you."
                 }
                 AlertButton { set: matches.alert_set }
             }
         } else {
-            MatchGrid { matches: matches.exact.clone(), note: None }
+            MatchGrid { matches: matches.exact.clone() }
         }
         for section in matches.more {
             section { key: "{section.loosened:?}", class: "match-section",
                 h2 { class: "match-section-title", "{section.heading}" }
-                MatchGrid { matches: section.matches, note: Some("Not an exact match") }
+                MatchGrid { matches: section.matches }
             }
         }
     }
@@ -118,7 +147,7 @@ fn AlertButton(set: bool) -> Element {
 }
 
 #[component]
-fn MatchGrid(matches: Vec<Match>, note: Option<&'static str>) -> Element {
+fn MatchGrid(matches: Vec<Match>) -> Element {
     rsx! {
         ul { class: "people-grid",
             for m in matches {
@@ -127,7 +156,6 @@ fn MatchGrid(matches: Vec<Match>, note: Option<&'static str>) -> Element {
                     person: m.person,
                     signed_in: true,
                     reasons: m.reasons,
-                    note,
                     verified: m.verified_student,
                     partner: true,
                 }
@@ -174,7 +202,7 @@ pub(super) fn MatchBanner() -> Element {
                 strong { "Your profile is incomplete · {strength.answered()} of 5" }
                 span { "{nudge}" }
             }
-            Link { class: "button button-primary", to: Route::Welcome {}, "Finish match signup" }
+            Link { class: "button button-primary", to: Route::Welcome { notice: String::new() }, "Finish match signup" }
             button { class: "button button-ghost", r#type: "button", onclick: snooze, "Not now" }
         }
     }
