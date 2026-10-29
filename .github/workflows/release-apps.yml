@@ -1,0 +1,169 @@
+name: Desktop apps
+
+# Pushing a tag like app-v0.2.0 builds the Windows and Linux apps and
+# publishes them as release v0.2.0 of the public Retomodo/sandhouse-releases
+# repo, which /download (crates/ui/src/pages/download.rs) links to and the
+# Nix flake (Retomodo/sandhouse-nix-flake) fetches from. The tag must match
+# the version in Cargo.toml, which the packages carry. Run it by hand from
+# the Actions tab to build without publishing. See
+# docs/guides/native-apps.md.
+#
+# Needs the SANDHOUSE_RELEASES_TOKEN secret: a fine-grained token with
+# "Contents: read and write" on Retomodo/sandhouse-releases only.
+on:
+  push:
+    tags: ["app-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Release builds default to it anyway (ui::native::server_url); said here
+  # so a stray variable can't point the apps elsewhere.
+  SANDHOUSE_SERVER_URL: https://sandhouse.app
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [[ "$GITHUB_REF" == refs/tags/app-v* && "${GITHUB_REF#refs/tags/app-v}" != "$version" ]]; then
+            echo "::error::tag ${GITHUB_REF#refs/tags/} doesn't match Cargo.toml's version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # The file names below are the ones /download links to (a test in
+  # pages/download.rs checks they appear here); keep them the same from
+  # release to release, or the page's latest/download links break.
+  linux:
+    name: Linux
+    needs: version
+    # The oldest distro we support: the binary needs a glibc at least as new
+    # as the one it was built against (2.35 here).
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+            libxdo-dev libssl-dev pkg-config rpm libfuse2
+
+      - name: Rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Pinned to the dioxus crate in Cargo.toml.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: dioxus-cli@0.7.10
+
+      - name: Bundle .deb and AppImage
+        run: |
+          dx bundle --linux --release --fullstack=false \
+            --package-types deb --package-types appimage \
+            --out-dir bundle
+
+      # dx gives the .rpm the .deb's dependencies, which are Debian package
+      # names. An RPM can depend on the libraries themselves instead, which
+      # Fedora and openSUSE both resolve, so swap those in for this one.
+      - name: Bundle .rpm
+        run: |
+          requires='"libwebkit2gtk-4.1.so.0()(64bit)", "libgtk-3.so.0()(64bit)", "libsoup-3.0.so.0()(64bit)", "libxdo.so.3()(64bit)", "libssl.so.3()(64bit)"'
+          sed -i "s|^depends = \[.*\]$|depends = [$requires]|" Dioxus.toml
+          grep -q 'libgtk-3.so.0' Dioxus.toml || { echo "::error::couldn't swap the .rpm's dependencies into Dioxus.toml"; exit 1; }
+          dx bundle --linux --release --fullstack=false \
+            --package-types rpm \
+            --out-dir bundle-rpm
+
+      - name: Name the files
+        run: |
+          mkdir dist
+          one() { find bundle bundle-rpm -name "$1" -print -quit; }
+          cp "$(one '*.deb')" dist/sandhouse-linux-amd64.deb
+          cp "$(one '*.rpm')" dist/sandhouse-linux-x86_64.rpm
+          cp "$(one '*.AppImage')" dist/SandHouse-linux-x86_64.AppImage
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    needs: version
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: dioxus-cli@0.7.10
+
+      - name: Bundle
+        run: |
+          dx bundle --windows --release --fullstack=false \
+            --package-types nsis --package-types msi \
+            --out-dir bundle
+
+      - name: Name the files
+        run: |
+          mkdir dist
+          one() { find bundle -name "$1" -print -quit; }
+          # The NSIS installer, not the app's own .exe.
+          cp "$(one '*-setup.exe')" dist/SandHouse-windows-x64-setup.exe
+          cp "$(one '*.msi')" dist/SandHouse-windows-x64.msi
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [version, linux, windows]
+    if: startsWith(github.ref, 'refs/tags/app-v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      # The Nix flake and careful users check against these.
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS && cat SHA256SUMS
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.SANDHOUSE_RELEASES_TOKEN }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "v$VERSION" dist/* \
+            --repo Retomodo/sandhouse-releases \
+            --title "SandHouse $VERSION" \
+            --notes "Install instructions: https://sandhouse.app/download"

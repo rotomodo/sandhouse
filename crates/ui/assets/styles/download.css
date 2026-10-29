@@ -1,0 +1,63 @@
+/* Getting the desktop app (ui::pages::download): a card per platform in
+   the same readable column as About. */
+.download-page { max-width: 680px; margin: 0 auto; padding: 32px 0 64px; }
+.download-page h1 { margin: 0 0 8px; font-size: clamp(26px, 4vw, 32px); }
+.download-intro { margin: 0 0 28px; font-size: 16px; line-height: 1.55; color: var(--text-2); }
+
+.download-card {
+  margin-bottom: 16px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.download-card > p { margin: 0 0 12px; font-size: 14px; line-height: 1.55; color: var(--text-2); }
+.download-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+.download-card h2 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 19px; }
+.download-needs { font-size: 13px; color: var(--muted); }
+
+.download-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.download-actions .button { text-decoration: none; }
+
+/* Linux: one block per kind of distribution. */
+.download-option { padding: 16px 0 4px; border-top: 1px solid var(--border); }
+.download-option h3 { margin: 0 0 10px; font-size: 15px; }
+.download-then { margin: 0 0 6px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.download-then a, .download-foot a { color: var(--accent); }
+.download-then code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--layer);
+  font-size: 12px;
+}
+.download-command {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  /* Wrapped, not scrolled: the file names are long for a phone. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--layer);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.download-note {
+  margin: 4px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.download-card > p.download-note { margin-bottom: 0; color: var(--muted); font-size: 13px; }
+.download-foot { margin: 24px 0 0; font-size: 14px; color: var(--muted); }

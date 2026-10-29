@@ -30,6 +30,10 @@ pub fn Footer() -> Element {
             nav { class: "footer-links", "aria-label": "About SandHouse",
                 Link { class: "footer-link", to: Route::About {}, "About" }
                 Link { class: "footer-link", to: Route::Docs {}, "Help" }
+                // Already in the app: no point offering it.
+                if !cfg!(feature = "native") {
+                    Link { class: "footer-link", to: Route::Download {}, "Get the app" }
+                }
                 Link { class: "footer-link", to: Route::Terms {}, "Terms" }
                 Link { class: "footer-link", to: Route::Privacy {}, "Privacy" }
                 ContactLink {}

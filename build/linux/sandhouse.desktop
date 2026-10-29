@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SandHouse
+Comment=Go after a big goal together.
+Exec={{exec}}
+Icon={{icon}}
+Categories={{categories}}
+Terminal=false

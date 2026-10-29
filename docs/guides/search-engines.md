@@ -13,7 +13,7 @@ one anyone can read without signing in.
 | Discover's headings | `crates/ui/src/pages/feed/heading.rs` | A title, `<h1>`, intro line and description for Discover and for each kind and view, so they aren't duplicates of each other. |
 | `Missing` | same file | For a page whose thing isn't there: its title, `noindex`, and a **404** status. |
 | `/robots.txt` | `src/site/seo.rs` | Keeps crawlers off signed-in-only pages (`DISALLOW`); points at the sitemap. |
-| `/sitemap.xml` | same file, `crates/backend/src/db/sitemap.rs` | Every public board, open post, public wiki page, help article, About, Discover, and Discover's page of each kind with at least `KIND_PAGE_POSTS` open posts. |
+| `/sitemap.xml` | same file, `crates/backend/src/db/sitemap.rs` | Every public board, open post, public wiki page, help article, About, the download page, Discover, and Discover's page of each kind with at least `KIND_PAGE_POSTS` open posts. |
 | Addresses | `ui::address`, `ui::public_paths` | A route as search engines see it; the sitemap builds its links with these too. |
 | Headers | `security_headers` in `crates/backend/src/lib.rs` | HSTS, `nosniff` and `Referrer-Policy` on every response. |
 
@@ -63,9 +63,9 @@ Run the server binary on the host against the dev database. Copy it next to
 an empty `public/` folder first, since it won't start without one:
 
 ```sh
-mkdir -p /tmp/srv/public && cp target/debug/ant /tmp/srv/ &&
+mkdir -p /tmp/srv/public && cp target/debug/sandhouse /tmp/srv/ &&
   cd /tmp/srv && DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant \
-  IP=127.0.0.1 PORT=8099 PUBLIC_URL=http://localhost:8099 ./ant
+  IP=127.0.0.1 PORT=8099 PUBLIC_URL=http://localhost:8099 ./sandhouse
 ```
 
 Then `curl -i http://127.0.0.1:8099/<path>` shows the status, and the

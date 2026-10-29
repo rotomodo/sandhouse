@@ -17,7 +17,7 @@ mod voice;
 use models::account::Theme;
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
-    DocsArticle, Feed,
+    DocsArticle, Download, Feed,
     FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
     NewMessage, NewPost, NotFound, OAuthConsent, PageView, PresentPage, PresentationPage, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
     ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
@@ -77,6 +77,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/not_found.css"),
     asset!("/assets/styles/privacy.css"),
     asset!("/assets/styles/docs.css"),
+    asset!("/assets/styles/download.css"),
     // Last, to override the rest on paper.
     asset!("/assets/styles/print.css"),
 ];
@@ -205,6 +206,9 @@ enum Route {
         // What SandHouse is, for newcomers and search engines.
         #[route("/about")]
         About {},
+        // The desktop apps' downloads (`pages::download`).
+        #[route("/download")]
+        Download {},
         #[route("/privacy")]
         Privacy {},
         #[route("/terms")]
@@ -344,7 +348,12 @@ pub mod public_paths {
     pub fn fixed() -> Vec<String> {
         let mut paths = vec![address(&Route::discover()), address(&Route::Docs {})];
         paths.extend(help_slugs().map(|slug| address(&Route::DocsArticle { slug: slug.to_owned() })));
-        paths.extend([address(&Route::About {}), address(&Route::Privacy {}), address(&Route::Terms {})]);
+        paths.extend([
+            address(&Route::About {}),
+            address(&Route::Download {}),
+            address(&Route::Privacy {}),
+            address(&Route::Terms {}),
+        ]);
         paths
     }
 }

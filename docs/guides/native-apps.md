@@ -38,7 +38,10 @@ workspace, `backend` would build too, and it's server only. (The `server`
 feature in the test command is only so the other unit tests in `ui`
 compile; it isn't used.)
 
-Output lands in `target/dx/ant/`.
+Output lands in `target/dx/sandhouse/`. The binary is `sandhouse` (the
+`[[bin]]` in Cargo.toml; the package is still `ant`), and dx names the
+bundle after it (`Sandhouse.app`); the name people see is "SandHouse",
+from `Dioxus.toml`.
 
 ## Windows and Linux
 
@@ -81,10 +84,48 @@ eval "$(cargo xwin env --target x86_64-pc-windows-msvc)"
 dx build --windows --target x86_64-pc-windows-msvc --fullstack=false
 ```
 
-That gives `target/dx/ant/debug/windows/app/ant.exe` and its `assets/`.
-Compile check only: `cargo xwin clippy --target x86_64-pc-windows-msvc`
-with the same `-p … --features desktop` as above. The bundle is named after the crate
-(`Ant.app`); the name people see is "SandHouse", from `Dioxus.toml`.
+That gives `target/dx/sandhouse/debug/windows/app/sandhouse.exe` and its
+`assets/`. Compile check only: `cargo xwin clippy --target
+x86_64-pc-windows-msvc` with the same `-p … --features desktop` as above.
+
+### Packaging
+
+dx names the packages, the Linux command and the Windows install folder
+after the binary, hence `sandhouse` (`ant` is Apache Ant in Debian and
+Fedora). The rest is in `Dioxus.toml`'s `[bundle]` (dx 0.7 doesn't read
+its newer `[linux]` / `[windows]` sections yet):
+
+- **Icons**: `build/icons/`, rendered from `icon.svg` by `render.sh`.
+- **The menu entry**: `build/linux/sandhouse.desktop`, so it says
+  "SandHouse"; dx would say "Sandhouse".
+- **Dependencies** (`[linux.deb] depends`): Debian package names. dx puts
+  the same list in the `.rpm`, where they'd mean nothing, so the release
+  workflow swaps in library names (`libgtk-3.so.0()(64bit)` and so on)
+  before building that one. A new system library goes in both lists.
+
+### Releasing
+
+`.github/workflows/release-apps.yml` builds the Windows installers (on
+Windows) and the `.deb`, `.rpm` and AppImage (on Ubuntu 22.04, for an old
+enough glibc) and publishes them as a release of the public
+[Retomodo/sandhouse-releases](https://github.com/Retomodo/sandhouse-releases)
+repo, with a `SHA256SUMS`. To release:
+
+1. Bump `version` in the root `Cargo.toml` (the packages carry it).
+2. Tag and push: `git tag app-v0.2.0 && git push origin app-v0.2.0`. The
+   tag has to match the version.
+
+`/download` (`crates/ui/src/pages/download.rs`) links to
+`releases/latest/download/<file>`, so the file names never change between
+releases; a test checks the page and workflow agree on them. The Nix
+flake ([Retomodo/sandhouse-nix-flake](https://github.com/Retomodo/sandhouse-nix-flake))
+picks up a new release on its own within a day.
+
+The workflow needs a `SANDHOUSE_RELEASES_TOKEN` secret: a fine-grained
+token with "Contents: read and write" on sandhouse-releases only.
+
+Not done yet: code signing on Windows (SmartScreen warns until then; the
+page says how to get past it), Flathub, the AUR, and an ARM build.
 
 ### Which server
 

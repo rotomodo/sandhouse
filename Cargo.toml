@@ -49,6 +49,13 @@ server = [
     "dep:tracing-subscriber",
 ]
 
+# The app's binary. Named for what people install: the Windows and Linux
+# packages and the Linux command take this name, and `ant` is already
+# Apache Ant in Debian and Fedora.
+[[bin]]
+name = "sandhouse"
+path = "src/main.rs"
+
 [dependencies]
 models = { package = "ant-models", path = "crates/models" }
 api = { package = "ant-api", path = "crates/api" }

@@ -5,6 +5,7 @@ mod admin;
 mod board;
 mod boards;
 mod docs;
+mod download;
 mod feed;
 mod inbox;
 mod messages;
@@ -31,6 +32,7 @@ pub use board::{
 };
 pub use boards::Boards;
 pub use docs::{Docs, DocsArticle};
+pub use download::Download;
 pub(crate) use docs::slugs as help_slugs;
 pub use feed::{Feed, FeedQuery, FeedView};
 pub(crate) use feed::{provide_feed_memory, use_feed_memory};
