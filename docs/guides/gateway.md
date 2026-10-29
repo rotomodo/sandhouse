@@ -70,7 +70,10 @@ trigger's `WHEN` lists the column.
 - **Voice calls and live presentations** still pass messages through each
   server's memory (`backend::voice::VoiceHub`,
   `backend::presenting::PresentHub`), so everyone in one call must be on
-  the same server. They're next to move onto the bus.
+  the same server: prod's proxy sends all their routes to one copy of the
+  app ([CI and deploying](ci-and-deploy.md#more-than-one-copy)). Moving
+  them onto the bus needs more than `NOTIFY`: a call's offers outgrow its
+  8000 bytes.
 - **The inbox's busy-channel dot** (`InboxCounts::inbox` counts busy
   channels) isn't announced per member, as a message would have to notify
   everyone on the board; it catches up on the safety poll.

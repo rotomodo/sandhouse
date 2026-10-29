@@ -41,7 +41,8 @@ The app is compiled on the runner (ubuntu-24.04), not in Docker, and
 `build/prod/Dockerfile` only packages `dist/` onto `debian:trixie-slim`. So
 the runner's glibc must not be newer than trixie's: bump the runner and the
 base image together. The image also carries the embedding model, so it
-needs no volume and no download on start. It runs as uid 10001, serves on
+needs no volume and no download on start. Next to the app (`/app/server`) it
+carries the worker, `/app/ant-worker`. It runs as uid 10001, serves on
 8080, and applies migrations on startup; `/api/health` answers 503 until the
 database is reachable, and the image's `HEALTHCHECK` uses it.
 
@@ -49,6 +50,7 @@ To build and check it by hand (slow: a full release build):
 
 ```sh
 dx bundle --web --release --out-dir dist
+cargo build --release -p ant-worker && cp target/release/ant-worker dist/
 docker build -f build/prod/Dockerfile -t sandhouse .
 build/prod/smoke-test.sh sandhouse
 ```
@@ -71,29 +73,58 @@ over one. It must also pass `/.well-known/` through (MCP clients find
 where to sign in there; see [MCP](mcp.md#oauth)), which a rule hiding
 dotfiles would block.
 
-Run a single instance for now: voice calls and live presentations in
-progress are kept in each process's memory (they move to a shared gateway
-later; see the system design page on the SandHouse board). The rest is
-ready for more than one:
+### More than one copy
 
-- **Cookies**: give every instance the same `COOKIE_KEY`, or a Google
-  sign-in that starts on one fails on another.
+Prod runs two copies of the app and one `ant-worker` (the compose file and
+nginx config are in the `containers` repo, next to this one), so a crash or
+a deploy that restarts one copy leaves the other answering. What lets them
+share the work:
+
+- **Cookies**: give every copy the same `COOKIE_KEY`, or a Google sign-in
+  that starts on one fails on another.
 - **Background jobs** (embeddings, meeting reminders, pruning;
   `backend::jobs`) run in one process at a time, whichever holds a postgres
-  advisory lock; another takes over if it stops. `JOBS=off` keeps an
-  instance out, and `ant-worker` (`crates/worker`) runs only the jobs, so
-  the instances answering requests can leave the embedding model's batches
-  to it. It isn't in the image yet.
+  advisory lock; another takes over if it stops. The image carries
+  `/app/ant-worker` (`crates/worker`), which runs only the jobs; prod starts
+  the apps with `JOBS=off` so the embedding model's batches stay off the
+  copies answering requests. The worker needs only `DATABASE_URL`, and
+  serves nothing, so its container turns the image's healthcheck off.
 - **Rate limits** (contact form, new OAuth apps) are counted in postgres
-  (`db::rate_limits`), shared by every instance.
+  (`db::rate_limits`), shared by every copy.
+- **Live updates** go through postgres (`LISTEN/NOTIFY`, see
+  [the gateway](gateway.md)), so a change made through one copy reaches
+  pages connected to the other.
+- **Migrations** run when each copy starts; sqlx takes a lock, so two
+  starting at once take turns. During a deploy the old copy keeps running
+  against the new schema for a minute, so a migration must not break the
+  code before it (add a column first, drop the old one a deploy later).
+
+**Voice calls and live presentations** don't share yet: their rooms live in
+the memory of the copy that holds them (`backend::voice::VoiceHub`,
+`backend::presenting::PresentHub`). So the proxy sends every request that
+opens, reads or ends a room to one copy, with the other as its backup. Those
+are the routes under:
+
+| Path | Touches |
+|---|---|
+| `/api/voice/…` | leaving a call |
+| `/api/boards/{board}/channels/…` | the call itself (`…/voice/call`), deleting a channel |
+| `/api/boards/{board}/presenting`, `/api/boards/{board}/presentations/…` | who's presenting, presenting and following, trashing or deleting a presentation |
+| `/api/boards/{board}/spaces/{space}/trash` | trashing a space ends its presentations |
+
+A new server function that calls `state.voice` or `state.presenting` must
+sit under one of these, or the proxy's list must grow.
+
+To deploy a new image, `deploy-sandhouse.sh` in the `containers` repo pulls
+it and replaces one copy at a time, waiting for each to report healthy.
 
 Environment (`build/dev/env/.env.example` explains each one):
 
 | Variable | Needed | Notes |
 |---|---|---|
 | `DATABASE_URL` | Yes | `postgres://user:pass@db:5432/ant` |
-| `COOKIE_KEY` | Yes | At least 32 random bytes (`openssl rand -base64 48`), the same on every instance and kept across deploys: it encrypts the cookie that carries a Google sign-in across the round trip. Without it each process makes its own and logs a warning, which only works with a single instance and interrupts sign-ins in flight on a restart |
-| `JOBS` | No | `off` keeps this process from running the background jobs (some other instance, or `ant-worker`, must). On by default |
+| `COOKIE_KEY` | Yes | At least 32 random bytes (`openssl rand -base64 48`), the same on every copy and kept across deploys: it encrypts the cookie that carries a Google sign-in across the round trip. Without it each process makes its own and logs a warning, which only works with a single copy and interrupts sign-ins in flight on a restart |
+| `JOBS` | No | `off` keeps this process from running the background jobs (another copy, or `ant-worker`, must). On by default; prod turns it off on the apps |
 | `PUBLIC_URL` | Yes | Where browsers reach the site, `https://…`. It sets `Secure` cookies, the links in emails, and the OAuth issuer and MCP address clients are told (no trailing path; a trailing `/` is dropped) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | For email | Without `SMTP_HOST`, emails are only logged. On DigitalOcean use `SMTP_PORT=2465`: 465 and 587 are blocked |
 | `OPENAI_APPS_CHALLENGE` | No | The token ChatGPT's plugin directory gives to check the domain; served at `/.well-known/openai-apps-challenge`. See [MCP](mcp.md#assistants-and-the-plugin) |

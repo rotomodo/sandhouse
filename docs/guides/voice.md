@@ -68,9 +68,12 @@ update the privacy policy's "Who we share it with".
 
 ## Limits
 
-- **One server.** Calls in progress live in the process's memory. More
-  than one instance would need the hub's messages to go through something
-  shared (Postgres `LISTEN`/`NOTIFY`, say). A restart drops every call's
+- **One server per call.** Calls in progress live in the process's
+  memory, so with more than one copy of the app the proxy sends every
+  call's requests to the same one (see
+  [CI and deploying](ci-and-deploy.md#more-than-one-copy)). Sharing them
+  would need the hub's messages to go through something shared (offers are
+  too big for Postgres `NOTIFY`'s 8000 bytes). A restart drops every call's
   websocket, and browsers reconnect.
 - **Peer to peer**, so people in a call can see each other's IP addresses
   (the page and the privacy policy say so), and bigger calls would need a

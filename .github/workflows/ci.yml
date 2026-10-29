@@ -167,6 +167,12 @@ jobs:
       - name: Build the app
         run: dx bundle --web --release --out-dir dist
 
+      # The background jobs' binary (crates/worker), next to the app's.
+      - name: Build the worker
+        run: |
+          cargo build --release -p ant-worker
+          cp target/release/ant-worker dist/ant-worker
+
       - uses: docker/setup-buildx-action@v3
 
       # Into the local docker first, so the smoke test runs the exact image

@@ -26,6 +26,11 @@ use uuid::Uuid;
 use models::voice::{CallPeer, IceServer, MAX_IN_CALL, ToBrowser};
 
 /// Every call, by channel.
+///
+/// Lives in this process's memory, so with more than one copy of the app
+/// the proxy must send every route that uses it to the same copy. Keep such
+/// routes under the paths listed in docs/guides/ci-and-deploy.md ("More
+/// than one copy"), or add to that list and prod's nginx config.
 #[derive(Default)]
 pub struct VoiceHub {
     calls: Mutex<HashMap<Uuid, HashMap<Uuid, Connection>>>,
