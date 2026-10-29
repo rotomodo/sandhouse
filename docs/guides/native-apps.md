@@ -1,8 +1,10 @@
-# iOS and macOS apps
+# Native apps (iOS, macOS, Windows, Linux)
 
 The apps are the same Dioxus UI as the website, compiled for iOS (`mobile`
-feature) or macOS (`desktop` feature) instead of wasm. It runs in a native
-window with Apple's web view drawing the page. There's no server inside:
+feature) or the desktop (`desktop` feature: macOS, Windows, Linux) instead
+of wasm. It runs in a native window with the system's web view drawing the
+page: WKWebView on Apple platforms, WebView2 (Chromium) on Windows,
+WebKitGTK on Linux. There's no server inside:
 server functions go over the network to a SandHouse server, as they do
 from the browser.
 
@@ -36,7 +38,52 @@ workspace, `backend` would build too, and it's server only. (The `server`
 feature in the test command is only so the other unit tests in `ui`
 compile; it isn't used.)
 
-Output lands in `target/dx/ant/`. The bundle is named after the crate
+Output lands in `target/dx/ant/`.
+
+## Windows and Linux
+
+Only built and checked from Linux so far; neither has been tried by
+people, and voice (WebRTC in WebKitGTK) is the part most likely to differ.
+
+**Linux** needs WebKitGTK 4.1, GTK 3, libsoup 3, libxdo and OpenSSL 3 (the
+last through Dioxus' devtools websocket), both to build and to run. On
+Debian/Ubuntu: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev
+libxdo-dev libssl-dev pkg-config`. On NixOS, wrap each command below in:
+
+```sh
+nix-shell -p dioxus-cli pkg-config webkitgtk_4_1 gtk3 libsoup_3 xdotool openssl --run '…'
+```
+
+| What | Command |
+|---|---|
+| Linux window, live | `dx serve --linux --fullstack=false` |
+| Linux build | `dx build --linux --fullstack=false` |
+| `.deb`, `.rpm`, AppImage | `dx bundle --linux --release --fullstack=false --package-types deb` (or `rpm`, `appimage`) |
+
+On NixOS the built binary can't find its libraries by itself (no
+`/usr/lib`); run it with `LD_LIBRARY_PATH` set from `pkg-config
+--libs-only-L webkit2gtk-4.1 gtk+-3.0 libsoup-3.0 cairo pango glib-2.0
+gdk-pixbuf-2.0 atk openssl`, plus xdotool's `lib`. A distro's own binary
+also only runs where glibc is at least as new as the build machine's, so
+release builds belong on the oldest distro we support.
+
+**Windows** builds best on Windows: `dx bundle --windows --release
+--fullstack=false` makes the `.msi` / NSIS installer. From Linux,
+[cargo-xwin](https://github.com/rust-cross/cargo-xwin) cross-compiles
+the `.exe` (it downloads Microsoft's CRT and SDK headers, under their
+licence). `dx --windows` alone still builds for the host, so give it the
+target and xwin's environment:
+
+```sh
+rustup target add x86_64-pc-windows-msvc   # once
+# needs cargo-xwin, clang and lld (nix: cargo-xwin llvmPackages.clang-unwrapped llvmPackages.bintools-unwrapped)
+eval "$(cargo xwin env --target x86_64-pc-windows-msvc)"
+dx build --windows --target x86_64-pc-windows-msvc --fullstack=false
+```
+
+That gives `target/dx/ant/debug/windows/app/ant.exe` and its `assets/`.
+Compile check only: `cargo xwin clippy --target x86_64-pc-windows-msvc`
+with the same `-p … --features desktop` as above. The bundle is named after the crate
 (`Ant.app`); the name people see is "SandHouse", from `Dioxus.toml`.
 
 ### Which server
@@ -75,7 +122,9 @@ dev database container afterwards. Screenshots and a JUnit report land in
 All of it is in `crates/ui/src/native.rs`, behind the `native` feature.
 
 - **Session.** The browser keeps the `ant_session` cookie; the app keeps
-  the token in the Keychain and attaches it to every server function call
+  the token in the OS's credential store (the Keychain on Apple platforms,
+  Credential Manager on Windows, the Secret Service on Linux; a Linux
+  desktop without one signs in on every launch) and attaches it to every server function call
   as that same cookie. The server can't tell the difference.
 - **Plain forms.** Sign in, sign up, sign out, password reset and the
   avatar forms post to `/api/...` and rely on the redirect. They're all

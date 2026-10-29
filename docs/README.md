@@ -43,8 +43,8 @@ second doc of a new kind shows up.
   - [Search engines](guides/search-engines.md): page titles,
     descriptions and canonical addresses, 404s, robots.txt and the
     sitemap, and what a new public page needs.
-  - [iOS and macOS apps](guides/native-apps.md): building and running
-    the native apps, which server they talk to, how sign-in, forms and
+  - [Native apps](guides/native-apps.md): building and running the
+    iOS, macOS, Windows and Linux apps, which server they talk to, how sign-in, forms and
     images work without a browser, and what's left before the App Store.
   - [App Store checklist](guides/app-store.md): everything Apple's review
     and App Store Connect require of the iOS and Mac apps, and where we

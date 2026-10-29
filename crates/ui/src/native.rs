@@ -1,11 +1,12 @@
-//! The native apps (iOS, macOS): the same UI in a native web view, with no
+//! The native apps (iOS, macOS, Windows, Linux): the same UI in a native web view, with no
 //! server of its own. Built with the `mobile` or `desktop` feature (see
 //! Cargo.toml); the web and server builds never see this module.
 //!
 //! What a browser would do for us, and the app does here instead:
 //!
 //! - **Where the server is.** Server functions go to `server_url()`.
-//! - **The session cookie.** Kept in the Keychain and sent on every call as
+//! - **The session cookie.** Kept in the OS's credential store (the
+//!   Keychain on Apple platforms) and sent on every call as
 //!   the `ant_session` cookie, so the server can't tell the app from a
 //!   browser.
 //! - **Plain forms** (sign in, sign out, password reset, avatar upload; see
@@ -52,7 +53,7 @@ pub fn server_url() -> &'static str {
 /// with the session from last time, if any.
 pub fn init() {
     dioxus::fullstack::set_server_url(server_url());
-    use_session(keychain::load());
+    use_session(credentials::load());
 }
 
 /// The session token, sent on every call.
@@ -172,12 +173,12 @@ async fn submit_form(action: &str, fields: Vec<(String, FormValue)>) -> Outcome 
     if let Some(token) = session {
         let token = (!token.is_empty()).then_some(token);
         let saved = match &token {
-            Some(token) => keychain::save(token),
-            None => keychain::delete(),
+            Some(token) => credentials::save(token),
+            None => credentials::delete(),
         };
         if let Err(err) = saved {
             // Still signed in (or out) until the app quits.
-            eprintln!("sandhouse: updating the session in the Keychain: {err}");
+            eprintln!("sandhouse: saving the session: {err}");
         }
         use_session(token);
     }
@@ -242,24 +243,78 @@ fn status(code: u16) -> ProxyResponse {
 }
 
 /// The session token in the Keychain, as a generic password.
-mod keychain {
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod credentials {
     use security_framework::passwords::{delete_generic_password, get_generic_password, set_generic_password};
 
-    const SERVICE: &str = "app.sandhouse";
-    const ACCOUNT: &str = "session";
+    use super::{CREDENTIAL_ACCOUNT, CREDENTIAL_SERVICE};
+
+    pub type Error = security_framework::base::Error;
 
     pub fn load() -> Option<String> {
-        get_generic_password(SERVICE, ACCOUNT).ok().and_then(|bytes| String::from_utf8(bytes).ok())
+        get_generic_password(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT)
+            .ok()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
     }
 
-    pub fn save(token: &str) -> security_framework::base::Result<()> {
-        set_generic_password(SERVICE, ACCOUNT, token.as_bytes())
+    pub fn save(token: &str) -> Result<(), Error> {
+        set_generic_password(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT, token.as_bytes())
     }
 
-    pub fn delete() -> security_framework::base::Result<()> {
-        delete_generic_password(SERVICE, ACCOUNT)
+    pub fn delete() -> Result<(), Error> {
+        delete_generic_password(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT)
     }
 }
+
+/// The session token in the OS's credential store: Credential Manager on
+/// Windows, the Secret Service (GNOME Keyring, KWallet) on Linux. A Linux
+/// desktop without one can't keep the session, so it asks to sign in on
+/// every launch.
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+mod credentials {
+    use std::sync::LazyLock;
+
+    use keyring_core::Entry;
+
+    use super::{CREDENTIAL_ACCOUNT, CREDENTIAL_SERVICE};
+
+    pub type Error = keyring_core::Error;
+
+    /// Picks the platform's store the first time it's needed.
+    static STORE: LazyLock<Result<(), Error>> = LazyLock::new(|| {
+        #[cfg(target_os = "windows")]
+        let store = windows_native_keyring_store::Store::new()?;
+        #[cfg(not(target_os = "windows"))]
+        let store = zbus_secret_service_keyring_store::Store::new()?;
+        keyring_core::set_default_store(store);
+        Ok(())
+    });
+
+    fn entry() -> Result<Entry, Error> {
+        STORE.as_ref().map_err(|_| Error::NoDefaultStore)?;
+        Entry::new(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT)
+    }
+
+    pub fn load() -> Option<String> {
+        entry().and_then(|entry| entry.get_password()).ok()
+    }
+
+    pub fn save(token: &str) -> Result<(), Error> {
+        entry()?.set_password(token)
+    }
+
+    pub fn delete() -> Result<(), Error> {
+        match entry()?.delete_credential() {
+            Err(Error::NoEntry) => Ok(()),
+            result => result,
+        }
+    }
+}
+
+/// Where the session token is kept, in whichever store `credentials` uses.
+/// Changing either signs everyone out of the apps.
+const CREDENTIAL_SERVICE: &str = "app.sandhouse";
+const CREDENTIAL_ACCOUNT: &str = "session";
 
 #[cfg(test)]
 mod tests {

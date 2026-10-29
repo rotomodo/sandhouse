@@ -107,8 +107,14 @@ uuid = { version = "1.26.1", features = ["serde", "v4", "js"] }
 # Browser only: timers for polling (new messages, badges).
 gloo-timers = { version = "0.3.0", features = ["futures"] }
 
-# Native apps only: the session token, kept in the Keychain.
+# Native apps only: the session token, kept in the Keychain on Apple
+# platforms and through keyring-core on the others: Windows' Credential
+# Manager, Linux's Secret Service (GNOME Keyring, KWallet), the latter over
+# zbus so there's no libdbus to link.
 security-framework = "3.7.0"
+keyring-core = "1.0.1"
+windows-native-keyring-store = { version = "1.1.0", default-features = false }
+zbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
 
 # Server only.
 anyhow = "1.0"
