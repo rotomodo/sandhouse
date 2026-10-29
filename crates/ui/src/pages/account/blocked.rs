@@ -32,7 +32,7 @@ pub fn BlockedSection() -> Element {
         section { class: "card", "aria-labelledby": "blocked-heading",
             h2 { id: "blocked-heading", "Blocked people" }
             p { class: "form-hint",
-                "You and they can't see each other's posts, message, friend or comment on each other. They aren't told."
+                "You can't see each other's posts or messages. They aren't notified."
             }
             {body}
         }

@@ -36,8 +36,11 @@
 
 /* ---- Editing (account Profile section) ---- */
 
-/* The photo is the upload button. */
-.profile-photo-edit { position: relative; display: block; border-radius: 50%; cursor: pointer; }
+/* The photo is the control (pages::account::profile::PhotoEditor): a
+   button opening the upload / remove menu when there's a photo, a label
+   for the file input when there isn't. */
+.profile-photo { position: relative; }
+.profile-photo-edit { position: relative; display: block; padding: 0; border-radius: 50%; cursor: pointer; }
 .profile-photo-overlay {
   position: absolute;
   inset: 0;
@@ -52,11 +55,15 @@
   transition: opacity 0.15s ease;
 }
 .profile-photo-edit:hover .profile-photo-overlay,
-.profile-photo-input:focus-visible + .profile-photo-overlay,
-.profile-photo-edit:focus-within .profile-photo-overlay { opacity: 1; }
-/* Hidden but still focusable and announced; the photo is the control. */
+.profile-photo-edit:focus-visible .profile-photo-overlay,
+.profile-photo-edit[aria-expanded="true"] .profile-photo-overlay,
+.profile-photo:has(.profile-photo-input:focus-visible) .profile-photo-overlay { opacity: 1; }
+.profile-photo-edit:focus-visible,
+.profile-photo:has(.profile-photo-input:focus-visible) .profile-photo-edit { outline: 2px solid var(--accent); outline-offset: 3px; }
+/* Hidden but still focusable and announced when it's the only control. */
 .profile-photo-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-#avatar-form:focus-within .profile-photo-edit { outline: 2px solid var(--accent); outline-offset: 3px; }
+/* The menu's remove form: only there to post; its button is the item. */
+.profile-photo-remove { display: contents; }
 
 /* Inputs that read like the text they edit, until hovered or focused. */
 .profile-name-input,
