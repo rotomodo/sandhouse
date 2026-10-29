@@ -1,13 +1,11 @@
 //! `db::channels`: the channels a board starts with, messages, and who's in
 //! voice.
 
-use ant::{
-    models::{
-        channel::{ChannelKind, VOICE_TIMEOUT_SECS},
-        voice::MAX_IN_CALL,
-    },
-    server::db::{boards, channels},
+use models::{
+    channel::{ChannelKind, VOICE_TIMEOUT_SECS},
+    voice::MAX_IN_CALL,
 };
+use backend::db::{boards, channels};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::user;

@@ -1,0 +1,333 @@
+//! Markdown, rendered to HTML on both sides: board pages and work item
+//! descriptions. Anyone on a board can write it and everyone on it reads
+//! it, so it's made safe to inject first: raw HTML shows as text, and links
+//! and images only keep addresses that can't run script.
+//!
+//! Wiki pages render with a little more (`WikiMarkdown`): ids on headings,
+//! for the "On this page" list, and `[[Page title]]` links to the wiki's
+//! other pages (see `models::wiki`).
+//!
+//! Equations (`$…$`, `$$…$$`) render as MathML (`math`).
+
+mod math;
+
+use dioxus::prelude::*;
+use pulldown_cmark::{CowStr, Event, LinkType, Parser, Tag, TagEnd, html};
+
+use models::wiki::{self, Piece};
+
+/// `source` as HTML, in a `.markdown` block (styled in `markdown.css`).
+/// Shows `empty` in its place when there's nothing to show.
+#[component]
+pub fn Markdown(source: String, #[props(default)] empty: String) -> Element {
+    if source.trim().is_empty() {
+        return rsx! {
+            div { class: "markdown markdown-empty", "{empty}" }
+        };
+    }
+    let html = to_html(&source);
+    rsx! {
+        div { class: "markdown", dangerous_inner_html: "{html}" }
+    }
+}
+
+/// A wiki page's Markdown: as `Markdown` renders it, plus heading ids and
+/// `[[links]]`, each going where `links` says (`models::wiki::link_table`:
+/// title keys and addresses). A link to a title that isn't there shows as
+/// its text, marked as missing.
+#[component]
+pub fn WikiMarkdown(source: String, links: Vec<(String, String)>, #[props(default)] empty: String) -> Element {
+    if source.trim().is_empty() {
+        return rsx! {
+            div { class: "markdown markdown-empty", "{empty}" }
+        };
+    }
+    let html = to_wiki_html(&source, &links);
+    rsx! {
+        div { class: "markdown", dangerous_inner_html: "{html}" }
+    }
+}
+
+/// CommonMark plus tables, strikethrough, task lists and equations, with
+/// raw HTML escaped and unsafe link and image addresses dropped.
+pub fn to_html(source: &str) -> String {
+    let events = Parser::new_ext(source, wiki::MARKDOWN).map(safe).map(equations);
+    let mut out = String::new();
+    html::push_html(&mut out, events);
+    out
+}
+
+/// `to_html`, for a wiki page: headings get the ids `models::wiki::headings`
+/// gives them, and `[[links]]` outside code and other links go to the
+/// address `links` has for their title.
+pub fn to_wiki_html(source: &str, links: &[(String, String)]) -> String {
+    let mut anchors = wiki::headings(source).into_iter().map(|heading| heading.anchor);
+    let mut events: Vec<Event<'_>> = Vec::new();
+    // The parser splits text at brackets; it's joined back up here, so
+    // links arrive whole.
+    let mut text = String::new();
+    let (mut in_code, mut in_link) = (0usize, 0usize);
+    for event in Parser::new_ext(source, wiki::MARKDOWN).map(safe).map(equations) {
+        if let Event::Text(piece) = &event
+            && in_code == 0
+            && in_link == 0
+        {
+            text.push_str(piece);
+            continue;
+        }
+        push_linked(&mut events, std::mem::take(&mut text), links);
+        let event = match event {
+            Event::Start(Tag::CodeBlock(kind)) => {
+                in_code += 1;
+                Event::Start(Tag::CodeBlock(kind))
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                in_code = in_code.saturating_sub(1);
+                Event::End(TagEnd::CodeBlock)
+            }
+            Event::Start(tag @ (Tag::Link { .. } | Tag::Image { .. })) => {
+                in_link += 1;
+                Event::Start(tag)
+            }
+            Event::End(end @ (TagEnd::Link | TagEnd::Image)) => {
+                in_link = in_link.saturating_sub(1);
+                Event::End(end)
+            }
+            Event::Start(Tag::Heading { level, id: _, classes, attrs }) => {
+                Event::Start(Tag::Heading { level, id: anchors.next().map(CowStr::from), classes, attrs })
+            }
+            other => other,
+        };
+        events.push(event);
+    }
+    push_linked(&mut events, text, links);
+    let mut out = String::new();
+    html::push_html(&mut out, events.into_iter());
+    out
+}
+
+/// `text`, with its `[[links]]` made into links (or marked missing), onto
+/// `events`.
+fn push_linked(events: &mut Vec<Event<'_>>, text: String, links: &[(String, String)]) {
+    if text.is_empty() {
+        return;
+    }
+    let pieces = wiki::split_links(&text);
+    if !pieces.iter().any(|piece| matches!(piece, Piece::Link { .. })) {
+        events.push(Event::Text(text.into()));
+        return;
+    }
+    for piece in pieces {
+        match piece {
+            Piece::Text(text) => events.push(Event::Text(text.to_owned().into())),
+            Piece::Link { target, label } => {
+                let key = wiki::title_key(target);
+                match links.iter().find(|(title, _)| *title == key) {
+                    Some((_, href)) => {
+                        events.push(Event::Start(Tag::Link {
+                            link_type: LinkType::Inline,
+                            dest_url: safe_link(href.clone().into()),
+                            title: CowStr::Borrowed(""),
+                            id: CowStr::Borrowed(""),
+                        }));
+                        events.push(Event::Text(label.to_owned().into()));
+                        events.push(Event::End(TagEnd::Link));
+                    }
+                    None => events.push(Event::InlineHtml(
+                        format!(
+                            r#"<span class="wiki-missing" title="No page is called &quot;{}&quot; yet">{}</span>"#,
+                            escape(target),
+                            escape(label)
+                        )
+                        .into(),
+                    )),
+                }
+            }
+        }
+    }
+}
+
+/// `text`, safe inside HTML text or a quoted attribute.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// One event, made safe to render: raw HTML as text, and unsafe link and
+/// image addresses dropped.
+fn safe(event: Event<'_>) -> Event<'_> {
+    match event {
+        Event::Html(raw) | Event::InlineHtml(raw) => Event::Text(raw),
+        Event::Start(Tag::Link { link_type, dest_url, title, id }) => {
+            Event::Start(Tag::Link { link_type, dest_url: safe_link(dest_url), title, id })
+        }
+        Event::Start(Tag::Image { link_type, dest_url, title, id }) => {
+            Event::Start(Tag::Image { link_type, dest_url: safe_image(dest_url), title, id })
+        }
+        other => other,
+    }
+}
+
+/// Equations as MathML (see `math`), which is markup of our own making, so
+/// after `safe`.
+fn equations(event: Event<'_>) -> Event<'_> {
+    match event {
+        Event::InlineMath(tex) => Event::InlineHtml(math::to_mathml(&tex, false).into()),
+        Event::DisplayMath(tex) => Event::InlineHtml(math::to_mathml(&tex, true).into()),
+        other => other,
+    }
+}
+
+/// Web and mail links, and links within the site (`/…`, `#…`, relative);
+/// anything else (`javascript:`, `data:`, …) goes nowhere.
+fn safe_link(url: CowStr<'_>) -> CowStr<'_> {
+    match scheme(&url) {
+        None => url,
+        Some(scheme) if ["http", "https", "mailto"].contains(&scheme.as_str()) => url,
+        Some(_) => CowStr::Borrowed("#"),
+    }
+}
+
+/// Images only from https, so a page can't be made to load from anywhere
+/// odd (or over plain http, which browsers warn about), and pictures put
+/// on flash cards (`/api/card-images/<id>`, exactly: nothing else on the
+/// site gets fetched by an image).
+fn safe_image(url: CowStr<'_>) -> CowStr<'_> {
+    match scheme(&url).as_deref() {
+        Some("https") => url,
+        None if is_card_image(&url) => url,
+        _ => CowStr::Borrowed(""),
+    }
+}
+
+fn is_card_image(url: &str) -> bool {
+    url.strip_prefix(models::study::CARD_IMAGE_PATH)
+        .is_some_and(|id| id.len() == 36 && uuid::Uuid::parse_str(id).is_ok())
+}
+
+/// The URL's scheme, lowercased, if it has one: what comes before a `:`
+/// that's ahead of any `/`, `?` or `#`. Browsers ignore whitespace and
+/// control characters in a scheme (`java\tscript:`), so those are skipped
+/// here too, and anything else odd counts as a scheme to refuse.
+fn scheme(url: &str) -> Option<String> {
+    let end = url.find([':', '/', '?', '#'])?;
+    if !url[end..].starts_with(':') {
+        return None;
+    }
+    let scheme: String = url[..end].chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect();
+    Some(scheme.to_ascii_lowercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn card_pictures_show_but_nothing_else_on_the_site() {
+        let id = "0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f";
+        assert!(to_html(&format!("![x](/api/card-images/{id})")).contains(&format!("src=\"/api/card-images/{id}\"")));
+        assert!(!to_html("![x](/api/card-images/../auth/signout)").contains("signout"));
+        assert!(!to_html("![x](/api/account/avatar)").contains("avatar"));
+        assert!(!to_html(&format!("![x](/api/card-images/{id}?x=1)")).contains("card-images"));
+    }
+
+    #[test]
+    fn renders_the_usual_things() {
+        let html = to_html("# Plan\n\n- [x] **bold** and ~~old~~\n\n| a | b |\n|---|---|\n| 1 | 2 |");
+        assert!(html.contains("<h1>Plan</h1>"));
+        assert!(html.contains("<strong>bold</strong>"));
+        assert!(html.contains("<del>old</del>"));
+        assert!(html.contains("<table>"));
+        assert!(html.contains("checkbox"));
+    }
+
+    #[test]
+    fn equations_render_inline_and_on_their_own() {
+        let html = to_html("Area $\\pi r^2$, and:\n\n$$\n\\sum_i x_i\n$$\n\nCosts $5 and $6.");
+        assert!(html.contains(r#"<math display="inline">"#), "{html}");
+        assert!(html.contains(r#"<math display="block">"#), "{html}");
+        // Prices aren't equations.
+        assert!(html.contains("Costs $5 and $6."), "{html}");
+        // Nor is anything in code.
+        assert!(to_html("`$x$`").contains("<code>$x$</code>"));
+        assert!(to_wiki_html("$x$ and [[Home]]", &[]).contains("<math"));
+    }
+
+    #[test]
+    fn raw_html_shows_as_text() {
+        let html = to_html("hi <script>alert(1)</script>\n\n<img src=x onerror=alert(1)>");
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("<img"));
+        assert!(html.contains("&lt;script&gt;"));
+    }
+
+    #[test]
+    fn only_safe_links_and_images_survive() {
+        assert!(to_html("[ok](https://example.com)").contains(r#"href="https://example.com""#));
+        assert!(to_html("[ok](/boards)").contains(r#"href="/boards""#));
+        assert!(to_html("[ok](notes/today)").contains(r#"href="notes/today""#));
+        assert!(to_html("[mail](mailto:a@b.c)").contains(r#"href="mailto:a@b.c""#));
+        assert!(to_html("[x](javascript:alert(1))").contains(r##"href="#""##));
+        assert!(to_html("[x](JaVaScript:alert(1))").contains(r##"href="#""##));
+        // A tab can't be in a link's address, so that one isn't a link at
+        // all; `scheme` still sees through it should one get there.
+        assert_eq!(scheme("java\tscript:alert(1)").as_deref(), Some("javascript"));
+        assert!(to_html("[x](data:text/html,hi)").contains(r##"href="#""##));
+        assert!(to_html("![x](https://example.com/a.png)").contains(r#"src="https://example.com/a.png""#));
+        assert!(to_html("![x](http://example.com/a.png)").contains(r#"src="""#));
+    }
+
+    fn table() -> Vec<(String, String)> {
+        vec![("setup".into(), "/w/s/1".into()), ("rules".into(), "/w/s/2".into())]
+    }
+
+    #[test]
+    fn wiki_links_go_to_their_pages() {
+        let html = to_wiki_html("See [[Setup]] and [[ rules |the rules]].", &table());
+        assert!(html.contains(r#"<a href="/w/s/1">Setup</a>"#), "{html}");
+        assert!(html.contains(r#"<a href="/w/s/2">the rules</a>"#), "{html}");
+    }
+
+    #[test]
+    fn missing_wiki_links_are_marked_and_escaped() {
+        let html = to_wiki_html("[[<b>Gone</b>|<i>x</i>]]", &table());
+        assert!(html.contains(r#"<span class="wiki-missing""#), "{html}");
+        assert!(html.contains("&lt;i&gt;x&lt;/i&gt;</span>"), "{html}");
+        assert!(!html.contains("<b>") && !html.contains("<i>"), "{html}");
+        let html = to_wiki_html(r#"[[a" onmouseover="x]]"#, &table());
+        assert!(!html.contains(r#"" onmouseover"#), "{html}");
+    }
+
+    #[test]
+    fn wiki_links_stay_text_in_code_and_other_links() {
+        let html = to_wiki_html("`[[Setup]]`\n\n```\n[[Setup]]\n```\n\n[see [[Setup]]](https://example.com)", &table());
+        assert!(!html.contains("/w/s/1"), "{html}");
+        assert_eq!(html.matches("[[Setup]]").count(), 3, "{html}");
+    }
+
+    #[test]
+    fn wiki_headings_get_their_anchors() {
+        let html = to_wiki_html("# Getting started\n\n## Install `ant`\n\n## Getting started", &[]);
+        assert!(html.contains(r#"<h1 id="h-getting-started">"#), "{html}");
+        assert!(html.contains(r#"<h2 id="h-install-ant">"#), "{html}");
+        assert!(html.contains(r#"<h2 id="h-getting-started-2">"#), "{html}");
+    }
+
+    #[test]
+    fn wiki_rendering_is_as_safe_as_the_rest() {
+        let html = to_wiki_html("hi <script>alert(1)</script> [[Setup]]\n\n[x](javascript:alert(1))", &table());
+        assert!(!html.contains("<script"));
+        assert!(html.contains(r##"href="#""##));
+        assert!(html.contains(r#"href="/w/s/1""#));
+    }
+}

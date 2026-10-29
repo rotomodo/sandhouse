@@ -1,15 +1,13 @@
 //! `db::posts`: what the feed and profiles list, who can change a post, and
 //! likes.
 
-use ant::{
-    models::post::{PostInput, PostKind, PostStatus},
-    server::db::{self, posts::PostFilter},
-};
+use models::post::{PostInput, PostKind, PostStatus};
+use backend::db::{self, posts::PostFilter};
 use sqlx::PgPool;
 
 use crate::{post, post_input, user};
 
-fn titles(posts: &[ant::models::post::Post]) -> Vec<&str> {
+fn titles(posts: &[models::post::Post]) -> Vec<&str> {
     posts.iter().map(|post| post.title.as_str()).collect()
 }
 

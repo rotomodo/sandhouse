@@ -8,11 +8,11 @@ or a type the browser sees.
 | Layer | Path | Notes |
 |---|---|---|
 | Schema | `migrations/` | Plain SQL, applied in filename order. Run in prod too. |
-| Wire types | `src/models/` | Compiled into the server **and** the wasm bundle. |
-| Queries | `src/server/db/` | Server only. sqlx macros, checked against the schema at compile time. |
+| Wire types | `crates/models/src/` | Compiled into the server **and** the wasm bundle. |
+| Queries | `crates/backend/src/db/` | Server only. sqlx macros, checked against the schema at compile time. |
 | Query cache | `.sqlx/` | What those checks use when no database is reachable. Committed. |
-| Server functions | `src/api/` | What the UI calls. Validate input here, again. |
-| UI | `src/ui/` | Pages and components. |
+| Server functions | `crates/api/src/` | What the UI calls. Validate input here, again. |
+| UI | `crates/ui/src/` | Pages and components. |
 | Dev data | `build/dev/seed.sql` | Dev only. Idempotent: fixed ids, `ON CONFLICT DO NOTHING`. |
 
 ## Checklist
@@ -26,28 +26,33 @@ or a type the browser sees.
    `docker exec ant_dev_app sqlx migrate run`. `dx` doesn't do this on a
    change, and the next build checks queries against the live schema, so do
    it before touching Rust.
-3. **Update the wire type** in `src/models/`. It compiles to wasm, so field
-   types must be plain (`String`, `Uuid`, `Vec<…>`, your own enums), and
+3. **Update the wire type** in `crates/models/src/`. It compiles to wasm, so
+   field types must be plain (`String`, `Uuid`, `Vec<…>`, your own enums), and
    anything from sqlx goes behind `#[cfg_attr(feature = "server", …)]`.
    Limits and checks go in a `validate` method there, so the browser and the
    server run the same code.
-4. **Update the queries** in `src/server/db/`. Rows read with `SELECT *`
-   (like `User`) fail to compile until every column has a field and vice
+4. **Update the queries** in `crates/backend/src/db/`. Rows read with
+   `SELECT *` (like `User`) fail to compile until every column has a field and vice
    versa. Elsewhere, add the column to the `SELECT` list and the row struct.
 5. **Regenerate the query cache** on the host, with the stack up:
    ```sh
-   rm -f .sqlx/*.json && touch src/lib.rs &&
+   rm -f .sqlx/*.json && touch crates/backend/src/lib.rs &&
      SQLX_OFFLINE_DIR="$PWD/.sqlx" DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant \
-     cargo check --all-targets --features db-tests
+     cargo check --workspace --all-targets --features db-tests
    ```
    Compiling against a live database with `SQLX_OFFLINE_DIR` set makes the
    query macros write one file per query there; the `touch` makes them all
-   run again. Commit what changed in `.sqlx/` (old files deleted, new ones
-   added); CI regenerates it the same way and fails if the result differs
-   from what's committed. `cargo sqlx prepare` in the app container doesn't work: it tries
-   to delete the target directory, which there is a mounted volume, and
-   fails after it has already emptied `.sqlx/`.
-6. **Update server functions and UI**: `src/api/`, then `src/ui/`.
+   run again. The queries are in `backend`, so that's the crate to touch;
+   the database tests, which have a few too, depend on it and rebuild with
+   it. `.sqlx/` stays at the repo root, where the macros look when the
+   crate's own directory has none. Commit what changed in `.sqlx/` (old
+   files deleted, new ones added); CI regenerates it the same way and fails
+   if the result differs from what's committed. `cargo sqlx prepare` in the
+   app container doesn't work: it tries to delete the target directory,
+   which there is a mounted volume, and fails after it has already emptied
+   `.sqlx/`.
+6. **Update server functions and UI**: `crates/api/src/`, then
+   `crates/ui/src/`.
 7. **Update the seed** if the table is one `build/dev/seed.sql` fills: new
    `NOT NULL` columns without a default need a value there, and any example
    data is worth adding. Its inserts skip rows that exist, so new columns
@@ -60,18 +65,20 @@ or a type the browser sees.
    (see [Testing](testing.md)); validation gets unit tests next to it.
 9. **Verify on the host:**
    ```sh
-   cargo clippy --all-targets
-   cargo clippy --no-default-features --features web --target wasm32-unknown-unknown
-   cargo test
-   DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests
+   cargo lint
+   cargo lint-web
+   cargo test --workspace
+   DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests --test db
    ```
+   `cargo lint` and `cargo lint-web` are aliases (`.cargo/config.toml`) for
+   clippy over the server build and the browser build.
 
 ## Rules of thumb
 
 ### `User` is read with `SELECT *`
 
-`src/server/db/users.rs` reads rows straight into the shared `User`, so every
-column on `users` must be safe to show its owner and decodable without a
+`crates/backend/src/db/users.rs` reads rows straight into the shared `User`,
+so every column on `users` must be safe to show its owner and decodable without a
 wrapper type. Secrets and settings live in side tables instead
 (`user_passwords`, `user_settings`, `user_avatars`), keyed by `user_id`.
 
@@ -111,7 +118,7 @@ a lookup table instead of an enum.
 ### Enums with slugs
 
 An enum whose values also go in URLs, form values, CSS or a `TEXT` column
-is declared with `slug_enum!` (`src/models/slug.rs`): each variant is
+is declared with `slug_enum!` (`crates/models/src/slug.rs`): each variant is
 written once with its slug, and a label and description if it has them
 (`InProgress = "in_progress" { label: "In Progress" },`). That generates
 `ALL`, `slug()`, `from_slug()`, `label()`/`description()`, `Display` and
@@ -120,7 +127,7 @@ serde or sqlx: keep the enum's `rename_all` agreeing with its slugs, and
 add it to its module's test with `round_trips::<T>()` and, where the wire
 name is the slug, `serde_is_slug::<T>()`.
 MCP tool schemas list the slugs from `ALL` too (`enum_schema::<T>()` in
-`src/server/mcp/tools.rs`), so a new variant is offered to assistants as
+`crates/backend/src/mcp/tools.rs`), so a new variant is offered to assistants as
 soon as it's declared.
 
 ### Columns on a table people already have rows in
@@ -163,7 +170,7 @@ themselves share one trash. To give a new kind of thing one:
 
 1. Its table gets `board_id`, `space_id`, `trashed_at TIMESTAMPTZ` and
    `trashed_by UUID REFERENCES users (id) ON DELETE SET NULL`.
-2. In its `src/server/db/` module, `trash_ops!` (see `db::trash`) writes
+2. In its `crates/backend/src/db/` module, `trash_ops!` (see `db::trash`) writes
    `trash`, `restore` and `delete` from the table name and key column.
    Leave one out and write it by hand if it does more (pages take the pages
    under them along; a work item comes back on top of its column). The
@@ -173,7 +180,7 @@ themselves share one trash. To give a new kind of thing one:
    things whose space is in the trash or private to someone else.
 4. Add a `Holder` variant and arm to `db::spaces::private_to`.
 5. Test it with the shared trash tests: see [Testing](testing.md#the-trash).
-6. List it on the trash page (`src/ui/pages/board/trash.rs`): a
+6. List it on the trash page (`crates/ui/src/pages/board/trash.rs`): a
    `TrashTarget` arm (its restore and delete calls), a `TrashEntry`
    constructor (its icon, title, link and what Delete asks) and a
    `Trashed` field with its fetch and heading. The empty trash's line
@@ -181,7 +188,7 @@ themselves share one trash. To give a new kind of thing one:
 
 ### A new kind of space
 
-`SpaceKind` (`src/models/space.rs`) is a Postgres enum: the migration
+`SpaceKind` (`crates/models/src/space.rs`) is a Postgres enum: the migration
 first (`ALTER TYPE space_kind ADD VALUE …`), then the variant in its
 `slug_enum!`. From there the compiler points you to every place that
 differs by kind: its view (`ui/pages/board/space.rs`), its icon
@@ -191,7 +198,7 @@ each a `match` with no `_` arm. Keep new checks that way: a method with
 an exhaustive `match` on `SpaceKind`, not `matches!` or `==` at the call
 site, which a new kind would slip past. What the compiler can't see is SQL
 naming kinds (`kind = 'wiki'`, `kind IN ('pages', 'wiki', 'study')`):
-grep `src/server/db/` for them, and the MCP tools for `SpaceKind::`.
+grep `crates/backend/src/db/` for them, and the MCP tools for `SpaceKind::`.
 
 ## JSON columns (`JSONB`)
 
@@ -203,12 +210,13 @@ edit one item at a time, or reference it from elsewhere, use a child table
 
 To use one:
 
-1. sqlx's `json` feature is on in `Cargo.toml`, and `serde_json` is a
-   server dependency (see `db::apps`, `db::diagrams`).
+1. sqlx's `json` feature is on (`[workspace.dependencies]` in the root
+   `Cargo.toml`), and `serde_json` is a backend dependency (see `db::apps`,
+   `db::diagrams`).
 2. Column: `ALTER TABLE t ADD COLUMN things JSONB NOT NULL DEFAULT '[]';`
 3. Keep the wire type plain, e.g. `pub things: Vec<Thing>` with
    `Thing: Serialize + Deserialize`. sqlx's `Json<T>` wrapper is server only,
-   so it can't be a field type in `src/models/`.
+   so it can't be a field type in `crates/models/src/`.
 4. In queries, override the column's type and unwrap it:
    ```rust
    use sqlx::types::Json;

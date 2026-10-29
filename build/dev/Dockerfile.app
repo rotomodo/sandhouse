@@ -52,17 +52,27 @@ WORKDIR /app
 # Goes through `dx build` rather than cargo so the deps land in the same
 # profiles (server-dev, wasm-dev) that `dx serve` uses, and dx fetches its
 # wasm-bindgen into /root/.local/share/.dx now rather than on first start.
-# The stub is a real (empty) Dioxus app: an empty main gives wasm-bindgen
-# nothing to bind and fails the client half. It ends up newer than the real
-# sources mounted later, so cargo would treat our own crate as fresh; dropping
-# its fingerprints keeps only the third-party deps cached.
-COPY Cargo.toml Cargo.lock* build.rs ./
+# Only the manifests go in: the root `ant` package (what dx builds) and each
+# workspace crate's, listed one by one so they keep their paths. Each crate
+# gets an empty lib.rs; the root's main.rs is a real (empty) Dioxus app, as an
+# empty main gives wasm-bindgen nothing to bind and fails the client half.
+# crates/backend/build.rs watches ../../migrations, so that exists too.
+# The stubs end up newer than the real sources mounted later, so cargo would
+# treat our own crates as fresh; dropping their fingerprints (ant, and the
+# workspace crates: ant-models-<hash> and the like, ant_* for some artifacts)
+# keeps only the third-party deps cached.
+COPY Cargo.toml Cargo.lock* Dioxus.toml ./
+COPY crates/models/Cargo.toml crates/models/
+COPY crates/backend/Cargo.toml crates/backend/build.rs crates/backend/
+COPY crates/api/Cargo.toml crates/api/
+COPY crates/ui/Cargo.toml crates/ui/
 RUN mkdir -p src migrations \
+    && for c in models backend api ui; do mkdir -p crates/$c/src && touch crates/$c/src/lib.rs; done \
     && echo 'use dioxus::prelude::*; fn app() -> Element { rsx! {} } fn main() { dioxus::launch(app) }' > src/main.rs \
-    && touch src/lib.rs \
     && (dx build --web 2>/dev/null || true) \
-    && rm -rf src migrations \
-    && rm -rf /build-target/*/.fingerprint/ant-* /build-target/*/*/.fingerprint/ant-*
+    && rm -rf src migrations crates \
+    && rm -rf /build-target/*/.fingerprint/ant-* /build-target/*/*/.fingerprint/ant-* \
+              /build-target/*/.fingerprint/ant_* /build-target/*/*/.fingerprint/ant_*
 
 COPY build/dev/app-entrypoint.sh /usr/local/bin/app-entrypoint.sh
 RUN chmod +x /usr/local/bin/app-entrypoint.sh

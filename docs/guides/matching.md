@@ -11,7 +11,7 @@ fit together, and what to touch to change them.
 | Profile strength: Incomplete → Basic → Match-ready → All-star, the next screen | `src/models/matching/strength.rs` |
 | How two cards fit, and the "why you matched" lines | `src/models/matching/fit.rs` |
 | Ranking: exact matches, then the looser sections | `src/models/matching/ranking.rs` (tests in `ranking_tests.rs`) |
-| Table | `user_match_profiles` (`migrations/20261103000001_match_profiles.sql`) |
+| Table | `user_match_profiles` (`migrations/20261105000001_match_profiles.sql`) |
 | Queries: the card, strength, the pool, "N people are looking for…" | `src/server/db/match_profiles.rs` |
 | Server functions | `src/api/matching.rs`, plus `skip_onboarding` in `src/api/onboarding.rs` |
 | The five screens | `src/ui/pages/welcome/` |

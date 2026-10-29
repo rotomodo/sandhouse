@@ -2,13 +2,11 @@
 //! being turned away when someone saved first), copies, the trash (with
 //! the shared `trash` tests), and keeping each board's diagrams to itself.
 
-use ant::{
-    models::{
-        diagram::{DiagramDoc, Edge, End, Saved, Shape, ShapeKind},
-        space::SpaceKind,
-    },
-    server::db::{boards, diagrams, spaces},
+use models::{
+    diagram::{DiagramDoc, Edge, End, Saved, Shape, ShapeKind},
+    space::SpaceKind,
 };
+use backend::db::{boards, diagrams, spaces};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{space_of, trash::{Kind, new_space, trash_contract}, user, ANYONE};

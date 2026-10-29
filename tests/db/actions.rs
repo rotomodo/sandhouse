@@ -3,23 +3,21 @@
 //! the action adds on top (who may, side effects like notices and
 //! revisions), from both ways in.
 
-use ant::{
-    models::{
-        board::{CustomRoleInput, Permission, Permissions, Role, RoleRef},
-        inbox::NoticeKind,
-        space::SpaceKind,
-        study::CardInput,
-        token::TokenAccess,
-        user::User,
-        work_item::{WorkItemInput, WorkItemState},
-    },
-    server::{
-        actions::{self, ActionError, Actor},
-        auth::session::CurrentUser,
-        db::{self, api_tokens::Bearer, boards, boards::RoleWrite},
-        link_icons::IconClient,
-        state::AppState,
-    },
+use models::{
+    board::{CustomRoleInput, Permission, Permissions, Role, RoleRef},
+    inbox::NoticeKind,
+    space::SpaceKind,
+    study::CardInput,
+    token::TokenAccess,
+    user::User,
+    work_item::{WorkItemInput, WorkItemState},
+};
+use backend::{
+    actions::{self, ActionError, Actor},
+    auth::session::CurrentUser,
+    db::{self, api_tokens::Bearer, boards, boards::RoleWrite},
+    link_icons::IconClient,
+    state::AppState,
 };
 use axum_extra::extract::cookie::Key;
 use sqlx::{PgPool, types::Uuid};
@@ -28,9 +26,11 @@ use crate::{notes, space_of, todo, user};
 
 /// The server's state around `pool`, with nothing optional configured: no
 /// mail (it's logged), no Google, no embedding model.
-fn state(pool: &PgPool) -> AppState {
+pub(crate) fn state(pool: &PgPool) -> AppState {
     AppState {
         db: pool.clone(),
+        bus: Default::default(),
+        site: backend::state::Site { board_place: |_, path| Some(path.to_owned()) },
         public_url: "http://test.invalid".into(),
         google: None,
         admin_domain: None,
@@ -39,8 +39,6 @@ fn state(pool: &PgPool) -> AppState {
         secure_cookies: false,
         link_icons: IconClient::new().unwrap(),
         embedder: None,
-        contact_limit: Default::default(),
-        oauth_register_limit: Default::default(),
         voice: Default::default(),
         presenting: Default::default(),
         ice_servers: Default::default(),

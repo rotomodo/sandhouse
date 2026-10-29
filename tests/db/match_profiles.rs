@@ -1,11 +1,9 @@
 //! `db::match_profiles`: match cards, and who's in the Matches pool.
 
-use ant::{
-    models::{
-        matching::{Ambition, Goal, Hours, MatchProfile, Member, Skill, Stage, strength::Level},
-        onboarding::OnboardingInput,
-    },
-    server::db,
+use backend::db;
+use models::{
+    matching::{Ambition, Goal, Hours, MatchProfile, Member, Skill, Stage, strength::Level},
+    onboarding::OnboardingInput,
 };
 use sqlx::PgPool;
 

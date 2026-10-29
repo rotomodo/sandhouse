@@ -1,0 +1,294 @@
+//! `/boards/<id>/…`: inside a board. Plane's project sidebar crossed with a
+//! Discord server's channel list, down the left beside the rail (see
+//! `ui::shell`), and whatever's open filling the rest:
+//!
+//! - `/boards/<id>`: the overview (`overview.rs`): members, requests, and
+//!   cards to the rest, ending with a + for a new project space.
+//! - `/boards/<id>/settings`: members' roles (`settings.rs`).
+//! - `/boards/<id>/meetings`: meetings on now and coming up
+//!   (`meetings.rs`).
+//! - `/boards/<id>/c/<channel>`: a text channel (`channel.rs`).
+//! - `/boards/<id>/v/<channel>`: a voice channel (`voice.rs`), presence
+//!   only for now.
+//! - `/boards/<id>/s/<space>`: a project space (`space.rs`): pages
+//!   (`pages_space.rs`), a todo board (`work_items/`, with
+//!   `/items/<number>` one item, `work_item.rs`), a wiki (`wiki.rs`) or a
+//!   study space (`study/`). `/pages/<id>` is any space's page, to read
+//!   and edit (`page.rs`), and `/pages/<id>/history` its history
+//!   (`history.rs`). New spaces, and a space's settings, are a dialog
+//!   (`space_dialog.rs`).
+//! - `/boards/<id>/trash`: spaces, pages, work items and decks in the
+//!   trash (`trash.rs`).
+//!
+//! Spaces and pages in the side panel, and work items in their list or
+//! kanban, drag into place, and any of them can be dragged onto the Trash
+//! at the bottom of the side panel. What's being dragged, and where it
+//! would land, are shared (`BoardCtx::drag`, `BoardCtx::target`), since a
+//! drag starts in one half of the screen and can end in the other.
+//!
+//! What a member may do is their role (`Board::role`): viewers get no
+//! + buttons and can't drag, and only editors and up get the Trash.
+//!
+//! The board and its side panel's contents (`BoardNav`) are loaded once by
+//! the layout and shared (`BoardCtx`), so moving between channels, items and
+//! pages doesn't reload them; who's in voice and who's active (the faces
+//! in the top bar, `bar.rs`) are refetched every so often, since there's
+//! no push yet. Non-members only ever get the overview, with
+//! Ask to join.
+//!
+//! On phones there's no room for both: the overview shows the side panel
+//! above it, and everything else fills the screen with a way back
+//! (`PaneHeader`).
+//!
+//! Here: the layout, which loads the board and lays out its frame, and
+//! `PaneHeader`. The rest of the frame is split up:
+//!
+//! - `ctx.rs`: `BoardCtx`, what everything inside the board shares, and
+//!   what's being dragged (`Drag`) and where to (`DropTarget`).
+//! - `dnd.rs`: dragging and dropping: starting a drag, the drop targets
+//!   (`DropArea`), and where dropped pages and spaces land.
+//! - `sidebar/`: the side panel: channels, spaces and their page trees,
+//!   the Trash, the voice bar and the board switcher.
+
+use dioxus::prelude::*;
+use uuid::Uuid;
+
+mod app;
+mod bar;
+mod channel;
+mod ctx;
+mod diagram;
+mod dnd;
+mod history;
+mod meetings;
+mod overview;
+mod page;
+mod page_actions;
+mod pages_space;
+mod settings;
+mod sidebar;
+mod slides;
+mod space;
+mod space_dialog;
+mod study;
+mod trash;
+mod voice;
+mod wiki;
+mod work_item;
+mod work_items;
+
+pub use channel::TextChannel;
+pub use diagram::DiagramPage;
+pub use history::History;
+pub use meetings::MeetingsPage;
+pub use overview::BoardPage;
+pub use page::PageView;
+pub use settings::BoardSettingsPage;
+pub use slides::{PresentPage, PresentationPage};
+pub use space::{LegacyItems, LegacyPages, SpacePage};
+pub use study::{DeckPage, DeckQuiz, DeckStudy};
+pub use trash::Trash;
+pub use voice::VoiceChannel;
+pub use wiki::WikiReader;
+pub use work_item::WorkItemPage;
+
+pub(crate) use ctx::{BoardCtx, new_page, use_board};
+
+use bar::BoardTopBar;
+use overview::BoardView;
+use sidebar::BoardSidebar;
+use space_dialog::SpaceDialog;
+
+use models::{
+    board::{Board, BoardBackground, BoardNav},
+    gateway::Topic,
+};
+use crate::{
+    Route,
+    components::{
+        Footer, InboxLinks, LoadError, Loading, Missing, TopBar,
+        icon::{self, Icon},
+        not_found,
+    },
+    error_text,
+    gateway::use_topic,
+    keyed,
+    shell::use_my_boards,
+    swipes::use_phone_nav,
+    voice::use_voice,
+};
+
+/// How often the side panel checks who's in voice (and for new channels
+/// and pages), and the top bar who's active, in milliseconds, gateway or
+/// not. Well inside `ACTIVE_TIMEOUT_SECS`, since fetching is what keeps you
+/// active.
+const NAV_POLL_MS: u32 = 10_000;
+
+#[component]
+pub fn BoardLayout(id: Uuid) -> Element {
+    // Its own boundary, so the rail stays up while another board loads.
+    rsx! {
+        SuspenseBoundary {
+            fallback: |_| rsx! {
+                TopBar {}
+                Loading {}
+            },
+            BoardLoader { id }
+        }
+    }
+}
+
+/// Loads the board at `id`, and again when you move to another one.
+///
+/// One loader for every board, kept as you move between them: a new loader
+/// per board (keyed) is swapped in while it suspends, which Dioxus doesn't
+/// handle (it loses track of the old board's nodes, and its top bar stays
+/// on the page). Instead the future reloads with `id`, and the board's own
+/// frame is keyed on the board (see `keyed`), so a new board gets a fresh
+/// frame and context once it has loaded, not the old board's.
+#[component]
+fn BoardLoader(id: Uuid) -> Element {
+    // Rendered on the server, so a shared link arrives filled in.
+    let loaded = use_server_future(use_reactive!(|id| async move {
+        let board = api::boards::get_board(id)
+            .await
+            .map_err(not_found)?;
+        let nav = match board.membership.is_member() {
+            true => Some(api::boards::board_nav(id).await.map_err(|err| (false, error_text(&err)))?),
+            false => None,
+        };
+        Ok::<_, (bool, String)>((board, nav))
+    }))?;
+
+    // Members get the board's own top bar (`BoardFrame`); everyone else the
+    // usual one. Right after a move the last board's data is still here for
+    // a render, so only a board that matches the address is shown.
+    match &*loaded.read() {
+        Some(Ok((board, Some(nav)))) if board.id == id => keyed(rsx! {
+            BoardFrame { key: "{board.id}", board: board.clone(), nav: nav.clone() }
+        }),
+        // The key on the first node keys all three.
+        Some(Ok((board, None))) if board.id == id => keyed(rsx! {
+            TopBar { key: "{board.id}" }
+            main { class: "board-page", BoardView { board: board.clone() } }
+            Footer {}
+        }),
+        None | Some(Ok(_)) => rsx! {
+            TopBar {}
+            Loading {}
+        },
+        Some(Err((true, _))) => rsx! {
+            TopBar {}
+            Missing { title: "No such board · SandHouse" }
+            main { class: "board-page",
+                div { class: "feed-empty",
+                    p { "There's no board here. It may have been deleted." }
+                    Link { to: Route::discover(), "Back to the feed" }
+                }
+            }
+        },
+        Some(Err((_, err))) => rsx! {
+            TopBar {}
+            LoadError { what: "load this board", err }
+        },
+    }
+}
+
+/// A member's view: the side panel and what's open.
+#[component]
+fn BoardFrame(board: Board, nav: BoardNav) -> Element {
+    let board = use_signal(|| board);
+    let nav = use_signal(|| nav);
+    let drag = use_signal(|| None);
+    let target = use_signal(|| None);
+    let trashed = use_signal(|| 0);
+    let dialog = use_signal(|| (0, None));
+    let ctx = use_context_provider(|| BoardCtx { board, nav, drag, target, trashed, dialog });
+    let my_boards = use_my_boards();
+    let voice = use_voice();
+
+    // Opening it made it the board to come back to (see `get_board`), and
+    // opening a channel, space or page in it is where in it to come back to.
+    let id = board.peek().id;
+    use_effect(move || my_boards.visited(id));
+    let route = use_route::<Route>();
+    use_effect(use_reactive!(|route| {
+        if route.is_place() {
+            my_boards.placed(id, &route);
+        }
+    }));
+
+    // Who's in voice: straight after you join or leave, and when the
+    // gateway says for everyone else.
+    use_effect(move || {
+        let _ = voice.changed.read();
+        ctx.refresh_nav();
+    });
+    // Fetching the nav is also what keeps you active on the board, so it
+    // keeps its pace even while the gateway's connected (which only makes
+    // it sooner), rather than slowing to `SAFETY_POLL_MS`.
+    let news = use_topic(Topic::BoardNav(id));
+    use_future(move || async move {
+        loop {
+            news.changed_or_every(NAV_POLL_MS).await;
+            ctx.fetch_nav().await;
+        }
+    });
+
+    // On phones, the side panel over what's open, or what's open alone.
+    let view = if use_phone_nav().is_open() { "nav" } else { "pane" };
+    // The board's own accent and background (board_themes.css).
+    let look = board.read().look.clone();
+    let backdrop = match (look.background, &look.background_url) {
+        (BoardBackground::Image, Some(url)) => format!("--board-bg-image: url(\"{url}\");"),
+        _ => String::new(),
+    };
+
+    rsx! {
+        BoardTopBar {}
+        div {
+            class: "bw",
+            "data-view": view,
+            "data-board-theme": look.theme.slug(),
+            // Dragged over somewhere nothing can go: the drop targets stop
+            // their own events before they get here.
+            ondragover: move |_| ctx.aim(None),
+            BoardSidebar {}
+            SpaceDialog {}
+            main { class: "bw-main", "data-board-bg": look.background.slug(), style: "{backdrop}",
+                // Panes load their own data; while one does, only the pane
+                // waits, not the whole app (the root boundary blanks it all).
+                SuspenseBoundary {
+                    fallback: |_| rsx! {
+                        div { class: "bw-scroll", Loading {} }
+                    },
+                    Outlet::<Route> {}
+                }
+            }
+        }
+    }
+}
+
+/// The bar along the top of what's open, Plane style: where you are on the
+/// left (`children`, usually a few `span`s and links), actions on the right.
+/// On phones it's the only bar (the board's top bar and the Discover |
+/// Boards switch are hidden; see board.css), so it starts with a way to the
+/// board's nav (`PhoneNav`) and ends with Messages and the inbox. `phone`
+/// keeps it off wide screens, for pages that don't otherwise have one.
+#[component]
+pub(crate) fn PaneHeader(children: Element, actions: Option<Element>, #[props(default)] phone: bool) -> Element {
+    let nav = use_phone_nav();
+    rsx! {
+        header { class: if phone { "bw-head bw-head-phone" } else { "bw-head" },
+            button { class: "bw-back", r#type: "button", title: "The board's channels and spaces", "aria-label": "Open the board's nav",
+                onclick: move |_| nav.open(),
+                span { class: "bw-back-icon", Icon { paths: icon::CHEVRON_RIGHT, size: 18 } }
+            }
+            div { class: "bw-crumbs", {children} }
+            if let Some(actions) = actions {
+                div { class: "bw-actions", {actions} }
+            }
+            div { class: "bw-inbox", InboxLinks {} }
+        }
+    }
+}

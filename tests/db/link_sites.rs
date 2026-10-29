@@ -1,6 +1,6 @@
 //! `db::link_sites`: the cache of linked sites' icons.
 
-use ant::server::{db::link_sites, images::Encoded};
+use backend::{db::link_sites, images::Encoded};
 use sqlx::PgPool;
 
 fn domains(names: &[&str]) -> Vec<String> {

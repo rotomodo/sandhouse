@@ -2,14 +2,12 @@
 //! trash (with the shared `trash` tests), public wikis) and roles in `db::boards` (who joins as what, and
 //! who may change that).
 
-use ant::{
-    models::{
-        board::{Role, RoleRef},
-        space::SpaceKind,
-        work_item::{WorkItemInput, WorkItemState},
-    },
-    server::db::{boards, inbox, pages, spaces, spaces::Holder, users, work_items},
+use models::{
+    board::{Role, RoleRef},
+    space::SpaceKind,
+    work_item::{WorkItemInput, WorkItemState},
 };
+use backend::db::{boards, inbox, pages, spaces, spaces::Holder, users, work_items};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{ANYONE, trash::{Kind, new_space, trash_contract}, user};
@@ -74,7 +72,7 @@ async fn a_new_board_has_no_spaces_until_one_is_added(pool: PgPool) {
     // Moved: before another, then last.
     assert!(spaces::place(&pool, board, more.id, Some(todo.id)).await.unwrap());
     assert!(spaces::place(&pool, board, notes.id, None).await.unwrap());
-    let titles = |list: Vec<ant::models::space::Space>| list.into_iter().map(|space| space.title).collect::<Vec<_>>();
+    let titles = |list: Vec<models::space::Space>| list.into_iter().map(|space| space.title).collect::<Vec<_>>();
     assert_eq!(titles(spaces::list(&pool, board, ANYONE).await.unwrap()), ["More notes", "Sprint", "Guide", "Notes"]);
 
     // Renamed, and back to the kind's icon.
@@ -112,7 +110,7 @@ async fn what_goes_in_a_space_stays_on_its_board_and_kind(pool: PgPool) {
     let second = spaces::create(&pool, puzzle, SpaceKind::Todo, "Later", None, maya.id, false).await.unwrap();
     assert_eq!(work_items::create(&pool, puzzle, todo.id, maya.id, &input).await.unwrap(), Some(1));
     assert_eq!(work_items::create(&pool, puzzle, second.id, maya.id, &input).await.unwrap(), Some(2));
-    let numbers = |list: Vec<ant::models::work_item::WorkItem>| list.into_iter().map(|item| item.number).collect::<Vec<_>>();
+    let numbers = |list: Vec<models::work_item::WorkItem>| list.into_iter().map(|item| item.number).collect::<Vec<_>>();
     assert_eq!(numbers(work_items::list(&pool, puzzle, todo.id).await.unwrap()), [1]);
     assert_eq!(numbers(work_items::list(&pool, puzzle, second.id).await.unwrap()), [2]);
 }
@@ -273,7 +271,7 @@ async fn a_private_space_is_its_creators_alone(pool: PgPool) {
     let item = work_items::find(&pool, board, number).await.unwrap().unwrap();
 
     // Listed for jonah only; to everyone else it isn't there.
-    let titles = |list: Vec<ant::models::space::Space>| list.into_iter().map(|space| space.title).collect::<Vec<_>>();
+    let titles = |list: Vec<models::space::Space>| list.into_iter().map(|space| space.title).collect::<Vec<_>>();
     assert_eq!(titles(spaces::list(&pool, board, jonah.id).await.unwrap()), ["Group todo", "My notes", "My todo"]);
     assert_eq!(titles(spaces::list(&pool, board, maya.id).await.unwrap()), ["Group todo"]);
     assert_eq!(pages::list(&pool, board, jonah.id).await.unwrap().len(), 1);
@@ -289,7 +287,7 @@ async fn a_private_space_is_its_creators_alone(pool: PgPool) {
     assert_eq!(spaces::private_to(&pool, board, Holder::Space(shared.id)).await.unwrap(), None);
 
     // Nobody hears about work on a private todo board.
-    inbox::notify_members(&pool, board, ant::models::inbox::NoticeKind::WorkItem, jonah.id, Some(item.id)).await.unwrap();
+    inbox::notify_members(&pool, board, models::inbox::NoticeKind::WorkItem, jonah.id, Some(item.id)).await.unwrap();
     assert!(inbox::notices(&pool, maya.id, 10).await.unwrap().iter().all(|notice| notice.work_item.is_none()));
     // (Its trash is theirs too: see each kind's `trash` tests.)
 
@@ -311,7 +309,7 @@ async fn only_the_creator_makes_a_space_private_and_shares_it_again(pool: PgPool
     let input = WorkItemInput::new("Lab report".into(), WorkItemState::Todo);
     let number = work_items::create(&pool, board, todo.id, maya.id, &input).await.unwrap().unwrap();
     let item = work_items::find(&pool, board, number).await.unwrap().unwrap();
-    inbox::notify_members(&pool, board, ant::models::inbox::NoticeKind::WorkItem, maya.id, Some(item.id)).await.unwrap();
+    inbox::notify_members(&pool, board, models::inbox::NoticeKind::WorkItem, maya.id, Some(item.id)).await.unwrap();
     assert!(inbox::notices(&pool, jonah.id, 10).await.unwrap().iter().any(|notice| notice.work_item.is_some()));
 
     // Not jonah's to hide.

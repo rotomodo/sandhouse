@@ -1,9 +1,7 @@
 //! `db::conversations`: message requests, folders, and who can send.
 
-use ant::{
-    models::conversation::{ConversationSummary, Folder},
-    server::db::{conversations, friends},
-};
+use models::conversation::{ConversationSummary, Folder};
+use backend::db::{conversations, friends};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::user;

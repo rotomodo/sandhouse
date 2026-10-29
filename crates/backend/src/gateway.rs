@@ -1,0 +1,50 @@
+//! Who may hear about what over the gateway (`api::gateway`). A topic is
+//! checked when a client subscribes to it, the way reading what it names
+//! would be: a notice says nothing but "this changed", but even that isn't
+//! for anyone who couldn't look.
+
+use std::collections::HashSet;
+
+use models::gateway::{MAX_TOPICS, Topic};
+use uuid::Uuid;
+
+use crate::{
+    actions::{Actor, Need},
+    db::{self, spaces::Holder},
+    state::AppState,
+};
+
+/// The topics out of `wanted` that `me` may hear about: no repeats, at most
+/// `MAX_TOPICS`, in the order asked.
+pub async fn allowed(state: &AppState, me: Uuid, wanted: Vec<Topic>) -> Vec<Topic> {
+    let mut seen = HashSet::new();
+    let mut topics = Vec::new();
+    for topic in wanted {
+        if topics.len() == MAX_TOPICS {
+            break;
+        }
+        if seen.insert(topic) && may_hear(state, me, topic).await {
+            topics.push(topic);
+        }
+    }
+    topics
+}
+
+async fn may_hear(state: &AppState, me: Uuid, topic: Topic) -> bool {
+    let actor = Actor::checking(state, me);
+    match topic {
+        Topic::Inbox(user) => user == me,
+        Topic::Conversation(id) => db::conversations::is_member(&state.db, id, me).await.unwrap_or(false),
+        Topic::BoardNav(board) => actor.reach(board).await.is_ok(),
+        // Every member sees every channel.
+        Topic::Channel(id) => match db::channels::board_of(&state.db, id).await {
+            Ok(Some(board)) => actor.reach(board).await.is_ok(),
+            _ => false,
+        },
+        // Not someone else's private space.
+        Topic::Space(id) => match db::spaces::board_of(&state.db, id).await {
+            Ok(Some(board)) => actor.within(board, Holder::Space(id), Need::Read).await.is_ok(),
+            _ => false,
+        },
+    }
+}

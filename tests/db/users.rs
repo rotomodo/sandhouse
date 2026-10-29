@@ -1,10 +1,10 @@
 //! `db::users`: profiles, usernames and account deletion.
 
-use ant::server::db::{self, link_sites};
+use backend::db::{self, link_sites};
 use sqlx::PgPool;
 
 use crate::{post, space_of, user, without_username};
-use ant::models::{
+use models::{
     diagram::DiagramDoc,
     post::PostKind,
     slides::SlideDoc,

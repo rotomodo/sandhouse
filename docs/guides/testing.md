@@ -6,31 +6,37 @@ there too (see [CI and deploying](ci-and-deploy.md)).
 
 | Kind | Where | Needs | Run |
 |---|---|---|---|
-| Unit | `#[cfg(test)] mod tests` at the bottom of the file they test | Nothing | `cargo test` |
+| Unit | `#[cfg(test)] mod tests` at the bottom of the file they test | Nothing | `cargo test --workspace` |
 | Database | `tests/db/` | A Postgres to make throwaway databases in | see below |
 | MCP end to end | `tests/e2e/mcp.py` | A running server and the dev stack | see [MCP](mcp.md#testing-it-end-to-end) |
 | iOS app end to end | `tests/e2e/ios/` | The dev stack, a booted simulator, Maestro | see [iOS and macOS apps](native-apps.md#usage-tests) |
 
 ## Unit tests
 
-For anything that doesn't touch the database: validation in `src/models/`,
-parsing, image handling, ranking. They sit next to the code, so private
-helpers are testable too. Keep them free of I/O so plain `cargo test` works
-anywhere, with no database and no network.
+For anything that doesn't touch the database: validation in
+`crates/models/src/`, parsing, image handling, ranking. They sit next to the
+code, so private helpers are testable too. Keep them free of I/O so
+`cargo test --workspace` works anywhere, with no database and no network.
+
+Keep the `--workspace`: the repo root is a package of its own (`ant`, the
+app), so a bare `cargo test` there only tests that one and skips the tests
+in `crates/`. `cargo test -p ant-models` (or `ant-backend`, `ant-api`,
+`ant-ui`) tests one crate.
 
 ## Database tests
 
-For queries in `src/server/db/`: what they return, what they filter out,
-and who they let change what. sqlx's compile-time checks only prove a query
+For queries in `crates/backend/src/db/`: what they return, what they filter
+out, and who they let change what. sqlx's compile-time checks only prove a query
 is valid SQL with the right types; these prove it does the right thing.
 
 ```sh
-DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests
+DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests --test db
 ```
 
-That's the dev stack's Postgres (`./start.sh` must be up). Plain `cargo test`
-skips these: the `db` test target only builds with the `db-tests` feature.
-Add `--test db` to run only them, and a test name to run one:
+That's the dev stack's Postgres (`./start.sh` must be up). They're tests of
+the root `ant` package, importing `backend::…` and `models::…`, so they run
+from the repo root. Plain `cargo test` skips them: the `db` test target only
+builds with the `db-tests` feature. Add a test name to run one:
 `... cargo test --features db-tests --test db likes`.
 
 ### How they work
@@ -48,13 +54,15 @@ database is left behind for a look, and cleaned up on a later run.
 
 - `main.rs`: shared setup, like `user(&pool, "maya")` and
   `post(&pool, author, kind, title)`.
-- One module per `src/server/db/` module (`users.rs`, `posts.rs`, …).
-- `actions.rs`: the shared actions in `src/server/actions/` (see
+- One module per `crates/backend/src/db/` module (`users.rs`, `posts.rs`,
+  …).
+- `actions.rs`: the shared actions in `crates/backend/src/actions/` (see
   [Actions](actions.md)), for what they add on top of their queries: who
   may (an `Actor::app` or `Actor::mcp`, with a `Bearer` built by hand),
   and side effects like notices and revisions. Its `state(&pool)` is an
   `AppState` with nothing optional configured (no mail, Google or
-  embedding model).
+  embedding model), and a board-place check that takes any path as is
+  (the real one is the UI router's; see [Workspace](workspace.md)).
 
 ### The trash
 

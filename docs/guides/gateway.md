@@ -1,0 +1,86 @@
+# The gateway: telling clients what changed
+
+How a page learns that what it shows has changed, so it fetches it again at
+once instead of polling. Read this before making a page show something live,
+or adding a table a live page reads.
+
+## How it works
+
+```
+write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel","id":…}
+                                          │  (every server listens)
+                                          ▼
+                     backend::bus on each server ─▶ its gateway connections
+                                                         │  (only subscribed topics)
+                                                         ▼
+                     client: FromGateway::Changed { topic } ─▶ page fetches again
+```
+
+- **Topics** (`models::gateway::Topic`) name what a page shows: a channel's
+  messages, a conversation, a board's side panel (`BoardNav`), a space's
+  contents (work items, app data), a user's badges (`Inbox`).
+- **Events are hints, not data.** `Changed { topic }` means "fetch this
+  again", through the server functions the page already uses. A missed
+  event costs a delay, never wrong data. That's also why nothing is
+  replayed after a reconnect: the client just fetches everything it shows
+  once (`Resync` asks for the same).
+- **Triggers announce changes** (`migrations/…_change_notices.sql`), not
+  the code that writes. Every way in is covered (the app, MCP, background
+  jobs, cascades), and a notice only goes out once its transaction commits.
+  Only changes a page shows notify: not heartbeats, page bodies or
+  `updated_at`.
+- **The bus** (`backend::bus`) is one `LISTEN ant_changes` connection per
+  server, passed on to that server's gateway connections through a
+  broadcast channel. So a message sent through one server reaches clients
+  connected to any other, with nothing but postgres in between. If the
+  listening connection drops, or a slow connection falls behind, the
+  clients affected get `Resync`.
+- **The websocket** is `api::gateway::connect`, one per signed-in client.
+  The client sends `Subscribe { topics }` (the whole set, at most
+  `MAX_TOPICS`) and pings every `PING_SECS`. Each topic is checked when
+  subscribed to, the way reading it would be (`backend::gateway::allowed`):
+  members only, not someone else's private space, only your own badges.
+- **Pages still poll, slowly** (`SAFETY_POLL_MS`) while connected, and at
+  their old pace while not, so a page works the same with no gateway at
+  all. The board's nav keeps its 10-second pace either way: fetching it is
+  also how a member counts as active (`ACTIVE_TIMEOUT_SECS`).
+  How a page waits on a topic is in [UI building blocks](ui-building-blocks.md).
+
+## Making something live
+
+1. **Pick a topic**, or add one to `Topic` if nothing fits (a new `kind`;
+   keep it coarse: one per thing a page fetches as a whole).
+2. **Check who may hear it** in `backend::gateway::may_hear`: whatever the
+   server function that fetches it checks.
+3. **Add triggers** in a new migration for every table that feeds it,
+   calling `notify_changed('<kind>', <id>)` (it skips a NULL id). Fire only
+   on columns the page shows (`AFTER UPDATE … WHEN (OLD.x IS DISTINCT FROM
+   NEW.x)`), so a heartbeat or a timestamp doesn't wake every client.
+4. **Wait on it in the page** instead of a bare `sleep` loop
+   ([UI building blocks](ui-building-blocks.md)).
+5. **Test the trigger** in `tests/db/gateway.rs`: listen on
+   `bus::CHANNEL`, make the change, assert the topics heard (and that
+   writes the page doesn't show stay quiet).
+
+A table a live page reads that gains a column the page shows: check its
+trigger's `WHEN` lists the column.
+
+## What's not on it yet
+
+- **Voice calls and live presentations** still pass messages through each
+  server's memory (`backend::voice::VoiceHub`,
+  `backend::presenting::PresentHub`), so everyone in one call must be on
+  the same server: prod's proxy sends all their routes to one copy of the
+  app ([CI and deploying](ci-and-deploy.md#more-than-one-copy)). Moving
+  them onto the bus needs more than `NOTIFY`: a call's offers outgrow its
+  8000 bytes.
+- **The inbox's busy-channel dot** (`InboxCounts::inbox` counts busy
+  channels) isn't announced per member, as a message would have to notify
+  everyone on the board; it catches up on the safety poll.
+- **Being active, and dropping out of voice by timeout**, change nothing in
+  the database, so they show on the next nav fetch, not at once.
+- **Voice presence over the gateway**: being in a voice channel is still a
+  heartbeat (`voice_heartbeat`), and being active still a nav fetch. Both
+  could ride the gateway's connection instead.
+- The gateway runs inside the app for now. A separate `gateway` service
+  (its own binary and container) is step 4 of the system design.

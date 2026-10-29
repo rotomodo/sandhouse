@@ -1,15 +1,13 @@
 //! Personal access tokens for MCP clients (`db::api_tokens`), the board's
 //! MCP switch, and the searches MCP tools use.
 
-use ant::{
-    models::{
-        token::{NewToken, TokenAccess},
-        work_item::{WorkItemInput, WorkItemState},
-    },
-    server::{
-        auth::session::hash_token,
-        db::{api_tokens, boards, pages, work_items},
-    },
+use models::{
+    token::{NewToken, TokenAccess},
+    work_item::{WorkItemInput, WorkItemState},
+};
+use backend::{
+    auth::session::hash_token,
+    db::{api_tokens, boards, pages, work_items},
 };
 use sqlx::PgPool;
 

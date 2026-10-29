@@ -2,10 +2,8 @@
 //! sit beside: filters, the Verified student badge, the reminder and
 //! "Tell me when one joins".
 
-use ant::{
-    models::matching::{Ambition, Goal, Hours, MatchProfile, Member, Skill, Stage, filters::MatchFilters},
-    server::db,
-};
+use backend::db;
+use models::matching::{Ambition, Goal, Hours, MatchProfile, Member, Skill, Stage, filters::MatchFilters};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{user, without_username};

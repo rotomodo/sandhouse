@@ -1,14 +1,12 @@
 //! `db::sitemap`: the sitemap lists only what anyone may open without
 //! signing in, so it never sends a search engine to a "not here" page.
 
-use ant::{
-    models::{
-        board::{JoinPolicy, Visibility},
-        post::{PostKind, PostStatus},
-        space::SpaceKind,
-    },
-    server::db::{boards, pages, posts, sitemap, spaces},
+use models::{
+    board::{JoinPolicy, Visibility},
+    post::{PostKind, PostStatus},
+    space::SpaceKind,
 };
+use backend::db::{boards, pages, posts, sitemap, spaces};
 use sqlx::PgPool;
 
 use crate::{post, user};

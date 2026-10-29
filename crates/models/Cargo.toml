@@ -1,0 +1,24 @@
+[package]
+name = "ant-models"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+# Types that cross the wire between the server and its clients. Compiles to
+# wasm, so nothing server-only unless behind `server`.
+
+[features]
+# sqlx derives, so the server can read and write these straight from
+# postgres.
+server = ["dep:sqlx", "dep:serde_json"]
+
+[dependencies]
+chrono.workspace = true
+pulldown-cmark.workspace = true
+serde.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+serde_json = { workspace = true, optional = true }
+sqlx = { workspace = true, optional = true }

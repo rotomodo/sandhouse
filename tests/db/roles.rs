@@ -2,13 +2,11 @@
 //! board changing them), the board's own roles, and the queries that ask
 //! the database what someone may do (`board_member_permissions()`).
 
-use ant::{
-    models::{
-        board::{CustomRoleInput, Permission, Permissions, Role, RoleRef},
-        inbox::NoticeKind,
-    },
-    server::db::{self, boards, boards::RoleWrite},
+use models::{
+    board::{CustomRoleInput, Permission, Permissions, Role, RoleRef},
+    inbox::NoticeKind,
 };
+use backend::db::{self, boards, boards::RoleWrite};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::user;

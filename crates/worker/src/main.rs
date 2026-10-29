@@ -1,0 +1,31 @@
+//! `ant-worker`: runs the background jobs (`backend::jobs`: embeddings,
+//! meeting reminders, match emails, pruning) and nothing else.
+//!
+//! The app runs them too unless it's started with `JOBS=off`; either way
+//! only one process at a time does, so this is safe next to apps that
+//! still take part. In production, running the app with `JOBS=off` next to
+//! one of these keeps the embedding model's batches off the instances that
+//! answer requests.
+//!
+//! Needs `DATABASE_URL`, and `EMBED_MODEL_DIR` for the embeddings (without
+//! it, everything but those). The match emails need the app's email
+//! settings (`SMTP_*`) and `PUBLIC_URL` too; without them, they're skipped. It doesn't apply migrations: the app does,
+//! and until it has, the jobs log errors and retry.
+
+fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "ant=debug,info".into()),
+        )
+        .init();
+
+    // One thread is plenty: the jobs mostly wait on postgres, and the model
+    // runs on tokio's blocking threads.
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    runtime.block_on(async {
+        let db = backend::connect()?;
+        let embedder = backend::embed::Embedder::from_env().await;
+        backend::jobs::run(db, embedder).await;
+        Ok(())
+    })
+}

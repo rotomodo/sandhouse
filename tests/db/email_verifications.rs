@@ -1,6 +1,6 @@
 //! `db::email_verifications`: verification links.
 
-use ant::server::db;
+use backend::db;
 use sqlx::PgPool;
 
 use crate::user;
