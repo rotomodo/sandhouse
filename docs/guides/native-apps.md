@@ -28,11 +28,13 @@ it off and dx builds one anyway, harmlessly.
 | iOS simulator, live | `dx serve --ios --fullstack=false` |
 | macOS window, live | `dx serve --desktop --fullstack=false` |
 | macOS `.app` + `.dmg` | `dx bundle --macos --release --fullstack=false` |
-| Compile check only | `cargo clippy --no-default-features --features desktop` |
-| Native unit tests | `cargo test --no-default-features --features desktop,server --lib native` |
+| Compile check only | `cargo clippy -p ant -p ant-ui -p ant-api -p ant-models --no-default-features --features desktop` |
+| Native unit tests | `cargo test -p ant-ui --no-default-features --features desktop,server --lib native` |
 
-(The `server` feature in the test command is only so the other unit
-tests in the crate compile; it isn't used.)
+The checks name the crates that go into the app (`-p …`): with the whole
+workspace, `backend` would build too, and it's server only. (The `server`
+feature in the test command is only so the other unit tests in `ui`
+compile; it isn't used.)
 
 Output lands in `target/dx/ant/`. The bundle is named after the crate
 (`Ant.app`); the name people see is "SandHouse", from `Dioxus.toml`.
@@ -70,7 +72,7 @@ dev database container afterwards. Screenshots and a JUnit report land in
 
 ## How it differs from the browser
 
-All of it is in `src/ui/native.rs`, behind the `native` feature.
+All of it is in `crates/ui/src/native.rs`, behind the `native` feature.
 
 - **Session.** The browser keeps the `ant_session` cookie; the app keeps
   the token in the Keychain and attaches it to every server function call

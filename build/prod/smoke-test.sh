@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Smoke tests a prod image: starts it against an empty, throwaway Postgres
 # and checks that migrations apply, /api/health answers 200, pages render,
-# and the stylesheets and wasm bundle are served. CI runs it before pushing
+# the stylesheets and wasm bundle are served, and the worker (ant-worker)
+# starts and takes the background jobs. CI runs it before pushing
 # an image; it works locally too, after building one as build/prod/Dockerfile
 # says:
 #
@@ -23,8 +24,10 @@ cleanup() {
     if [ "$status" -ne 0 ]; then
         echo "---- app logs ----"
         docker logs "$NAME-app" 2>&1 | tail -100 || true
+        echo "---- worker logs ----"
+        docker logs "$NAME-worker" 2>&1 | tail -50 || true
     fi
-    docker rm -f "$NAME-app" "$NAME-db" >/dev/null 2>&1 || true
+    docker rm -f "$NAME-app" "$NAME-worker" "$NAME-db" >/dev/null 2>&1 || true
     docker network rm "$NAME" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -43,10 +46,13 @@ for i in $(seq 60); do
     sleep 1
 done
 
+DB="postgres://ant:ant@$NAME-db:5432/ant"
+
+# JOBS=off, as prod runs it, so the worker below gets the jobs.
 log "starting $IMAGE"
 docker run -d --name "$NAME-app" --network "$NAME" \
     -p "127.0.0.1:$PORT:8080" \
-    -e DATABASE_URL="postgres://ant:ant@$NAME-db:5432/ant" \
+    -e DATABASE_URL="$DB" -e JOBS=off \
     "$IMAGE" >/dev/null
 
 for i in $(seq 90); do
@@ -77,5 +83,19 @@ expect "$css" text/css
 wasm="$(docker exec "$NAME-app" find /app/public -name '*.wasm' | head -1 || true)"
 [ -n "$wasm" ] || fail "no .wasm under /app/public in the image"
 expect "${wasm#/app/public}" application/wasm
+
+# The worker serves nothing; it should take the jobs' lock once it has
+# loaded the embedding model.
+log "starting the worker"
+docker run -d --name "$NAME-worker" --network "$NAME" --no-healthcheck \
+    -e DATABASE_URL="$DB" \
+    "$IMAGE" /app/ant-worker >/dev/null
+for i in $(seq 60); do
+    docker logs "$NAME-worker" 2>&1 | grep -q "running the background jobs" && break
+    [ "$(docker inspect -f '{{.State.Running}}' "$NAME-worker")" = true ] || fail "the worker exited"
+    [ "$i" = 60 ] && fail "the worker never took the background jobs"
+    sleep 1
+done
+log "ok  ant-worker runs the background jobs"
 
 log "passed"

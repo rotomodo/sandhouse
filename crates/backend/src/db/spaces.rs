@@ -1,0 +1,395 @@
+//! A board's project spaces. Callers check the person is on the board and
+//! may do what they ask (see `api::boards::ensure_can`); spaces are found
+//! by board and id, so one board's can't be reached through another's.
+//!
+//! A space in the trash takes everything in it along, without marking any
+//! of it: its pages, work items and decks just stop showing (the queries
+//! that list them skip trashed spaces), and come back with it. Deleting it
+//! for good deletes them too.
+//!
+//! A private space (`private_to`) is its creator's alone: the queries that
+//! list across a board take the `viewer` and leave out other people's, and
+//! callers check one before reaching into it (`private_to`, with
+//! `api::spaces::ensure_in`).
+
+use chrono::{DateTime, Utc};
+use sqlx::{PgPool, types::Uuid};
+
+use models::{
+    order::insert_before,
+    page::PageSummary,
+    space::{PublicWiki, Space, SpaceKind, TrashedSpace},
+    user::PublicUser,
+};
+use super::{Affects, boards::lock_board, trash::trash_ops};
+
+/// Builds a `Space` from a row with its columns and `count`. Each `query!`
+/// has its own row type, hence a macro.
+macro_rules! space {
+    ($row:expr) => {{
+        let row = $row;
+        Space {
+            id: row.id,
+            board_id: row.board_id,
+            kind: row.kind,
+            title: row.title,
+            emoji: row.emoji,
+            is_public: row.is_public,
+            private: row.private_to.is_some(),
+            created_by: row.created_by,
+            count: row.count,
+        }
+    }};
+}
+
+/// The board's spaces `viewer` can see (shared ones and their own private
+/// ones), but those in the trash, in their order, each with how much is in
+/// it.
+pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Space>> {
+    let rows = sqlx::query!(
+        r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public,
+                  s.private_to, s.created_by,
+                  CASE s.kind
+                      WHEN 'todo' THEN (SELECT count(*) FROM work_items w
+                                        WHERE w.space_id = s.id AND w.trashed_at IS NULL
+                                          AND w.state NOT IN ('done', 'cancelled'))
+                      WHEN 'study' THEN (SELECT count(*) FROM study_decks d
+                                         WHERE d.space_id = s.id AND d.trashed_at IS NULL)
+                      WHEN 'diagram' THEN (SELECT count(*) FROM diagrams g
+                                           WHERE g.space_id = s.id AND g.trashed_at IS NULL)
+                      WHEN 'slides' THEN (SELECT count(*) FROM presentations p
+                                          WHERE p.space_id = s.id AND p.trashed_at IS NULL)
+                      WHEN 'app' THEN (SELECT count(*) FROM space_apps a WHERE a.space_id = s.id)
+                      ELSE (SELECT count(*) FROM board_pages p WHERE p.space_id = s.id AND p.trashed_at IS NULL)
+                  END AS "count!"
+           FROM spaces s
+           WHERE s.board_id = $1 AND s.trashed_at IS NULL AND (s.private_to IS NULL OR s.private_to = $2)
+           ORDER BY s.position, s.created_at, s.id"#,
+        board,
+        viewer,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|row| space!(row)).collect())
+}
+
+/// A space on the board, with when it went in the trash if it's there.
+/// Private or not: callers check (`private_to`).
+/// The board a space is on, if there's such a space: for checks that start
+/// from the space alone (the gateway's).
+pub async fn board_of(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar!("SELECT board_id FROM spaces WHERE id = $1", id).fetch_optional(db).await
+}
+
+pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<(Space, Option<DateTime<Utc>>)>> {
+    let row = sqlx::query!(
+        r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public, s.trashed_at,
+                  s.private_to, s.created_by, 0::bigint AS "count!"
+           FROM spaces s WHERE s.board_id = $1 AND s.id = $2"#,
+        board,
+        id,
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|row| {
+        let trashed_at = row.trashed_at;
+        (space!(row), trashed_at)
+    }))
+}
+
+/// Adds a space after the others, private to `by` if `private`. Already
+/// validated.
+pub async fn create(
+    db: &PgPool,
+    board: Uuid,
+    kind: SpaceKind,
+    title: &str,
+    emoji: Option<&str>,
+    by: Uuid,
+    private: bool,
+) -> sqlx::Result<Space> {
+    let row = sqlx::query!(
+        r#"INSERT INTO spaces (board_id, kind, title, emoji, created_by, private_to, position)
+           VALUES ($1, $2, $3, $4, $5, $6,
+                   (SELECT COALESCE(max(position), -1) + 1 FROM spaces WHERE board_id = $1))
+           RETURNING id, board_id, kind AS "kind: SpaceKind", title, emoji, is_public, private_to, created_by,
+                     0::bigint AS "count!""#,
+        board,
+        kind as SpaceKind,
+        title,
+        emoji,
+        by,
+        private.then_some(by),
+    )
+    .fetch_one(db)
+    .await?;
+    Ok(space!(row))
+}
+
+/// A new title and emoji (`None` for the kind's icon). False if there's no
+/// such space, or it's in the trash. Already validated.
+pub async fn update(db: &PgPool, board: Uuid, id: Uuid, title: &str, emoji: Option<&str>) -> sqlx::Result<bool> {
+    sqlx::query!(
+        "UPDATE spaces SET title = $3, emoji = $4
+         WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL",
+        board,
+        id,
+        title,
+        emoji,
+    )
+    .one(db)
+    .await
+}
+
+/// Makes a wiki readable by anyone with the link, or members only again.
+/// False if there's no such wiki, it's in the trash, or it's private.
+pub async fn set_public(db: &PgPool, board: Uuid, id: Uuid, public: bool) -> sqlx::Result<bool> {
+    sqlx::query!(
+        "UPDATE spaces SET is_public = $3
+         WHERE board_id = $1 AND id = $2 AND kind = 'wiki' AND trashed_at IS NULL AND private_to IS NULL",
+        board,
+        id,
+        public,
+    )
+    .one(db)
+    .await
+}
+
+/// Makes a shared space private to `by`, who must have created it (and
+/// unpublishes it, if it's a public wiki), or shares one that's private to
+/// them with the board. False if there's no such space of theirs out of the
+/// trash, or it's that way already.
+pub async fn set_private(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, private: bool) -> sqlx::Result<bool> {
+    let result = if private {
+        let result = sqlx::query!(
+            "UPDATE spaces SET private_to = $3, is_public = false
+             WHERE board_id = $1 AND id = $2 AND created_by = $3 AND private_to IS NULL AND trashed_at IS NULL",
+            board,
+            id,
+            by,
+        )
+        .execute(db)
+        .await?;
+        if result.rows_affected() == 0 {
+            return Ok(false);
+        }
+        // Nobody else's inbox goes on naming its work items.
+        sqlx::query!(
+            "DELETE FROM notifications n USING work_items w
+             WHERE n.work_item_id = w.id AND w.space_id = $1 AND n.user_id <> $2",
+            id,
+            by,
+        )
+        .execute(db)
+        .await?;
+        result
+    } else {
+        sqlx::query!(
+            "UPDATE spaces SET private_to = NULL
+             WHERE board_id = $1 AND id = $2 AND private_to = $3 AND trashed_at IS NULL",
+            board,
+            id,
+            by,
+        )
+        .execute(db)
+        .await?
+    };
+    Ok(result.rows_affected() == 1)
+}
+
+/// Something that sits in a space, to find which.
+#[derive(Clone, Copy, Debug)]
+pub enum Holder {
+    Space(Uuid),
+    Page(Uuid),
+    /// By its number on the board.
+    WorkItem(i32),
+    Deck(Uuid),
+    Card(Uuid),
+    Diagram(Uuid),
+    Presentation(Uuid),
+}
+
+/// Who the space holding `thing` is private to; `None` if it's shared, or
+/// there's no such thing on the board.
+pub async fn private_to(db: &PgPool, board: Uuid, thing: Holder) -> sqlx::Result<Option<Uuid>> {
+    let owner = match thing {
+        Holder::Space(id) => {
+            sqlx::query_scalar!("SELECT private_to FROM spaces WHERE board_id = $1 AND id = $2", board, id)
+                .fetch_optional(db)
+                .await?
+        }
+        Holder::Page(id) => {
+            sqlx::query_scalar!(
+                "SELECT s.private_to FROM board_pages p JOIN spaces s ON s.id = p.space_id
+                 WHERE p.board_id = $1 AND p.id = $2",
+                board,
+                id,
+            )
+            .fetch_optional(db)
+            .await?
+        }
+        Holder::WorkItem(number) => {
+            sqlx::query_scalar!(
+                "SELECT s.private_to FROM work_items w JOIN spaces s ON s.id = w.space_id
+                 WHERE w.board_id = $1 AND w.number = $2",
+                board,
+                number,
+            )
+            .fetch_optional(db)
+            .await?
+        }
+        Holder::Deck(id) => {
+            sqlx::query_scalar!(
+                "SELECT s.private_to FROM study_decks d JOIN spaces s ON s.id = d.space_id
+                 WHERE d.board_id = $1 AND d.id = $2",
+                board,
+                id,
+            )
+            .fetch_optional(db)
+            .await?
+        }
+        Holder::Card(id) => {
+            sqlx::query_scalar!(
+                "SELECT s.private_to FROM study_cards c
+                 JOIN study_decks d ON d.id = c.deck_id
+                 JOIN spaces s ON s.id = d.space_id
+                 WHERE d.board_id = $1 AND c.id = $2",
+                board,
+                id,
+            )
+            .fetch_optional(db)
+            .await?
+        }
+        Holder::Diagram(id) => {
+            sqlx::query_scalar!(
+                "SELECT s.private_to FROM diagrams g JOIN spaces s ON s.id = g.space_id
+                 WHERE g.board_id = $1 AND g.id = $2",
+                board,
+                id,
+            )
+            .fetch_optional(db)
+            .await?
+        }
+        Holder::Presentation(id) => {
+            sqlx::query_scalar!(
+                "SELECT s.private_to FROM presentations p JOIN spaces s ON s.id = p.space_id
+                 WHERE p.board_id = $1 AND p.id = $2",
+                board,
+                id,
+            )
+            .fetch_optional(db)
+            .await?
+        }
+    };
+    Ok(owner.flatten())
+}
+
+/// Moves a space just before space `before`, or last if that's `None` (or
+/// isn't there). False if there's no such space, or it's in the trash.
+pub async fn place(db: &PgPool, board: Uuid, id: Uuid, before: Option<Uuid>) -> sqlx::Result<bool> {
+    let mut tx = lock_board(db, board).await?;
+    let exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM spaces WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL) AS "exists!""#,
+        board,
+        id,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if !exists {
+        return Ok(false);
+    }
+    let mut order = sqlx::query_scalar!(
+        "SELECT id FROM spaces WHERE board_id = $1 AND id <> $2 AND trashed_at IS NULL
+         ORDER BY position, created_at, id",
+        board,
+        id,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    insert_before(&mut order, id, |other| Some(*other) == before);
+    sqlx::query!(
+        "UPDATE spaces s SET position = o.position::int
+         FROM unnest($2::uuid[]) WITH ORDINALITY AS o (id, position)
+         WHERE s.board_id = $1 AND s.id = o.id AND s.position <> o.position",
+        board,
+        &order,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+trash_ops! { "spaces", "id": Uuid;
+    /// Moves a space, and everything in it, to the trash. False if there's
+    /// no such space, or it's there already.
+    trash => pub trash;
+    /// Takes a space out of the trash, with everything in it. False if
+    /// there's no such space there.
+    restore => pub restore;
+    /// Deletes a space for good, with everything in it. Only from the
+    /// trash: false if there's no such space there.
+    delete => pub delete;
+}
+
+/// The spaces in the board's trash `viewer` can see, most recently trashed
+/// first.
+pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedSpace>> {
+    let rows = sqlx::query!(
+        r#"SELECT s.id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.trashed_at AS "trashed_at!",
+                  s.private_to IS NOT NULL AS "private!",
+                  u.id AS "u_id?", u.username AS "u_username?", u.avatar_url AS u_avatar_url
+           FROM spaces s
+           LEFT JOIN users u ON u.id = s.trashed_by
+           WHERE s.board_id = $1 AND s.trashed_at IS NOT NULL AND (s.private_to IS NULL OR s.private_to = $2)
+           ORDER BY s.trashed_at DESC, s.id"#,
+        board,
+        viewer,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| TrashedSpace {
+            id: row.id,
+            kind: row.kind,
+            title: row.title,
+            emoji: row.emoji,
+            private: row.private,
+            trashed_at: row.trashed_at,
+            trashed_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
+        })
+        .collect())
+}
+
+/// A wiki anyone may read: public, and neither it nor its board gone.
+/// `None` otherwise, whether or not it exists, so private ones can't be
+/// told from missing ones.
+pub async fn public_wiki(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicWiki>> {
+    let Some(row) = sqlx::query!(
+        r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public, b.name AS board_name,
+                  s.private_to, s.created_by, 0::bigint AS "count!"
+           FROM spaces s JOIN boards b ON b.id = s.board_id
+           WHERE s.id = $1 AND s.kind = 'wiki' AND s.is_public AND s.trashed_at IS NULL"#,
+        id,
+    )
+    .fetch_optional(db)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let board_name = row.board_name.clone();
+    let mut space = space!(row);
+    let pages = sqlx::query_as!(
+        PageSummary,
+        "SELECT id, space_id, parent_id, title, updated_at FROM board_pages
+         WHERE space_id = $1 AND trashed_at IS NULL
+         ORDER BY position, created_at, id",
+        id,
+    )
+    .fetch_all(db)
+    .await?;
+    space.count = pages.len() as i64;
+    Ok(Some(PublicWiki { space, board_name, pages }))
+}

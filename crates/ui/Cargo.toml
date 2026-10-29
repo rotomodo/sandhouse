@@ -1,0 +1,40 @@
+[package]
+name = "ant-ui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+# Components and pages: rendered on the server, hydrated in the browser, or
+# run in the native apps' web view. Talks to the server only through `api`;
+# never depends on `backend`. Its CSS, fonts and icons are in assets/ here,
+# since `asset!` only finds files inside its own crate.
+
+[features]
+web = ["dioxus/web", "dep:gloo-timers"]
+# Server-side rendering: data loaded on the server and handed to the
+# browser, real status codes for missing pages.
+server = ["dioxus/server", "api/server", "dep:serde_json"]
+# The iOS and macOS apps: timers, and the session token in the Keychain.
+native = ["dep:tokio", "dep:security-framework"]
+mobile = ["dioxus/mobile", "native"]
+desktop = ["dioxus/desktop", "native"]
+
+[dependencies]
+models = { package = "ant-models", path = "../models" }
+api = { package = "ant-api", path = "../api" }
+
+chrono.workspace = true
+dioxus.workspace = true
+futures-channel.workspace = true
+futures-util.workspace = true
+pulldown-cmark.workspace = true
+pulldown-latex.workspace = true
+serde.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+gloo-timers = { workspace = true, optional = true }
+security-framework = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }

@@ -1,16 +1,17 @@
 # Actions: one change, two ways in
 
 Most changes in a board can be made two ways: from the app, through a
-server function in `src/api/`, and by an assistant, through an MCP tool in
-`src/server/mcp/tools.rs`. Both do the work in one place,
-`src/server/actions/` (server only), so the access check, validation, `db`
-calls and side effects (revisions, notices) can't drift apart.
+server function in `crates/api/src/`, and by an assistant, through an MCP
+tool in `crates/backend/src/mcp/tools.rs`. Both do the work in one place,
+`crates/backend/src/actions/` (server only), so the access check,
+validation, `db` calls and side effects (revisions, notices) can't drift
+apart.
 
 | What | Where |
 |------|-------|
-| Who's asking, and may they (`Actor`, `Need`, `Via`) | `src/server/actions/actor.rs` |
-| `ActionError`, and how it becomes an HTTP status | `src/server/actions/mod.rs` |
-| The actions, one module per kind of thing | `src/server/actions/{spaces,pages,work_items,study,diagrams,slides,apps}.rs` |
+| Who's asking, and may they (`Actor`, `Need`, `Via`) | `crates/backend/src/actions/actor.rs` |
+| `ActionError`, and how it becomes an HTTP status | `crates/backend/src/actions/mod.rs` |
+| The actions, one module per kind of thing | `crates/backend/src/actions/{spaces,pages,work_items,study,diagrams,slides,apps}.rs` |
 
 ## Adding a change both the app and MCP make
 

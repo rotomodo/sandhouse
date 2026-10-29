@@ -1,0 +1,102 @@
+//! Confirming your email, before the things that wait on it (see
+//! `CurrentUser::require_verified`). The top bar's banner says so on every
+//! page; this is for the buttons that lead to one of those things, so they
+//! say it straight away rather than after a form is filled in.
+//!
+//! - `NewBoardLink`: "Start a board", which for an unconfirmed account
+//!   opens `VerifyEmailDialog` instead of going to `/boards/new`.
+//! - `VerifyEmailDialog`: the popover it opens, one per page (the shell's).
+//! - `VerifyEmailNote`: what both it and `/boards/new` itself say, with a
+//!   button to send the link again.
+
+use dioxus::prelude::*;
+
+use super::{ErrorLine, PopoverDialog, use_mutation};
+use models::user::User;
+use crate::{Route, error_text, shell::use_me};
+
+/// Ties the buttons to the dialog.
+const DIALOG: &str = "verify-email";
+
+/// The signed-in user, if their email is still unconfirmed. The shell's,
+/// loaded with the page, so the buttons arrive as what they'll be.
+fn use_unconfirmed() -> Option<User> {
+    use_me().filter(|user| !user.email_verified)
+}
+
+/// A link to `/boards/new`, or for an unconfirmed account a button opening
+/// `VerifyEmailDialog`. `title` doubles as its accessible name, for when
+/// `children` is only an icon.
+#[component]
+pub fn NewBoardLink(class: String, title: Option<String>, children: Element) -> Element {
+    if use_unconfirmed().is_some() {
+        return rsx! {
+            button {
+                class: "{class}",
+                r#type: "button",
+                title: title.clone(),
+                "aria-label": title,
+                "popovertarget": DIALOG,
+                {children}
+            }
+        };
+    }
+    rsx! {
+        Link { class, to: Route::NewBoard {}, title: title.clone(), "aria-label": title, {children} }
+    }
+}
+
+/// What the `NewBoardLink`s open. A `popover`, so it needs no wasm: the
+/// browser opens it, and closes it on Esc or a click outside. Nothing for
+/// confirmed accounts, whose links go straight through.
+#[component]
+pub fn VerifyEmailDialog() -> Element {
+    let Some(user) = use_unconfirmed() else {
+        return rsx! {};
+    };
+    rsx! {
+        PopoverDialog { id: DIALOG, class: "verify-dialog", title: "Confirm your email first",
+            VerifyEmailNote { email: user.email }
+        }
+    }
+}
+
+/// Why it's waiting, where the link went, and a way to get another.
+#[component]
+pub fn VerifyEmailNote(email: String) -> Element {
+    // Whether the last one went; why not is `send`'s error.
+    let mut sent = use_signal(|| false);
+    let send = use_mutation();
+
+    let resend = move |_| {
+        send.run_with(api::account::resend_verification(), move |()| sent.set(true), move |err| {
+            sent.set(false);
+            Some(error_text(&err))
+        });
+    };
+
+    rsx! {
+        div { class: "verify-note",
+            p { class: "contact-intro",
+                "Starting a board (and posting, messaging and joining boards) waits until you've confirmed your email. "
+                "Open the link we sent to "
+                strong { "{email}" }
+                "."
+            }
+            div { class: "contact-actions",
+                button {
+                    class: "button button-primary button-small",
+                    r#type: "button",
+                    disabled: send.busy(),
+                    onclick: resend,
+                    if send.busy() { "Sending…" } else { "Send the link again" }
+                }
+                Link { class: "button button-ghost button-small", to: Route::AccountInfo { notice: String::new() }, "Change your email" }
+            }
+            if sent() {
+                p { class: "form-saved", role: "status", "Sent. Check your inbox (and spam folder)." }
+            }
+            ErrorLine { error: send.error() }
+        }
+    }
+}

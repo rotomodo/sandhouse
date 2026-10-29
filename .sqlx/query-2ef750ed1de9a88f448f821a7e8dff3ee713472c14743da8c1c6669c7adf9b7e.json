@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO rate_limit_hits (bucket, key)\n           SELECT $1, $2\n           WHERE (SELECT count(*) FROM rate_limit_hits\n                  WHERE bucket = $1 AND key = $2 AND at > now() - interval '1 hour') < $3\n           RETURNING true AS \"allowed!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "allowed!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2ef750ed1de9a88f448f821a7e8dff3ee713472c14743da8c1c6669c7adf9b7e"
+}

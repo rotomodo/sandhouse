@@ -1,0 +1,109 @@
+# The workspace: which crate code goes in
+
+The app is a Cargo workspace. The repo root is the `ant` package, the one
+`dx` builds, and four library crates under `crates/` hold nearly all the
+code, with `worker`, a second binary, beside them. They're split so the browser build can't pull in server code by
+accident, and so a change to a page doesn't recompile the database layer.
+
+## The crates
+
+| Crate | Package | Path | What it holds | Builds for |
+|---|---|---|---|---|
+| `models` | `ant-models` | `crates/models/` | Wire types: what the server and the browser send each other, and their `validate` methods. | Server and wasm |
+| `backend` | `ant-backend` | `crates/backend/` | Everything only the server runs: `db`, `auth`, `actions`, `mcp`, `oauth`, `embed`, `mail`, `voice`, `jobs`, axum `routes`, `AppState`. | Server only |
+| `api` | `ant-api` | `crates/api/` | Server functions. On the server they run (calling into `backend`); in the browser they become fetches. | Server and wasm |
+| `ui` | `ant-ui` | `crates/ui/` | The router, pages and components, the help articles, and `assets/`. | Server, wasm and the native apps |
+| `worker` | `ant-worker` | `crates/worker/` | A binary that runs only the background jobs (`backend::jobs`), so production can keep them off the instances answering requests. | Server only |
+| `ant` | `ant` | the root | `src/main.rs`, and `src/site/`: the `/` redirect, `robots.txt` and `sitemap.xml`. | Everything |
+
+Code imports them by the short name (`models::board::Board`,
+`backend::db`); cargo commands take the package name (`-p ant-models`).
+
+## Where new code goes
+
+- **A type both sides see**: `models`. It compiles to wasm, so no sqlx,
+  tokio or axum in it; sqlx derives go behind its `server` feature
+  (`#[cfg_attr(feature = "server", …)]`).
+- **A query, or anything that touches the database, mail, sessions or
+  files**: `backend`. A change both the app and MCP make goes in
+  `backend::actions` ([Actions](actions.md)).
+- **Something the UI calls**: a server function in `api`, kept thin: check
+  who's asking, validate, call `backend`.
+- **A page or component**: `ui`. Images, fonts and CSS go in
+  `crates/ui/assets/`: `asset!` paths are relative to the crate that uses
+  them, so an asset outside `crates/ui/` can't be named from there.
+- **A plain axum route** (not a server function): `backend::routes`, unless
+  it needs the UI's router to know what's a page, as the `/` redirect and
+  the sitemap do. Those go in `src/site/`, the only place that sees both.
+
+## What may depend on what
+
+- `models` depends on none of ours.
+- `backend` depends on `models` only.
+- `api` depends on `models`, and on `backend` only with its `server`
+  feature.
+- `ui` depends on `models` and `api`, **never** on `backend`. That's what
+  keeps sqlx and axum out of the wasm build: a `ui` module can't reach for
+  `backend::db` and quietly pull the server into the browser.
+- `backend` and `api` **never** depend on `ui`. The server code would
+  otherwise rebuild on every change to a page, and `ui` already depends on
+  `api`, so it would be a cycle.
+- `ant`, the root, depends on all four (`backend` only with `server`).
+
+Server-only code lives in `backend`, or in `api`/`ui` behind that crate's
+own `server` feature.
+
+### When the server needs the router
+
+Some server code has to know whether a path is a page in a board: saving
+where someone is in a board (`api::boards`), and sending them back there
+from `/` (`src/site/home.rs`). Only the UI's router can say, and `api` and
+`backend` can't see it. So `src/main.rs`, which sees everything, puts the
+router's check (`ui::board_place`) into `AppState::site` (a
+`backend::state::Site`) when it builds it, and the server code calls it
+from there. The same goes for anything else the
+server needs from `ui`: the root passes it in; `backend` doesn't import it.
+
+## Features
+
+The root `ant` package keeps the features `dx` and the docs use: `web`,
+`server`, `mobile`, `desktop` (`native` is what both apps share) and
+`db-tests`. Each forwards to the crates that need it: `web` turns on
+`ui/web`; `server` turns on `ui/server` and `api/server` and pulls in
+`backend`; `mobile`, `desktop` and `native` turn on the same in `ui`. The
+crates pass them down again: `ui/server` turns on `api/server`, which pulls
+in `backend`, which always builds `models` with its `server` feature.
+`backend` has no features: it's only ever built for the server.
+
+Dependency versions, and the features every crate gets, are set once in
+the root `Cargo.toml`'s `[workspace.dependencies]`; a crate names what it
+uses with `dep.workspace = true`, adding `optional = true` or features of
+its own.
+
+A `#[cfg(feature = "server")]` checks the feature of the crate it's in, not
+the root's. So when a crate grows a feature-gated part, its feature has to
+be forwarded from the root, or that code silently isn't built.
+
+`dx` picks what to build from the root package's features: it looks for
+the one that turns on `dioxus/web`, `dioxus/server`, `dioxus/mobile` or
+`dioxus/desktop`. So those stay on the root's features, alongside the
+forwarding to `ui`. Run `dx serve` and `dx bundle` from the repo root.
+
+## Checking it on the host
+
+```sh
+cargo lint          # clippy, server build, every crate, tests included
+cargo lint-web      # clippy, browser build (ant, ui, api, models; wasm32)
+cargo test --workspace
+DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests --test db
+```
+
+`cargo lint` and `cargo lint-web` are aliases in `.cargo/config.toml`. A
+bare `cargo test` or `cargo clippy` at the root only covers the `ant`
+package, so keep `--workspace` (or the aliases). The native apps' check is
+in [iOS and macOS apps](native-apps.md).
+
+`migrations/`, `.sqlx/` and `tests/db/` stay at the repo root. The
+migrations are embedded by `backend` (`sqlx::migrate!("../../migrations")`,
+with `crates/backend/build.rs` rebuilding it when one is added); the query
+macros look for `.sqlx/` in the crate's directory, then the workspace root.

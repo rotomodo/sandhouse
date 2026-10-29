@@ -3,13 +3,11 @@
 //! trash (with the shared `trash` tests), keeping each board's to itself,
 //! and private spaces' presentations staying their owner's.
 
-use ant::{
-    models::{
-        slides::{Saved, Slide, SlideDoc, SlideLayout, SlideTheme},
-        space::SpaceKind,
-    },
-    server::db::{boards, presentations, spaces, spaces::Holder},
+use models::{
+    slides::{Saved, Slide, SlideDoc, SlideLayout, SlideTheme},
+    space::SpaceKind,
 };
+use backend::db::{boards, presentations, spaces, spaces::Holder};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{space_of, trash::{Kind, new_space, trash_contract}, user, ANYONE};

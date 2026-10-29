@@ -1,6 +1,7 @@
 //! `db::friends`: asking, accepting, and taking it back.
 
-use ant::{models::friend::Friendship, server::db::friends};
+use models::friend::Friendship;
+use backend::db::friends;
 use sqlx::PgPool;
 
 use crate::user;
@@ -63,7 +64,7 @@ async fn the_friends_page_splits_friends_from_requests(pool: PgPool) {
     friends::request(&pool, maya.id, leo.id).await.unwrap();
 
     let lists = friends::list(&pool, maya.id).await.unwrap();
-    let names = |list: &[ant::models::friend::Friend]| -> Vec<String> {
+    let names = |list: &[models::friend::Friend]| -> Vec<String> {
         list.iter().map(|friend| friend.user.display_name().to_owned()).collect()
     };
     // By name, ignoring case.

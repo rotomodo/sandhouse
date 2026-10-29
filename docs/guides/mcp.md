@@ -9,14 +9,14 @@ tools, adding one, and setting up each assistant. Board permissions are in
 
 | What | Where |
 |------|-------|
-| Endpoint, JSON-RPC, auth, origin check | `src/server/mcp/mod.rs` |
-| The tools: schemas, handlers | `src/server/mcp/tools.rs` |
-| Access checks, and the changes the app makes too | `src/server/actions/` ([Actions](actions.md)) |
-| Tokens (hash, list, revoke, authenticate) | `src/server/db/api_tokens.rs`, `src/models/token.rs`, `src/api/tokens.rs` |
+| Endpoint, JSON-RPC, auth, origin check | `crates/backend/src/mcp/mod.rs` |
+| The tools: schemas, handlers | `crates/backend/src/mcp/tools.rs` |
+| Access checks, and the changes the app makes too | `crates/backend/src/actions/` ([Actions](actions.md)) |
+| Tokens (hash, list, revoke, authenticate) | `crates/backend/src/db/api_tokens.rs`, `crates/models/src/token.rs`, `crates/api/src/tokens.rs` |
 | Making tokens | Account → Access tokens (`ui/pages/account/tokens.rs`, `/account/tokens`) |
 | The board's switch and who can use it | Board settings → MCP (`ui/pages/board/settings/mcp.rs`) |
 | Tables | `boards.mcp_enabled`, `api_tokens` (`migrations/20261025000005_mcp.sql`) |
-| OAuth: discovery, registration, sign-in, tokens | `src/server/oauth.rs`, `src/server/db/oauth.rs`, `models::oauth` |
+| OAuth: discovery, registration, sign-in, tokens | `crates/backend/src/oauth.rs`, `crates/backend/src/db/oauth.rs`, `models::oauth` |
 | The consent page, and connected apps | `ui/pages/oauth.rs` (`/oauth/consent/<id>`), Account → Access tokens |
 | OAuth tables | `oauth_clients`, `oauth_requests`, `oauth_grants`, `oauth_refresh_tokens`, `api_tokens.grant_id` (`migrations/20261026000001_oauth.sql`) |
 | Setup for each assistant, and the plugin | [Retomodo/sandhouse-mcp-server](https://github.com/Retomodo/sandhouse-mcp-server) |
@@ -80,7 +80,7 @@ written at most once a minute. Twenty live tokens per person.
 ## Who may do what
 
 A call goes through only if all of these allow it (`Actor` in
-`server::actions::actor`, which tools reach through `ctx.actor`,
+`backend::actions::actor`, which tools reach through `ctx.actor`,
 `ctx.board` and `ctx.within`):
 
 1. The token: its access (`write` for any change) and its boards.
@@ -148,7 +148,7 @@ in the app on purpose.
    [Testing](testing.md).
 4. The list above, and `TokenAccess::description` if what a token can do
    reads differently.
-5. The help article users read, `src/ui/pages/docs/assistant-access.md`
+5. The help article users read, `crates/ui/src/pages/docs/assistant-access.md`
    (its table of what assistants can do), and the skills in the plugin
    repository (below) if the tool changes how they should work.
 
@@ -156,7 +156,7 @@ in the app on purpose.
 
 Clients like Claude connect with the server's address alone: they sign the
 user in here and get tokens they renew themselves. It's OAuth 2.1 as the MCP
-spec has it, in `server::oauth` (whose header walks through the flow):
+spec has it, in `backend::oauth` (whose header walks through the flow):
 
 | Route | What it is |
 |---|---|
@@ -191,7 +191,8 @@ Things to keep true:
   here, never a redirect.
 - **Names are what the app says.** The consent page shows where it redirects
   beside the name, and warns when that's this computer.
-- **The consent page can't be framed** (`server::no_framing_oauth`), and its
+- **The consent page can't be framed** (`security_headers` in
+  `crates/backend/src/lib.rs`), and its
   form only takes posts from our own origin, signed in.
 - **Sign-in comes back.** `authorize` keeps its URL in the `ant_oauth_return`
   cookie for someone signed out; the sign-in routes go there next
@@ -250,13 +251,13 @@ the right thing.
 
 Users read how to set each assistant up, and what assistants may do, in the
 help centre: `/docs/connect-an-assistant` and `/docs/assistant-access`
-(`src/ui/pages/docs/`). Keep those in step with the repository's README.
+(`crates/ui/src/pages/docs/`). Keep those in step with the repository's README.
 
 What the server does for particular clients:
 
 - **ChatGPT's directory** checks the domain by fetching
   `/.well-known/openai-apps-challenge`; set `OPENAI_APPS_CHALLENGE` to the
-  token it gives (`server::oauth::openai_challenge`). Its review also checks
+  token it gives (`backend::oauth::openai_challenge`). Its review also checks
   each tool's `readOnlyHint`, `destructiveHint` and `openWorldHint`.
 - **Redirects** clients use, all allowed by the rules above: Claude
   `https://claude.ai/api/mcp/auth_callback`; ChatGPT

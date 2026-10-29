@@ -10,6 +10,10 @@ One folder per kind of doc, one file per topic. Add a folder only when a
 second doc of a new kind shows up.
 
 - `guides/`: step-by-step checklists for recurring changes.
+  - [The workspace](guides/workspace.md): the crates (`models`,
+    `backend`, `api`, `ui` and the root `ant`), which one new code goes
+    in, what may depend on what, how features are forwarded, and the
+    commands that check all of it.
   - [Model changes](guides/model-changes.md): adding or changing a table,
     column, enum or wire type, end to end.
   - [Testing](guides/testing.md): unit tests, and database tests against
@@ -25,8 +29,11 @@ second doc of a new kind shows up.
     tools, signing in with OAuth, access tokens, who may do what through
     it, adding a tool, and setting up each assistant.
   - [Actions](guides/actions.md): a change both the app and MCP make,
-    written once (`server::actions`) with a thin server function and MCP
+    written once (`backend::actions`) with a thin server function and MCP
     tool over it.
+  - [The gateway](guides/gateway.md): how pages hear that what they show
+    changed (topics, the triggers that announce changes, the bus between
+    servers, who may hear what), and how to make something live.
   - [Voice channels](guides/voice.md): how calls go browser to browser,
     what the server passes between them, relays, and trying it locally.
   - [Admins and moderation](guides/admin.md): making someone an admin,
@@ -44,7 +51,8 @@ second doc of a new kind shows up.
     stand on each.
   - [UI building blocks](guides/ui-building-blocks.md): calling the
     server from a button or form, asking first, loading and empty states,
-    popover dialogs: the shared pieces in `src/ui/components/`.
+    popover dialogs, keeping a page up to date (the gateway's topics): the
+    shared pieces in `crates/ui/src/components/` and `crates/ui/src/`.
 
 When you add a doc, link it here.
 
@@ -52,6 +60,6 @@ When you add a doc, link it here.
 
 These docs are for people working on SandHouse. Help for people *using*
 it, the help centre at `/docs`, is one Markdown file per article in
-`src/ui/pages/docs/`, listed in that folder's `mod.rs`. When a change
+`crates/ui/src/pages/docs/`, listed in that folder's `mod.rs`. When a change
 renames something users click, adds a setting, or changes what a role can
 do, fix the article it makes wrong in the same change.

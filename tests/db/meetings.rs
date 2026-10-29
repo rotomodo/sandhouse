@@ -1,14 +1,12 @@
 //! `db::meetings`: scheduling, repeats (and the clocks changing), answers
 //! per occurrence, "starting soon" reminders, cancelling and pruning.
 
-use ant::{
-    models::{
-        channel::ChannelKind,
-        inbox::NoticeKind,
-        meeting::{Answer, LOOKAHEAD_DAYS, MeetingInput, Repeat},
-    },
-    server::db::{boards, channels, inbox, meetings},
+use models::{
+    channel::ChannelKind,
+    inbox::NoticeKind,
+    meeting::{Answer, LOOKAHEAD_DAYS, MeetingInput, Repeat},
 };
+use backend::db::{boards, channels, inbox, meetings};
 use chrono::{DateTime, Duration, DurationRound, Utc};
 use sqlx::{PgPool, types::Uuid};
 

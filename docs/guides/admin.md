@@ -14,7 +14,7 @@ email is verified (by the emailed link, or by signing in with Google). Only
 someone who can open that inbox gets in; `ray@notrotomodo.com` and
 `ray@mail.rotomodo.com` don't match. It only ever grants: someone who leaves,
 or moves their account to another address, stays an admin until removed by
-hand (below). See `src/server/auth/admin_domain.rs`.
+hand (below). See `crates/backend/src/auth/admin_domain.rs`.
 
 **By hand**, for anyone else, set it in the database against their sign-in
 email:
@@ -28,7 +28,7 @@ docker exec ant_dev_db psql -U ant -d ant \
 In production, run the same `UPDATE` against the production database. They
 see **Admin** in the settings sidebar after their next page load, and the
 page is at `/admin`. Everyone else gets nothing there; the admin endpoints
-answer non-admins with 404 or `None` (see `src/api/admin.rs`).
+answer non-admins with 404 or `None` (see `crates/api/src/admin.rs`).
 
 To take it away, set `is_superuser = false` the same way. An account whose
 verified email is still at `ADMIN_EMAIL_DOMAIN` would get it straight back on

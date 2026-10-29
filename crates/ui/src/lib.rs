@@ -1,0 +1,499 @@
+//! The UI, rendered on the server and hydrated in the browser.
+
+use dioxus::prelude::*;
+
+mod components;
+mod gateway;
+mod history;
+mod local_time;
+#[cfg(feature = "native")]
+pub mod native;
+mod pages;
+mod panels;
+mod shell;
+mod swipes;
+mod voice;
+
+use models::account::Theme;
+use pages::{
+    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
+    DocsArticle, Feed,
+    FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
+    NewMessage, NewPost, NotFound, OAuthConsent, PageView, PresentPage, PresentationPage, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
+    ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
+};
+use shell::{Home, Shell};
+use uuid::Uuid;
+use components::TITLE;
+
+/// Every stylesheet, loaded once for the whole app rather than by the page
+/// that uses it, so client-side navigation never shows a page unstyled.
+/// Order matters only for `base.css`, which defines the color tokens.
+const STYLESHEETS: &[Asset] = &[
+    asset!("/assets/styles/base.css"),
+    asset!("/assets/styles/buttons.css"),
+    asset!("/assets/styles/forms.css"),
+    asset!("/assets/styles/avatar.css"),
+    asset!("/assets/styles/back_button.css"),
+    asset!("/assets/styles/board_tile.css"),
+    asset!("/assets/styles/shell.css"),
+    asset!("/assets/styles/link_icon.css"),
+    asset!("/assets/styles/brand.css"),
+    asset!("/assets/styles/dropdown.css"),
+    asset!("/assets/styles/search_box.css"),
+    asset!("/assets/styles/top_bar.css"),
+    asset!("/assets/styles/screen_bar.css"),
+    asset!("/assets/styles/tag_field.css"),
+    asset!("/assets/styles/footer.css"),
+    asset!("/assets/styles/post_card.css"),
+    asset!("/assets/styles/profile_card.css"),
+    asset!("/assets/styles/feed.css"),
+    asset!("/assets/styles/post_page.css"),
+    asset!("/assets/styles/auth.css"),
+    asset!("/assets/styles/safety.css"),
+    asset!("/assets/styles/account.css"),
+    asset!("/assets/styles/profile.css"),
+    asset!("/assets/styles/compose.css"),
+    asset!("/assets/styles/welcome.css"),
+    asset!("/assets/styles/messages.css"),
+    asset!("/assets/styles/inbox.css"),
+    asset!("/assets/styles/panels.css"),
+    asset!("/assets/styles/people.css"),
+    asset!("/assets/styles/board.css"),
+    asset!("/assets/styles/markdown.css"),
+    asset!("/assets/styles/editor.css"),
+    asset!("/assets/styles/channel.css"),
+    asset!("/assets/styles/work_items.css"),
+    asset!("/assets/styles/wiki.css"),
+    asset!("/assets/styles/wiki_reader.css"),
+    asset!("/assets/styles/study.css"),
+    asset!("/assets/styles/diagrams.css"),
+    asset!("/assets/styles/slides.css"),
+    asset!("/assets/styles/apps.css"),
+    asset!("/assets/styles/spaces.css"),
+    asset!("/assets/styles/board_settings.css"),
+    asset!("/assets/styles/board_themes.css"),
+    asset!("/assets/styles/meetings.css"),
+    asset!("/assets/styles/not_found.css"),
+    asset!("/assets/styles/privacy.css"),
+    asset!("/assets/styles/docs.css"),
+    // Last, to override the rest on paper.
+    asset!("/assets/styles/print.css"),
+];
+
+#[derive(Clone, Debug, PartialEq, Routable)]
+enum Route {
+    // Every page sits in the shell: the rail of your boards, or the phone
+    // switch (see `shell`).
+    #[layout(Shell)]
+        #[route("/")]
+        Home {},
+        #[route("/discover?:..query")]
+        Feed { query: FeedQuery },
+        // Write a post; `board` (an id) starts it about that board.
+        #[route("/post?:board")]
+        NewPost { board: String },
+        #[route("/p/:id")]
+        PostPage { id: Uuid },
+        #[route("/u/:handle")]
+        Profile { handle: String },
+        #[layout(AccountLayout)]
+            #[route("/account?:notice")]
+            Account { notice: String },
+            #[route("/account/info?:notice")]
+            AccountInfo { notice: String },
+            #[route("/account/preferences")]
+            Preferences {},
+            #[route("/account/tokens")]
+            AccessTokens {},
+        #[end_layout]
+        // Static segments before `:id`, so they aren't read as an id.
+        #[layout(MessagesLayout)]
+            #[route("/messages")]
+            Inbox {},
+            #[route("/messages/requests")]
+            Requests {},
+            #[route("/messages/new/:handle")]
+            NewMessage { handle: String },
+            #[route("/messages/:id")]
+            Thread { id: Uuid },
+        #[end_layout]
+        #[route("/admin")]
+        Admin {},
+        // Friends are in Messages now; this keeps old links working.
+        #[route("/friends")]
+        Friends {},
+        #[route("/inbox")]
+        InboxPage {},
+        #[route("/boards")]
+        Boards {},
+        #[route("/boards/new")]
+        NewBoard {},
+        // Inside a board: its side panel (channels and project spaces) and
+        // what's open next to it. Non-members only ever see the overview.
+        #[nest("/boards/:id")]
+            #[layout(BoardLayout)]
+                #[route("/")]
+                BoardPage { id: Uuid },
+                // The board's settings, for those whose role has
+                // something to change there; `tab` picks the section
+                // (`settings::Tab`), the first when empty.
+                #[route("/settings?:tab")]
+                BoardSettingsPage { id: Uuid, tab: String },
+                #[route("/c/:channel")]
+                TextChannel { id: Uuid, channel: Uuid },
+                #[route("/v/:channel")]
+                VoiceChannel { id: Uuid, channel: Uuid },
+                // What's on now and coming up, to schedule and answer.
+                #[route("/meetings")]
+                MeetingsPage { id: Uuid },
+                // A project space; what it shows depends on its kind. For
+                // todo boards, `layout` is "list" or "kanban"; anything
+                // else (usually nothing) is the one you last used.
+                #[route("/s/:space?:layout")]
+                SpacePage { id: Uuid, space: Uuid, layout: String },
+                // Where work items and pages were before spaces: to the
+                // board's first todo board or pages space.
+                #[route("/items?:layout")]
+                LegacyItems { id: Uuid, layout: String },
+                #[route("/items/:number")]
+                WorkItemPage { id: Uuid, number: i32 },
+                #[route("/pages")]
+                LegacyPages { id: Uuid },
+                // Everything in the trash: spaces, pages, work items, decks.
+                #[route("/trash")]
+                Trash { id: Uuid },
+                // A page of any space, to read and edit, and its history.
+                #[route("/pages/:page")]
+                PageView { id: Uuid, page: Uuid },
+                #[route("/pages/:page/history")]
+                History { id: Uuid, page: Uuid },
+                // A wiki's page, read like a docs site.
+                #[route("/wiki/:page")]
+                WikiReader { id: Uuid, page: Uuid },
+                // A study space's deck; studying it (`mode` "all", or
+                // anything else for what's due) and its quiz.
+                #[route("/decks/:deck")]
+                DeckPage { id: Uuid, deck: Uuid },
+                #[route("/decks/:deck/study?:mode")]
+                DeckStudy { id: Uuid, deck: Uuid, mode: String },
+                #[route("/decks/:deck/quiz")]
+                DeckQuiz { id: Uuid, deck: Uuid },
+                // A diagram space's diagram, to draw on.
+                #[route("/diagrams/:diagram")]
+                DiagramPage { id: Uuid, diagram: Uuid },
+                // A slide space's presentation, to edit; and presenting it:
+                // `view` "presenter" for the presenter's own window,
+                // "follow" for someone else's live presentation, anything
+                // else for the room. `slide` is where it starts.
+                #[route("/presentations/:presentation")]
+                PresentationPage { id: Uuid, presentation: Uuid },
+                #[route("/presentations/:presentation/present?:view&:slide")]
+                PresentPage { id: Uuid, presentation: Uuid, view: String, slide: String },
+            #[end_layout]
+        #[end_nest]
+        // A public wiki, for anyone with the link, signed in or not.
+        #[route("/w/:space")]
+        PublicWiki { space: Uuid },
+        #[route("/w/:space/:page")]
+        PublicWikiPage { space: Uuid, page: Uuid },
+        // The help centre: articles on how to use SandHouse (`pages::docs`).
+        #[route("/docs")]
+        Docs {},
+        #[route("/docs/:slug")]
+        DocsArticle { slug: String },
+        // What SandHouse is, for newcomers and search engines.
+        #[route("/about")]
+        About {},
+        #[route("/privacy")]
+        Privacy {},
+        #[route("/terms")]
+        Terms {},
+        #[route("/signin?:error")]
+        SignIn { error: String },
+        #[route("/signup?:error")]
+        SignUp { error: String },
+        // Where a new account lands; outside the shell, like signing up.
+        #[route("/welcome")]
+        Welcome {},
+        #[route("/forgot?:sent")]
+        ForgotPassword { sent: String },
+        #[route("/reset?:token&:error")]
+        ResetPassword { token: String, error: String },
+        // Where an app connecting over OAuth asks to work in your boards
+        // (`server::oauth`).
+        #[route("/oauth/consent/:id")]
+        OAuthConsent { id: Uuid },
+        #[route("/:..segments")]
+        NotFound { segments: Vec<String> },
+}
+
+impl Route {
+    /// Sign in, with no error to show.
+    fn sign_in() -> Self {
+        Route::SignIn { error: String::new() }
+    }
+
+    /// Discover, unfiltered.
+    fn discover() -> Self {
+        Route::Feed { query: FeedQuery::default() }
+    }
+
+    /// Whether this page is somewhere in a board worth coming back to: the
+    /// overview, a channel, a space, a page, a deck, a diagram or a
+    /// presentation. Not settings, the trash, history, a study session or
+    /// presenting.
+    /// Opening one records it (`MyBoardsState::placed`), and `/` and the
+    /// Boards switch go back to it.
+    fn is_place(&self) -> bool {
+        match self {
+            Route::BoardPage { .. }
+            | Route::TextChannel { .. }
+            | Route::VoiceChannel { .. }
+            | Route::MeetingsPage { .. }
+            | Route::SpacePage { .. }
+            | Route::WorkItemPage { .. }
+            | Route::PageView { .. }
+            | Route::WikiReader { .. }
+            | Route::DeckPage { .. }
+            | Route::DiagramPage { .. }
+            | Route::PresentationPage { .. } => true,
+            Route::BoardSettingsPage { .. }
+            | Route::LegacyItems { .. }
+            | Route::LegacyPages { .. }
+            | Route::Trash { .. }
+            | Route::History { .. }
+            | Route::DeckStudy { .. }
+            | Route::DeckQuiz { .. }
+            | Route::PresentPage { .. } => false,
+            _ => false,
+        }
+    }
+
+    /// The board a page is inside, if any.
+    fn board_id(&self) -> Option<Uuid> {
+        match *self {
+            Route::BoardPage { id }
+            | Route::BoardSettingsPage { id, .. }
+            | Route::TextChannel { id, .. }
+            | Route::VoiceChannel { id, .. }
+            | Route::MeetingsPage { id }
+            | Route::SpacePage { id, .. }
+            | Route::LegacyItems { id, .. }
+            | Route::WorkItemPage { id, .. }
+            | Route::LegacyPages { id }
+            | Route::Trash { id }
+            | Route::PageView { id, .. }
+            | Route::History { id, .. }
+            | Route::WikiReader { id, .. }
+            | Route::DeckPage { id, .. }
+            | Route::DeckStudy { id, .. }
+            | Route::DeckQuiz { id, .. }
+            | Route::DiagramPage { id, .. }
+            | Route::PresentationPage { id, .. }
+            | Route::PresentPage { id, .. } => Some(id),
+            _ => None,
+        }
+    }
+}
+
+/// The place in `board` that `path` is (see `Route::is_place`), as stored:
+/// `None` for anything else, so a stored place is always an app page in
+/// that board and never somewhere outside the site. The server checks what
+/// it's sent with this, and `/` checks again before redirecting there.
+pub fn board_place(board: Uuid, path: &str) -> Option<String> {
+    let route = path.parse::<Route>().ok()?;
+    (route.is_place() && route.board_id() == Some(board)).then(|| address(&route))
+}
+
+/// A route's address as its page gives it to search engines: without the
+/// empty `?` the router leaves on routes with an optional query.
+fn address(route: &Route) -> String {
+    let path = route.to_string();
+    path.strip_suffix('?').map(str::to_owned).unwrap_or(path)
+}
+
+/// The addresses of what anyone may read, for the sitemap
+/// (src/site/seo.rs, in the app). Made by the router like every link, so they're
+/// the same as the canonical address each of those pages gives.
+pub mod public_paths {
+    use uuid::Uuid;
+
+    use super::{FeedQuery, Route, address, pages::help_slugs};
+    use models::post::PostKind;
+
+    pub fn board(id: Uuid) -> String {
+        address(&Route::BoardPage { id })
+    }
+
+    pub fn post(id: Uuid) -> String {
+        address(&Route::PostPage { id })
+    }
+
+    /// Discover's posts of one kind.
+    pub fn kind(kind: PostKind) -> String {
+        address(&Route::Feed { query: FeedQuery { kind: Some(kind), ..FeedQuery::default() } })
+    }
+
+    pub fn wiki_page(space: Uuid, page: Uuid) -> String {
+        address(&Route::PublicWikiPage { space, page })
+    }
+
+    /// What's always there: Discover, the help centre and its articles,
+    /// About, the policies.
+    pub fn fixed() -> Vec<String> {
+        let mut paths = vec![address(&Route::discover()), address(&Route::Docs {})];
+        paths.extend(help_slugs().map(|slug| address(&Route::DocsArticle { slug: slug.to_owned() })));
+        paths.extend([address(&Route::About {}), address(&Route::Privacy {}), address(&Route::Terms {})]);
+        paths
+    }
+}
+
+/// Latin Modern Math (GUST Font License), as pulldown-latex suggests.
+const MATH_FONT: Asset = asset!("/assets/fonts/latinmodern-math.woff2");
+
+#[component]
+pub fn App() -> Element {
+    components::use_site_url_provider();
+    rsx! {
+        // Pages give their own description (`components::PageMeta`); one
+        // here would be a second.
+        document::Title { {TITLE} }
+        // The iOS app: let the page run under the status bar and home
+        // indicator, so the top bar can cover the status bar's strip
+        // (`--safe-top` in base.css) instead of the page scrolling there.
+        if cfg!(feature = "native") {
+            document::Meta {
+                name: "viewport",
+                content: "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover",
+            }
+        }
+        // The tab icon: the brand's ant, dark or light to suit the browser.
+        document::Link { rel: "icon", r#type: "image/svg+xml", href: components::LOGO }
+        for href in STYLESHEETS {
+            document::Stylesheet { href: *href }
+        }
+        // Equations' font (see `components::markdown::math`), only fetched
+        // once a page has one, and only if the system hasn't got it.
+        document::Style {
+            "@font-face {{ font-family: 'Latin Modern Math'; src: local('Latin Modern Math'), local('LatinModernMath-Regular'), url({MATH_FONT}) format('woff2'); font-display: swap; }}"
+        }
+        Session {}
+    }
+}
+
+/// The router in the user's theme. In the native apps, everything under
+/// here loads again after signing in or out (see `native::SessionEpoch`),
+/// as the browser's redirect would make it.
+#[component]
+fn Session() -> Element {
+    #[cfg(feature = "native")]
+    {
+        native::use_api_proxy();
+        let epoch = native::use_session_epoch_provider();
+        keyed(rsx! {
+            Themed { key: "{epoch}", Router::<Route> {} }
+        })
+    }
+    #[cfg(not(feature = "native"))]
+    rsx! {
+        Themed { Router::<Route> {} }
+    }
+}
+
+/// Wraps the app in the signed-in user's theme (see `assets/styles/base.css`).
+/// Resolved during server rendering, so the first paint is already right.
+/// The theme is shared as a `Signal<Theme>` context, so the account page's
+/// picker restyles everything the moment it's clicked.
+#[component]
+fn Themed(children: Element) -> Element {
+    // If it can't be loaded, the default (follow the OS) is a fine fallback.
+    let saved = use_server_future(|| async { api::account::theme().await.unwrap_or_default() })?;
+    let initial = saved.read().unwrap_or_default();
+    let theme = use_context_provider(|| Signal::new(initial));
+
+    rsx! {
+        div { class: "app", "data-theme": theme.read().slug(), {children} }
+    }
+}
+
+/// The theme picked on the account page; set it to restyle the whole app.
+pub fn use_theme() -> Signal<Theme> {
+    use_context()
+}
+
+/// Waits `ms` milliseconds, for polling. Only the browser ever wakes up:
+/// on the server (where effects and futures don't outlive the render) it
+/// never finishes.
+async fn sleep(ms: u32) {
+    #[cfg(all(feature = "web", target_arch = "wasm32"))]
+    gloo_timers::future::TimeoutFuture::new(ms).await;
+    // The native apps poll like the browser does.
+    #[cfg(feature = "native")]
+    tokio::time::sleep(std::time::Duration::from_millis(ms.into())).await;
+    #[cfg(not(any(all(feature = "web", target_arch = "wasm32"), feature = "native")))]
+    {
+        let _ = ms;
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Copies `route`'s full address (this site's, then its path) for a "Copy
+/// link" button. False if the browser wouldn't (no permission, say).
+async fn copy_link(route: &Route) -> bool {
+    let path = route.to_string();
+    // The app's own pages aren't at a web address; the website's are.
+    #[cfg(feature = "native")]
+    let origin = format!("{:?}", native::server_url());
+    #[cfg(not(feature = "native"))]
+    let origin = "location.origin";
+    document::eval(&format!("await navigator.clipboard.writeText({origin} + {path:?}); return true;"))
+        .join::<bool>()
+        .await
+        .is_ok()
+}
+
+/// Makes `node`'s `key` count, so a new key starts it over (fresh hooks,
+/// fresh signals). Dioxus only compares keys between the nodes of a list or
+/// of a `{…}` child: on a component's root (a `match` arm) or as a plain
+/// child in a template, `key` is ignored, and the old component is kept
+/// and handed the new props. Wrap the keyed node:
+/// `keyed(rsx! { View { key: "{id}", … } })`, or `{keyed(…)}` in a template.
+fn keyed(node: Element) -> Element {
+    rsx! { {node} }
+}
+
+/// What a server function's error says, for showing under a form.
+fn error_text(err: &HttpError) -> String {
+    err.message.clone().unwrap_or_else(|| err.status.to_string())
+}
+#[cfg(test)]
+mod tests {
+    use super::board_place;
+    use uuid::Uuid;
+
+    #[test]
+    fn only_pages_inside_the_board_are_places() {
+        let board = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let channel = format!("/boards/{board}/c/{}", Uuid::new_v4());
+        assert_eq!(board_place(board, &channel), Some(channel.clone()));
+        let page = format!("/boards/{board}/pages/{}", Uuid::new_v4());
+        assert_eq!(board_place(board, &page), Some(page));
+
+        // The overview, as the router writes it (with the slash) however
+        // it's sent.
+        let overview = format!("/boards/{board}/");
+        assert_eq!(board_place(board, &format!("/boards/{board}")), Some(overview.clone()));
+        assert_eq!(board_place(board, &overview), Some(overview));
+
+        // Settings and the like aren't places.
+        assert_eq!(board_place(board, &format!("/boards/{board}/settings?tab=")), None);
+        assert_eq!(board_place(board, &format!("/boards/{board}/trash")), None);
+        // Another board's, pages outside boards, and other sites never are.
+        assert_eq!(board_place(other, &channel), None);
+        assert_eq!(board_place(board, "/discover"), None);
+        assert_eq!(board_place(board, "https://evil.example/boards"), None);
+        assert_eq!(board_place(board, &format!("//evil.example/boards/{board}/c/{board}")), None);
+    }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "ant-worker"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+# Runs the background jobs (backend::jobs) and nothing else: no HTTP, no
+# pages. Server only.
+
+[dependencies]
+backend = { package = "ant-backend", path = "../backend" }
+
+anyhow.workspace = true
+tokio.workspace = true
+tracing-subscriber.workspace = true
