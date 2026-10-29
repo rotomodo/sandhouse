@@ -19,12 +19,12 @@ slug_enum! {
         /// Markdown notes that nest, Notion style.
         Pages = "pages" {
             label: "Pages",
-            description: "Notes, plans and docs that nest, written together.",
+            description: "Notes, plans and docs.",
         },
         /// Work items, as a list or a kanban.
         Todo = "todo" {
             label: "Todo board",
-            description: "What needs doing, who's on it, and how far along it is.",
+            description: "Create work items, and track progress.",
         },
         /// Pages read like a docs site, linking to each other, and publishable.
         Wiki = "wiki" {
@@ -34,24 +34,24 @@ slug_enum! {
         /// Flash card decks to learn from together, and notes.
         Study = "study" {
             label: "Study",
-            description: "Flash card decks, quizzes and notes to learn from together.",
+            description: "Flash card decks, quizzes and notes for group study.",
         },
         /// Boxes and arrows on a canvas, draw.io style.
         Diagram = "diagram" {
             label: "Diagrams",
-            description: "Flowcharts, maps and sketches: boxes and arrows, drawn together.",
+            description: "Flowcharts, maps, and sketches.",
         },
         /// Slide decks, laid out in Markdown, presented with the board
         /// following along.
         Slides = "slides" {
             label: "Slides",
-            description: "Presentations to make together, then present, with the board following along.",
+            description: "Presentations and slide decks.",
         },
         /// A small web app the board writes itself (one HTML file), run in a
         /// sandboxed frame, with somewhere to keep what it saves.
         App = "app" {
             label: "Custom app",
-            description: "A small app of your own, written in HTML, or by an AI assistant.",
+            description: "A small app of your own, written in HTML.",
         },
     }
 }
