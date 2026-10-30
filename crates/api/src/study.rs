@@ -20,7 +20,7 @@ use models::{
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor, Need},
-    auth::session::CurrentUser,
+    auth::session::BoardUser,
     db::{self, spaces::Holder},
     error::{Found, OrInternal, bad_request},
     state::AppState,
@@ -29,7 +29,7 @@ use backend::{
 use axum::Extension;
 
 /// A study space's decks, with your progress, and its notes.
-#[get("/api/boards/{board}/spaces/{space}/study", user: CurrentUser, state: Extension<AppState>)]
+#[get("/api/boards/{board}/spaces/{space}/study", user: BoardUser, state: Extension<AppState>)]
 pub async fn study_space(board: Uuid, space: Uuid) -> Result<StudySpace, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
     let found = db::spaces::find(&state.db, board, space).await.or_internal()?;
@@ -41,21 +41,21 @@ pub async fn study_space(board: Uuid, space: Uuid) -> Result<StudySpace, HttpErr
 }
 
 /// Adds a deck to a study space, after the others, and returns its id.
-#[post("/api/boards/{board}/spaces/{space}/decks", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/spaces/{space}/decks", user: BoardUser, state: Extension<AppState>)]
 pub async fn create_deck(board: Uuid, space: Uuid, title: String, description: String) -> Result<Uuid, HttpError> {
     Ok(actions::study::create_deck(&Actor::app(&state, &user), board, space, &title, &description, &[]).await?)
 }
 
 /// A deck, in the trash or not (`trashed_at` says), with its cards and
 /// your progress on each, and how the members are getting on.
-#[get("/api/boards/{board}/decks/{deck}", user: CurrentUser, state: Extension<AppState>)]
+#[get("/api/boards/{board}/decks/{deck}", user: BoardUser, state: Extension<AppState>)]
 pub async fn get_deck(board: Uuid, deck: Uuid) -> Result<Deck, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Deck(deck), None).await?;
     db::study::deck(&state.db, board, deck, user.0.id).await.found_or("no such deck")
 }
 
 /// A deck's new title and description.
-#[post("/api/boards/{board}/decks/{deck}", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/decks/{deck}", user: BoardUser, state: Extension<AppState>)]
 pub async fn update_deck(board: Uuid, deck: Uuid, title: String, description: String) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Deck(deck), Some(Permission::Edit)).await?;
     let (title, description) = (title.trim(), description.trim());
@@ -64,20 +64,20 @@ pub async fn update_deck(board: Uuid, deck: Uuid, title: String, description: St
 }
 
 /// Moves a deck, with its cards, to the trash.
-#[post("/api/boards/{board}/decks/{deck}/trash", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/decks/{deck}/trash", user: BoardUser, state: Extension<AppState>)]
 pub async fn trash_deck(board: Uuid, deck: Uuid) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Deck(deck), Some(Permission::Delete)).await?;
     db::study::trash_deck(&state.db, board, deck, user.0.id).await.found_or("no such deck, or it's in the trash already")
 }
 
 /// The decks in the board's trash, most recently trashed first.
-#[get("/api/boards/{board}/decks-trash", user: CurrentUser, state: Extension<AppState>)]
+#[get("/api/boards/{board}/decks-trash", user: BoardUser, state: Extension<AppState>)]
 pub async fn trashed_decks(board: Uuid) -> Result<Vec<TrashedDeck>, HttpError> {
     ensure_member(&state, board, user.0.id).await?;
     db::study::trashed_decks(&state.db, board, user.0.id).await.or_internal()
 }
 
-#[post("/api/boards/{board}/decks/{deck}/restore", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/decks/{deck}/restore", user: BoardUser, state: Extension<AppState>)]
 pub async fn restore_deck(board: Uuid, deck: Uuid) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Deck(deck), Some(Permission::Delete)).await?;
     db::study::restore_deck(&state.db, board, deck).await.found_or("no such deck in the trash")
@@ -85,14 +85,14 @@ pub async fn restore_deck(board: Uuid, deck: Uuid) -> Result<(), HttpError> {
 
 /// Deletes a deck in the trash for good, with its cards and everyone's
 /// progress.
-#[post("/api/boards/{board}/decks/{deck}/delete", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/decks/{deck}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_deck(board: Uuid, deck: Uuid) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Deck(deck), Some(Permission::Delete)).await?;
     db::study::delete_deck(&state.db, board, deck).await.found_or("no such deck in the trash")
 }
 
 /// Adds a card at the end of the deck, and returns it.
-#[post("/api/boards/{board}/decks/{deck}/cards", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/decks/{deck}/cards", user: BoardUser, state: Extension<AppState>)]
 pub async fn add_card(board: Uuid, deck: Uuid, card: CardInput) -> Result<Card, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Deck(deck), Some(Permission::Edit)).await?;
     let card = card.trimmed();
@@ -103,7 +103,7 @@ pub async fn add_card(board: Uuid, deck: Uuid, card: CardInput) -> Result<Card, 
 
 /// Adds the cards in pasted text (`models::study::parse_bulk`, one per
 /// line) at the end of the deck, in order, and returns them.
-#[post("/api/boards/{board}/decks/{deck}/cards/bulk", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/decks/{deck}/cards/bulk", user: BoardUser, state: Extension<AppState>)]
 pub async fn add_cards(board: Uuid, deck: Uuid, text: String) -> Result<Vec<Card>, HttpError> {
     // Checked before the text is, as ever; the action's own check is then free.
     let actor = Actor::app(&state, &user);
@@ -114,7 +114,7 @@ pub async fn add_cards(board: Uuid, deck: Uuid, text: String) -> Result<Vec<Card
 }
 
 /// A card's new front and back, drawings and all, and the card as saved.
-#[post("/api/boards/{board}/cards/{card}", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/cards/{card}", user: BoardUser, state: Extension<AppState>)]
 pub async fn update_card(board: Uuid, card: Uuid, input: CardInput) -> Result<CardInput, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Card(card), Some(Permission::Edit)).await?;
     let input = input.trimmed();
@@ -128,7 +128,7 @@ pub async fn update_card(board: Uuid, card: Uuid, input: CardInput) -> Result<Ca
 /// redraws it (see `server::images`), so what's stored is never what was
 /// sent. Only the board's members can see it. For a card in `deck`, so a
 /// private deck's owner can add them whatever their role.
-#[post("/api/boards/{board}/decks/{deck}/card-images", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/decks/{deck}/card-images", user: BoardUser, state: Extension<AppState>)]
 pub async fn upload_card_image(board: Uuid, deck: Uuid, file: FileStream) -> Result<String, HttpError> {
     use models::post::POST_IMAGE_MAX_BYTES;
     use backend::images::{self, Fit};
@@ -144,21 +144,21 @@ pub async fn upload_card_image(board: Uuid, deck: Uuid, file: FileStream) -> Res
 }
 
 /// Deletes a card for good, with everyone's progress on it.
-#[post("/api/boards/{board}/cards/{card}/delete", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/cards/{card}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_card(board: Uuid, card: Uuid) -> Result<(), HttpError> {
     Ok(actions::study::delete_card(&Actor::app(&state, &user), board, card).await?)
 }
 
 /// You got a card right or not, studying: it moves up a box or back to
 /// the first. Returns where it is now.
-#[post("/api/boards/{board}/cards/{card}/answer", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/cards/{card}/answer", user: BoardUser, state: Extension<AppState>)]
 pub async fn answer_card(board: Uuid, card: Uuid, right: bool) -> Result<CardProgress, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Card(card), None).await?;
     db::study::record_answer(&state.db, board, card, user.0.id, right).await.found_or("no such card, or its deck is in the trash")
 }
 
 /// Keeps your score on a finished quiz.
-#[post("/api/boards/{board}/decks/{deck}/quiz", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/decks/{deck}/quiz", user: BoardUser, state: Extension<AppState>)]
 pub async fn finish_quiz(board: Uuid, deck: Uuid, correct: i16, total: i16) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Deck(deck), None).await?;
     let fits = total > 0 && total as usize <= QUIZ_LENGTH && (0..=total).contains(&correct);
@@ -167,7 +167,7 @@ pub async fn finish_quiz(board: Uuid, deck: Uuid, correct: i16, total: i16) -> R
 }
 
 /// Forgets your progress through a deck, so every card is new again.
-#[post("/api/boards/{board}/decks/{deck}/reset", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/decks/{deck}/reset", user: BoardUser, state: Extension<AppState>)]
 pub async fn reset_progress(board: Uuid, deck: Uuid) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Deck(deck), None).await?;
     db::study::reset_progress(&state.db, board, deck, user.0.id).await.found_or("no such deck")

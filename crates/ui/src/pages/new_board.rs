@@ -7,13 +7,17 @@
 //! until it has loaded. Until your email is confirmed it's a note saying so
 //! instead (`components::VerifyEmailNote`); the shell's "Start a board"
 //! buttons open the same note without coming here.
+//!
+//! Signed out, it's a plain form (`GuestBoardForm`) that starts the board
+//! as this browser's guest (`/api/auth/guest/board`), with a note that
+//! it's kept on this device until you sign in.
 
 use dioxus::prelude::*;
 
 use models::board::{MAX_NAME, validate_name};
 use crate::{
     Route,
-    components::{ErrorLine, RequireSignIn, VerifyEmailNote, use_mutation},
+    components::{ErrorLine, GuestNote, PostForm, VerifyEmailNote, use_mutation},
     shell::{use_me, use_my_boards},
 };
 
@@ -21,18 +25,22 @@ use crate::{
 pub fn NewBoard() -> Element {
     // Unconfirmed: the server would turn the board down, so say why
     // before the form.
-    let unconfirmed = use_me().filter(|user| !user.email_verified).map(|user| user.email);
+    let me = use_me();
+    let signed_in = me.is_some();
+    let unconfirmed = me.filter(|user| !user.email_verified).map(|user| user.email);
 
     rsx! {
         document::Title { "New board · SandHouse" }
         main { class: "compose-page",
             h1 { "New board" }
             p { class: "compose-intro", "A board is a place to collaborate: take notes, assign tasks, and more." }
-            RequireSignIn {
-                match unconfirmed {
-                    Some(email) => rsx! { div { class: "card compose", VerifyEmailNote { email } } },
-                    None => rsx! { BoardForm {} },
-                }
+            match (signed_in, unconfirmed) {
+                (false, _) => rsx! {
+                    GuestBoardForm {}
+                    GuestNote {}
+                },
+                (true, Some(email)) => rsx! { div { class: "card compose", VerifyEmailNote { email } } },
+                (true, None) => rsx! { BoardForm {} },
             }
             Link { class: "button button-ghost compose-back", to: Route::Boards {}, "Back to your boards" }
         }
@@ -86,6 +94,27 @@ fn BoardForm() -> Element {
                 disabled: !hydrated() || create.busy(),
                 if create.busy() { "Creating…" } else { "Create board" }
             }
+        }
+    }
+}
+
+/// `BoardForm` for someone who isn't signed in: a plain form, so it works
+/// before the wasm loads and in the apps (`PostForm`). The server starts
+/// the board as this browser's guest and opens it.
+#[component]
+fn GuestBoardForm() -> Element {
+    rsx! {
+        PostForm { action: "/api/auth/guest/board", class: "card form compose",
+            label { r#for: "board-name", "Name" }
+            input {
+                id: "board-name",
+                name: "name",
+                placeholder: "Co-op puzzle game",
+                maxlength: "{MAX_NAME}",
+                required: true,
+                autofocus: true,
+            }
+            button { class: "button button-primary compose-submit", r#type: "submit", "Create board" }
         }
     }
 }

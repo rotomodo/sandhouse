@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, username, avatar_url, bio, social_links, created_at FROM users\n                 WHERE id = $1 AND suspended_at IS NULL",
+  "query": "SELECT id, username, avatar_url, bio, social_links, created_at FROM users\n                 WHERE id = $1 AND suspended_at IS NULL AND NOT is_guest",
   "describe": {
     "columns": [
       {
@@ -48,5 +48,5 @@
       false
     ]
   },
-  "hash": "2b8e6c6f10999e3132e5744d669b1a251693c1dcc3ad3ff39fdc0a4feb1dd180"
+  "hash": "fbdb2495095c674869802f36d03ca05a5a095c14a20df90b445a43dc0804bc68"
 }

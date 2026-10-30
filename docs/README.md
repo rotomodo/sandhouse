@@ -25,6 +25,9 @@ second doc of a new kind shows up.
   - [Board settings](guides/board-settings.md): the settings page's tabs,
     how a board looks, who can find and join it, posts about it, deleting
     it.
+  - [Guests](guides/guests.md): starting boards without an account,
+    what a guest may and may not do, and how their boards move to the
+    account they sign in to.
   - [MCP](guides/mcp.md): the MCP server for AI assistants and other
     tools, signing in with OAuth, access tokens, who may do what through
     it, adding a tool, and setting up each assistant.

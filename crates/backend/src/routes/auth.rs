@@ -52,6 +52,7 @@ pub fn router() -> Router<AppState> {
         .route("/verify", get(verify))
         .route("/password/forgot", post(forgot_password))
         .route("/password/reset", post(reset_password))
+        .route("/guest/board", post(guest_board))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -200,6 +201,7 @@ async fn finish_sign_in(
     user: &User,
     event: &str,
 ) -> Result<(CookieJar, Redirect), ApiError> {
+    adopt_guest(state, &jar, user).await;
     let (token, token_hash) = session::new_token();
     db::sessions::create(&state.db, &token_hash, user.id, session::SESSION_DAYS).await?;
     let jar = jar.add(session::session_cookie(token, state.secure_cookies));
@@ -211,6 +213,95 @@ async fn finish_sign_in(
         None => landing(state, user).await?.to_owned(),
     };
     Ok((jar, Redirect::to(&to)))
+}
+
+/// If this browser was a guest's (it started boards signed out), moves
+/// what the guest made to `user`, so their boards come along. A failure
+/// is logged and sign-in goes on: the boards stay the guest's, and the
+/// daily sweep deletes them in time.
+async fn adopt_guest(state: &AppState, jar: &CookieJar, user: &User) {
+    let Some(cookie) = jar.get(SESSION_COOKIE) else {
+        return;
+    };
+    let guest = match db::sessions::find_user(&state.db, &session::hash_token(cookie.value())).await {
+        Ok(Some(guest)) if guest.is_guest => guest,
+        Ok(_) => return,
+        Err(err) => {
+            tracing::error!("looking up the session before sign-in: {err}");
+            return;
+        }
+    };
+    match db::guests::merge(&state.db, guest.id, user.id).await {
+        Ok(()) => tracing::info!(user_id = %user.id, guest_id = %guest.id, "took over a guest's boards"),
+        Err(err) => tracing::error!(user_id = %user.id, guest_id = %guest.id, "taking over a guest's boards: {err}"),
+    }
+}
+
+/// New guests a hour, across the site: what signed-out board-starting can
+/// add to `users` at most, against scripts.
+const GUESTS_PER_HOUR: i64 = 500;
+
+/// How many boards a guest may start before signing in.
+const GUEST_BOARDS: i64 = 10;
+
+#[derive(Deserialize)]
+struct GuestBoardForm {
+    name: String,
+}
+
+/// `/boards/new`'s form for people who aren't signed in: starts a board
+/// as this browser's guest, making the guest (and its session) first if
+/// there isn't one yet, then opens the board. Signed-in people use the
+/// `create_board` server function instead; if one posts here anyway, it's
+/// back to the form, which then shows them that.
+async fn guest_board(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Form(form): Form<GuestBoardForm>,
+) -> Result<(CookieJar, Redirect), ApiError> {
+    let back = Redirect::to("/boards/new");
+    let name = form.name.trim();
+    if models::board::validate_name(name).is_err() {
+        return Ok((jar, back));
+    }
+
+    let current = match jar.get(SESSION_COOKIE) {
+        Some(cookie) => db::sessions::find_user(&state.db, &session::hash_token(cookie.value())).await?,
+        None => None,
+    };
+    let (jar, guest) = match current {
+        Some(user) if user.is_guest => (jar, user),
+        Some(_) => return Ok((jar, back)),
+        None => {
+            if !db::rate_limits::allow(&state.db, "guests", "", GUESTS_PER_HOUR).await? {
+                return Err(ApiError::new(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "too many new boards right now; sign in to start one, or try again later",
+                ));
+            }
+            let guest = db::guests::create(&state.db).await?;
+            let (token, token_hash) = session::new_token();
+            db::sessions::create(&state.db, &token_hash, guest.id, db::guests::SESSION_DAYS).await?;
+            let cookie = session::app_cookie(
+                SESSION_COOKIE,
+                token,
+                "/",
+                time::Duration::days(db::guests::SESSION_DAYS.into()),
+                state.secure_cookies,
+            );
+            tracing::info!(guest_id = %guest.id, "new guest");
+            (jar.add(cookie), guest)
+        }
+    };
+
+    if db::boards::owned_count(&state.db, guest.id).await? >= GUEST_BOARDS {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "sign in to start more boards: the ones you have come along",
+        ));
+    }
+    let id = db::guests::create_board(&state.db, guest.id, name).await?;
+    Ok((jar, Redirect::to(&format!("/boards/{id}"))))
 }
 
 /// Where a sign-in ends up when it isn't going back to an app: `/welcome`

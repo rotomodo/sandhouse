@@ -12,13 +12,13 @@ use axum::{
 };
 use sqlx::types::Uuid;
 
-use crate::{auth::session::CurrentUser, db, error::ApiError, routes::image_response_cached, state::AppState};
+use crate::{auth::session::BoardUser, db, error::ApiError, routes::image_response_cached, state::AppState};
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/api/card-images/{id}", get(serve))
 }
 
-async fn serve(State(state): State<AppState>, user: CurrentUser, Path(id): Path<Uuid>) -> Result<Response, ApiError> {
+async fn serve(State(state): State<AppState>, user: BoardUser, Path(id): Path<Uuid>) -> Result<Response, ApiError> {
     // The same answer for a picture that isn't there and one on a board
     // you're not on.
     let (content_type, data) = db::study::card_image(&state.db, id, user.0.id)

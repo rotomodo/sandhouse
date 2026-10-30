@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE boards SET visibility = 'private', join_policy = 'invite' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3eaf4298b2a509acea58bb23b0e39721d9db2f408badcbe33414fc431d225498"
+}

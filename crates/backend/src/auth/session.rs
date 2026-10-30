@@ -55,7 +55,8 @@ pub fn clear_session_cookie() -> Cookie<'static> {
 }
 
 /// Extractor for handlers and server functions that need a signed-in user;
-/// answers 401 otherwise.
+/// answers 401 otherwise. Guests count as signed out here; board server
+/// functions take `BoardUser` to let them in.
 pub struct CurrentUser(pub User);
 
 impl CurrentUser {
@@ -64,18 +65,81 @@ impl CurrentUser {
     /// a throwaway address can't be used to spam. A 403 the browser shows
     /// as-is otherwise.
     pub fn require_verified(&self) -> Result<(), HttpError> {
-        if self.0.email_verified {
-            return Ok(());
-        }
-        Err(HttpError::new(
-            StatusCode::FORBIDDEN,
-            "confirm your email first: open the link we sent you, or send a new one from Settings → Account",
-        ))
+        require_verified(&self.0)
     }
 }
 
-/// The signed-in user, if any. Never rejects for being signed out.
+fn require_verified(user: &User) -> Result<(), HttpError> {
+    if user.email_verified || user.is_guest {
+        return Ok(());
+    }
+    Err(HttpError::new(
+        StatusCode::FORBIDDEN,
+        "confirm your email first: open the link we sent you, or send a new one from Settings → Account",
+    ))
+}
+
+/// Who a request is from, signed in or a guest. `CurrentUser`,
+/// `BoardUser` and the like, for code that takes any of them.
+pub trait SignedIn {
+    fn user(&self) -> &User;
+}
+
+impl SignedIn for CurrentUser {
+    fn user(&self) -> &User {
+        &self.0
+    }
+}
+
+impl SignedIn for BoardUser {
+    fn user(&self) -> &User {
+        &self.0
+    }
+}
+
+/// The signed-in user, if any. Never rejects for being signed out. Guests
+/// count as signed out.
 pub struct MaybeUser(pub Option<User>);
+
+/// `CurrentUser` for what's inside boards, which also lets in guests:
+/// someone who started a board on this device without signing in (see
+/// `User::is_guest`). A guest is only ever on boards they started (joining,
+/// invites and members stay `CurrentUser`), so what they do there reaches
+/// nobody else.
+pub struct BoardUser(pub User);
+
+impl BoardUser {
+    /// `CurrentUser::require_verified`. Guests pass: their boards are
+    /// theirs alone.
+    pub fn require_verified(&self) -> Result<(), HttpError> {
+        require_verified(&self.0)
+    }
+}
+
+/// `MaybeUser`, guests included.
+pub struct MaybeBoardUser(pub Option<User>);
+
+/// Whoever the session cookie belongs to, guests included.
+async fn session_user(parts: &Parts) -> Result<Option<User>, ApiError> {
+    let state = parts.extensions.get::<AppState>().ok_or_else(|| {
+        tracing::error!("AppState extension missing; is the route behind server::router?");
+        ApiError::internal()
+    })?;
+    let jar = CookieJar::from_headers(&parts.headers);
+    let Some(token) = jar.get(SESSION_COOKIE) else {
+        return Ok(None);
+    };
+
+    let mut user = db::sessions::find_user(&state.db, &hash_token(token.value())).await?;
+    if let (Some(user), Some(domain)) = (&mut user, &state.admin_domain)
+        && domain.grants(user)
+    {
+        db::users::make_admin(&state.db, user.id).await?;
+        user.is_superuser = true;
+        tracing::info!(user_id = %user.id, "made an admin by email domain");
+    }
+    Ok(user)
+}
 
 // Generic over the state because server functions extract with Dioxus's own
 // state type, not ours; the app state comes from the `Extension` layer that
@@ -84,24 +148,7 @@ impl<S: Send + Sync> FromRequestParts<S> for MaybeUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        let state = parts.extensions.get::<AppState>().ok_or_else(|| {
-            tracing::error!("AppState extension missing; is the route behind server::router?");
-            ApiError::internal()
-        })?;
-        let jar = CookieJar::from_headers(&parts.headers);
-        let Some(token) = jar.get(SESSION_COOKIE) else {
-            return Ok(MaybeUser(None));
-        };
-
-        let mut user = db::sessions::find_user(&state.db, &hash_token(token.value())).await?;
-        if let (Some(user), Some(domain)) = (&mut user, &state.admin_domain)
-            && domain.grants(user)
-        {
-            db::users::make_admin(&state.db, user.id).await?;
-            user.is_superuser = true;
-            tracing::info!(user_id = %user.id, "made an admin by email domain");
-        }
-        Ok(MaybeUser(user))
+        Ok(MaybeUser(session_user(parts).await?.filter(|user| !user.is_guest)))
     }
 }
 
@@ -114,5 +161,21 @@ impl<S: Send + Sync> FromRequestParts<S> for CurrentUser {
             .0
             .map(CurrentUser)
             .ok_or_else(ApiError::unauthorized)
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for MaybeBoardUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        Ok(MaybeBoardUser(session_user(parts).await?))
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for BoardUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        session_user(parts).await?.map(BoardUser).ok_or_else(ApiError::unauthorized)
     }
 }

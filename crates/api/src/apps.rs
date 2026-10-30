@@ -19,7 +19,7 @@ use models::{
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor},
-    auth::session::CurrentUser,
+    auth::session::BoardUser,
     db::{self, spaces::Holder},
     error::{Found, OrInternal, bad_request},
     state::AppState,
@@ -34,7 +34,7 @@ async fn ensure_live(state: &AppState, board: Uuid, space: Uuid) -> Result<(), H
 }
 
 /// The space's app, or `None` if nobody has written it yet.
-#[get("/api/boards/{board}/spaces/{space}/app", user: CurrentUser, state: Extension<AppState>)]
+#[get("/api/boards/{board}/spaces/{space}/app", user: BoardUser, state: Extension<AppState>)]
 pub async fn get_app(board: Uuid, space: Uuid) -> Result<Option<App>, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
     ensure_live(&state, board, space).await?;
@@ -43,14 +43,14 @@ pub async fn get_app(board: Uuid, space: Uuid) -> Result<Option<App>, HttpError>
 
 /// Saves the app's HTML (empty takes it back to unwritten), and returns
 /// its new version.
-#[post("/api/boards/{board}/spaces/{space}/app", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/spaces/{space}/app", user: BoardUser, state: Extension<AppState>)]
 pub async fn save_app(board: Uuid, space: Uuid, source: String) -> Result<i32, HttpError> {
     Ok(actions::apps::set(&Actor::app(&state, &user), board, space, &source).await?)
 }
 
 /// The values the app keeps whose keys start with `prefix` (all, for ""),
 /// by key.
-#[get("/api/boards/{board}/spaces/{space}/app-data?prefix", user: CurrentUser, state: Extension<AppState>)]
+#[get("/api/boards/{board}/spaces/{space}/app-data?prefix", user: BoardUser, state: Extension<AppState>)]
 pub async fn app_data_list(board: Uuid, space: Uuid, prefix: String) -> Result<Vec<AppEntry>, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
     ensure_live(&state, board, space).await?;
@@ -58,14 +58,14 @@ pub async fn app_data_list(board: Uuid, space: Uuid, prefix: String) -> Result<V
 }
 
 /// How much the app keeps and when it last changed, for checking often.
-#[get("/api/boards/{board}/spaces/{space}/app-data-stamp", user: CurrentUser, state: Extension<AppState>)]
+#[get("/api/boards/{board}/spaces/{space}/app-data-stamp", user: BoardUser, state: Extension<AppState>)]
 pub async fn app_data_stamp(board: Uuid, space: Uuid) -> Result<AppDataStamp, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
     db::apps::stamp(&state.db, board, space).await.or_internal()
 }
 
 /// One value, or `None` if nothing's kept under `key`.
-#[post("/api/boards/{board}/spaces/{space}/app-data/get", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/spaces/{space}/app-data/get", user: BoardUser, state: Extension<AppState>)]
 pub async fn app_data_get(board: Uuid, space: Uuid, key: String) -> Result<Option<AppEntry>, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
     ensure_live(&state, board, space).await?;
@@ -74,7 +74,7 @@ pub async fn app_data_get(board: Uuid, space: Uuid, key: String) -> Result<Optio
 }
 
 /// Keeps `value` (JSON text) under `key`, in place of what was there.
-#[post("/api/boards/{board}/spaces/{space}/app-data/set", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/spaces/{space}/app-data/set", user: BoardUser, state: Extension<AppState>)]
 pub async fn app_data_set(board: Uuid, space: Uuid, key: String, value: String) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Edit)).await?;
     validate_key(&key).map_err(bad_request)?;
@@ -92,7 +92,7 @@ pub async fn app_data_set(board: Uuid, space: Uuid, key: String, value: String) 
 }
 
 /// Forgets what's kept under `key`, if anything.
-#[post("/api/boards/{board}/spaces/{space}/app-data/delete", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/spaces/{space}/app-data/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn app_data_delete(board: Uuid, space: Uuid, key: String) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Edit)).await?;
     validate_key(&key).map_err(bad_request)?;

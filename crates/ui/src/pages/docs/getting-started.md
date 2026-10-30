@@ -26,6 +26,8 @@ Click **Start a board** (or **Boards → New board**), give it a **Name**, and c
 - Decide who can find and join it under **Settings → Access**. See [[Boards]].
 - Choose what each member can do. See [[Roles and permissions]].
 
+You don't need an account to start a board. If you aren't signed in, the board is saved in your browser on that device only, and it's private. Sign in or create an account on the same device and your boards move to your account. After that you can open them anywhere, invite people, use voice and post them on Discover.
+
 ## Stay in touch
 
 - **Messages** are one-to-one. People who aren't your friends can send you one message, which waits in **Requests** until you accept or reply.

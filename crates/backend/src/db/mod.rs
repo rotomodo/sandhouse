@@ -16,6 +16,7 @@ pub mod email_verifications;
 pub mod embeddings;
 pub mod events;
 pub mod friends;
+pub mod guests;
 pub mod inbox;
 pub mod interests;
 pub mod link_sites;

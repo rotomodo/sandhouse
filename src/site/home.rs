@@ -1,17 +1,18 @@
 //! `/`: where you land. Someone on a board goes back to the one they were in
 //! last, and to where in it they were (a channel, a space, a page), since
-//! that's where returning users spend their time; anyone else (signed out,
-//! or on no board yet) goes to Discover, to find one.
+//! that's where returning users spend their time; so does a guest, to the
+//! board they started signed out. Anyone else (signed out, or on no board
+//! yet) goes to Discover, to find one.
 //!
 //! A plain redirect rather than a page, so it happens before anything
 //! renders. The router's `Home` route does the same for in-app links.
 
 use axum::{Extension, extract::RawQuery, response::Redirect};
 
-use backend::{auth::session::MaybeUser, db, error::ApiError, state::AppState};
+use backend::{auth::session::MaybeBoardUser, db, error::ApiError, state::AppState};
 
 pub async fn home(
-    user: MaybeUser,
+    user: MaybeBoardUser,
     Extension(state): Extension<AppState>,
     RawQuery(query): RawQuery,
 ) -> Result<Redirect, ApiError> {

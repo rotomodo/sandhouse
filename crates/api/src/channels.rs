@@ -30,7 +30,7 @@ use models::{
 };
 #[cfg(feature = "server")]
 use backend::{
-    auth::session::CurrentUser,
+    auth::session::{BoardUser, CurrentUser},
     db,
     error::{Found, OrInternal, bad_request},
     state::AppState,
@@ -43,7 +43,7 @@ pub const PAGE_SIZE: i64 = 50;
 
 /// The owner or an admin adds a channel. Text channel names are lowercased and dashed
 /// (see `Channel::normalize_name`).
-#[post("/api/boards/{board}/channels", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/channels", user: BoardUser, state: Extension<AppState>)]
 pub async fn create_channel(board: Uuid, kind: ChannelKind, name: String) -> Result<Channel, HttpError> {
     user.require_verified()?;
     ensure_can(&state, board, user.0.id, Permission::Channels).await?;
@@ -53,7 +53,7 @@ pub async fn create_channel(board: Uuid, kind: ChannelKind, name: String) -> Res
 }
 
 /// The owner or an admin removes a channel, and its messages with it.
-#[post("/api/boards/{board}/channels/{channel}/delete", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/channels/{channel}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_channel(board: Uuid, channel: Uuid) -> Result<(), HttpError> {
     ensure_can(&state, board, user.0.id, Permission::Channels).await?;
     db::channels::delete(&state.db, board, channel).await.found_or("no such channel")?;
@@ -64,7 +64,7 @@ pub async fn delete_channel(board: Uuid, channel: Uuid) -> Result<(), HttpError>
 /// Newest first. For older messages, pass the oldest one's `created_at` as
 /// `before` and its id as `before_id`. The newest page marks the channel
 /// read.
-#[get("/api/boards/{board}/channels/{channel}/messages?before&before_id", user: CurrentUser, state: Extension<AppState>)]
+#[get("/api/boards/{board}/channels/{channel}/messages?before&before_id", user: BoardUser, state: Extension<AppState>)]
 pub async fn list_channel_messages(
     board: Uuid,
     channel: Uuid,
@@ -81,7 +81,7 @@ pub async fn list_channel_messages(
     db::channels::messages(&state.db, channel, before, PAGE_SIZE).await.or_internal()
 }
 
-#[post("/api/boards/{board}/channels/{channel}/messages", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/channels/{channel}/messages", user: BoardUser, state: Extension<AppState>)]
 pub async fn send_channel_message(board: Uuid, channel: Uuid, body: String) -> Result<ChannelMessage, HttpError> {
     user.require_verified()?;
     let body = body.trim();
@@ -92,7 +92,7 @@ pub async fn send_channel_message(board: Uuid, channel: Uuid, body: String) -> R
 }
 
 /// Deletes one of your own messages.
-#[post("/api/boards/{board}/channels/{channel}/messages/{message}/delete", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{board}/channels/{channel}/messages/{message}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_channel_message(board: Uuid, channel: Uuid, message: Uuid) -> Result<(), HttpError> {
     ensure_text_channel(&state, board, channel, user.0.id).await?;
     db::channels::delete_message(&state.db, channel, message, user.0.id).await.found_or("no such message of yours")

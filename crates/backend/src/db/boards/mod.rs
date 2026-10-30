@@ -92,6 +92,13 @@ pub async fn create(db: &PgPool, owner: Uuid, name: &str) -> sqlx::Result<Uuid> 
     Ok(id)
 }
 
+/// How many boards `owner` owns.
+pub async fn owned_count(db: &PgPool, owner: Uuid) -> sqlx::Result<i64> {
+    sqlx::query_scalar!(r#"SELECT count(*) AS "count!" FROM boards WHERE owner_id = $1"#, owner)
+        .fetch_one(db)
+        .await
+}
+
 /// Reads what the queries here and in `posts` compute for a member row:
 /// 'requested', 'member', 'owner', or nothing.
 pub fn membership_from(value: Option<&str>) -> Membership {

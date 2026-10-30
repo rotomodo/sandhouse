@@ -1,6 +1,7 @@
 //! What a board puts in the top bar for its members (`BoardBar`), in place
 //! of search and Post: the faces of who else has it open, and a link to
-//! share it.
+//! share it. A guest (not signed in, on a board they started) gets
+//! neither: the bar's Sign in is their way to share it.
 
 use dioxus::prelude::*;
 
@@ -25,6 +26,9 @@ const COPIED_MS: u32 = 2_000;
 
 #[component]
 pub(super) fn BoardTopBar() -> Element {
+    if use_me().is_none() {
+        return rsx! { BoardBar {} };
+    }
     rsx! {
         BoardBar {
             ActivePeople {}

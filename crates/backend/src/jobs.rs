@@ -131,8 +131,9 @@ async fn every_minute(db: PgPool) {
     }
 }
 
-/// Events past their retention, and OAuth leftovers (abandoned sign-ins,
-/// expired tokens, apps nobody approved), once a day.
+/// Events past their retention, OAuth leftovers (abandoned sign-ins,
+/// expired tokens, apps nobody approved), and guests whose session ran out,
+/// once a day.
 async fn every_day(db: PgPool) {
     loop {
         match db::events::prune(&db).await {
@@ -144,6 +145,11 @@ async fn every_day(db: PgPool) {
             Ok(0) => {}
             Ok(count) => tracing::info!(count, "pruned old OAuth rows"),
             Err(err) => tracing::warn!("pruning OAuth rows: {err}"),
+        }
+        match db::guests::sweep(&db).await {
+            Ok(0) => {}
+            Ok(count) => tracing::info!(count, "deleted expired guests"),
+            Err(err) => tracing::warn!("deleting expired guests: {err}"),
         }
         tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
     }

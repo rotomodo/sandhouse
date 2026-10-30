@@ -21,6 +21,7 @@ mod conversations;
 mod diagrams;
 mod email_verifications;
 mod friends;
+mod guests;
 mod gateway;
 mod inbox;
 mod interests;

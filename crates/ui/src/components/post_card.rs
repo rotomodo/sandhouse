@@ -100,9 +100,6 @@ pub fn PostCard(post: Post, surface: Option<Surface>, position: Option<usize>) -
                     }
                 }
                 div { class: "post-counts",
-                    span { class: if post.liked { "count count-liked" } else { "count" },
-                        "♥ {post.like_count}"
-                    }
                     span { class: "count", "💬 {post.comment_count}" }
                     if post.board.is_none() && !post.mine {
                         MessageLink { to: message, name: author.clone() }

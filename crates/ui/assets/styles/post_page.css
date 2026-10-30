@@ -14,9 +14,6 @@
 .post-full-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--border); }
 .post-full-foot .button { display: inline-flex; align-items: center; gap: 6px; }
 .post-full-report { margin-left: auto; }
-.post-full-error { font-size: 13px; color: var(--down); }
-.like-button { font-variant-numeric: tabular-nums; }
-.like-button-on, .like-button-on:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 
 .post-full-board { display: flex; flex-direction: column; gap: 14px; }
 .post-full-board-head { display: flex; align-items: center; gap: 12px; }

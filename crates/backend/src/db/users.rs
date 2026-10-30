@@ -42,7 +42,7 @@ pub async fn find_profile(db: &PgPool, handle: &str) -> sqlx::Result<Option<Prof
             sqlx::query_as!(
                 ProfileRow,
                 "SELECT id, username, avatar_url, bio, social_links, created_at FROM users
-                 WHERE id = $1 AND suspended_at IS NULL",
+                 WHERE id = $1 AND suspended_at IS NULL AND NOT is_guest",
                 id,
             )
             .fetch_optional(db)
@@ -126,7 +126,7 @@ async fn link_identity(
     let user = sqlx::query_as!(
         User,
         "INSERT INTO users (email, email_verified) VALUES ($1, true)
-         ON CONFLICT ((lower(email))) DO UPDATE SET email = users.email
+         ON CONFLICT ((lower(email))) WHERE NOT is_guest DO UPDATE SET email = users.email
          RETURNING *",
         verified_email,
     )

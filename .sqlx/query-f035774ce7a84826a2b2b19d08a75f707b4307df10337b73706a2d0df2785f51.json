@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO users (email) VALUES ($1)\n         ON CONFLICT ((lower(email))) DO NOTHING\n         RETURNING *",
+  "query": "INSERT INTO users (email, is_guest) VALUES ('', true) RETURNING *",
   "describe": {
     "columns": [
       {
@@ -57,12 +57,15 @@
         "ordinal": 10,
         "name": "suspended_at",
         "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "is_guest",
+        "type_info": "Bool"
       }
     ],
     "parameters": {
-      "Left": [
-        "Text"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -75,8 +78,9 @@
       true,
       true,
       false,
-      true
+      true,
+      false
     ]
   },
-  "hash": "f7f632eedac17f21821c29682ea124e4fd7ad2f1006b8174110d737b6b6cd150"
+  "hash": "f035774ce7a84826a2b2b19d08a75f707b4307df10337b73706a2d0df2785f51"
 }

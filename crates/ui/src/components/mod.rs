@@ -11,6 +11,7 @@ mod dropdown;
 mod footer;
 mod form;
 mod friend_button;
+mod guest_note;
 pub mod icon;
 mod join_button;
 mod link_icon;
@@ -42,6 +43,7 @@ pub use dropdown::{Dropdown, DropdownAction, DropdownItem, DropdownLabel, Dropdo
 pub use footer::Footer;
 pub use form::{ErrorLine, FormStatus, Mutation, StatusLine, SubmitButton, use_mutation};
 pub use friend_button::FriendButton;
+pub use guest_note::GuestNote;
 pub use join_button::JoinButton;
 pub use link_icon::LinkIcon;
 pub use markdown::Markdown;

@@ -25,6 +25,11 @@ pub struct User {
     /// When an admin suspended the account; `None` in good standing.
     /// Suspended accounts can't sign in, so their owners never see this set.
     pub suspended_at: Option<DateTime<Utc>>,
+    /// Someone who started a board without signing in: no email, signed in
+    /// on one device only, and let into boards alone. Signing in or up
+    /// there moves their boards to the account (see the `guests`
+    /// migration).
+    pub is_guest: bool,
 }
 
 impl User {
@@ -33,6 +38,9 @@ impl User {
 
     /// The username if one is set, otherwise the email.
     pub fn display_name(&self) -> &str {
+        if self.is_guest {
+            return "Guest";
+        }
         self.username.as_deref().unwrap_or(&self.email)
     }
 

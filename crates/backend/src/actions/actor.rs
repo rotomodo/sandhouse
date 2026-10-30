@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::{ActionError, ActionResult};
 use models::board::{Access, Permission};
 use crate::{
-    auth::session::CurrentUser,
+    auth::session::SignedIn,
     db::{self, api_tokens::Bearer, spaces::Holder},
     state::AppState,
 };
@@ -63,9 +63,11 @@ impl<'a> Actor<'a> {
         Self { state, user, verified, via, reached: Mutex::new(None), private: Mutex::new(HashMap::new()) }
     }
 
-    /// Someone signed in to the app.
-    pub fn app(state: &'a AppState, user: &CurrentUser) -> Self {
-        Self::new(state, user.0.id, user.0.email_verified, Via::App)
+    /// Someone signed in to the app, or a guest on their own board (who
+    /// counts as verified: nobody else is there).
+    pub fn app(state: &'a AppState, user: &impl SignedIn) -> Self {
+        let user = user.user();
+        Self::new(state, user.id, user.email_verified || user.is_guest, Via::App)
     }
 
     /// Someone in the app, for access checks alone (`api::boards::ensure_*`):

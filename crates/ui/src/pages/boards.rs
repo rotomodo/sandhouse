@@ -1,18 +1,21 @@
 //! `/boards`: every board you're on. Where the Boards button goes before
-//! you've opened one, and the board page's "All boards".
+//! you've opened one, and the board page's "All boards". Signed out, it's
+//! the boards this browser started (`components::GuestNote`), or a way to
+//! start one.
 
 use dioxus::prelude::*;
 
 use models::board::{BoardSummary, Membership};
 use crate::{
     Route,
-    components::{BoardTile, Footer, NewBoardLink, Redirect, TopBar},
-    shell::use_my_boards,
+    components::{BoardTile, Footer, GuestNote, NewBoardLink, TopBar},
+    shell::{use_me, use_my_boards},
 };
 
 #[component]
 pub fn Boards() -> Element {
     let state = use_my_boards();
+    let signed_out = use_me().is_none();
     // The shell loaded the list with the page; boards made or joined since
     // (in this tab or another) show up on a fresh look.
     use_effect(move || state.refresh());
@@ -24,8 +27,20 @@ pub fn Boards() -> Element {
         .as_ref()
         .is_some_and(|mine| !mine.boards.is_empty());
     let body = match &*state.boards.read() {
-        // Signed out.
-        None => rsx! { Redirect { to: Route::sign_in() } },
+        // Signed out, with no boards started here yet.
+        None => rsx! {
+            div { class: "card boards-empty",
+                h2 { "Start a board" }
+                p {
+                    "A board is a place to collaborate: take notes, assign tasks, and more. You can start one "
+                    "without an account, and sign in later to keep it."
+                }
+                div { class: "boards-empty-actions",
+                    NewBoardLink { class: "button button-primary", "Start a board" }
+                    Link { class: "button button-ghost", to: Route::sign_in(), "Sign in" }
+                }
+            }
+        },
         Some(mine) if mine.boards.is_empty() => rsx! {
             div { class: "card boards-empty",
                 h2 { "No boards yet" }
@@ -57,6 +72,9 @@ pub fn Boards() -> Element {
                 if has_boards {
                     NewBoardLink { class: "button button-ghost button-small", "Start a board" }
                 }
+            }
+            if signed_out && has_boards {
+                GuestNote {}
             }
             {body}
         }

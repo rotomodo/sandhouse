@@ -113,7 +113,7 @@ use crate::{
     error_text,
     gateway::use_topic,
     keyed,
-    shell::use_my_boards,
+    shell::{use_me, use_my_boards},
     swipes::use_phone_nav,
     voice::use_voice,
 };
@@ -273,11 +273,13 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
 /// left (`children`, usually a few `span`s and links), actions on the right.
 /// On phones it's the only bar (the board's top bar and the Discover |
 /// Boards switch are hidden; see board.css), so it starts with a way to the
-/// board's nav (`PhoneNav`) and ends with Messages and the inbox. `phone`
+/// board's nav (`PhoneNav`) and ends with Messages and the inbox (Sign in
+/// for a guest, who has neither). `phone`
 /// keeps it off wide screens, for pages that don't otherwise have one.
 #[component]
 pub(crate) fn PaneHeader(children: Element, actions: Option<Element>, #[props(default)] phone: bool) -> Element {
     let nav = use_phone_nav();
+    let signed_in = use_me().is_some();
     rsx! {
         header { class: if phone { "bw-head bw-head-phone" } else { "bw-head" },
             button { class: "bw-back", r#type: "button", title: "The board's channels and spaces", "aria-label": "Open the board's nav",
@@ -288,7 +290,13 @@ pub(crate) fn PaneHeader(children: Element, actions: Option<Element>, #[props(de
             if let Some(actions) = actions {
                 div { class: "bw-actions", {actions} }
             }
-            div { class: "bw-inbox", InboxLinks {} }
+            div { class: "bw-inbox",
+                if signed_in {
+                    InboxLinks {}
+                } else {
+                    Link { class: "button button-ghost button-small", to: Route::sign_in(), "Sign in" }
+                }
+            }
         }
     }
 }
