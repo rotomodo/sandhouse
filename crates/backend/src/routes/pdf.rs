@@ -1,0 +1,156 @@
+//! Export to PDF: a page as a file to download (the button at the top of
+//! pages and wiki pages). The same checks as reading the page; the PDF
+//! itself comes from the PDF service (`crate::pdf`).
+//!
+//! - `/api/boards/{board}/pages/{page}/pdf`: a board's page, for whoever
+//!   may read it there. A wiki page's `[[links]]` go to the wiki's pages.
+//! - `/api/wikis/{space}/pages/{page}/pdf`: a public wiki's page, for
+//!   anyone, without who wrote it (as `api::pages::public_wiki_page`).
+//!
+//! Plain routes rather than server functions, since they answer a file.
+
+use axum::{
+    Router,
+    extract::{Path, State},
+    http::{HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use uuid::Uuid;
+
+use models::{
+    page::Page,
+    pdf::PdfRequest,
+    wiki,
+};
+use crate::{
+    actions::{ActionError, Actor, Need},
+    auth::session::BoardUser,
+    db::{self, spaces::Holder},
+    error::ApiError,
+    pdf::PdfError,
+    state::AppState,
+};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/boards/{board}/pages/{page}/pdf", get(board_page))
+        .route("/api/wikis/{space}/pages/{page}/pdf", get(public_wiki_page))
+}
+
+async fn board_page(
+    State(state): State<AppState>,
+    user: BoardUser,
+    Path((board, page)): Path<(Uuid, Uuid)>,
+) -> Result<Response, ApiError> {
+    Actor::checking(&state, user.0.id).within(board, Holder::Page(page), Need::Read).await.map_err(refused)?;
+    let page = db::pages::find(&state.db, board, page).await?.ok_or_else(no_such_page)?;
+    let wiki_links = match db::spaces::find(&state.db, board, page.space_id).await? {
+        Some((space, _)) if space.kind.reads_as_wiki() => {
+            let pages = db::pages::in_space(&state.db, space.id).await?;
+            Some(wiki::link_table(&pages, |linked| state.url(&(state.site.wiki_page)(board, linked.id))))
+        }
+        _ => None,
+    };
+    let byline = match &page.updated_by {
+        Some(user) => format!("Edited {} by {}", day(&page), user.display_name()),
+        None => format!("Edited {}", day(&page)),
+    };
+    pdf(&state, &page, byline, wiki_links).await
+}
+
+async fn public_wiki_page(
+    State(state): State<AppState>,
+    Path((space, page)): Path<(Uuid, Uuid)>,
+) -> Result<Response, ApiError> {
+    let wiki = db::spaces::public_wiki(&state.db, space).await?.ok_or_else(no_such_page)?;
+    let page = db::pages::find(&state.db, wiki.space.board_id, page)
+        .await?
+        .filter(|page| page.space_id == space && page.trashed_at.is_none())
+        .ok_or_else(no_such_page)?;
+    let links = wiki::link_table(&wiki.pages, |linked| state.url(&(state.site.public_wiki_page)(space, linked.id)));
+    // As the public page says it: a date, and not who wrote it.
+    let byline = format!("Last updated {}", day(&page));
+    pdf(&state, &page, byline, Some(links)).await
+}
+
+async fn pdf(
+    state: &AppState,
+    page: &Page,
+    byline: String,
+    wiki_links: Option<Vec<(String, String)>>,
+) -> Result<Response, ApiError> {
+    let title = page.display_title().to_owned();
+    let request = PdfRequest { title: title.clone(), byline, body: page.body.clone(), wiki_links, site: state.url("") };
+    let pdf = state.pdf.render(&request).await.map_err(|err| match err {
+        PdfError::NotSetUp => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "PDF export isn't set up on this server"),
+        PdfError::Failed(err) => {
+            tracing::error!(page = %page.id, %err, "PDF export failed");
+            ApiError::new(StatusCode::BAD_GATEWAY, "couldn't make the PDF; try again in a moment")
+        }
+    })?;
+    let disposition = HeaderValue::from_str(&attachment(&title)).map_err(|_| ApiError::internal())?;
+    let headers = [
+        (header::CONTENT_TYPE, HeaderValue::from_static("application/pdf")),
+        (header::CONTENT_DISPOSITION, disposition),
+        // It's someone's page, as of now.
+        (header::CACHE_CONTROL, HeaderValue::from_static("private, no-store")),
+        (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
+    ];
+    Ok((headers, pdf).into_response())
+}
+
+/// When it was last edited, as a date: the same wherever it's opened.
+fn day(page: &Page) -> String {
+    page.updated_at.format("%B %-d, %Y").to_string()
+}
+
+fn no_such_page() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "no such page")
+}
+
+/// A failed access check, as the page itself would answer it.
+fn refused(err: ActionError) -> ApiError {
+    match err {
+        ActionError::NotFound(_) | ActionError::BadRequest(_) => no_such_page(),
+        ActionError::Forbidden(_) => ApiError::new(StatusCode::FORBIDDEN, "you can't see this page"),
+        ActionError::Internal(err) => err.into(),
+    }
+}
+
+/// `Content-Disposition` for a download named after the page: plain ASCII
+/// for old clients, the title itself (`filename*`, RFC 6266) for the rest.
+fn attachment(title: &str) -> String {
+    let name: String = title
+        .chars()
+        .map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { ' ' } else { c })
+        .collect();
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name: String = name.chars().take(Page::MAX_TITLE).collect();
+    let name = if name.is_empty() { "Untitled".to_owned() } else { name };
+    let ascii: String = name.chars().map(|c| if c.is_ascii() { c } else { '_' }).collect();
+    let mut encoded = String::new();
+    for byte in format!("{name}.pdf").bytes() {
+        if byte.is_ascii_alphanumeric() || b"!#$&+-.^_`|~".contains(&byte) {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    format!("attachment; filename=\"{ascii}.pdf\"; filename*=UTF-8''{encoded}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::attachment;
+
+    #[test]
+    fn downloads_are_named_after_the_page() {
+        assert_eq!(attachment("Notes"), r#"attachment; filename="Notes.pdf"; filename*=UTF-8''Notes.pdf"#);
+        assert_eq!(
+            attachment("Café: a/b \"q\""),
+            r#"attachment; filename="Caf_ a b q.pdf"; filename*=UTF-8''Caf%C3%A9%20a%20b%20q.pdf"#
+        );
+        assert_eq!(attachment("  "), r#"attachment; filename="Untitled.pdf"; filename*=UTF-8''Untitled.pdf"#);
+    }
+}

@@ -16,6 +16,7 @@ pub mod link_icons;
 pub mod mail;
 pub mod mcp;
 pub mod oauth;
+pub mod pdf;
 pub mod presenting;
 pub mod routes;
 pub mod state;
@@ -74,6 +75,7 @@ pub async fn state(site: Site) -> anyhow::Result<AppState> {
         cookie_key: cookie_key()?,
         secure_cookies: public_url.starts_with("https://"),
         link_icons: IconClient::new()?,
+        pdf: pdf::PdfClient::from_env()?,
         embedder,
         voice: Default::default(),
         presenting: Default::default(),

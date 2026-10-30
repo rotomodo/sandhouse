@@ -161,6 +161,16 @@ sqlx = { version = "0.8.6", default-features = false, features = [
     "json",
 ] }
 time = "0.3.55"
+# The PDF service only (crates/pdf, its own binary and container, so none
+# of this is in the app's): Typst lays out and writes the PDF, with its
+# bundled fonts; reqwest fetches the pictures pages link to (the version
+# openidconnect and dioxus already pull in); imagesize checks a picture's
+# size before Typst decodes it.
+typst = "0.14.2"
+typst-pdf = "0.14.2"
+typst-assets = { version = "0.14.2", features = ["fonts"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
+imagesize = "0.14"
 tokenizers = { version = "0.22.2", default-features = false, features = ["fancy-regex"] }
 tokio = { version = "1.53", features = ["macros", "rt", "sync", "time"] }
 # CORS is for the OAuth endpoints (backend::oauth), which clients call from anywhere.

@@ -17,6 +17,7 @@ use backend::{
     auth::session::CurrentUser,
     db::{self, api_tokens::Bearer, boards, boards::RoleWrite},
     link_icons::IconClient,
+    pdf::PdfClient,
     state::AppState,
 };
 use axum_extra::extract::cookie::Key;
@@ -25,12 +26,16 @@ use sqlx::{PgPool, types::Uuid};
 use crate::{notes, space_of, todo, user};
 
 /// The server's state around `pool`, with nothing optional configured: no
-/// mail (it's logged), no Google, no embedding model.
+/// mail (it's logged), no Google, no embedding model, no PDF service.
 pub(crate) fn state(pool: &PgPool) -> AppState {
     AppState {
         db: pool.clone(),
         bus: Default::default(),
-        site: backend::state::Site { board_place: |_, path| Some(path.to_owned()) },
+        site: backend::state::Site {
+            board_place: |_, path| Some(path.to_owned()),
+            wiki_page: |board, page| format!("/boards/{board}/wiki/{page}"),
+            public_wiki_page: |space, page| format!("/w/{space}/{page}"),
+        },
         public_url: "http://test.invalid".into(),
         google: None,
         admin_domain: None,
@@ -38,6 +43,7 @@ pub(crate) fn state(pool: &PgPool) -> AppState {
         cookie_key: Key::generate(),
         secure_cookies: false,
         link_icons: IconClient::new().unwrap(),
+        pdf: PdfClient::from_env().unwrap(),
         embedder: None,
         voice: Default::default(),
         presenting: Default::default(),

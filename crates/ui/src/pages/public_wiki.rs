@@ -19,7 +19,8 @@ use models::{
 use crate::{
     Route,
     components::{
-        DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, Missing, PageMeta, PagerLink, PrintButton, ReaderFrame, TopBar,
+        DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, Missing, PageMeta, PagerLink, PdfButton, ReaderFrame, TopBar,
+        ErrorLine, public_wiki_page_pdf,
         not_found,
         icon::{self, Icon},
         markdown::WikiMarkdown,
@@ -82,6 +83,7 @@ fn PublicReader(space: Uuid, page: Option<Uuid>) -> Element {
 fn PublicView(wiki: Wiki, view: Option<WikiPageView>) -> Element {
     let space = wiki.space.id;
     let title = wiki.space.title.clone();
+    let mut error = use_signal(|| None::<String>);
     rsx! {
         header { class: "wr-public-head",
             span { class: "wr-public-icon",
@@ -97,10 +99,16 @@ fn PublicView(wiki: Wiki, view: Option<WikiPageView>) -> Element {
                     Link { to: Route::BoardPage { id: wiki.space.board_id }, "{wiki.board_name}" }
                 }
             }
-            if view.is_some() {
-                PrintButton { class: "wk-icon-button wr-public-print" }
+            if let Some(view) = &view {
+                PdfButton {
+                    class: "wk-icon-button wr-public-pdf",
+                    href: public_wiki_page_pdf(space, view.page.id),
+                    title: view.page.display_title().to_owned(),
+                    onerror: move |err| error.set(Some(err)),
+                }
             }
         }
+        ErrorLine { error: error(), class: "form-error wr-public-error" }
         match view {
             Some(view) => {
                 let page_title = view.page.display_title().to_owned();

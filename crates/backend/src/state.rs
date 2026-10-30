@@ -12,6 +12,7 @@ use crate::{
     embed::Embedder,
     link_icons::IconClient,
     mail::Mailer,
+    pdf::PdfClient,
     presenting::PresentHub,
     voice::VoiceHub,
 };
@@ -24,6 +25,10 @@ pub struct Site {
     /// `path`'s canonical address if it's a place inside `board` (a
     /// channel, a space, a page; `ui::board_place`), else `None`.
     pub board_place: fn(Uuid, &str) -> Option<String>,
+    /// The path of a wiki's page on its board (`board`, `page`), and on the
+    /// public wiki (`space`, `page`): where a PDF's `[[links]]` go.
+    pub wiki_page: fn(Uuid, Uuid) -> String,
+    pub public_wiki_page: fn(Uuid, Uuid) -> String,
 }
 
 #[derive(Clone)]
@@ -50,6 +55,8 @@ pub struct AppState {
     pub secure_cookies: bool,
     /// Looks up the icons of sites linked from profiles.
     pub link_icons: IconClient,
+    /// The PDF service, for exporting pages (PDF_URL; see `pdf`).
+    pub pdf: PdfClient,
     /// The embedding model; `None` when its files aren't there, and then
     /// search is keywords only and nothing new gets a vector.
     pub embedder: Option<Arc<Embedder>>,

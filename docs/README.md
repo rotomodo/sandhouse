@@ -52,6 +52,10 @@ second doc of a new kind shows up.
   - [App Store checklist](guides/app-store.md): everything Apple's review
     and App Store Connect require of the iOS and Mac apps, and where we
     stand on each.
+  - [PDF export](guides/pdf.md): how "Export to PDF" works, the PDF
+    service (`crates/pdf`) and its container, what's safe about the
+    Markdown and pictures it's given, and keeping it in step with how
+    pages render on screen.
   - [UI building blocks](guides/ui-building-blocks.md): calling the
     server from a button or form, asking first, loading and empty states,
     popover dialogs, keeping a page up to date (the gateway's topics): the

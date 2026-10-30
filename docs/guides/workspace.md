@@ -2,7 +2,7 @@
 
 The app is a Cargo workspace. The repo root is the `ant` package, the one
 `dx` builds, and four library crates under `crates/` hold nearly all the
-code, with `worker`, a second binary, beside them. They're split so the browser build can't pull in server code by
+code, with two more binaries beside them: `worker` and `pdf`. They're split so the browser build can't pull in server code by
 accident, and so a change to a page doesn't recompile the database layer.
 
 ## The crates
@@ -14,6 +14,7 @@ accident, and so a change to a page doesn't recompile the database layer.
 | `api` | `ant-api` | `crates/api/` | Server functions. On the server they run (calling into `backend`); in the browser they become fetches. | Server and wasm |
 | `ui` | `ant-ui` | `crates/ui/` | The router, pages and components, the help articles, and `assets/`. | Server, wasm and the native apps |
 | `worker` | `ant-worker` | `crates/worker/` | A binary that runs only the background jobs (`backend::jobs`), so production can keep them off the instances answering requests. | Server only |
+| `pdf` | `ant-pdf` | `crates/pdf/` | The PDF service: turns a page into a PDF with Typst, for "Export to PDF". Its own binary and container, so Typst stays out of the app; depends only on `models`. See [PDF export](pdf.md). | Server only |
 | `ant` | `ant` | the root | `src/main.rs`, and `src/site/`: the `/` redirect, `robots.txt` and `sitemap.xml`. | Everything |
 
 Code imports them by the short name (`models::board::Board`,

@@ -28,7 +28,12 @@ fn main() {
         .init();
 
     dioxus::serve(|| async move {
-        let state = backend::state(backend::state::Site { board_place: ui::board_place }).await?;
+        let site = backend::state::Site {
+            board_place: ui::board_place,
+            wiki_page: ui::wiki_page_path,
+            public_wiki_page: ui::public_paths::wiki_page,
+        };
+        let state = backend::state(site).await?;
         let app = dioxus::server::router(App).merge(site::router(state.clone()));
         Ok(backend::router(app, state))
     });

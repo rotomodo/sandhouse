@@ -78,8 +78,6 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/privacy.css"),
     asset!("/assets/styles/docs.css"),
     asset!("/assets/styles/download.css"),
-    // Last, to override the rest on paper.
-    asset!("/assets/styles/print.css"),
 ];
 
 #[derive(Clone, Debug, PartialEq, Routable)]
@@ -327,6 +325,12 @@ impl Route {
 pub fn board_place(board: Uuid, path: &str) -> Option<String> {
     let route = path.parse::<Route>().ok()?;
     (route.is_place() && route.board_id() == Some(board)).then(|| address(&route))
+}
+
+/// Where a wiki's page is read on its board, for a PDF's `[[links]]`
+/// (`backend::state::Site`).
+pub fn wiki_page_path(board: Uuid, page: Uuid) -> String {
+    address(&Route::WikiReader { id: board, page })
 }
 
 /// A route's address as its page gives it to search engines: without the

@@ -17,6 +17,8 @@
 //! A wiki's pages open here too, for those who can edit the wiki (see
 //! `wiki.rs`); viewers get the wiki's reader instead.
 
+use std::{future::Future, pin::Pin};
+
 use chrono::{DateTime, Utc};
 use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
@@ -33,7 +35,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        ErrorLine, LoadError, Loading, NotHere, PrintButton, ago, not_found,
+        ErrorLine, LoadError, Loading, NotHere, PdfButton, ago, board_page_pdf, not_found,
         editor::LiveEditor,
         icon::{self, Icon},
     },
@@ -194,6 +196,22 @@ impl Draft {
                 self.save();
             }
         });
+    }
+
+    /// Ends any typing and saves it, waiting for the save: so an export
+    /// is of the page as it's shown. Leaving a block being edited renders
+    /// it again and writes its Markdown back, so that goes first.
+    async fn flush(self) {
+        document::eval("document.activeElement?.blur?.();");
+        sleep(150).await;
+        self.save();
+        // Saves take well under a second; don't hold the export forever.
+        for _ in 0..200 {
+            if !self.in_flight.try_peek().is_ok_and(|in_flight| *in_flight) {
+                break;
+            }
+            sleep(50).await;
+        }
     }
 
     /// On the way out (to another page, or off the board): sends what
@@ -395,7 +413,13 @@ fn PageEditor(page: Page) -> Element {
                         span { class: "wk-head-label", "Add subpage" }
                     }
                 }
-                PrintButton { class: "wk-icon-button" }
+                PdfButton {
+                    class: "wk-icon-button",
+                    href: board_page_pdf(board, page_id),
+                    title: shown_title.clone(),
+                    onerror: move |err| error.set(Some(err)),
+                    before: Some(Callback::new(move |_| Box::pin(draft.flush()) as Pin<Box<dyn Future<Output = ()>>>)),
+                }
                 Link { class: "wk-icon-button", to: Route::History { id: board, page: page_id },
                     title: "History",
                     "aria-label": "History",

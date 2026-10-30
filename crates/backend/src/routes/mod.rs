@@ -2,8 +2,8 @@
 //! container healthcheck (needs a real 503), the sign-in redirects and forms,
 //! avatar uploads, and serving uploaded images (post and board pictures) and
 //! link icons, and the MCP endpoint (`backend::mcp`) and OAuth for its
-//! clients (`backend::oauth`), and the logo mail apps show next to our
-//! emails (`/bimi.svg`).
+//! clients (`backend::oauth`), the logo mail apps show next to our
+//! emails (`/bimi.svg`), and pages exported to PDF (`pdf`).
 //!
 //! `/`, `robots.txt` and the sitemap are the app's (src/site), since they
 //! need the UI's router to know its addresses.
@@ -22,6 +22,7 @@ pub mod board_images;
 pub mod card_images;
 pub mod health;
 pub mod link_icons;
+pub mod pdf;
 pub mod post_images;
 
 pub fn router() -> Router<AppState> {
@@ -34,6 +35,7 @@ pub fn router() -> Router<AppState> {
         .merge(board_images::router())
         .merge(card_images::router())
         .merge(link_icons::router())
+        .merge(pdf::router())
         .merge(crate::mcp::router())
         .merge(crate::oauth::router())
 }

@@ -12,7 +12,7 @@ locally before merging (docs/guides/testing.md).
 |---|---|---|
 | Lint and test | `cargo clippy` for the server and every crate (tests included) and for wasm, `-D warnings`; regenerates `.sqlx/` against a Postgres with every migration applied; unit tests with the embedding model present; database tests | Any warning; `.sqlx/` differs from what's committed; any test fails |
 | Dependency audit | `cargo audit` on `Cargo.lock` | A crate has a RustSec advisory not ignored, with its reason, in `.cargo/audit.toml` |
-| Production image | Main only, after both above: `dx bundle` on the runner, packages it with `build/prod/Dockerfile`, runs `build/prod/smoke-test.sh` on it, pushes it | The image doesn't come up healthy against an empty database and serve its pages, CSS and wasm |
+| Production image | Main only, after both above: `dx bundle` on the runner, builds `ant-worker` and `ant-pdf`, packages them with `build/prod/Dockerfile`, runs `build/prod/smoke-test.sh` on it, pushes it | The image doesn't come up healthy against an empty database and serve its pages, CSS and wasm; the worker doesn't take the jobs; the PDF service doesn't make a PDF |
 
 To see a run fail before you push, run the same things on the host:
 
@@ -42,7 +42,8 @@ The app is compiled on the runner (ubuntu-24.04), not in Docker, and
 the runner's glibc must not be newer than trixie's: bump the runner and the
 base image together. The image also carries the embedding model, so it
 needs no volume and no download on start. Next to the app (`/app/server`) it
-carries the worker, `/app/ant-worker`. It runs as uid 10001, serves on
+carries the worker, `/app/ant-worker`, and the PDF service, `/app/ant-pdf`
+([PDF export](pdf.md)), each run as a container of its own. It runs as uid 10001, serves on
 8080, and applies migrations on startup; `/api/health` answers 503 until the
 database is reachable, and the image's `HEALTHCHECK` uses it.
 
@@ -50,7 +51,7 @@ To build and check it by hand (slow: a full release build):
 
 ```sh
 dx bundle --web --release --out-dir dist
-cargo build --release -p ant-worker && cp target/release/ant-worker dist/
+cargo build --release -p ant-worker -p ant-pdf && cp target/release/ant-worker target/release/ant-pdf dist/
 docker build -f build/prod/Dockerfile -t sandhouse .
 build/prod/smoke-test.sh sandhouse
 ```
@@ -75,7 +76,7 @@ dotfiles would block.
 
 ### More than one copy
 
-Prod runs two copies of the app and one `ant-worker` (the compose file and
+Prod runs two copies of the app, one `ant-worker` and one `ant-pdf` (the compose file and
 nginx config are in the `containers` repo, next to this one), so a crash or
 a deploy that restarts one copy leaves the other answering. What lets them
 share the work:
@@ -89,6 +90,12 @@ share the work:
   the apps with `JOBS=off` so the embedding model's batches stay off the
   copies answering requests. The worker needs only `DATABASE_URL`, and
   serves nothing, so its container turns the image's healthcheck off.
+- **PDF export** goes through one `ant-pdf` container (command
+  `/app/ant-pdf`), which every copy reaches at `PDF_URL`. It keeps
+  nothing, so it can restart any time; give it its own healthcheck,
+  `curl -fsS http://127.0.0.1:8090/health`, in place of the image's. Keep
+  it on the private network only: it fetches the pictures pages show, and
+  doesn't need to be reachable from outside.
 - **Rate limits** (contact form, new OAuth apps) are counted in postgres
   (`db::rate_limits`), shared by every copy.
 - **Live updates** go through postgres (`LISTEN/NOTIFY`, see
@@ -125,6 +132,7 @@ Environment (`build/dev/env/.env.example` explains each one):
 | `DATABASE_URL` | Yes | `postgres://user:pass@db:5432/ant` |
 | `COOKIE_KEY` | Yes | At least 32 random bytes (`openssl rand -base64 48`), the same on every copy and kept across deploys: it encrypts the cookie that carries a Google sign-in across the round trip. Without it each process makes its own and logs a warning, which only works with a single copy and interrupts sign-ins in flight on a restart |
 | `JOBS` | No | `off` keeps this process from running the background jobs (another copy, or `ant-worker`, must). On by default; prod turns it off on the apps |
+| `PDF_URL` | For PDF export | Where the apps reach the PDF service, e.g. `http://pdf:8090`. Without it, exporting answers that it isn't set up. The service itself takes `PDF_ADDR` (default `0.0.0.0:8090`) and `PDF_JOBS` (pages laid out at a time, default 2) |
 | `PUBLIC_URL` | Yes | Where browsers reach the site, `https://…`. It sets `Secure` cookies, the links in emails, and the OAuth issuer and MCP address clients are told (no trailing path; a trailing `/` is dropped) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | For email | Without `SMTP_HOST`, emails are only logged. On DigitalOcean use `SMTP_PORT=2465`: 465 and 587 are blocked |
 | `OPENAI_APPS_CHALLENGE` | No | The token ChatGPT's plugin directory gives to check the domain; served at `/.well-known/openai-apps-challenge`. See [MCP](mcp.md#assistants-and-the-plugin) |

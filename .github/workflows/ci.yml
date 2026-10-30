@@ -167,11 +167,12 @@ jobs:
       - name: Build the app
         run: dx bundle --web --release --out-dir dist
 
-      # The background jobs' binary (crates/worker), next to the app's.
-      - name: Build the worker
+      # The background jobs' binary (crates/worker) and the PDF service
+      # (crates/pdf), next to the app's.
+      - name: Build the worker and the PDF service
         run: |
-          cargo build --release -p ant-worker
-          cp target/release/ant-worker dist/ant-worker
+          cargo build --release -p ant-worker -p ant-pdf
+          cp target/release/ant-worker target/release/ant-pdf dist/
 
       - uses: docker/setup-buildx-action@v3
 

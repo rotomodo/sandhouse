@@ -21,7 +21,7 @@ use models::{board::Permission, page::PageSummary, space::Space, wiki};
 use crate::{
     Route,
     components::{
-        ErrorLine, LoadError, Loading, NotHere, PrintButton, ago,
+        ErrorLine, LoadError, Loading, NotHere, PdfButton, ago, board_page_pdf,
         icon::{self, Icon},
         not_found,
     },
@@ -189,7 +189,12 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
                     }
                     SpaceActions { space, place: "head", onerror: move |err| error.set(Some(err)) }
                 }
-                PrintButton { class: "wk-icon-button" }
+                PdfButton {
+                    class: "wk-icon-button",
+                    href: board_page_pdf(board, page_id),
+                    title: title.clone(),
+                    onerror: move |err| error.set(Some(err)),
+                }
                 Link { class: "wk-icon-button", to: Route::History { id: board, page: page_id },
                     title: "History",
                     "aria-label": "History",

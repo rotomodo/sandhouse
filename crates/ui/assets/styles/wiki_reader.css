@@ -173,7 +173,9 @@
   font-size: 22px;
 }
 .wr-public-name { display: flex; flex-direction: column; min-width: 0; }
-.wr-public-print { flex: none; margin-left: auto; }
+.wr-public-pdf { flex: none; margin-left: auto; }
+/* An export that failed, under the header. */
+.wr-public-error { max-width: 1200px; margin: 0 auto 12px; padding: 0 24px; }
 .wr-public-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 700; color: var(--text); text-decoration: none; }
 .wr-public-title:hover { text-decoration: underline; }
 .wr-public-board { font-size: 13px; color: var(--muted); }

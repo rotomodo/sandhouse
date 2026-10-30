@@ -20,9 +20,9 @@ Each page's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move
 
 Every page keeps its earlier versions. Open **History** to see them, newest first. Each stretch of someone's editing is one version. **Changes** shows what was added and removed, and **Preview** shows the page as it was. **Restore this version** puts the page back. What it said before stays in the history too, so nothing is lost.
 
-## Print
+## Export to PDF
 
-The printer button at the top of a page prints it, or saves it as a PDF from the print dialog. Only the page goes on paper: its title, when it was last edited, and what it says, in the light theme, with web links written out. It's there on wiki pages too, and on a public wiki for anyone reading it.
+The download button at the top of a page saves it as a PDF: its title, when it was last edited, and what it says, with its tables, code, equations and pictures. Links in it still work, and links to other wiki pages go to those pages. To print a page, open the PDF and print that. It's there on wiki pages too, and on a public wiki for anyone reading it.
 
 ## Wikis
 

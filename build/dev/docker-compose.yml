@@ -4,6 +4,7 @@
 #   app    -> `dx serve` (Dioxus fullstack on axum) on 6353, container-network only
 #   db     -> postgres + pgvector
 #   mailpit -> catches the app's emails; read them at http://localhost:8025
+#   pdf    -> exports pages to PDF (crates/pdf), container-network only
 # The app image builds from the repo root (it needs Cargo.toml); db and nginx
 # build from this directory.
 # ---------------------------------------------------------------------------
@@ -68,6 +69,8 @@ services:
       RUST_LOG: ${RUST_LOG:-debug}
       # Where the entrypoint puts the embedding model, and the server loads it.
       EMBED_MODEL_DIR: /models/embeddinggemma-300m
+      # The PDF service below, for "Export to PDF".
+      PDF_URL: http://pdf:8090
     # No `ports:` on purpose — reachable only through nginx.
     expose:
       - "6353"
@@ -100,6 +103,43 @@ services:
       timeout: 5s
       retries: 30
       start_period: 120s
+    networks:
+      - ant_dev_default
+
+  # The PDF service (crates/pdf, `ant-pdf`; docs/guides/pdf.md): Typst, in
+  # a binary of its own so it stays out of the app. Built from the mounted
+  # source with the app's image (it has the toolchain), in release so pages
+  # lay out quickly: the first start compiles Typst, a few minutes. After
+  # changing crates/pdf, `./start.sh -r pdf` (dx doesn't watch it).
+  pdf:
+    build:
+      context: ../..
+      dockerfile: build/dev/Dockerfile.app
+    image: ant/app:dev
+    container_name: ant_dev_pdf
+    restart: unless-stopped
+    entrypoint: ["cargo", "run", "--release", "--locked", "-p", "ant-pdf"]
+    environment:
+      PDF_ADDR: 0.0.0.0:8090
+      RUST_LOG: ${PDF_RUST_LOG:-ant_pdf=debug,info}
+      # Its own build dir, so it never waits on dx's.
+      CARGO_TARGET_DIR: /pdf-target
+    # No `ports:`: only the app calls it.
+    expose:
+      - "8090"
+    volumes:
+      - ../../Cargo.toml:/app/Cargo.toml:ro
+      - ../../Cargo.lock:/app/Cargo.lock:ro
+      - ../../src:/app/src:ro
+      - ../../crates:/app/crates:ro
+      - pdf_target:/pdf-target
+      - cargo_registry:/usr/local/cargo/registry
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8090/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 600s
     networks:
       - ant_dev_default
 
@@ -144,6 +184,7 @@ services:
 volumes:
   db_data:
   cargo_target:
+  pdf_target:
   cargo_registry:
   dx_tools:
 

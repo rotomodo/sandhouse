@@ -35,7 +35,9 @@
   pulls in `backend`. `crates/ui` (`ui`): router, pages, components, and
   `crates/ui/assets/` (`asset!` paths must be inside the crate using them).
   `crates/worker` (`ant-worker`): a binary running only the background
-  jobs (`backend::jobs`).
+  jobs (`backend::jobs`). `crates/pdf` (`ant-pdf`): the PDF service, a
+  binary of its own (Typst) that the app calls to export pages; see
+  `docs/guides/pdf.md`.
 - `ui` never depends on `backend`; `backend` and `api` never depend on
   `ui` (what they need from it, like `board_place`, `main.rs` passes in
   through `AppState`). Server-only code lives in `backend` or behind a
