@@ -16,10 +16,13 @@
 //!   the same while typing.
 //! - **Tables** open as a grid (`table`), a box per cell: Tab and Enter
 //!   move on like a sheet, the + on the right adds a column and the one
-//!   below a row, and right-click has the rest (rows and columns added
-//!   or deleted, or "Edit as Markdown" for the text, for the rest of the
-//!   visit). `/table` starts one. A table typed out by hand stays text
-//!   until you leave it.
+//!   below a row, a row's handle on its left drags it elsewhere, and each
+//!   heading's ▾ (or right-click on any cell) has the rest: sorting by
+//!   that column, rows and columns added, moved or deleted, a checkbox
+//!   column, or "Edit as Markdown" for the text, for the rest of the
+//!   visit. `/table` starts one. A table typed out by hand stays text
+//!   until you leave it. A `[ ]` or `[x]` cell is a checkbox, ticked with
+//!   a click whether the table's open or not.
 //!
 //! What's typed goes to `on_change` as the whole text, blocks joined by a
 //! blank line; the page decides when to save. `on_leave` says editing has
@@ -40,9 +43,9 @@ use serde::{Deserialize, Serialize};
 use self::{
     blocks::{Applied, COMMANDS, Command, Enter, Kind},
     format::{Format, byte_to_utf16, format_edit, utf16_to_byte},
-    table::{Align, TABLE_OPS, Table, TableOp},
+    table::{Align, Check, TABLE_OPS, Table, TableOp},
 };
-use crate::components::markdown::{Markdown, WikiMarkdown, to_html, to_wiki_html};
+use crate::components::markdown::{Markdown, WikiMarkdown, to_editor_html};
 
 const ENGINE: &str = include_str!("editor.js");
 
@@ -182,8 +185,15 @@ enum FromJs {
     CellKey { key: u64, row: usize, col: usize, value: String, dir: Dir },
     CellFormat { key: u64, row: usize, col: usize, value: String, letter: String, start: usize, end: usize },
     CellContext { key: u64, row: usize, col: usize, value: String, start: usize, end: usize, x: f64, y: f64 },
-    /// Right-click on a rendered table's cell, nothing selected.
+    /// Right-click on a rendered table's cell, nothing selected, or a
+    /// heading's ▾ in the grid.
     CellMenu { key: u64, row: usize, col: usize, x: f64, y: f64 },
+    /// A checkbox cell clicked, in a rendered table or the grid.
+    Toggle { key: u64, row: usize, col: usize },
+    /// Backspace or Delete on a checkbox cell in the grid: back to text.
+    CellClear { key: u64, row: usize, col: usize },
+    /// A row dragged by its handle from `from` to `to` (the header is 0).
+    RowMove { key: u64, from: usize, to: usize },
     /// Right-click on text selected in a rendered block.
     ContextRendered { key: u64, before: String, selected: String, rendered: String, x: f64, y: f64 },
     Left,
@@ -360,6 +370,31 @@ impl Ed {
         if table.cell(row, col) != value {
             table.set(row, col, value);
             self.set_text(key, table.to_markdown());
+        }
+    }
+
+    /// Ticks or unticks a checkbox cell. Works on a table that isn't open
+    /// (ticked where it's rendered), and leaves the grid as it was.
+    fn toggle_cell(self, key: u64, row: usize, col: usize) {
+        let Some(text) = self.text(key).filter(|text| Kind::of(text) == Kind::Table) else {
+            return;
+        };
+        let Some(mut table) = Table::parse(&text) else {
+            return;
+        };
+        if table.toggle(row, col) {
+            self.set_text(key, table.to_markdown());
+        }
+    }
+
+    /// A row dragged elsewhere; the cursor goes with it.
+    fn move_row(self, key: u64, from: usize, to: usize) {
+        let Some(mut table) = self.table(key) else {
+            return;
+        };
+        if table.move_row(from, to) {
+            self.set_text(key, table.to_markdown());
+            self.focus_cell(key, to, 0, usize::MAX, usize::MAX);
         }
     }
 
@@ -750,6 +785,12 @@ impl Ed {
                 self.focus_cell(key, row, col, usize::MAX, usize::MAX);
                 self.open_menu(Menu { block: key, kind: MenuKind::Table { row, col }, x, y, selected: 0 });
             }
+            FromJs::Toggle { key, row, col } => self.toggle_cell(key, row, col),
+            FromJs::CellClear { key, row, col } => {
+                self.set_cell(key, row, col, "");
+                self.focus_cell(key, row, col, 0, 0);
+            }
+            FromJs::RowMove { key, from, to } => self.move_row(key, from, to),
             FromJs::Left => self.leave(),
             FromJs::Dismiss => self.close_menu(),
         }
@@ -934,12 +975,30 @@ fn Editing(
 #[component]
 fn Rendered(text: String, defs: String, links: Option<Vec<(String, String)>>) -> Element {
     let source = if defs.is_empty() { text } else { format!("{text}\n\n{defs}") };
-    let html = match &links {
-        Some(links) => to_wiki_html(&source, links),
-        None => to_html(&source),
-    };
+    let html = to_editor_html(&source, links.as_deref());
     rsx! {
         div { class: "markdown le-rendered", dangerous_inner_html: "{html}" }
+    }
+}
+
+#[component]
+fn ChevronIcon() -> Element {
+    rsx! {
+        svg { view_box: "0 0 20 20", width: "14", height: "14", fill: "none", stroke: "currentColor", stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round",
+            path { d: "M6 8l4 4 4-4" }
+        }
+    }
+}
+
+/// Six dots, for a row's drag handle.
+#[component]
+fn HandleIcon() -> Element {
+    rsx! {
+        svg { view_box: "0 0 20 20", width: "14", height: "14", fill: "currentColor",
+            for (x, y) in [(7, 5), (13, 5), (7, 10), (13, 10), (7, 15), (13, 15)] {
+                circle { key: "{x}-{y}", cx: "{x}", cy: "{y}", r: "1.4" }
+            }
+        }
     }
 }
 
@@ -954,8 +1013,10 @@ fn PlusIcon() -> Element {
 }
 
 /// A table being written, as a grid: a box to type in per cell (the
-/// header row's are `th`), a + down its right for a column and one along
-/// its foot for a row. What's typed goes back as the table's Markdown.
+/// header row's are `th`, each with a ▾ for the column's menu), a handle
+/// on each row's left to drag it by (`editor.js`), a + down its right for
+/// a column and one along its foot for a row. What's typed goes back as
+/// the table's Markdown.
 #[component]
 fn TableGrid(ed: Ed, id: String, block: u64, table: Table) -> Element {
     let (rows, cols) = (table.rows.len(), table.cols());
@@ -964,10 +1025,23 @@ fn TableGrid(ed: Ed, id: String, block: u64, table: Table) -> Element {
             div { class: "le-grid-scroll",
                 table { class: "le-table",
                     thead {
-                        tr {
+                        tr { "data-row": "0",
+                            th { class: "le-row-gap", "aria-hidden": "true" }
                             for (col, text) in table.rows[0].iter().enumerate() {
                                 th { key: "{col}",
                                     GridCell { ed, id: id.clone(), block, row: 0, col, text: text.clone(), align: table.align[col] }
+                                    button {
+                                        class: "le-col-menu",
+                                        r#type: "button",
+                                        tabindex: "-1",
+                                        "data-col": "{col}",
+                                        title: "Sort, add or delete",
+                                        "aria-label": "Column {col + 1} options",
+                                        // Keeps the cell being typed in focused;
+                                        // the click is editor.js's.
+                                        onmousedown: |event| event.prevent_default(),
+                                        ChevronIcon {}
+                                    }
                                 }
                             }
                         }
@@ -975,7 +1049,12 @@ fn TableGrid(ed: Ed, id: String, block: u64, table: Table) -> Element {
                     if rows > 1 {
                         tbody {
                             for (row, cells) in table.rows.iter().enumerate().skip(1) {
-                                tr { key: "{row}",
+                                tr { key: "{row}", "data-row": "{row}",
+                                    td { class: "le-row-gap",
+                                        span { class: "le-row-handle", title: "Drag to move this row", "aria-hidden": "true",
+                                            HandleIcon {}
+                                        }
+                                    }
                                     for (col, text) in cells.iter().enumerate() {
                                         td { key: "{col}",
                                             GridCell { ed, id: id.clone(), block, row, col, text: text.clone(), align: table.align[col] }
@@ -1013,11 +1092,29 @@ fn TableGrid(ed: Ed, id: String, block: u64, table: Table) -> Element {
 }
 
 /// One cell's box. Its id (`<editor>-b<block>-r<row>-c<col>`) is how
-/// `editor.js` finds it to focus.
+/// `editor.js` finds it to focus. A checkbox cell is a checkbox, with its
+/// text in `data-text` for `editor.js`.
 #[component]
 fn GridCell(ed: Ed, id: String, block: u64, row: usize, col: usize, text: String, align: Align) -> Element {
     let label = if row == 0 { format!("Column {} heading", col + 1) } else { format!("Row {row}, column {}", col + 1) };
     let style = align.css().map(|align| format!("text-align: {align};")).unwrap_or_default();
+    if let Some(check) = Check::of(&text).filter(|_| row > 0) {
+        return rsx! {
+            span { class: "le-check-cell", style: "{style}",
+                input {
+                    id: "{id}-b{block}-r{row}-c{col}",
+                    class: "le-check",
+                    r#type: "checkbox",
+                    "data-row": "{row}",
+                    "data-col": "{col}",
+                    "data-text": "{text}",
+                    checked: check == Check::Checked,
+                    "aria-label": "{label}",
+                    onchange: move |_| ed.toggle_cell(block, row, col),
+                }
+            }
+        };
+    }
     rsx! {
         textarea {
             id: "{id}-b{block}-r{row}-c{col}",

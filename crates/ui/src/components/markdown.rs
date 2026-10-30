@@ -7,7 +7,9 @@
 //! for the "On this page" list, and `[[Page title]]` links to the wiki's
 //! other pages (see `models::wiki`).
 //!
-//! Equations (`$…$`, `$$…$$`) render as MathML (`math`).
+//! Equations (`$…$`, `$$…$$`) render as MathML (`math`). A table cell
+//! that's just `[ ]` or `[x]` is a checkbox (`editor::table::Check`):
+//! read only here, and in the editor (`to_editor_html`) one to tick.
 
 mod math;
 
@@ -15,6 +17,8 @@ use dioxus::prelude::*;
 use pulldown_cmark::{CowStr, Event, LinkType, Parser, Tag, TagEnd, html};
 
 use models::wiki::{self, Piece};
+
+use super::editor::table::Check;
 
 /// `source` as HTML, in a `.markdown` block (styled in `markdown.css`).
 /// Shows `empty` in its place when there's nothing to show.
@@ -51,16 +55,34 @@ pub fn WikiMarkdown(source: String, links: Vec<(String, String)>, #[props(defaul
 /// CommonMark plus tables, strikethrough, task lists and equations, with
 /// raw HTML escaped and unsafe link and image addresses dropped.
 pub fn to_html(source: &str) -> String {
-    let events = Parser::new_ext(source, wiki::MARKDOWN).map(safe).map(equations);
-    let mut out = String::new();
-    html::push_html(&mut out, events);
-    out
+    plain_html(source, false)
 }
 
 /// `to_html`, for a wiki page: headings get the ids `models::wiki::headings`
 /// gives them, and `[[links]]` outside code and other links go to the
 /// address `links` has for their title.
 pub fn to_wiki_html(source: &str, links: &[(String, String)]) -> String {
+    wiki_html(source, links, false)
+}
+
+/// For the live editor's rendered blocks: as `to_html` (or with `links`,
+/// `to_wiki_html`), but a table's checkboxes can be ticked (`editor.js`
+/// says so, and the editor rewrites the cell).
+pub fn to_editor_html(source: &str, links: Option<&[(String, String)]>) -> String {
+    match links {
+        Some(links) => wiki_html(source, links, true),
+        None => plain_html(source, true),
+    }
+}
+
+fn plain_html(source: &str, live: bool) -> String {
+    let events = Parser::new_ext(source, wiki::MARKDOWN).map(safe).map(equations);
+    let mut out = String::new();
+    html::push_html(&mut out, cell_checks(events, live).into_iter());
+    out
+}
+
+fn wiki_html(source: &str, links: &[(String, String)], live: bool) -> String {
     let mut anchors = wiki::headings(source).into_iter().map(|heading| heading.anchor);
     let mut events: Vec<Event<'_>> = Vec::new();
     // The parser splits text at brackets; it's joined back up here, so
@@ -102,8 +124,47 @@ pub fn to_wiki_html(source: &str, links: &[(String, String)]) -> String {
     }
     push_linked(&mut events, text, links);
     let mut out = String::new();
-    html::push_html(&mut out, events.into_iter());
+    html::push_html(&mut out, cell_checks(events, live).into_iter());
     out
+}
+
+/// Table cells holding just `[ ]` or `[x]` as checkboxes, disabled unless
+/// `live`. The parser splits text at brackets, so a cell's text is joined
+/// up to look at it.
+fn cell_checks<'a>(events: impl IntoIterator<Item = Event<'a>>, live: bool) -> Vec<Event<'a>> {
+    let mut out = Vec::new();
+    // The open cell's events, while they might still be a checkbox.
+    let mut cell: Option<Vec<Event<'a>>> = None;
+    for event in events {
+        match event {
+            Event::Start(Tag::TableCell) => {
+                out.push(event);
+                cell = Some(Vec::new());
+            }
+            Event::End(TagEnd::TableCell) => {
+                if let Some(held) = cell.take() {
+                    let text: String =
+                        held.iter().map(|event| if let Event::Text(text) = event { text.as_ref() } else { "" }).collect();
+                    match Check::of(&text).filter(|_| held.iter().all(|event| matches!(event, Event::Text(_)))) {
+                        Some(check) => out.push(Event::InlineHtml(checkbox(check, live).into())),
+                        None => out.extend(held),
+                    }
+                }
+                out.push(event);
+            }
+            event => match cell.as_mut() {
+                Some(held) => held.push(event),
+                None => out.push(event),
+            },
+        }
+    }
+    out
+}
+
+fn checkbox(check: Check, live: bool) -> String {
+    let checked = if check == Check::Checked { " checked" } else { "" };
+    let state = if live { r#" title="Tick or untick""# } else { " disabled" };
+    format!(r#"<input type="checkbox" class="md-check"{checked}{state}>"#)
 }
 
 /// `text`, with its `[[links]]` made into links (or marked missing), onto
@@ -249,6 +310,21 @@ mod tests {
         assert!(html.contains("<del>old</del>"));
         assert!(html.contains("<table>"));
         assert!(html.contains("checkbox"));
+    }
+
+    #[test]
+    fn table_checkboxes_render_as_boxes() {
+        let html = to_html("| Book | Read |\n| --- | --- |\n| A | [x] |\n| B | [ ] |\n| C | [x] later |");
+        assert!(html.contains(r#"<input type="checkbox" class="md-check" checked disabled>"#), "{html}");
+        assert!(html.contains(r#"<input type="checkbox" class="md-check" disabled>"#), "{html}");
+        // Anything more in the cell keeps it text.
+        assert!(html.contains("[x] later"), "{html}");
+        // Outside tables, brackets are brackets.
+        assert!(to_html("[x] alone").contains("[x] alone"));
+        let live = to_editor_html("| R |\n| --- |\n| [ ] |", None);
+        assert!(live.contains("md-check") && !live.contains("disabled"), "{live}");
+        let wiki = to_editor_html("| R |\n| --- |\n| [X] |", Some(&[]));
+        assert!(wiki.contains("checked") && !wiki.contains("disabled"), "{wiki}");
     }
 
     #[test]
