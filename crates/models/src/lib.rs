@@ -20,6 +20,7 @@ pub mod oauth;
 pub mod onboarding;
 pub mod order;
 pub mod page;
+pub mod pdf;
 pub mod permission;
 pub mod person;
 pub mod post;

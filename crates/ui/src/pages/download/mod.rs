@@ -328,7 +328,7 @@ fn Hero(system: System) -> Element {
                         for other in [Package::Deb, Package::Rpm, Package::Nix, Package::AppImage] {
                             if other != package {
                                 a { class: "download-distro", href: "#{other.id()}",
-                                    OsLogo { logo: other.logos()[0], size: 16 }
+                                    OsLogo { logo: other.logos()[0], size: 18 }
                                     "{other.title()}"
                                 }
                             }

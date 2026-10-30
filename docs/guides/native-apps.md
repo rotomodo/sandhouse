@@ -115,7 +115,7 @@ repo, with a `SHA256SUMS`. To release:
 2. Tag and push: `git tag app-v0.2.0 && git push origin app-v0.2.0`. The
    tag has to match the version.
 
-`/download` (`crates/ui/src/pages/download.rs`) links to
+`/download` (`crates/ui/src/pages/download/`) links to
 `releases/latest/download/<file>`, so the file names never change between
 releases; a test checks the page and workflow agree on them. The Nix
 flake ([Retomodo/sandhouse-nix-flake](https://github.com/Retomodo/sandhouse-nix-flake))
