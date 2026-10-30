@@ -218,6 +218,11 @@
 }
 .le-menu-item:hover, .le-menu-item-on { background: var(--layer-hover); }
 .le-menu-hint { flex: none; color: var(--muted); font: 11.5px/1.4 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+/* The emoji list: the emoji, its name (cut short if long), its shortcode. */
+.le-emoji-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.le-emoji { flex: none; font-size: 18px; line-height: 1; }
+.le-emoji-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.le-menu-item:has(.le-emoji-label) .le-menu-hint { overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
 
 /* Phones: no room in the margin, so the + sits inside it. */
 @media (max-width: 720px) {

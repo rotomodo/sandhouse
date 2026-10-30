@@ -6,11 +6,15 @@ Click **New page**. Use **Add subpage** (or **Add a page inside**) to put one pa
 
 Pages are written in Markdown, but you don't need to know it. Each block shows formatted, and turns into its Markdown when you click it. Your changes save as you type: the page says **Saving…**, then **Saved**.
 
-- Type **/** (or click a block's **+**) for commands: headings, bulleted, numbered and to-do lists, quotes, code blocks, tables, dividers and equations.
+- Type **/** (or click a block's **+**) for commands: headings, bulleted, numbered and to-do lists, quotes, code blocks, tables, dividers, equations and emoji.
+- Emoji: **/emoji** opens a list to search by name, or type a colon and a couple of letters, like `:ta`, and pick from what comes up. A whole shortcode closed with a colon, like `:tada:`, turns into 🎉 as you type it.
 - Select text and right-click to format it.
 - Shortcuts: Ctrl/Cmd+B for bold, I for italic, K for a link, E for an equation.
 - Enter starts a new block. Shift+Enter starts a new line in the same block.
-- Tables: **/table** makes one, and clicking a table opens it as a grid to type in, like a spreadsheet. Tab and Enter move between cells, the **+** on the right adds a column and the one below adds a row, and right-click a cell to add or delete rows and columns. **Edit as Markdown** in that menu shows the table's text instead.
+- Tables: **/table** makes one, and clicking a table opens it as a grid to type in, like a spreadsheet. Tab and Enter move between cells, the **+** on the right adds a column and the one below adds a row, and the handle at a row's left drags it somewhere else. The **▾** on a column's heading (or right-click on any cell) sorts the rows by that column, adds, moves or deletes rows and columns, or turns the column into checkboxes. **Edit as Markdown** in that menu shows the table's text instead.
+- **/** works in a table's cells too, for what fits in one: bold, italic, strikethrough, code, links, inline equations, emoji, and in an empty cell, a checkbox.
+- A cell that's just `[ ]` or `[x]` is a checkbox: tick it with a click, without opening the table. Handy for a reading list: a column of titles, one of authors, and one of checkboxes for what you've read, sorted however you like.
+- Sorting puts numbers in order by value and text A to Z (so "Part 2" comes before "Part 10"), with empty cells last. It changes the order the rows are saved in, so the table reads sorted everywhere, public wikis included.
 - Equations: `$E = mc^2$` in a line, or `$$…$$` on a line of its own.
 - Pictures: paste an `https://` link to one as Markdown, `![what it shows](https://…)`. Pages don't take uploads yet.
 

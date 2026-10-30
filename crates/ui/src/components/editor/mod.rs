@@ -9,8 +9,14 @@
 //!   inside code, equations and tables. Shift+Enter is always a line break.
 //!   Backspace at a block's start joins it to the one above.
 //! - **`/`** at the start of a line or after a space opens the commands:
-//!   headings, lists, equations, tables… (`blocks::COMMANDS`), found by
-//!   typing on. Each block's **+** opens them too, for a new block below.
+//!   headings, lists, equations, tables, emoji… (`blocks::COMMANDS`), found
+//!   by typing on. Each block's **+** opens them too, for a new block
+//!   below. In a table's cell it offers what fits in one
+//!   (`blocks::CELL_COMMANDS`).
+//! - **Emoji** (`emoji`): `/emoji`, or `:` at the start of a word and two
+//!   letters of a name or shortcode (`:ta`), opens a list to pick from as
+//!   you type on; a whole shortcode closed with `:` (`:tada:`) becomes its
+//!   emoji straight away. In cells too.
 //! - **Right-click** on selected text, rendered or in the Markdown, gives
 //!   formatting (bold, a link, an equation…); Ctrl/Cmd+B, I, K and E do
 //!   the same while typing.
@@ -32,6 +38,7 @@
 //! and tells this side, which owns the text.
 
 pub mod blocks;
+pub mod emoji;
 pub mod format;
 pub mod table;
 
@@ -41,7 +48,7 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use self::{
-    blocks::{Applied, COMMANDS, Command, Enter, Kind},
+    blocks::{Action, Applied, COMMANDS, Command, Enter, Kind},
     format::{Format, byte_to_utf16, format_edit, utf16_to_byte},
     table::{Align, Check, TABLE_OPS, Table, TableOp},
 };
@@ -110,6 +117,9 @@ struct Block {
 #[derive(Clone, PartialEq, Debug)]
 struct Menu {
     block: u64,
+    /// The table cell (row, column) it's for, when it's `/` or emoji typed
+    /// in one: what it edits is that cell's text, not the block's.
+    cell: Option<(usize, usize)>,
     kind: MenuKind,
     /// Where it opens, in pixels from the block's top left.
     x: f64,
@@ -130,6 +140,9 @@ enum MenuKind {
     Table { row: usize, col: usize },
     /// Formatting for `start..end` (bytes) of a table's cell.
     CellFormat { row: usize, col: usize, start: usize, end: usize },
+    /// Emoji, for what's typed between the `:` at byte `colon` and the
+    /// cursor at `caret`.
+    Emoji { colon: usize, caret: usize },
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -137,6 +150,7 @@ enum Item {
     Command(&'static Command),
     Format(Format),
     Table(TableOp),
+    Emoji(&'static emojis::Emoji),
 }
 
 /// Where a key in a table's cell goes (see `editor.js`).
@@ -171,6 +185,8 @@ enum FromJs {
     Format { key: u64, value: String, letter: String, start: usize, end: usize },
     Slash { key: u64, value: String, at: usize, x: f64, y: f64 },
     Caret { key: u64, value: String, at: usize },
+    /// `:` (at `at`) and two letters typed, the cursor at `caret`.
+    Colon { key: u64, value: String, at: usize, caret: usize, x: f64, y: f64 },
     Context { key: u64, value: String, start: usize, end: usize, x: f64, y: f64 },
     MenuKey { key: String },
     /// `cell` is the row and column, for a click in a rendered table.
@@ -185,6 +201,10 @@ enum FromJs {
     CellKey { key: u64, row: usize, col: usize, value: String, dir: Dir },
     CellFormat { key: u64, row: usize, col: usize, value: String, letter: String, start: usize, end: usize },
     CellContext { key: u64, row: usize, col: usize, value: String, start: usize, end: usize, x: f64, y: f64 },
+    // `Slash`, `Caret` and `Colon`, typed in a cell.
+    CellSlash { key: u64, row: usize, col: usize, value: String, at: usize, x: f64, y: f64 },
+    CellCaret { key: u64, row: usize, col: usize, value: String, at: usize },
+    CellColon { key: u64, row: usize, col: usize, value: String, at: usize, caret: usize, x: f64, y: f64 },
     /// Right-click on a rendered table's cell, nothing selected, or a
     /// heading's ▾ in the grid.
     CellMenu { key: u64, row: usize, col: usize, x: f64, y: f64 },
@@ -211,6 +231,7 @@ impl FromJs {
             | FromJs::Format { key, value, .. }
             | FromJs::Slash { key, value, .. }
             | FromJs::Caret { key, value, .. }
+            | FromJs::Colon { key, value, .. }
             | FromJs::Context { key, value, .. } => Some((*key, value)),
             _ => None,
         }
@@ -221,7 +242,10 @@ impl FromJs {
         match self {
             FromJs::CellKey { key, row, col, value, .. }
             | FromJs::CellFormat { key, row, col, value, .. }
-            | FromJs::CellContext { key, row, col, value, .. } => Some((*key, *row, *col, value)),
+            | FromJs::CellContext { key, row, col, value, .. }
+            | FromJs::CellSlash { key, row, col, value, .. }
+            | FromJs::CellCaret { key, row, col, value, .. }
+            | FromJs::CellColon { key, row, col, value, .. } => Some((*key, *row, *col, value)),
             _ => None,
         }
     }
@@ -531,11 +555,9 @@ impl Ed {
     }
 
     /// The text `applied` leaves in block `key` and the blocks it adds,
-    /// then the cursor where it says.
-    fn apply(self, key: u64, applied: Applied) {
-        let Some(at) = self.index(key) else {
-            return;
-        };
+    /// then the cursor where it says: in the block it returns.
+    fn apply(self, key: u64, applied: Applied) -> Option<u64> {
+        let at = self.index(key)?;
         let added: Vec<Block> = applied.after.into_iter().map(|text| Block { key: self.new_key(), text }).collect();
         let focus = if applied.focus == 0 { key } else { added[applied.focus - 1].key };
         let mut blocks = self.blocks;
@@ -554,6 +576,118 @@ impl Ed {
         } else {
             self.focus(focus, applied.select.0, applied.select.1);
         }
+        Some(focus)
+    }
+
+    /// The text a menu works on: its cell's, or its block's.
+    fn menu_text(self, block: u64, cell: Option<(usize, usize)>) -> Option<String> {
+        match cell {
+            Some((row, col)) => self.table(block).map(|table| table.cell(row, col).to_owned()),
+            None => self.text(block),
+        }
+    }
+
+    /// Puts `text` in a cell or block (as `menu_text`), with `select`
+    /// (bytes) selected.
+    fn put(self, block: u64, cell: Option<(usize, usize)>, text: String, select: (usize, usize)) {
+        match cell {
+            Some((row, col)) => {
+                self.set_cell(block, row, col, &text);
+                self.focus_cell(block, row, col, select.0, select.1);
+            }
+            None => {
+                self.set_text(block, text);
+                self.focus(block, select.0, select.1);
+            }
+        }
+    }
+
+    /// The emoji list, searching after the `:` at byte `colon`.
+    fn open_emoji(self, block: u64, cell: Option<(usize, usize)>, colon: usize, x: f64, y: f64) {
+        self.open_menu(Menu { block, cell, kind: MenuKind::Emoji { colon, caret: colon + 1 }, x, y, selected: 0 });
+    }
+
+    /// `emoji` in place of the `:` and query at `colon..caret`.
+    fn insert_emoji(self, block: u64, cell: Option<(usize, usize)>, colon: usize, caret: usize, emoji: &emojis::Emoji) {
+        let Some(text) = self.menu_text(block, cell) else {
+            return;
+        };
+        let (colon, caret) = (colon.min(text.len()), caret.clamp(colon, text.len()));
+        let at = colon + emoji.as_str().len();
+        self.close_menu();
+        self.put(block, cell, format!("{}{}{}", &text[..colon], emoji.as_str(), &text[caret..]), (at, at));
+    }
+
+    /// `/` typed at `at` (UTF-16) in a block or cell: the commands.
+    fn slash(self, block: u64, cell: Option<(usize, usize)>, at: usize, x: f64, y: f64) {
+        let Some(text) = self.menu_text(block, cell) else {
+            return;
+        };
+        let slash = utf16_to_byte(&text, at);
+        self.open_menu(Menu { block, cell, kind: MenuKind::Slash { slash, caret: slash + 1 }, x, y, selected: 0 });
+    }
+
+    /// `:` and two letters typed: the emoji list, if they find any.
+    fn colon(self, block: u64, cell: Option<(usize, usize)>, at: usize, caret: usize, x: f64, y: f64) {
+        let Some(text) = self.menu_text(block, cell) else {
+            return;
+        };
+        let (colon, caret) = (utf16_to_byte(&text, at), utf16_to_byte(&text, caret));
+        let query = text.get(colon + 1..caret).filter(|_| text[colon..].starts_with(':')).unwrap_or("");
+        if !query.is_empty() && emoji::is_query(query) && !emoji::find(query).is_empty() {
+            self.open_menu(Menu { block, cell, kind: MenuKind::Emoji { colon, caret }, x, y, selected: 0 });
+        }
+    }
+
+    /// The cursor's moved (at `at`, UTF-16) while a menu's open: the `/`
+    /// or `:` menu follows what's typed after it, and closes once that
+    /// finds nothing (or the cursor's gone back before it). A whole
+    /// shortcode closed with `:` becomes its emoji.
+    fn caret(self, block: u64, cell: Option<(usize, usize)>, at: usize) {
+        let Some(text) = self.menu_text(block, cell) else {
+            return;
+        };
+        let mut menu = self.menu;
+        let Some(kind) = menu.peek().as_ref().filter(|m| m.block == block && m.cell == cell).map(|m| m.kind.clone()) else {
+            return;
+        };
+        let caret = utf16_to_byte(&text, at);
+        match kind {
+            MenuKind::Slash { slash, .. } => {
+                // Gone back past the `/`, or typed on into nothing it finds.
+                let query = text.get(slash + 1..caret).filter(|_| text[slash..].starts_with('/'));
+                let finds = |query: &str| match cell {
+                    Some(_) => !blocks::find_in_cell(query, cell_rest_empty(&text, slash, caret)).is_empty(),
+                    None => !blocks::find(query).is_empty(),
+                };
+                match query {
+                    Some(query) if !query.contains('\n') && finds(query) => {
+                        if let Some(menu) = menu.write().as_mut() {
+                            menu.kind = MenuKind::Slash { slash, caret };
+                            menu.selected = 0;
+                        }
+                    }
+                    _ => self.close_menu(),
+                }
+            }
+            MenuKind::Emoji { colon, .. } => {
+                let query = text.get(colon + 1..caret).filter(|_| text[colon..].starts_with(':'));
+                match query {
+                    Some(query) if query.len() > 1 && query.ends_with(':') => match emoji::by_shortcode(&query[..query.len() - 1]) {
+                        Some(found) => self.insert_emoji(block, cell, colon, caret, found),
+                        None => self.close_menu(),
+                    },
+                    Some(query) if emoji::is_query(query) && !emoji::find(query).is_empty() => {
+                        if let Some(menu) = menu.write().as_mut() {
+                            menu.kind = MenuKind::Emoji { colon, caret };
+                            menu.selected = 0;
+                        }
+                    }
+                    _ => self.close_menu(),
+                }
+            }
+            _ => {}
+        }
     }
 
     fn items(self) -> Vec<Item> {
@@ -563,9 +697,18 @@ impl Ed {
         };
         match menu.kind {
             MenuKind::Slash { slash, caret } => {
-                let text = self.text(menu.block).unwrap_or_default();
+                let text = self.menu_text(menu.block, menu.cell).unwrap_or_default();
                 let query = text.get(slash + 1..caret).unwrap_or("");
-                blocks::find(query).into_iter().map(Item::Command).collect()
+                let found = match menu.cell {
+                    Some(_) => blocks::find_in_cell(query, cell_rest_empty(&text, slash, caret)),
+                    None => blocks::find(query),
+                };
+                found.into_iter().map(Item::Command).collect()
+            }
+            MenuKind::Emoji { colon, caret } => {
+                let text = self.menu_text(menu.block, menu.cell).unwrap_or_default();
+                let query = text.get(colon + 1..caret).unwrap_or("");
+                emoji::find(query).into_iter().map(Item::Emoji).collect()
             }
             MenuKind::Insert => COMMANDS.iter().map(Item::Command).collect(),
             MenuKind::Format { .. } => FORMATS.iter().copied().map(Item::Format).collect(),
@@ -578,15 +721,37 @@ impl Ed {
         let Some(menu) = self.menu.peek().clone() else {
             return;
         };
-        let Some(text) = self.text(menu.block) else {
+        let Some(text) = self.menu_text(menu.block, menu.cell) else {
             return;
         };
         self.close_menu();
         match (menu.kind, item) {
             (MenuKind::Slash { slash, caret }, Item::Command(command)) => {
-                self.apply(menu.block, blocks::apply_slash(&text, slash, caret, command));
+                let applied = blocks::apply_slash(&text, slash, caret, command);
+                let colon = applied.select.0.saturating_sub(1);
+                let focus = match menu.cell {
+                    // Only commands that stay in the cell are offered there.
+                    Some(_) => {
+                        self.put(menu.block, menu.cell, applied.text, applied.select);
+                        Some(menu.block)
+                    }
+                    None => self.apply(menu.block, applied),
+                };
+                if let (Action::Emoji, Some(focus)) = (command.action, focus) {
+                    self.open_emoji(focus, menu.cell, colon, menu.x, menu.y);
+                }
             }
-            (MenuKind::Insert, Item::Command(command)) => self.apply(menu.block, blocks::apply_new(&text, command)),
+            (MenuKind::Insert, Item::Command(command)) => {
+                let applied = blocks::apply_new(&text, command);
+                let colon = applied.select.0.saturating_sub(1);
+                let focus = self.apply(menu.block, applied);
+                if let (Action::Emoji, Some(focus)) = (command.action, focus) {
+                    self.open_emoji(focus, None, colon, menu.x, menu.y);
+                }
+            }
+            (MenuKind::Emoji { colon, caret }, Item::Emoji(found)) => {
+                self.insert_emoji(menu.block, menu.cell, colon, caret, found);
+            }
             (MenuKind::Format { start, end }, Item::Format(format)) => {
                 let edit = format_edit(&text, start, end, format);
                 let select = edit.select;
@@ -685,40 +850,18 @@ impl Ed {
                 self.set_text(key, edit.apply(&text));
                 self.focus(key, select.0, select.1);
             }
-            FromJs::Slash { key, at, x, y, .. } => {
-                let Some(text) = self.text(key) else {
-                    return;
-                };
-                let slash = utf16_to_byte(&text, at);
-                self.open_menu(Menu { block: key, kind: MenuKind::Slash { slash, caret: slash + 1 }, x, y, selected: 0 });
-            }
-            FromJs::Caret { key, at, .. } => {
-                let Some(text) = self.text(key) else {
-                    return;
-                };
-                let mut menu = self.menu;
-                let Some(MenuKind::Slash { slash, .. }) = menu.peek().as_ref().filter(|m| m.block == key).map(|m| m.kind.clone()) else {
-                    return;
-                };
-                let caret = utf16_to_byte(&text, at);
-                // Gone back past the `/`, or typed on into nothing it finds.
-                let query = text.get(slash + 1..caret).filter(|_| text[slash..].starts_with('/'));
-                match query {
-                    Some(query) if !query.contains('\n') && !blocks::find(query).is_empty() => {
-                        if let Some(menu) = menu.write().as_mut() {
-                            menu.kind = MenuKind::Slash { slash, caret };
-                            menu.selected = 0;
-                        }
-                    }
-                    _ => self.close_menu(),
-                }
-            }
+            FromJs::Slash { key, at, x, y, .. } => self.slash(key, None, at, x, y),
+            FromJs::Caret { key, at, .. } => self.caret(key, None, at),
+            FromJs::Colon { key, at, caret, x, y, .. } => self.colon(key, None, at, caret, x, y),
+            FromJs::CellSlash { key, row, col, at, x, y, .. } => self.slash(key, Some((row, col)), at, x, y),
+            FromJs::CellCaret { key, row, col, at, .. } => self.caret(key, Some((row, col)), at),
+            FromJs::CellColon { key, row, col, at, caret, x, y, .. } => self.colon(key, Some((row, col)), at, caret, x, y),
             FromJs::Context { key, start, end, x, y, .. } => {
                 let Some(text) = self.text(key) else {
                     return;
                 };
                 let kind = MenuKind::Format { start: utf16_to_byte(&text, start), end: utf16_to_byte(&text, end) };
-                self.open_menu(Menu { block: key, kind, x, y, selected: 0 });
+                self.open_menu(Menu { block: key, cell: None, kind, x, y, selected: 0 });
             }
             FromJs::MenuKey { key } => {
                 let items = self.items();
@@ -758,7 +901,7 @@ impl Ed {
                 };
                 let (start, end) = blocks::selection_for(&text, &before, &selected, &rendered);
                 self.focus(key, start, end);
-                self.open_menu(Menu { block: key, kind: MenuKind::Format { start, end }, x, y, selected: 0 });
+                self.open_menu(Menu { block: key, cell: None, kind: MenuKind::Format { start, end }, x, y, selected: 0 });
             }
             FromJs::CellKey { key, row, col, dir, .. } => self.cell_move(key, row, col, dir),
             FromJs::CellFormat { key, row, col, letter, start, end, .. } => {
@@ -775,7 +918,7 @@ impl Ed {
                 let text = table.cell(row, col);
                 let (start, end) = (utf16_to_byte(text, start), utf16_to_byte(text, end));
                 let kind = if start < end { MenuKind::CellFormat { row, col, start, end } } else { MenuKind::Table { row, col } };
-                self.open_menu(Menu { block: key, kind, x, y, selected: 0 });
+                self.open_menu(Menu { block: key, cell: None, kind, x, y, selected: 0 });
             }
             FromJs::CellMenu { key, row, col, x, y } => {
                 let Some(table) = self.table(key) else {
@@ -783,7 +926,7 @@ impl Ed {
                 };
                 let (row, col) = (row.min(table.rows.len() - 1), col.min(table.cols() - 1));
                 self.focus_cell(key, row, col, usize::MAX, usize::MAX);
-                self.open_menu(Menu { block: key, kind: MenuKind::Table { row, col }, x, y, selected: 0 });
+                self.open_menu(Menu { block: key, cell: None, kind: MenuKind::Table { row, col }, x, y, selected: 0 });
             }
             FromJs::Toggle { key, row, col } => self.toggle_cell(key, row, col),
             FromJs::CellClear { key, row, col } => {
@@ -810,6 +953,12 @@ impl Ed {
             }
         }
     }
+}
+
+/// A cell's text, but for the `/` and query at `slash..caret`, is empty:
+/// it can be made a checkbox.
+fn cell_rest_empty(text: &str, slash: usize, caret: usize) -> bool {
+    text.get(..slash).is_some_and(|before| before.trim().is_empty()) && text.get(caret..).is_none_or(|after| after.trim().is_empty())
 }
 
 fn to_blocks(source: &str) -> Vec<Block> {
@@ -930,7 +1079,7 @@ fn Editing(
                         onmousedown: |event| event.prevent_default(),
                         onclick: {
                             let key = block.key;
-                            move |_| ed.open_menu(Menu { block: key, kind: MenuKind::Insert, x: 0.0, y: 30.0, selected: 0 })
+                            move |_| ed.open_menu(Menu { block: key, cell: None, kind: MenuKind::Insert, x: 0.0, y: 30.0, selected: 0 })
                         },
                         PlusIcon {}
                     }
@@ -1145,6 +1294,7 @@ fn MenuView(ed: Ed, menu: Menu) -> Element {
         MenuKind::Table { .. } => "Table",
         MenuKind::Insert => "Add a block",
         MenuKind::Slash { .. } => "Commands",
+        MenuKind::Emoji { .. } => "Emoji",
     };
     let style = format!("left: min({}px, calc(100% - 260px)); top: {}px;", menu.x.max(0.0), menu.y.max(0.0));
     rsx! {
@@ -1179,6 +1329,15 @@ fn MenuView(ed: Ed, menu: Menu) -> Element {
                         Item::Table(op) => rsx! {
                             span { class: "le-menu-label", "{op.label()}" }
                         },
+                        Item::Emoji(found) => rsx! {
+                            span { class: "le-menu-label le-emoji-label",
+                                span { class: "le-emoji", "aria-hidden": "true", "{found.as_str()}" }
+                                span { class: "le-emoji-name", "{found.name()}" }
+                            }
+                            if let Some(code) = found.shortcode() {
+                                span { class: "le-menu-hint", ":{code}:" }
+                            }
+                        },
                     }
                 }
             }
@@ -1196,6 +1355,14 @@ mod tests {
         assert!(!is_definitions("[docs] are good"));
         assert!(!is_definitions("[]: x"));
         assert!(!is_definitions(""));
+    }
+
+    #[test]
+    fn a_cell_with_only_the_command_is_empty() {
+        assert!(cell_rest_empty("/che", 0, 4));
+        assert!(cell_rest_empty("  /c ", 2, 4));
+        assert!(!cell_rest_empty("Dune /che", 5, 9));
+        assert!(!cell_rest_empty("/che more", 0, 4));
     }
 
     #[test]

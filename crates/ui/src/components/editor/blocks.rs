@@ -291,7 +291,33 @@ pub enum Action {
     /// A new table (`table::NEW`), opened as a grid.
     Table,
     Divider,
+    /// The emoji picker (`super::emoji`), from a `:` put where the command
+    /// was, the query typed after it.
+    Emoji,
+    /// A table's cell as a checkbox (`[ ]`); only in a cell.
+    Checkbox,
 }
+
+const BOLD: Command =
+    Command { label: "Bold", hint: "**text**", keywords: "strong", action: Action::Wrap { mark: "**", placeholder: "bold text" } };
+const ITALIC: Command =
+    Command { label: "Italic", hint: "_text_", keywords: "emphasis em", action: Action::Wrap { mark: "_", placeholder: "italic text" } };
+const STRIKE: Command = Command {
+    label: "Strikethrough",
+    hint: "~~text~~",
+    keywords: "strike delete",
+    action: Action::Wrap { mark: "~~", placeholder: "struck text" },
+};
+const CODE: Command =
+    Command { label: "Inline code", hint: "`code`", keywords: "monospace", action: Action::Wrap { mark: "`", placeholder: "code" } };
+const LINK: Command = Command { label: "Link", hint: "[text](url)", keywords: "url href", action: Action::Link };
+const EQUATION: Command = Command {
+    label: "Inline equation",
+    hint: "$x$",
+    keywords: "math latex formula tex",
+    action: Action::Wrap { mark: "$", placeholder: "x^2" },
+};
+const EMOJI: Command = Command { label: "Emoji", hint: ":tada:", keywords: "smiley face icon symbol", action: Action::Emoji };
 
 pub const COMMANDS: &[Command] = &[
     Command { label: "Text", hint: "Plain paragraph", keywords: "paragraph plain normal", action: Action::Line(None) },
@@ -302,27 +328,51 @@ pub const COMMANDS: &[Command] = &[
     Command { label: "Numbered list", hint: "1.", keywords: "ol ordered numbers", action: Action::Line(Some(LineKind::Numbered)) },
     Command { label: "To-do list", hint: "- [ ]", keywords: "todo task checkbox check", action: Action::Line(Some(LineKind::Task)) },
     Command { label: "Quote", hint: ">", keywords: "blockquote citation", action: Action::Line(Some(LineKind::Quote)) },
-    Command { label: "Bold", hint: "**text**", keywords: "strong", action: Action::Wrap { mark: "**", placeholder: "bold text" } },
-    Command { label: "Italic", hint: "_text_", keywords: "emphasis em", action: Action::Wrap { mark: "_", placeholder: "italic text" } },
-    Command { label: "Strikethrough", hint: "~~text~~", keywords: "strike delete", action: Action::Wrap { mark: "~~", placeholder: "struck text" } },
-    Command { label: "Inline code", hint: "`code`", keywords: "monospace", action: Action::Wrap { mark: "`", placeholder: "code" } },
-    Command { label: "Link", hint: "[text](url)", keywords: "url href", action: Action::Link },
-    Command { label: "Inline equation", hint: "$x$", keywords: "math latex formula tex", action: Action::Wrap { mark: "$", placeholder: "x^2" } },
+    BOLD,
+    ITALIC,
+    STRIKE,
+    CODE,
+    LINK,
+    EQUATION,
+    EMOJI,
     Command { label: "Block equation", hint: "$$", keywords: "math latex formula tex display", action: Action::Block { text: "$$\n\n$$", select: (3, 3) } },
     Command { label: "Code block", hint: "```", keywords: "pre snippet program", action: Action::Block { text: "```\n\n```", select: (4, 4) } },
     Command { label: "Table", hint: "| a | b |", keywords: "grid columns rows sheet", action: Action::Table },
     Command { label: "Divider", hint: "---", keywords: "rule line separator hr", action: Action::Divider },
 ];
 
+/// What `/` offers in a table's cell: what fits on one line, and a
+/// checkbox (for a cell with nothing else in it).
+pub const CELL_COMMANDS: &[Command] = &[
+    BOLD,
+    ITALIC,
+    STRIKE,
+    CODE,
+    LINK,
+    EQUATION,
+    EMOJI,
+    Command { label: "Checkbox", hint: "[ ]", keywords: "todo task check done tick", action: Action::Checkbox },
+];
+
 /// The commands `query` (what's typed after `/`) finds, best first: those
 /// whose name starts with it, then any with a word that does.
 pub fn find(query: &str) -> Vec<&'static Command> {
+    find_in(COMMANDS, query)
+}
+
+/// `find`, in a table's cell; `empty` says the cell has nothing else in
+/// it, so it can be a checkbox.
+pub fn find_in_cell(query: &str, empty: bool) -> Vec<&'static Command> {
+    find_in(CELL_COMMANDS, query).into_iter().filter(|command| empty || command.action != Action::Checkbox).collect()
+}
+
+fn find_in(commands: &'static [Command], query: &str) -> Vec<&'static Command> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
-        return COMMANDS.iter().collect();
+        return commands.iter().collect();
     }
-    let starts: Vec<_> = COMMANDS.iter().filter(|c| c.label.to_lowercase().starts_with(&query)).collect();
-    let words = COMMANDS.iter().filter(|c| {
+    let starts: Vec<_> = commands.iter().filter(|c| c.label.to_lowercase().starts_with(&query)).collect();
+    let words = commands.iter().filter(|c| {
         !starts.contains(c)
             && c.label.to_lowercase().split(' ').chain(c.keywords.split(' ')).any(|word| word.starts_with(&query))
     });
@@ -378,6 +428,13 @@ fn apply_at(text: &str, at: usize, command: &Command) -> Applied {
             let text = format!("{}[link text](https://){}", &text[..at], &text[at..]);
             here(text, (at + 1, at + 1 + "link text".len()))
         }
+        // The `:` the picker searches after; the editor opens it.
+        Action::Emoji => {
+            let text = format!("{}:{}", &text[..at], &text[at..]);
+            here(text, (at + 1, at + 1))
+        }
+        // Only offered in an empty cell (`find_in_cell`), which it fills.
+        Action::Checkbox => here("[ ]".to_owned(), (3, 3)),
         Action::Block { text: block, select } if text.trim().is_empty() => here(block.to_owned(), select),
         Action::Block { text: block, select } => {
             Applied { text: text.trim_end().to_owned(), after: vec![block.to_owned()], focus: 1, select, grid: false }
@@ -549,8 +606,27 @@ mod tests {
         assert!(names("zzz").is_empty());
     }
 
+    #[test]
+    fn cells_only_get_what_fits_on_a_line() {
+        let names = |q, empty| find_in_cell(q, empty).iter().map(|c| c.label).collect::<Vec<_>>();
+        assert!(names("", true).iter().all(|label| !label.starts_with("Heading") && *label != "Table"));
+        assert_eq!(names("check", true), ["Checkbox"]);
+        // Not in a cell with something in it already.
+        assert!(names("check", false).is_empty());
+        assert_eq!(names("emo", false), ["Emoji"]);
+        assert_eq!(names("emo", true), names("emoji", true));
+    }
+
     fn command(label: &str) -> &'static Command {
-        COMMANDS.iter().find(|c| c.label == label).unwrap()
+        COMMANDS.iter().chain(CELL_COMMANDS).find(|c| c.label == label).unwrap()
+    }
+
+    #[test]
+    fn emoji_leaves_a_colon_to_search_after() {
+        let a = apply_slash("Great /emoji", 6, 12, command("Emoji"));
+        assert_eq!((a.text.as_str(), a.select), ("Great :", (7, 7)));
+        let a = apply_slash("/check", 0, 6, command("Checkbox"));
+        assert_eq!(a.text, "[ ]");
     }
 
     #[test]

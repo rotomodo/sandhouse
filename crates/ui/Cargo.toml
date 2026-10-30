@@ -33,6 +33,7 @@ api = { package = "ant-api", path = "../api" }
 
 chrono.workspace = true
 dioxus.workspace = true
+emojis.workspace = true
 futures-channel.workspace = true
 futures-util.workspace = true
 pulldown-cmark.workspace = true

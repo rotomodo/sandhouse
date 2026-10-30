@@ -97,6 +97,9 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 # Equations in that Markdown ($…$, $$…$$), as MathML the browser lays out
 # itself (ui::components::markdown::math).
 pulldown-latex = "0.8"
+# Every emoji, with its name and GitHub's shortcodes, for the editor's
+# emoji picker (ui::components::editor::emoji). About 85 KB compressed.
+emojis = "0.9.1"
 serde = { version = "1.0.229", features = ["derive"] }
 # Streams of uploaded files on the server; waiting on several things at
 # once in a voice call's loop (select!) in the browser.

@@ -29,8 +29,9 @@ function grow(el) {
   el.style.height = el.scrollHeight + "px";
 }
 
-// Where the cursor at `pos` sits, relative to the textarea's block, from a
-// hidden copy of the textarea laid out the same way.
+// Where the cursor at `pos` sits, relative to the textarea's block (where
+// menus open), from a hidden copy of the textarea laid over it. Works the
+// same for a block's text box and a table's cell.
 function caretXY(ta, pos) {
   const cs = getComputedStyle(ta);
   const copy = document.createElement("div");
@@ -39,16 +40,38 @@ function caretXY(ta, pos) {
     "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "textTransform", "wordSpacing", "textIndent", "tabSize"]) {
     copy.style[p] = cs[p];
   }
-  Object.assign(copy.style, { position: "absolute", visibility: "hidden", whiteSpace: "pre-wrap", overflowWrap: "break-word", top: "0", left: "0" });
+  const box = ta.getBoundingClientRect();
+  Object.assign(copy.style, { position: "fixed", visibility: "hidden", whiteSpace: "pre-wrap", overflowWrap: "break-word", top: box.top + "px", left: box.left + "px" });
   copy.textContent = ta.value.slice(0, pos);
   const mark = document.createElement("span");
   mark.textContent = ta.value.slice(pos, pos + 1) || ".";
   copy.appendChild(mark);
-  ta.parentElement.appendChild(copy);
+  document.body.appendChild(copy);
   const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5 || 22;
-  const at = { x: ta.offsetLeft + mark.offsetLeft, y: ta.offsetTop + mark.offsetTop + line };
+  const at = mark.getBoundingClientRect();
+  const block = ta.closest(".le-block").getBoundingClientRect();
   copy.remove();
-  return at;
+  return { x: at.left - block.left, y: at.top - block.top + line };
+}
+
+// After typing in a text box or cell (`fields` say which; cells' messages
+// start "cell_"): `/` at a line's start or after a space opens the
+// commands; with a menu open, where the cursor is now; else `:` at a
+// word's start and two letters of a shortcode open the emoji (not in code
+// or equations).
+function typed(ta, e, fields, prefix) {
+  const at = ta.selectionStart;
+  const kind = ta.dataset.kind;
+  if (e.inputType === "insertText" && e.data === "/" && (at === 1 || /\s/.test(ta.value[at - 2]))) {
+    const { x, y } = caretXY(ta, at - 1);
+    send({ t: prefix + "slash", ...fields, value: ta.value, at: at - 1, x, y });
+  } else if (menuOpen) {
+    send({ t: prefix + "caret", ...fields, value: ta.value, at });
+  } else if (e.inputType === "insertText" && kind !== "code" && kind !== "math" && /^[\w+-]$/.test(e.data || "")
+    && /(^|[\s(]):[\w+-]{2}$/.test(ta.value.slice(0, at))) {
+    const { x, y } = caretXY(ta, at - 3);
+    send({ t: prefix + "colon", ...fields, value: ta.value, at: at - 3, caret: at, x, y });
+  }
 }
 
 root.addEventListener("keydown", (e) => {
@@ -162,21 +185,17 @@ function cellKey(e, c) {
 }
 
 root.addEventListener("input", (e) => {
-  if (cell(e.target)) {
-    if (!isBox(e.target)) grow(e.target);
+  const c = cell(e.target);
+  if (c) {
+    if (isBox(c)) return;
+    grow(c);
+    typed(c, e, cellOf(c), "cell_");
     return;
   }
   const ta = input(e.target);
   if (!ta) return;
   grow(ta);
-  const at = ta.selectionStart;
-  // A `/` at the start of a line or after a space opens the commands.
-  if (e.inputType === "insertText" && e.data === "/" && (at === 1 || /\s/.test(ta.value[at - 2]))) {
-    const { x, y } = caretXY(ta, at - 1);
-    send({ t: "slash", key: keyOf(ta), value: ta.value, at: at - 1, x, y });
-  } else if (menuOpen) {
-    send({ t: "caret", key: keyOf(ta), value: ta.value, at });
-  }
+  typed(ta, e, { key: keyOf(ta) }, "");
 });
 
 // Right-click on selected text: the formatting menu, instead of the
