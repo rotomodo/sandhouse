@@ -1,6 +1,6 @@
 [package]
 name = "ant"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 rust-version = "1.90"
 
@@ -27,8 +27,9 @@ rust-version = "1.90"
 [features]
 default = ["web", "server"]
 web = ["dioxus/web", "ui/web"]
-# The iOS and macOS apps: the same UI in a native window, calling the
-# server functions on a remote server (see crates/ui/src/native.rs).
+# The native apps (iOS; macOS, Windows, Linux): the same UI in a native
+# window, calling the server functions on a remote server (see
+# crates/ui/src/native/).
 # `dx` turns off the default features and picks one of these by platform:
 #   dx serve --ios        dx bundle --ios
 #   dx serve --desktop    dx bundle --macos
@@ -85,6 +86,12 @@ required-features = ["db-tests"]
 [workspace]
 members = ["crates/*"]
 
+# Every crate's version, and the apps' (the packages carry it): bump it here
+# to release (docs/guides/native-apps.md). The server reports it to the apps
+# as the newest (api::app_version), so bump it only in the commit you tag.
+[workspace.package]
+version = "0.1.0"
+
 # One version of each dependency for every crate; each crate says which it
 # uses (`dep.workspace = true`) and with which extra features.
 [workspace.dependencies]
@@ -125,6 +132,8 @@ security-framework = "3.7.0"
 keyring-core = "1.0.1"
 windows-native-keyring-store = { version = "1.1.0", default-features = false }
 zbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
+# The desktop app's data folder, for where its window was (ui::native::window).
+dirs = "6"
 
 # Server only.
 anyhow = "1.0"

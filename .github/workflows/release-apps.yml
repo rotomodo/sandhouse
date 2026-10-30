@@ -1,15 +1,15 @@
 name: Desktop apps
 
 # Pushing a tag like app-v0.2.0 builds the Windows and Linux apps and
-# publishes them as release v0.2.0 of the public Retomodo/sandhouse-releases
+# publishes them as release v0.2.0 of the public Rotomodo/sandhouse-releases
 # repo, which /download (crates/ui/src/pages/download.rs) links to and the
-# Nix flake (Retomodo/sandhouse-nix-flake) fetches from. The tag must match
+# Nix flake (Rotomodo/sandhouse-nix-flake) fetches from. The tag must match
 # the version in Cargo.toml, which the packages carry. Run it by hand from
 # the Actions tab to build without publishing. See
 # docs/guides/native-apps.md.
 #
 # Needs the SANDHOUSE_RELEASES_TOKEN secret: a fine-grained token with
-# "Contents: read and write" on Retomodo/sandhouse-releases only.
+# "Contents: read and write" on Rotomodo/sandhouse-releases only.
 on:
   push:
     tags: ["app-v*"]
@@ -164,6 +164,6 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           gh release create "v$VERSION" dist/* \
-            --repo Retomodo/sandhouse-releases \
+            --repo Rotomodo/sandhouse-releases \
             --title "SandHouse $VERSION" \
             --notes "Install instructions: https://sandhouse.app/download"

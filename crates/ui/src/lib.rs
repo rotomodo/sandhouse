@@ -416,16 +416,21 @@ pub fn App() -> Element {
 
 /// The router in the user's theme. In the native apps, everything under
 /// here loads again after signing in or out (see `native::SessionEpoch`),
-/// as the browser's redirect would make it.
+/// as the browser's redirect would make it, and waits until the server has
+/// answered (`native::Gate`).
 #[component]
 fn Session() -> Element {
     #[cfg(feature = "native")]
     {
         native::use_api_proxy();
+        #[cfg(feature = "desktop")]
+        native::window::use_remember_window();
         let epoch = native::use_session_epoch_provider();
-        keyed(rsx! {
-            Themed { key: "{epoch}", Router::<Route> {} }
-        })
+        rsx! {
+            native::Gate {
+                {keyed(rsx! { Themed { key: "{epoch}", Router::<Route> {} } })}
+            }
+        }
     }
     #[cfg(not(feature = "native"))]
     rsx! {

@@ -16,6 +16,13 @@
 //! - **`/api/...` URLs in the page.** Avatars, post and card images and the
 //!   like are relative URLs, which the web view would look for in the app
 //!   bundle. `use_api_proxy` fetches them from the server instead.
+//!
+//! And what only the apps do:
+//!
+//! - **Checking first** (`gate`): that the server can be reached, and still
+//!   works with this version of the app; and telling people about updates.
+//! - **The window's place** (`window`, desktop only): its size and position
+//!   are kept between launches.
 
 use std::sync::{LazyLock, Mutex};
 
@@ -32,6 +39,12 @@ use dioxus::desktop as platform;
 use dioxus::mobile as platform;
 
 use crate::Route;
+
+mod gate;
+#[cfg(feature = "desktop")]
+pub mod window;
+
+pub use gate::Gate;
 
 /// The session cookie's name (`server::auth::session::SESSION_COOKIE`,
 /// which only the server build has).

@@ -30,7 +30,10 @@ or a type the browser sees.
    field types must be plain (`String`, `Uuid`, `Vec<…>`, your own enums), and
    anything from sqlx goes behind `#[cfg_attr(feature = "server", …)]`.
    Limits and checks go in a `validate` method there, so the browser and the
-   server run the same code.
+   server run the same code. The desktop and phone apps aren't updated
+   with the server: a change older apps can't read (a field removed or
+   renamed, a new required one, an enum variant they don't know) needs
+   `MIN_APP_VERSION` raised (see [Native apps](native-apps.md#versions-and-updates)).
 4. **Update the queries** in `crates/backend/src/db/`. Rows read with
    `SELECT *` (like `User`) fail to compile until every column has a field and vice
    versa. Elsewhere, add the column to the `SELECT` list and the row struct.

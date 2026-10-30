@@ -108,17 +108,21 @@ its newer `[linux]` / `[windows]` sections yet):
 `.github/workflows/release-apps.yml` builds the Windows installers (on
 Windows) and the `.deb`, `.rpm` and AppImage (on Ubuntu 22.04, for an old
 enough glibc) and publishes them as a release of the public
-[Retomodo/sandhouse-releases](https://github.com/Retomodo/sandhouse-releases)
+[Rotomodo/sandhouse-releases](https://github.com/Rotomodo/sandhouse-releases)
 repo, with a `SHA256SUMS`. To release:
 
-1. Bump `version` in the root `Cargo.toml` (the packages carry it).
+1. Bump `version` under `[workspace.package]` in the root `Cargo.toml`
+   (every crate and package carries it). Do it in the commit you tag:
+   the server deploys from `main` and tells the apps that version is out
+   (see below), so bumping early shows "update available" for a download
+   that isn't there yet.
 2. Tag and push: `git tag app-v0.2.0 && git push origin app-v0.2.0`. The
    tag has to match the version.
 
 `/download` (`crates/ui/src/pages/download/`) links to
 `releases/latest/download/<file>`, so the file names never change between
 releases; a test checks the page and workflow agree on them. The Nix
-flake ([Retomodo/sandhouse-nix-flake](https://github.com/Retomodo/sandhouse-nix-flake))
+flake ([Rotomodo/sandhouse-nix-flake](https://github.com/Rotomodo/sandhouse-nix-flake))
 picks up a new release on its own within a day.
 
 The workflow needs a `SANDHOUSE_RELEASES_TOKEN` secret: a fine-grained
@@ -126,6 +130,36 @@ token with "Contents: read and write" on sandhouse-releases only.
 
 Not done yet: code signing on Windows (SmartScreen warns until then; the
 page says how to get past it), Flathub, the AUR, and an ARM build.
+
+### Versions and updates
+
+The apps don't update themselves, so the server says which versions it
+works with: `api::app_version` returns the newest (the server's own
+version) and the oldest it still works with
+(`models::app_version::MIN_APP_VERSION`). The app asks before showing
+anything, and every six hours after (`ui::native::gate`):
+
+- **Older than the minimum:** "Time to update", with a link to the
+  download page, in place of the app.
+- **Older than the newest:** a small "SandHouse 0.2.0 is out" card in the
+  corner, until it's dismissed.
+- **No answer:** "Can't reach SandHouse", trying again every few
+  seconds, with a button to try now.
+- **A 404** (a server from before this check, like a dev stack that
+  hasn't been rebuilt): nothing to compare, so the app carries on.
+
+Raise `MIN_APP_VERSION` when a server change breaks apps already out
+there: a server function removed, renamed or given different arguments,
+or a wire type changed in a way they can't read. Set it to the first
+version with the matching change, and release that version before the
+server change deploys, or everyone on an older app is cut off with
+nothing to update to. Never change `app_version` itself: every app
+ever released calls it.
+
+To see each screen without a real release, point a debug build at a
+server that answers `/api/app/version` with the versions you want
+(`SANDHOUSE_SERVER_URL`, below), or at nothing at all for the offline
+screen.
 
 ### Which server
 
@@ -160,7 +194,7 @@ dev database container afterwards. Screenshots and a JUnit report land in
 
 ## How it differs from the browser
 
-All of it is in `crates/ui/src/native.rs`, behind the `native` feature.
+All of it is in `crates/ui/src/native/`, behind the `native` feature.
 
 - **Session.** The browser keeps the `ant_session` cookie; the app keeps
   the token in the OS's credential store (the Keychain on Apple platforms,
@@ -179,6 +213,14 @@ All of it is in `crates/ui/src/native.rs`, behind the `native` feature.
 - **After signing in or out**, everything under `ui::Session` is rebuilt,
   so every page loads again as the new user.
 - **"Copy link"** copies the website's address for the page.
+- **Checking the server first** (`gate`): see
+  [Versions and updates](#versions-and-updates).
+- **The window** (desktop, `window`): opens where it was left, kept in
+  `window.json` in the data folder (`~/.local/share/sandhouse` on Linux;
+  on Wayland only the size, as windows can't see where they are). The
+  first launch opens at 1280×840.
+- **Links out of the app** (`http(s)`, `mailto:`) open in the system's
+  browser: Dioxus does that itself.
 
 ## Google and Apple sign-in
 
@@ -252,7 +294,8 @@ Everything App Review needs, ticked off as it lands, is in the
 [App Store checklist](app-store.md). On the app's own side:
 
 - Google and Apple sign-in (above).
-- **No server, no screen.** With the server unreachable the app shows a
-  blank page.
-- Links that leave the app (external sites, the OAuth consent page) aren't
-  handled specially yet.
+- **Notifications.** Messages and mentions as the OS's notifications,
+  and an unread count on the dock / taskbar icon; push notifications on
+  the phone (which need the server to keep device tokens and send them).
+- Signing in to another app from SandHouse (the OAuth consent page)
+  isn't handled yet.

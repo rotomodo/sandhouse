@@ -54,14 +54,17 @@ for all four of these:
 
 ## Minimum functionality and design (4.2, 4.0, 2.4)
 
-- [ ] **Offline and error states.** With no network the app shows a blank
-  screen; reviewers test in Airplane Mode. Needs a "can't reach
-  SandHouse" screen with a retry.
+- [x] **Offline and error states.** Reviewers test in Airplane Mode.
+  With no server at launch the app says "Can't reach SandHouse", with a
+  retry (`ui::native::gate`).
+  - [ ] Losing the connection while the app is open: each page shows
+    its own load error; check that reads well on the phone.
 - [ ] **Feels native, not a website in a frame.** Push notifications for
   messages and replies, the share sheet for "Copy link", haptics on key
   actions. Without some of these, 4.2 rejections are likely.
 - [ ] **External links** open in Safari (or an in-app Safari sheet), not
-  in place of the app.
+  in place of the app. Dioxus hands `http(s)` and `mailto:` links to the
+  system's browser on every platform; check it does on iOS.
 - [ ] **iPad.** The build is universal (iPhone and iPad), so review runs it
   on an iPad too. Test the wide layout there, or ship iPhone-only.
 - [ ] **Landscape.** Allowed on iPhone, so the notch is at the side:

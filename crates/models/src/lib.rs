@@ -2,6 +2,7 @@
 //! here compiles to wasm, so no sqlx, tokio or axum.
 pub mod account;
 pub mod app;
+pub mod app_version;
 pub mod auth;
 pub mod board;
 pub mod channel;

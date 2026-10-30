@@ -225,6 +225,7 @@ dependencies = [
  "ant-models",
  "chrono",
  "dioxus",
+ "dirs",
  "emojis",
  "futures-channel",
  "futures-util",

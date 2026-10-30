@@ -19,7 +19,7 @@ tools, adding one, and setting up each assistant. Board permissions are in
 | OAuth: discovery, registration, sign-in, tokens | `crates/backend/src/oauth.rs`, `crates/backend/src/db/oauth.rs`, `models::oauth` |
 | The consent page, and connected apps | `ui/pages/oauth.rs` (`/oauth/consent/<id>`), Account → Access tokens |
 | OAuth tables | `oauth_clients`, `oauth_requests`, `oauth_grants`, `oauth_refresh_tokens`, `api_tokens.grant_id` (`migrations/20261026000001_oauth.sql`) |
-| Setup for each assistant, and the plugin | [Retomodo/sandhouse-mcp-server](https://github.com/Retomodo/sandhouse-mcp-server) |
+| Setup for each assistant, and the plugin | [Rotomodo/sandhouse-mcp-server](https://github.com/Rotomodo/sandhouse-mcp-server) |
 
 ## The endpoint
 
@@ -243,7 +243,7 @@ python3 tests/e2e/mcp.py http://localhost:8035 --cleanup
 
 Setup for each assistant (Claude, ChatGPT and Codex, Cursor, OpenCode) lives
 in its own public repository,
-[Retomodo/sandhouse-mcp-server](https://github.com/Retomodo/sandhouse-mcp-server):
+[Rotomodo/sandhouse-mcp-server](https://github.com/Rotomodo/sandhouse-mcp-server):
 one plugin with the server's address and skills that teach assistants to write
 into spaces, with a manifest per assistant, plus plain config files. When a
 tool's arguments, limits or behaviour change here, check its skills still say

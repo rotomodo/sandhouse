@@ -7,12 +7,12 @@
 //! and where it can't tell, it offers Windows and Linux. Below is a card
 //! for every platform, each with its logo (`logos`).
 //!
-//! The files live in the public `Retomodo/sandhouse-releases` repo's GitHub
+//! The files live in the public `Rotomodo/sandhouse-releases` repo's GitHub
 //! releases, put there by `.github/workflows/release-apps.yml`. The links
 //! use `releases/latest/download/<name>`, which always fetches the newest
 //! release, so every release must use the same file names: the ones below,
 //! which the workflow's `dist/` step also uses (a test checks they agree).
-//! The Nix flake (`Retomodo/sandhouse-nix-flake`) pins its own release.
+//! The Nix flake (`Rotomodo/sandhouse-nix-flake`) pins its own release.
 
 mod logos;
 
@@ -25,8 +25,8 @@ use crate::{
     keyed,
 };
 
-const RELEASES: &str = "https://github.com/Retomodo/sandhouse-releases/releases";
-const FLAKE_REPO: &str = "https://github.com/Retomodo/sandhouse-nix-flake";
+const RELEASES: &str = "https://github.com/Rotomodo/sandhouse-releases/releases";
+const FLAKE_REPO: &str = "https://github.com/Rotomodo/sandhouse-nix-flake";
 
 const WINDOWS_SETUP: &str = "SandHouse-windows-x64-setup.exe";
 const WINDOWS_MSI: &str = "SandHouse-windows-x64.msi";
@@ -478,7 +478,7 @@ fn Steps(package: Package) -> Element {
         },
         Package::Nix => rsx! {
             p { class: "download-then", "Try it without installing:" }
-            Command { text: "nix run github:Retomodo/sandhouse-nix-flake".to_owned() }
+            Command { text: "nix run github:Rotomodo/sandhouse-nix-flake".to_owned() }
             p { class: "download-then",
                 "To keep it, add the flake to your configuration or Home Manager; "
                 a { href: FLAKE_REPO, "its README" }

@@ -54,7 +54,7 @@ change alongside.
 
 ## The image
 
-`ghcr.io/retomodo/sandhouse`, tagged `latest` and `sha-<short commit>` from
+`ghcr.io/rotomodo/sandhouse`, tagged `latest` and `sha-<short commit>` from
 every push to `main` that passes. Deploy a `sha-` tag rather than `latest`,
 so a rollback is deploying the previous tag. Every push to `main` also
 leaves a `candidate-<commit>` tag, passed or not: never deploy one of

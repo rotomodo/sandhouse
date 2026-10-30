@@ -1,4 +1,4 @@
-# dx settings. Only the iOS and macOS apps need any (see crates/ui/src/native.rs);
+# dx settings. Only the iOS and macOS apps need any (see crates/ui/src/native/);
 # everything else is dx's defaults, which the web and server builds use.
 
 [bundle]

@@ -25,7 +25,7 @@
 
 - A Cargo workspace. The root package `ant` is what `dx` builds (run `dx`
   from the root): `server` feature -> axum binary, `web` -> wasm,
-  `mobile` / `desktop` -> the iOS / macOS apps (`crates/ui/src/native.rs`).
+  `mobile` / `desktop` -> the iOS / macOS apps (`crates/ui/src/native/`).
   Its `src/` is only `main.rs` and `site/` (the `/` redirect, robots.txt,
   sitemap.xml: server routes that need the UI's router).
 - `crates/models` (`models`): wire types, server + wasm; must stay
