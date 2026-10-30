@@ -13,6 +13,9 @@
 //! though, in the page's history (`history.rs`).
 //!
 //! Viewers read it only: the title can't be typed in, nor the body.
+//!
+//! A wiki's pages open here too, for those who can edit the wiki (see
+//! `wiki.rs`); viewers get the wiki's reader instead.
 
 use chrono::{DateTime, Utc};
 use dioxus::{core::spawn_forever, prelude::*};
@@ -237,7 +240,9 @@ fn PageEditor(page: Page) -> Element {
     let space_id = page.space_id;
     let can_edit = ctx.can_in(space_id, Permission::Edit);
     let can_delete = ctx.can_in(space_id, Permission::Delete);
-    let is_wiki = ctx.space(space_id).is_some_and(|space| space.kind.reads_as_wiki());
+    let space = ctx.space(space_id);
+    let is_wiki = space.as_ref().is_some_and(|space| space.kind.reads_as_wiki());
+    let is_public_wiki = is_wiki && space.as_ref().is_some_and(|space| space.is_public);
     // A wiki page's [[links]], resolved against its wiki's pages, so the
     // preview shows them as the reader will.
     let links = if is_wiki {
@@ -366,11 +371,16 @@ fn PageEditor(page: Page) -> Element {
         document::Title { "{shown_title} · {board_name} · SandHouse" }
         PaneHeader {
             actions: rsx! {
-                if is_wiki {
-                    Link { class: "button button-ghost button-small wk-head-button", to: Route::WikiReader { id: board, page: page_id },
-                        title: "Read it as the wiki shows it",
-                        Icon { paths: icon::WIKI, size: 14 }
-                        span { class: "wk-head-label", "Read" }
+                // A public wiki's page: how anyone with the link (and search
+                // engines) reads it, in a new tab so the editing stays put.
+                if is_public_wiki {
+                    Link {
+                        class: "button button-ghost button-small wk-head-button wr-public-badge",
+                        to: Route::PublicWikiPage { space: space_id, page: page_id },
+                        new_tab: true,
+                        title: "This wiki is public: read this page as anyone with the link does",
+                        Icon { paths: icon::LINK_OUT, size: 14 }
+                        span { class: "wk-head-label", "Public" }
                     }
                 }
                 if can_edit {

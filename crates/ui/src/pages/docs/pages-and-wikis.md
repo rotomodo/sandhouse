@@ -26,7 +26,7 @@ The printer button at the top of a page prints it, or saves it as a PDF from the
 
 ## Wikis
 
-A wiki's pages are written the same way, but read like a docs site: the wiki's pages down the side, the headings of the page you're on under **On this page**, the pages that link to it under **Linked from**, and **Previous** and **Next** at the bottom. Each page has **Read** and **Edit**.
+A wiki's pages are written the same way: if you can edit the wiki, click anywhere on a page and type. Everyone else on the board reads them like a docs site: the wiki's pages down the side, the headings of the page you're on under **On this page**, the pages that link to it under **Linked from**, and **Previous** and **Next** at the bottom. On a public wiki, **Public** at the top of a page opens it in a new tab as anyone with the link sees it.
 
 Link one wiki page to another by its title in double brackets:
 

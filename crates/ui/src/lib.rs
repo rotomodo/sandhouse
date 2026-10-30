@@ -274,6 +274,25 @@ impl Route {
         }
     }
 
+    /// Pages for reading, which visitors often land on from outside (a
+    /// search, a shared link): About, the policies, the downloads, the help
+    /// centre and public wikis. They get the simple top bar (just the brand
+    /// and your account, `components::TopBar`), and visitors who aren't
+    /// signed in don't get the rail or the phone switch (`ui::shell`).
+    fn is_simple(&self) -> bool {
+        matches!(
+            self,
+            Route::About {}
+                | Route::Privacy {}
+                | Route::Terms {}
+                | Route::Download {}
+                | Route::Docs {}
+                | Route::DocsArticle { .. }
+                | Route::PublicWiki { .. }
+                | Route::PublicWikiPage { .. }
+        )
+    }
+
     /// The board a page is inside, if any.
     fn board_id(&self) -> Option<Uuid> {
         match *self {

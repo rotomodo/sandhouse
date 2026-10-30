@@ -1,8 +1,11 @@
 //! Wikis: a space's pages read like a docs site, with `[[Page title]]`
 //! links between them. Its pages are ordinary pages (edited in `page.rs`,
-//! with their history in `history.rs`); this is how they read: the space
-//! opens on its first page, and each page has the wiki's contents down the
-//! side, its headings, what links to it, and the pages before and after.
+//! with their history in `history.rs`). Those who can edit the wiki get
+//! that editor straight away, as in a pages space, typing wherever they
+//! click; a public wiki's editor links to its public copy. Everyone else
+//! reads it here: the space opens on its first page, and each page has the
+//! wiki's contents down the side, its headings, what links to it, and the
+//! pages before and after.
 //! The reader itself is shared with the public copy of a wiki
 //! (`pages::public_wiki`), which anyone with the link can read once it's
 //! published from the space's settings.
@@ -11,7 +14,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    PaneHeader, new_page, page::SpaceCrumb, pages_space::when_edited, space::SpaceIcon, space_dialog::SpaceActions,
+    PageView, PaneHeader, new_page, page::SpaceCrumb, pages_space::when_edited, space::SpaceIcon, space_dialog::SpaceActions,
     use_board,
 };
 use models::{board::Permission, page::PageSummary, space::Space, wiki};
@@ -79,9 +82,8 @@ fn EmptyWiki(space: Space) -> Element {
                 span { class: "wk-empty-icon", Icon { paths: icon::WIKI, size: 24 } }
                 h2 { "No pages yet" }
                 p {
-                    "A wiki is pages meant to be read: guides, references, the rules of the game. They nest, "
-                    "and link to each other by title: write [[Page title]], or [[Page title|other words]]. "
-                    "Readers get the pages down the side and each page's headings to jump to."
+                    "Wikis support large groups of pages that nest and link to each other by title: write [[Page title]], or [[Page title|other words]]. "
+                    "Wikis can be made public."
                 }
                 p {
                     if space.is_public {
@@ -101,9 +103,23 @@ fn EmptyWiki(space: Space) -> Element {
     }
 }
 
-/// `/boards/<id>/wiki/<page>`: one wiki page, read.
+/// `/boards/<id>/wiki/<page>`: one wiki page, in the editor for those who
+/// can edit the wiki, read for everyone else.
 #[component]
 pub fn WikiReader(id: Uuid, page: Uuid) -> Element {
+    let ctx = use_board();
+    // From the side panel, which has the board's pages that aren't in the
+    // trash: a trashed one falls through to the reader's notice.
+    let space = ctx.nav.read().pages.iter().find(|found| found.id == page).map(|found| found.space_id);
+    if space.is_some_and(|space| ctx.can_in(space, Permission::Edit)) {
+        return rsx! { PageView { id, page } };
+    }
+    rsx! { WikiPageReader { id, page } }
+}
+
+/// One wiki page, read.
+#[component]
+fn WikiPageReader(id: Uuid, page: Uuid) -> Element {
     let loaded = use_server_future(use_reactive!(|(id, page)| async move {
         api::pages::wiki_page(id, page)
             .await
@@ -136,19 +152,17 @@ pub fn WikiReader(id: Uuid, page: Uuid) -> Element {
     }
 }
 
-/// The reader inside the board: the page, with where it sits in the
-/// header, and for those who can, ways to edit it and add to the wiki.
+/// The reader inside the board, for those who can't edit the wiki: the
+/// page, with where it sits in the header.
 #[component]
 fn BoardReader(view: wiki::WikiPageView) -> Element {
     let ctx = use_board();
     let board = ctx.id();
-    let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let page = view.page.clone();
     let page_id = page.id;
     let space_id = page.space_id;
     let space = ctx.space(space_id);
-    let can_edit = ctx.can_in(space_id, Permission::Edit);
     let title = page.display_title().to_owned();
     let board_name = ctx.board.read().name.clone();
     let trail = ancestors(&view.pages, page.parent_id);
@@ -156,20 +170,6 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
     let byline = match &page.updated_by {
         Some(user) => format!("Edited {} by {}", when_edited(&ago(page.updated_at)), user.display_name()),
         None => format!("Edited {}", when_edited(&ago(page.updated_at))),
-    };
-
-    let add_page = move |_| {
-        if busy() {
-            return;
-        }
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            if let Err(err) = new_page(ctx, space_id, None).await {
-                error.set(Some(format!("Couldn't add a page: {err}")));
-            }
-            busy.set(false);
-        });
     };
 
     rsx! {
@@ -181,7 +181,8 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
                         Link {
                             class: "button button-ghost button-small wk-head-button wr-public-badge",
                             to: Route::PublicWikiPage { space: space.id, page: page_id },
-                            title: "This wiki is public: see this page as anyone with the link does",
+                            new_tab: true,
+                            title: "This wiki is public: read this page as anyone with the link does",
                             Icon { paths: icon::LINK_OUT, size: 14 }
                             span { class: "wk-head-label", "Public" }
                         }
@@ -193,22 +194,6 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
                     title: "History",
                     "aria-label": "History",
                     Icon { paths: icon::HISTORY, size: 16 }
-                }
-                if can_edit {
-                    button {
-                        class: "button button-ghost button-small wk-head-button",
-                        r#type: "button",
-                        title: "Add a page to this wiki",
-                        "aria-label": "New page",
-                        disabled: busy(),
-                        onclick: add_page,
-                        Icon { paths: icon::PLUS, size: 14 }
-                        span { class: "wk-head-label", "New page" }
-                    }
-                    Link { class: "button button-primary button-small", to: Route::PageView { id: board, page: page_id },
-                        Icon { paths: icon::PENCIL, size: 14 }
-                        "Edit"
-                    }
                 }
             },
             SpaceCrumb { space: space_id }

@@ -10,6 +10,8 @@
 //! the other half: Discover while you're in your boards, Boards everywhere
 //! else. On phones it's a Discover | Boards switch along
 //! the bottom, and the board page's switcher stands in for the tiles.
+//! Visitors who aren't signed in get neither on pages for reading
+//! (`Route::is_simple`): there it's just the page and its simple top bar.
 //!
 //! `/` picks between them (see the app's `site::home`): where you were last
 //! in your last board if you're on any, Discover if not. The Boards switch
@@ -210,13 +212,19 @@ pub fn Shell() -> Element {
     use_context_provider(|| Trail { prev: Signal::new(None) });
     // Messages and the inbox on wide screens, and the top bar's dots.
     provide_panels(counts, me.peek().as_ref().map(|me| me.id));
+    // A visitor on a page for reading: no rail or switch, just the page.
+    let bare = route.is_simple() && me.read().is_none();
 
     rsx! {
         RouteTrail {}
-        Rail {}
+        if !bare {
+            Rail {}
+        }
         Outlet::<Route> {}
         PanelHost {}
-        SpaceBar {}
+        if !bare {
+            SpaceBar {}
+        }
         // What "Start a board" opens until your email is confirmed.
         VerifyEmailDialog {}
     }

@@ -72,7 +72,7 @@ fn Profile() -> Element {
                     id: "board-description",
                     rows: 3,
                     maxlength: MAX_DESCRIPTION as i64,
-                    placeholder: "What the board is for, in a line or two. It shows on the overview and when you post about it.",
+                    placeholder: "What the board is for, in a line or two.",
                     value: "{description}",
                     oninput: move |event| description.set(event.value()),
                 }
@@ -105,7 +105,7 @@ fn Overview() -> Element {
                 Ok(()) => {
                     let mut shared = ctx.board;
                     shared.write().show_meetings = show;
-                    saved.set(Some(if show { "The overview shows upcoming meetings." } else { "Upcoming meetings are off the overview." }.into()));
+                    saved.set(Some(if show { "Show upcoming meetings." } else { "Upcoming meetings are turned off." }.into()));
                 }
                 Err(err) => {
                     show_meetings.set(!show);
