@@ -3,11 +3,22 @@ name: CI
 # Every push to main: lint both builds, check .sqlx/ is current, run the unit
 # and database tests, and check dependencies for known vulnerabilities. Other
 # branches don't run it on push, to save Actions minutes; run it on one by hand
-# from the Actions tab ("Run workflow"). Pushes to
-# main that pass also build the production image (build/prod/Dockerfile),
-# smoke test it, and push it to ghcr.io/<owner>/sandhouse, so the server
-# pulls it instead of building: the droplet doesn't have the RAM to compile
-# the app. See docs/guides/ci-and-deploy.md.
+# from the Actions tab ("Run workflow"). Pushes to main also build the
+# production image (build/prod/Dockerfile), smoke test it, and push it to
+# ghcr.io/<owner>/sandhouse, so the server pulls it instead of building: the
+# droplet doesn't have the RAM to compile the app.
+#
+# Everything runs side by side, each job on its own runner: the image is built
+# while the checks run, pushed as `candidate-<commit>`, and only tagged
+# `latest` and `sha-<commit>` (what gets deployed) once every check has
+# passed (`release`). See docs/guides/ci-and-deploy.md.
+#
+#   lint ───────┐
+#   lint-web ───┤
+#   test ───────┼──▶ release
+#   audit ──────┤
+#   app ──┐     │
+#   binaries ┴▶ image
 on:
   push:
     branches: [main]
@@ -21,7 +32,7 @@ concurrency:
 permissions:
   contents: read
 
-# Runners are pinned to ubuntu-24.04, not -latest: the image job's binary links
+# Runners are pinned to ubuntu-24.04, not -latest: the image's binaries link
 # against the runner's glibc (2.39), which must not be newer than the prod
 # image's (debian trixie, 2.41). Bump this and build/prod/Dockerfile together.
 env:
@@ -29,14 +40,17 @@ env:
   # Query macros check against the committed .sqlx/, never a live database,
   # so a stale .sqlx/ fails here instead of on someone's machine.
   SQLX_OFFLINE: "true"
+  IMAGE: ghcr.io/${{ github.repository_owner }}/sandhouse
 
 jobs:
-  check:
-    name: Lint and test
+  # Server and shared code, every crate, tests included; and .sqlx/
+  # regenerated in the same pass.
+  lint:
+    name: Lint (server) and .sqlx/
     runs-on: ubuntu-24.04
     services:
-      # Same image as build/dev/Dockerfile.db: the database tests make a
-      # throwaway database per test here, with every migration applied.
+      # Same image as build/dev/Dockerfile.db: the schema the queries are
+      # checked against.
       postgres:
         image: pgvector/pgvector:pg17
         env:
@@ -61,40 +75,80 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      # The aliases in .cargo/config.toml, as AGENTS.md and the docs give
-      # them, so CI checks exactly what everyone runs locally.
-      - name: Lint (server and shared code, every crate)
-        run: cargo lint -- -D warnings
-
-      - name: Lint (browser build)
-        run: cargo lint-web -- -D warnings
-
-      # The schema the .sqlx/ check below compiles against. Plain psql, as
-      # the files are plain SQL; the database tests get fresh databases with
-      # migrations applied by #[sqlx::test].
+      # Plain psql, as the files are plain SQL.
       - name: Apply migrations
         run: |
           for f in migrations/*.sql; do
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$f"
           done
 
-      # Regenerates .sqlx/ against the live schema, as step 5 of
-      # docs/guides/model-changes.md does, and fails if it differs from what's
-      # committed: a query or migration changed without regenerating it.
-      # (SQLX_OFFLINE alone only catches queries missing from .sqlx/, not
-      # entries gone stale against a changed schema.)
-      - name: Check .sqlx/ is up to date
+      # `cargo lint` is the alias in .cargo/config.toml, as AGENTS.md and the
+      # docs give it, so CI checks exactly what everyone runs locally. Run
+      # against the live schema with SQLX_OFFLINE_DIR set, the query macros
+      # also regenerate .sqlx/ as step 5 of docs/guides/model-changes.md does,
+      # so one pass both lints and catches a query or migration changed
+      # without regenerating it. (SQLX_OFFLINE alone only catches queries
+      # missing from .sqlx/, not entries gone stale against a changed schema.)
+      - name: Lint, regenerating .sqlx/
         env:
           SQLX_OFFLINE: "false"
         run: |
           rm -f .sqlx/*.json
           touch crates/backend/src/lib.rs
-          SQLX_OFFLINE_DIR="$PWD/.sqlx" cargo check --workspace --all-targets --features db-tests
+          SQLX_OFFLINE_DIR="$PWD/.sqlx" cargo lint -- -D warnings
+
+      - name: Check .sqlx/ is up to date
+        run: |
           if [ -n "$(git status --porcelain -- .sqlx)" ]; then
             git status --short -- .sqlx
             echo "::error::.sqlx/ is out of date; regenerate it (docs/guides/model-changes.md, step 5) and commit the result"
             exit 1
           fi
+
+  # The crates that go into the wasm bundle; a target of its own, so it
+  # shares nothing with the other jobs' builds.
+  lint-web:
+    name: Lint (browser build)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Lint (browser build)
+        run: cargo lint-web -- -D warnings
+
+  test:
+    name: Unit and database tests
+    runs-on: ubuntu-24.04
+    services:
+      # The database tests make a throwaway database per test here, with
+      # every migration applied by #[sqlx::test].
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: ant
+          POSTGRES_PASSWORD: ant
+          POSTGRES_DB: ant
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ant -d ant"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://ant:ant@localhost:5432/ant
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
 
       # So the embedding test runs instead of skipping. Pinned and
       # checksummed by the script, so the cache key is the script itself.
@@ -130,14 +184,11 @@ jobs:
       - name: Audit Cargo.lock
         run: cargo audit
 
-  image:
-    name: Production image
-    needs: [check, audit]
+  # The server binary and the wasm bundle with its assets, into dist/.
+  app:
+    name: Build the app
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v6
 
@@ -145,9 +196,6 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          # Release artifacts, kept apart from the check job's debug ones.
-          key: release
 
       # Pinned to the dioxus crate in Cargo.toml, like build/dev/Dockerfile.app.
       - name: Dioxus CLI
@@ -163,16 +211,69 @@ jobs:
           tar -xzf "$asset.tar.gz" -C "$HOME/.cargo/bin" dx
           dx --version
 
-      # The server binary and the wasm bundle with its assets, into dist/.
       - name: Build the app
         run: dx bundle --web --release --out-dir dist
 
-      # The background jobs' binary (crates/worker) and the PDF service
-      # (crates/pdf), next to the app's.
-      - name: Build the worker and the PDF service
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: |
+            dist/server
+            dist/public
+          retention-days: 1
+
+  # The background jobs' binary (crates/worker) and the PDF service
+  # (crates/pdf). A job of its own: built with cargo's `release` profile, not
+  # dx's, so it would share nothing with the app's build anyway.
+  binaries:
+    name: Build the worker and the PDF service
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
         run: |
-          cargo build --release -p ant-worker -p ant-pdf
+          cargo build --release --locked -p ant-worker -p ant-pdf
+          mkdir -p dist
           cp target/release/ant-worker target/release/ant-pdf dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries
+          path: dist
+          retention-days: 1
+
+  # Packages what `app` and `binaries` built, smoke tests it, and pushes it as
+  # `candidate-<commit>`, which nothing deploys; `release` tags it once the
+  # checks pass.
+  image:
+    name: Production image
+    needs: [app, binaries]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: dist
+
+      # Artifacts don't keep file modes.
+      - name: Make the binaries executable
+        run: chmod +x dist/server dist/ant-worker dist/ant-pdf
 
       - uses: docker/setup-buildx-action@v3
 
@@ -190,7 +291,8 @@ jobs:
           cache-to: type=gha,mode=max
 
       # Starts it against an empty database: migrations apply, /api/health
-      # answers, pages, CSS and wasm are served. A failure stops the push.
+      # answers, pages, CSS and wasm are served, the worker takes the jobs,
+      # the PDF service makes a PDF. A failure stops the push.
       - name: Smoke test
         run: build/prod/smoke-test.sh sandhouse:ci
 
@@ -203,14 +305,12 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/sandhouse
-          tags: |
-            type=raw,value=latest
-            type=sha
+          images: ${{ env.IMAGE }}
+          tags: type=raw,value=candidate-${{ github.sha }}
 
       # Every layer is cached from the build above, so this only adds the
-      # tags and labels and uploads.
-      - name: Push
+      # tag and labels and uploads.
+      - name: Push the candidate
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -220,3 +320,31 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
+
+  # Every check passed and the image is pushed: tag it for deploying. Only
+  # the manifest is copied, so this takes seconds.
+  release:
+    name: Tag the image
+    needs: [lint, lint-web, test, audit, image]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # `sha-` plus the short commit, as metadata-action's `type=sha` named
+      # them before (deploy-sandhouse.sh and rollbacks use these).
+      - name: Tag latest and sha-<commit>
+        run: |
+          image="${IMAGE,,}"  # GHCR wants it lowercase, as metadata-action makes it
+          docker buildx imagetools create \
+            --tag "$image:latest" \
+            --tag "$image:sha-${GITHUB_SHA::7}" \
+            "$image:candidate-$GITHUB_SHA"

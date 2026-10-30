@@ -295,8 +295,11 @@ root.addEventListener("pointerdown", (e) => {
   const from = Number(row.dataset.row);
   let to = from;
   row.classList.add("le-row-dragging");
-  const mark = () => {
+  const unmark = () => {
     for (const tr of body.rows) tr.classList.remove("le-drop-above", "le-drop-below");
+  };
+  const mark = () => {
+    unmark();
     if (to !== from) body.querySelector(`tr[data-row="${to}"]`)?.classList.add(to < from ? "le-drop-above" : "le-drop-below");
   };
   const move = (ev) => {
@@ -318,9 +321,10 @@ root.addEventListener("pointerdown", (e) => {
     handle.removeEventListener("pointerup", done);
     handle.removeEventListener("pointercancel", done);
     row.classList.remove("le-row-dragging");
-    to = ev.type === "pointercancel" ? from : to;
-    mark();
-    if (to !== from) send({ t: "row_move", key: keyOf(row), from, to });
+    // The line goes either way: the rows are reused after the move (keyed
+    // by position), so one left on would stay on whichever row lands there.
+    unmark();
+    if (ev.type !== "pointercancel" && to !== from) send({ t: "row_move", key: keyOf(row), from, to });
   };
   handle.setPointerCapture?.(e.pointerId);
   handle.addEventListener("pointermove", move);

@@ -8,11 +8,32 @@ locally before merging (docs/guides/testing.md).
 
 ## What CI runs
 
+Every job runs on its own runner, side by side: the image is built while the
+checks run, and only tagged for deploying once they've all passed.
+
+```
+lint ───────┐
+lint-web ───┤
+test ───────┼──▶ release
+audit ──────┤
+app ──┐     │
+binaries ┴▶ image
+```
+
 | Job | Does | Fails when |
 |---|---|---|
-| Lint and test | `cargo clippy` for the server and every crate (tests included) and for wasm, `-D warnings`; regenerates `.sqlx/` against a Postgres with every migration applied; unit tests with the embedding model present; database tests | Any warning; `.sqlx/` differs from what's committed; any test fails |
-| Dependency audit | `cargo audit` on `Cargo.lock` | A crate has a RustSec advisory not ignored, with its reason, in `.cargo/audit.toml` |
-| Production image | Main only, after both above: `dx bundle` on the runner, builds `ant-worker` and `ant-pdf`, packages them with `build/prod/Dockerfile`, runs `build/prod/smoke-test.sh` on it, pushes it | The image doesn't come up healthy against an empty database and serve its pages, CSS and wasm; the worker doesn't take the jobs; the PDF service doesn't make a PDF |
+| `lint` | `cargo lint` (clippy for the server and every crate, tests included, `-D warnings`) against a Postgres with every migration applied, regenerating `.sqlx/` in the same pass | Any warning; `.sqlx/` differs from what's committed |
+| `lint-web` | `cargo lint-web` (clippy for the wasm build) | Any warning |
+| `test` | Unit tests with the embedding model present; database tests | Any test fails |
+| `audit` | `cargo audit` on `Cargo.lock` | A crate has a RustSec advisory not ignored, with its reason, in `.cargo/audit.toml` |
+| `app` | Main only: `dx bundle` (the server and the wasm bundle), kept as an artifact | It doesn't build |
+| `binaries` | Main only: `ant-worker` and `ant-pdf`, kept as an artifact. Apart from `app`, as cargo's `release` profile shares nothing with dx's | They don't build |
+| `image` | Packages both with `build/prod/Dockerfile`, runs `build/prod/smoke-test.sh` on it, pushes it as `candidate-<commit>` | The image doesn't come up healthy against an empty database and serve its pages, CSS and wasm; the worker doesn't take the jobs; the PDF service doesn't make a PDF |
+| `release` | Once all of the above pass: tags the candidate `latest` and `sha-<short commit>` (copying its manifest, so seconds) | |
+
+Each job keeps its own Rust cache (rust-cache keys them by job). They share
+the repository's 10 GB of Actions cache with the image's Docker layers; if
+it fills, the oldest are dropped and the next run of that job builds cold.
 
 To see a run fail before you push, run the same things on the host:
 
@@ -35,7 +56,10 @@ change alongside.
 
 `ghcr.io/retomodo/sandhouse`, tagged `latest` and `sha-<short commit>` from
 every push to `main` that passes. Deploy a `sha-` tag rather than `latest`,
-so a rollback is deploying the previous tag.
+so a rollback is deploying the previous tag. Every push to `main` also
+leaves a `candidate-<commit>` tag, passed or not: never deploy one of
+those, and prune old ones now and then (the package's settings on GitHub,
+or a cleanup action), as they each hold an image.
 
 The app is compiled on the runner (ubuntu-24.04), not in Docker, and
 `build/prod/Dockerfile` only packages `dist/` onto `debian:trixie-slim`. So
