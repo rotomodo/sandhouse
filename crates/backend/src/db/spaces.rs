@@ -25,7 +25,9 @@ use models::{
 use super::{Affects, boards::lock_board, trash::trash_ops};
 
 /// Builds a `Space` from a row with its columns and `count`. Each `query!`
-/// has its own row type, hence a macro.
+/// has its own row type, hence a macro. Reads give `home_page_id` only
+/// while that page is out of the trash, so links to it never open one
+/// that's there.
 macro_rules! space {
     ($row:expr) => {{
         let row = $row;
@@ -51,7 +53,8 @@ macro_rules! space {
 pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Space>> {
     let rows = sqlx::query!(
         r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public,
-                  s.private_to, s.created_by, s.home_page_id, space_member_ids(s.id, s.members_only) AS members,
+                  s.private_to, s.created_by, space_member_ids(s.id, s.members_only) AS members,
+                  (SELECT p.id FROM board_pages p WHERE p.id = s.home_page_id AND p.trashed_at IS NULL) AS home_page_id,
                   CASE s.kind
                       WHEN 'todo' THEN (SELECT count(*) FROM work_items w
                                         WHERE w.space_id = s.id AND w.trashed_at IS NULL
@@ -89,8 +92,8 @@ pub async fn board_of(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
 pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<(Space, Option<DateTime<Utc>>)>> {
     let row = sqlx::query!(
         r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public, s.trashed_at,
-                  s.private_to, s.created_by, s.home_page_id, space_member_ids(s.id, s.members_only) AS members,
-                  0::bigint AS "count!"
+                  s.private_to, s.created_by, space_member_ids(s.id, s.members_only) AS members,
+                  (SELECT p.id FROM board_pages p WHERE p.id = s.home_page_id AND p.trashed_at IS NULL) AS home_page_id, 0::bigint AS "count!"
            FROM spaces s WHERE s.board_id = $1 AND s.id = $2"#,
         board,
         id,
@@ -507,7 +510,8 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
 pub async fn public_wiki(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicWiki>> {
     let Some(row) = sqlx::query!(
         r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public, b.name AS board_name,
-                  s.private_to, s.created_by, s.home_page_id, NULL::uuid[] AS members, 0::bigint AS "count!"
+                  s.private_to, s.created_by, NULL::uuid[] AS members,
+                  (SELECT p.id FROM board_pages p WHERE p.id = s.home_page_id AND p.trashed_at IS NULL) AS home_page_id, 0::bigint AS "count!"
            FROM spaces s JOIN boards b ON b.id = s.board_id
            WHERE s.id = $1 AND s.is_public AND s.trashed_at IS NULL"#,
         id,

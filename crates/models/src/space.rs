@@ -197,7 +197,7 @@ pub struct Space {
     /// Who added it, if they still have an account.
     pub created_by: Option<Uuid>,
     /// A wiki's home page, where it opens (`wiki::home`), if one's been
-    /// set; always `None` for other kinds.
+    /// set and it's out of the trash; always `None` for other kinds.
     #[serde(default)]
     pub home_page: Option<Uuid>,
     /// What's in it, for the overview: pages (pages and wikis), open work

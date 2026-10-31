@@ -262,6 +262,13 @@ async fn a_wiki_opens_on_a_home_page_of_its_own(pool: PgPool) {
     assert!(!spaces::set_home(&pool, board, wiki, Some(old)).await.unwrap());
     assert_eq!(home(pool.clone()).await, Some(rules));
 
+    // In the trash, it isn't offered as the home (links to the wiki go to
+    // its space again), and it is once it's back.
+    assert!(pages::trash(&pool, board, rules, maya.id).await.unwrap());
+    assert_eq!(home(pool.clone()).await, None);
+    assert!(pages::restore(&pool, board, rules).await.unwrap());
+    assert_eq!(home(pool.clone()).await, Some(rules));
+
     // Deleted for good, it's no longer anyone's home.
     assert!(pages::trash(&pool, board, rules, maya.id).await.unwrap());
     assert!(pages::delete(&pool, board, rules).await.unwrap());

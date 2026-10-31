@@ -22,7 +22,7 @@ use models::{board::Permission, page::PageSummary, space::Space, wiki};
 use crate::{
     Route,
     components::{
-        ErrorLine, LoadError, Loading, NotHere, PdfButton, ago, board_page_pdf,
+        ErrorLine, LoadError, Loading, NotHere, PdfButton, Redirect, ago, board_page_pdf,
         icon::{self, Icon},
         not_found,
     },
@@ -30,8 +30,8 @@ use crate::{
     pages::public_wiki::{ReadAt, WikiReading},
 };
 
-/// `/boards/<id>/s/<space>` for a wiki: its home page, read, or a way to
-/// start one.
+/// `/boards/<id>/s/<space>` for a wiki: on to its home page's own address
+/// (showing it meanwhile), or a way to start one.
 #[component]
 pub fn WikiHome(space: Space) -> Element {
     let ctx = use_board();
@@ -41,7 +41,11 @@ pub fn WikiHome(space: Space) -> Element {
         wiki::home(&mine, space.home_page).map(|page| page.id)
     };
     match first {
-        Some(page) => keyed(rsx! { WikiReader { key: "{page}", id: space.board_id, page } }),
+        Some(page) => keyed(rsx! {
+            Redirect { key: "{page}", to: Route::WikiReader { id: space.board_id, page },
+                WikiReader { id: space.board_id, page }
+            }
+        }),
         None => rsx! { EmptyWiki { space } },
     }
 }

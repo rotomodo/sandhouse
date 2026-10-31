@@ -82,9 +82,14 @@ fn first_of(id: Uuid, kind: SpaceKind, layout: String) -> Element {
     }
 }
 
-/// Where a space opens.
+/// Where a space opens: a wiki at its home page's own address
+/// (`WikiReader`), so the wiki and that page aren't two addresses for one
+/// thing; anything else, and a wiki without one, at the space's.
 pub(crate) fn space_route(space: &Space) -> Route {
-    Route::SpacePage { id: space.board_id, space: space.id, layout: String::new() }
+    match space.home_page {
+        Some(page) if space.kind.reads_as_wiki() => Route::WikiReader { id: space.board_id, page },
+        _ => Route::SpacePage { id: space.board_id, space: space.id, layout: String::new() },
+    }
 }
 
 /// A space's emoji, or its kind's icon if it has none.

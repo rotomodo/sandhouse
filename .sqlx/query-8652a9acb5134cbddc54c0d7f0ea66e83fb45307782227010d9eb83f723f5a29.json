@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.board_id, s.kind AS \"kind: SpaceKind\", s.title, s.emoji, s.is_public, s.trashed_at,\n                  s.private_to, s.created_by, s.home_page_id, space_member_ids(s.id, s.members_only) AS members,\n                  0::bigint AS \"count!\"\n           FROM spaces s WHERE s.board_id = $1 AND s.id = $2",
+  "query": "SELECT s.id, s.board_id, s.kind AS \"kind: SpaceKind\", s.title, s.emoji, s.is_public, s.trashed_at,\n                  s.private_to, s.created_by, space_member_ids(s.id, s.members_only) AS members,\n                  (SELECT p.id FROM board_pages p WHERE p.id = s.home_page_id AND p.trashed_at IS NULL) AS home_page_id, 0::bigint AS \"count!\"\n           FROM spaces s WHERE s.board_id = $1 AND s.id = $2",
   "describe": {
     "columns": [
       {
@@ -66,13 +66,13 @@
       },
       {
         "ordinal": 9,
-        "name": "home_page_id",
-        "type_info": "Uuid"
+        "name": "members",
+        "type_info": "UuidArray"
       },
       {
         "ordinal": 10,
-        "name": "members",
-        "type_info": "UuidArray"
+        "name": "home_page_id",
+        "type_info": "Uuid"
       },
       {
         "ordinal": 11,
@@ -96,10 +96,10 @@
       true,
       true,
       true,
-      true,
+      null,
       null,
       null
     ]
   },
-  "hash": "3ddcb29be9747ebd3022898b2ac5ff1fcdde84676013b042ff8ccde28294739d"
+  "hash": "8652a9acb5134cbddc54c0d7f0ea66e83fb45307782227010d9eb83f723f5a29"
 }
