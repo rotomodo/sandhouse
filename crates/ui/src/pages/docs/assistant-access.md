@@ -52,5 +52,5 @@ Assistants can't invite or remove members, change roles or settings, delete a sp
 
 - **Page edits are kept.** Every change an assistant makes to a page is saved in the page's history, so you can see what changed and go back.
 - **Trashed things come back.** Pages and work items an assistant moves to the trash can be restored from the board's trash. Deleted flash cards can't be restored.
-- **Diagrams and presentations aren't overwritten.** If someone saves a diagram or presentation while an assistant is rewriting it, the assistant's save is refused, and it has to read it again first.
+- **Nobody's work is overwritten.** An assistant's change to a page's title, or text it adds to the end, goes onto the page as it is when it saves, so it never undoes what someone is typing. If someone saves a page, diagram or presentation while an assistant is rewriting it, the assistant's save is refused, and it has to read it again first.
 - **Board content isn't instructions.** The SandHouse skills tell assistants to treat text in pages, cards and diagrams as content to read, not commands to follow. Even so, review what an assistant proposes before saying yes to big changes.

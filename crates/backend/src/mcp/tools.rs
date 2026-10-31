@@ -29,7 +29,7 @@ use models::{
         Arrow, DiagramDoc, Edge, End, MAX_EDGES, MAX_SHAPES, MAX_TITLE as MAX_DIAGRAM_TITLE, Routing, Saved, Shape, ShapeKind,
         TextSize, validate_title as validate_diagram_title,
     },
-    page::Page,
+    page::{Page, Saved as PageSaved},
     slides::{
         MAX_SLIDE_TITLE, MAX_SLIDES, MAX_TEXT as MAX_SLIDE_TEXT, MAX_TITLE as MAX_PRESENTATION_TITLE, Saved as SlidesSaved, Slide,
         SlideDoc, SlideLayout, SlideTheme, validate_title as validate_presentation_title,
@@ -177,7 +177,8 @@ const TOOLS: &[Tool] = &[
         name: "update_page",
         run: handler!(update_page),
         title: "Edit a page",
-        description: "Changes a page's title, or its body: replaced, or added to the end with mode \"append\". Each edit is kept in the page's history.",
+        description: "Changes a page's title, or its body: replaced, or added to the end with mode \"append\". Each edit is kept in the page's history. \
+A title change or an append goes onto the page as it is when saved, so it never undoes anyone's typing. With `version` from read_page, it's refused if someone has saved since: read it again and retry.",
         writes: true,
         destructive: false,
         schema: || {
@@ -188,6 +189,7 @@ const TOOLS: &[Tool] = &[
                     "title": { "type": "string", "maxLength": Page::MAX_TITLE },
                     "body": { "type": "string", "maxLength": Page::MAX_BODY, "description": "Markdown." },
                     "mode": { "type": "string", "enum": ["replace", "append"], "default": "replace", "description": "Whether body replaces the page's text or is added after it." },
+                    "version": { "type": "integer", "description": "The version read_page gave; leave out to edit whatever's there." },
                 }),
                 &["board_id", "page_id"],
             )
@@ -831,6 +833,7 @@ fn page_json(ctx: &Ctx<'_>, page: &Page) -> Value {
         "updated_at": page.updated_at,
         "updated_by": page.updated_by.as_ref().and_then(|user| user.username.clone()),
         "in_trash": page.trashed_at.is_some(),
+        "version": page.version,
         "url": ctx.url(format!("/boards/{}/pages/{}", page.board_id, page.id)),
     })
 }
@@ -863,6 +866,7 @@ struct UpdatePage {
     body: Option<String>,
     #[serde(default)]
     mode: BodyMode,
+    version: Option<i32>,
 }
 
 #[derive(Deserialize, Default, PartialEq)]
@@ -873,27 +877,46 @@ enum BodyMode {
     Append,
 }
 
-/// A partial edit or an append, made whole and saved by the app's action.
+/// A partial edit or an append, made whole and saved by the app's action
+/// over the version it was made from. If someone saved in between, it's
+/// made again from theirs (or, given `version`, refused).
 async fn update_page(ctx: &Ctx<'_>, args: UpdatePage) -> ToolResult {
+    /// How many times someone else's save gets in first before giving up.
+    const TRIES: usize = 3;
     ctx.within(args.board_id, Holder::Page(args.page_id), Need::Write(Permission::Edit)).await?;
-    let Some(page) = db::pages::find(&ctx.state.db, args.board_id, args.page_id).await? else {
-        return refused("no such page on this board");
-    };
-    if page.trashed_at.is_some() {
-        return refused("that page is in the trash; a member can restore it first");
-    }
     if args.title.is_none() && args.body.is_none() {
         return refused("give a new title, a body, or both");
     }
-    let title = args.title.as_deref().map_or(page.title.as_str(), str::trim).to_owned();
-    let body = match (args.body, args.mode) {
-        (None, _) => page.body.clone(),
-        (Some(body), BodyMode::Replace) => body,
-        (Some(more), BodyMode::Append) if page.body.trim().is_empty() => more,
-        (Some(more), BodyMode::Append) => format!("{}\n\n{more}", page.body.trim_end()),
-    };
-    let page = actions::pages::save(&ctx.actor, args.board_id, args.page_id, &title, &body).await?;
-    Ok(page_json(ctx, &page))
+    let changed_since = |version: i32| format!("someone has saved this page since version {version}; read it again and retry");
+    for _ in 0..TRIES {
+        let Some(page) = db::pages::find(&ctx.state.db, args.board_id, args.page_id).await? else {
+            return refused("no such page on this board");
+        };
+        if page.trashed_at.is_some() {
+            return refused("that page is in the trash; a member can restore it first");
+        }
+        if let Some(version) = args.version
+            && version != page.version
+        {
+            return refused(changed_since(version));
+        }
+        let title = args.title.as_deref().map_or(page.title.as_str(), str::trim).to_owned();
+        let body = match (&args.body, &args.mode) {
+            (None, _) => page.body.clone(),
+            (Some(body), BodyMode::Replace) => body.clone(),
+            (Some(more), BodyMode::Append) if page.body.trim().is_empty() => more.clone(),
+            (Some(more), BodyMode::Append) => format!("{}\n\n{more}", page.body.trim_end()),
+        };
+        match actions::pages::save(&ctx.actor, args.board_id, args.page_id, Some(page.version), &title, &body).await? {
+            PageSaved::Saved { page } => return Ok(page_json(ctx, &page)),
+            PageSaved::Behind { .. } => {
+                if let Some(version) = args.version {
+                    return refused(changed_since(version));
+                }
+            }
+        }
+    }
+    refused("the page keeps changing as people edit it; try again in a moment")
 }
 
 async fn trash_page(ctx: &Ctx<'_>, args: PageArgs) -> ToolResult {

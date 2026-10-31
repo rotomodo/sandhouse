@@ -241,7 +241,7 @@ slug_enum! {
         },
         Owner = "owner" {
             label: "Owner",
-            description: "Started the board. Can do everything, including making and removing admins and deleting the board.",
+            description: "Can do everything.",
         },
     }
 }

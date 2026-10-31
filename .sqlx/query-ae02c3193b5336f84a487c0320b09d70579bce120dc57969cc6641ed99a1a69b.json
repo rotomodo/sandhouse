@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.board_id, p.space_id, p.parent_id, p.title, p.body, p.created_at, p.updated_at, p.trashed_at,\n                  c.id AS \"c_id?\", c.username AS c_username, c.avatar_url AS c_avatar_url,\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM board_pages p\n           LEFT JOIN users c ON c.id = p.created_by\n           LEFT JOIN users u ON u.id = p.updated_by\n           WHERE p.board_id = $1 AND p.id = $2",
+  "query": "SELECT p.id, p.board_id, p.space_id, p.parent_id, p.title, p.body, p.created_at, p.updated_at, p.trashed_at, p.version,\n                  c.id AS \"c_id?\", c.username AS c_username, c.avatar_url AS c_avatar_url,\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM board_pages p\n           LEFT JOIN users c ON c.id = p.created_by\n           LEFT JOIN users u ON u.id = p.updated_by\n           WHERE p.board_id = $1 AND p.id = $2",
   "describe": {
     "columns": [
       {
@@ -50,31 +50,36 @@
       },
       {
         "ordinal": 9,
+        "name": "version",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 10,
         "name": "c_id?",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "c_username",
         "type_info": "Text"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "c_avatar_url",
         "type_info": "Text"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "u_id?",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "u_username",
         "type_info": "Text"
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "u_avatar_url",
         "type_info": "Text"
       }
@@ -96,6 +101,7 @@
       false,
       true,
       false,
+      false,
       true,
       true,
       false,
@@ -103,5 +109,5 @@
       true
     ]
   },
-  "hash": "d873089d5cc03506292980cfcd6d0a0bbb0dcd4fa21ca657a37b0cdce9ef1c44"
+  "hash": "ae02c3193b5336f84a487c0320b09d70579bce120dc57969cc6641ed99a1a69b"
 }

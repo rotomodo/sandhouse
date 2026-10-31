@@ -22,7 +22,7 @@ use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
 
 use models::{
     order::insert_before,
-    page::{Page, PageSummary, Revision, RevisionView, TrashedPage, line_diff},
+    page::{Page, PageSummary, Revision, RevisionView, Saved, TrashedPage, line_diff},
     user::PublicUser,
     wiki::{link_targets, title_key},
 };
@@ -55,7 +55,7 @@ pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Pa
 
 pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Page>> {
     let row = sqlx::query!(
-        r#"SELECT p.id, p.board_id, p.space_id, p.parent_id, p.title, p.body, p.created_at, p.updated_at, p.trashed_at,
+        r#"SELECT p.id, p.board_id, p.space_id, p.parent_id, p.title, p.body, p.created_at, p.updated_at, p.trashed_at, p.version,
                   c.id AS "c_id?", c.username AS c_username, c.avatar_url AS c_avatar_url,
                   u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
            FROM board_pages p
@@ -79,6 +79,7 @@ pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Pag
         created_at: row.created_at,
         updated_at: row.updated_at,
         trashed_at: row.trashed_at,
+        version: row.version,
     }))
 }
 
@@ -136,9 +137,59 @@ pub async fn create(
     Ok(id)
 }
 
+/// A page's version (see `Page::version`), so an open editor can tell
+/// when someone else saved.
+pub async fn version(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<i32>> {
+    sqlx::query_scalar!("SELECT version FROM board_pages WHERE board_id = $1 AND id = $2", board, id)
+        .fetch_optional(db)
+        .await
+}
+
+/// Saves the title and body over version `base`, and keeps them in the
+/// page's history: `Saved::Saved` with the page as saved. If someone saved
+/// since, it's left as they had it and comes back as `Saved::Behind`.
+/// `None` if there's no such page, or it (or its space) is in the trash.
+/// Already validated.
+pub async fn save_over(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, base: i32, title: &str, body: &str) -> sqlx::Result<Option<Saved>> {
+    let mut tx = db.begin().await?;
+    let saved = sqlx::query!(
+        "UPDATE board_pages p SET title = $4, body = $5, updated_by = $6
+         WHERE p.board_id = $1 AND p.id = $2 AND p.version = $3 AND p.trashed_at IS NULL
+           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = p.space_id AND s.trashed_at IS NULL)",
+        board,
+        id,
+        base,
+        title,
+        body,
+        by,
+    )
+    .one(&mut *tx)
+    .await?;
+    if saved {
+        record(&mut tx, id, by, true).await?;
+    }
+    tx.commit().await?;
+    let Some(page) = find(db, board, id).await? else {
+        return Ok(None);
+    };
+    if saved {
+        return Ok(Some(Saved::Saved { page }));
+    }
+    // Not saved: gone, in the trash, or someone got there first.
+    let live = page.trashed_at.is_none()
+        && sqlx::query_scalar!(
+            r#"SELECT s.trashed_at IS NULL AS "live!" FROM spaces s WHERE s.id = $1"#,
+            page.space_id,
+        )
+        .fetch_one(db)
+        .await?;
+    Ok(live.then_some(Saved::Behind { latest: page }))
+}
+
 /// Saves the title and body, and keeps them in the page's history. False
 /// if there's no such page, or it (or its space) is in the trash. Already
-/// validated; the last save wins.
+/// validated. This one doesn't check the version: whatever's there is
+/// replaced (see `save_over`).
 pub async fn save(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, title: &str, body: &str) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     let saved = sqlx::query!(

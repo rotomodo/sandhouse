@@ -96,6 +96,12 @@ pub fn LiveEditor(
     /// Bumped to start editing at the top (Enter in a page's title).
     #[props(default)]
     start: Option<Signal<u64>>,
+    /// Told the text when a change to `source` from outside has been taken
+    /// in and shown. With it, one that comes while a block's being typed in
+    /// waits until it's left, and lands then; without, it's dropped (the
+    /// parent's `source` is expected to follow `on_change`).
+    #[props(default)]
+    on_shown: Option<EventHandler<String>>,
 ) -> Element {
     if !editable {
         return match wiki_links {
@@ -103,7 +109,7 @@ pub fn LiveEditor(
             None => rsx! { Markdown { source, empty } },
         };
     }
-    rsx! { Editing { id, source, on_change, on_leave, wiki_links, start } }
+    rsx! { Editing { id, source, on_change, on_leave, wiki_links, start, on_shown } }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -989,6 +995,7 @@ fn Editing(
     on_leave: EventHandler<()>,
     wiki_links: Option<Vec<(String, String)>>,
     start: Option<Signal<u64>>,
+    on_shown: Option<EventHandler<String>>,
 ) -> Element {
     let initial = to_blocks(&source);
     let next_key = initial.iter().map(|block| block.key).max().unwrap_or(0) + 1;
@@ -1020,16 +1027,23 @@ fn Editing(
         });
     });
 
-    // Changed from outside (a failed save put back, an old version
-    // restored): show it, unless it's being typed in.
+    // Changed from outside (someone else's changes merged in, an old
+    // version restored): show it, unless it's being typed in. With
+    // `on_shown`, leaving a block runs this again, so a change that came
+    // meanwhile lands then (`leave` has already passed on what was typed,
+    // and the page has merged it into `source`).
     use_effect(use_reactive!(|source| {
         let (mut blocks, mut emitted, mut next) = (ed.blocks, ed.emitted, ed.next);
-        if source != *emitted.peek() && ed.active.peek().is_none() {
+        let typing = if on_shown.is_some() { ed.active.read().is_some() } else { ed.active.peek().is_some() };
+        if source != *emitted.peek() && !typing {
             let fresh = to_blocks(&source);
             let base = *next.peek();
             next.set(base + fresh.len() as u64 + 1);
             blocks.set(fresh.into_iter().map(|block| Block { key: base + block.key, text: block.text }).collect());
-            emitted.set(source);
+            emitted.set(source.clone());
+            if let Some(on_shown) = on_shown {
+                on_shown.call(source);
+            }
         }
     }));
 

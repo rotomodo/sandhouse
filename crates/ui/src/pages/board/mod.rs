@@ -64,6 +64,7 @@ mod meetings;
 mod overview;
 mod page;
 mod page_actions;
+mod page_sync;
 mod pages_space;
 mod settings;
 mod sidebar;

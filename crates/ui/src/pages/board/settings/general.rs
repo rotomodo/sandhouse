@@ -123,7 +123,6 @@ fn Overview() -> Element {
                 input { r#type: "checkbox", checked: show_meetings(), onchange: toggle_meetings }
                 span {
                     strong { "Show upcoming meetings" }
-                    " A \"Coming up\" card with the next few meetings. Meetings are always in the side panel."
                 }
             }
             Notice { saved, error }

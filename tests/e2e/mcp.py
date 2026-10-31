@@ -186,6 +186,13 @@ try:
     check("append keeps the old text", "November" in upd.get("body", "") and upd.get("body", "").endswith("Venue booked."), upd.get("body"))
     read = O.ok("read the page", "read_page", board_id=b1, page_id=page.get("id"))
     check("read_page gives Markdown and a link", read.get("body", "").startswith("# Launch") and "/pages/" in read.get("url", ""))
+    version = read.get("version")
+    check("read_page gives a version", isinstance(version, int), read)
+    edited = O.ok("edit a page with its version", "update_page", board_id=b1, page_id=page.get("id"), version=version,
+                  body="Caterer booked.", mode="append")
+    check("page version moved on", edited.get("version", 0) > version, edited)
+    O.refused("stale page version refused", "update_page", "someone has saved", board_id=b1, page_id=page.get("id"),
+              version=version, body="x")
     listed = O.ok("list pages in a space", "list_pages", board_id=b1, space_id=spaces["pages"])
     check("list_pages has both pages", len(listed.get("pages", [])) == 2)
     wiki = O.ok("create a wiki page", "create_page", board_id=b1, space_id=spaces["wiki"], title="Onboarding", body="See [[Launch plan]].")

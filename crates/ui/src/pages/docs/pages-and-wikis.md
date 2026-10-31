@@ -20,6 +20,10 @@ Pages are written in Markdown, but you don't need to know it. Each block shows f
 
 Each page's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move to trash**.
 
+## Edit together
+
+Several people can edit a page at once without losing each other's work. A page you have open takes in others' changes every few seconds. When you're typing in a block, they wait until you click out of it. If someone saved just before you, your changes and theirs are put together, and the page says **Saved, with others' changes**. If you both changed the same lines, both versions are kept, one after the other, so you can choose what stays. What each of you wrote is in the page's history either way.
+
 ## History
 
 Every page keeps its earlier versions. Open **History** to see them, newest first. Each stretch of someone's editing is one version. **Changes** shows what was added and removed, and **Preview** shows the page as it was. **Restore this version** puts the page back. What it said before stays in the history too, so nothing is lost.

@@ -31,6 +31,9 @@ second doc of a new kind shows up.
   - [MCP](guides/mcp.md): the MCP server for AI assistants and other
     tools, signing in with OAuth, access tokens, who may do what through
     it, adding a tool, and setting up each assistant.
+  - [Editing together](guides/co-editing.md): how saves to pages,
+    diagrams and slides say which version they started from and merge
+    with others' instead of overwriting them, and where that's going.
   - [Actions](guides/actions.md): a change both the app and MCP make,
     written once (`backend::actions`) with a thin server function and MCP
     tool over it.

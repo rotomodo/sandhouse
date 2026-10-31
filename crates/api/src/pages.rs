@@ -1,8 +1,10 @@
 //! A board's pages, in its spaces: Markdown notes that nest. Any member can
 //! read them and their history; collaborators and up add, edit, duplicate
 //! and move them, and put back an old revision; editors and up trash them,
-//! put them back and delete them for good. The last save wins. The page
-//! trees come with the board's side panel (`boards::board_nav`).
+//! put them back and delete them for good. Saves are over the version they
+//! started from (`save_page_over`): if someone saved in between, the save
+//! comes back with theirs, and the editor merges the two and tries again.
+//! The page trees come with the board's side panel (`boards::board_nav`).
 //!
 //! Wiki pages are read with what links to them (`wiki_page`), and pages in
 //! a public wiki by anyone (`public_wiki_page`).
@@ -11,7 +13,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::{
-    page::{Page, PageHistory, RevisionView, TrashedPage},
+    page::{Page, PageHistory, RevisionView, Saved, TrashedPage},
     wiki::WikiPageView,
 };
 
@@ -44,10 +46,30 @@ pub async fn create_page(board: Uuid, space: Uuid, parent: Option<Uuid>, title: 
     Ok(actions::pages::create(&Actor::app(&state, &user), board, space, parent, &title, "").await?)
 }
 
-/// Saves the title and body, and returns the page as saved.
+/// A page's version, so the editor can tell when someone else saved.
+#[get("/api/boards/{board}/pages/{page}/version", user: BoardUser, state: Extension<AppState>)]
+pub async fn page_version(board: Uuid, page: Uuid) -> Result<i32, HttpError> {
+    ensure_in(&state, board, user.0.id, Holder::Page(page), None).await?;
+    db::pages::version(&state.db, board, page).await.found_or("no such page")
+}
+
+/// Saves the title and body over version `base`: `Saved::Saved` with the
+/// page as saved, or `Saved::Behind` with someone else's newer one, to
+/// merge with and try again.
+#[post("/api/boards/{board}/pages/{page}/save", user: BoardUser, state: Extension<AppState>)]
+pub async fn save_page_over(board: Uuid, page: Uuid, base: i32, title: String, body: String) -> Result<Saved, HttpError> {
+    Ok(actions::pages::save(&Actor::app(&state, &user), board, page, Some(base), &title, &body).await?)
+}
+
+/// Saves the title and body over whatever's there, and returns the page as
+/// saved. Only for the apps released before pages had versions, which
+/// still call it; the app itself uses `save_page_over`. Remove it once
+/// `MIN_APP_VERSION` is past them.
 #[post("/api/boards/{board}/pages/{page}", user: BoardUser, state: Extension<AppState>)]
 pub async fn save_page(board: Uuid, page: Uuid, title: String, body: String) -> Result<Page, HttpError> {
-    Ok(actions::pages::save(&Actor::app(&state, &user), board, page, &title, &body).await?)
+    match actions::pages::save(&Actor::app(&state, &user), board, page, None, &title, &body).await? {
+        Saved::Saved { page } | Saved::Behind { latest: page } => Ok(page),
+    }
 }
 
 /// Gives the page a new title, leaving its body be.

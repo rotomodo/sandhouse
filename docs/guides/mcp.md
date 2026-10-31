@@ -111,7 +111,9 @@ work items), `list_pages`, `read_page`, `list_work_items`,
 `get_app_data`.
 
 Write: `create_space`, `create_page`, `update_page` (replace or append;
-each save is a revision), `trash_page`, `create_work_item` (notifies the
+each save is a revision, over the version it read, so a rename or an
+append never undoes someone's typing; with `version` it's refused if
+someone saved since), `trash_page`, `create_work_item` (notifies the
 board, like the app), `update_work_item` (assign by username),
 `trash_work_item`, `create_deck` (with cards), `add_cards`,
 `update_card`, `delete_card`, `create_diagram` and `update_diagram`
@@ -214,7 +216,7 @@ role, custom roles with and without `mcp.read` and `mcp.write`, a board
 that takes `mcp.write` away from collaborators, an unconfirmed email,
 someone not on the board, read-only, board-limited and revoked tokens,
 private spaces (their owner's and someone else's, of every kind), the
-trash, and diagram version conflicts. It makes its own users and boards
+trash, and page and diagram version conflicts. It makes its own users and boards
 in the dev database and deletes them afterwards.
 
 ```sh
