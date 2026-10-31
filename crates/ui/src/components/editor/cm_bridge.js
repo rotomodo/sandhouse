@@ -3,16 +3,24 @@
 // and passes messages between it and Rust, which owns the text. Like the
 // LaTeX space's bridge (pages/board/latex/bridge.js).
 //
-// Rust sends { t: "init", mount, base, text, placeholder } first, then:
+// Rust sends { t: "init", mount, base, text, placeholder, wiki } first,
+// then:
 //   offer     { text }: the text as it now is with others' changes. Shown
 //             unless there's typing Rust hasn't heard yet; then that goes
 //             instead, and Rust offers again.
+//   rendered  { items: [{ key, html }] }: what a render asked for
+//   flush     forget what's been rendered (links' titles came in)
+//   wiki      { links: [[titleKey, href], …] | null }
+//   tabled    { key, src, row, col }: a table change done
 //   start     put the cursor at the top
 //   destroy
 // and hears back:
 //   ready     the editor's in its box
 //   typed     { text } as it now reads, after typing
 //   shown     { text } an offer the editor took in
+//   render    { items: [{ key, src }] }: Markdown to render
+//   open      { href }: a link in the app to follow
+//   table     { key, src, op, row, col, to }: a change to a table to make
 //   leave     focus left it
 //   failed    { message } the editor couldn't load
 const init = await dioxus.recv();
@@ -38,7 +46,12 @@ const editor = mod.mountMarkdown(el, {
     known = text;
     send({ t: "typed", text });
   },
+  wiki: init.wiki,
   onBlur: () => send({ t: "leave" }),
+  onRender: (items) => send({ t: "render", items }),
+  onOpen: (href) => send({ t: "open", href }),
+  ops: init.ops,
+  onTable: (request) => send({ t: "table", ...request }),
 });
 send({ t: "ready" });
 
@@ -54,6 +67,14 @@ while (true) {
     editor.setText(msg.text);
     known = editor.getText();
     send({ t: "shown", text: msg.text });
+  } else if (msg.t === "rendered") {
+    editor.setRendered(msg.items);
+  } else if (msg.t === "tabled") {
+    editor.tableDone(msg.key, msg.src, msg.row, msg.col);
+  } else if (msg.t === "flush") {
+    editor.clearRendered();
+  } else if (msg.t === "wiki") {
+    editor.setWiki(msg.links);
   } else if (msg.t === "start") {
     editor.focusStart();
   } else if (msg.t === "destroy") {

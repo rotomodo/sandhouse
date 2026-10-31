@@ -16,7 +16,10 @@ the app needs no Node), sharing one set of CodeMirror packages:
 - `src/markdown/editor.js` → `markdown/editor.js`: `mountMarkdown(parent,
   options)`, the Markdown editor for pages (`components::editor::code`):
   CodeMirror 6 with live preview, Obsidian style. The text stays Markdown,
-  shown styled, with its marks hidden but where the cursor is.
+  shown styled, with its marks hidden but where the cursor is. Equations,
+  pictures and links to things on the board show as the app renders them;
+  tables are a grid (`src/markdown/table.js`) whose menu's changes the app
+  makes (`components::editor::table`).
 - `src/shared/`: what the editors share, like turning a whole new text into
   the smallest changes (co-editing).
 
@@ -29,6 +32,10 @@ the app's CSS variables (`--text`, `--bg`, `--layer`, `--accent`, `--down`,
 Rebuild after changing `src/` or bumping a package:
 
     npm ci && npm run build
+
+`dx serve` copies `assets/` when it builds the app, not when a bundle in
+it changes, so a running dev server picks the new one up at its next
+rebuild (any change to Rust code, or a restart).
 
 Only CodeMirror and Lezer (MIT) and pdfjs-dist (Apache-2.0) are bundled; no
 Overleaf code. The Markdown editor uses `@codemirror/lang-markdown`'s

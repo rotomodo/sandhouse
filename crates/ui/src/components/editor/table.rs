@@ -420,6 +420,29 @@ pub const TABLE_OPS: &[TableOp] = &[
 ];
 
 impl TableOp {
+    /// Its name between the CodeMirror editor and this side (`code.rs`).
+    pub fn slug(self) -> &'static str {
+        match self {
+            TableOp::SortAscending => "sort_ascending",
+            TableOp::SortDescending => "sort_descending",
+            TableOp::RowAbove => "row_above",
+            TableOp::RowBelow => "row_below",
+            TableOp::ColumnLeft => "column_left",
+            TableOp::ColumnRight => "column_right",
+            TableOp::MoveRowUp => "move_row_up",
+            TableOp::MoveRowDown => "move_row_down",
+            TableOp::Checkboxes => "checkboxes",
+            TableOp::DeleteRow => "delete_row",
+            TableOp::DeleteColumn => "delete_column",
+            TableOp::AsMarkdown => "as_markdown",
+            TableOp::DeleteTable => "delete_table",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<TableOp> {
+        TABLE_OPS.iter().copied().find(|op| op.slug() == slug)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             TableOp::SortAscending => "Sort ascending",

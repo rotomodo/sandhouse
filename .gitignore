@@ -43,3 +43,6 @@ notes.md
 !/.ua/config.json
 # LaTeX space JS sources: npm deps (the built bundles in crates/ui/assets/latex/ are committed)
 crates/ui/js/node_modules/
+
+# Playwright MCP snapshots and screenshots, from testing in the browser.
+.playwright-mcp/

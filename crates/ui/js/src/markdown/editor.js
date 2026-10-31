@@ -3,18 +3,121 @@
 // it's shown styled as it's typed, and the marks that make it (`## `, `**`,
 // `[`…`](url)`, `> `) are hidden everywhere but where the cursor is. Typing
 // `## ` makes the line a heading there and then.
+//
+// Equations (`$…$`, `$$…$$`), pictures and links to other things on the
+// board (`[](item:…)`) show rendered while the cursor's elsewhere: the app
+// renders them (`onRender`, answered with `setRendered`), the same way it
+// renders a page for reading, and they're kept here once it has. A task's
+// `[ ]` is a checkbox to tick, and in a wiki `[[Page title]]` is a link.
+//
 // Bundled to crates/ui/assets/markdown/editor.js; the Dioxus UI loads it
 // through components/editor/cm_bridge.js and drives it through the handle
 // `mountMarkdown` returns.
 
-import { Annotation, EditorSelection, EditorState, Compartment, Prec, Transaction } from "@codemirror/state";
-import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, placeholder } from "@codemirror/view";
-import { LanguageSupport, syntaxTree } from "@codemirror/language";
+import {
+  Annotation,
+  EditorSelection,
+  EditorState,
+  Compartment,
+  Prec,
+  StateEffect,
+  StateField,
+  Transaction,
+} from "@codemirror/state";
+import { Decoration, EditorView, WidgetType, drawSelection, keymap, placeholder } from "@codemirror/view";
+import { Language, syntaxTree } from "@codemirror/language";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
 import { diffChanges, normalizeNewlines } from "../shared/text.js";
+import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
 
-// ------------------------------------------------------------ live preview
+// ---------------------------------------------------------------- language
+
+const DOLLAR = 36;
+const BACKSLASH = 92;
+const NEWLINE = 10;
+const BRACKET_OPEN = 91;
+const BRACKET_CLOSE = 93;
+const isSpace = (c) => c === 32 || c === 9 || c === 10 || c === 13 || c === -1;
+const isDigit = (c) => c >= 48 && c <= 57;
+
+// Equations, as the app's renderer (pulldown-cmark) reads them: `$$…$$`
+// anywhere in a paragraph, lines and all; `$…$` on one line, not opening
+// onto a space nor closing after one or before a digit (so "$5 and $10" is
+// money).
+const MathSyntax = {
+  defineNodes: [{ name: "InlineMath" }, { name: "DisplayMath" }, { name: "MathMark" }],
+  parseInline: [
+    {
+      name: "Math",
+      parse(cx, next, pos) {
+        if (next !== DOLLAR) return -1;
+        const display = cx.char(pos + 1) === DOLLAR;
+        const open = display ? 2 : 1;
+        if (!display && isSpace(cx.char(pos + 1))) return -1;
+        for (let i = pos + open; i < cx.end; i++) {
+          const c = cx.char(i);
+          if (c === BACKSLASH) {
+            i++;
+            continue;
+          }
+          if (!display && c === NEWLINE) return -1;
+          if (c !== DOLLAR) continue;
+          if (display) {
+            if (cx.char(i + 1) !== DOLLAR) continue;
+            if (i === pos + 2) return -1;
+            return cx.addElement(
+              cx.elt("DisplayMath", pos, i + 2, [cx.elt("MathMark", pos, pos + 2), cx.elt("MathMark", i, i + 2)]),
+            );
+          }
+          if (i === pos + 1 || isSpace(cx.char(i - 1)) || isDigit(cx.char(i + 1))) return -1;
+          return cx.addElement(
+            cx.elt("InlineMath", pos, i + 1, [cx.elt("MathMark", pos, pos + 1), cx.elt("MathMark", i, i + 1)]),
+          );
+        }
+        return -1;
+      },
+    },
+  ],
+};
+
+// `[[Page title]]` and `[[Page title|other words]]`, on one line.
+const WikiSyntax = {
+  defineNodes: [{ name: "WikiLink" }, { name: "WikiMark" }],
+  parseInline: [
+    {
+      name: "WikiLink",
+      before: "Link",
+      parse(cx, next, pos) {
+        if (next !== BRACKET_OPEN || cx.char(pos + 1) !== BRACKET_OPEN) return -1;
+        for (let i = pos + 2; i < cx.end; i++) {
+          const c = cx.char(i);
+          if (c === NEWLINE || (c === BRACKET_OPEN && cx.char(i + 1) === BRACKET_OPEN)) return -1;
+          if (c === BRACKET_CLOSE && cx.char(i + 1) === BRACKET_CLOSE) {
+            if (!cx.slice(pos + 2, i).split("|")[0].trim()) return -1;
+            return cx.addElement(
+              cx.elt("WikiLink", pos, i + 2, [cx.elt("WikiMark", pos, pos + 2), cx.elt("WikiMark", i, i + 2)]),
+            );
+          }
+        }
+        return -1;
+      },
+    },
+  ],
+};
+
+// GFM (tables, strikethrough, task lists) and the above, without
+// `markdown()`'s HTML, CSS and JavaScript for embedded HTML, which pages
+// don't need. Its language data stays markdownLanguage's, so the Markdown
+// commands (Enter carrying a list on) know it.
+const language = new Language(
+  markdownLanguage.data,
+  markdownLanguage.parser.configure([MathSyntax, WikiSyntax]),
+  [],
+  "markdown",
+);
+
+// ------------------------------------------------------------------ widgets
 
 class BulletWidget extends WidgetType {
   eq() {
@@ -39,6 +142,91 @@ class RuleWidget extends WidgetType {
   }
 }
 
+// A task's checkbox, in place of `- [ ]`; ticking it writes the `x`.
+class CheckWidget extends WidgetType {
+  constructor(checked) {
+    super();
+    this.checked = checked;
+  }
+  eq(other) {
+    return other.checked === this.checked;
+  }
+  toDOM(view) {
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.className = "cm-md-check";
+    box.checked = this.checked;
+    box.setAttribute("aria-label", this.checked ? "Done" : "To do");
+    box.addEventListener("mousedown", (event) => event.preventDefault());
+    box.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (view.state.readOnly) return;
+      // Where its `[ ]` is now: just after the widget's start.
+      const at = view.posAtDOM(box);
+      const marker = view.state.doc.sliceString(at, at + 40).indexOf("[");
+      if (marker < 0) return;
+      const pos = at + marker + 1;
+      view.dispatch({ changes: { from: pos, to: pos + 1, insert: this.checked ? " " : "x" }, userEvent: "input" });
+    });
+    return box;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+// What the app rendered for a piece of Markdown: an equation, a picture, a
+// link to something on the board. Clicking it puts the cursor in it, which
+// shows its Markdown to change; Ctrl/Cmd+click follows a link in it.
+class RenderedWidget extends WidgetType {
+  constructor(html, block, store) {
+    super();
+    this.html = html;
+    this.block = block;
+    this.store = store;
+  }
+  eq(other) {
+    return other.html === this.html && other.block === this.block;
+  }
+  toDOM(view) {
+    const el = document.createElement(this.block ? "div" : "span");
+    el.className = this.block ? "cm-md-render cm-md-render-block" : "cm-md-render";
+    // Made safe by the app's renderer, as on a page being read.
+    el.innerHTML = this.html;
+    el.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      const link = event.target.closest?.("a");
+      if (link && (event.ctrlKey || event.metaKey)) {
+        this.store.open(link.getAttribute("href") || "");
+        return;
+      }
+      const at = view.posAtDOM(el);
+      view.dispatch({ selection: { anchor: Math.min(at + 1, view.state.doc.length) } });
+      view.focus();
+    });
+    return el;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+// ---------------------------------------------------------------- preview
+
+// Whether the editor has focus: without it, everything shows rendered.
+const setFocus = StateEffect.define();
+// Something the decorations depend on changed: rendered HTML came in, or
+// the wiki's pages.
+const refresh = StateEffect.define();
+
+const focused = StateField.define({
+  create: () => false,
+  update(value, tr) {
+    for (const effect of tr.effects) if (effect.is(setFocus)) value = effect.value;
+    return value;
+  },
+});
+
 const hide = Decoration.replace({});
 const bullet = Decoration.replace({ widget: new BulletWidget() });
 const rule = Decoration.replace({ widget: new RuleWidget() });
@@ -52,15 +240,21 @@ const INLINE = {
 };
 const MARKS = new Set(["EmphasisMark", "StrikethroughMark", "CodeMark"]);
 const LINK = mark("cm-md-link");
+const MISSING = mark("cm-md-missing");
 const URL_TEXT = mark("cm-md-url");
 const DIM = mark("cm-md-mark");
+const MATH_SOURCE = mark("cm-md-math");
+const DONE = mark("cm-md-done");
+
+// The wiki key for a page title, as `models::wiki::title_key` has it.
+const titleKey = (title) => title.trim().toLowerCase();
 
 // What the cursor is in, so its marks show: any selection touching the
 // range, or the lines it's on, while the editor has focus.
-function cursorAt(view) {
-  if (!view.hasFocus) return { touches: () => false, onLines: () => false };
-  const ranges = view.state.selection.ranges;
-  const doc = view.state.doc;
+function cursorAt(state) {
+  if (!state.field(focused)) return { touches: () => false, onLines: () => false };
+  const ranges = state.selection.ranges;
+  const doc = state.doc;
   const lines = ranges.map((r) => [doc.lineAt(r.from).number, doc.lineAt(r.to).number]);
   return {
     touches: (from, to) => ranges.some((r) => r.from <= to && r.to >= from),
@@ -72,18 +266,17 @@ function cursorAt(view) {
   };
 }
 
-function decorate(view) {
-  const { state } = view;
+function decorate(state, store) {
   const doc = state.doc;
-  const at = cursorAt(view);
+  const at = cursorAt(state);
   const ranges = [];
-  // Replacing ranges may not overlap (each starts past the last one's
-  // end), nor, from a plugin, take in a line break.
+  // Replacing ranges may not overlap: each starts past the last one's end.
   let replacedTo = -1;
   const replace = (from, to, deco) => {
-    if (from >= to || from < replacedTo || doc.sliceString(from, to).includes("\n")) return;
+    if (from >= to || from < replacedTo) return false;
     ranges.push(deco.range(from, to));
     replacedTo = to;
+    return true;
   };
   const eachLine = (from, to, deco) => {
     for (let pos = from; pos <= to; ) {
@@ -92,111 +285,150 @@ function decorate(view) {
       pos = l.to + 1;
     }
   };
+  // `from..to` shown as the app renders `src`, once it has; until then, or
+  // with the cursor in it, as itself.
+  const rendered = (from, to, src, block) => {
+    const html = store.rendered(src);
+    if (html == null) return false;
+    const whole = block && from === doc.lineAt(from).from && to === doc.lineAt(to).to;
+    const deco = Decoration.replace({ widget: new RenderedWidget(html, whole, store), block: whole });
+    return replace(from, to, deco);
+  };
 
-  for (const { from, to } of view.visibleRanges) {
-    syntaxTree(state).iterate({
-      from,
-      to,
-      enter(node) {
-        const name = node.name;
-        const heading = /^(ATX|Setext)Heading(\d)$/.exec(name);
-        if (heading) {
-          eachLine(node.from, node.to, line(`cm-md-h cm-md-h${heading[2]}`));
-          return;
+  syntaxTree(state).iterate({
+    enter(node) {
+      const name = node.name;
+      const heading = /^(ATX|Setext)Heading(\d)$/.exec(name);
+      if (heading) {
+        eachLine(node.from, node.to, line(`cm-md-h cm-md-h${heading[2]}`));
+        return;
+      }
+      if (name === "HeaderMark") {
+        const parent = node.node.parent;
+        if (parent && /^ATXHeading/.test(parent.name) && !at.onLines(node.from, node.to)) {
+          // `## ` (the space too), and a closing `##` the same way.
+          const after = doc.sliceString(node.to, node.to + 1) === " " ? 1 : 0;
+          replace(node.from, node.to + after, hide);
+        } else {
+          ranges.push(DIM.range(node.from, node.to));
         }
-        if (name === "HeaderMark") {
-          const parent = node.node.parent;
-          if (parent && /^ATXHeading/.test(parent.name)) {
-            // `## ` (the space too), unless the cursor's on the line. A
-            // closing `##` goes the same way.
-            if (!at.onLines(node.from, node.to)) {
-              const after = doc.sliceString(node.to, node.to + 1) === " " ? 1 : 0;
-              replace(node.from, node.to + after, hide);
-            } else {
-              ranges.push(DIM.range(node.from, node.to));
-            }
-          } else {
-            // A setext heading's underline.
-            ranges.push(DIM.range(node.from, node.to));
+        return;
+      }
+      if (INLINE[name]) {
+        if (node.to > node.from) ranges.push(INLINE[name].range(node.from, node.to));
+        return;
+      }
+      if (MARKS.has(name)) {
+        const parent = node.node.parent;
+        // A code block's fences are lines of their own: dimmed, not hidden.
+        if (parent && parent.name === "FencedCode") ranges.push(DIM.range(node.from, node.to));
+        else if (parent && at.touches(parent.from, parent.to)) ranges.push(DIM.range(node.from, node.to));
+        else replace(node.from, node.to, hide);
+        return;
+      }
+      if (name === "InlineMath" || name === "DisplayMath") {
+        const display = name === "DisplayMath";
+        const touched = display ? at.onLines(node.from, node.to) : at.touches(node.from, node.to);
+        if (touched || !rendered(node.from, node.to, doc.sliceString(node.from, node.to), display)) {
+          ranges.push(MATH_SOURCE.range(node.from, node.to));
+        }
+        return false;
+      }
+      if (name === "Image") {
+        if (!at.touches(node.from, node.to)) rendered(node.from, node.to, doc.sliceString(node.from, node.to), false);
+        return false;
+      }
+      if (name === "Link") {
+        const url = node.node.getChild("URL");
+        // A link to something on the board: its title, as the app has it.
+        if (url && doc.sliceString(url.from, url.to).startsWith("item:")) {
+          if (!at.touches(node.from, node.to) && rendered(node.from, node.to, doc.sliceString(node.from, node.to), false)) {
+            return false;
           }
-          return;
         }
-        if (INLINE[name]) {
-          if (node.to > node.from) ranges.push(INLINE[name].range(node.from, node.to));
-          return;
+        linkPreview(node.node, at, ranges, replace);
+        return false;
+      }
+      if (name === "WikiLink") {
+        wikiPreview(node.node, doc, at, ranges, replace, store);
+        return false;
+      }
+      if (name === "URL" || name === "Autolink") {
+        ranges.push(LINK.range(node.from, node.to));
+        return false;
+      }
+      if (name === "Blockquote") {
+        eachLine(node.from, node.to, line("cm-md-quote"));
+        return;
+      }
+      if (name === "QuoteMark") {
+        if (at.onLines(node.from, node.to)) ranges.push(DIM.range(node.from, node.to));
+        else {
+          const after = doc.sliceString(node.to, node.to + 1) === " " ? 1 : 0;
+          replace(node.from, node.to + after, hide);
         }
-        if (MARKS.has(name)) {
-          const parent = node.node.parent;
-          // A code block's fences are lines of their own: dimmed, not hidden.
-          if (parent && parent.name === "FencedCode") {
-            ranges.push(DIM.range(node.from, node.to));
+        return;
+      }
+      if (name === "ListMark") {
+        const item = node.node.parent;
+        const task = node.node.nextSibling;
+        const marker = task && task.name === "Task" ? task.getChild("TaskMarker") : null;
+        // `- [ ] ` as a checkbox, unless the cursor's in that part.
+        if (marker) {
+          const checked = /x/i.test(doc.sliceString(marker.from, marker.to));
+          if (checked) ranges.push(DONE.range(marker.to, task.to));
+          if (!at.touches(node.from, marker.to)) {
+            const after = doc.sliceString(marker.to, marker.to + 1) === " " ? 1 : 0;
+            replace(node.from, marker.to + after, Decoration.replace({ widget: new CheckWidget(checked) }));
             return;
           }
-          if (parent && at.touches(parent.from, parent.to)) ranges.push(DIM.range(node.from, node.to));
-          else replace(node.from, node.to, hide);
-          return;
         }
-        if (name === "Link") {
-          linkPreview(node.node, doc, at, ranges, replace);
-          return false;
-        }
-        if (name === "URL" || name === "Autolink") {
-          ranges.push(LINK.range(node.from, node.to));
-          return false;
-        }
-        if (name === "Blockquote") {
-          eachLine(node.from, node.to, line("cm-md-quote"));
-          return;
-        }
-        if (name === "QuoteMark") {
-          if (at.onLines(node.from, node.to)) ranges.push(DIM.range(node.from, node.to));
-          else {
-            const after = doc.sliceString(node.to, node.to + 1) === " " ? 1 : 0;
-            replace(node.from, node.to + after, hide);
-          }
-          return;
-        }
-        if (name === "ListMark") {
-          const list = node.node.parent?.parent;
-          const bulleted = list && list.name === "BulletList";
-          if (bulleted && !at.touches(node.from, node.to)) replace(node.from, node.to, bullet);
-          else ranges.push(mark("cm-md-listmark").range(node.from, node.to));
-          return;
-        }
-        if (name === "FencedCode" || name === "CodeBlock") {
-          eachLine(node.from, node.to, line("cm-md-codeblock"));
-          return;
-        }
-        if (name === "CodeInfo") {
-          ranges.push(DIM.range(node.from, node.to));
-          return;
-        }
-        if (name === "HorizontalRule") {
-          if (at.onLines(node.from, node.to)) ranges.push(DIM.range(node.from, node.to));
-          else replace(node.from, node.to, rule);
-          return;
-        }
-        if (name === "Table") {
+        const bulleted = item?.parent?.name === "BulletList";
+        if (bulleted && !at.touches(node.from, node.to)) replace(node.from, node.to, bullet);
+        else ranges.push(mark("cm-md-listmark").range(node.from, node.to));
+        return;
+      }
+      if (name === "FencedCode" || name === "CodeBlock") {
+        eachLine(node.from, node.to, line("cm-md-codeblock"));
+        return;
+      }
+      if (name === "CodeInfo") {
+        ranges.push(DIM.range(node.from, node.to));
+        return;
+      }
+      if (name === "HorizontalRule") {
+        if (at.onLines(node.from, node.to)) ranges.push(DIM.range(node.from, node.to));
+        else replace(node.from, node.to, rule);
+        return;
+      }
+      if (name === "Table") {
+        // A grid, unless the cursor's in its Markdown (typed by hand, or
+        // "Edit as Markdown"), or it isn't one the grid can show.
+        const first = doc.lineAt(node.from);
+        const last = doc.lineAt(node.to);
+        const table = !at.onLines(node.from, node.to) && readTable(doc, first.from, last.to);
+        if (!table || !replace(first.from, last.to, Decoration.replace({ widget: new TableWidget(table, store), block: true }))) {
           eachLine(node.from, node.to, line("cm-md-table"));
-          return false;
         }
-      },
-    });
-  }
+        return false;
+      }
+    },
+  });
   return Decoration.set(ranges, true);
 }
 
 // `[text](url "title")`: the text styled as a link, and the rest hidden
 // unless the cursor's in it.
-function linkPreview(link, doc, at, ranges, replace) {
+function linkPreview(link, at, ranges, replace) {
   const marks = [];
   let url = null;
   for (let child = link.firstChild; child; child = child.nextSibling) {
     if (child.name === "LinkMark") marks.push(child);
     if (child.name === "URL") url = child;
   }
-  // A reference link, or one being typed: leave it be.
-  if (marks.length < 2) return;
+  // Only `[text](url)`: a reference link (`[text][ref]`, `[text]`) is just
+  // text to the app's renderer, and so is one still being typed.
+  if (marks.length < 2 || !url) return;
   const open = marks[0];
   const close = marks[1];
   if (close.from > open.to) ranges.push(LINK.range(open.to, close.from));
@@ -210,41 +442,70 @@ function linkPreview(link, doc, at, ranges, replace) {
   }
 }
 
-const livePreview = ViewPlugin.fromClass(
-  class {
-    constructor(view) {
-      this.decorations = decorate(view);
-    }
-    update(update) {
-      if (update.docChanged || update.viewportChanged || update.selectionSet || update.focusChanged ||
-        syntaxTree(update.startState) !== syntaxTree(update.state)) {
-        this.decorations = decorate(update.view);
-      }
-    }
-  },
-  { decorations: (plugin) => plugin.decorations },
-);
+// `[[Page title|words]]` in a wiki: the words (or the title) as a link, or
+// marked missing if no page has that title; the brackets and title hidden
+// unless the cursor's in it. Outside wikis it's just text.
+function wikiPreview(link, doc, at, ranges, replace, store) {
+  const pages = store.wiki;
+  if (!pages) return;
+  const inner = doc.sliceString(link.from + 2, link.to - 2);
+  const pipe = inner.indexOf("|");
+  const target = pipe < 0 ? inner : inner.slice(0, pipe);
+  const labelFrom = pipe < 0 ? link.from + 2 : link.from + 2 + pipe + 1;
+  const found = pages.has(titleKey(target));
+  if (link.to - 2 > labelFrom) ranges.push((found ? LINK : MISSING).range(labelFrom, link.to - 2));
+  if (at.touches(link.from, link.to)) {
+    ranges.push(DIM.range(link.from, labelFrom));
+    ranges.push(DIM.range(link.to - 2, link.to));
+  } else {
+    replace(link.from, labelFrom, hide);
+    replace(link.to - 2, link.to, hide);
+  }
+}
 
-// Ctrl+click (Cmd on a Mac) on a link opens it, in a new tab.
-const openLinks = EditorView.domEventHandlers({
-  mousedown(event, view) {
-    if (!(event.ctrlKey || event.metaKey) || event.button !== 0) return false;
-    const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-    if (pos == null) return false;
-    for (let node = syntaxTree(view.state).resolveInner(pos, 1); node; node = node.parent) {
-      let href = null;
-      if (node.name === "Link") href = node.getChild("URL");
-      else if (node.name === "URL" || node.name === "Autolink") href = node;
-      if (href) {
-        const text = view.state.doc.sliceString(href.from, href.to).replace(/^<|>$/g, "");
-        window.open(text, "_blank", "noopener");
-        event.preventDefault();
-        return true;
+function previewField(store) {
+  return StateField.define({
+    create: (state) => decorate(state, store),
+    update(decorations, tr) {
+      const changed =
+        tr.docChanged ||
+        tr.selection ||
+        tr.effects.some((e) => e.is(setFocus) || e.is(refresh)) ||
+        syntaxTree(tr.startState) !== syntaxTree(tr.state);
+      return changed ? decorate(tr.state, store) : decorations;
+    },
+    provide: (field) => EditorView.decorations.from(field),
+  });
+}
+
+// Ctrl+click (Cmd on a Mac) on a link follows it: in a new tab for one to
+// elsewhere, in the app for a wiki page.
+function openLinks(store) {
+  return EditorView.domEventHandlers({
+    mousedown(event, view) {
+      if (!(event.ctrlKey || event.metaKey) || event.button !== 0) return false;
+      const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+      if (pos == null) return false;
+      for (let node = syntaxTree(view.state).resolveInner(pos, 1); node; node = node.parent) {
+        let href = null;
+        if (node.name === "WikiLink" && store.wiki) {
+          const inner = view.state.doc.sliceString(node.from + 2, node.to - 2);
+          href = store.wiki.get(titleKey(inner.split("|")[0])) || null;
+          if (!href) return false;
+        } else {
+          const url = node.name === "Link" ? node.getChild("URL") : node.name === "URL" || node.name === "Autolink" ? node : null;
+          if (url) href = view.state.doc.sliceString(url.from, url.to).replace(/^<|>$/g, "");
+        }
+        if (href) {
+          store.open(href);
+          event.preventDefault();
+          return true;
+        }
       }
-    }
-    return false;
-  },
-});
+      return false;
+    },
+  });
+}
 
 // ---------------------------------------------------------------- commands
 
@@ -304,16 +565,102 @@ const external = Annotation.define();
 //   text         the Markdown to start with
 //   readOnly     whether it can be changed
 //   placeholder  what an empty page says
+//   wiki         [[titleKey, href], …] for a wiki's `[[links]]`; null
+//                outside wikis
 //   onChange(text)  the whole text, a moment after typing pauses (and on
 //                   blur): what the user typed, never what setText put in
 //   onBlur()        focus left the editor
-// Returns { getText, setText, setReadOnly, focusStart, focus, destroy }.
+//   onRender([{ key, src }])  Markdown to render (equations, pictures,
+//                   links to things on the board); answer with setRendered
+//   onOpen(href)    a link to follow (Ctrl/Cmd+click)
+//   ops          [[slug, label], …]: the table menu
+//   onTable({ key, src, op, row, col, to })  a change to a table for the
+//                   app to make; answer with tableDone
+// Returns { getText, setText, setReadOnly, setRendered, clearRendered,
+// setWiki, tableDone, focusStart, focus, destroy }.
 export function mountMarkdown(parent, options = {}) {
   let onChange = options.onChange || null;
   let onBlur = options.onBlur || null;
+  let onRender = options.onRender || null;
+  let onOpen = options.onOpen || null;
+  let onTable = options.onTable || null;
   let timer = null;
   let pending = false;
   let destroyed = false;
+  let view = null;
+
+  // What the app has rendered, by source; what's been asked for and not
+  // come yet; and what to ask for next, sent together.
+  const cache = new Map();
+  const asked = new Set();
+  let wanted = [];
+  // Table changes sent to the app, by key, until they come back.
+  const tableAsks = new Map();
+  let nextAsk = 0;
+  const store = {
+    wiki: toWiki(options.wiki),
+    // Bumped as renders come in, for the grids' cells.
+    version: 0,
+    // The grids on screen, by where their table starts.
+    tables: new Map(),
+    ops: Array.isArray(options.ops) ? options.ops : [],
+    tableOp(request) {
+      const key = String(++nextAsk);
+      tableAsks.set(key, request);
+      if (onTable) onTable({ key, ...request });
+    },
+    // A table as its Markdown: the cursor into it, which shows it so.
+    asMarkdown(from) {
+      view.dispatch({ selection: { anchor: from } });
+      view.focus();
+    },
+    rendered(src) {
+      if (cache.has(src)) return cache.get(src);
+      if (!asked.has(src)) {
+        asked.add(src);
+        if (!wanted.length) queueMicrotask(sendWanted);
+        wanted.push(src);
+      }
+      return null;
+    },
+    open(href) {
+      if (!href) return;
+      if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith(location.origin)) {
+        window.open(href, "_blank", "noopener");
+      } else if (onOpen) {
+        onOpen(href);
+      }
+    },
+  };
+  const sendWanted = () => {
+    const items = wanted.map((src) => ({ key: src, src }));
+    wanted = [];
+    if (items.length && onRender) onRender(items);
+  };
+  const redraw = () => {
+    store.version++;
+    if (view) view.dispatch({ effects: refresh.of(null) });
+  };
+  // From the line next to a grid, the arrow keys go into it.
+  const intoGrid = (down) => (v) => {
+    const { state } = v;
+    const range = state.selection.main;
+    if (!range.empty) return false;
+    const line = state.doc.lineAt(range.head);
+    for (const wrap of store.tables.values()) {
+      const table = wrap._grid?.table;
+      if (!table) continue;
+      if (down && line.to + 1 === table.from) {
+        focusCell(wrap, 0, 0);
+        return true;
+      }
+      if (!down && line.from - 1 === table.to) {
+        focusCell(wrap, table.rows.length - 1, 0);
+        return true;
+      }
+    }
+    return false;
+  };
 
   const flush = () => {
     if (timer) clearTimeout(timer);
@@ -335,11 +682,11 @@ export function mountMarkdown(parent, options = {}) {
       history(),
       drawSelection(),
       EditorView.lineWrapping,
-      // GFM (tables, strikethrough, task lists), without `markdown()`'s
-      // HTML, CSS and JavaScript for embedded HTML, which pages don't need.
-      new LanguageSupport(markdownLanguage),
-      livePreview,
-      openLinks,
+      language,
+      focused,
+      EditorView.focusChangeEffect.of((_, focusing) => setFocus.of(focusing)),
+      previewField(store),
+      openLinks(store),
       placeholder(options.placeholder || ""),
       readOnly.of([EditorState.readOnly.of(!!options.readOnly), EditorView.editable.of(!options.readOnly)]),
       Prec.high(
@@ -347,10 +694,12 @@ export function mountMarkdown(parent, options = {}) {
           { key: "Mod-b", run: toggleMark("**") },
           { key: "Mod-i", run: toggleMark("*") },
           { key: "Mod-e", run: toggleMark("`") },
+          { key: "ArrowDown", run: intoGrid(true) },
+          { key: "ArrowUp", run: intoGrid(false) },
           {
             key: "Escape",
-            run: (view) => {
-              view.contentDOM.blur();
+            run: (v) => {
+              v.contentDOM.blur();
               return true;
             },
           },
@@ -373,7 +722,7 @@ export function mountMarkdown(parent, options = {}) {
     ],
   });
 
-  const view = new EditorView({ state, parent });
+  view = new EditorView({ state, parent });
 
   return {
     getText() {
@@ -396,6 +745,37 @@ export function mountMarkdown(parent, options = {}) {
       view.dispatch({
         effects: readOnly.reconfigure([EditorState.readOnly.of(!!ro), EditorView.editable.of(!ro)]),
       });
+      // Grids and checkboxes, made again to match.
+      redraw();
+    },
+    // [{ key, html }]: what onRender asked for, rendered.
+    setRendered(items) {
+      if (destroyed) return;
+      for (const { key, html } of items || []) {
+        cache.set(key, String(html ?? ""));
+        asked.delete(key);
+      }
+      redraw();
+    },
+    // Forgets what's been rendered, to ask again: links' titles came in or
+    // changed.
+    clearRendered() {
+      if (destroyed) return;
+      cache.clear();
+      asked.clear();
+      redraw();
+    },
+    // A table change the app made: its new Markdown, and the cell to go to.
+    tableDone(key, src, row, col) {
+      if (destroyed) return;
+      const request = tableAsks.get(String(key));
+      tableAsks.delete(String(key));
+      if (request) applyTableOp(view, store, request, String(src ?? ""), row, col);
+    },
+    setWiki(wiki) {
+      if (destroyed) return;
+      store.wiki = toWiki(wiki);
+      redraw();
     },
     focusStart() {
       if (destroyed) return;
@@ -409,8 +789,12 @@ export function mountMarkdown(parent, options = {}) {
       if (destroyed) return;
       flush();
       destroyed = true;
-      onChange = onBlur = null;
+      onChange = onBlur = onRender = onOpen = onTable = null;
       view.destroy();
     },
   };
+}
+
+function toWiki(list) {
+  return Array.isArray(list) ? new Map(list.map(([key, href]) => [String(key), String(href)])) : null;
 }
