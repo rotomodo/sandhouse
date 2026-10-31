@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use models::{item::LinkTarget, voice::IceServer};
 use crate::{
-    auth::{admin_domain::AdminDomain, google::Google},
+    auth::{admin_domain::AdminDomain, apple::Apple, google::Google},
     bus::Bus,
     embed::Embedder,
     link_icons::IconClient,
