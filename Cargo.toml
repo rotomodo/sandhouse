@@ -161,6 +161,10 @@ lettre = { version = "0.11.23", default-features = false, features = [
     "webpki-roots",
 ] }
 openidconnect = "4.0.1"
+# Sign in with Apple (backend::auth::apple): checking Apple's identity
+# tokens and signing our client secret (ES256), with RustCrypto like the
+# rest of the tree.
+jsonwebtoken = { version = "11.1.0", default-features = false, features = ["use_pem", "rust_crypto"] }
 # The embedding model (backend::embed): ONNX Runtime, statically linked from
 # prebuilt binaries fetched at build time, and the model's own tokenizer.
 ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "tracing", "download-binaries", "tls-rustls", "api-22"] }
