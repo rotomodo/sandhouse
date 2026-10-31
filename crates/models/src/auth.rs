@@ -23,6 +23,10 @@ slug_enum! {
         BadPassword = "password",
         /// An admin suspended the account.
         Suspended = "suspended",
+        /// Sign in with Apple (in the apps) didn't go through.
+        Apple = "apple",
+        /// Apple signed someone in without an email it vouches for.
+        AppleNoEmail = "apple-email",
     }
 }
 
