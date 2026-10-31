@@ -14,17 +14,18 @@ use super::{PaneHeader, pages_space::when_edited, space::SpaceIcon, space_dialog
 use crate::{
     Route,
     components::{
-        EmptyState, ErrorLine, LoadError, Loading, ago,
+        Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
         icon::{self, Icon},
         use_mutation,
     },
-    error_text,
+    copy_link, error_text,
     gateway::use_topic,
+    sleep,
 };
 use models::{
     board::Permission,
     gateway::Topic,
-    latex::{CompileStatus, LatexDocSummary, MAX_TITLE},
+    latex::{CompileStatus, LatexDocSummary},
     space::Space,
 };
 
@@ -32,7 +33,11 @@ mod doc;
 mod refs;
 
 pub use doc::LatexDocPage;
+use doc::TitleField;
 use refs::RefsDialog;
+
+/// How long a row's ⋯ shows a tick after Copy link, in milliseconds.
+const COPIED_MS: u32 = 1_500;
 
 /// `/boards/<id>/s/<space>` for a LaTeX space: its documents.
 #[component]
@@ -42,9 +47,8 @@ pub fn LatexSpace(space: Space) -> Element {
     let space_id = space.id;
     let adding = use_mutation();
     let can_edit = ctx.can_in(space_id, Permission::Edit);
+    let can_delete = ctx.can_in(space_id, Permission::Delete);
     let board_name = ctx.board.read().name.clone();
-    let mut naming = use_signal(|| false);
-    let mut draft = use_signal(String::new);
     let mut library = use_signal(|| false);
 
     let mut loaded = use_resource(use_reactive!(|(board, space_id)| async move {
@@ -59,19 +63,17 @@ pub fn LatexSpace(space: Space) -> Element {
         }
     });
 
-    let add = move || {
-        let title = draft.peek().trim().to_owned();
-        let title = if title.is_empty() { "Untitled document".to_owned() } else { title };
-        adding.run_as("add a document", api::latex::create_latex_doc(board, space_id, title), move |doc| {
-            naming.set(false);
-            draft.set(String::new());
+    // Made at once as "Untitled document" (named by the server) and opened;
+    // it's renamed from its title there, or from its ⋯ here.
+    let add = move |_| {
+        adding.run_as("add a document", api::latex::create_latex_doc(board, space_id, String::new()), move |doc| {
             navigator().push(Route::LatexDocPage { id: board, doc: doc.id });
         });
     };
 
     let new_button = rsx! {
         button { class: "button button-primary button-small", r#type: "button", disabled: adding.busy(),
-            onclick: move |_| naming.set(true),
+            onclick: add,
             Icon { paths: icon::PLUS, size: 14 }
             "New document"
         }
@@ -90,7 +92,9 @@ pub fn LatexSpace(space: Space) -> Element {
         Some(Ok(docs)) => rsx! {
             ul { class: "lx-docs",
                 for doc in docs.clone() {
-                    DocRow { key: "{doc.id}", doc }
+                    DocRow { key: "{doc.id}", doc, can_edit, can_delete, errors: adding,
+                        on_change: move |_| loaded.restart(),
+                    }
                 }
             }
         },
@@ -112,33 +116,6 @@ pub fn LatexSpace(space: Space) -> Element {
         }
         div { class: "bw-scroll",
             div { class: "lx-space",
-                if naming() {
-                    form { class: "lx-new",
-                        onsubmit: move |event: FormEvent| {
-                            event.prevent_default();
-                            add();
-                        },
-                        input {
-                            r#type: "text",
-                            value: "{draft}",
-                            placeholder: "What's it called?",
-                            "aria-label": "New document's title",
-                            maxlength: MAX_TITLE as i64,
-                            disabled: adding.busy(),
-                            oninput: move |event| draft.set(event.value()),
-                            onkeydown: move |event| {
-                                if event.key() == Key::Escape {
-                                    naming.set(false);
-                                }
-                            },
-                            onmounted: move |event| async move {
-                                let _ = event.set_focus(true).await;
-                            },
-                        }
-                        button { class: "button button-primary button-small", r#type: "submit", disabled: adding.busy(), "Create" }
-                        button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| naming.set(false), "Cancel" }
-                    }
-                }
                 ErrorLine { error: adding.error(), class: "feed-note feed-error" }
                 {body}
             }
@@ -149,10 +126,28 @@ pub fn LatexSpace(space: Space) -> Element {
     }
 }
 
+/// One document: a link to it, with a ⋯ (rename, copy link, move to the
+/// trash) on hovering it for those who can edit. A new title shows at once,
+/// until the list has it or the save fails.
 #[component]
-fn DocRow(doc: LatexDocSummary) -> Element {
+fn DocRow(
+    doc: LatexDocSummary,
+    can_edit: bool,
+    can_delete: bool,
+    errors: Mutation,
+    on_change: EventHandler<()>,
+) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let id = doc.id;
+    let mut renaming = use_signal(|| false);
+    let mut copied = use_signal(|| false);
+    // (the title it had, the one typed), while the list still has the first.
+    let mut renamed = use_signal(|| None::<(String, String)>);
+    let title = match &*renamed.read() {
+        Some((before, next)) if *before == doc.title => next.clone(),
+        _ => doc.title.clone(),
+    };
     let edited = when_edited(&ago(doc.updated_at));
     let by = doc.updated_by.as_ref().map(|user| user.display_name());
     let files = if doc.files == 1 { "1 file".to_owned() } else { format!("{} files", doc.files) };
@@ -162,16 +157,89 @@ fn DocRow(doc: LatexDocSummary) -> Element {
         Some(CompileStatus::TooBig | CompileStatus::Invalid) => ("Didn't compile", "lx-pill lx-pill-bad"),
         None => ("Not compiled yet", "lx-pill"),
     };
-    rsx! {
-        li {
-            Link { class: "lx-doc", to: Route::LatexDocPage { id: board, doc: doc.id },
-                Icon { paths: icon::LATEX, size: 18 }
-                span { class: "lx-doc-title", "{doc.title}" }
-                span { class: "lx-doc-meta",
-                    "{files} · Edited {edited}"
-                    if let Some(by) = by { " by {by}" }
+
+    let rename = move |next: Option<String>| {
+        renaming.set(false);
+        let Some(next) = next else { return };
+        let before = doc.title.clone();
+        renamed.set(Some((before, next.clone())));
+        spawn(async move {
+            match api::latex::rename_latex_doc(board, id, next).await {
+                Ok(()) => on_change.call(()),
+                Err(err) => {
+                    renamed.set(None);
+                    errors.fail(format!("Couldn't rename it: {}", error_text(&err)));
                 }
-                span { class: state_class, "{state}" }
+            }
+        });
+    };
+    let on_copy = move |_| {
+        spawn(async move {
+            if copy_link(&Route::LatexDocPage { id: board, doc: id }).await {
+                copied.set(true);
+                sleep(COPIED_MS).await;
+                copied.set(false);
+            } else {
+                errors.fail("Couldn't copy the link; copy it from the address bar instead");
+            }
+        });
+    };
+    let on_trash = move |_| {
+        spawn(async move {
+            match api::latex::trash_latex_doc(board, id).await {
+                Ok(()) => on_change.call(()),
+                Err(err) => errors.fail(format!("Couldn't move it to the trash: {}", error_text(&err))),
+            }
+        });
+    };
+
+    let meta = rsx! {
+        span { class: "lx-doc-meta",
+            "{files} · Edited {edited}"
+            if let Some(by) = by { " by {by}" }
+        }
+        span { class: state_class, "{state}" }
+    };
+    rsx! {
+        li { class: "lx-doc-row",
+            if renaming() {
+                div { class: "lx-doc",
+                    Icon { paths: icon::LATEX, size: 18 }
+                    TitleField { title: title.clone(), class: "lx-doc-title lx-doc-rename", on_done: rename }
+                    {meta}
+                }
+            } else {
+                Link { class: "lx-doc", to: Route::LatexDocPage { id: board, doc: id },
+                    Icon { paths: icon::LATEX, size: 18 }
+                    span { class: "lx-doc-title", "{title}" }
+                    {meta}
+                }
+                if can_edit {
+                    span { class: "page-actions",
+                        Dropdown {
+                            id: format!("latex-row-{id}"),
+                            class: if copied() { "page-action page-action-done" } else { "page-action" },
+                            label: if copied() { "Link copied".to_owned() } else { format!("Rename and more: {title}") },
+                            align_end: true,
+                            trigger: rsx! { Icon { paths: if copied() { icon::CHECK } else { icon::DOTS }, size: 16 } },
+                            DropdownAction { onclick: move |_| renaming.set(true),
+                                Icon { paths: icon::PENCIL, size: 16 }
+                                span { class: "dropdown-item-text", "Rename" }
+                            }
+                            DropdownAction { onclick: on_copy,
+                                Icon { paths: icon::LINK, size: 16 }
+                                span { class: "dropdown-item-text", "Copy link" }
+                            }
+                            if can_delete {
+                                DropdownSeparator {}
+                                DropdownAction { danger: true, onclick: on_trash,
+                                    Icon { paths: icon::TRASH, size: 16 }
+                                    span { class: "dropdown-item-text", "Move to trash" }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

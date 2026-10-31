@@ -836,6 +836,7 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
             if renaming() {
                 TitleField {
                     title: title.clone(),
+                    class: "dg-title-input",
                     on_done: move |next: Option<String>| {
                         renaming.set(false);
                         let Some(next) = next else { return };
@@ -897,10 +898,10 @@ fn TrashedBanner(work: Work, can_delete: bool) -> Element {
     }
 }
 
-/// A box to type a new title in: Enter or clicking away saves (`Some`),
-/// Esc doesn't (`None`).
+/// A box to type a document's new title in: Enter or clicking away saves
+/// (`Some`), Esc doesn't (`None`). Also the list's rename box (`mod.rs`).
 #[component]
-fn TitleField(title: String, on_done: EventHandler<Option<String>>) -> Element {
+pub(super) fn TitleField(title: String, class: &'static str, on_done: EventHandler<Option<String>>) -> Element {
     let mut draft = use_signal(|| title.clone());
     let mut finished = use_signal(|| false);
     let original = use_signal(|| title.clone());
@@ -918,7 +919,7 @@ fn TitleField(title: String, on_done: EventHandler<Option<String>>) -> Element {
     };
     rsx! {
         input {
-            class: "dg-title-input",
+            class,
             "aria-label": "Document title",
             maxlength: MAX_TITLE as i64,
             value: "{draft}",
@@ -931,6 +932,7 @@ fn TitleField(title: String, on_done: EventHandler<Option<String>>) -> Element {
             onblur: move |_| finish(true),
             onmounted: move |event| async move {
                 let _ = event.data().set_focus(true).await;
+                document::eval("document.activeElement?.select?.();");
             },
         }
     }

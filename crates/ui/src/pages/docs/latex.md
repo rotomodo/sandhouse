@@ -2,7 +2,7 @@ A LaTeX space is for papers, theses and reports written in LaTeX. Everyone on th
 
 ## Start a document
 
-Open the space and choose **New document**. It starts with a short article in `main.tex`, ready to compile. A document is a small project of files: the main `.tex` file, chapters, a `.bib`, figures, and a journal's `.cls` or `.sty` if it needs one.
+Open the space and choose **New document**. It opens straight away as "Untitled document", with a short article in `main.tex`, ready to compile. To rename it, click its title at the top of the document, or choose **⋯ → Rename** next to it in the space's list. That menu can also copy a link to it or move it to the trash. A document is a small project of files: the main `.tex` file, chapters, a `.bib`, figures, and a journal's `.cls` or `.sty` if it needs one.
 
 The page has three parts:
 

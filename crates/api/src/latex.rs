@@ -36,10 +36,15 @@ pub async fn list_latex_docs(board: Uuid, space: Uuid) -> Result<Vec<LatexDocSum
     Ok(actions::latex::list(&Actor::app(&state, &user), board, space).await?)
 }
 
-/// A new document in a LaTeX space, starting from a small article.
+/// A new document in a LaTeX space, starting from a small article. A blank
+/// `title` makes it "Untitled document", to rename later.
 #[post("/api/boards/{board}/spaces/{space}/latex", user: BoardUser, state: Extension<AppState>)]
 pub async fn create_latex_doc(board: Uuid, space: Uuid, title: String) -> Result<LatexDoc, HttpError> {
-    Ok(actions::latex::create(&Actor::app(&state, &user), board, space, &title).await?)
+    let title = match title.trim() {
+        "" => "Untitled document",
+        typed => typed,
+    };
+    Ok(actions::latex::create(&Actor::app(&state, &user), board, space, title).await?)
 }
 
 /// A document: its files (not what's in them) and its last compile.
