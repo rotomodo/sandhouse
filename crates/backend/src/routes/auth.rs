@@ -46,6 +46,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/google/login", get(google_login))
         .route("/google/callback", get(google_callback))
+        .route("/apple/native", post(super::apple::native))
         .route("/register", post(register))
         .route("/login", post(login))
         .route("/logout", post(logout))
