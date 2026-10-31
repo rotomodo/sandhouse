@@ -277,7 +277,7 @@ pub(super) fn ZoomBar(ed: Ed) -> Element {
                 onclick: move |_| ed.zoom_step(1.25),
                 "+"
             }
-            button { class: "dg-icon-button", r#type: "button", title: "Fit the whole diagram", "aria-label": "Fit to screen",
+            button { class: "dg-icon-button", r#type: "button", title: "Fit the whole diagram (Shift+1)", "aria-label": "Fit to screen",
                 onclick: move |_| ed.fit(),
                 Icon { paths: icon::FIT, size: 16 }
             }

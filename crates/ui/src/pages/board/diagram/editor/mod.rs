@@ -20,6 +20,8 @@
 //! - `save.rs`: `DiagramEditor`, the page's editor, saving as it goes.
 //! - `view.rs`: `DiagramCanvas`, the canvas and its bars.
 //! - `panels.rs`: the toolbar, style panel and zoom bar.
+//! - `minimap.rs`: the whole drawing small, to move around by; and what
+//!   tells when nothing drawn is on screen (`Back to content`, `view.rs`).
 //! - `ed.rs`: changing the drawing: undo, selecting, copying, writing in.
 //! - `gesture.rs`: what a press lands on, and dragging.
 //! - `keys.rs`: the keyboard shortcuts.
@@ -32,6 +34,7 @@ use models::diagram::{DiagramDoc, ShapeKind};
 mod ed;
 mod gesture;
 mod keys;
+mod minimap;
 mod panels;
 mod save;
 mod view;

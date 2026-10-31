@@ -197,7 +197,55 @@ button.dg-title:hover { background: var(--layer-hover); }
 .dg-zoom-label { min-width: 52px; height: 30px; border: none; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
 .dg-zoom-label:hover { background: var(--layer-hover); color: var(--text); }
 
+/* The whole drawing small, above the zoom bar (editor/minimap.rs): the
+   screen is the accent box. The style panel stops short of it. */
+.dg-minimap {
+  position: absolute;
+  right: 12px;
+  bottom: 58px;
+  z-index: 3;
+  box-sizing: border-box;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-raised);
+  cursor: pointer;
+  touch-action: none;
+}
+/* The minimap itself takes the pointer, so where it lands is where on it. */
+.dg-minimap > * { pointer-events: none; }
+.dg-minimap rect, .dg-minimap ellipse { stroke: var(--border-strong); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.dg-minimap .dg-minimap-edge { fill: none; stroke: var(--muted); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.dg-minimap .dg-minimap-seen {
+  fill: color-mix(in srgb, var(--accent) 10%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.5px;
+}
+.dg-editor:has(.dg-minimap) .dg-panel { max-height: calc(100% - 200px); }
+
+/* Nothing drawn on screen: the way back, in the middle. */
+.dg-back {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  padding: 8px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.dg-back:hover { border-color: var(--accent); color: var(--accent); }
+.dg-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 @media (max-width: 720px) {
+  .dg-minimap { display: none; }
   .dg-cards { padding: 16px var(--gutter) 32px; }
   .dg-editor { flex: none; height: calc(100dvh - var(--topbar-h) - var(--spacebar-h) - 44px); }
   .dg-toolbar { flex-direction: row; flex-wrap: wrap; top: auto; bottom: 12px; left: 12px; right: 12px; max-width: calc(100% - 24px); box-sizing: border-box; }

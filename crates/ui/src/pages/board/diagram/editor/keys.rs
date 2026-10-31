@@ -14,6 +14,13 @@ impl Ed {
         let modifiers = event.modifiers();
         let command = modifiers.ctrl() || modifiers.meta();
         let key = event.key();
+        // Shift+1, as in other drawing apps: the whole drawing on screen.
+        // By where the key is, as Shift turns 1 into something else.
+        if modifiers.shift() && !command && event.code() == Code::Digit1 {
+            event.prevent_default();
+            self.fit();
+            return;
+        }
         let character = match &key {
             Key::Character(c) => Some(c.to_lowercase()),
             _ => None,

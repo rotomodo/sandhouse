@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::{
     ARROW_GAP, DiagramState, Ed, GRID, Pt, Tool, View, canvas_id, focus_canvas,
     gesture::{Gesture, Handle, Hit, quick_sides},
+    minimap::{Minimap, overlaps, seen},
     panels::{StylePanel, Toolbar, ZoomBar},
     stage_id,
 };
@@ -113,6 +114,11 @@ pub fn DiagramCanvas(uid: Uuid, state: DiagramState, can_edit: bool, #[props(def
         _ => None,
     };
     let empty = doc.shapes.is_empty() && doc.edges.is_empty();
+    // Wandered off: nothing drawn is on screen.
+    let lost = match (doc.bounds(), seen(view, *ed.frame.read())) {
+        (Some(drawn), Some(seen)) => !overlaps(drawn, seen),
+        _ => false,
+    };
     let handle = 8.0 / zoom;
 
     // The box to type in, over what's being written in.
@@ -366,6 +372,20 @@ pub fn DiagramCanvas(uid: Uuid, state: DiagramState, can_edit: bool, #[props(def
                 if empty && !can_edit {
                     div { class: "dg-hint", p { "Nothing's been drawn here yet." } }
                 }
+                if lost && gesture.is_none() {
+                    button {
+                        class: "dg-back",
+                        r#type: "button",
+                        title: "Fit the whole diagram (Shift+1)",
+                        // Not a press on the canvas, which would start a pan.
+                        onpointerdown: move |event| event.stop_propagation(),
+                        onclick: move |_| {
+                            ed.fit();
+                            focus_canvas(ed.uid);
+                        },
+                        "Back to content"
+                    }
+                }
             }
 
             if can_edit {
@@ -373,6 +393,9 @@ pub fn DiagramCanvas(uid: Uuid, state: DiagramState, can_edit: bool, #[props(def
             }
             if can_edit && !selected.is_empty() && editing.is_none() {
                 StylePanel { ed }
+            }
+            if !compact {
+                Minimap { ed }
             }
             ZoomBar { ed }
         }
