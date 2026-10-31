@@ -182,6 +182,7 @@ Environment (`build/dev/env/.env.example` explains each one):
 | `OPENAI_APPS_CHALLENGE` | No | The token ChatGPT's plugin directory gives to check the domain; served at `/.well-known/openai-apps-challenge`. See [MCP](mcp.md#assistants-and-the-plugin) |
 | `ADMIN_EMAIL_DOMAIN` | No | Verified accounts at this domain become admins; see [admin.md](admin.md) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google sign-in | Off without them |
+| `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | For Sign in with Apple in the apps: `app.sandhouse`, the team, and the `.p8` key (one line, `\n` for its breaks, or only its base64) | Off without them |
 | `VOICE_STUN_URLS` | No | STUN servers for voice calls, comma-separated. Default Google's `stun:stun.l.google.com:19302`; empty for none |
 | `VOICE_TURN_URLS`, `VOICE_TURN_USERNAME`, `VOICE_TURN_PASSWORD` | No | A TURN relay (coturn, say) for calls between browsers that can't reach each other directly; see [voice.md](voice.md) |
 | `RUST_LOG` | No | Default `info` |
