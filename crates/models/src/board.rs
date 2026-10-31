@@ -13,7 +13,7 @@ use super::{
     channel::{Channel, VoiceMember},
     page::PageSummary,
     slug::slug_enum,
-    space::Space,
+    space::{Space, SpaceKind},
     user::PublicUser,
 };
 
@@ -369,6 +369,11 @@ pub struct BoardNav {
     /// Members with the board open lately, the one asking included, in the
     /// order they joined it.
     pub active: Vec<PublicUser>,
+    /// Every kind of space, the ones this board most likely wants first,
+    /// for the new space menu (`backend::space_order`). Empty from servers
+    /// before it, which the menu takes as its usual order.
+    #[serde(default)]
+    pub space_order: Vec<SpaceKind>,
 }
 
 /// How long, in seconds, a member counts as active after their browser last

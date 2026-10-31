@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE latex_docs d SET title = $3, updated_by = $4\n         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL\n           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = d.space_id AND s.trashed_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f37ae16cf77f3056a2a709e47a673a1f65b9c0d47c0916bbb3c209e20b50c6c2"
+}

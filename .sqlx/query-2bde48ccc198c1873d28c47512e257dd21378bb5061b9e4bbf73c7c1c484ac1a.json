@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id,\n                      (SELECT f.body FROM latex_files f WHERE f.doc_id = d.id AND f.path = d.main_file) AS main,\n                      (SELECT count(*) FROM latex_files f WHERE f.doc_id = d.id) AS \"files!\",\n                      EXISTS (SELECT 1 FROM latex_builds b WHERE b.doc_id = d.id AND b.pdf IS NOT NULL) AS \"compiled!\"\n               FROM latex_docs d WHERE d.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "main",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "files!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "compiled!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "2bde48ccc198c1873d28c47512e257dd21378bb5061b9e4bbf73c7c1c484ac1a"
+}

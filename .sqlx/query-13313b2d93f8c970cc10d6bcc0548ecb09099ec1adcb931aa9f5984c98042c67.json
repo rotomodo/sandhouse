@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.kind AS \"kind!: SpaceKind\", sum(k.share * w.weight)::real AS \"share!\"\n           FROM board_embeddings e\n           CROSS JOIN LATERAL unnest(e.clusters, e.weights) AS w(number, weight)\n           JOIN board_cluster_kinds k ON k.model = e.model AND k.number = w.number\n           WHERE e.board_id = $1 AND e.model = $2\n           GROUP BY k.kind",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!: SpaceKind",
+        "type_info": {
+          "Custom": {
+            "name": "space_kind",
+            "kind": {
+              "Enum": [
+                "pages",
+                "todo",
+                "wiki",
+                "study",
+                "diagram",
+                "slides",
+                "app",
+                "latex"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "share!",
+        "type_info": "Float4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "13313b2d93f8c970cc10d6bcc0548ecb09099ec1adcb931aa9f5984c98042c67"
+}

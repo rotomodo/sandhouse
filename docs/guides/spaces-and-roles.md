@@ -18,6 +18,7 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 | diagram | Diagrams | `diagrams`, each a canvas of shapes and arrows (JSON) | `board/diagram/`, `pages/public_items.rs` |
 | slides | Slides | `presentations`, each a deck of slides (JSON), presented live | `board/slides/`, `pages/public_items.rs` |
 | app   | Custom app | `space_apps` (one HTML file) and `space_app_data` (what it keeps) | `board/app.rs` |
+| latex | LaTeX | `latex_docs` and their files, compiled to PDF, and a library of references (`latex_refs`); see [LaTeX spaces](latex.md) | `board/latex/` |
 
 A board can have several spaces of one kind. `/boards/<id>/s/<space>` shows
 any space; `board/space.rs` picks the component by kind.
@@ -106,6 +107,11 @@ Things to keep true:
    private.
 7. If what it holds should be linkable from pages (`/link`), follow
    [Links between things](links.md#making-a-new-kind-of-thing-linkable).
+8. Give its tables a `space_activity` trigger (`note_space_activity` for a
+   table with a `space_id`; one joining to it otherwise), so work in it
+   counts towards the new space menu's order. The kind is in the order
+   anyway, through `SpaceKind::ALL`; see
+   [Background jobs](background-jobs.md#the-new-space-menus-order).
 
 ## Flash cards
 

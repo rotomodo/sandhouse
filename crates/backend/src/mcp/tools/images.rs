@@ -62,7 +62,7 @@ async fn upload_image(ctx: &Ctx<'_>, args: UploadImage) -> ToolResult {
     let (Some(thing), None) = (given.next(), given.next()) else {
         return refused("give exactly one of page_id, work_item, deck_id or presentation_id: what the picture is for");
     };
-    let upload = match decode(&args.data) {
+    let upload = match decode(&args.data, POST_IMAGE_MAX_BYTES) {
         Ok(upload) => upload,
         Err(why) => return refused(why),
     };
@@ -76,9 +76,9 @@ async fn upload_image(ctx: &Ctx<'_>, args: UploadImage) -> ToolResult {
 }
 
 /// The bytes in `data`: base64 (standard, padding optional, whitespace
-/// ignored), alone or in a `data:…;base64,` URL. Refused past the size
-/// limit before decoding.
-fn decode(data: &str) -> Result<Vec<u8>, String> {
+/// ignored), alone or in a `data:…;base64,` URL. Refused past `max` bytes
+/// before decoding.
+pub(super) fn decode(data: &str, max: usize) -> Result<Vec<u8>, String> {
     let not_base64 = || "data isn't base64 (or a base64 data: URL)".to_owned();
     let data = data.trim();
     let data = match data.strip_prefix("data:") {
@@ -86,8 +86,8 @@ fn decode(data: &str) -> Result<Vec<u8>, String> {
         None => data,
     };
     let clean: String = data.chars().filter(|c| !c.is_ascii_whitespace()).collect();
-    if clean.len() / 4 * 3 > POST_IMAGE_MAX_BYTES + 3 {
-        return Err(format!("pictures can be up to {} MB", POST_IMAGE_MAX_BYTES / (1024 * 1024)));
+    if clean.len() / 4 * 3 > max + 3 {
+        return Err(format!("that can be up to {} MB", max / (1024 * 1024)));
     }
     let padded = match clean.len() % 4 {
         2 => format!("{clean}=="),
@@ -109,18 +109,18 @@ mod tests {
 
     #[test]
     fn decodes_base64_and_data_urls() {
-        assert_eq!(decode("aGk="), Ok(b"hi".to_vec()));
-        assert_eq!(decode("aGk"), Ok(b"hi".to_vec()));
-        assert_eq!(decode(" aG\nk= "), Ok(b"hi".to_vec()));
-        assert_eq!(decode("data:image/png;base64,aGk="), Ok(b"hi".to_vec()));
-        assert!(decode("data:image/png,hi").is_err());
-        assert!(decode("not base64!").is_err());
+        assert_eq!(decode("aGk=", POST_IMAGE_MAX_BYTES), Ok(b"hi".to_vec()));
+        assert_eq!(decode("aGk", POST_IMAGE_MAX_BYTES), Ok(b"hi".to_vec()));
+        assert_eq!(decode(" aG\nk= ", POST_IMAGE_MAX_BYTES), Ok(b"hi".to_vec()));
+        assert_eq!(decode("data:image/png;base64,aGk=", POST_IMAGE_MAX_BYTES), Ok(b"hi".to_vec()));
+        assert!(decode("data:image/png,hi", POST_IMAGE_MAX_BYTES).is_err());
+        assert!(decode("not base64!", POST_IMAGE_MAX_BYTES).is_err());
     }
 
     #[test]
     fn huge_data_is_over_the_limit_without_decoding() {
         let huge = "A".repeat(POST_IMAGE_MAX_BYTES / 3 * 4 + 400);
-        assert!(decode(&huge).unwrap_err().contains("MB"));
+        assert!(decode(&huge, POST_IMAGE_MAX_BYTES).unwrap_err().contains("MB"));
     }
 
     #[test]

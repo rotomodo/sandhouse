@@ -195,6 +195,24 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
             out.push((ItemRef::new(ItemKind::Deck, row.id), Preview::Deck { description: row.description, cards: row.cards }));
         }
     }
+    let latex = of(ItemKind::Latex);
+    if !latex.is_empty() {
+        let rows = sqlx::query!(
+            r#"SELECT d.id,
+                      (SELECT f.body FROM latex_files f WHERE f.doc_id = d.id AND f.path = d.main_file) AS main,
+                      (SELECT count(*) FROM latex_files f WHERE f.doc_id = d.id) AS "files!",
+                      EXISTS (SELECT 1 FROM latex_builds b WHERE b.doc_id = d.id AND b.pdf IS NOT NULL) AS "compiled!"
+               FROM latex_docs d WHERE d.id = ANY($1)"#,
+            &latex,
+        )
+        .fetch_all(db)
+        .await?;
+        for row in rows {
+            let excerpt = models::latex::excerpt(row.main.as_deref().unwrap_or(""), EXCERPT_CHARS);
+            let preview = Preview::Latex { excerpt, files: row.files, compiled: row.compiled };
+            out.push((ItemRef::new(ItemKind::Latex, row.id), preview));
+        }
+    }
     Ok(out)
 }
 
@@ -310,7 +328,7 @@ pub async fn in_space(db: &PgPool, space: &Space) -> sqlx::Result<Vec<LinkTarget
         SpaceKind::Diagram => ItemKind::Diagram,
         SpaceKind::Slides => ItemKind::Slides,
         SpaceKind::Study => ItemKind::Deck,
-        SpaceKind::Wiki | SpaceKind::Pages | SpaceKind::Todo | SpaceKind::App => return Ok(Vec::new()),
+        SpaceKind::Wiki | SpaceKind::Pages | SpaceKind::Todo | SpaceKind::App | SpaceKind::Latex => return Ok(Vec::new()),
     };
     let rows = sqlx::query!(
         r#"SELECT id AS "id!", title AS "title!" FROM (

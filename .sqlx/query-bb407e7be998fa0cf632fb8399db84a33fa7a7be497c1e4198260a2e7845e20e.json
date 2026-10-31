@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO embed_jobs (target, id) SELECT $1, unnest($2::uuid[]) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "embed_target",
+            "kind": {
+              "Enum": [
+                "post",
+                "user",
+                "board"
+              ]
+            }
+          }
+        },
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bb407e7be998fa0cf632fb8399db84a33fa7a7be497c1e4198260a2e7845e20e"
+}

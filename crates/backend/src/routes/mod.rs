@@ -3,7 +3,8 @@
 //! avatar uploads, and serving uploaded images (post and board pictures) and
 //! link icons, and the MCP endpoint (`backend::mcp`) and OAuth for its
 //! clients (`backend::oauth`), the logo mail apps show next to our
-//! emails (`/bimi.svg`), and pages exported to PDF (`pdf`).
+//! emails (`/bimi.svg`), pages exported to PDF (`pdf`), and LaTeX
+//! documents' compiled PDFs and files (`latex`).
 //!
 //! `/`, `robots.txt` and the sitemap are the app's (src/site), since they
 //! need the UI's router to know its addresses.
@@ -21,6 +22,7 @@ pub mod auth;
 pub mod board_images;
 pub mod card_images;
 pub mod health;
+pub mod latex;
 pub mod link_icons;
 pub mod pdf;
 pub mod post_images;
@@ -36,6 +38,7 @@ pub fn router() -> Router<AppState> {
         .merge(card_images::router())
         .merge(link_icons::router())
         .merge(pdf::router())
+        .merge(latex::router())
         .merge(crate::mcp::router())
         .merge(crate::oauth::router())
 }

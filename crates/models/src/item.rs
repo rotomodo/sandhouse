@@ -47,6 +47,8 @@ slug_enum! {
         Slides = "slides" { label: "Slides" },
         /// A study space's flash card deck.
         Deck = "deck" { label: "Deck" },
+        /// A LaTeX space's document.
+        Latex = "latex" { label: "LaTeX document" },
     }
 }
 
@@ -240,6 +242,9 @@ pub enum Preview {
     /// Its first slide, and how many there are.
     Slides { theme: SlideTheme, first: Option<Slide>, slides: usize },
     Deck { description: String, cards: i64 },
+    /// Its abstract (or opening words), its files, and whether it's been
+    /// compiled.
+    Latex { excerpt: String, files: i64, compiled: bool },
 }
 
 /// How much of a page an embed shows.

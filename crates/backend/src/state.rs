@@ -13,6 +13,8 @@ use crate::{
     link_icons::IconClient,
     mail::Mailer,
     pdf::PdfClient,
+    latex::LatexClient,
+    citations::CitationClient,
     presenting::PresentHub,
     voice::VoiceHub,
 };
@@ -61,6 +63,12 @@ pub struct AppState {
     pub link_icons: IconClient,
     /// The PDF service, for exporting pages (PDF_URL; see `pdf`).
     pub pdf: PdfClient,
+    /// The LaTeX service, for compiling LaTeX documents (LATEX_URL; see
+    /// `latex`).
+    pub latex: LatexClient,
+    /// Looks up references by DOI or arXiv id, and searches for them, for
+    /// LaTeX spaces' libraries (see `citations`).
+    pub citations: CitationClient,
     /// The embedding model; `None` when its files aren't there, and then
     /// search is keywords only and nothing new gets a vector.
     pub embedder: Option<Arc<Embedder>>,

@@ -10,12 +10,8 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use models::latex::{CompileRequest, FileContents, MAX_FILES, MAX_PATH, MAX_PROJECT_BYTES};
+use models::latex::{CompileRequest, FileContents, MAX_FILES, MAX_PROJECT_BYTES, check_path};
 use tokio::io::AsyncWriteExt;
-
-/// Folders deep, and characters in one part of a path.
-const MAX_DEPTH: usize = 10;
-const MAX_PART: usize = 100;
 
 /// A request's files, checked and decoded.
 #[derive(Debug)]
@@ -94,32 +90,6 @@ impl Project {
     pub fn stem(&self) -> PathBuf {
         Path::new(&self.main).file_stem().map(PathBuf::from).unwrap_or_default()
     }
-}
-
-fn check_path(path: &str) -> Result<(), String> {
-    let bad = |why: &str| Err(format!("`{path}` can't be a file name: {why}."));
-    if path.is_empty() || path.len() > MAX_PATH {
-        return bad(&format!("it should be 1 to {MAX_PATH} characters"));
-    }
-    let parts: Vec<&str> = path.split('/').collect();
-    if parts.len() > MAX_DEPTH {
-        return bad(&format!("at most {MAX_DEPTH} folders deep"));
-    }
-    for part in parts {
-        if part.is_empty() {
-            return bad("no empty parts, or `/` at the start or end");
-        }
-        if part.starts_with('.') {
-            return bad("no parts starting with `.`");
-        }
-        if part.chars().count() > MAX_PART {
-            return bad(&format!("each part at most {MAX_PART} characters"));
-        }
-        if !part.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '+' | ' ')) {
-            return bad("only letters, digits, spaces and - _ . +");
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

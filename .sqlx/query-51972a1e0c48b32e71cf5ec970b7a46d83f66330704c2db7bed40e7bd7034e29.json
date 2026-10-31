@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id\n         FROM posts p\n         LEFT JOIN post_embeddings e ON e.post_id = p.id AND e.model = $1\n         WHERE e.post_id IS NULL OR e.source_version < p.updated_at\n         ORDER BY p.updated_at\n         LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "51972a1e0c48b32e71cf5ec970b7a46d83f66330704c2db7bed40e7bd7034e29"
+}

@@ -18,7 +18,9 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
 
 - **Topics** (`models::gateway::Topic`) name what a page shows: a channel's
   messages, a conversation, a board's side panel (`BoardNav`), a space's
-  contents (work items, app data), a user's badges (`Inbox`).
+  contents (work items, app data, a LaTeX space's documents), a user's
+  badges (`Inbox`), a page's edits (`Page`), and a LaTeX document's edits,
+  files and compiles (`Latex`).
 - **Events are hints, not data.** `Changed { topic }` means "fetch this
   again", through the server functions the page already uses. A missed
   event costs a delay, never wrong data. That's also why nothing is

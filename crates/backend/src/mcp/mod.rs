@@ -44,7 +44,8 @@ mod tools;
 const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// What a client is told about this server when it connects.
-const INSTRUCTIONS: &str = "SandHouse boards: pages, todo boards (work items), wikis, study decks and meetings. \
+const INSTRUCTIONS: &str = "SandHouse boards: pages, todo boards (work items), wikis, study decks, diagrams, slides, \
+LaTeX documents and meetings. \
 Start with list_boards, then get_board for a board's spaces. Ids are UUIDs; work items are known by their number. \
 Pages and work item descriptions are Markdown; to show a picture in one, upload it with upload_image and put the \
 Markdown it returns in. Things moved to the trash come back with the restore tools (list_trash shows them). You act \
@@ -52,8 +53,10 @@ as the user who made the token, with what their role on each board allows; a boa
 its settings.";
 
 pub fn router() -> Router<AppState> {
-    // Room for a picture (`upload_image`) as base64, which adds a third.
-    let limit = models::post::POST_IMAGE_MAX_BYTES * 4 / 3 + 256 * 1024;
+    // Room for a picture (`upload_image`) or a LaTeX document's file
+    // (`write_latex_file`) as base64, which adds a third.
+    let largest = models::post::POST_IMAGE_MAX_BYTES.max(models::latex::MAX_UPLOAD);
+    let limit = largest * 4 / 3 + 256 * 1024;
     Router::new().route("/mcp", post(handle).layer(DefaultBodyLimit::max(limit)).get(not_here).delete(not_here))
 }
 

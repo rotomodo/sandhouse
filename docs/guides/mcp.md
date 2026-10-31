@@ -148,6 +148,14 @@ More writes, each the same action as the app's (one file per area in
   `cancel_meeting` (your own, or anyone's with `content.delete`),
   `answer_meeting` (going, maybe, not_going or none).
 - Pictures (`tools/images.rs`): `upload_image`, below.
+- LaTeX (`tools/latex.rs`): `list_latex_docs`, `get_latex_doc` (files,
+  main file, the last compile's errors with their lines),
+  `create_latex_doc`, `read_latex_file`, `write_latex_file` (`text`, or
+  `data` as base64 for a figure; merges into what people are typing),
+  `move_latex_file`, `delete_latex_file`, `compile_latex_doc` (the errors,
+  the end of the log and the PDF's address), `trash_latex_doc`, and the
+  space's library: `list_references`, `find_references` (DOI, arXiv id or
+  title), `add_references` (BibTeX) and `remove_reference`.
 
 Not yet: channels and chats, and anything in a board's settings. Deleting anything for good stays
 in the app, as do settings, on purpose.

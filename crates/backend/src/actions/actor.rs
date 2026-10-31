@@ -225,6 +225,7 @@ enum HolderKey {
     Card(Uuid),
     Diagram(Uuid),
     Presentation(Uuid),
+    LatexDoc(Uuid),
 }
 
 impl HolderKey {
@@ -237,6 +238,7 @@ impl HolderKey {
             Holder::Card(id) => HolderKey::Card(id),
             Holder::Diagram(id) => HolderKey::Diagram(id),
             Holder::Presentation(id) => HolderKey::Presentation(id),
+            Holder::LatexDoc(id) => HolderKey::LatexDoc(id),
         }
     }
 }

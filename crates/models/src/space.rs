@@ -47,6 +47,12 @@ slug_enum! {
             label: "Slides",
             description: "Presentations and slide decks.",
         },
+        /// Papers in LaTeX, written together and compiled to a PDF beside
+        /// them, with a shared library of references.
+        Latex = "latex" {
+            label: "LaTeX",
+            description: "Research papers in LaTeX, written together, with the PDF beside them.",
+        },
         /// A small web app the board writes itself (one HTML file), run in a
         /// sandboxed frame, with somewhere to keep what it saves.
         App = "app" {
@@ -54,6 +60,37 @@ slug_enum! {
             description: "A small app of your own, written in HTML.",
         },
     }
+}
+
+/// How many kinds the new space menu shows before "More".
+pub const MENU_KINDS: usize = 4;
+
+/// How much use a board needs of its own before that counts as much as
+/// what boards like it use: its own share of the order is `n / (n +
+/// OWN_PRIOR)`, `n` its spaces plus the days it's been worked in (recent
+/// ones counting more). So a new board goes by boards like it, and after a
+/// few spaces or days of work by itself, mostly.
+pub const OWN_PRIOR: f32 = 2.0;
+
+/// The kinds, most likely wanted first, for the new space menu
+/// (`backend::space_order`): a board's own use of each (`own`: spaces plus
+/// active days, any scale) mixed with what boards like it use (`others`:
+/// shares adding up to about 1). Kinds with nothing to go on keep `ALL`'s
+/// order, after the rest.
+pub fn order_kinds(own: &[(SpaceKind, f32)], others: &[(SpaceKind, f32)]) -> Vec<SpaceKind> {
+    let total: f32 = own.iter().map(|(_, used)| used.max(0.0)).sum();
+    let mine = total / (total + OWN_PRIOR);
+    let of = |list: &[(SpaceKind, f32)], kind: SpaceKind| -> f32 {
+        list.iter().filter(|(k, _)| *k == kind).map(|(_, value)| value.max(0.0)).sum()
+    };
+    let score = |kind: SpaceKind| -> f32 {
+        let own = if total > 0.0 { of(own, kind) / total } else { 0.0 };
+        mine * own + (1.0 - mine) * of(others, kind)
+    };
+    let mut kinds: Vec<(SpaceKind, f32)> = SpaceKind::ALL.iter().map(|&kind| (kind, score(kind))).collect();
+    // Stable, so ties keep `ALL`'s order.
+    kinds.sort_by(|a, b| b.1.total_cmp(&a.1));
+    kinds.into_iter().map(|(kind, _)| kind).collect()
 }
 
 impl SpaceKind {
@@ -79,6 +116,7 @@ impl SpaceKind {
             SpaceKind::Diagram => "Architecture",
             SpaceKind::Slides => "Pitch deck",
             SpaceKind::App => "Scoreboard",
+            SpaceKind::Latex => "Thesis",
         }
     }
 
@@ -93,7 +131,7 @@ impl SpaceKind {
     pub fn has_pages(self) -> bool {
         match self {
             SpaceKind::Pages | SpaceKind::Wiki | SpaceKind::Study => true,
-            SpaceKind::Todo | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App => false,
+            SpaceKind::Todo | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App | SpaceKind::Latex => false,
         }
     }
 
@@ -103,7 +141,7 @@ impl SpaceKind {
     pub fn has_page_tree(self) -> bool {
         match self {
             SpaceKind::Pages | SpaceKind::Wiki => true,
-            SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App => false,
+            SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App | SpaceKind::Latex => false,
         }
     }
 
@@ -112,7 +150,7 @@ impl SpaceKind {
     pub fn starts_expanded(self) -> bool {
         match self {
             SpaceKind::Pages => true,
-            SpaceKind::Wiki | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App => false,
+            SpaceKind::Wiki | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App | SpaceKind::Latex => false,
         }
     }
 
@@ -123,7 +161,7 @@ impl SpaceKind {
     pub fn can_be_public(self) -> bool {
         match self {
             SpaceKind::Wiki | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::Study => true,
-            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::App => false,
+            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::App | SpaceKind::Latex => false,
         }
     }
 
@@ -132,7 +170,7 @@ impl SpaceKind {
     pub fn reads_as_wiki(self) -> bool {
         match self {
             SpaceKind::Wiki => true,
-            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App => false,
+            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App | SpaceKind::Latex => false,
         }
     }
 }
@@ -197,6 +235,7 @@ impl Space {
             SpaceKind::Study => ("deck", "decks"),
             SpaceKind::Diagram => ("diagram", "diagrams"),
             SpaceKind::Slides => ("presentation", "presentations"),
+            SpaceKind::Latex => ("document", "documents"),
             SpaceKind::App => {
                 return if n == 0 { "Not written yet".into() } else { "A custom app".into() };
             }
@@ -314,6 +353,36 @@ pub fn clean_emoji(emoji: &str) -> Result<String, String> {
 mod tests {
     use super::*;
     use crate::slug::testing::*;
+
+    #[test]
+    fn with_nothing_to_go_on_the_menu_keeps_its_usual_order() {
+        assert_eq!(order_kinds(&[], &[]), SpaceKind::ALL);
+    }
+
+    #[test]
+    fn a_new_board_goes_by_boards_like_it() {
+        let others = [(SpaceKind::Study, 0.6), (SpaceKind::Slides, 0.3), (SpaceKind::Pages, 0.1)];
+        let order = order_kinds(&[], &others);
+        assert_eq!(order[..3], [SpaceKind::Study, SpaceKind::Slides, SpaceKind::Pages]);
+        // The rest keep their usual order.
+        let rest: Vec<SpaceKind> = SpaceKind::ALL.iter().copied().filter(|kind| !order[..3].contains(kind)).collect();
+        assert_eq!(order[3..], rest[..]);
+    }
+
+    #[test]
+    fn a_boards_own_use_soon_outweighs_its_neighbours() {
+        let others = [(SpaceKind::Study, 0.9), (SpaceKind::Todo, 0.1)];
+        // One diagram space: half its own, so not yet ahead of Study.
+        assert_eq!(order_kinds(&[(SpaceKind::Diagram, 1.0)], &others)[0], SpaceKind::Study);
+        // A few days' work in it, and it leads.
+        let order = order_kinds(&[(SpaceKind::Diagram, 6.0)], &others);
+        assert_eq!(order[..3], [SpaceKind::Diagram, SpaceKind::Study, SpaceKind::Todo]);
+        // Making a space of a kind moves it up.
+        let before = order_kinds(&[(SpaceKind::Diagram, 6.0)], &others);
+        let after = order_kinds(&[(SpaceKind::Diagram, 6.0), (SpaceKind::Latex, 1.0)], &others);
+        let at = |order: &[SpaceKind]| order.iter().position(|&kind| kind == SpaceKind::Latex).unwrap();
+        assert!(at(&after) < at(&before));
+    }
 
     #[test]
     fn slugs_round_trip_and_are_the_wire_names() {

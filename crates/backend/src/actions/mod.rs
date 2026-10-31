@@ -16,6 +16,7 @@ pub mod actor;
 pub mod apps;
 pub mod diagrams;
 pub mod images;
+pub mod latex;
 pub mod meetings;
 pub mod pages;
 pub mod slides;

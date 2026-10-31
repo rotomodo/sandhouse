@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE embed_jobs SET claimed_until = NULL WHERE target = $1 AND id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "embed_target",
+            "kind": {
+              "Enum": [
+                "post",
+                "user",
+                "board"
+              ]
+            }
+          }
+        },
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b1673dd75a701fe7f78ff237a0b6acf2177330858760d86a4eb6c029f34d07b"
+}

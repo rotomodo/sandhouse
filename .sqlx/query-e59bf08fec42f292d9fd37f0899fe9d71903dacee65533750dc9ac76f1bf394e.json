@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO latex_docs (board_id, space_id, title, created_by, updated_by, position)\n         SELECT $1, $2, $3, $4, $4,\n                (SELECT COALESCE(max(position), -1) + 1 FROM latex_docs WHERE space_id = $2)\n         WHERE EXISTS (SELECT 1 FROM spaces\n                       WHERE id = $2 AND board_id = $1 AND kind = 'latex' AND trashed_at IS NULL)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e59bf08fec42f292d9fd37f0899fe9d71903dacee65533750dc9ac76f1bf394e"
+}

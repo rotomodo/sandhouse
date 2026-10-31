@@ -16,7 +16,7 @@ In Markdown, as a link to `item:<kind>/<id>`:
   a sentence, a list or a quote it's a link.
 
 Kinds: `page` (pages, wiki pages, study notes), `work-item`, `diagram`,
-`slides` (presentations), `deck`. Ids, not titles, so renames never break
+`slides` (presentations), `deck`, `latex` (LaTeX documents). Ids, not titles, so renames never break
 a link. The ids are written lowercase and hyphenated, exactly as
 `ItemRef::markdown` / `embed_markdown` write them: `ItemRef::parse` and the
 database's trigger both read only that form.
@@ -75,7 +75,8 @@ reader may not be on that board.
 
 `Linked::preview` is what an embed shows: a page's opening words, a work
 item's state, the whole diagram, a presentation's first slide, a deck's
-description and size. `db::items::resolve` fills it in for the refs it's
+description and size, a LaTeX document's abstract (or opening words) and
+whether it's been compiled (`models::latex::excerpt`). `db::items::resolve` fills it in for the refs it's
 told are embeds (`models::item::embeds_in`), at most `MAX_EMBEDS`.
 
 Rendering (`ui::components::markdown`): `embed_marks` turns each top-level

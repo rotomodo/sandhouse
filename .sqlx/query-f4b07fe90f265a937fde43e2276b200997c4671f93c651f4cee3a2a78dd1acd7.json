@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE embed_jobs SET failed_at = now(), claimed_until = NULL,\n                last_error = coalesce(last_error, 'its worker never finished it')\n         WHERE failed_at IS NULL AND attempts >= $1 AND claimed_until < now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f4b07fe90f265a937fde43e2276b200997c4671f93c651f4cee3a2a78dd1acd7"
+}

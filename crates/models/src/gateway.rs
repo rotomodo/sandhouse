@@ -31,6 +31,9 @@ pub enum Topic {
     Inbox(Uuid),
     /// A page's body: someone's edits to pull (`api::page_docs`).
     Page(Uuid),
+    /// A LaTeX document: its files (added, renamed, removed, edited) and
+    /// its last compile (`api::latex`).
+    Latex(Uuid),
 }
 
 /// What the client says.

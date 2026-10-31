@@ -67,6 +67,7 @@ pub fn space_kind(kind: models::space::SpaceKind) -> &'static [&'static str] {
         SpaceKind::Diagram => DIAGRAM,
         SpaceKind::Slides => SLIDES,
         SpaceKind::App => APP,
+        SpaceKind::Latex => LATEX,
     }
 }
 
@@ -345,3 +346,22 @@ pub const FIT: &[&str] = &["M3.5 7.5v-4h4", "M12.5 3.5h4v4", "M16.5 12.5v4h-4", 
 
 /// An arrow down onto a tray: download.
 pub const DOWNLOAD: &[&str] = &["M10 3.5v9", "M6 8.5l4 4 4-4", "M3.5 13.5v2a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-2"];
+
+/// A page with a square root sign on it: LaTeX spaces and documents.
+pub const LATEX: &[&str] = &[
+    "M5.5 2.5h6l3.5 3.5v10a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 16V4a1.5 1.5 0 0 1 1.5-1.5Z",
+    "M11.5 2.5V6H15",
+    "M6.5 11.5h1l1.5 3 2-6.5h2.5",
+];
+
+/// An open book: a LaTeX space's library of references.
+pub const BOOK: &[&str] = &[
+    "M10 5.5C8.5 4.3 6.5 3.8 3 4v11c3.5-.2 5.5.3 7 1.5 1.5-1.2 3.5-1.7 7-1.5V4c-3.5-.2-5.5.3-7 1.5Z",
+    "M10 5.5v11",
+];
+
+/// A folder: folders in a LaTeX document's files.
+pub const FOLDER: &[&str] = &["M2.5 5.5a1 1 0 0 1 1-1h4l1.5 1.5h7.5a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1Z"];
+
+/// An arrow up out of a tray: uploading.
+pub const UPLOAD: &[&str] = &["M10 12.5v-9", "M6 7.5l4-4 4 4", "M3.5 13.5v2a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-2"];

@@ -7,7 +7,8 @@
 //! - study: its decks and notes (`study/`);
 //! - diagrams: its diagrams (`diagram/`), each opening in the editor;
 //! - slides: its presentations (`slides/`), each opening in the editor;
-//! - apps: the board's own app, run sandboxed (`app.rs`).
+//! - apps: the board's own app, run sandboxed (`app.rs`);
+//! - LaTeX: its documents (`latex/`), each opening in the editor.
 //!
 //! The space itself comes from the side panel's copy (`BoardCtx::nav`), so
 //! there's nothing to fetch before knowing which. Also the old addresses
@@ -16,7 +17,7 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{PaneHeader, app::AppSpace, diagram::DiagramSpace, pages_space::PagesSpace, slides::SlidesSpace, study::StudySpace, use_board, wiki::WikiHome, work_items::WorkItems};
+use super::{PaneHeader, app::AppSpace, diagram::DiagramSpace, latex::LatexSpace, pages_space::PagesSpace, slides::SlidesSpace, study::StudySpace, use_board, wiki::WikiHome, work_items::WorkItems};
 use models::space::{Space, SpaceKind};
 use crate::{
     Route,
@@ -41,6 +42,7 @@ pub fn SpacePage(id: Uuid, space: Uuid, layout: String) -> Element {
             SpaceKind::Diagram => keyed(rsx! { DiagramSpace { key: "{space}", space: found } }),
             SpaceKind::Slides => keyed(rsx! { SlidesSpace { key: "{space}", space: found } }),
             SpaceKind::App => keyed(rsx! { AppSpace { key: "{space}", space: found } }),
+            SpaceKind::Latex => keyed(rsx! { LatexSpace { key: "{space}", space: found } }),
         },
         None => rsx! {
             PaneHeader { span { "Not here" } }

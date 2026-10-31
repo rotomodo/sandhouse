@@ -21,7 +21,7 @@ use models::{
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
     DocsArticle, Download, Feed,
-    FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
+    FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
     NewMessage, NewPost, NotFound, OAuthConsent, PageView, PresentPage, PresentationPage, PostPage, Preferences, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
     ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
@@ -73,6 +73,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/diagrams.css"),
     asset!("/assets/styles/slides.css"),
     asset!("/assets/styles/apps.css"),
+    asset!("/assets/styles/latex.css"),
     asset!("/assets/styles/spaces.css"),
     asset!("/assets/styles/board_settings.css"),
     asset!("/assets/styles/board_themes.css"),
@@ -192,6 +193,9 @@ enum Route {
                 PresentationPage { id: Uuid, presentation: Uuid },
                 #[route("/presentations/:presentation/present?:view&:slide")]
                 PresentPage { id: Uuid, presentation: Uuid, view: String, slide: String },
+                // A LaTeX space's document: its files, the editor and the PDF.
+                #[route("/latex/:doc")]
+                LatexDocPage { id: Uuid, doc: Uuid },
             #[end_layout]
         #[end_nest]
         // A public space, for anyone with the link, signed in or not: a
@@ -272,7 +276,8 @@ impl Route {
             | Route::WikiReader { .. }
             | Route::DeckPage { .. }
             | Route::DiagramPage { .. }
-            | Route::PresentationPage { .. } => true,
+            | Route::PresentationPage { .. }
+            | Route::LatexDocPage { .. } => true,
             Route::BoardSettingsPage { .. }
             | Route::LegacyItems { .. }
             | Route::LegacyPages { .. }
@@ -328,6 +333,7 @@ impl Route {
             | Route::DeckQuiz { id, .. }
             | Route::DiagramPage { id, .. }
             | Route::PresentationPage { id, .. }
+            | Route::LatexDocPage { id, .. }
             | Route::PresentPage { id, .. } => Some(id),
             _ => None,
         }
@@ -361,8 +367,8 @@ pub(crate) fn item_route(target: &LinkTarget, public: bool) -> Route {
             ItemKind::Diagram => return Route::PublicDiagramPage { diagram: thing },
             ItemKind::Slides => return Route::PublicSlidesPage { presentation: thing, slide: String::new() },
             ItemKind::Deck => return Route::PublicDeckPage { deck: thing },
-            // Todo boards are never public.
-            ItemKind::WorkItem => {}
+            // Todo boards and LaTeX documents are never public.
+            ItemKind::WorkItem | ItemKind::Latex => {}
         }
     }
     match target.item.kind {
@@ -374,6 +380,7 @@ pub(crate) fn item_route(target: &LinkTarget, public: bool) -> Route {
         ItemKind::Diagram => Route::DiagramPage { id, diagram: thing },
         ItemKind::Slides => Route::PresentationPage { id, presentation: thing },
         ItemKind::Deck => Route::DeckPage { id, deck: thing },
+        ItemKind::Latex => Route::LatexDocPage { id, doc: thing },
     }
 }
 
@@ -422,7 +429,7 @@ pub mod public_paths {
             ItemKind::Diagram => Route::PublicDiagramPage { diagram: id },
             ItemKind::Slides => Route::PublicSlidesPage { presentation: id, slide: String::new() },
             ItemKind::Deck => Route::PublicDeckPage { deck: id },
-            ItemKind::Page | ItemKind::WorkItem => return None,
+            ItemKind::Page | ItemKind::WorkItem | ItemKind::Latex => return None,
         };
         Some(address(&route))
     }

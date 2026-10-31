@@ -112,6 +112,31 @@ edited together; remove them once `MIN_APP_VERSION` passes them (see
 still saves over the version it read, and the server merges its write in
 as above.
 
+## LaTeX files
+
+A LaTeX document's text files (`.tex`, `.bib`, `.sty`, …) work the same
+way as pages, one shared document per file:
+
+- **Server**: `db::latex_docs` is `db::page_docs` for `latex_files`:
+  `latex_file_docs` (snapshot, `folded`, `head`, `version`) and
+  `latex_file_edits`, the same `open` (locks the file, makes the document
+  from `body` the first time, takes in a body written some other way as an
+  edit), `state`, `pull`, `push` and `fold` (run by the same job). Writing a
+  file whole (`db::latex::write`: an upload, MCP's `write_latex_file`)
+  bumps its `version`, so it merges in.
+- **API**: `api::latex::{open,pull,push}_latex_file`, by document and
+  file id. The gateway's `Topic::Latex(doc)` fires on any change to the
+  document: an edit to any of its files, a file added, moved or deleted, a
+  compile.
+- **Editor**: `pages/board/latex/doc.rs` reuses `page_sync::DocSync` for
+  the open file. CodeMirror sends the file's whole text after each pause
+  (`bridge.js`), and `DocSync::typed` makes the difference into edits.
+  Others' edits are offered back as whole text, which the bridge applies
+  as a minimal change unless it has typing Rust hasn't heard yet; then it
+  sends that instead, and Rust offers again with both merged. Opening
+  another file sends whatever the last one hadn't (`Work::leave`).
+- Unlike pages, unsent edits aren't kept on the device yet.
+
 ## Diagrams and slides
 
 Saves say which version they started from; if someone saved in between,

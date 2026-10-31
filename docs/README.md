@@ -20,8 +20,12 @@ second doc of a new kind shows up.
     throwaway Postgres databases.
   - [Board spaces and roles](guides/spaces-and-roles.md): what a board
     holds (pages, todo boards, wikis, study, diagrams, custom apps,
-    meetings), private spaces, who may do what, and how to add a kind of
+    LaTeX, meetings), private spaces, who may do what, and how to add a kind of
     space or gate something by role.
+  - [Background jobs](guides/background-jobs.md): what runs in the
+    background and where, the embedding queue (claiming, failures, what
+    happens when it's down), and how the new space menu orders kinds from
+    clusters of similar boards.
   - [Board settings](guides/board-settings.md): the settings page's tabs,
     how a board looks, who can find and join it, posts about it, deleting
     it.
@@ -31,8 +35,8 @@ second doc of a new kind shows up.
   - [MCP](guides/mcp.md): the MCP server for AI assistants and other
     tools, signing in with OAuth, access tokens, who may do what through
     it, adding a tool, and setting up each assistant.
-  - [Editing together](guides/co-editing.md): pages as shared documents
-    (yrs) edited live, their edit log, what writes a body some other way,
+  - [Editing together](guides/co-editing.md): pages and LaTeX files as
+    shared documents (yrs) edited live, their edit log, what writes a body some other way,
     and how diagrams and slides merge versioned saves until they move over.
   - [Links between things](guides/links.md): how pages, work items,
     diagrams, decks and slides link to and embed each other (`item:`
@@ -63,10 +67,11 @@ second doc of a new kind shows up.
     service (`crates/pdf`) and its container, what's safe about the
     Markdown and pictures it's given, and keeping it in step with how
     pages render on screen.
-  - [LaTeX compiling](guides/latex.md): the LaTeX service
-    (`crates/latex`) that compiles LaTeX spaces' documents with
-    Tectonic, its sandbox, the offline TeX bundle, reading the log into
-    errors, and running it.
+  - [LaTeX spaces](guides/latex.md): documents of LaTeX files written
+    together and compiled to PDF: the tables, the editor and PDF viewer
+    (CodeMirror and pdf.js bundles), the library of references (DOI,
+    arXiv, search), and the LaTeX service (`crates/latex`) that compiles
+    with Tectonic in a sandbox.
   - [UI building blocks](guides/ui-building-blocks.md): calling the
     server from a button or form, asking first, loading and empty states,
     popover dialogs, keeping a page up to date (the gateway's topics): the

@@ -37,7 +37,7 @@ pub(crate) fn space_phrase(kind: SpaceKind) -> &'static str {
         SpaceKind::Diagram => "Diagrams",
         SpaceKind::Slides => "Slides",
         SpaceKind::Study => "Study",
-        SpaceKind::Pages | SpaceKind::Todo | SpaceKind::App => "A space",
+        SpaceKind::Pages | SpaceKind::Todo | SpaceKind::App | SpaceKind::Latex => "A space",
     }
 }
 

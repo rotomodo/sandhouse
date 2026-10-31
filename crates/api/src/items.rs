@@ -47,6 +47,7 @@ async fn source_on(state: &AppState, board: Uuid, user: Uuid, source: ItemRef) -
         ItemKind::Diagram => Holder::Diagram(source.id),
         ItemKind::Slides => Holder::Presentation(source.id),
         ItemKind::Deck => Holder::Deck(source.id),
+        ItemKind::Latex => Holder::LatexDoc(source.id),
     };
     ensure_in(state, board, user, holder, None).await?;
     Ok(found)

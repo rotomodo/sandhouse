@@ -62,6 +62,8 @@ pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Sp
                       WHEN 'slides' THEN (SELECT count(*) FROM presentations p
                                           WHERE p.space_id = s.id AND p.trashed_at IS NULL)
                       WHEN 'app' THEN (SELECT count(*) FROM space_apps a WHERE a.space_id = s.id)
+                      WHEN 'latex' THEN (SELECT count(*) FROM latex_docs l
+                                         WHERE l.space_id = s.id AND l.trashed_at IS NULL)
                       ELSE (SELECT count(*) FROM board_pages p WHERE p.space_id = s.id AND p.trashed_at IS NULL)
                   END AS "count!"
            FROM spaces s
@@ -273,6 +275,8 @@ pub enum Holder {
     Card(Uuid),
     Diagram(Uuid),
     Presentation(Uuid),
+    /// A LaTeX document.
+    LatexDoc(Uuid),
 }
 
 /// How `viewer` sees the space holding a thing (`sight`).
@@ -377,6 +381,16 @@ async fn space_of(db: &PgPool, board: Uuid, thing: Holder) -> sqlx::Result<Optio
             sqlx::query_scalar!(
                 "SELECT s.id FROM presentations p JOIN spaces s ON s.id = p.space_id
                  WHERE p.board_id = $1 AND p.id = $2",
+                board,
+                id,
+            )
+            .fetch_optional(db)
+            .await?
+        }
+        Holder::LatexDoc(id) => {
+            sqlx::query_scalar!(
+                "SELECT s.id FROM latex_docs d JOIN spaces s ON s.id = d.space_id
+                 WHERE d.board_id = $1 AND d.id = $2",
                 board,
                 id,
             )

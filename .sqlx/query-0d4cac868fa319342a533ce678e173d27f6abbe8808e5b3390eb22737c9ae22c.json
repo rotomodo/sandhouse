@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.kind AS \"kind: PostKind\", p.title, p.body, p.looking_for, p.updated_at,\n                  e.content_hash AS \"content_hash?\"\n           FROM posts p\n           LEFT JOIN post_embeddings e ON e.post_id = p.id AND e.model = $1\n           WHERE e.post_id IS NULL OR e.source_version < p.updated_at\n           ORDER BY p.updated_at\n           LIMIT $2",
+  "query": "SELECT p.id, p.kind AS \"kind: PostKind\", p.title, p.body, p.looking_for, p.updated_at,\n                  e.content_hash AS \"content_hash?\"\n           FROM posts p\n           LEFT JOIN post_embeddings e ON e.post_id = p.id AND e.model = $1\n           WHERE p.id = ANY($2)",
   "describe": {
     "columns": [
       {
@@ -63,7 +63,7 @@
     "parameters": {
       "Left": [
         "Text",
-        "Int8"
+        "UuidArray"
       ]
     },
     "nullable": [
@@ -73,8 +73,8 @@
       false,
       false,
       false,
-      false
+      true
     ]
   },
-  "hash": "82935923e1e422f79b33fc90f1097fd41fc8b6cc9cfa6bb10fb311ed74c04991"
+  "hash": "0d4cac868fa319342a533ce678e173d27f6abbe8808e5b3390eb22737c9ae22c"
 }

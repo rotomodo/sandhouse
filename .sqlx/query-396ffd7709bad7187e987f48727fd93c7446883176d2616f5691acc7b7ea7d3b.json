@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT number, centroid FROM board_clusters WHERE model = $1 AND number > 0 ORDER BY number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 1,
+        "name": "centroid",
+        "type_info": "Float4Array"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "396ffd7709bad7187e987f48727fd93c7446883176d2616f5691acc7b7ea7d3b"
+}

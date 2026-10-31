@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE latex_docs SET main_file = $2\n         WHERE id = $1 AND EXISTS (SELECT 1 FROM latex_files WHERE doc_id = $1 AND path = $2 AND body IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bea8c0f39df5b52e11cc2277bc37eedd42e38dfc4fa1c0fed78c6ad630cbede7"
+}

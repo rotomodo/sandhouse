@@ -32,6 +32,7 @@ pub(crate) fn kind_icon(kind: ItemKind) -> &'static [&'static str] {
         ItemKind::Diagram => icon::DIAGRAM,
         ItemKind::Slides => icon::SLIDES,
         ItemKind::Deck => icon::DECK,
+        ItemKind::Latex => icon::LATEX,
     }
 }
 
@@ -110,6 +111,15 @@ fn Shown(links: LinkSource, target: LinkTarget, preview: Option<Preview>) -> Ele
                         }
                         p { class: "item-embed-facts",
                             span { if cards == 1 { "1 card" } else { "{cards} cards" } }
+                        }
+                    },
+                    Some(Preview::Latex { excerpt, files, compiled }) => rsx! {
+                        if !excerpt.is_empty() {
+                            p { class: "item-embed-excerpt", "{excerpt}" }
+                        }
+                        p { class: "item-embed-facts",
+                            span { if files == 1 { "1 file" } else { "{files} files" } }
+                            span { if compiled { "Has a PDF" } else { "Not compiled yet" } }
                         }
                     },
                 }

@@ -32,6 +32,12 @@ pub fn post(kind: PostKind, title: &str, looking_for: &[String], body: &str) -> 
     document(title, &text)
 }
 
+/// A board: its name and what it's for, to find boards like it
+/// (`space_order`).
+pub fn board(name: &str, description: &str) -> String {
+    document(name, description)
+}
+
 /// One of a person's open posts, as it goes into their profile text.
 pub struct OwnPost {
     pub title: String,

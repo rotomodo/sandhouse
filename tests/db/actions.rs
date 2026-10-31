@@ -45,6 +45,8 @@ pub(crate) fn state(pool: &PgPool) -> AppState {
         secure_cookies: false,
         link_icons: IconClient::new().unwrap(),
         pdf: PdfClient::from_env().unwrap(),
+        latex: backend::latex::LatexClient::from_env().unwrap(),
+        citations: backend::citations::CitationClient::new().unwrap(),
         embedder: None,
         voice: Default::default(),
         presenting: Default::default(),

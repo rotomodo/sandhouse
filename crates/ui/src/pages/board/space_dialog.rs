@@ -20,7 +20,7 @@ use super::{
 };
 use models::{
     board::Permission,
-    space::{EMOJI_CHOICES, Space, SpaceKind, Visibility, clean_emoji},
+    space::{EMOJI_CHOICES, MENU_KINDS, Space, SpaceKind, Visibility, clean_emoji},
 };
 use crate::{
     Route,
@@ -69,6 +69,18 @@ pub(super) async fn trash(ctx: BoardCtx, id: Uuid, open: Route) -> Result<(), St
     Ok(())
 }
 
+/// The new space menu's kinds: the first `MENU_KINDS` of `order` (the
+/// board's), and the others in `ALL`'s order. `ALL`'s order throughout if
+/// `order` is empty or leaves some out.
+fn kinds_for_menu(order: &[SpaceKind]) -> (Vec<SpaceKind>, Vec<SpaceKind>) {
+    let mut ranked: Vec<SpaceKind> = order.iter().copied().filter(|kind| SpaceKind::ALL.contains(kind)).collect();
+    ranked.dedup();
+    ranked.extend(SpaceKind::ALL.iter().copied().filter(|kind| !order.contains(kind)));
+    let top: Vec<SpaceKind> = ranked.iter().copied().take(MENU_KINDS).collect();
+    let rest = SpaceKind::ALL.iter().copied().filter(|kind| !top.contains(kind)).collect();
+    (top, rest)
+}
+
 #[component]
 pub(super) fn SpaceDialog() -> Element {
     let ctx = use_board();
@@ -87,14 +99,21 @@ fn SpaceForm(space: Option<Space>) -> Element {
     let ctx = use_board();
     let route = use_route::<Route>();
     let editing = space.clone();
-    let mut kind = use_signal(|| space.as_ref().map_or(SpaceKind::Pages, |space| space.kind));
+    // The kinds, those this board most likely wants first (see
+    // `backend::space_order`): the first `MENU_KINDS`, then the rest behind
+    // "More", in their usual order. Taken as the dialog opens, so they don't
+    // move about while it's open.
+    let (top, rest) = use_hook(|| kinds_for_menu(&ctx.nav.peek().space_order));
+    let mut more = use_signal(|| false);
+    let mut kind = use_signal(|| space.as_ref().map_or(top[0], |space| space.kind));
     // A new space starts named after its kind, so nobody has to think of a
     // title; picking another kind renames it too, until they type their own.
     let default_title = move |kind: SpaceKind| kind.default_title(&ctx.nav.peek().spaces);
     let mut title = use_signal(|| match &space {
         Some(space) => space.title.clone(),
-        None => default_title(SpaceKind::Pages),
+        None => default_title(top[0]),
     });
+    let shown: Vec<SpaceKind> = if more() { top.iter().chain(&rest).copied().collect() } else { top.clone() };
     let mut emoji = use_signal(|| space.as_ref().and_then(|space| space.emoji.clone()));
     // Who sees it. A new one starts private for members whose role can't
     // add shared spaces, since that's all they can add.
@@ -221,7 +240,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
             if editing.is_none() {
                 p { class: "space-form-label", id: "space-kind-label", "What's it for?" }
                 div { class: "space-kinds", role: "radiogroup", "aria-labelledby": "space-kind-label",
-                    for option in SpaceKind::ALL {
+                    for option in shown {
                         button {
                             key: "{option.slug()}",
                             class: if kind() == option { "space-kind space-kind-on" } else { "space-kind" },
@@ -241,6 +260,15 @@ fn SpaceForm(space: Option<Space>) -> Element {
                                 span { "{option.description()}" }
                             }
                         }
+                    }
+                }
+                if !rest.is_empty() {
+                    button {
+                        class: "wk-text-button space-kinds-more",
+                        r#type: "button",
+                        "aria-expanded": more(),
+                        onclick: move |_| more.toggle(),
+                        if more() { "Fewer kinds" } else { "More kinds ({rest.len()})" }
                     }
                 }
             }
@@ -463,5 +491,27 @@ fn capitalized(text: &str) -> String {
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_leads_with_the_boards_order_and_keeps_the_rest_in_theirs() {
+        let order = [SpaceKind::Latex, SpaceKind::Study, SpaceKind::Slides, SpaceKind::Pages, SpaceKind::Todo];
+        let (top, rest) = kinds_for_menu(&order);
+        assert_eq!(top, [SpaceKind::Latex, SpaceKind::Study, SpaceKind::Slides, SpaceKind::Pages]);
+        let usual: Vec<SpaceKind> = SpaceKind::ALL.iter().copied().filter(|kind| !top.contains(kind)).collect();
+        assert_eq!(rest, usual);
+        assert_eq!(top.len() + rest.len(), SpaceKind::ALL.len());
+    }
+
+    #[test]
+    fn without_an_order_its_the_usual_one() {
+        let (top, rest) = kinds_for_menu(&[]);
+        assert_eq!(top, SpaceKind::ALL[..MENU_KINDS]);
+        assert_eq!(rest, SpaceKind::ALL[MENU_KINDS..]);
     }
 }

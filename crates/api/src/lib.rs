@@ -30,6 +30,7 @@ pub mod gateway;
 pub mod images;
 pub mod inbox;
 pub mod items;
+pub mod latex;
 pub mod meetings;
 pub mod oauth;
 pub mod onboarding;

@@ -1,11 +1,33 @@
-# LaTeX compiling
+# LaTeX spaces
 
 LaTeX spaces are where people write research papers together: each
 document is a small project of files (`main.tex`, chapters, a `.bib`,
 figures, a journal's `.cls`), edited beside its compiled PDF. This guide
-covers the part that turns those files into a PDF: the LaTeX service,
-`crates/latex` (`ant-latex`). The space itself (editor, PDF pane,
-citations) isn't built yet; see "What's next" below.
+covers the space in the app (documents, files, the editor, the library of
+references) and the part that turns the files into a PDF: the LaTeX
+service, `crates/latex` (`ant-latex`).
+
+## The space in the app
+
+| Piece | Where |
+|---|---|
+| Tables | `migrations/20261111000002_latex.sql`: `latex_docs` (a document: title, main file, position, trash), `latex_files` (path, `body` text or `data` bytes, `version`), `latex_file_docs` and `latex_file_edits` (text files' shared documents, as `page_docs`), `latex_builds` (each document's last compile: PDF and `BuildResult`), `latex_refs` (each space's library). Documents are in the `items` view as `latex`. |
+| Wire types | `models::latex`: `LatexDoc`, `LatexFile`, `Build`, `LatexRef`, `FoundRef`, the limits (`MAX_FILES`, `MAX_UPLOAD`, `MAX_TEXT_FILE`, `MAX_PROJECT_BYTES`, `MAX_REFS`), `check_path` (shared with the service), `STARTER` (a new document's `main.tex`) and `excerpt` (what an embed shows). |
+| Queries | `db::latex` (documents, files, builds, the library, the trash) and `db::latex_docs` (editing text files together). |
+| Rules | `actions::latex`: who may do what (seeing the space reads; `Edit` writes files, compiles and changes the library; `Delete` trashes), the path and size checks, the rate limits on compiles and lookups, and compiling. |
+| Compiling | `backend::latex::LatexClient` posts to `LATEX_URL`; `actions::latex::compile` sends every file, plus the space's library as `references.bib` unless the document has its own, and keeps the outcome as the document's last build. |
+| References | `backend::citations`: DOIs from Crossref, arXiv ids from arXiv's API, anything else searched on OpenAlex, all made into BibTeX; pasted BibTeX is read with the `biblatex` crate. Keys come from author, year and title (`vaswani2017attention`). |
+| App | `api::latex` (server functions), `backend::routes::latex` (the PDF and raw files), MCP's `tools/latex.rs`. |
+| UI | `crates/ui/src/pages/board/latex/`: `mod.rs` (the space's documents), `doc.rs` (a document: files, editor, PDF, problems), `refs.rs` (the library), `bridge.js` (between Rust and the JavaScript). |
+| Editor and PDF viewer | CodeMirror 6 and pdf.js, bundled from `crates/ui/js/latex/` into `crates/ui/assets/latex/` (committed, so building the app needs no Node). `npm ci && npm run build` there after changing them; see its README. |
+
+Text files are edited live by everyone with the document open, the way
+pages are; see [Editing together](co-editing.md#latex-files). Pictures,
+fonts and other binary files are uploaded and replaced whole. A
+document's main file is the one compiled; it can't be deleted, and
+renaming it keeps it the main file.
+
+LaTeX spaces are never public, and their documents have no public page.
 
 ## How it fits together
 
@@ -19,8 +41,8 @@ app ──POST {LATEX_URL}/compile (CompileRequest: files)──▶ ant-latex
 
 - **The request**: `models::latex::CompileRequest`: the main file and
   every file of the document (text, or base64 for figures), and whether to
-  make SyncTeX data or stop at the first error. The app will check who may
-  read the document and send it all; the service keeps nothing between
+  make SyncTeX data or stop at the first error. The app checks who may
+  compile the document and sends it all; the service keeps nothing between
   compiles.
 - **The answer**: `models::latex::CompileResult`: a status (`success`,
   `failed`, `too_big`, `invalid`), the PDF (base64; often there is one
@@ -127,24 +149,13 @@ prints the `CompileResult`. For example:
 
 ## What's next
 
-In the order the plan has them (the System Design space on the SandHouse
-board, diagrams 1–4), building on co-editing and item links:
-
-1. **The app's side**: `backend::latex` calling `LATEX_URL`, a route that
-   checks access and compiles a document's current files, and a new
-   space kind with its tables (documents, files) — see
-   [Board spaces and roles](spaces-and-roles.md) and
-   [Model changes](model-changes.md).
-2. **The editor**: CodeMirror 6 with LaTeX highlighting, the file tree,
-   the PDF pane (pdf.js), diagnostics in the gutter, SyncTeX jumps.
-3. **Citations**: a reference library per board or space, adding papers
-   by DOI, arXiv or search (OpenAlex, Semantic Scholar, Crossref), `\cite{`
-   completion and hover cards, and the `.bib` written into each compile's
-   files. hayagriva / biblatex (already in `Cargo.lock` through Typst)
-   can share it with `[@key]` in pages and the PDF export.
-4. **Co-editing** of the files through the yrs engine.
-
-Things the service doesn't do yet: biblatex with `biber` (BibTeX styles
-and `biblatex` with `backend=bibtex` work), `.blg` warnings in the
-diagnostics, caching between compiles of the same document, and a CI job
-for the image.
+- **SyncTeX**: clicking in the PDF to go to the source, and the other way.
+  The service can already make the data (`synctex: true`).
+- **Where others are**: their cursors and selections in the editor.
+- **`[@key]` in pages**: citing a LaTeX space's library from Markdown, with
+  hayagriva formatting the references (and in the PDF export).
+- **A whole-project download** (a zip), and copying a document.
+- The service itself doesn't do biblatex with `biber` yet (BibTeX styles
+  and `biblatex` with `backend=bibtex` work), `.blg` warnings in the
+  diagnostics, caching between compiles of the same document, or a CI job
+  for the image.

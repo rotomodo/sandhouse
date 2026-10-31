@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE latex_files SET path = $3, updated_by = $4\n         WHERE doc_id = $1 AND path = $2\n           AND NOT EXISTS (SELECT 1 FROM latex_files WHERE doc_id = $1 AND path = $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0fb79ccdb9fd968533ea8964e6048a6bb35a88a66b3bed404960feda9bfb5237"
+}

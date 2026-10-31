@@ -27,7 +27,8 @@
                 "study",
                 "diagram",
                 "slides",
-                "app"
+                "app",
+                "latex"
               ]
             }
           }

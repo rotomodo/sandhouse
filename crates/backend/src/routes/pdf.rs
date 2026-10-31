@@ -154,7 +154,7 @@ fn refused(err: ActionError) -> ApiError {
 
 /// `Content-Disposition` for a download named after the page: plain ASCII
 /// for old clients, the title itself (`filename*`, RFC 6266) for the rest.
-fn attachment(title: &str) -> String {
+pub(super) fn attachment(title: &str) -> String {
     let name: String = title
         .chars()
         .map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { ' ' } else { c })

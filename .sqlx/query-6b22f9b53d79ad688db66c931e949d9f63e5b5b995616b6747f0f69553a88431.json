@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(sum(COALESCE(octet_length(body), octet_length(data), 0)), 0)::bigint AS \"size!\"\n           FROM latex_files WHERE doc_id = $1 AND path IS DISTINCT FROM $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "size!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6b22f9b53d79ad688db66c931e949d9f63e5b5b995616b6747f0f69553a88431"
+}

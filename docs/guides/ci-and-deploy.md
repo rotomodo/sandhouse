@@ -107,13 +107,17 @@ share the work:
 
 - **Cookies**: give every copy the same `COOKIE_KEY`, or a Google sign-in
   that starts on one fails on another.
-- **Background jobs** (embeddings, meeting reminders, pruning;
-  `backend::jobs`) run in one process at a time, whichever holds a postgres
-  advisory lock; another takes over if it stops. The image carries
-  `/app/ant-worker` (`crates/worker`), which runs only the jobs; prod starts
-  the apps with `JOBS=off` so the embedding model's batches stay off the
-  copies answering requests. The worker needs only `DATABASE_URL`, and
-  serves nothing, so its container turns the image's healthcheck off.
+- **Background jobs** (`backend::jobs`; see
+  [Background jobs](background-jobs.md)): embedding runs from a queue in
+  every process taking part, side by side, so more workers embed faster;
+  the rest (reminders, clustering, pruning) run in one process at a time,
+  whichever holds a postgres advisory lock; another takes over if it
+  stops. The image carries `/app/ant-worker` (`crates/worker`), which runs
+  only the jobs; prod starts the apps with `JOBS=off` so the embedding
+  model's batches stay off the copies answering requests. Scale embedding
+  with more worker containers, or `EMBED_SESSIONS` per container. The
+  worker needs only `DATABASE_URL` (and the model), and serves nothing, so
+  its container turns the image's healthcheck off.
 - **PDF export** goes through one `ant-pdf` container (command
   `/app/ant-pdf`), which every copy reaches at `PDF_URL`. It keeps
   nothing, so it can restart any time; give it its own healthcheck,
@@ -155,6 +159,7 @@ Environment (`build/dev/env/.env.example` explains each one):
 |---|---|---|
 | `DATABASE_URL` | Yes | `postgres://user:pass@db:5432/ant` |
 | `COOKIE_KEY` | Yes | At least 32 random bytes (`openssl rand -base64 48`), the same on every copy and kept across deploys: it encrypts the cookie that carries a Google sign-in across the round trip. Without it each process makes its own and logs a warning, which only works with a single copy and interrupts sign-ins in flight on a restart |
+| `EMBED_SESSIONS` | No | Copies of the embedding model a process loads, each embedding one batch at a time (default 1; each a few hundred MB). Keep it times `EMBED_THREADS` (default 2) within the cores |
 | `JOBS` | No | `off` keeps this process from running the background jobs (another copy, or `ant-worker`, must). On by default; prod turns it off on the apps |
 | `PDF_URL` | For PDF export | Where the apps reach the PDF service, e.g. `http://pdf:8090`. Without it, exporting answers that it isn't set up. The service itself takes `PDF_ADDR` (default `0.0.0.0:8090`) and `PDF_JOBS` (pages laid out at a time, default 2) |
 | `PUBLIC_URL` | Yes | Where browsers reach the site, `https://…`. It sets `Secure` cookies, the links in emails, and the OAuth issuer and MCP address clients are told (no trailing path; a trailing `/` is dropped) |

@@ -72,6 +72,8 @@ services:
       EMBED_MODEL_DIR: /models/embeddinggemma-300m
       # The PDF service below, for "Export to PDF".
       PDF_URL: http://pdf:8090
+      # The LaTeX service below, for compiling LaTeX spaces' documents.
+      LATEX_URL: http://latex:8091
     # No `ports:` on purpose — reachable only through nginx.
     expose:
       - "6353"
@@ -191,7 +193,48 @@ services:
     networks:
       - ant_dev_default
 
-  # Dev SMTP server: accepts every email the app sends and keeps it in a web
+  # The background jobs (crates/worker, `ant-worker`), as prod runs them:
+  # embedding from the queue, reminders, the new space menu's clusters,
+  # pruning. The app still takes part too (no JOBS=off here), so dev works
+  # without this; with both up, they share the embedding queue and one of
+  # them runs the rest. Built from the mounted source with the app's image.
+  # After changing the backend's jobs, `./start.sh -r worker`.
+  worker:
+    image: ant/app:dev
+    container_name: ant_dev_worker
+    restart: unless-stopped
+    entrypoint: ["cargo", "run", "--locked", "-p", "ant-worker"]
+    depends_on:
+      # Its migrations applied and the model downloaded, by the app's
+      # entrypoint.
+      app:
+        condition: service_healthy
+    env_file:
+      - env/.env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-ant}:${POSTGRES_PASSWORD:-ant}@db:5432/${POSTGRES_DB:-ant}
+      RUST_LOG: ${WORKER_RUST_LOG:-ant=debug,info}
+      EMBED_MODEL_DIR: /models/embeddinggemma-300m
+      # Copies of the model embedding at once, and threads each.
+      EMBED_SESSIONS: ${EMBED_SESSIONS:-1}
+      EMBED_THREADS: ${EMBED_THREADS:-2}
+      # Its own build dir, so it never waits on dx's.
+      CARGO_TARGET_DIR: /worker-target
+    volumes:
+      - ../../Cargo.toml:/app/Cargo.toml:ro
+      - ../../Cargo.lock:/app/Cargo.lock:ro
+      - ../../src:/app/src:ro
+      - ../../crates:/app/crates:ro
+      # Embedded at compile time (sqlx::migrate!), and the queries' cache.
+      - ../../migrations:/app/migrations:ro
+      - ../../.sqlx:/app/.sqlx:ro
+      - ../../models:/models:ro
+      - worker_target:/worker-target
+      - cargo_registry:/usr/local/cargo/registry
+    networks:
+      - ant_dev_default
+
+
   # inbox instead of delivering it, so sign-ups work with any made-up address.
   mailpit:
     image: axllent/mailpit:v1.31
@@ -234,6 +277,7 @@ volumes:
   cargo_target:
   pdf_target:
   latex_target:
+  worker_target:
   # Tectonic, the TeX bundle and its format cache (build/dev/fetch-tex.sh).
   tex:
   cargo_registry:

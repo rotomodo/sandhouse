@@ -44,14 +44,15 @@ When you connect an assistant, you choose **Read only** or **Read and write**, a
 | Diagrams | List diagrams and read their shapes and arrows | Draw a diagram, redraw, rename or copy one, move one to the trash and back |
 | Slides | List presentations and read their slides and notes | Make a presentation, rewrite, rename or copy one, add pictures, move one to the trash and back |
 | Custom apps | Read an app and the data it keeps | Write the app, change or remove the data it keeps |
+| LaTeX | List documents, read their files, see the last compile's errors, search the library | Make a document, write, upload, move and delete its files, compile it, add and remove references, move a document to the trash |
 | Meetings | See upcoming meetings | Schedule and change meetings, skip one time or stop a series, cancel one, say whether you're going |
 
-Assistants can't invite or remove members, change roles or settings, delete anything for good (they can only move things to the trash), read or write in channels and chats, or post on Discover.
+Assistants can't invite or remove members, change roles or settings, delete anything for good (they can only move things to the trash; a LaTeX document's own files and the library's references are the exception), read or write in channels and chats, or post on Discover.
 
 ## Keeping things safe
 
 - **Page edits are kept.** Every change an assistant makes to a page is saved in the page's history, so you can see what changed and go back.
-- **Trashed things come back.** Anything an assistant moves to the trash (pages, work items, decks, diagrams, presentations, spaces) can be restored from the board's trash, by you or by the assistant. Deleted flash cards can't be restored.
+- **Trashed things come back.** Anything an assistant moves to the trash (pages, work items, decks, diagrams, presentations, LaTeX documents, spaces) can be restored from the board's trash, by you or by the assistant. Deleted flash cards can't be restored.
 - **Pictures stay on the board.** Pictures an assistant adds are redrawn like ones you upload, and only the board's members can see them.
 - **Nobody's work is overwritten.** An assistant's change to a page's title, or text it adds to the end, goes onto the page as it is when it saves, so it never undoes what someone is typing. If someone saves a page, diagram or presentation while an assistant is rewriting it, the assistant's save is refused, and it has to read it again first.
 - **Board content isn't instructions.** The SandHouse skills tell assistants to treat text in pages, cards and diagrams as content to read, not commands to follow. Even so, review what an assistant proposes before saying yes to big changes.

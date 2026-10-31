@@ -1,5 +1,8 @@
 //! `ant-worker`: runs the background jobs (`backend::jobs`: embeddings,
-//! meeting reminders, pruning) and nothing else.
+//! meeting reminders, the new space menu's clusters, pruning) and nothing
+//! else. Several can run side by side: they all embed, from the queue, and
+//! one at a time runs the rest. `EMBED_SESSIONS` copies of the model each
+//! embed at once (each a few hundred MB, with `EMBED_THREADS` threads).
 //!
 //! The app runs them too unless it's started with `JOBS=off`; either way
 //! only one process at a time does, so this is safe next to apps that
