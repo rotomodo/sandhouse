@@ -75,6 +75,7 @@ pub struct Edit {
     pub select: (usize, usize),
 }
 
+#[cfg(test)]
 impl Edit {
     pub fn apply(&self, text: &str) -> String {
         format!("{}{}{}", &text[..self.start], self.insert, &text[self.end..])

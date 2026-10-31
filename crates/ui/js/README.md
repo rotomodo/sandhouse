@@ -14,9 +14,10 @@ the app needs no Node), sharing one set of CodeMirror packages:
 - `latex/pdf.worker.js`: pdfjs-dist's worker, copied as-is; pass its URL as
   `workerUrl`.
 - `src/markdown/editor.js` → `markdown/editor.js`: `mountMarkdown(parent,
-  options)`, the Markdown editor for pages (`components::editor::code`):
-  CodeMirror 6 with live preview, Obsidian style. The text stays Markdown,
-  shown styled, with its marks hidden but where the cursor is. Equations,
+  options)`, the Markdown editor for pages, work item descriptions and
+  flash cards (`components::editor::code`): CodeMirror 6 with live
+  preview, Obsidian style. The text stays Markdown, shown styled, with its
+  marks hidden but where the cursor is. Equations,
   pictures and links to things on the board show as the app renders them;
   tables are a grid (`src/markdown/table.js`) whose menu's changes the app
   makes (`components::editor::table`). Its menus (`src/markdown/menu.js`:

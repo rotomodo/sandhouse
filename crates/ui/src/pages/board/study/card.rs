@@ -1,7 +1,8 @@
 //! What a flash card holds, shown and written. Each side is Markdown
 //! (`components::Markdown`: lists, code, equations, and pictures), written
-//! in the same live editor as pages (`components::editor::LiveEditor`,
-//! rendered as you type), and may have a drawing too, made with the
+//! in the same editor as pages (`components::editor::LiveEditor`, styled
+//! as it's typed; Ctrl+Enter is left to the popup, to save), and may have
+//! a drawing too, made with the
 //! diagram editor (`diagram::DiagramCanvas`).
 //!
 //! - `CardSide`: one side, as the deck's tiles, studying and quizzes show
@@ -115,8 +116,7 @@ fn use_draft(text: &str, diagram: Option<DiagramDoc>) -> Draft {
         drawing: use_diagram_state(|| diagram.unwrap_or_default()),
         drawn: use_signal(|| drawn),
         version: use_signal(|| 0),
-        // Ready to type in from the start.
-        start: use_signal(|| 1),
+        start: use_signal(|| 0),
         uid: use_hook(Uuid::new_v4),
     }
 }
@@ -231,7 +231,12 @@ pub(super) fn CardDialog(deck: Uuid, card: Option<Card>, on_saved: EventHandler<
                     let modifiers = event.modifiers();
                     if event.key() == Key::Enter && (modifiers.ctrl() || modifiers.meta()) {
                         event.prevent_default();
-                        save(false);
+                        // The editor sends what was just typed as this
+                        // comes; it lands first.
+                        spawn(async move {
+                            crate::sleep(30).await;
+                            save(false);
+                        });
                     }
                 },
                 header { class: "st-modal-head",
@@ -308,6 +313,7 @@ pub(super) fn CardDialog(deck: Uuid, card: Option<Card>, on_saved: EventHandler<
                                 source: side.text.read().clone(),
                                 editable: true,
                                 start: side.start,
+                                autofocus: true,
                                 on_change: move |text: String| {
                                     let mut t = side.text;
                                     t.set(text);

@@ -1,14 +1,10 @@
-//! The CodeMirror Markdown editor, Obsidian style: the text stays Markdown,
-//! shown styled as it's typed, with its marks (`## `, `**`, a link's URL)
-//! hidden but where the cursor is. It's replacing the block editor
-//! (`Editing`) a stage at a time; until it does everything that one does,
-//! it's off unless switched on (`use_code_editor`, `set_code_editor`).
+//! The editor (see the module above): CodeMirror with live preview.
 //!
 //! The editor itself is JavaScript (`crates/ui/js/src/markdown/`, bundled
 //! into `assets/markdown/`), run through `cm_bridge.js`. This side owns the
-//! text, and takes the same props as `LiveEditor`, with the same promise
-//! about outside changes (`on_shown`): one that comes while there's typing
-//! it hasn't heard yet waits for it.
+//! text, and takes `LiveEditor`'s props, with its promise about outside
+//! changes (`on_shown`): one that comes while there's typing it hasn't
+//! heard yet waits for it.
 //!
 //! Equations, pictures and links to other things on the board show in the
 //! editor as this side renders them (`render_piece`), with the same
@@ -21,9 +17,8 @@
 //! moved or deleted, sorting, a checkbox column) are `table::TableOp`s,
 //! done here on the table's Markdown (`table_op`), which goes back.
 //!
-//! Its menus (`/` commands, emoji, the link picker, formatting) list and
-//! do what the block editor's do, worked out here (`menus`) for the
-//! editor to show and make. `/image` uploads the file picked here, and
+//! Its menus (`/` commands, emoji, the link picker, formatting) are
+//! worked out here (`menus`) for the editor to show and make. `/image` uploads the file picked here, and
 //! the editor puts the picture in where the command was.
 
 mod menus;
@@ -33,7 +28,7 @@ use serde::{Deserialize, Serialize};
 
 use self::menus::{Edit, Kind, Menu, Offers, Place};
 use super::{
-    LINK_SEARCH_MS, MAX_LINK_SEARCH, PLACEHOLDER, emoji,
+    PLACEHOLDER, emoji,
     format::Format,
     table::{TABLE_OPS, Table, TableOp},
 };
@@ -52,8 +47,10 @@ const BRIDGE: &str = include_str!("cm_bridge.js");
 // it changes: after `npm run build` in `crates/ui/js`, it serves the new
 // bundle from its next rebuild (a change to Rust code, or a restart).
 const MODULES: Asset = asset!("/assets/markdown", AssetOptions::folder());
-/// Where the switch is kept, on this device.
-const SWITCH_KEY: &str = "sandhouse.code-editor";
+/// How long typing in the link picker pauses before it searches, in
+/// milliseconds; and the longest search it keeps open for.
+const LINK_SEARCH_MS: u32 = 150;
+const MAX_LINK_SEARCH: usize = 80;
 
 /// What the bridge is told.
 #[derive(Serialize)]
@@ -170,37 +167,6 @@ enum FromJs {
     },
 }
 
-/// Whether this device uses this editor: `None` until it's been read from
-/// the browser's storage.
-static SWITCH: GlobalSignal<Option<bool>> = Signal::global(|| None);
-
-/// Whether to use this editor rather than the block one. Off on the server
-/// and until the browser says.
-pub fn use_code_editor() -> bool {
-    use_effect(|| {
-        if SWITCH.peek().is_none() {
-            spawn(async {
-                let on = document::eval(&format!("return localStorage.getItem({SWITCH_KEY:?}) === '1'"))
-                    .join::<bool>()
-                    .await
-                    .unwrap_or(false);
-                *SWITCH.write() = Some(on);
-            });
-        }
-    });
-    SWITCH().unwrap_or(false)
-}
-
-/// Switches this editor on or off, on this device.
-pub fn set_code_editor(on: bool) {
-    let script = match on {
-        true => format!("localStorage.setItem({SWITCH_KEY:?}, '1')"),
-        false => format!("localStorage.removeItem({SWITCH_KEY:?})"),
-    };
-    document::eval(&script);
-    *SWITCH.write() = Some(on);
-}
-
 #[component]
 pub(super) fn CodeEditor(
     id: String,
@@ -209,6 +175,7 @@ pub(super) fn CodeEditor(
     on_leave: EventHandler<()>,
     wiki_links: Option<Vec<(String, String)>>,
     start: Option<Signal<u64>>,
+    autofocus: bool,
     on_shown: Option<EventHandler<String>>,
 ) -> Element {
     let mount = format!("{id}-cm");
@@ -319,9 +286,9 @@ pub(super) fn CodeEditor(
                         }
                         FromJs::Pick { seq, kind, index, place } => {
                             let edit = match kind {
-                                Kind::Slash => {
-                                    menus::commands(&place, offers).get(index).map(|c| menus::command_edit(&place, c))
-                                }
+                                Kind::Slash => menus::commands_at(&place, offers)
+                                    .get(index)
+                                    .map(|c| menus::command_edit(&place, c)),
                                 Kind::Emoji if place.query().ends_with(':') => menus::shortcode_edit(&place),
                                 Kind::Emoji => {
                                     emoji::find(place.query()).get(index).map(|found| menus::emoji_edit(&place, found))
@@ -390,12 +357,15 @@ pub(super) fn CodeEditor(
         }
     }));
 
-    // Enter in a page's title: to the top of the text. Counted from where
-    // it was when the editor opened.
+    // To the top of the text: on opening, with `autofocus`, and when
+    // `start` moves on from where it was then (Enter in a page's title).
+    // Not before it's ready: its box is hidden till then, and a hidden box
+    // can't take focus.
     let opened_at = use_hook(|| start.map(|start| *start.peek()));
     use_effect(move || {
-        if let (Some(start), Some(opened_at)) = (start, opened_at)
-            && start() != opened_at
+        let bumped = matches!((start, opened_at), (Some(start), Some(at)) if start() != at);
+        if (autofocus || bumped)
+            && ready()
             && let Some(js) = *js.peek()
         {
             let _ = js.send(ToJs::Start);

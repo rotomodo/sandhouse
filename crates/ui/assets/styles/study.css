@@ -413,13 +413,14 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 .st-side-hint { margin-left: auto; font-size: 12px; color: var(--placeholder); }
 /* The side's text: the live editor, as on pages (editor.css), a size up. */
 .st-side-text { position: relative; flex: 1; min-height: 90px; padding: 20px 28px 28px; overflow: auto; cursor: text; }
-.st-side-text .le .markdown, .st-side-text .le-input, .st-side-text .le-placeholder { font-size: 18px; }
+.st-side-text .le { --le-size: 18px; }
+.st-side-text .le .markdown { font-size: var(--le-size); }
 .st-side-text .markdown img { max-height: calc(var(--st-card-h) * 0.6); }
 .st-side-count { position: absolute; right: 12px; bottom: 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .st-side-canvas { position: relative; flex: 0 0 62%; display: flex; border-top: 1px solid var(--border); }
 .st-side-canvas .dg-editor { flex: 1; }
 .st-modal-card-drawn .st-side-text { padding: 14px 24px 18px; }
-.st-modal-card-drawn .st-side-text .le .markdown, .st-modal-card-drawn .st-side-text .le-input { font-size: 16px; }
+.st-modal-card-drawn .st-side-text .le { --le-size: 16px; }
 
 .st-modal-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .st-modal-error { margin: 0 auto 0 0; font-size: 13px; }

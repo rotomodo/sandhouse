@@ -102,7 +102,7 @@ comes with the co-editing engine). PDFs print an embed as a link.
 | Server functions | `api::items` |
 | A page's link look-ups, through context | `ui::components::item_links` (`use_link_source`, `use_links_in`, `use_deck_links`, `use_slides_links`) |
 | Rendering | `ui::components::markdown` (`item_links`, `embed_marks`, `MarkdownHtml`), `ui::components::embed` |
-| `/link`, `/embed` | `ui::components::editor` (`MenuKind::Link`, `blocks::ITEM_LINK`, `ITEM_EMBED`) |
+| `/link`, `/embed` | `ui::components::editor` (`commands::ITEM_LINK`, `ITEM_EMBED`; the picker in `code::menus::link_menu`, `link_edit`) |
 | Addresses | `ui::item_route` / `item_path`, passed to the server as `Site::item` |
 | Public pages | `ui::pages::public_items`, `ui::pages::public_wiki` |
 | PDFs | `PdfRequest::item_links`, filled by `backend::routes::pdf`, written by `crates/pdf/src/markup.rs` |

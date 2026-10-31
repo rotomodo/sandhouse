@@ -81,13 +81,15 @@ same code runs in the browser, the apps and the server.
 ### The editor's side
 
 `page_sync::DocSync` holds two documents: **main**, with everything
-known, and **mirror**, what the editor shows. They differ while someone
-types in a block, because **the live editor doesn't take in text while a
-block's being typed in**: others' edits go into main, main's text is
-*offered* (passed as `source`), and the editor takes it when the block is
-left (`on_shown`). Typing is turned into edits against mirror, the text it
-was typed into, so it never undoes something the typist hadn't seen, and
-those edits go into main as well, which merges them.
+known, and **mirror**, what the editor shows. They differ between
+others' edits arriving and the editor showing them: main's text is
+*offered* (passed as `source`), and the editor (`components::editor::code`,
+its bridge `cm_bridge.js`) takes it in as the smallest change, so the
+cursor keeps its place, and says so (`on_shown`). If it has typing it
+hasn't sent yet, that goes first and the offer comes again. Typing is
+turned into edits against mirror, the text it was typed into, so it never
+undoes something the typist hadn't seen, and those edits go into main as
+well, which merges them.
 
 - Edits go out `PUSH_MS` after typing pauses, one send at a time,
   everything unconfirmed merged into one (`next_send`). Sending one

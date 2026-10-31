@@ -1,13 +1,15 @@
-//! A table block as a grid of cells, for editing it like a sheet: its
-//! Markdown read into rows, changed (a row added, a column gone…), and
-//! written back as plain Markdown, `| a | b |` a row.
+//! A table as a grid of cells: its Markdown read into rows, changed by
+//! the editor grid's menu (`TableOp`: a row added, a column gone…; the
+//! grid itself is `js/src/markdown/table.js`), and written back as plain
+//! Markdown, `| a | b |` a row.
 //!
 //! A cell's text is its inline Markdown (`**bold**` stays as typed), with
 //! the `\|` a cell needs for a literal `|` taken off here and put back on
 //! the way out, so the grid shows `|`.
 //!
-//! A cell that's just `[ ]` or `[x]` is a checkbox (`Check`): the editor
-//! and the renderer (`components::markdown`) show a box to tick. Sorting a
+//! A cell that's just `[ ]` or `[x]` is a checkbox (`Check`): the
+//! editor's grid shows a box to tick, and the renderer
+//! (`components::markdown`) one to read. Sorting a
 //! column (`Table::sort`) reorders the rows in the Markdown itself, so a
 //! sorted table reads sorted everywhere, public wikis included.
 
@@ -46,16 +48,6 @@ impl Align {
             Align::Right => "---:",
         }
     }
-
-    /// For the cell's `text-align`, `None` for the default.
-    pub fn css(self) -> Option<&'static str> {
-        match self {
-            Align::None => None,
-            Align::Left => Some("left"),
-            Align::Center => Some("center"),
-            Align::Right => Some("right"),
-        }
-    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -86,13 +78,6 @@ impl Check {
         match self {
             Check::Unchecked => "[ ]",
             Check::Checked => "[x]",
-        }
-    }
-
-    pub fn toggled(self) -> Check {
-        match self {
-            Check::Unchecked => Check::Checked,
-            Check::Checked => Check::Unchecked,
         }
     }
 }
@@ -149,17 +134,6 @@ impl Table {
         self.rows.is_empty() || self.align.is_empty()
     }
 
-    pub fn cell(&self, row: usize, col: usize) -> &str {
-        self.rows.get(row).and_then(|cells| cells.get(col)).map_or("", String::as_str)
-    }
-
-    /// Sets a cell's text, on one line (a cell can't hold a line break).
-    pub fn set(&mut self, row: usize, col: usize, text: &str) {
-        if let Some(cell) = self.rows.get_mut(row).and_then(|cells| cells.get_mut(col)) {
-            *cell = text.replace(['\r', '\n'], " ");
-        }
-    }
-
     /// An empty row at `at`; at 0 it's the new header, the old one moving
     /// down into the body. In the body, a checkbox column's cell starts as
     /// an empty box.
@@ -174,15 +148,6 @@ impl Table {
     /// Every body cell in `col` is a checkbox, and there's at least one.
     pub fn is_checkbox_column(&self, col: usize) -> bool {
         self.rows.len() > 1 && self.rows.iter().skip(1).all(|row| row.get(col).is_some_and(|cell| Check::of(cell).is_some()))
-    }
-
-    /// Ticks or unticks the checkbox at `row`, `col`, if it's one.
-    pub fn toggle(&mut self, row: usize, col: usize) -> bool {
-        let Some(check) = Check::of(self.cell(row, col)) else {
-            return false;
-        };
-        self.set(row, col, check.toggled().text());
-        true
     }
 
     /// Turns column `col`'s body into checkboxes: empty cells become empty
@@ -507,13 +472,6 @@ impl TableOp {
     }
 }
 
-/// Where row `row`'s line starts in the table's Markdown, for the cursor
-/// when it's shown as text (the `---` line is the second).
-pub fn row_start(text: &str, row: usize) -> usize {
-    let line = if row == 0 { 0 } else { row + 1 };
-    text.split_inclusive('\n').take(line).map(str::len).sum::<usize>().min(text.len())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -544,9 +502,9 @@ mod tests {
     #[test]
     fn pipes_in_cells_are_escaped() {
         let mut table = Table::parse("| a \\| b | c |\n| --- | --- |").unwrap();
-        assert_eq!(table.cell(0, 0), "a | b");
-        table.set(0, 1, "x|y\nz");
-        assert_eq!(table.to_markdown(), "| a \\| b | x\\|y z |\n| --- | --- |");
+        assert_eq!(table.rows[0][0], "a | b");
+        table.rows[0][1] = "x|y".into();
+        assert_eq!(table.to_markdown(), "| a \\| b | x\\|y |\n| --- | --- |");
     }
 
     #[test]
@@ -621,11 +579,8 @@ mod tests {
         table.checkbox_column(1);
         // What isn't yes or no is kept.
         assert_eq!(column(&table, 1), ["[x]", "[ ]", "maybe"]);
-        table.set(3, 1, "[ ]");
+        table.rows[3][1] = "[ ]".into();
         assert!(table.is_checkbox_column(1));
-        assert!(table.toggle(2, 1));
-        assert_eq!(table.cell(2, 1), "[x]");
-        assert!(!table.toggle(1, 0));
         // A new row gets a box in the checkbox column, but not a new header.
         table.insert_row(4);
         assert_eq!(table.rows[4], ["", "[ ]"]);
@@ -646,13 +601,5 @@ mod tests {
         // Already at the top: stays.
         assert_eq!(TableOp::MoveRowUp.apply(&mut table, 1, 0), Some((1, 0)));
         assert_eq!(column(&table, 0), ["1", "3", "2"]);
-    }
-
-    #[test]
-    fn rows_start_on_their_lines() {
-        let text = "| a |\n| --- |\n| 1 |\n| 2 |";
-        assert_eq!(&text[row_start(text, 0)..][..5], "| a |");
-        assert_eq!(&text[row_start(text, 1)..][..5], "| 1 |");
-        assert_eq!(&text[row_start(text, 2)..], "| 2 |");
     }
 }

@@ -43,7 +43,7 @@ use crate::{
     Route,
     components::{
         ErrorLine, LoadError, Loading, NotHere, PdfButton, ago, board_page_pdf, not_found,
-        editor::{LiveEditor, set_code_editor, use_code_editor},
+        editor::LiveEditor,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
         pictures::{PictureTarget, use_pictures},
@@ -758,9 +758,6 @@ fn PageEditor(page: Page) -> Element {
                         span { class: "wk-head-label", "Add subpage" }
                     }
                 }
-                if can_edit {
-                    EditorSwitch {}
-                }
                 PdfButton {
                     class: "wk-icon-button",
                     href: board_page_pdf(board, page_id),
@@ -876,29 +873,6 @@ fn PageEditor(page: Page) -> Element {
                     }
                 }
             }
-        }
-    }
-}
-
-/// The new editor (`components::editor::code`) on or off, on this device,
-/// while it's being built.
-#[component]
-fn EditorSwitch() -> Element {
-    let on = use_code_editor();
-    let title = if on {
-        "Using the new editor, which styles Markdown as you type. Click to go back to the current one."
-    } else {
-        "Try the new editor, which styles Markdown as you type (on this device)"
-    };
-    rsx! {
-        button {
-            class: if on { "button button-ghost button-small wk-head-button wk-head-on" } else { "button button-ghost button-small wk-head-button" },
-            r#type: "button",
-            title,
-            "aria-pressed": on,
-            onclick: move |_| set_code_editor(!on),
-            Icon { paths: icon::PENCIL, size: 14 }
-            span { class: "wk-head-label", "New editor" }
         }
     }
 }

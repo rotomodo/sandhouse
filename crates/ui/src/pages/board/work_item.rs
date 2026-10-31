@@ -1,7 +1,7 @@
 //! `/boards/<id>/items/<number>`: one work item, Plane's peek overview as a
 //! whole pane. Its title and description on the left, written in place
-//! (the description is Markdown, shown rendered; click it to type, in the
-//! live editor, `components::editor`), and its
+//! (the description is Markdown, styled as it's typed, in the editor
+//! pages use, `components::editor`), and its
 //! properties down the right: state, priority, who's on it, when it's due,
 //! and who added it when. On phones the properties go underneath.
 //!

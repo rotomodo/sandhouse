@@ -6,8 +6,9 @@
 //   `@`   put in by /link or /embed: things on the board to link to
 //   right-click on selected text: formatting
 // What each lists and what choosing does come from the app (`store.ask`,
-// answered by components/editor/code/menus.rs, the block editor's lists
-// and rules); this draws them, follows the typing, and makes the edits.
+// answered by components/editor/code/menus.rs, from the lists in
+// components/editor/); this draws them, follows the typing, and makes
+// the edits.
 //
 // A menu works on a target: the page's text (`docTarget`) or a cell
 // (`cellTarget`), each saying where things are and making edits its way.

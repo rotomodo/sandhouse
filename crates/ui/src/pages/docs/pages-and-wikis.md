@@ -4,16 +4,17 @@ Pages are for what should outlast the chat: notes, plans, meeting minutes, docs.
 
 Click **New page**. Use **Add subpage** (or **Add a page inside**) to put one page inside another. Drag pages in the side list to reorder or nest them.
 
-Pages are written in Markdown, but you don't need to know it. Each block shows formatted, and turns into its Markdown when you click it. Your changes save as you type: the page says **Saving…**, then **Saved**.
+Pages are written in Markdown, but you don't need to know it. What you type shows formatted as you type it: `## ` makes a heading, `**bold**` turns bold, and the marks stay hidden except where your cursor is, so you can still change them. Your changes save as you type: the page says **Saving…**, then **Saved**.
 
-- Type **/** (or click a block's **+**) for commands: headings, bulleted, numbered and to-do lists, quotes, code blocks, tables, dividers, equations and emoji.
+- Type **/** at the start of a line or after a space for commands: headings, bulleted, numbered and to-do lists, quotes, code blocks, tables, dividers, equations and emoji. Keep typing to narrow the list, and press Enter to pick.
 - Emoji: **/emoji** opens a list to search by name, or type a colon and a couple of letters, like `:ta`, and pick from what comes up. A whole shortcode closed with a colon, like `:tada:`, turns into 🎉 as you type it.
 - Select text and right-click to format it.
 - Shortcuts: Ctrl/Cmd+B for bold, I for italic, K for a link, E for an equation.
-- Enter starts a new block. Shift+Enter starts a new line in the same block.
-- Tables: **/table** makes one, and clicking a table opens it as a grid to type in, like a spreadsheet. Tab and Enter move between cells, the **+** on the right adds a column and the one below adds a row, and the handle at a row's left drags it somewhere else. The **▾** on a column's heading (or right-click on any cell) sorts the rows by that column, adds, moves or deletes rows and columns, or turns the column into checkboxes. **Edit as Markdown** in that menu shows the table's text instead.
+- Enter in a list starts the next item (with a fresh box in a to-do list). Enter on an empty item ends the list, or in a list inside another, steps out to the outer one.
+- To-do items show a box to tick, and equations, pictures and links show as they will when the page is read: click one to change it. Ctrl/Cmd+click follows a link.
+- Tables: **/table** makes one, and a table shows as a grid to type in, like a spreadsheet. Tab and Enter move between cells, the **+** on the right adds a column and the one below adds a row, and the handle at a row's left drags it somewhere else. The **▾** on a column's heading (or right-click on any cell) sorts the rows by that column, adds, moves or deletes rows and columns, or turns the column into checkboxes. **Edit as Markdown** in that menu shows the table's text instead.
 - **/** works in a table's cells too, for what fits in one: bold, italic, strikethrough, code, links, inline equations, emoji, and in an empty cell, a checkbox.
-- A cell that's just `[ ]` or `[x]` is a checkbox: tick it with a click, without opening the table. Handy for a reading list: a column of titles, one of authors, and one of checkboxes for what you've read, sorted however you like.
+- A cell that's just `[ ]` or `[x]` is a checkbox: tick it with a click. Handy for a reading list: a column of titles, one of authors, and one of checkboxes for what you've read, sorted however you like.
 - Sorting puts numbers in order by value and text A to Z (so "Part 2" comes before "Part 10"), with empty cells last. It changes the order the rows are saved in, so the table reads sorted everywhere, public wikis included.
 - Equations: `$E = mc^2$` in a line, or `$$…$$` on a line of its own.
 - Links to other things on the board: **/link** (or **Link to a page**) and start typing a name to find a page, wiki page, work item, diagram, deck or presentation. The link shows its title, and keeps up if it's renamed. **Web link** is for addresses elsewhere.
@@ -24,7 +25,7 @@ Each page's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move
 
 ## Edit together
 
-Several people can edit a page at once, even the same line, without losing each other's work. What you type goes out as you type, and others' typing shows up in your page as they make it. When you're typing in a block, their changes to it wait until you click out of it, and then everyone's words are there. What each of you wrote is in the page's history.
+Several people can edit a page at once, even the same line, without losing each other's work. What you type goes out as you type, and others' typing shows up in your page as they make it. Their changes land around your cursor without moving it. What each of you wrote is in the page's history.
 
 If you lose your connection, keep typing: the page says your changes are saved on this device, and sends them when it's back. Close the tab before then and they go the next time you open the page on that device.
 

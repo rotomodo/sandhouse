@@ -1,244 +1,10 @@
-/* The live Markdown editor (components::editor): blocks shown rendered,
-   the one being written in as its Markdown, a + beside each, and the
-   command and formatting menus. */
-.le { position: relative; }
-
-.le-block { position: relative; padding: 3px 0; }
-.le-block + .le-block { margin-top: 6px; }
-/* Headings get room above, as they would in one rendered page. */
-.le-block:not(:first-child):has(> .le-rendered > :is(h1, h2, h3):first-child, > .le-input-h1, > .le-input-h2, > .le-input-h3) { margin-top: 18px; }
-
-.le-rendered { cursor: text; min-height: 1.6em; }
-.le-rendered a, .le-rendered input { cursor: pointer; }
-.le-blank { min-height: 1.6em; }
-.le-placeholder { color: var(--placeholder); font-size: 15px; line-height: 1.6; }
-.le-defs { white-space: pre-wrap; font: 12px/1.6 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
-
-/* The block being written: its Markdown, on a faint ground so it's clear
-   which one is raw, sized like the rendered text so nothing jumps. */
-.le-input {
-  display: block;
-  width: calc(100% + 16px);
-  margin: -4px -8px;
-  padding: 4px 8px;
-  border: none;
-  border-radius: 6px;
-  outline: none;
-  resize: none;
-  overflow: hidden;
-  field-sizing: content;
-  background: var(--layer);
-  color: var(--text);
-  font: inherit;
-  font-size: 15px;
-  line-height: 1.6;
-  tab-size: 4;
-}
-.le-input::placeholder { color: var(--placeholder); opacity: 1; }
-.le-input-h1 { font-size: 1.75rem; font-weight: 700; line-height: 1.3; }
-.le-input-h2 { font-size: 1.5rem; font-weight: 700; line-height: 1.3; }
-.le-input-h3 { font-size: 1.375rem; font-weight: 700; line-height: 1.3; }
-.le-input-quote { color: var(--text-2); }
-.le-input-code, .le-input-math, .le-input-table { font: 13.5px/1.6 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
-
-/* The + to the left of the block under the pointer (or being written). */
-.le-plus {
-  position: absolute;
-  left: -30px;
-  top: 4px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--placeholder);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 100ms ease-out;
-}
-.le-block:hover > .le-plus, .le-block-on > .le-plus, .le-plus:focus-visible { opacity: 1; }
-.le-plus:hover { background: var(--layer-hover); color: var(--text); }
-.le-plus:focus-visible { outline: 2px solid var(--accent); }
-@media (prefers-reduced-motion: reduce) { .le-plus { transition: none; } }
-/* Touch screens: only beside the block being written. */
-@media (hover: none) {
-  .le-block:hover > .le-plus { opacity: 0; }
-  .le-block-on > .le-plus { opacity: 1; }
-}
-
-/* A table being written, as a grid (TableGrid): a box per cell, drawn
-   like the rendered table (markdown.css) so a click doesn't move it, with
-   a + down its right for a column and along its foot for a row. */
-.le-grid {
-  display: grid;
-  grid-template-columns: minmax(0, max-content) 22px;
-  grid-template-rows: auto 22px;
-  gap: 4px;
-  max-width: 100%;
-}
-.le-grid-scroll { min-width: 0; overflow-x: auto; }
-.le-table { border-collapse: collapse; }
-.le-table th, .le-table td { padding: 0; border: 1px solid var(--border-strong); vertical-align: top; }
-.le-table th { background: var(--layer); }
-.le-cell {
-  display: block;
-  box-sizing: border-box;
-  width: 10em;
-  min-width: 100%;
-  max-width: 24em;
-  margin: 0;
-  padding: 6px 10px;
-  border: none;
-  border-radius: 0;
-  outline: none;
-  resize: none;
-  overflow: hidden;
-  field-sizing: content;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: 15px;
-  line-height: 1.6;
-}
-/* Where the browser can size a box to its text, cells fit what's in them. */
-@supports (field-sizing: content) { .le-cell { width: auto; min-width: max(100%, 5em); } }
-.le-table th .le-cell { font-weight: 600; }
-.le-cell:focus { box-shadow: inset 0 0 0 2px var(--accent); }
-
-/* A heading's ▾: the column's menu, on hover or while in the column's
-   heading. The heading's text leaves it room. */
-.le-table th { position: relative; }
-.le-table th .le-cell { padding-right: 30px; }
-.le-col-menu {
-  position: absolute;
-  top: 6px;
-  right: 5px;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: var(--layer);
-  color: var(--muted);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 100ms ease-out;
-}
-.le-table th:hover .le-col-menu, .le-table th:focus-within .le-col-menu { opacity: 1; }
-.le-col-menu:hover { background: var(--layer-hover); color: var(--text); }
-
-/* A checkbox cell: the box, where the text would start. */
-.le-check-cell { display: flex; align-items: center; min-height: calc(1.6em + 12px); padding: 0 10px; font-size: 15px; }
-.le-check-cell:has(.le-check:focus-visible) { box-shadow: inset 0 0 0 2px var(--accent); }
-.le-check { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.le-check:focus { outline: none; }
-
-/* Each row's drag handle, in a column of its own out in the margin (the
-   scroller reaches into it), so opening a table doesn't shift it. */
-.le-grid-scroll { margin-left: -24px; }
-.le-table .le-row-gap { width: 24px; min-width: 24px; padding: 0; border: none; background: none; vertical-align: middle; }
-.le-row-handle {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  color: var(--placeholder);
-  cursor: grab;
-  opacity: 0;
-  touch-action: none;
-  transition: opacity 100ms ease-out;
-}
-.le-table tr:hover .le-row-handle, .le-table tr:focus-within .le-row-handle, .le-row-dragging .le-row-handle { opacity: 1; }
-.le-row-handle:hover { background: var(--layer-hover); color: var(--text); }
-.le-row-dragging { cursor: grabbing; }
-.le-row-dragging > td:not(.le-row-gap) { background: var(--layer); opacity: 0.7; }
-/* Where the dragged row will land. */
-.le-drop-above > td:not(.le-row-gap) { box-shadow: inset 0 2px 0 var(--accent); }
-.le-drop-below > td:not(.le-row-gap) { box-shadow: inset 0 -2px 0 var(--accent); }
-@media (prefers-reduced-motion: reduce) { .le-col-menu, .le-row-handle { transition: none; } }
-@media (hover: none) { .le-col-menu, .le-row-handle { opacity: 1; } }
-.le-grid-add {
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--placeholder);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 100ms ease-out;
-}
-.le-grid-add-col { grid-column: 2; grid-row: 1; }
-.le-grid-add-row { grid-column: 1; grid-row: 2; }
-.le-grid:hover .le-grid-add, .le-grid:focus-within .le-grid-add { opacity: 1; }
-.le-grid-add:hover { background: var(--layer-hover); color: var(--text); }
-@media (prefers-reduced-motion: reduce) { .le-grid-add { transition: none; } }
-@media (hover: none) { .le-grid-add { opacity: 1; } }
-
-/* A click below the text writes on at the end. */
-.le-tail { min-height: 96px; cursor: text; }
-/* `/image`: the upload under way, or why it didn't work. */
-.le-status { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
-
-/* `/` commands, a block's +, and right-click formatting. */
-.le-menu {
-  position: absolute;
-  z-index: 20;
-  width: 250px;
-  max-width: 100%;
-  max-height: 320px;
-  overflow-y: auto;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-raised);
-}
-.le-menu-title { margin: 4px 8px 6px; font-size: 11px; font-weight: 600; color: var(--muted); }
-/* The link picker finding nothing. */
-.le-menu-empty { margin: 2px 8px 6px; font-size: 13px; color: var(--placeholder); }
-.le-menu-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 6px 8px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-.le-menu-item:hover, .le-menu-item-on { background: var(--layer-hover); }
-.le-menu-hint { flex: none; color: var(--muted); font: 11.5px/1.4 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
-/* The emoji list: the emoji, its name (cut short if long), its shortcode. */
-.le-emoji-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.le-emoji { flex: none; font-size: 18px; line-height: 1; }
-.le-emoji-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.le-menu-item:has(.le-emoji-label) .le-menu-hint { overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
-
-/* Phones: no room in the margin, so the + sits inside it. */
-@media (max-width: 720px) {
-  .le { padding-left: 28px; }
-  .le-plus { left: -28px; }
-}
-
-/* The new editor (components::editor::code): CodeMirror, the Markdown
+/* The Markdown editor (components::editor): CodeMirror, the Markdown
    styled as it's typed, sized like a rendered page (markdown.css) so
    nothing jumps between reading and writing. Its classes come from
-   crates/ui/js/src/markdown/editor.js. */
-.le-code .cm-editor { font-size: 15px; }
+   crates/ui/js/src/markdown/. */
+.le { position: relative; }
+/* Its text size: 15px, or what a place sets (a flash card's bigger). */
+.le-code .cm-editor { font-size: var(--le-size, 15px); }
 .le-code .cm-md-h { font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; }
 .le-code .cm-md-h1 { font-size: 1.75rem; padding-top: 16px; padding-bottom: 4px; }
 .le-code .cm-md-h2 { font-size: 1.5rem; padding-top: 14px; padding-bottom: 4px; }
@@ -350,10 +116,6 @@
 @media (hover: none) {
   .le-code .cm-md-grid-menu-button, .le-code .cm-md-grid .cm-md-grid-handle, .le-code .cm-md-grid-add { opacity: 1; }
 }
-/* Its menus (js/src/markdown/menu.js): the block editor's look, on the
-   page itself, by the text they're for. */
-.le-menu.cm-md-menu { position: fixed; z-index: 50; }
-
 /* A page that can't be changed: no ways to change the grid. */
 .le-code .cm-md-grid-readonly :is(.cm-md-grid-add, .cm-md-grid-menu-button) { display: none; }
 .le-code .cm-md-grid-readonly .cm-md-grid .cm-md-grid-handle { visibility: hidden; }
@@ -387,5 +149,47 @@
 .cm-md-grid-menu-item:hover { background: var(--layer-hover); color: var(--text); }
 .cm-md-grid-menu-danger:hover { color: var(--down); }
 
-/* The page header's switch to it, while it's on. */
-.wk-head-on, .wk-head-on:hover { color: var(--accent); }
+/* `/image`: the upload under way, or why it didn't work. */
+.le-status { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+
+/* Its menus (js/src/markdown/menu.js: `/` commands, emoji, the link
+   picker, formatting): on the page itself, by the text they're for. */
+.le-menu {
+  position: fixed;
+  z-index: 50;
+  width: 250px;
+  max-width: 100%;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+}
+.le-menu-title { margin: 4px 8px 6px; font-size: 11px; font-weight: 600; color: var(--muted); }
+/* The link picker finding nothing. */
+.le-menu-empty { margin: 2px 8px 6px; font-size: 13px; color: var(--placeholder); }
+.le-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.le-menu-item:hover, .le-menu-item-on { background: var(--layer-hover); }
+.le-menu-hint { flex: none; color: var(--muted); font: 11.5px/1.4 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+/* The emoji list: the emoji, its name (cut short if long), its shortcode. */
+.le-emoji-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.le-emoji { flex: none; font-size: 18px; line-height: 1; }
+.le-emoji-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.le-menu-item:has(.le-emoji-label) .le-menu-hint { overflow: hidden; text-overflow: ellipsis; max-width: 45%; }

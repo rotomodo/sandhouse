@@ -1,24 +1,50 @@
-//! The CodeMirror editor's menus: `/` commands, emoji after `:`, the link
-//! picker (`/link`, `/embed`) and formatting (right-click, Ctrl/Cmd+B, I,
-//! K, E). What each lists and what choosing does are the block editor's
-//! (`blocks`, `format`, `emoji`), worked out here; the editor draws the
-//! menus and makes the edits (`js/src/markdown/menu.js`).
+//! The editor's menus: `/` commands, emoji after `:`, the link picker
+//! (`/link`, `/embed`) and formatting (right-click, Ctrl/Cmd+B, I, K, E).
+//! What each lists and what choosing does (`commands`, `format`, `emoji`)
+//! are worked out here; the editor draws the menus and makes the edits
+//! (`js/src/markdown/menu.js`).
 //!
 //! The editor sends the text a choice works on: in the page, the
-//! paragraphs around the cursor (what the block editor called a block);
-//! in a table, the cell's text. Offsets both ways are UTF-16 units, as JS
-//! counts them.
+//! paragraphs around the cursor; in a table, the cell's text. Offsets both
+//! ways are UTF-16 units, as JS counts them.
 
 use serde::{Deserialize, Serialize};
 
 use models::item::LinkTarget;
 
 use super::super::{
-    CELL_FORMATS, FORMATS,
-    blocks::{self, Action, Applied, Command},
-    cell_rest_empty, emoji,
+    commands::{self, Action, Applied, Command},
+    emoji,
     format::{Format, byte_to_utf16, format_edit, utf16_to_byte},
 };
+
+/// The formatting a right-click on selected text offers.
+const FORMATS: &[Format] = &[
+    Format::Bold,
+    Format::Italic,
+    Format::Strike,
+    Format::Code,
+    Format::Link,
+    Format::Equation,
+    Format::H1,
+    Format::H2,
+    Format::H3,
+    Format::Quote,
+    Format::Bullets,
+    Format::Numbered,
+    Format::Checklist,
+];
+
+/// The formatting in a table's cell: one line, so nothing that takes lines.
+const CELL_FORMATS: &[Format] =
+    &[Format::Bold, Format::Italic, Format::Strike, Format::Code, Format::Link, Format::Equation];
+
+/// A cell's text, but for the `/` and query at `slash..caret`, is empty:
+/// it can be made a checkbox.
+fn cell_rest_empty(text: &str, slash: usize, caret: usize) -> bool {
+    text.get(..slash).is_some_and(|before| before.trim().is_empty())
+        && text.get(caret..).is_none_or(|after| after.trim().is_empty())
+}
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
@@ -124,16 +150,16 @@ pub enum Then {
     },
 }
 
-/// The `/` commands `query` finds here, as the block editor's `/` finds
-/// them; in a cell, what fits in one.
-pub fn commands(place: &Place, offers: Offers) -> Vec<&'static Command> {
+/// The `/` commands what's typed after the `/` finds here; in a cell,
+/// what fits in one.
+pub fn commands_at(place: &Place, offers: Offers) -> Vec<&'static Command> {
     let query = place.query();
     match place.cell {
         true => {
             let (from, to) = place.bytes();
-            blocks::find_in_cell(query, cell_rest_empty(&place.text, from, to), offers.links)
+            commands::find_in_cell(query, cell_rest_empty(&place.text, from, to), offers.links)
         }
-        false => blocks::find(query, offers.links).into_iter().filter(|command| offers.offers(command)).collect(),
+        false => commands::find(query, offers.links).into_iter().filter(|command| offers.offers(command)).collect(),
     }
 }
 
@@ -142,7 +168,7 @@ pub fn formats(cell: bool) -> &'static [Format] {
 }
 
 pub fn command_menu(place: &Place, offers: Offers) -> Menu {
-    let items = commands(place, offers)
+    let items = commands_at(place, offers)
         .into_iter()
         .map(|command| Item { label: command.label.to_owned(), hint: Some(command.hint.to_owned()), emoji: None })
         .collect();
@@ -203,7 +229,7 @@ pub fn link_menu(targets: &[LinkTarget], embed: bool, answered: bool) -> Menu {
 /// at `place`.
 pub fn command_edit(place: &Place, command: &Command) -> Edit {
     let (slash, caret) = place.bytes();
-    let applied = blocks::apply_slash(&place.text, slash, caret, command);
+    let applied = commands::apply_slash(&place.text, slash, caret, command);
     let then = match command.action {
         Action::Emoji => Some(After::Emoji),
         Action::ItemLink => Some(After::Link),
@@ -341,21 +367,21 @@ mod tests {
     }
 
     fn command(label: &str) -> &'static Command {
-        blocks::COMMANDS.iter().chain(blocks::CELL_COMMANDS).find(|c| c.label == label).unwrap()
+        commands::COMMANDS.iter().chain(commands::CELL_COMMANDS).find(|c| c.label == label).unwrap()
     }
 
     #[test]
-    fn commands_are_found_as_the_block_editor_finds_them() {
-        let found = commands(&place("intro /hea", 6, 10), ALL);
+    fn commands_are_found_by_what_follows_the_slash() {
+        let found = commands_at(&place("intro /hea", 6, 10), ALL);
         assert_eq!(found.iter().map(|c| c.label).collect::<Vec<_>>(), ["Heading 1", "Heading 2", "Heading 3"]);
         // No pictures without somewhere to keep them, no links without a
         // source; in a cell, only what fits there.
         let none = Offers { links: false, pictures: false };
-        assert!(!commands(&place("/", 0, 1), none).iter().any(|c| c.action == Action::Image || c.action.links()));
+        assert!(!commands_at(&place("/", 0, 1), none).iter().any(|c| c.action == Action::Image || c.action.links()));
         let cell = Place { cell: true, ..place("/che", 0, 4) };
-        assert_eq!(commands(&cell, ALL).iter().map(|c| c.label).collect::<Vec<_>>(), ["Checkbox"]);
+        assert_eq!(commands_at(&cell, ALL).iter().map(|c| c.label).collect::<Vec<_>>(), ["Checkbox"]);
         let busy = Place { cell: true, ..place("Dune /che", 5, 9) };
-        assert!(commands(&busy, ALL).is_empty());
+        assert!(commands_at(&busy, ALL).is_empty());
     }
 
     #[test]
@@ -414,6 +440,14 @@ mod tests {
         assert_eq!(apply(text, &embed), format!("See  here\n\n{}\n\n", target.item.embed_markdown()));
         assert_eq!(link_menu(&[], true, true).empty, Some("Nothing by that name you can embed here"));
         assert_eq!(link_menu(&[], false, false).empty, None, "still looking");
+    }
+
+    #[test]
+    fn a_cell_with_only_the_command_is_empty() {
+        assert!(cell_rest_empty("/che", 0, 4));
+        assert!(cell_rest_empty("  /c ", 2, 4));
+        assert!(!cell_rest_empty("Dune /che", 5, 9));
+        assert!(!cell_rest_empty("/che more", 0, 4));
     }
 
     #[test]

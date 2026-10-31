@@ -520,10 +520,74 @@ function openLinks(store) {
   });
 }
 
+// ------------------------------------------------------------------- lists
+
+// A list item's start: its indent, its marker (`-`, `*`, `+`, `1.`, `1)`),
+// and a task's box.
+const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])( +\[[ xX]\])?( +|$)/;
+
+// Enter at the end of a list item: the next item, its marker the same
+// (the next number; a fresh box for a task). On an item with nothing in
+// it, a nested one steps out a level, and an outer one ends the list,
+// a blank line after it so what's typed next isn't part of its last
+// item. Elsewhere, the Markdown keymap's.
+function listEnter(view) {
+  const { state } = view;
+  const range = state.selection.main;
+  if (!range.empty || state.readOnly) return false;
+  const line = state.doc.lineAt(range.head);
+  if (range.head !== line.to) return false;
+  const found = ITEM.exec(line.text);
+  if (!found || isLiteralAt(state, line.from)) return false;
+  const [whole, indent, marker, box] = found;
+  if (!line.text.slice(whole.length).trim()) {
+    const outer = indent && outerItem(state, line, indent.length);
+    if (outer) {
+      const insert = `${outer[1]}${outer[2]}${box ? " [ ]" : ""} `;
+      view.dispatch({
+        changes: { from: line.from, to: line.to, insert },
+        selection: { anchor: line.from + insert.length },
+        userEvent: "input",
+      });
+    } else {
+      view.dispatch({
+        changes: { from: line.from, to: line.to, insert: "\n" },
+        selection: { anchor: line.from + 1 },
+        scrollIntoView: true,
+        userEvent: "input",
+      });
+    }
+    return true;
+  }
+  const number = /^\d+/.exec(marker);
+  const next = number ? `${Number(number[0]) + 1}${marker.slice(number[0].length)}` : marker;
+  const insert = `\n${indent}${next}${box ? " [ ]" : ""} `;
+  view.dispatch({
+    changes: { from: range.head, insert },
+    selection: { anchor: range.head + insert.length },
+    scrollIntoView: true,
+    userEvent: "input",
+  });
+  return true;
+}
+
+// The item above `line` that it's nested in: the nearest indented less
+// than `width`, as `ITEM` found it; none past a blank line.
+function outerItem(state, line, width) {
+  for (let n = line.number - 1; n >= 1; n--) {
+    const text = state.doc.line(n).text;
+    if (!text.trim()) return null;
+    const found = ITEM.exec(text);
+    if (found && found[1].length < width) return found;
+  }
+  return null;
+}
+
 // ------------------------------------------------------------------- theme
 
 const theme = EditorView.theme({
-  "&": { color: "var(--text)", backgroundColor: "transparent", fontSize: "15px" },
+  // Its size is the app's (editor.css).
+  "&": { color: "var(--text)", backgroundColor: "transparent" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "inherit", lineHeight: "1.6", overflow: "visible" },
   ".cm-content": { padding: "0", caretColor: "var(--text)", minHeight: "160px" },
@@ -729,6 +793,10 @@ export function mountMarkdown(parent, options = {}) {
           { key: "Mod-i", run: shortcut("i") },
           { key: "Mod-k", run: shortcut("k") },
           { key: "Mod-e", run: shortcut("e") },
+          { key: "Enter", run: listEnter },
+          // Left to what's around it (a flash card's Ctrl+Enter saves),
+          // with what's just been typed sent first.
+          { key: "Mod-Enter", run: () => (flush(), true) },
           { key: "ArrowDown", run: intoGrid(true) },
           { key: "ArrowUp", run: intoGrid(false) },
           {

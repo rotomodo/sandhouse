@@ -18,8 +18,8 @@
 //! embed is a link.
 //!
 //! Equations (`$…$`, `$$…$$`) render as MathML (`math`). A table cell
-//! that's just `[ ]` or `[x]` is a checkbox (`editor::table::Check`):
-//! read only here, and in the editor (`to_editor_html`) one to tick.
+//! that's just `[ ]` or `[x]` is a checkbox (`editor::table::Check`),
+//! read only here (the editor's grid has its own, to tick).
 
 mod math;
 
@@ -151,35 +151,24 @@ pub struct ItemLinks(pub Vec<(ItemRef, Option<(String, String)>)>);
 /// raw HTML escaped and unsafe link and image addresses dropped. Links to
 /// other things show as `items` says; without it, as just their words.
 pub fn to_html(source: &str, items: Option<&ItemLinks>) -> String {
-    plain_html(source, false, items)
+    plain_html(source, items)
 }
 
 /// `to_html`, for a wiki page: headings get the ids `models::wiki::headings`
 /// gives them, and `[[links]]` outside code and other links go to the
 /// address `links` has for their title.
 pub fn to_wiki_html(source: &str, links: &[(String, String)], items: Option<&ItemLinks>) -> String {
-    wiki_html(source, links, false, items)
+    wiki_html(source, links, items)
 }
 
-/// For the live editor's rendered blocks: as `to_html` (or with `links`,
-/// `to_wiki_html`), but a table's checkboxes can be ticked (`editor.js`
-/// says so, and the editor rewrites the cell), and links to other things
-/// show as `items` says.
-pub fn to_editor_html(source: &str, links: Option<&[(String, String)]>, items: Option<&ItemLinks>) -> String {
-    match links {
-        Some(links) => wiki_html(source, links, true, items),
-        None => plain_html(source, true, items),
-    }
-}
-
-fn plain_html(source: &str, live: bool, items: Option<&ItemLinks>) -> String {
+fn plain_html(source: &str, items: Option<&ItemLinks>) -> String {
     let events = Parser::new_ext(source, wiki::MARKDOWN).map(safe).map(equations);
     let mut out = String::new();
-    html::push_html(&mut out, cell_checks(item_links(events, items), live).into_iter());
+    html::push_html(&mut out, cell_checks(item_links(events, items)).into_iter());
     out
 }
 
-fn wiki_html(source: &str, links: &[(String, String)], live: bool, items: Option<&ItemLinks>) -> String {
+fn wiki_html(source: &str, links: &[(String, String)], items: Option<&ItemLinks>) -> String {
     let mut anchors = wiki::headings(source).into_iter().map(|heading| heading.anchor);
     let mut events: Vec<Event<'_>> = Vec::new();
     // The parser splits text at brackets; it's joined back up here, so
@@ -221,7 +210,7 @@ fn wiki_html(source: &str, links: &[(String, String)], live: bool, items: Option
     }
     push_linked(&mut events, text, links);
     let mut out = String::new();
-    html::push_html(&mut out, cell_checks(item_links(events, items), live).into_iter());
+    html::push_html(&mut out, cell_checks(item_links(events, items)).into_iter());
     out
 }
 
@@ -278,10 +267,10 @@ fn item_links<'a>(events: impl IntoIterator<Item = Event<'a>>, items: Option<&It
     out
 }
 
-/// Table cells holding just `[ ]` or `[x]` as checkboxes, disabled unless
-/// `live`. The parser splits text at brackets, so a cell's text is joined
+/// Table cells holding just `[ ]` or `[x]` as checkboxes, disabled. The
+/// parser splits text at brackets, so a cell's text is joined
 /// up to look at it.
-fn cell_checks<'a>(events: impl IntoIterator<Item = Event<'a>>, live: bool) -> Vec<Event<'a>> {
+fn cell_checks<'a>(events: impl IntoIterator<Item = Event<'a>>) -> Vec<Event<'a>> {
     let mut out = Vec::new();
     // The open cell's events, while they might still be a checkbox.
     let mut cell: Option<Vec<Event<'a>>> = None;
@@ -296,7 +285,7 @@ fn cell_checks<'a>(events: impl IntoIterator<Item = Event<'a>>, live: bool) -> V
                     let text: String =
                         held.iter().map(|event| if let Event::Text(text) = event { text.as_ref() } else { "" }).collect();
                     match Check::of(&text).filter(|_| held.iter().all(|event| matches!(event, Event::Text(_)))) {
-                        Some(check) => out.push(Event::InlineHtml(checkbox(check, live).into())),
+                        Some(check) => out.push(Event::InlineHtml(checkbox(check).into())),
                         None => out.extend(held),
                     }
                 }
@@ -311,10 +300,9 @@ fn cell_checks<'a>(events: impl IntoIterator<Item = Event<'a>>, live: bool) -> V
     out
 }
 
-fn checkbox(check: Check, live: bool) -> String {
+fn checkbox(check: Check) -> String {
     let checked = if check == Check::Checked { " checked" } else { "" };
-    let state = if live { r#" title="Tick or untick""# } else { " disabled" };
-    format!(r#"<input type="checkbox" class="md-check"{checked}{state}>"#)
+    format!(r#"<input type="checkbox" class="md-check"{checked} disabled>"#)
 }
 
 /// `text`, with its `[[links]]` made into links (or marked missing), onto
@@ -521,10 +509,8 @@ mod tests {
         assert!(html.contains("[x] later"), "{html}");
         // Outside tables, brackets are brackets.
         assert!(to_html("[x] alone", None).contains("[x] alone"));
-        let live = to_editor_html("| R |\n| --- |\n| [ ] |", None, None);
-        assert!(live.contains("md-check") && !live.contains("disabled"), "{live}");
-        let wiki = to_editor_html("| R |\n| --- |\n| [X] |", Some(&[]), None);
-        assert!(wiki.contains("checked") && !wiki.contains("disabled"), "{wiki}");
+        let wiki = to_wiki_html("| R |\n| --- |\n| [X] |", &[], None);
+        assert!(wiki.contains("checked disabled"), "{wiki}");
     }
 
     #[test]
@@ -644,14 +630,14 @@ mod tests {
     }
 
     #[test]
-    fn links_to_other_things_work_in_wikis_and_the_editor() {
+    fn links_to_other_things_work_in_wikis() {
         let text = format!("[see [[Setup]]]({}) and [[Setup]]", plan().href());
         let html = to_wiki_html(&text, &table(), Some(&looked_up()));
         // The words inside a link aren't made a link again.
         assert_eq!(html.matches("<a ").count(), 2, "{html}");
         assert!(html.contains(r#"class="item-link""#) && html.contains(r#"href="/w/s/1""#), "{html}");
-        let live = to_editor_html(&plan().markdown(), None, Some(&looked_up()));
-        assert!(live.contains("Plan &lt;b&gt;A&lt;/b&gt;</a>"), "{live}");
+        let plain = to_html(&plan().markdown(), Some(&looked_up()));
+        assert!(plain.contains("Plan &lt;b&gt;A&lt;/b&gt;</a>"), "{plain}");
     }
 
     #[test]
