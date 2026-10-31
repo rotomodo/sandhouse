@@ -39,6 +39,7 @@ pub(crate) fn state(pool: &PgPool) -> AppState {
         },
         public_url: "http://test.invalid".into(),
         google: None,
+        apple: None,
         admin_domain: None,
         mailer: None,
         cookie_key: Key::generate(),
