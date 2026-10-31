@@ -18,6 +18,7 @@ use axum::{
 use crate::state::AppState;
 
 pub mod account;
+pub mod apple;
 pub mod auth;
 pub mod board_images;
 pub mod card_images;
