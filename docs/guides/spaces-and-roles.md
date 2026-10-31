@@ -78,6 +78,8 @@ Things to keep true:
    `Ctx::within`) with a `Holder` for what they take, adding a variant to
    `db::spaces::Holder` if it's a new kind of thing, so private spaces stay
    private.
+7. If what it holds should be linkable from pages (`/link`), follow
+   [Links between things](links.md#making-a-new-kind-of-thing-linkable).
 
 ## Flash cards
 

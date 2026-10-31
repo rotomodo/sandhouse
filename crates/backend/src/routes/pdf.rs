@@ -19,8 +19,9 @@ use axum::{
 use uuid::Uuid;
 
 use models::{
+    item::{self, ItemKind, ItemRef},
     page::Page,
-    pdf::PdfRequest,
+    pdf::{PdfItemLink, PdfRequest},
     wiki,
 };
 use crate::{
@@ -56,7 +57,8 @@ async fn board_page(
         Some(user) => format!("Edited {} by {}", day(&page), user.display_name()),
         None => format!("Edited {}", day(&page)),
     };
-    pdf(&state, &page, byline, wiki_links).await
+    let items = item_links(&state, &page, false).await?;
+    pdf(&state, &page, byline, wiki_links, items).await
 }
 
 async fn public_wiki_page(
@@ -71,7 +73,30 @@ async fn public_wiki_page(
     let links = wiki::link_table(&wiki.pages, |linked| state.url(&(state.site.public_wiki_page)(space, linked.id)));
     // As the public page says it: a date, and not who wrote it.
     let byline = format!("Last updated {}", day(&page));
-    pdf(&state, &page, byline, Some(links)).await
+    let items = item_links(&state, &page, true).await?;
+    pdf(&state, &page, byline, Some(links), items).await
+}
+
+/// Where the page's links to other things go, as they show on screen to
+/// its readers: on its board, or (`public`) for anyone.
+async fn item_links(state: &AppState, page: &Page, public: bool) -> Result<Vec<PdfItemLink>, ApiError> {
+    let refs = item::refs_in(&page.body);
+    if refs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(source) = db::items::find(&state.db, ItemRef::new(ItemKind::Page, page.id)).await? else {
+        return Ok(Vec::new());
+    };
+    let linked = db::items::resolve(&state.db, &source, &refs).await?;
+    Ok(linked
+        .into_iter()
+        .map(|linked| PdfItemLink {
+            href: linked.item.href(),
+            target: linked
+                .target
+                .map(|target| (target.shown_title().to_owned(), state.url(&(state.site.item)(&target, public)))),
+        })
+        .collect())
 }
 
 async fn pdf(
@@ -79,9 +104,11 @@ async fn pdf(
     page: &Page,
     byline: String,
     wiki_links: Option<Vec<(String, String)>>,
+    item_links: Vec<PdfItemLink>,
 ) -> Result<Response, ApiError> {
     let title = page.display_title().to_owned();
-    let request = PdfRequest { title: title.clone(), byline, body: page.body.clone(), wiki_links, site: state.url("") };
+    let request =
+        PdfRequest { title: title.clone(), byline, body: page.body.clone(), wiki_links, site: state.url(""), item_links };
     let pdf = state.pdf.render(&request).await.map_err(|err| match err {
         PdfError::NotSetUp => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "PDF export isn't set up on this server"),
         PdfError::Failed(err) => {

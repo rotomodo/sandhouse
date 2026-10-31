@@ -31,6 +31,7 @@ use super::{
 use super::page_sync::{Landed, PageSync, Text};
 use models::{
     board::{BoardNav, Permission},
+    item::{ItemKind, ItemRef},
     page::{Page, PageSummary, Saved},
     user::PublicUser,
 };
@@ -40,6 +41,7 @@ use crate::{
         ErrorLine, LoadError, Loading, NotHere, PdfButton, ago, board_page_pdf, not_found,
         editor::LiveEditor,
         icon::{self, Icon},
+        item_links::{use_link_source, use_links_in},
     },
     error_text, keyed, sleep,
 };
@@ -386,6 +388,10 @@ fn PageEditor(page: Page) -> Element {
         nav: ctx.nav,
     };
     let (mut title, body) = (draft.title, draft.body);
+    // Its links to other things, looked up as its readers see them, and
+    // made with `/link`.
+    let item_links = use_link_source(board, ItemRef::new(ItemKind::Page, page_id), None);
+    use_links_in(item_links, draft.shown.read().clone());
     // Bumped by Enter in the title, to go on to the body.
     let mut to_body = use_signal(|| 0u64);
     let mut busy = use_signal(|| false);

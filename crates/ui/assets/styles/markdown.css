@@ -65,3 +65,20 @@
 /* An equation that isn't LaTeX: its source, marked. */
 .markdown .math-error { color: var(--down); text-decoration: wavy underline; text-underline-offset: 3px; }
 .markdown .math-error-block { display: block; width: fit-content; margin: 12px 0; }
+/* Links to other things on boards (models::item): to the thing, with a
+   faint box so they read as more than a web link; gone, greyed and
+   dotted; not looked up yet, quiet. */
+.markdown .item-link {
+  text-decoration: none;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.markdown .item-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.markdown .item-gone {
+  color: var(--placeholder);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: help;
+}
+.markdown .item-pending, .markdown .item-unlooked { color: var(--muted); }

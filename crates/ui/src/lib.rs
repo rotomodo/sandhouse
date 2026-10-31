@@ -14,7 +14,10 @@ mod shell;
 mod swipes;
 mod voice;
 
-use models::account::Theme;
+use models::{
+    account::Theme,
+    item::{ItemKind, LinkTarget},
+};
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
     DocsArticle, Download, Feed,
@@ -331,6 +334,30 @@ pub fn board_place(board: Uuid, path: &str) -> Option<String> {
 /// (`backend::state::Site`).
 pub fn wiki_page_path(board: Uuid, page: Uuid) -> String {
     address(&Route::WikiReader { id: board, page })
+}
+
+/// Where a link to `target` goes (`models::item`): where it opens on its
+/// board, or with `public`, for readers outside the board (a public wiki's
+/// page; nothing else is public yet).
+pub(crate) fn item_route(target: &LinkTarget, public: bool) -> Route {
+    let id = target.board_id;
+    let thing = target.item.id;
+    match target.item.kind {
+        ItemKind::Page if public && target.public => Route::PublicWikiPage { space: target.space_id, page: thing },
+        ItemKind::Page => Route::PageView { id, page: thing },
+        ItemKind::WorkItem => match target.number {
+            Some(number) => Route::WorkItemPage { id, number },
+            None => Route::SpacePage { id, space: target.space_id, layout: String::new() },
+        },
+        ItemKind::Diagram => Route::DiagramPage { id, diagram: thing },
+        ItemKind::Slides => Route::PresentationPage { id, presentation: thing },
+        ItemKind::Deck => Route::DeckPage { id, deck: thing },
+    }
+}
+
+/// `item_route`'s address, for a PDF's links (`backend::state::Site`).
+pub fn item_path(target: &LinkTarget, public: bool) -> String {
+    address(&item_route(target, public))
 }
 
 /// A route's address as its page gives it to search engines: without the

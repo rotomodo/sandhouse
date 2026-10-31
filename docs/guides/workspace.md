@@ -15,6 +15,7 @@ accident, and so a change to a page doesn't recompile the database layer.
 | `ui` | `ant-ui` | `crates/ui/` | The router, pages and components, the help articles, and `assets/`. | Server, wasm and the native apps |
 | `worker` | `ant-worker` | `crates/worker/` | A binary that runs only the background jobs (`backend::jobs`), so production can keep them off the instances answering requests. | Server only |
 | `pdf` | `ant-pdf` | `crates/pdf/` | The PDF service: turns a page into a PDF with Typst, for "Export to PDF". Its own binary and container, so Typst stays out of the app; depends only on `models`. See [PDF export](pdf.md). | Server only |
+| `latex` | `ant-latex` | `crates/latex/` | The LaTeX service: compiles a LaTeX space's documents to PDF with Tectonic, each compile in a sandbox. Its own binary and container (it runs what people write, and carries a 2.8 GB TeX bundle); runs Tectonic's prebuilt binary, so no C libraries in the workspace; depends only on `models`. See [LaTeX compiling](latex.md). | Server only (Linux at runtime) |
 | `ant` | `ant` | the root | `src/main.rs`, and `src/site/`: the `/` redirect, `robots.txt` and `sitemap.xml`. | Everything |
 
 Code imports them by the short name (`models::board::Board`,

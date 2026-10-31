@@ -16,6 +16,7 @@ use std::{
 };
 
 use models::{
+    item::ItemRef,
     pdf::PdfRequest,
     wiki::{self, Piece},
 };
@@ -101,6 +102,9 @@ const PREAMBLE: &str = r##"#set page(paper: "a4", margin: (x: 20mm, y: 22mm), nu
   if on { place(center + horizon, text(font: "DejaVu Sans Mono", size: 0.8em, "✓")) })
 "##;
 
+/// What a link to something no longer visible says, as on screen.
+const NOT_VISIBLE: &str = "No longer visible";
+
 struct Writer<'a> {
     out: String,
     request: &'a PdfRequest,
@@ -115,8 +119,10 @@ struct Writer<'a> {
     /// Inside a picture: its address and alt text so far.
     picture: Option<(String, String)>,
     /// For each link we're inside, whether it was written as one (an
-    /// unsafe or relative address only keeps its text).
-    links: Vec<bool>,
+    /// unsafe or relative address only keeps its text), and for a link to
+    /// another thing, where its text starts in `out` and what to write if
+    /// it has none (its title).
+    links: Vec<(bool, Option<(usize, String)>)>,
     /// Inside a table cell: where it starts in `out`, its text, and
     /// whether it's only text (so `[ ]` and `[x]` make a box).
     cell: Option<(usize, String, bool)>,
@@ -204,13 +210,23 @@ impl Writer<'_> {
             Tag::Emphasis => self.write("#emph["),
             Tag::Strong => self.write("#strong["),
             Tag::Strikethrough => self.write("#strike["),
+            Tag::Link { dest_url, .. } if ItemRef::parse(&dest_url).is_some() => {
+                let found = self.request.item_links.iter().find(|link| *link.href == *dest_url);
+                match found.and_then(|link| link.target.clone()) {
+                    Some((_, url)) => self.write(&format!("#link({})[", string(&url))),
+                    // Gone or no longer visible: greyed, as on screen.
+                    None => self.write("#text(fill: luma(120))["),
+                }
+                let fallback = found.and_then(|link| link.target.clone()).map_or(NOT_VISIBLE.to_owned(), |(title, _)| title);
+                self.links.push((true, Some((self.out.len(), fallback))));
+            }
             Tag::Link { link_type, dest_url, .. } => {
                 let href = if link_type == LinkType::Email { format!("mailto:{dest_url}") } else { self.href(&dest_url) };
                 let linked = !href.is_empty();
                 if linked {
                     self.write(&format!("#link({})[", string(&href)));
                 }
-                self.links.push(linked);
+                self.links.push((linked, None));
             }
             Tag::Image { dest_url, .. } => self.picture = Some((dest_url.into_string(), String::new())),
             _ => {}
@@ -237,7 +253,15 @@ impl Writer<'_> {
             }
             TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough => self.close("];"),
             TagEnd::Link => {
-                if self.links.pop() == Some(true) {
+                let Some((linked, fallback)) = self.links.pop() else { return };
+                // A link to another thing with no text of its own shows its
+                // title.
+                if let Some((start, text)) = fallback
+                    && self.out.len() == start
+                {
+                    self.write(&format!("#{};", string(&text)));
+                }
+                if linked {
                     self.close("];");
                 }
             }
@@ -387,6 +411,7 @@ fn scheme(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use models::pdf::PdfItemLink;
 
     fn request(body: &str) -> PdfRequest {
         PdfRequest {
@@ -395,6 +420,7 @@ mod tests {
             body: body.into(),
             wiki_links: None,
             site: "https://sandhouse.app".into(),
+            item_links: Vec::new(),
         }
     }
 
@@ -408,6 +434,23 @@ mod tests {
         assert!(out.contains(r##"#"Hi #read(\"x\") ";"##), "{out}");
         assert!(out.contains(r##"#emph[#"there";];"##), "{out}");
         assert!(out.contains(r##"#raw("code");"##), "{out}");
+    }
+
+    #[test]
+    fn links_to_other_things_show_their_title_or_that_theyre_gone() {
+        let (plan, gone) = ("item:page/0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f", "item:diagram/1b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f");
+        let mut req = request(&format!("[]({plan}) and [the plan]({plan}) and []({gone}) and [](item:page/nope)"));
+        req.item_links = vec![
+            PdfItemLink { href: plan.into(), target: Some(("Launch \"plan\"".into(), "https://sandhouse.app/boards/1/pages/2".into())) },
+            PdfItemLink { href: gone.into(), target: None },
+        ];
+        let out = typst(&req);
+        assert!(out.contains(r#"#link("https://sandhouse.app/boards/1/pages/2")[#"Launch \"plan\"";]"#), "{out}");
+        assert!(out.contains(r#"#link("https://sandhouse.app/boards/1/pages/2")[#"the plan";]"#), "{out}");
+        assert!(out.contains(r#"#text(fill: luma(120))[#"No longer visible";]"#), "{out}");
+        // Not an item address after all: like any other link it can't follow.
+        assert_eq!(out.matches("#link(").count(), 2, "{out}");
+        assert!(!out.contains("item:"), "{out}");
     }
 
     #[test]

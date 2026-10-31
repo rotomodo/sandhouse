@@ -162,6 +162,7 @@ mod tests {
             body: body.into(),
             wiki_links: Some(vec![("home".into(), "https://sandhouse.app/w/1/2".into())]),
             site: "https://sandhouse.app".into(),
+            item_links: Vec::new(),
         }
     }
 

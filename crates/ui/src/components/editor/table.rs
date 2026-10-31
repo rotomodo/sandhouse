@@ -531,7 +531,7 @@ mod tests {
         let table = Table::parse(NEW).unwrap();
         assert_eq!((table.rows.len(), table.cols()), (3, 3));
         assert_eq!(table.to_markdown(), NEW);
-        assert!(to_html(NEW).contains("<table>"));
+        assert!(to_html(NEW, None).contains("<table>"));
     }
 
     #[test]

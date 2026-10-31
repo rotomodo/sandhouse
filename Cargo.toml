@@ -183,6 +183,12 @@ typst-pdf = "0.14.2"
 typst-assets = { version = "0.14.2", features = ["fonts"] }
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
 imagesize = "0.14"
+# The LaTeX service only (crates/latex, its own binary and container): it
+# runs Tectonic's prebuilt binary per compile, sandboxed with Landlock and
+# resource limits (Linux only), in a throwaway folder (tempfile).
+landlock = "0.4.7"
+libc = "0.2.190"
+tempfile = "3.27.0"
 tokenizers = { version = "0.22.2", default-features = false, features = ["fancy-regex"] }
 tokio = { version = "1.53", features = ["macros", "rt", "sync", "time"] }
 # CORS is for the OAuth endpoints (backend::oauth), which clients call from anywhere.

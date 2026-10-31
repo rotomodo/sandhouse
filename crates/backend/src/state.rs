@@ -5,7 +5,7 @@ use axum_extra::extract::cookie::Key;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use models::voice::IceServer;
+use models::{item::LinkTarget, voice::IceServer};
 use crate::{
     auth::{admin_domain::AdminDomain, google::Google},
     bus::Bus,
@@ -29,6 +29,10 @@ pub struct Site {
     /// public wiki (`space`, `page`): where a PDF's `[[links]]` go.
     pub wiki_page: fn(Uuid, Uuid) -> String,
     pub public_wiki_page: fn(Uuid, Uuid) -> String,
+    /// The path of a link's target (`models::item`), on its board or (with
+    /// `true`) for readers outside it: where a PDF's links to other things
+    /// go.
+    pub item: fn(&LinkTarget, bool) -> String,
 }
 
 #[derive(Clone)]

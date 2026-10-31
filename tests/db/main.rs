@@ -25,6 +25,7 @@ mod guests;
 mod gateway;
 mod inbox;
 mod interests;
+mod items;
 mod jobs;
 mod link_sites;
 mod meetings;

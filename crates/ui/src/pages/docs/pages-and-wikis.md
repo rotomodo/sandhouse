@@ -16,6 +16,7 @@ Pages are written in Markdown, but you don't need to know it. Each block shows f
 - A cell that's just `[ ]` or `[x]` is a checkbox: tick it with a click, without opening the table. Handy for a reading list: a column of titles, one of authors, and one of checkboxes for what you've read, sorted however you like.
 - Sorting puts numbers in order by value and text A to Z (so "Part 2" comes before "Part 10"), with empty cells last. It changes the order the rows are saved in, so the table reads sorted everywhere, public wikis included.
 - Equations: `$E = mc^2$` in a line, or `$$…$$` on a line of its own.
+- Links to other things on the board: **/link** (or **Link to a page**) and start typing a name to find a page, wiki page, work item, diagram, deck or presentation. The link shows its title, and keeps up if it's renamed. **Web link** is for addresses elsewhere.
 - Pictures: paste an `https://` link to one as Markdown, `![what it shows](https://…)`. Pages don't take uploads yet.
 
 Each page's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move to trash**.
@@ -23,6 +24,10 @@ Each page's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move
 ## Edit together
 
 Several people can edit a page at once without losing each other's work. A page you have open takes in others' changes every few seconds. When you're typing in a block, they wait until you click out of it. If someone saved just before you, your changes and theirs are put together, and the page says **Saved, with others' changes**. If you both changed the same lines, both versions are kept, one after the other, so you can choose what stays. What each of you wrote is in the page's history either way.
+
+## Who sees a link
+
+A link only ever shows what everyone who can read the page could already open. So you can link to things that are at least as visible as the page you're writing: a page in a private space can link to your own private pages, the board's, and public wikis; a page the whole board sees can link to the board's and public ones; a public wiki only to what's public. **/link** only offers what fits. If something you linked to is later moved to the trash, deleted or made private, the link says **No longer visible** instead of its title.
 
 ## History
 

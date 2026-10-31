@@ -35,6 +35,7 @@ pub(crate) fn state(pool: &PgPool) -> AppState {
             board_place: |_, path| Some(path.to_owned()),
             wiki_page: |board, page| format!("/boards/{board}/wiki/{page}"),
             public_wiki_page: |space, page| format!("/w/{space}/{page}"),
+            item: |target, _| format!("/items/{}", target.item.id),
         },
         public_url: "http://test.invalid".into(),
         google: None,

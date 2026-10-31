@@ -5,6 +5,7 @@
 #   db     -> postgres + pgvector
 #   mailpit -> catches the app's emails; read them at http://localhost:8025
 #   pdf    -> exports pages to PDF (crates/pdf), container-network only
+#   latex  -> compiles LaTeX documents (crates/latex), container-network only
 # The app image builds from the repo root (it needs Cargo.toml); db and nginx
 # build from this directory.
 # ---------------------------------------------------------------------------
@@ -143,6 +144,53 @@ services:
     networks:
       - ant_dev_default
 
+  # The LaTeX service (crates/latex, `ant-latex`; docs/guides/latex.md):
+  # compiles LaTeX documents with Tectonic, each compile sandboxed. Like
+  # `pdf`, built from the mounted source with the app's image. On first
+  # start, fetch-tex.sh downloads Tectonic and the TeX bundle (2.9 GB) into
+  # the `tex` volume; after that it starts in seconds. It has network here
+  # only for that download: the compiles themselves have none (Landlock).
+  # After changing crates/latex, `./start.sh -r latex`.
+  latex:
+    image: ant/app:dev
+    container_name: ant_dev_latex
+    restart: unless-stopped
+    entrypoint:
+      - bash
+      - -c
+      - /usr/local/bin/fetch-tex.sh && exec cargo run --release --locked -p ant-latex
+    environment:
+      LATEX_ADDR: 0.0.0.0:8091
+      TEX_DIR: /tex
+      LATEX_TECTONIC: /tex/bin/tectonic
+      LATEX_BUNDLE: /tex/bundle
+      LATEX_CACHE: /tex/cache
+      RUST_LOG: ${LATEX_RUST_LOG:-ant_latex=debug,info}
+      CARGO_TARGET_DIR: /latex-target
+    # No `ports:`: only the app calls it.
+    expose:
+      - "8091"
+    volumes:
+      - ../../Cargo.toml:/app/Cargo.toml:ro
+      - ../../Cargo.lock:/app/Cargo.lock:ro
+      - ../../src:/app/src:ro
+      - ../../crates:/app/crates:ro
+      - ./fetch-tex.sh:/usr/local/bin/fetch-tex.sh:ro
+      - tex:/tex
+      - latex_target:/latex-target
+      - cargo_registry:/usr/local/cargo/registry
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8091/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      # The first start downloads the bundle and compiles the service.
+      start_period: 1800s
+    networks:
+      - ant_dev_default
+
   # Dev SMTP server: accepts every email the app sends and keeps it in a web
   # inbox instead of delivering it, so sign-ups work with any made-up address.
   mailpit:
@@ -185,6 +233,9 @@ volumes:
   db_data:
   cargo_target:
   pdf_target:
+  latex_target:
+  # Tectonic, the TeX bundle and its format cache (build/dev/fetch-tex.sh).
+  tex:
   cargo_registry:
   dx_tools:
 

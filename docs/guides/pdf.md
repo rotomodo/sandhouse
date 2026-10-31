@@ -31,8 +31,9 @@ browser ──GET /api/boards/{b}/pages/{p}/pdf──▶ app (backend::routes::p
   through `Site::wiki_page` / `Site::public_wiki_page` (the UI's router,
   passed in from `src/main.rs`).
 - **The request**: `models::pdf::PdfRequest`: title, byline, Markdown,
-  the wiki's link table, the site's address. The app decides all of that;
-  the service only lays it out.
+  the wiki's link table, the page's links to other things (looked up as
+  on screen; see [Links between things](links.md)), the site's address.
+  The app decides all of that; the service only lays it out.
 - **The service**: `crates/pdf` (`ant-pdf`), its own binary and container
   so Typst (some 40 MB with its fonts) stays out of the app.
   - `markup`: Markdown to Typst, with the parser and options the pages use

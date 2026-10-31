@@ -294,6 +294,10 @@ pub enum Action {
     /// The emoji picker (`super::emoji`), from a `:` put where the command
     /// was, the query typed after it.
     Emoji,
+    /// The picker for something on the board to link to
+    /// (`models::item`), from an `@` put where the command was, the search
+    /// typed after it. Only offered where there's a `LinkSource`.
+    ItemLink,
     /// A table's cell as a checkbox (`[ ]`); only in a cell.
     Checkbox,
 }
@@ -310,7 +314,13 @@ const STRIKE: Command = Command {
 };
 const CODE: Command =
     Command { label: "Inline code", hint: "`code`", keywords: "monospace", action: Action::Wrap { mark: "`", placeholder: "code" } };
-const LINK: Command = Command { label: "Link", hint: "[text](url)", keywords: "url href", action: Action::Link };
+const LINK: Command = Command { label: "Web link", hint: "[text](url)", keywords: "link url href", action: Action::Link };
+const ITEM_LINK: Command = Command {
+    label: "Link to a page",
+    hint: "@",
+    keywords: "page diagram deck slides presentation work item task wiki note reference mention",
+    action: Action::ItemLink,
+};
 const EQUATION: Command = Command {
     label: "Inline equation",
     hint: "$x$",
@@ -332,6 +342,7 @@ pub const COMMANDS: &[Command] = &[
     ITALIC,
     STRIKE,
     CODE,
+    ITEM_LINK,
     LINK,
     EQUATION,
     EMOJI,
@@ -348,6 +359,7 @@ pub const CELL_COMMANDS: &[Command] = &[
     ITALIC,
     STRIKE,
     CODE,
+    ITEM_LINK,
     LINK,
     EQUATION,
     EMOJI,
@@ -355,15 +367,19 @@ pub const CELL_COMMANDS: &[Command] = &[
 ];
 
 /// The commands `query` (what's typed after `/`) finds, best first: those
-/// whose name starts with it, then any with a word that does.
-pub fn find(query: &str) -> Vec<&'static Command> {
-    find_in(COMMANDS, query)
+/// whose name starts with it, then any with a word that does. `links` says
+/// whether things can be linked to here.
+pub fn find(query: &str, links: bool) -> Vec<&'static Command> {
+    find_in(COMMANDS, query).into_iter().filter(|command| links || command.action != Action::ItemLink).collect()
 }
 
 /// `find`, in a table's cell; `empty` says the cell has nothing else in
 /// it, so it can be a checkbox.
-pub fn find_in_cell(query: &str, empty: bool) -> Vec<&'static Command> {
-    find_in(CELL_COMMANDS, query).into_iter().filter(|command| empty || command.action != Action::Checkbox).collect()
+pub fn find_in_cell(query: &str, empty: bool, links: bool) -> Vec<&'static Command> {
+    find_in(CELL_COMMANDS, query)
+        .into_iter()
+        .filter(|command| (empty || command.action != Action::Checkbox) && (links || command.action != Action::ItemLink))
+        .collect()
 }
 
 fn find_in(commands: &'static [Command], query: &str) -> Vec<&'static Command> {
@@ -431,6 +447,11 @@ fn apply_at(text: &str, at: usize, command: &Command) -> Applied {
         // The `:` the picker searches after; the editor opens it.
         Action::Emoji => {
             let text = format!("{}:{}", &text[..at], &text[at..]);
+            here(text, (at + 1, at + 1))
+        }
+        // Likewise the `@` the link picker searches after.
+        Action::ItemLink => {
+            let text = format!("{}@{}", &text[..at], &text[at..]);
             here(text, (at + 1, at + 1))
         }
         // Only offered in an empty cell (`find_in_cell`), which it fills.
@@ -598,7 +619,7 @@ mod tests {
 
     #[test]
     fn slash_finds_commands() {
-        let names = |q| find(q).iter().map(|c| c.label).collect::<Vec<_>>();
+        let names = |q| find(q, true).iter().map(|c| c.label).collect::<Vec<_>>();
         assert_eq!(names("head"), ["Heading 1", "Heading 2", "Heading 3"]);
         assert_eq!(names("math")[..2], ["Inline equation", "Block equation"]);
         assert_eq!(names("tab"), ["Table"]);
@@ -607,8 +628,21 @@ mod tests {
     }
 
     #[test]
+    fn link_finds_links_to_pages_first_where_there_can_be_any() {
+        let names = |q, links| find(q, links).iter().map(|c| c.label).collect::<Vec<_>>();
+        assert_eq!(names("link", true), ["Link to a page", "Web link"]);
+        assert_eq!(names("diagram", true), ["Link to a page"]);
+        // Nothing to link from (a card, a work item elsewhere): web links only.
+        assert_eq!(names("link", false), ["Web link"]);
+        assert_eq!(names("", false).len(), COMMANDS.len() - 1);
+        let cell = |q, links| find_in_cell(q, true, links).iter().map(|c| c.label).collect::<Vec<_>>();
+        assert_eq!(cell("link", true), ["Link to a page", "Web link"]);
+        assert_eq!(cell("link", false), ["Web link"]);
+    }
+
+    #[test]
     fn cells_only_get_what_fits_on_a_line() {
-        let names = |q, empty| find_in_cell(q, empty).iter().map(|c| c.label).collect::<Vec<_>>();
+        let names = |q, empty| find_in_cell(q, empty, true).iter().map(|c| c.label).collect::<Vec<_>>();
         assert!(names("", true).iter().all(|label| !label.starts_with("Heading") && *label != "Table"));
         assert_eq!(names("check", true), ["Checkbox"]);
         // Not in a cell with something in it already.
@@ -627,6 +661,8 @@ mod tests {
         assert_eq!((a.text.as_str(), a.select), ("Great :", (7, 7)));
         let a = apply_slash("/check", 0, 6, command("Checkbox"));
         assert_eq!(a.text, "[ ]");
+        let a = apply_slash("See /link", 4, 9, command("Link to a page"));
+        assert_eq!((a.text.as_str(), a.select), ("See @", (5, 5)));
     }
 
     #[test]

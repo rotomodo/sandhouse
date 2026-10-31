@@ -200,6 +200,8 @@
   box-shadow: var(--shadow-raised);
 }
 .le-menu-title { margin: 4px 8px 6px; font-size: 11px; font-weight: 600; color: var(--muted); }
+/* The link picker finding nothing. */
+.le-menu-empty { margin: 2px 8px 6px; font-size: 13px; color: var(--placeholder); }
 .le-menu-item {
   display: flex;
   align-items: center;

@@ -52,9 +52,21 @@ use self::{
     format::{Format, byte_to_utf16, format_edit, utf16_to_byte},
     table::{Align, Check, TABLE_OPS, Table, TableOp},
 };
-use crate::components::markdown::{Markdown, WikiMarkdown, to_editor_html};
+use crate::{
+    components::{
+        item_links::LinkSource,
+        markdown::{Markdown, WikiMarkdown, to_editor_html},
+    },
+    sleep,
+};
+use models::item::LinkTarget;
 
 const ENGINE: &str = include_str!("editor.js");
+
+/// How long typing in the link picker pauses before it searches, in
+/// milliseconds; and the longest search it keeps open for.
+const LINK_SEARCH_MS: u32 = 150;
+const MAX_LINK_SEARCH: usize = 80;
 
 /// What an empty block says while you're in it, or an empty page.
 pub const PLACEHOLDER: &str = "Write in markdown. Type '/' for commands.";
@@ -149,6 +161,9 @@ enum MenuKind {
     /// Emoji, for what's typed between the `:` at byte `colon` and the
     /// cursor at `caret`.
     Emoji { colon: usize, caret: usize },
+    /// Things on the board to link to (`/link`), found by what's typed
+    /// between the `@` at byte `at` and the cursor at `caret`.
+    Link { at: usize, caret: usize },
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -157,6 +172,8 @@ enum Item {
     Format(Format),
     Table(TableOp),
     Emoji(&'static emojis::Emoji),
+    /// The link picker's `n`th find (`Ed::targets`).
+    Target(usize),
 }
 
 /// Where a key in a table's cell goes (see `editor.js`).
@@ -291,6 +308,14 @@ struct Ed {
     js: Signal<Option<document::Eval>>,
     on_change: EventHandler<String>,
     on_leave: EventHandler<()>,
+    /// What links to other things are made from and shown with, if the
+    /// page has one (`item_links`): without it, no `/link`.
+    links: Option<LinkSource>,
+    /// What the link picker found, for what it last searched, and the
+    /// search `targets` answer (behind `searched` while one's out).
+    targets: Signal<Vec<LinkTarget>>,
+    searched: Signal<Option<String>>,
+    answered: Signal<Option<String>>,
 }
 
 impl Ed {
@@ -624,6 +649,65 @@ impl Ed {
         self.put(block, cell, format!("{}{}{}", &text[..colon], emoji.as_str(), &text[caret..]), (at, at));
     }
 
+    /// Whether `/link` is offered.
+    fn can_link(self) -> bool {
+        self.links.is_some_and(|links| links.can_link())
+    }
+
+    /// The link picker, searching after the `@` at byte `at`: to begin
+    /// with, what changed last.
+    fn open_links(self, block: u64, cell: Option<(usize, usize)>, at: usize, x: f64, y: f64) {
+        let (mut targets, mut searched, mut answered) = (self.targets, self.searched, self.answered);
+        targets.set(Vec::new());
+        searched.set(None);
+        answered.set(None);
+        self.open_menu(Menu { block, cell, kind: MenuKind::Link { at, caret: at + 1 }, x, y, selected: 0 });
+        self.search_links(String::new());
+    }
+
+    /// Looks for things to link to by `query`, once typing pauses; only the
+    /// latest search's finds are kept.
+    fn search_links(self, query: String) {
+        let Some(links) = self.links else {
+            return;
+        };
+        let (mut targets, mut searched, mut answered, mut menu) = (self.targets, self.searched, self.answered, self.menu);
+        if searched.peek().as_deref() == Some(query.as_str()) {
+            return;
+        }
+        searched.set(Some(query.clone()));
+        spawn(async move {
+            sleep(LINK_SEARCH_MS).await;
+            if searched.peek().as_deref() != Some(query.as_str()) {
+                return;
+            }
+            let found = links.find(query.clone()).await;
+            if searched.peek().as_deref() == Some(query.as_str()) {
+                targets.set(found);
+                answered.set(Some(query));
+                if let Some(menu) = menu.write().as_mut() {
+                    menu.selected = 0;
+                }
+            }
+        });
+    }
+
+    /// A link to the picker's `n`th find in place of the `@` and search at
+    /// `at..caret`.
+    fn insert_link(self, block: u64, cell: Option<(usize, usize)>, at: usize, caret: usize, n: usize) {
+        let (Some(text), Some(target)) = (self.menu_text(block, cell), self.targets.peek().get(n).cloned()) else {
+            return;
+        };
+        let (at, caret) = (at.min(text.len()), caret.clamp(at, text.len()));
+        let link = target.item.markdown();
+        let end = at + link.len();
+        if let Some(links) = self.links {
+            links.picked(&target);
+        }
+        self.close_menu();
+        self.put(block, cell, format!("{}{link}{}", &text[..at], &text[caret..]), (end, end));
+    }
+
     /// `/` typed at `at` (UTF-16) in a block or cell: the commands.
     fn slash(self, block: u64, cell: Option<(usize, usize)>, at: usize, x: f64, y: f64) {
         let Some(text) = self.menu_text(block, cell) else {
@@ -662,9 +746,10 @@ impl Ed {
             MenuKind::Slash { slash, .. } => {
                 // Gone back past the `/`, or typed on into nothing it finds.
                 let query = text.get(slash + 1..caret).filter(|_| text[slash..].starts_with('/'));
+                let links = self.can_link();
                 let finds = |query: &str| match cell {
-                    Some(_) => !blocks::find_in_cell(query, cell_rest_empty(&text, slash, caret)).is_empty(),
-                    None => !blocks::find(query).is_empty(),
+                    Some(_) => !blocks::find_in_cell(query, cell_rest_empty(&text, slash, caret), links).is_empty(),
+                    None => !blocks::find(query, links).is_empty(),
                 };
                 match query {
                     Some(query) if !query.contains('\n') && finds(query) => {
@@ -692,6 +777,20 @@ impl Ed {
                     _ => self.close_menu(),
                 }
             }
+            MenuKind::Link { at, .. } => {
+                // Gone back past the `@`, onto another line, or typed on
+                // well past any title.
+                let query = text.get(at + 1..caret).filter(|_| text[at..].starts_with('@'));
+                match query {
+                    Some(query) if !query.contains('\n') && query.chars().count() <= MAX_LINK_SEARCH => {
+                        if let Some(menu) = menu.write().as_mut() {
+                            menu.kind = MenuKind::Link { at, caret };
+                        }
+                        self.search_links(query.trim().to_owned());
+                    }
+                    _ => self.close_menu(),
+                }
+            }
             _ => {}
         }
     }
@@ -706,8 +805,8 @@ impl Ed {
                 let text = self.menu_text(menu.block, menu.cell).unwrap_or_default();
                 let query = text.get(slash + 1..caret).unwrap_or("");
                 let found = match menu.cell {
-                    Some(_) => blocks::find_in_cell(query, cell_rest_empty(&text, slash, caret)),
-                    None => blocks::find(query),
+                    Some(_) => blocks::find_in_cell(query, cell_rest_empty(&text, slash, caret), self.can_link()),
+                    None => blocks::find(query, self.can_link()),
                 };
                 found.into_iter().map(Item::Command).collect()
             }
@@ -716,7 +815,10 @@ impl Ed {
                 let query = text.get(colon + 1..caret).unwrap_or("");
                 emoji::find(query).into_iter().map(Item::Emoji).collect()
             }
-            MenuKind::Insert => COMMANDS.iter().map(Item::Command).collect(),
+            MenuKind::Link { .. } => (0..self.targets.read().len()).map(Item::Target).collect(),
+            MenuKind::Insert => {
+                COMMANDS.iter().filter(|command| self.can_link() || command.action != Action::ItemLink).map(Item::Command).collect()
+            }
             MenuKind::Format { .. } => FORMATS.iter().copied().map(Item::Format).collect(),
             MenuKind::Table { .. } => TABLE_OPS.iter().copied().map(Item::Table).collect(),
             MenuKind::CellFormat { .. } => CELL_FORMATS.iter().copied().map(Item::Format).collect(),
@@ -743,21 +845,26 @@ impl Ed {
                     }
                     None => self.apply(menu.block, applied),
                 };
-                if let (Action::Emoji, Some(focus)) = (command.action, focus) {
-                    self.open_emoji(focus, menu.cell, colon, menu.x, menu.y);
+                match (command.action, focus) {
+                    (Action::Emoji, Some(focus)) => self.open_emoji(focus, menu.cell, colon, menu.x, menu.y),
+                    (Action::ItemLink, Some(focus)) => self.open_links(focus, menu.cell, colon, menu.x, menu.y),
+                    _ => {}
                 }
             }
             (MenuKind::Insert, Item::Command(command)) => {
                 let applied = blocks::apply_new(&text, command);
                 let colon = applied.select.0.saturating_sub(1);
                 let focus = self.apply(menu.block, applied);
-                if let (Action::Emoji, Some(focus)) = (command.action, focus) {
-                    self.open_emoji(focus, None, colon, menu.x, menu.y);
+                match (command.action, focus) {
+                    (Action::Emoji, Some(focus)) => self.open_emoji(focus, None, colon, menu.x, menu.y),
+                    (Action::ItemLink, Some(focus)) => self.open_links(focus, None, colon, menu.x, menu.y),
+                    _ => {}
                 }
             }
             (MenuKind::Emoji { colon, caret }, Item::Emoji(found)) => {
                 self.insert_emoji(menu.block, menu.cell, colon, caret, found);
             }
+            (MenuKind::Link { at, caret }, Item::Target(n)) => self.insert_link(menu.block, menu.cell, at, caret, n),
             (MenuKind::Format { start, end }, Item::Format(format)) => {
                 let edit = format_edit(&text, start, end, format);
                 let select = edit.select;
@@ -1010,6 +1117,10 @@ fn Editing(
         js: use_signal(|| None),
         on_change,
         on_leave,
+        links: try_use_context::<LinkSource>(),
+        targets: use_signal(Vec::new),
+        searched: use_signal(|| None),
+        answered: use_signal(|| None),
     };
 
     // The browser's half, once the editor's on the page.
@@ -1137,8 +1248,9 @@ fn Editing(
 /// doesn't render all the others again.
 #[component]
 fn Rendered(text: String, defs: String, links: Option<Vec<(String, String)>>) -> Element {
+    let items = try_use_context::<LinkSource>().map(|links| links.table());
     let source = if defs.is_empty() { text } else { format!("{text}\n\n{defs}") };
-    let html = to_editor_html(&source, links.as_deref());
+    let html = to_editor_html(&source, links.as_deref(), items.as_ref());
     rsx! {
         div { class: "markdown le-rendered", dangerous_inner_html: "{html}" }
     }
@@ -1309,6 +1421,14 @@ fn MenuView(ed: Ed, menu: Menu) -> Element {
         MenuKind::Insert => "Add a block",
         MenuKind::Slash { .. } => "Commands",
         MenuKind::Emoji { .. } => "Emoji",
+        MenuKind::Link { .. } => "Link to",
+    };
+    let targets = ed.targets.read().clone();
+    // Said only once the latest search has answered, not while it looks.
+    let answered = ed.answered.read().is_some() && *ed.answered.read() == *ed.searched.read();
+    let empty = match (&menu.kind, answered && items.is_empty()) {
+        (MenuKind::Link { .. }, true) if targets.is_empty() => Some("Nothing by that name you can link to here"),
+        _ => None,
     };
     let style = format!("left: min({}px, calc(100% - 260px)); top: {}px;", menu.x.max(0.0), menu.y.max(0.0));
     rsx! {
@@ -1320,6 +1440,9 @@ fn MenuView(ed: Ed, menu: Menu) -> Element {
             // Keeps the text box focused while choosing.
             onmousedown: |event| event.prevent_default(),
             p { class: "le-menu-title", "{title}" }
+            if let Some(empty) = empty {
+                p { class: "le-menu-empty", "{empty}" }
+            }
             for (i, item) in items.into_iter().enumerate() {
                 button {
                     key: "{i}",
@@ -1351,6 +1474,13 @@ fn MenuView(ed: Ed, menu: Menu) -> Element {
                             if let Some(code) = found.shortcode() {
                                 span { class: "le-menu-hint", ":{code}:" }
                             }
+                        },
+                        Item::Target(n) => match targets.get(n) {
+                            Some(target) => rsx! {
+                                span { class: "le-menu-label", "{target.shown_title()}" }
+                                span { class: "le-menu-hint", "{target.item.kind.label()}" }
+                            },
+                            None => rsx! {},
                         },
                     }
                 }

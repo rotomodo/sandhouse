@@ -12,6 +12,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::{
+    item::{ItemKind, ItemRef},
     page::PageSummary,
     space::{PublicWiki as Wiki, SpaceKind},
     wiki::{self, WikiPageView},
@@ -23,6 +24,7 @@ use crate::{
         ErrorLine, public_wiki_page_pdf,
         not_found,
         icon::{self, Icon},
+        item_links::{use_link_source, use_links_in},
         markdown::WikiMarkdown,
         toc_headings,
     },
@@ -159,6 +161,14 @@ pub(crate) fn WikiReading(view: WikiPageView, at: ReadAt, #[props(default)] byli
     let id = page.id;
     let title = page.display_title().to_owned();
     let links = wiki::link_table(&view.pages, |p| at.route(p.id).to_string());
+    // Its links to other things, as its readers here may see them: on a
+    // public wiki, only what's public.
+    let public = match at {
+        ReadAt::Board(_) => None,
+        ReadAt::Public(space) => Some(space),
+    };
+    let item_links = use_link_source(page.board_id, ItemRef::new(ItemKind::Page, id), public);
+    use_links_in(item_links, page.body.clone());
     let (prev, next) = wiki::neighbors(&view.pages, id);
     let pager = |page: &PageSummary| PagerLink { to: at.route(page.id), title: page.display_title().to_owned() };
     let (prev, next) = (prev.map(pager), next.map(pager));

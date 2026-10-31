@@ -37,7 +37,9 @@
   `crates/worker` (`ant-worker`): a binary running only the background
   jobs (`backend::jobs`). `crates/pdf` (`ant-pdf`): the PDF service, a
   binary of its own (Typst) that the app calls to export pages; see
-  `docs/guides/pdf.md`.
+  `docs/guides/pdf.md`. `crates/latex` (`ant-latex`): the LaTeX service,
+  a binary of its own that compiles LaTeX documents with Tectonic in a
+  sandbox; see `docs/guides/latex.md`.
 - `ui` never depends on `backend`; `backend` and `api` never depend on
   `ui` (what they need from it, like `board_place`, `main.rs` passes in
   through `AppState`). Server-only code lives in `backend` or behind a

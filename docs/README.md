@@ -34,6 +34,10 @@ second doc of a new kind shows up.
   - [Editing together](guides/co-editing.md): how saves to pages,
     diagrams and slides say which version they started from and merge
     with others' instead of overwriting them, and where that's going.
+  - [Links between things](guides/links.md): how pages, work items,
+    diagrams, decks and slides link to each other (`item:` links,
+    `/link`), who sees what a link points at, and making a new kind of
+    thing linkable.
   - [Actions](guides/actions.md): a change both the app and MCP make,
     written once (`backend::actions`) with a thin server function and MCP
     tool over it.
@@ -59,6 +63,10 @@ second doc of a new kind shows up.
     service (`crates/pdf`) and its container, what's safe about the
     Markdown and pictures it's given, and keeping it in step with how
     pages render on screen.
+  - [LaTeX compiling](guides/latex.md): the LaTeX service
+    (`crates/latex`) that compiles LaTeX spaces' documents with
+    Tectonic, its sandbox, the offline TeX bundle, reading the log into
+    errors, and running it.
   - [UI building blocks](guides/ui-building-blocks.md): calling the
     server from a button or form, asking first, loading and empty states,
     popover dialogs, keeping a page up to date (the gateway's topics): the

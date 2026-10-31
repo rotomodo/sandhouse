@@ -1,0 +1,255 @@
+//! Links between things on boards: a page linking to a diagram, a work
+//! item to a page. Everything that can be linked to has one address, an
+//! `ItemRef` (its kind and id), written in Markdown as a link to
+//! `item:<kind>/<id>`:
+//!
+//! - `[](item:page/<id>)` shows the page's title, as it is now;
+//! - `[some words](item:page/<id>)` shows those words.
+//!
+//! Ids, not titles, so renaming never breaks a link. The editor's `/link`
+//! writes them; nobody types one.
+//!
+//! Who may link to what follows who can see it (`Audience`): a link's
+//! target must be at least as visible as the page it's on
+//! (`Audience::can_reference`), so a link never shows anyone something
+//! they couldn't already open. That's checked every time a link is shown,
+//! not just when it's written, since spaces can be made private later; a
+//! link that fails it shows as "no longer visible", without the target's
+//! title.
+
+use pulldown_cmark::{Event, Parser, Tag};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::{slug::slug_enum, wiki};
+
+slug_enum! {
+    /// What a link points at.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "kebab-case")]
+    pub enum ItemKind {
+        /// A page of a pages space, a wiki or a study space's notes.
+        Page = "page" { label: "Page" },
+        WorkItem = "work-item" { label: "Work item" },
+        Diagram = "diagram" { label: "Diagram" },
+        /// A presentation in a slides space.
+        Slides = "slides" { label: "Slides" },
+        /// A study space's flash card deck.
+        Deck = "deck" { label: "Deck" },
+    }
+}
+
+/// Something on a board that can be linked to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ItemRef {
+    pub kind: ItemKind,
+    pub id: Uuid,
+}
+
+impl ItemRef {
+    /// What a link's address starts with.
+    pub const SCHEME: &str = "item:";
+
+    pub fn new(kind: ItemKind, id: Uuid) -> ItemRef {
+        ItemRef { kind, id }
+    }
+
+    /// `item:<kind>/<id>`, as a link's address.
+    pub fn href(&self) -> String {
+        format!("{}{}/{}", Self::SCHEME, self.kind.slug(), self.id)
+    }
+
+    /// A link's address, if it's one of these, exactly as `href` writes
+    /// it: lowercase kind and hyphenated lowercase id, nothing after (the
+    /// database's `item_links` trigger reads the same form).
+    pub fn parse(href: &str) -> Option<ItemRef> {
+        let (kind, id) = href.strip_prefix(Self::SCHEME)?.split_once('/')?;
+        let parsed = Uuid::parse_str(id).ok().filter(|parsed| parsed.hyphenated().to_string() == id)?;
+        Some(ItemRef { kind: ItemKind::from_slug(kind)?, id: parsed })
+    }
+
+    /// A link to it in Markdown, showing its title.
+    pub fn markdown(&self) -> String {
+        format!("[]({})", self.href())
+    }
+}
+
+/// The items `markdown` links to, each once, in the order they first come.
+/// Links inside code are text, as they render.
+pub fn refs_in(markdown: &str) -> Vec<ItemRef> {
+    let mut found: Vec<ItemRef> = Vec::new();
+    for event in Parser::new_ext(markdown, wiki::MARKDOWN) {
+        let (Event::Start(Tag::Link { dest_url, .. }) | Event::Start(Tag::Image { dest_url, .. })) = event else {
+            continue;
+        };
+        if let Some(item) = ItemRef::parse(&dest_url)
+            && !found.contains(&item)
+        {
+            found.push(item);
+        }
+    }
+    found
+}
+
+/// Who can see something, which comes from its space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Audience {
+    /// Anyone, signed in or not: a public space.
+    Public,
+    /// The members of this board: a shared space.
+    Board(Uuid),
+    /// One member of this board: their private space.
+    Private { board: Uuid, owner: Uuid },
+}
+
+impl Audience {
+    /// A space's audience, from its row: `is_public` and `private_to`.
+    pub fn of_space(board: Uuid, is_public: bool, private_to: Option<Uuid>) -> Audience {
+        match (is_public, private_to) {
+            (true, _) => Audience::Public,
+            (false, Some(owner)) => Audience::Private { board, owner },
+            (false, None) => Audience::Board(board),
+        }
+    }
+
+    /// Whether something seen by `self` may link to or embed something seen
+    /// by `target`: only if everyone who can see it can see the target too,
+    /// so the link gives nobody a look at anything new. Private links to
+    /// its owner's private spaces, its board's and anything public; a
+    /// board's spaces to that board's and anything public; public only to
+    /// public.
+    pub fn can_reference(self, target: Audience) -> bool {
+        match (self, target) {
+            (_, Audience::Public) => true,
+            (Audience::Board(from), Audience::Board(to)) => from == to,
+            (Audience::Private { board, .. }, Audience::Board(to)) => board == to,
+            (Audience::Private { board, owner }, Audience::Private { board: to, owner: theirs }) => board == to && owner == theirs,
+            (Audience::Public, _) | (Audience::Board(_), Audience::Private { .. }) => false,
+        }
+    }
+}
+
+/// An item a link may go to, with what it takes to show the link: its
+/// title, and where it is (the UI makes the address).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LinkTarget {
+    pub item: ItemRef,
+    pub board_id: Uuid,
+    pub space_id: Uuid,
+    pub title: String,
+    /// A work item's number, which its address uses.
+    pub number: Option<i32>,
+    /// In a public space, so it has a public address too (a public wiki's
+    /// pages).
+    pub public: bool,
+}
+
+impl LinkTarget {
+    /// Its title as a link shows it: "Untitled" for a page without one.
+    pub fn shown_title(&self) -> &str {
+        if self.title.trim().is_empty() { "Untitled" } else { &self.title }
+    }
+}
+
+/// One of a text's links, looked up for whoever's reading it: `None` if
+/// it isn't there to show them (gone, in the trash, or no longer visible
+/// to everyone who can read the text).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Linked {
+    pub item: ItemRef,
+    pub target: Option<LinkTarget>,
+}
+
+/// The most links one look-up takes; a text with more shows the rest as
+/// not found.
+pub const MAX_REFS: usize = 200;
+
+/// What a search for something to link to finds at most.
+pub const MAX_FOUND: usize = 12;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::slug::testing::*;
+
+    fn id(n: u128) -> Uuid {
+        Uuid::from_u128(n)
+    }
+
+    #[test]
+    fn kinds_round_trip_and_are_the_wire_names() {
+        round_trips::<ItemKind>();
+        serde_is_slug::<ItemKind>();
+    }
+
+    #[test]
+    fn addresses_read_back_and_nothing_else_does() {
+        let page = ItemRef::new(ItemKind::Page, id(7));
+        assert_eq!(ItemRef::parse(&page.href()), Some(page));
+        let item = ItemRef::new(ItemKind::WorkItem, id(9));
+        assert_eq!(item.href(), format!("item:work-item/{}", id(9)));
+        assert_eq!(ItemRef::parse(&item.href()), Some(item));
+        for bad in [
+            "item:page".to_owned(),
+            format!("item:pages/{}", id(7)),
+            format!("item:Page/{}", id(7)),
+            format!("item:page/{}/x", id(7)),
+            format!("item:page/{}", id(7).simple()),
+            format!("item:page/{}", Uuid::from_u128(0xABCD).hyphenated().to_string().to_uppercase()),
+            format!("https://x/item:page/{}", id(7)),
+        ] {
+            assert_eq!(ItemRef::parse(&bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn links_are_found_once_each_outside_code() {
+        let (a, b) = (ItemRef::new(ItemKind::Page, id(1)), ItemRef::new(ItemKind::Diagram, id(2)));
+        let text = format!(
+            "See {} and [the map]({}), then {} again.\n\n`{}`\n\n```\n{}\n```\n\n[web](https://example.com)",
+            a.markdown(),
+            b.href(),
+            a.markdown(),
+            a.markdown(),
+            ItemRef::new(ItemKind::Deck, id(3)).markdown(),
+        );
+        assert_eq!(refs_in(&text), [a, b]);
+    }
+
+    #[test]
+    fn targets_must_be_at_least_as_visible_as_the_source() {
+        let (one, two) = (id(1), id(2));
+        let (fred, ray) = (id(10), id(11));
+        let public = Audience::Public;
+        let board = Audience::Board(one);
+        let other_board = Audience::Board(two);
+        let freds = Audience::Private { board: one, owner: fred };
+        let rays = Audience::Private { board: one, owner: ray };
+        let freds_elsewhere = Audience::Private { board: two, owner: fred };
+
+        // Allowed: the same tier, or a more visible one.
+        for (from, to) in [(freds, freds), (freds, board), (freds, public), (board, board), (board, public), (public, public)] {
+            assert!(from.can_reference(to), "{from:?} -> {to:?}");
+        }
+        // Blocked: anything that would show someone what they can't see.
+        for (from, to) in [
+            (public, board),
+            (public, freds),
+            (board, freds),
+            (board, other_board),
+            (freds, rays),
+            (freds, other_board),
+            (freds, freds_elsewhere),
+        ] {
+            assert!(!from.can_reference(to), "{from:?} -> {to:?}");
+        }
+    }
+
+    #[test]
+    fn a_spaces_row_says_its_audience() {
+        let (board, fred) = (id(1), id(10));
+        assert_eq!(Audience::of_space(board, true, None), Audience::Public);
+        assert_eq!(Audience::of_space(board, false, None), Audience::Board(board));
+        assert_eq!(Audience::of_space(board, false, Some(fred)), Audience::Private { board, owner: fred });
+    }
+}

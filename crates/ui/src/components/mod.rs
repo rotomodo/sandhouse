@@ -13,6 +13,7 @@ mod form;
 mod friend_button;
 mod guest_note;
 pub mod icon;
+pub mod item_links;
 mod join_button;
 mod link_icon;
 pub mod popover;

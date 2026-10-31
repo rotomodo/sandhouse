@@ -157,7 +157,8 @@ const TOOLS: &[Tool] = &[
         name: "create_page",
         run: handler!(create_page),
         title: "Write a new page",
-        description: "Adds a page to a pages space, wiki or study space (as a note), optionally under another page. The body is Markdown; wiki pages link to each other with [[Page title]].",
+        description: "Adds a page to a pages space, wiki or study space (as a note), optionally under another page. The body is Markdown; wiki pages link to each other with [[Page title]]. \
+Link to anything on the board by id with [](item:<kind>/<id>), kind one of page, work-item, diagram, slides or deck: it shows that thing's title as it is now, to whoever may see it (put words in the brackets to show those instead).",
         writes: true,
         destructive: false,
         schema: || {
@@ -982,6 +983,9 @@ async fn get_work_item(ctx: &Ctx<'_>, args: ItemArgs) -> ToolResult {
 
 fn item_json(ctx: &Ctx<'_>, item: &models::work_item::WorkItem) -> Value {
     json!({
+        // For links to it from pages ([](item:work-item/<id>)); tools take
+        // its number.
+        "id": item.id,
         "number": item.number,
         "title": item.title,
         "description": item.description,
