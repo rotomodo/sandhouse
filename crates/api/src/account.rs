@@ -15,7 +15,7 @@ use models::{auth, user::link_domain};
 #[cfg(feature = "server")]
 use backend::{
     auth::{
-        password,
+        apple, password,
         session::{self, CurrentUser, MaybeUser, SESSION_COOKIE},
         verification,
     },
