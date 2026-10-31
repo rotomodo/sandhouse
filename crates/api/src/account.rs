@@ -187,14 +187,39 @@ pub async fn delete_account(confirm_email: String, current_password: Option<Stri
         if !recent {
             return Err(HttpError::new(
                 StatusCode::FORBIDDEN,
-                "for your security, sign in with Google again, then delete your account",
+                "for your security, sign out and sign in again, then delete your account",
             ));
         }
     }
 
+    // Read first: they go with the account.
+    let apple_tokens = db::identities::refresh_tokens(&state.db, user.id, apple::PROVIDER).await.or_internal()?;
     db::users::delete(&state.db, user.id).await.or_internal()?;
     tracing::info!(user_id = %user.id, "deleted account");
+    revoke_apple(&state, user.id, apple_tokens);
     Ok(())
+}
+
+/// Revokes a deleted account's Apple refresh tokens in the background, so
+/// the deletion doesn't wait on Apple. Failures are logged; the account is
+/// gone either way.
+#[cfg(feature = "server")]
+fn revoke_apple(state: &AppState, user_id: uuid::Uuid, tokens: Vec<String>) {
+    if tokens.is_empty() {
+        return;
+    }
+    let Some(apple) = state.apple.clone() else {
+        tracing::error!(%user_id, "deleted account has Apple tokens, but Sign in with Apple isn't configured to revoke them");
+        return;
+    };
+    tokio::spawn(async move {
+        for token in tokens {
+            match apple.revoke(&token).await {
+                Ok(()) => tracing::info!(%user_id, "revoked Apple sign-in"),
+                Err(err) => tracing::error!(%user_id, "revoking Apple sign-in: {err}"),
+            }
+        }
+    });
 }
 
 #[cfg(feature = "server")]
