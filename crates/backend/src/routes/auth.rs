@@ -197,7 +197,7 @@ async fn google_callback(
 /// planted before sign-in never becomes a signed-in one; logs `event` ("signed
 /// in with Google"); then goes back to the app being connected if sign-in
 /// started at `/oauth/authorize` (`oauth::take_return`), else to `landing`.
-async fn finish_sign_in(
+pub(super) async fn finish_sign_in(
     state: &AppState,
     jar: CookieJar,
     user: &User,
