@@ -486,16 +486,31 @@ pub async fn card_images_last_hour(db: &PgPool, by: Uuid) -> sqlx::Result<i64> {
     .await
 }
 
-/// A card picture, for `viewer` if they're on its board: its type and
-/// bytes. `None` for a picture that isn't there and one they can't see
-/// alike.
-pub async fn card_image(db: &PgPool, id: Uuid, viewer: Uuid) -> sqlx::Result<Option<(String, Vec<u8>)>> {
+/// A card picture (or a page's: they share the store): its type and bytes,
+/// for `viewer` if they're on its board, or for anyone if it's shown in
+/// something public on its board (a card of a public deck, a page or
+/// presentation in a public space). `None` for a picture that isn't there
+/// and one they can't see alike.
+pub async fn card_image(db: &PgPool, id: Uuid, viewer: Option<Uuid>) -> sqlx::Result<Option<(String, Vec<u8>)>> {
+    // As the Markdown has it (`models::study::card_image_url`).
+    let shown = format!("%{}%", super::pages::like_escape(&models::study::card_image_url(id)));
     let row = sqlx::query!(
-        "SELECT i.content_type, i.data FROM card_images i
-         JOIN board_members m ON m.board_id = i.board_id AND m.user_id = $2
-         WHERE i.id = $1",
+        r#"SELECT i.content_type, i.data FROM card_images i
+           WHERE i.id = $1
+             AND (EXISTS (SELECT 1 FROM board_members m WHERE m.board_id = i.board_id AND m.user_id = $2)
+                  OR EXISTS (SELECT 1 FROM study_cards c JOIN study_decks d ON d.id = c.deck_id
+                             JOIN spaces s ON s.id = d.space_id
+                             WHERE d.board_id = i.board_id AND s.is_public AND s.trashed_at IS NULL
+                               AND d.trashed_at IS NULL AND (c.front LIKE $3 OR c.back LIKE $3))
+                  OR EXISTS (SELECT 1 FROM board_pages p JOIN spaces s ON s.id = p.space_id
+                             WHERE p.board_id = i.board_id AND s.is_public AND s.trashed_at IS NULL
+                               AND p.trashed_at IS NULL AND p.body LIKE $3)
+                  OR EXISTS (SELECT 1 FROM presentations p JOIN spaces s ON s.id = p.space_id
+                             WHERE p.board_id = i.board_id AND s.is_public AND s.trashed_at IS NULL
+                               AND p.trashed_at IS NULL AND p.doc::text LIKE $3))"#,
         id,
         viewer,
+        shown,
     )
     .fetch_optional(db)
     .await?;

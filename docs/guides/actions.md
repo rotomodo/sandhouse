@@ -11,7 +11,7 @@ apart.
 |------|-------|
 | Who's asking, and may they (`Actor`, `Need`, `Via`) | `crates/backend/src/actions/actor.rs` |
 | `ActionError`, and how it becomes an HTTP status | `crates/backend/src/actions/mod.rs` |
-| The actions, one module per kind of thing | `crates/backend/src/actions/{spaces,pages,work_items,study,diagrams,slides,apps}.rs` |
+| The actions, one module per kind of thing | `crates/backend/src/actions/{spaces,pages,work_items,study,diagrams,slides,apps,meetings,images}.rs` |
 
 ## Adding a change both the app and MCP make
 

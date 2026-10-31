@@ -116,9 +116,19 @@ impl SpaceKind {
         }
     }
 
-    /// Whether its pages read like a docs site: they open in the reader,
-    /// their `[[links]]` resolve to each other, and the space can be made
-    /// public (`/w/<space>`; the server's queries check `kind = 'wiki'`).
+    /// Whether it can be made public, for anyone with the link: its pages
+    /// (`/w/<space>`), diagrams, presentations or decks. Not todo boards
+    /// (who's doing what is the board's business), plain pages or apps.
+    /// (The database checks the same kinds: `spaces_public_kinds`.)
+    pub fn can_be_public(self) -> bool {
+        match self {
+            SpaceKind::Wiki | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::Study => true,
+            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::App => false,
+        }
+    }
+
+    /// Whether its pages read like a docs site: they open in the reader and
+    /// their `[[links]]` resolve to each other.
     pub fn reads_as_wiki(self) -> bool {
         match self {
             SpaceKind::Wiki => true,
@@ -136,7 +146,7 @@ pub struct Space {
     pub title: String,
     /// Shown in place of the kind's icon.
     pub emoji: Option<String>,
-    /// Readable by anyone with the link (wikis only).
+    /// Readable by anyone with the link (`SpaceKind::can_be_public`).
     pub is_public: bool,
     /// Only its creator sees it (`created_by`): personal notes in a shared
     /// board. Any member can add one; only the creator can make a shared
@@ -199,13 +209,21 @@ pub struct TrashedSpace {
     pub trashed_by: Option<PublicUser>,
 }
 
-/// A public wiki, as anyone with the link reads it (`/w/<space>`).
+/// A public space, as anyone with the link reads it (`/w/<space>`): a
+/// wiki, or a diagram, slides or study space. (Named for wikis, which came
+/// first; the wire name stays.)
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PublicWiki {
     pub space: Space,
     pub board_name: String,
-    /// Its pages, but those in the trash; `parent_id` makes the tree.
+    /// Its pages, but those in the trash; `parent_id` makes the tree. A
+    /// study space's notes; none for diagrams and slides.
     pub pages: Vec<super::page::PageSummary>,
+    /// What else is in it, but what's in the trash: a diagram space's
+    /// diagrams, a slides space's presentations, a study space's decks; in
+    /// the space's order.
+    #[serde(default)]
+    pub items: Vec<super::item::LinkTarget>,
 }
 
 /// The emoji the picker offers first; any other can be typed or pasted.

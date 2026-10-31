@@ -36,6 +36,7 @@ use crate::{
         editor::LiveEditor,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
+        pictures::{PictureTarget, use_pictures},
         use_mutation,
     },
     error_text, keyed, sleep,
@@ -381,8 +382,10 @@ fn Description(editor: Editor, source: String, editable: bool) -> Element {
     let mut edits = use_signal(|| 0u64);
     // Its links to other things, as its readers see them, made with `/link`.
     let id = editor.item.peek().id;
-    let item_links = use_link_source(editor.board, ItemRef::new(ItemKind::WorkItem, id), None);
+    let item_links = use_link_source(editor.board, ItemRef::new(ItemKind::WorkItem, id), false);
     use_links_in(item_links, draft.read().clone().unwrap_or_else(|| source.clone()));
+    // Where `/image` keeps its pictures.
+    use_pictures(PictureTarget::WorkItem { board: editor.board, number: editor.number });
 
     let mut save = move || {
         let Some(text) = draft.take() else {

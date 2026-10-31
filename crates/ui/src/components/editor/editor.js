@@ -387,5 +387,9 @@ while (true) {
   else if (msg.t === "menu") {
     menuOpen = msg.open;
     if (menuOpen) requestAnimationFrame(() => root.querySelector(".le-menu-item-on")?.scrollIntoView({ block: "nearest" }));
+  } else if (msg.t === "pick_picture") {
+    // Still within the key press or click that chose `/image`, so the
+    // browser lets the file box open.
+    root.querySelector(".le-picture")?.click();
   }
 }

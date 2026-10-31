@@ -15,7 +15,7 @@ use crate::boards::{ensure_in, ensure_member};
 use models::{
     board::Permission,
     space::SpaceKind,
-    study::{CARD_IMAGE_HOURLY_LIMIT, CARD_IMAGE_SIDE, QUIZ_LENGTH, card_image_url, parse_bulk, validate_deck},
+    study::{QUIZ_LENGTH, parse_bulk},
 };
 #[cfg(feature = "server")]
 use backend::{
@@ -57,17 +57,13 @@ pub async fn get_deck(board: Uuid, deck: Uuid) -> Result<Deck, HttpError> {
 /// A deck's new title and description.
 #[post("/api/boards/{board}/decks/{deck}", user: BoardUser, state: Extension<AppState>)]
 pub async fn update_deck(board: Uuid, deck: Uuid, title: String, description: String) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Deck(deck), Some(Permission::Edit)).await?;
-    let (title, description) = (title.trim(), description.trim());
-    validate_deck(title, description).map_err(bad_request)?;
-    db::study::update_deck(&state.db, board, deck, title, description).await.found_or("this deck has been moved to the trash or deleted")
+    Ok(actions::study::update_deck(&Actor::app(&state, &user), board, deck, &title, &description).await?)
 }
 
 /// Moves a deck, with its cards, to the trash.
 #[post("/api/boards/{board}/decks/{deck}/trash", user: BoardUser, state: Extension<AppState>)]
 pub async fn trash_deck(board: Uuid, deck: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Deck(deck), Some(Permission::Delete)).await?;
-    db::study::trash_deck(&state.db, board, deck, user.0.id).await.found_or("no such deck, or it's in the trash already")
+    Ok(actions::study::trash_deck(&Actor::app(&state, &user), board, deck).await?)
 }
 
 /// The decks in the board's trash, most recently trashed first.
@@ -79,8 +75,7 @@ pub async fn trashed_decks(board: Uuid) -> Result<Vec<TrashedDeck>, HttpError> {
 
 #[post("/api/boards/{board}/decks/{deck}/restore", user: BoardUser, state: Extension<AppState>)]
 pub async fn restore_deck(board: Uuid, deck: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Deck(deck), Some(Permission::Delete)).await?;
-    db::study::restore_deck(&state.db, board, deck).await.found_or("no such deck in the trash")
+    Ok(actions::study::restore_deck(&Actor::app(&state, &user), board, deck).await?)
 }
 
 /// Deletes a deck in the trash for good, with its cards and everyone's
@@ -130,17 +125,8 @@ pub async fn update_card(board: Uuid, card: Uuid, input: CardInput) -> Result<Ca
 /// private deck's owner can add them whatever their role.
 #[post("/api/boards/{board}/decks/{deck}/card-images", user: BoardUser, state: Extension<AppState>)]
 pub async fn upload_card_image(board: Uuid, deck: Uuid, file: FileStream) -> Result<String, HttpError> {
-    use models::post::POST_IMAGE_MAX_BYTES;
-    use backend::images::{self, Fit};
-
-    user.require_verified()?;
-    ensure_in(&state, board, user.0.id, Holder::Deck(deck), Some(Permission::Edit)).await?;
-    let recent = db::study::card_images_last_hour(&state.db, user.0.id).await.or_internal()?;
-    images::ensure_under_hourly_limit(recent, CARD_IMAGE_HOURLY_LIMIT)?;
-    let image = images::accept(file, POST_IMAGE_MAX_BYTES, Fit::Within(CARD_IMAGE_SIDE)).await?;
-    let id = db::study::save_card_image(&state.db, board, user.0.id, &image).await.or_internal()?;
-    tracing::info!(board = %board, image_id = %id, bytes = image.data.len(), "card picture uploaded");
-    Ok(card_image_url(id))
+    let upload = backend::images::read_upload(file, models::post::POST_IMAGE_MAX_BYTES).await?;
+    Ok(actions::images::upload(&Actor::app(&state, &user), board, Holder::Deck(deck), upload).await?)
 }
 
 /// Deletes a card for good, with everyone's progress on it.

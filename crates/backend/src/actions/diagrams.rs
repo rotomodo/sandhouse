@@ -1,5 +1,5 @@
-//! Diagram spaces' diagrams (`api::diagrams`, MCP's `create_diagram` and
-//! `update_diagram`).
+//! Diagram spaces' diagrams (`api::diagrams`, and MCP's diagram tools:
+//! `create_diagram`, `update_diagram`, and the ones in `mcp::tools::docs`).
 
 use uuid::Uuid;
 
@@ -32,4 +32,40 @@ pub async fn save(actor: &Actor<'_>, board: Uuid, diagram: Uuid, base: i32, doc:
         "this diagram has been moved to the trash or deleted",
         "no such diagram, or it (or its space) is in the trash",
     ))
+}
+
+/// Gives the diagram a new title, leaving its drawing be.
+pub async fn rename(actor: &Actor<'_>, board: Uuid, diagram: Uuid, title: &str) -> ActionResult<()> {
+    actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Edit)).await?;
+    let title = title.trim();
+    validate_title(title).map_err(invalid)?;
+    db::diagrams::rename(&actor.state.db, board, diagram, title).await?.found(actor.say(
+        "this diagram has been moved to the trash or deleted",
+        "no such diagram, or it (or its space) is in the trash",
+    ))
+}
+
+/// Copies a diagram, after the others in its space, and returns the copy's
+/// id.
+pub async fn duplicate(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<Uuid> {
+    actor.require_verified()?;
+    actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Edit)).await?;
+    db::diagrams::duplicate(&actor.state.db, board, diagram, actor.user).await?.found(actor.say(
+        "this diagram has been moved to the trash or deleted",
+        "no such diagram, or it (or its space) is in the trash",
+    ))
+}
+
+/// Moves a diagram to the trash.
+pub async fn trash(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Delete)).await?;
+    db::diagrams::trash(&actor.state.db, board, diagram, actor.user)
+        .await?
+        .found("no such diagram, or it's in the trash already".into())
+}
+
+/// Takes a diagram out of the trash.
+pub async fn restore(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Delete)).await?;
+    db::diagrams::restore(&actor.state.db, board, diagram).await?.found("no such diagram in the trash".into())
 }

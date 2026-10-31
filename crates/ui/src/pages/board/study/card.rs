@@ -23,6 +23,7 @@ use crate::{
         ErrorLine, Markdown,
         editor::LiveEditor,
         icon::{self, Icon},
+        pictures::{PictureTarget, use_pictures},
         use_mutation,
     },
     error_text, keyed,
@@ -128,6 +129,8 @@ fn use_draft(text: &str, diagram: Option<DiagramDoc>) -> Draft {
 pub(super) fn CardDialog(deck: Uuid, card: Option<Card>, on_saved: EventHandler<Card>, on_close: EventHandler<()>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    // Where `/image` keeps its pictures, like the Picture button.
+    use_pictures(PictureTarget::Deck { board, deck });
     let editing = card.clone();
     let front = use_draft(card.as_ref().map_or("", |c| &c.front), card.as_ref().and_then(|c| c.front_diagram.clone()));
     let back = use_draft(card.as_ref().map_or("", |c| &c.back), card.as_ref().and_then(|c| c.back_diagram.clone()));

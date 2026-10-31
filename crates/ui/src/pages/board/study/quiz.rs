@@ -22,6 +22,7 @@ use crate::{
     components::{
         EmptyState,
         icon::{self, Icon},
+        item_links::use_deck_links,
     },
     error_text, keyed,
 };
@@ -53,6 +54,7 @@ fn Quiz(deck: Deck) -> Element {
     let board_name = ctx.board.read().name.clone();
     let mut seed = use_signal(|| Utc::now().timestamp_millis() as u64);
     let cards = deck.cards.clone();
+    use_deck_links(board, id, false, &cards);
     let questions = use_memo(move || quiz(&cards, seed()));
     let mut at = use_signal(|| 0usize);
     let mut answered = use_signal(|| None::<Answered>);

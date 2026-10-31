@@ -263,8 +263,8 @@ async fn cards_keep_their_drawings_and_pictures_stay_on_the_board(pool: PgPool) 
     let image = Encoded { content_type: "image/png", data: vec![1, 2, 3] };
     let picture = study::save_card_image(&pool, board, maya.id, &image).await.unwrap();
     assert_eq!(study::card_images_last_hour(&pool, maya.id).await.unwrap(), 1);
-    assert_eq!(study::card_image(&pool, picture, maya.id).await.unwrap(), Some(("image/png".into(), vec![1, 2, 3])));
+    assert_eq!(study::card_image(&pool, picture, Some(maya.id)).await.unwrap(), Some(("image/png".into(), vec![1, 2, 3])));
     let stranger = user(&pool, "stranger").await;
-    assert_eq!(study::card_image(&pool, picture, stranger.id).await.unwrap(), None);
-    assert_eq!(study::card_image(&pool, Uuid::nil(), maya.id).await.unwrap(), None);
+    assert_eq!(study::card_image(&pool, picture, Some(stranger.id)).await.unwrap(), None);
+    assert_eq!(study::card_image(&pool, Uuid::nil(), Some(maya.id)).await.unwrap(), None);
 }

@@ -72,10 +72,11 @@ slug_enum! {
             label: "Manage channels",
             description: "Add and remove text and voice channels.",
         },
-        /// Make wikis public.
+        /// Make spaces public: wikis, diagrams, slides and study spaces.
+        /// (The slug is from when only wikis could be; roles store it.)
         Publish = "wiki.publish" {
-            label: "Publish wikis",
-            description: "Make wikis readable by anyone with the link.",
+            label: "Publish spaces",
+            description: "Make wikis, diagrams, slides and study spaces readable by anyone with the link.",
         },
         /// Change the board's name, picture, color, theme, background and
         /// overview.
@@ -139,7 +140,7 @@ impl Permission {
             Permission::Members => "your role here can't change members",
             Permission::Roles => "your role here can't change roles",
             Permission::Channels => "your role here can't add or remove channels",
-            Permission::Publish => "your role here can't make wikis public",
+            Permission::Publish => "your role here can't make spaces public",
             Permission::Customize => "your role here can't change how the board looks",
             Permission::Settings => "your role here can't change the board's settings",
             Permission::Post => "your role here can't post about the board",

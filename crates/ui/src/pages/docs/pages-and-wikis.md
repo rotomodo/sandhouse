@@ -17,7 +17,8 @@ Pages are written in Markdown, but you don't need to know it. Each block shows f
 - Sorting puts numbers in order by value and text A to Z (so "Part 2" comes before "Part 10"), with empty cells last. It changes the order the rows are saved in, so the table reads sorted everywhere, public wikis included.
 - Equations: `$E = mc^2$` in a line, or `$$…$$` on a line of its own.
 - Links to other things on the board: **/link** (or **Link to a page**) and start typing a name to find a page, wiki page, work item, diagram, deck or presentation. The link shows its title, and keeps up if it's renamed. **Web link** is for addresses elsewhere.
-- Pictures: paste an `https://` link to one as Markdown, `![what it shows](https://…)`. Pages don't take uploads yet.
+- **/embed** shows one of those in the page itself, on a line of its own: a diagram's drawing, a presentation's first slide, a deck's size, a work item's state, or a page's first lines. Its title at the top opens it. The search also finds public diagrams, presentations and decks on your other boards.
+- Pictures: **/image** uploads one from your device (JPEG, PNG, WebP or GIF, up to 8 MB) and puts it on a line of its own. Only the board's members can see it, and on a public wiki, anyone reading the page it's in. It works in work items' descriptions and flash cards too. A picture elsewhere on the web goes in as Markdown, `![what it shows](https://…)`.
 
 Each page's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move to trash**.
 
@@ -27,7 +28,9 @@ Several people can edit a page at once without losing each other's work. A page 
 
 ## Who sees a link
 
-A link only ever shows what everyone who can read the page could already open. So you can link to things that are at least as visible as the page you're writing: a page in a private space can link to your own private pages, the board's, and public wikis; a page the whole board sees can link to the board's and public ones; a public wiki only to what's public. **/link** only offers what fits. If something you linked to is later moved to the trash, deleted or made private, the link says **No longer visible** instead of its title.
+A link or embed only ever shows what everyone who can read the page could already open. So you can link to things that are at least as visible as the page you're writing: a page in a private space can link to your own private pages, the board's, and anything public; a page the whole board sees can link to the board's and anything public; a public wiki only to what's public, from any board. **/link** and **/embed** only offer what fits. If something you linked to is later moved to the trash, deleted or made private, the link says **No longer visible** instead of its title. Before you make a space private or stop it being public, its settings say how many pages link to what's in it and would show that.
+
+Flash cards can have links and embeds too: **/link** and **/embed** work when you write a card.
 
 ## History
 
@@ -35,7 +38,7 @@ Every page keeps its earlier versions. Open **History** to see them, newest firs
 
 ## Export to PDF
 
-The download button at the top of a page saves it as a PDF: its title, when it was last edited, and what it says, with its tables, code, equations and pictures. Links in it still work, and links to other wiki pages go to those pages. To print a page, open the PDF and print that. It's there on wiki pages too, and on a public wiki for anyone reading it.
+The download button at the top of a page saves it as a PDF: its title, when it was last edited, and what it says, with its tables, code, equations and pictures from the web (pictures uploaded with **/image** show as their description for now). Links in it still work, and links to other wiki pages go to those pages. To print a page, open the PDF and print that. It's there on wiki pages too, and on a public wiki for anyone reading it.
 
 ## Wikis
 
@@ -52,4 +55,4 @@ A link to a page that doesn't exist yet shows as missing until someone writes th
 
 Open the wiki's **⋯ → Settings** and tick **Public**. Anyone with the link can then read it, signed in or not, and search engines can find it. Only the board's members can edit it. Use **⋯ → Copy public link** to share it.
 
-Publishing needs the **Publish wikis** permission (admins and the owner, by default). Only wikis can be public.
+Publishing needs the **Publish spaces** permission (admins and the owner, by default). Diagrams, slides and study spaces can be public too; plain pages and todo boards can't. See [[Spaces]].

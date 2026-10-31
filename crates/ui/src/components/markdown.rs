@@ -11,7 +11,11 @@
 //! show what `ItemLinks` says, as looked up for whoever's reading
 //! (`item_links::LinkSource`, through context): the target's title or the
 //! link's own words, linked, or "No longer visible". No `item:` address
-//! is ever left in the HTML.
+//! is ever left in the HTML. An embed (`![](item:…)`) alone on a line of
+//! its own at the top level shows the thing in place: the HTML gets a
+//! marker there (`EMBED_MARK`), and the components below draw an `Embed`
+//! (`components::embed`) where it is. Elsewhere, or past `MAX_EMBEDS`, an
+//! embed is a link.
 //!
 //! Equations (`$…$`, `$$…$$`) render as MathML (`math`). A table cell
 //! that's just `[ ]` or `[x]` is a checkbox (`editor::table::Check`):
@@ -23,21 +27,29 @@ use dioxus::prelude::*;
 use pulldown_cmark::{CowStr, Event, LinkType, Parser, Tag, TagEnd, html};
 
 use models::{
-    item::ItemRef,
+    item::{ItemRef, MAX_EMBEDS},
     wiki::{self, Piece},
 };
 
-use super::{editor::table::Check, item_links::LinkSource};
+use super::{
+    editor::table::Check,
+    embed::{Embed, InEmbed},
+    item_links::LinkSource,
+};
 
 /// What a link to something no longer visible says, and its tooltip.
 const NOT_VISIBLE: &str = "No longer visible";
 const NOT_VISIBLE_HINT: &str = "This was moved, deleted, or made private";
 
+/// Where an embed shows in the HTML: `<!--item-embed:item:kind/id-->`. A
+/// comment, which nothing else writes (raw HTML in the text is escaped).
+const EMBED_MARK: &str = "<!--item-embed:";
+
 /// `source` as HTML, in a `.markdown` block (styled in `markdown.css`).
 /// Shows `empty` in its place when there's nothing to show.
 #[component]
 pub fn Markdown(source: String, #[props(default)] empty: String) -> Element {
-    let items = try_use_context::<LinkSource>().map(|links| links.table());
+    let items = use_item_links();
     if source.trim().is_empty() {
         return rsx! {
             div { class: "markdown markdown-empty", "{empty}" }
@@ -45,8 +57,70 @@ pub fn Markdown(source: String, #[props(default)] empty: String) -> Element {
     }
     let html = to_html(&source, items.as_ref());
     rsx! {
-        div { class: "markdown", dangerous_inner_html: "{html}" }
+        MarkdownHtml { html, class: "markdown" }
     }
+}
+
+/// How links to other things show here: as the page's `LinkSource` has
+/// them, if there's one; inside an embed, as words (embeds go one deep).
+pub(crate) fn use_item_links() -> Option<ItemLinks> {
+    if try_use_context::<InEmbed>().is_some() {
+        return None;
+    }
+    try_use_context::<LinkSource>().map(|links| links.table())
+}
+
+/// Rendered Markdown in a block of `class`, with its embeds drawn where
+/// they are.
+#[component]
+pub(crate) fn MarkdownHtml(html: String, class: String) -> Element {
+    let parts = split_embeds(&html);
+    if let [Part::Html(html)] = parts.as_slice() {
+        return rsx! {
+            div { class, dangerous_inner_html: "{html}" }
+        };
+    }
+    rsx! {
+        div { class,
+            for (i, part) in parts.into_iter().enumerate() {
+                match part {
+                    Part::Html(html) => rsx! { div { key: "{i}", class: "md-flow", dangerous_inner_html: "{html}" } },
+                    Part::Embed(item) => rsx! { Embed { key: "{i}", item } },
+                }
+            }
+        }
+    }
+}
+
+/// A piece of rendered Markdown: HTML, or an embed between.
+#[derive(Clone, Debug, PartialEq)]
+enum Part {
+    Html(String),
+    Embed(ItemRef),
+}
+
+/// `html` cut at its embeds' markers.
+fn split_embeds(html: &str) -> Vec<Part> {
+    let mut parts = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find(EMBED_MARK) {
+        let after = &rest[at + EMBED_MARK.len()..];
+        let Some(end) = after.find("-->") else {
+            break;
+        };
+        let Some(item) = ItemRef::parse(&after[..end]) else {
+            break;
+        };
+        if !rest[..at].trim().is_empty() {
+            parts.push(Part::Html(rest[..at].to_owned()));
+        }
+        parts.push(Part::Embed(item));
+        rest = after[end + 3..].strip_prefix('\n').unwrap_or(&after[end + 3..]);
+    }
+    if !rest.trim().is_empty() || parts.is_empty() {
+        parts.push(Part::Html(rest.to_owned()));
+    }
+    parts
 }
 
 /// A wiki page's Markdown: as `Markdown` renders it, plus heading ids and
@@ -55,7 +129,7 @@ pub fn Markdown(source: String, #[props(default)] empty: String) -> Element {
 /// its text, marked as missing.
 #[component]
 pub fn WikiMarkdown(source: String, links: Vec<(String, String)>, #[props(default)] empty: String) -> Element {
-    let items = try_use_context::<LinkSource>().map(|links| links.table());
+    let items = use_item_links();
     if source.trim().is_empty() {
         return rsx! {
             div { class: "markdown markdown-empty", "{empty}" }
@@ -63,7 +137,7 @@ pub fn WikiMarkdown(source: String, links: Vec<(String, String)>, #[props(defaul
     }
     let html = to_wiki_html(&source, &links, items.as_ref());
     rsx! {
-        div { class: "markdown", dangerous_inner_html: "{html}" }
+        MarkdownHtml { html, class: "markdown" }
     }
 }
 
@@ -158,6 +232,11 @@ fn wiki_html(source: &str, links: &[(String, String)], live: bool, items: Option
 /// alone; not looked up yet, those words or "…". An embed (`![…](item:…)`)
 /// shows as a link for now.
 fn item_links<'a>(events: impl IntoIterator<Item = Event<'a>>, items: Option<&ItemLinks>) -> Vec<Event<'a>> {
+    let events: Vec<Event<'a>> = events.into_iter().collect();
+    let events = match items {
+        Some(_) => embed_marks(events),
+        None => events,
+    };
     let mut out = Vec::new();
     // For each link to another thing we're inside: how it closes, where
     // its words start in `out`, and what to show if it has none.
@@ -311,6 +390,49 @@ fn safe(event: Event<'_>) -> Event<'_> {
         }
         other => other,
     }
+}
+
+/// Top-level paragraphs that are just an embed (`![…](item:…)`), the first
+/// `MAX_EMBEDS` of them, made `EMBED_MARK`s. Only at the top level, so the
+/// HTML can be cut there and every piece still closes what it opens.
+fn embed_marks(events: Vec<Event<'_>>) -> Vec<Event<'_>> {
+    let mut out = Vec::with_capacity(events.len());
+    let (mut depth, mut marked) = (0usize, 0usize);
+    let mut i = 0;
+    while i < events.len() {
+        if depth == 0
+            && marked < MAX_EMBEDS
+            && let Some((item, len)) = lone_embed(&events[i..])
+        {
+            out.push(Event::Html(format!("{EMBED_MARK}{}-->\n", item.href()).into()));
+            marked += 1;
+            i += len;
+            continue;
+        }
+        match &events[i] {
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        out.push(events[i].clone());
+        i += 1;
+    }
+    out
+}
+
+/// If `events` starts with a paragraph holding only an embed: the item,
+/// and how many events the paragraph is.
+fn lone_embed(events: &[Event<'_>]) -> Option<(ItemRef, usize)> {
+    let [Event::Start(Tag::Paragraph), Event::Start(Tag::Image { dest_url, .. }), rest @ ..] = events else {
+        return None;
+    };
+    let item = ItemRef::parse(dest_url)?;
+    // Its words, then its end and the paragraph's.
+    let end = rest.iter().position(|event| matches!(event, Event::End(TagEnd::Image)))?;
+    if rest[..end].iter().any(|event| matches!(event, Event::Start(_))) {
+        return None;
+    }
+    matches!(rest.get(end + 1), Some(Event::End(TagEnd::Paragraph))).then_some((item, end + 4))
 }
 
 fn is_item_link(event: &Event<'_>) -> bool {
@@ -530,6 +652,45 @@ mod tests {
         assert!(html.contains(r#"class="item-link""#) && html.contains(r#"href="/w/s/1""#), "{html}");
         let live = to_editor_html(&plan().markdown(), None, Some(&looked_up()));
         assert!(live.contains("Plan &lt;b&gt;A&lt;/b&gt;</a>"), "{live}");
+    }
+
+    #[test]
+    fn embeds_on_their_own_line_show_in_place() {
+        let text = format!("Before.\n\n{}\n\nAfter.", plan().embed_markdown());
+        let html = to_html(&text, Some(&looked_up()));
+        assert_eq!(
+            split_embeds(&html),
+            [Part::Html("<p>Before.</p>\n".into()), Part::Embed(plan()), Part::Html("<p>After.</p>\n".into())],
+            "{html}"
+        );
+        // Alone, with nothing around it.
+        assert_eq!(split_embeds(&to_html(&gone().embed_markdown(), Some(&looked_up()))), [Part::Embed(gone())]);
+    }
+
+    #[test]
+    fn embeds_anywhere_else_are_links() {
+        let looked = looked_up();
+        let mid = to_html(&format!("See {} here.", plan().embed_markdown()), Some(&looked));
+        let quoted = to_html(&format!("> {}", plan().embed_markdown()), Some(&looked));
+        let listed = to_html(&format!("- {}", plan().embed_markdown()), Some(&looked));
+        for html in [&mid, &quoted, &listed] {
+            assert!(!html.contains(EMBED_MARK), "{html}");
+            assert!(html.contains(r#"class="item-link""#), "{html}");
+        }
+        // Nothing to look it up with: its words.
+        let alone = to_html(&plan().embed_markdown(), None);
+        assert!(!alone.contains(EMBED_MARK) && alone.contains("item-unlooked"), "{alone}");
+        // Past the most a text shows in place.
+        let many: Vec<String> = (0..MAX_EMBEDS + 2).map(|_| plan().embed_markdown()).collect();
+        let html = to_html(&many.join("\n\n"), Some(&looked));
+        assert_eq!(html.matches(EMBED_MARK).count(), MAX_EMBEDS);
+        assert_eq!(html.matches(r#"class="item-link""#).count(), 2);
+    }
+
+    #[test]
+    fn embed_marks_cant_be_forged() {
+        let html = to_html(&format!("<!--item-embed:{}-->\n\n`<!--item-embed:x-->`", plan().href()), Some(&looked_up()));
+        assert_eq!(split_embeds(&html).len(), 1, "{html}");
     }
 
     #[test]

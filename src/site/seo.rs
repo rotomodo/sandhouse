@@ -31,6 +31,7 @@ pub async fn sitemap(State(state): State<AppState>) -> Result<Response, ApiError
     entries.extend(kind_pages(&public.posts).into_iter().map(|(kind, at)| (public_paths::kind(kind), Some(at))));
     entries.extend(public.posts.into_iter().map(|(id, _, at)| (public_paths::post(id), Some(at))));
     entries.extend(public.wiki_pages.into_iter().map(|(space, page, at)| (public_paths::wiki_page(space, page), Some(at))));
+    entries.extend(public.items.into_iter().filter_map(|(kind, id, at)| Some((public_paths::item(kind, id)?, Some(at)))));
     Ok(text("application/xml; charset=utf-8", sitemap_xml(&state.public_url, &entries)))
 }
 

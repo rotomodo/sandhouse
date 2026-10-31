@@ -14,9 +14,9 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 | pages | Pages      | `board_pages`, a tree of Markdown notes | `board/pages_space.rs`      |
 | todo  | Todo board | `work_items`, as a list or a kanban     | `board/work_items/`         |
 | wiki  | Wiki       | `board_pages`, read like a docs site    | `board/wiki.rs`, `pages/public_wiki.rs` |
-| study | Study      | `study_decks` and their cards, plus notes in `board_pages` | `board/study/` |
-| diagram | Diagrams | `diagrams`, each a canvas of shapes and arrows (JSON) | `board/diagram/` |
-| slides | Slides | `presentations`, each a deck of slides (JSON), presented live | `board/slides/` |
+| study | Study      | `study_decks` and their cards, plus notes in `board_pages` | `board/study/`, `pages/public_items.rs` |
+| diagram | Diagrams | `diagrams`, each a canvas of shapes and arrows (JSON) | `board/diagram/`, `pages/public_items.rs` |
+| slides | Slides | `presentations`, each a deck of slides (JSON), presented live | `board/slides/`, `pages/public_items.rs` |
 | app   | Custom app | `space_apps` (one HTML file) and `space_app_data` (what it keeps) | `board/app.rs` |
 
 A board can have several spaces of one kind. `/boards/<id>/s/<space>` shows
@@ -37,11 +37,19 @@ Things to keep true:
 - **Numbers stay per board.** Work item numbers come from
   `boards.work_item_seq`, whichever todo board they're in, so `#12` links
   keep working.
-- **Public wikis.** Only a wiki can be public (a `CHECK` says so). Anything
-  served to signed-out readers (`api::spaces::public_wiki`,
-  `api::pages::public_wiki_page`) goes through `db::spaces::public_wiki`,
-  which answers `None` for private, trashed and missing alike, and strips
-  who edited.
+- **Public spaces.** Wikis, diagram, slides and study spaces can be public
+  (`SpaceKind::can_be_public`; a `CHECK` says the same); plain pages, todo
+  boards and apps can't. Anything served to signed-out readers goes
+  through a query that answers `None` for private, trashed and missing
+  alike, and strips who edited: `db::spaces::public_wiki` for the space
+  and its pages (`api::spaces::public_wiki`, `api::pages::public_wiki_page`;
+  a study space's notes read like a wiki's pages), and
+  `db::items::public_diagram` / `public_presentation` / `public_deck` for
+  the rest (`api::items`, shown by `pages/public_items.rs`). Pictures on
+  cards and pages are served to anyone once something public shows them
+  (`db::study::card_image`). Making a space private or unpublishing it
+  first says what links and embeds it would hide
+  ([Links between things](links.md#who-sees-what-a-link-points-at)).
 - **Private spaces are their creator's alone.** `spaces.private_to` is the
   one member who sees a private space (`Space::private`); `NULL` means the
   whole board shares it. Any member can add one, whatever their role, and
@@ -258,7 +266,7 @@ Each comes from their **role**: one of the built-in roles
 | `members.manage`               | `Members`    | change roles, remove people, pick the joining role     |
 | `roles.manage`                 | `Roles`      | create, change and delete roles                        |
 | `channels.manage`              | `Channels`   | add and remove channels                                |
-| `wiki.publish`                 | `Publish`    | make wikis public                                      |
+| `wiki.publish`                 | `Publish`    | make spaces public (wikis, diagrams, slides, study)    |
 | `board.customize`              | `Customize`  | name, picture, color, theme, background, overview      |
 | `board.settings`               | `Settings`   | who can find and join, posts about the board, MCP      |
 | `board.post`                   | `Post`       | post about the board on Discover                       |

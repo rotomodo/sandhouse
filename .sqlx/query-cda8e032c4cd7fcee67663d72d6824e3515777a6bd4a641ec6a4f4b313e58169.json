@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.kind AS \"kind!\", i.id AS \"id!\", i.updated_at AS \"updated_at!\"\n           FROM items i JOIN spaces s ON s.id = i.space_id\n           WHERE i.kind IN ('diagram', 'slides', 'deck') AND s.is_public AND s.trashed_at IS NULL AND i.trashed_at IS NULL\n           ORDER BY i.updated_at DESC LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "updated_at!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "cda8e032c4cd7fcee67663d72d6824e3515777a6bd4a641ec6a4f4b313e58169"
+}

@@ -13,6 +13,11 @@
 
 mod account;
 mod actions;
+mod actions_board;
+mod actions_docs;
+mod actions_images;
+mod actions_meetings;
+mod actions_pages;
 mod api_tokens;
 mod apps;
 mod boards;

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT doc AS \"doc: Json<DiagramDoc>\" FROM diagrams WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "doc: Json<DiagramDoc>",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "18ae421efddbc071e3966f5a83f6ef72972238ecb8c956df7fd3592c59a093a6"
+}

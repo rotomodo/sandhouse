@@ -25,6 +25,7 @@ use crate::{
     components::{
         EmptyState, ErrorLine,
         icon::{self, Icon},
+        item_links::use_deck_links,
     },
     error_text, keyed,
 };
@@ -50,6 +51,7 @@ fn Studying(deck: Deck, all: bool) -> Element {
     let id = deck.id;
     let board_name = ctx.board.read().name.clone();
     let cards = deck.cards.clone();
+    use_deck_links(board, id, false, &cards);
     let mut session = use_signal(|| Session::new(&cards, all, Utc::now()));
     let mut flipped = use_signal(|| false);
     let mut shuffled = use_signal(|| false);

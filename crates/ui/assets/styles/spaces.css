@@ -167,6 +167,9 @@
 .space-public strong { color: var(--text); }
 .space-public-link { margin: 0; overflow-wrap: anywhere; }
 .space-public-link a { color: var(--accent); }
+/* What making it private or unpublishing it would hide. */
+.space-hidden-links { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 8px; color: var(--down); }
+.space-hidden-links svg { flex: none; margin-top: 3px; }
 .space-actions .space-trash { margin-left: auto; color: var(--down); }
 
 /* A trashed space's kind, after its title. */

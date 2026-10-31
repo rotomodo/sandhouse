@@ -22,7 +22,7 @@ use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
     DocsArticle, Download, Feed,
     FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
-    NewMessage, NewPost, NotFound, OAuthConsent, PageView, PresentPage, PresentationPage, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
+    NewMessage, NewPost, NotFound, OAuthConsent, PageView, PresentPage, PresentationPage, PostPage, Preferences, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
     ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
@@ -194,11 +194,21 @@ enum Route {
                 PresentPage { id: Uuid, presentation: Uuid, view: String, slide: String },
             #[end_layout]
         #[end_nest]
-        // A public wiki, for anyone with the link, signed in or not.
+        // A public space, for anyone with the link, signed in or not: a
+        // wiki's first page, or what's in a diagram, slides or study space;
+        // and a page (a wiki's, or a study space's note).
         #[route("/w/:space")]
         PublicWiki { space: Uuid },
         #[route("/w/:space/:page")]
         PublicWikiPage { space: Uuid, page: Uuid },
+        // What's in a public diagram, slides or study space, on its own
+        // (`pages::public_items`).
+        #[route("/diagrams/:diagram")]
+        PublicDiagramPage { diagram: Uuid },
+        #[route("/slides/:presentation?:slide")]
+        PublicSlidesPage { presentation: Uuid, slide: String },
+        #[route("/decks/:deck")]
+        PublicDeckPage { deck: Uuid },
         // The help centre: articles on how to use SandHouse (`pages::docs`).
         #[route("/docs")]
         Docs {},
@@ -277,7 +287,7 @@ impl Route {
 
     /// Pages for reading, which visitors often land on from outside (a
     /// search, a shared link): About, the policies, the downloads, the help
-    /// centre and public wikis. They get the simple top bar (just the brand
+    /// centre and public spaces. They get the simple top bar (just the brand
     /// and your account, `components::TopBar`), and visitors who aren't
     /// signed in don't get the rail or the phone switch (`ui::shell`).
     fn is_simple(&self) -> bool {
@@ -291,6 +301,9 @@ impl Route {
                 | Route::DocsArticle { .. }
                 | Route::PublicWiki { .. }
                 | Route::PublicWikiPage { .. }
+                | Route::PublicDiagramPage { .. }
+                | Route::PublicSlidesPage { .. }
+                | Route::PublicDeckPage { .. }
         )
     }
 
@@ -337,13 +350,22 @@ pub fn wiki_page_path(board: Uuid, page: Uuid) -> String {
 }
 
 /// Where a link to `target` goes (`models::item`): where it opens on its
-/// board, or with `public`, for readers outside the board (a public wiki's
-/// page; nothing else is public yet).
+/// board, or with `public`, for readers who may not be on it (on a public
+/// page, or reading from another board), its public page if it's public.
 pub(crate) fn item_route(target: &LinkTarget, public: bool) -> Route {
     let id = target.board_id;
     let thing = target.item.id;
+    if public && target.public {
+        match target.item.kind {
+            ItemKind::Page => return Route::PublicWikiPage { space: target.space_id, page: thing },
+            ItemKind::Diagram => return Route::PublicDiagramPage { diagram: thing },
+            ItemKind::Slides => return Route::PublicSlidesPage { presentation: thing, slide: String::new() },
+            ItemKind::Deck => return Route::PublicDeckPage { deck: thing },
+            // Todo boards are never public.
+            ItemKind::WorkItem => {}
+        }
+    }
     match target.item.kind {
-        ItemKind::Page if public && target.public => Route::PublicWikiPage { space: target.space_id, page: thing },
         ItemKind::Page => Route::PageView { id, page: thing },
         ItemKind::WorkItem => match target.number {
             Some(number) => Route::WorkItemPage { id, number },
@@ -374,7 +396,7 @@ pub mod public_paths {
     use uuid::Uuid;
 
     use super::{FeedQuery, Route, address, pages::help_slugs};
-    use models::post::PostKind;
+    use models::{item::ItemKind, post::PostKind};
 
     pub fn board(id: Uuid) -> String {
         address(&Route::BoardPage { id })
@@ -391,6 +413,18 @@ pub mod public_paths {
 
     pub fn wiki_page(space: Uuid, page: Uuid) -> String {
         address(&Route::PublicWikiPage { space, page })
+    }
+
+    /// A public diagram's, presentation's or deck's page; `None` for kinds
+    /// without one of their own.
+    pub fn item(kind: ItemKind, id: Uuid) -> Option<String> {
+        let route = match kind {
+            ItemKind::Diagram => Route::PublicDiagramPage { diagram: id },
+            ItemKind::Slides => Route::PublicSlidesPage { presentation: id, slide: String::new() },
+            ItemKind::Deck => Route::PublicDeckPage { deck: id },
+            ItemKind::Page | ItemKind::WorkItem => return None,
+        };
+        Some(address(&route))
     }
 
     /// What's always there: Discover, the help centre and its articles,

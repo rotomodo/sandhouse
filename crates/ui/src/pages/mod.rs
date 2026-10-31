@@ -17,6 +17,7 @@ mod password_reset;
 mod post;
 mod privacy;
 mod profile;
+mod public_items;
 mod public_wiki;
 mod signin;
 mod terms;
@@ -30,6 +31,7 @@ pub use board::{
     PresentPage, PresentationPage,
     SpacePage, TextChannel, Trash, VoiceChannel, WikiReader, WorkItemPage,
 };
+pub(crate) use board::{DiagramThumb, SlideView};
 pub use boards::Boards;
 pub use docs::{Docs, DocsArticle};
 pub use download::Download;
@@ -48,6 +50,7 @@ pub use password_reset::{ForgotPassword, ResetPassword};
 pub use post::PostPage;
 pub use privacy::Privacy;
 pub use profile::Profile;
+pub use public_items::{PublicDeckPage, PublicDiagramPage, PublicSlidesPage};
 pub use public_wiki::{PublicWiki, PublicWikiPage};
 pub use terms::Terms;
 pub use signin::{SignIn, SignUp};

@@ -12,10 +12,7 @@ use models::app::{App, AppDataStamp, AppEntry};
 #[cfg(feature = "server")]
 use crate::boards::ensure_in;
 #[cfg(feature = "server")]
-use models::{
-    app::{MAX_KEYS, MAX_TOTAL, SetOutcome, validate_key, validate_value},
-    board::Permission,
-};
+use models::app::validate_key;
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor},
@@ -76,25 +73,11 @@ pub async fn app_data_get(board: Uuid, space: Uuid, key: String) -> Result<Optio
 /// Keeps `value` (JSON text) under `key`, in place of what was there.
 #[post("/api/boards/{board}/spaces/{space}/app-data/set", user: BoardUser, state: Extension<AppState>)]
 pub async fn app_data_set(board: Uuid, space: Uuid, key: String, value: String) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Edit)).await?;
-    validate_key(&key).map_err(bad_request)?;
-    validate_value(&value).map_err(bad_request)?;
-    let value: serde_json::Value =
-        serde_json::from_str(&value).map_err(|_| bad_request("that value isn't JSON".into()))?;
-    match db::apps::set(&state.db, board, space, user.0.id, &key, &value).await.or_internal()? {
-        SetOutcome::Saved => Ok(()),
-        SetOutcome::NoSpace => Err(HttpError::new(StatusCode::NOT_FOUND, "no such app space, or it's in the trash")),
-        SetOutcome::Full => Err(bad_request(format!(
-            "this app is full: it can keep {MAX_KEYS} values and {} MB in all",
-            MAX_TOTAL / (1024 * 1024)
-        ))),
-    }
+    Ok(actions::apps::set_data(&Actor::app(&state, &user), board, space, &key, &value).await?)
 }
 
 /// Forgets what's kept under `key`, if anything.
 #[post("/api/boards/{board}/spaces/{space}/app-data/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn app_data_delete(board: Uuid, space: Uuid, key: String) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Edit)).await?;
-    validate_key(&key).map_err(bad_request)?;
-    db::apps::delete(&state.db, board, space, &key).await.found_or("no such app space, or it's in the trash")
+    Ok(actions::apps::delete_data(&Actor::app(&state, &user), board, space, &key).await?)
 }

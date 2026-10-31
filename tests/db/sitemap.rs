@@ -59,3 +59,35 @@ async fn only_pages_of_public_wikis_out_of_the_trash_are_listed(pool: PgPool) {
     assert!(spaces::trash(&pool, board, guide.id, maya.id).await.unwrap());
     assert!(listed(pool.clone()).await.is_empty(), "nor a public wiki in the trash");
 }
+
+#[sqlx::test]
+async fn public_diagrams_slides_and_decks_are_listed(pool: PgPool) {
+    use backend::db::{diagrams, presentations, study};
+    use models::{diagram::DiagramDoc, item::ItemKind, slides::SlideDoc};
+
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let maps = spaces::create(&pool, board, SpaceKind::Diagram, "Maps", None, maya.id, false).await.unwrap();
+    let sketches = spaces::create(&pool, board, SpaceKind::Diagram, "Sketches", None, maya.id, false).await.unwrap();
+    let study_space = spaces::create(&pool, board, SpaceKind::Study, "Rules", None, maya.id, false).await.unwrap();
+    let talks = spaces::create(&pool, board, SpaceKind::Slides, "Talks", None, maya.id, false).await.unwrap();
+    let map = diagrams::create(&pool, board, maps.id, maya.id, "World", &DiagramDoc::default()).await.unwrap().unwrap();
+    let gone = diagrams::create(&pool, board, maps.id, maya.id, "Old world", &DiagramDoc::default()).await.unwrap().unwrap();
+    assert!(diagrams::trash(&pool, board, gone, maya.id).await.unwrap());
+    diagrams::create(&pool, board, sketches.id, maya.id, "Doodle", &DiagramDoc::default()).await.unwrap().unwrap();
+    let deck = study::create_deck(&pool, board, study_space.id, maya.id, "Rules", "").await.unwrap().unwrap();
+    let note = pages::create(&pool, board, study_space.id, None, maya.id, "Glossary").await.unwrap().unwrap();
+    let talk = presentations::create(&pool, board, talks.id, maya.id, "Pitch", &SlideDoc::starter()).await.unwrap().unwrap();
+    for space in [maps.id, study_space.id, talks.id] {
+        assert!(spaces::set_public(&pool, board, space, true).await.unwrap());
+    }
+
+    let public = sitemap::public(&pool).await.unwrap();
+    let mut listed: Vec<_> = public.items.into_iter().map(|(kind, id, _)| (kind, id)).collect();
+    listed.sort_by_key(|(_, id)| *id);
+    let mut expected = vec![(ItemKind::Diagram, map), (ItemKind::Deck, deck), (ItemKind::Slides, talk)];
+    expected.sort_by_key(|(_, id)| *id);
+    assert_eq!(listed, expected, "not members-only spaces, or the trash");
+    // A public study space's notes, as wiki pages are.
+    assert_eq!(public.wiki_pages.into_iter().map(|(space, page, _)| (space, page)).collect::<Vec<_>>(), [(study_space.id, note)]);
+}

@@ -25,6 +25,7 @@ use crate::{
     components::{
         Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, ago,
         icon::{self, Icon},
+        item_links::use_slides_links,
         use_mutation,
     },
     copy_link, error_text, keyed,
@@ -39,7 +40,7 @@ mod view;
 
 use editor::SlidesEditor;
 pub use present::PresentPage;
-use view::SlideView;
+pub(crate) use view::SlideView;
 
 /// How often the list and the editor look for live presentations, in
 /// milliseconds.
@@ -195,6 +196,9 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
     let mut title_now = use_signal(|| None::<String>);
     let live = use_live(id);
     let me = use_me().map(|user| user.id);
+    // Links in its slides, as the board sees them.
+    let doc = loaded.read().as_ref().and_then(|found| found.as_ref().ok()).map(|found| found.doc.clone());
+    use_slides_links(id, presentation, false, doc.as_ref());
 
     let found = loaded.read().clone();
     let found = match found {

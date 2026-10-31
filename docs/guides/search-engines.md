@@ -13,7 +13,7 @@ one anyone can read without signing in.
 | Discover's headings | `crates/ui/src/pages/feed/heading.rs` | A title, `<h1>`, intro line and description for Discover and for each kind and view, so they aren't duplicates of each other. |
 | `Missing` | same file | For a page whose thing isn't there: its title, `noindex`, and a **404** status. |
 | `/robots.txt` | `src/site/seo.rs` | Keeps crawlers off signed-in-only pages (`DISALLOW`); points at the sitemap. |
-| `/sitemap.xml` | same file, `crates/backend/src/db/sitemap.rs` | Every public board, open post, public wiki page, help article, About, the download page, Discover, and Discover's page of each kind with at least `KIND_PAGE_POSTS` open posts. |
+| `/sitemap.xml` | same file, `crates/backend/src/db/sitemap.rs` | Every public board, open post, public wiki page and study note, public diagram, presentation and deck, help article, About, the download page, Discover, and Discover's page of each kind with at least `KIND_PAGE_POSTS` open posts. |
 | Addresses | `ui::address`, `ui::public_paths` | A route as search engines see it; the sitemap builds its links with these too. |
 | Headers | `security_headers` in `crates/backend/src/lib.rs` | HSTS, `nosniff` and `Referrer-Policy` on every response. |
 

@@ -42,6 +42,7 @@ use crate::{
         editor::LiveEditor,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
+        pictures::{PictureTarget, use_pictures},
     },
     error_text, keyed, sleep,
 };
@@ -390,8 +391,10 @@ fn PageEditor(page: Page) -> Element {
     let (mut title, body) = (draft.title, draft.body);
     // Its links to other things, looked up as its readers see them, and
     // made with `/link`.
-    let item_links = use_link_source(board, ItemRef::new(ItemKind::Page, page_id), None);
+    let item_links = use_link_source(board, ItemRef::new(ItemKind::Page, page_id), false);
     use_links_in(item_links, draft.shown.read().clone());
+    // Where `/image` keeps its pictures.
+    use_pictures(PictureTarget::Page { board, page: page_id });
     // Bumped by Enter in the title, to go on to the body.
     let mut to_body = use_signal(|| 0u64);
     let mut busy = use_signal(|| false);

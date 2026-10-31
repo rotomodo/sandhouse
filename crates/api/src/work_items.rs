@@ -55,16 +55,14 @@ pub async fn update_work_item(board: Uuid, number: i32, input: WorkItemInput) ->
 /// of it.
 #[post("/api/boards/{board}/items/{number}/state", user: BoardUser, state: Extension<AppState>)]
 pub async fn set_work_item_state(board: Uuid, number: i32, to: WorkItemState) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::WorkItem(number), Some(Permission::Edit)).await?;
-    db::work_items::set_state(&state.db, board, number, to).await.found_or("no such work item, or it's in the trash")
+    Ok(actions::work_items::set_state(&Actor::app(&state, &user), board, number, to).await?)
 }
 
 /// Drops an item where it was dragged: into state `to`, just before item
 /// `before`, or last if that's `None`.
 #[post("/api/boards/{board}/items/{number}/move", user: BoardUser, state: Extension<AppState>)]
 pub async fn move_work_item(board: Uuid, number: i32, to: WorkItemState, before: Option<i32>) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::WorkItem(number), Some(Permission::Edit)).await?;
-    db::work_items::place(&state.db, board, number, to, before).await.found_or("no such work item, or it's in the trash")
+    Ok(actions::work_items::place(&Actor::app(&state, &user), board, number, to, before).await?)
 }
 
 #[post("/api/boards/{board}/items/{number}/trash", user: BoardUser, state: Extension<AppState>)]
@@ -81,8 +79,7 @@ pub async fn trashed_work_items(board: Uuid) -> Result<Vec<TrashedWorkItem>, Htt
 
 #[post("/api/boards/{board}/items/{number}/restore", user: BoardUser, state: Extension<AppState>)]
 pub async fn restore_work_item(board: Uuid, number: i32) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::WorkItem(number), Some(Permission::Delete)).await?;
-    db::work_items::restore(&state.db, board, number).await.found_or("no such work item in the trash")
+    Ok(actions::work_items::restore(&Actor::app(&state, &user), board, number).await?)
 }
 
 /// Deletes an item in the trash for good.

@@ -1,15 +1,18 @@
 //! Links between things on boards (`models::item`): looking up a text's
-//! links for whoever's reading it, and finding things to link to.
+//! links and embeds for whoever's reading it, finding things to link to,
+//! and saying what a change of who can see a space would hide.
 //!
-//! Each takes the *source*, the item whose text has the links, and checks
-//! the reader may see it, as opening it would; what its links show then
-//! follows from the source (`backend::db::items`). A public wiki's pages
+//! Each look-up takes the *source*, the item whose text has the links, and
+//! checks the reader may see it, as opening it would; what its links show
+//! then follows from the source (`backend::db::items`). Public sources
 //! have their own, for anyone.
+//!
+//! Also the public pages' diagrams, presentations and decks, for anyone.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::item::{ItemRef, Linked, LinkTarget};
+use models::item::{HiddenLinks, ItemRef, LinkTarget, Linked, PublicDeck, PublicDiagram, PublicPresentation};
 
 #[cfg(feature = "server")]
 use crate::boards::ensure_in;
@@ -19,7 +22,7 @@ use models::item::{Audience, ItemKind, MAX_FOUND};
 use backend::{
     auth::session::BoardUser,
     db::{self, items::Found as FoundItem, spaces::Holder},
-    error::OrInternal,
+    error::{Found, OrInternal},
     state::AppState,
 };
 #[cfg(feature = "server")]
@@ -47,31 +50,74 @@ async fn source_on(state: &AppState, board: Uuid, user: Uuid, source: ItemRef) -
 }
 
 /// What each of `refs`, the links in `source`'s text, shows to whoever's
-/// reading it: its target, or nothing if it's gone or no longer visible.
+/// reading it: its target, or nothing if it's gone or no longer visible;
+/// and for `embeds`, those shown in place, a preview.
 #[post("/api/boards/{board}/links", user: BoardUser, state: Extension<AppState>)]
-pub async fn resolve_links(board: Uuid, source: ItemRef, refs: Vec<ItemRef>) -> Result<Vec<Linked>, HttpError> {
+pub async fn resolve_links(board: Uuid, source: ItemRef, refs: Vec<ItemRef>, embeds: Vec<ItemRef>) -> Result<Vec<Linked>, HttpError> {
     let source = source_on(&state, board, user.0.id, source).await?;
-    db::items::resolve(&state.db, &source, &refs).await.or_internal()
+    db::items::resolve(&state.db, &source, &refs, &embeds).await.or_internal()
 }
 
-/// Things `source` could link to, for the `/link` picker: on its board,
-/// out of the trash, at least as visible as it is, with `query` in the
-/// title (or the latest, for none).
+/// Things `source` could link to or embed, for the `/link` and `/embed`
+/// picker: on its board, or public on another board you're on; out of the
+/// trash, at least as visible as it is, with `query` in the title (or the
+/// latest, for none).
 #[post("/api/boards/{board}/links/find", user: BoardUser, state: Extension<AppState>)]
 pub async fn find_link_targets(board: Uuid, source: ItemRef, query: String) -> Result<Vec<LinkTarget>, HttpError> {
     let source = source_on(&state, board, user.0.id, source).await?;
     let query: String = query.trim().chars().take(MAX_QUERY).collect();
-    db::items::search(&state.db, &source, &query, MAX_FOUND).await.or_internal()
+    db::items::search(&state.db, &source, user.0.id, &query, MAX_FOUND).await.or_internal()
 }
 
-/// `resolve_links`, for a page of a public wiki, for anyone: it may only
-/// show what's public too. 404 unless the wiki is public and the page is
-/// in it, out of the trash.
-#[post("/api/wikis/{space}/pages/{page}/links", state: Extension<AppState>)]
-pub async fn resolve_public_links(space: Uuid, page: Uuid, refs: Vec<ItemRef>) -> Result<Vec<Linked>, HttpError> {
-    let found = db::items::find(&state.db, ItemRef::new(ItemKind::Page, page)).await.or_internal()?;
-    let source = found
-        .filter(|found| found.target.space_id == space && found.live && found.audience == Audience::Public)
-        .or_not_found("no such page")?;
-    db::items::resolve(&state.db, &source, &refs).await.or_internal()
+/// `resolve_links`, for something public (a public wiki's page, a public
+/// deck's cards, a public presentation's slides), for anyone: it may only
+/// show what's public too. 404 unless `source` is in a public space, out
+/// of the trash.
+#[post("/api/public/links", state: Extension<AppState>)]
+pub async fn resolve_public_links(source: ItemRef, refs: Vec<ItemRef>, embeds: Vec<ItemRef>) -> Result<Vec<Linked>, HttpError> {
+    let found = db::items::find(&state.db, source).await.or_internal()?;
+    let source = found.filter(|found| found.live && found.audience == Audience::Public).or_not_found("no such page")?;
+    db::items::resolve(&state.db, &source, &refs, &embeds).await.or_internal()
+}
+
+/// A change to who can see a space, to ask what it would hide first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum VisibilityChange {
+    /// Members only, from public.
+    Unpublish,
+    /// Only you, from the board's.
+    MakePrivate,
+}
+
+/// What `change` to `space` would hide (`HiddenLinks`): texts elsewhere
+/// whose links and embeds of what's in it would say "no longer visible".
+/// For the space's settings to warn before it's made.
+#[post("/api/boards/{board}/spaces/{space}/hidden-links", user: BoardUser, state: Extension<AppState>)]
+pub async fn hidden_links(board: Uuid, space: Uuid, change: VisibilityChange) -> Result<HiddenLinks, HttpError> {
+    ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
+    let now = match change {
+        VisibilityChange::Unpublish => Audience::Board(board),
+        VisibilityChange::MakePrivate => Audience::Private { board, owner: user.0.id },
+    };
+    db::items::hidden_by(&state.db, board, space, now).await.or_internal()
+}
+
+/// A diagram in a public space, for anyone. 404 otherwise, as for one that
+/// isn't there.
+#[get("/api/public/diagrams/{diagram}", state: Extension<AppState>)]
+pub async fn public_diagram(diagram: Uuid) -> Result<PublicDiagram, HttpError> {
+    db::items::public_diagram(&state.db, diagram).await.found_or("no such diagram")
+}
+
+/// A presentation in a public space, for anyone.
+#[get("/api/public/presentations/{presentation}", state: Extension<AppState>)]
+pub async fn public_presentation(presentation: Uuid) -> Result<PublicPresentation, HttpError> {
+    db::items::public_presentation(&state.db, presentation).await.found_or("no such presentation")
+}
+
+/// A deck in a public space, for anyone: its cards, without anyone's
+/// progress.
+#[get("/api/public/decks/{deck}", state: Extension<AppState>)]
+pub async fn public_deck(deck: Uuid) -> Result<PublicDeck, HttpError> {
+    db::items::public_deck(&state.db, deck).await.found_or("no such deck")
 }

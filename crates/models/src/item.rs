@@ -4,10 +4,13 @@
 //! `item:<kind>/<id>`:
 //!
 //! - `[](item:page/<id>)` shows the page's title, as it is now;
-//! - `[some words](item:page/<id>)` shows those words.
+//! - `[some words](item:page/<id>)` shows those words;
+//! - `![](item:diagram/<id>)` on a line of its own *embeds* it: shows the
+//!   thing itself in place (`Preview`), as well as it fits. Anywhere else
+//!   it's a link.
 //!
 //! Ids, not titles, so renaming never breaks a link. The editor's `/link`
-//! writes them; nobody types one.
+//! and `/embed` write them; nobody types one.
 //!
 //! Who may link to what follows who can see it (`Audience`): a link's
 //! target must be at least as visible as the page it's on
@@ -21,7 +24,15 @@ use pulldown_cmark::{Event, Parser, Tag};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{slug::slug_enum, wiki};
+use super::{
+    diagram::DiagramDoc,
+    slides::{Slide, SlideDoc, SlideTheme},
+    slug::slug_enum,
+    space::SpaceKind,
+    study::Card,
+    wiki,
+    work_item::{Priority, WorkItemState},
+};
 
 slug_enum! {
     /// What a link points at.
@@ -72,15 +83,32 @@ impl ItemRef {
     pub fn markdown(&self) -> String {
         format!("[]({})", self.href())
     }
+
+    /// It embedded, in Markdown: on a line of its own, it shows in place.
+    pub fn embed_markdown(&self) -> String {
+        format!("![]({})", self.href())
+    }
 }
 
-/// The items `markdown` links to, each once, in the order they first come.
-/// Links inside code are text, as they render.
+/// The items `markdown` links to or embeds, each once, in the order they
+/// first come. Links inside code are text, as they render.
 pub fn refs_in(markdown: &str) -> Vec<ItemRef> {
+    linked_in(markdown, false)
+}
+
+/// The items `markdown` embeds (`![…](item:…)`), each once: those that may
+/// show in place, so want a `Preview`.
+pub fn embeds_in(markdown: &str) -> Vec<ItemRef> {
+    linked_in(markdown, true)
+}
+
+fn linked_in(markdown: &str, embeds_only: bool) -> Vec<ItemRef> {
     let mut found: Vec<ItemRef> = Vec::new();
     for event in Parser::new_ext(markdown, wiki::MARKDOWN) {
-        let (Event::Start(Tag::Link { dest_url, .. }) | Event::Start(Tag::Image { dest_url, .. })) = event else {
-            continue;
+        let dest_url = match event {
+            Event::Start(Tag::Link { dest_url, .. }) if !embeds_only => dest_url,
+            Event::Start(Tag::Image { dest_url, .. }) => dest_url,
+            _ => continue,
         };
         if let Some(item) = ItemRef::parse(&dest_url)
             && !found.contains(&item)
@@ -127,6 +155,12 @@ impl Audience {
             (Audience::Public, _) | (Audience::Board(_), Audience::Private { .. }) => false,
         }
     }
+
+    /// Whether changing who can see a target from `was` to `now` hides it
+    /// from a link in `self`: allowed before, not after.
+    pub fn loses(self, was: Audience, now: Audience) -> bool {
+        self.can_reference(was) && !self.can_reference(now)
+    }
 }
 
 /// An item a link may go to, with what it takes to show the link: its
@@ -139,9 +173,14 @@ pub struct LinkTarget {
     pub title: String,
     /// A work item's number, which its address uses.
     pub number: Option<i32>,
-    /// In a public space, so it has a public address too (a public wiki's
-    /// pages).
+    /// In a public space, so it has a public address too (`/w/…`,
+    /// `/diagrams/…`, …).
     pub public: bool,
+    /// The board it's on, when that's not the board of the text linking to
+    /// it (a public diagram from another board, say): for the picker to say
+    /// where it's from.
+    #[serde(default)]
+    pub board_name: Option<String>,
 }
 
 impl LinkTarget {
@@ -153,12 +192,89 @@ impl LinkTarget {
 
 /// One of a text's links, looked up for whoever's reading it: `None` if
 /// it isn't there to show them (gone, in the trash, or no longer visible
-/// to everyone who can read the text).
+/// to everyone who can read the text). An embedded one comes with what to
+/// show in place.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Linked {
     pub item: ItemRef,
     pub target: Option<LinkTarget>,
+    #[serde(default)]
+    pub preview: Option<Preview>,
 }
+
+/// What an embedded item shows in place: enough to see what it is, not all
+/// of it. Opening it shows the rest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Preview {
+    /// Its opening words (`wiki::excerpt`, at most `EXCERPT_CHARS`).
+    Page { excerpt: String },
+    WorkItem { state: WorkItemState, priority: Priority, assignee: Option<String> },
+    /// The whole drawing.
+    Diagram { doc: DiagramDoc },
+    /// Its first slide, and how many there are.
+    Slides { theme: SlideTheme, first: Option<Slide>, slides: usize },
+    Deck { description: String, cards: i64 },
+}
+
+/// How much of a page an embed shows.
+pub const EXCERPT_CHARS: usize = 320;
+
+/// The most embeds one text shows in place; past that, they're links.
+pub const MAX_EMBEDS: usize = 30;
+
+/// What changing who can see a space would hide: links and embeds from
+/// texts elsewhere that may show what's in it now but couldn't after
+/// (`Audience::loses`), counted by text. Counts only, since some are in
+/// places the person changing it can't see.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HiddenLinks {
+    /// Texts on this board.
+    pub here: i64,
+    /// Texts on other boards (public pages embedding a public diagram,
+    /// say).
+    pub elsewhere: i64,
+}
+
+impl HiddenLinks {
+    pub fn any(&self) -> bool {
+        self.here + self.elsewhere > 0
+    }
+}
+
+/// Where a public item is, for its public page: its space and board.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PublicPlace {
+    pub board_id: Uuid,
+    pub board_name: String,
+    pub space_id: Uuid,
+    pub space_kind: SpaceKind,
+    pub space_title: String,
+    pub space_emoji: Option<String>,
+}
+
+/// A diagram, presentation or deck in a public space, as anyone reads it.
+/// Without who made it or changed it, as for public wikis.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PublicItem<T> {
+    pub id: Uuid,
+    pub place: PublicPlace,
+    pub title: String,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+    pub content: T,
+}
+
+pub type PublicDiagram = PublicItem<DiagramDoc>;
+pub type PublicPresentation = PublicItem<SlideDoc>;
+
+/// A public deck's description and cards, without anyone's progress.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeckContent {
+    pub description: String,
+    pub cards: Vec<Card>,
+}
+
+pub type PublicDeck = PublicItem<DeckContent>;
 
 /// The most links one look-up takes; a text with more shows the rest as
 /// not found.
@@ -214,6 +330,31 @@ mod tests {
             ItemRef::new(ItemKind::Deck, id(3)).markdown(),
         );
         assert_eq!(refs_in(&text), [a, b]);
+        assert!(embeds_in(&text).is_empty());
+    }
+
+    #[test]
+    fn embeds_are_the_pictures() {
+        let (a, b) = (ItemRef::new(ItemKind::Diagram, id(1)), ItemRef::new(ItemKind::Page, id(2)));
+        let text = format!("{}\n\nSee {} and {}.\n\n`{}`", a.embed_markdown(), b.markdown(), a.embed_markdown(), b.embed_markdown());
+        assert_eq!(a.embed_markdown(), format!("![](item:diagram/{})", id(1)));
+        assert_eq!(embeds_in(&text), [a]);
+        assert_eq!(refs_in(&text), [a, b]);
+    }
+
+    #[test]
+    fn a_change_hides_only_what_was_allowed_before() {
+        let (board, fred) = (id(1), id(10));
+        let (public, shared, freds) =
+            (Audience::Public, Audience::Board(board), Audience::Private { board, owner: fred });
+        // Unpublishing hides it from public texts, not the board's.
+        assert!(public.loses(public, shared));
+        assert!(!shared.loses(public, shared));
+        // Making it private hides it from everyone else's texts.
+        assert!(shared.loses(shared, freds));
+        assert!(!freds.loses(shared, freds));
+        // Already hidden doesn't count again.
+        assert!(!public.loses(shared, freds));
     }
 
     #[test]

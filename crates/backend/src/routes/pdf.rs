@@ -87,14 +87,20 @@ async fn item_links(state: &AppState, page: &Page, public: bool) -> Result<Vec<P
     let Some(source) = db::items::find(&state.db, ItemRef::new(ItemKind::Page, page.id)).await? else {
         return Ok(Vec::new());
     };
-    let linked = db::items::resolve(&state.db, &source, &refs).await?;
+    // Embeds print as links to what they show, for now.
+    let linked = db::items::resolve(&state.db, &source, &refs, &[]).await?;
     Ok(linked
         .into_iter()
         .map(|linked| PdfItemLink {
             href: linked.item.href(),
             target: linked
                 .target
-                .map(|target| (target.shown_title().to_owned(), state.url(&(state.site.item)(&target, public)))),
+                .map(|target| {
+                    // Something public on another board: its public page,
+                    // since the reader may not be on that board.
+                    let public = public || target.board_id != page.board_id;
+                    (target.shown_title().to_owned(), state.url(&(state.site.item)(&target, public)))
+                }),
         })
         .collect())
 }
@@ -141,6 +147,7 @@ fn refused(err: ActionError) -> ApiError {
     match err {
         ActionError::NotFound(_) | ActionError::BadRequest(_) => no_such_page(),
         ActionError::Forbidden(_) => ApiError::new(StatusCode::FORBIDDEN, "you can't see this page"),
+        ActionError::TooMany(_) => ApiError::new(StatusCode::TOO_MANY_REQUESTS, "too many requests; try again later"),
         ActionError::Internal(err) => err.into(),
     }
 }

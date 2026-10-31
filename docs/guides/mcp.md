@@ -104,11 +104,12 @@ Every change is logged with the tool, user and token.
 
 Read: `list_boards` (what the token can do on each board), `get_board`
 (spaces with their ids, members, your permissions), `search` (pages and
-work items), `list_pages`, `read_page`, `list_work_items`,
-`get_work_item`, `list_decks`, `get_deck`, `list_meetings`,
-`list_diagrams`, `get_diagram`, `list_presentations`, `get_presentation`,
-`get_app` (a custom app's HTML),
-`get_app_data`.
+work items), `list_pages`, `read_page`, `page_history`, `read_revision`
+(a revision's text and what it changed), `list_trash` (everything in the
+board's trash you can see, with the tool that restores each),
+`list_work_items`, `get_work_item`, `list_decks`, `get_deck`,
+`list_meetings`, `list_diagrams`, `get_diagram`, `list_presentations`,
+`get_presentation`, `get_app` (a custom app's HTML), `get_app_data`.
 
 Write: `create_space`, `create_page`, `update_page` (replace or append;
 each save is a revision, over the version it read, so a rename or an
@@ -124,9 +125,44 @@ slide's id keeps it the same slide, and `version` works as for diagrams),
 `set_app` (writes a custom app's HTML;
 needs `spaces.manage`, like the app's own editor).
 
-Not yet: meetings (scheduling, RSVPs), restoring from the trash, moving
-pages, channels and chat, and anything in a board's settings. Settings stay
-in the app on purpose.
+More writes, each the same action as the app's (one file per area in
+`mcp/tools/`):
+
+- Pages (`tools/pages.rs`): `duplicate_page` (with the pages under it),
+  `move_page` (within its space: under another page or to the top, before
+  a sibling or last), `restore_page`, `restore_revision` (saved as a new
+  revision, so later history is kept).
+- Diagrams, slides, decks (`tools/docs.rs`): `rename_diagram`,
+  `duplicate_diagram`, `rename_presentation`, `duplicate_presentation`,
+  `update_deck` (title and description; what's left out stays), and
+  `trash_*` / `restore_*` for diagrams, presentations and decks.
+- Work items, spaces, apps (`tools/board.rs`): `move_work_item` (another
+  state's column, or a place in one), `restore_work_item`, `update_space`
+  (title, emoji), `move_space`, `trash_space`, `restore_space`,
+  `set_app_data` and `delete_app_data` (what a custom app keeps; `Edit`).
+- Meetings (`tools/meetings.rs`): `create_meeting` (RFC 3339 times and an
+  IANA time zone; a voice channel by name), `update_meeting` (what's left
+  out stays), `skip_meeting` and `stop_meeting` (one time of a series, or
+  all after one, by its `starts_at` from `list_meetings`),
+  `cancel_meeting` (your own, or anyone's with `content.delete`),
+  `answer_meeting` (going, maybe, not_going or none).
+- Pictures (`tools/images.rs`): `upload_image`, below.
+
+Not yet: making a space public or private (being reworked), channels and
+chat, and anything in a board's settings. Deleting anything for good stays
+in the app, as do settings, on purpose.
+
+### Pictures
+
+`upload_image` takes a picture as base64 (or a `data:` URL; nothing is
+fetched from an address) and what it's for: a page (wiki pages and study
+notes too), a work item, a deck's cards or a presentation's slides. It
+needs `Edit` on that, keeps the picture like one uploaded in the app
+(`actions::images::upload`: redrawn, at most 1600 pixels a side, the
+hourly limit, members only) and answers its address and `![alt](…)`
+Markdown, which the assistant then writes into the page, description,
+card or slide with the tools that edit those. `/mcp` takes bodies up to
+the picture limit plus base64's third (`mcp::router`).
 
 ## Adding a tool
 

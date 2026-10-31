@@ -1,5 +1,5 @@
 //! A board's project spaces: add one, rename it or change its icon, put
-//! them in order, make a wiki public, make one private or share it, and
+//! them in order, make one public (`SpaceKind::can_be_public`), make one private or share it, and
 //! trash, restore or delete one. Adding and changing take
 //! `Permission::Spaces`; the trash, `Delete`; publishing, `Publish`.
 //!
@@ -47,26 +47,26 @@ pub async fn create_space(
 /// A new title, and an emoji or (`None`) the kind's icon.
 #[post("/api/boards/{board}/spaces/{space}", user: BoardUser, state: Extension<AppState>)]
 pub async fn update_space(board: Uuid, space: Uuid, title: String, emoji: Option<String>) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Spaces)).await?;
-    let (title, emoji) = actions::spaces::checked(&title, emoji)?;
-    db::spaces::update(&state.db, board, space, &title, emoji.as_deref()).await.found_or("no such space, or it's in the trash")
+    Ok(actions::spaces::update(&Actor::app(&state, &user), board, space, &title, emoji).await?)
 }
 
 /// Moves a space just before space `before`, or last.
 #[post("/api/boards/{board}/spaces/{space}/move", user: BoardUser, state: Extension<AppState>)]
 pub async fn move_space(board: Uuid, space: Uuid, before: Option<Uuid>) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Spaces)).await?;
-    db::spaces::place(&state.db, board, space, before).await.found_or("no such space, or it's in the trash")
+    Ok(actions::spaces::place(&Actor::app(&state, &user), board, space, before).await?)
 }
 
-/// Makes a wiki readable by anyone with the link (`/w/<space>`), or members
-/// only again. Not a private one: share it with the board first.
+/// Makes a wiki, diagram, slides or study space readable by anyone with
+/// the link (`/w/<space>`, and each thing in it at its own address), or
+/// members only again. Not a private one: share it with the board first.
 #[post("/api/boards/{board}/spaces/{space}/public", user: BoardUser, state: Extension<AppState>)]
 pub async fn set_space_public(board: Uuid, space: Uuid, public: bool) -> Result<(), HttpError> {
     ensure_can(&state, board, user.0.id, Permission::Publish).await?;
     ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
-    db::spaces::set_public(&state.db, board, space, public).await.found_or("no such wiki, or it's in the trash or private")?;
-    tracing::info!(board = %board, space = %space, public, "changed who can read a wiki");
+    db::spaces::set_public(&state.db, board, space, public)
+        .await
+        .found_or("no such space that can be public, or it's in the trash or private")?;
+    tracing::info!(board = %board, space = %space, public, "changed who can read a space");
     Ok(())
 }
 
@@ -94,16 +94,7 @@ pub async fn set_space_private(board: Uuid, space: Uuid, private: bool) -> Resul
 /// presentations being presented live.
 #[post("/api/boards/{board}/spaces/{space}/trash", user: BoardUser, state: Extension<AppState>)]
 pub async fn trash_space(board: Uuid, space: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Delete)).await?;
-    db::spaces::trash(&state.db, board, space, user.0.id).await.found_or("no such space, or it's in the trash already")?;
-    for session in state.presenting.live(board) {
-        if let Ok(Some(found)) = db::presentations::find(&state.db, board, session.presentation).await
-            && found.space_id == space
-        {
-            state.presenting.end(session.presentation);
-        }
-    }
-    Ok(())
+    Ok(actions::spaces::trash(&Actor::app(&state, &user), board, space).await?)
 }
 
 /// The spaces in the board's trash, most recently trashed first.
@@ -115,8 +106,7 @@ pub async fn trashed_spaces(board: Uuid) -> Result<Vec<TrashedSpace>, HttpError>
 
 #[post("/api/boards/{board}/spaces/{space}/restore", user: BoardUser, state: Extension<AppState>)]
 pub async fn restore_space(board: Uuid, space: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Space(space), Some(Permission::Delete)).await?;
-    db::spaces::restore(&state.db, board, space).await.found_or("no such space in the trash")
+    Ok(actions::spaces::restore(&Actor::app(&state, &user), board, space).await?)
 }
 
 /// Deletes a space in the trash for good, with everything in it.
@@ -126,8 +116,10 @@ pub async fn delete_space(board: Uuid, space: Uuid) -> Result<(), HttpError> {
     db::spaces::delete(&state.db, board, space).await.found_or("no such space in the trash")
 }
 
-/// A public wiki and its pages, for anyone, signed in or not. 404 for one
-/// that isn't public, just as for one that doesn't exist.
+/// A public space and what's in it (a wiki's pages; a diagram, slides or
+/// study space's diagrams, presentations or decks, and notes), for anyone,
+/// signed in or not. 404 for one that isn't public, just as for one that
+/// doesn't exist.
 #[get("/api/wikis/{space}", state: Extension<AppState>)]
 pub async fn public_wiki(space: Uuid) -> Result<PublicWiki, HttpError> {
     db::spaces::public_wiki(&state.db, space).await.found_or("no such wiki")

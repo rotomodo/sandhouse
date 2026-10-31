@@ -14,13 +14,13 @@ use models::diagram::{Diagram, DiagramDoc, DiagramSummary, Saved, TrashedDiagram
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
 #[cfg(feature = "server")]
-use models::{board::Permission, diagram::validate_title, space::SpaceKind};
+use models::{board::Permission, space::SpaceKind};
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor},
     auth::session::BoardUser,
     db::{self, spaces::Holder},
-    error::{Found, OrInternal, bad_request},
+    error::{Found, OrInternal},
     state::AppState,
 };
 #[cfg(feature = "server")]
@@ -70,24 +70,18 @@ pub async fn save_diagram(board: Uuid, diagram: Uuid, base: i32, doc: DiagramDoc
 
 #[post("/api/boards/{board}/diagrams/{diagram}/rename", user: BoardUser, state: Extension<AppState>)]
 pub async fn rename_diagram(board: Uuid, diagram: Uuid, title: String) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), Some(Permission::Edit)).await?;
-    let title = title.trim();
-    validate_title(title).map_err(bad_request)?;
-    db::diagrams::rename(&state.db, board, diagram, title).await.found_or("this diagram has been moved to the trash or deleted")
+    Ok(actions::diagrams::rename(&Actor::app(&state, &user), board, diagram, &title).await?)
 }
 
 /// Copies a diagram, and returns the copy's id.
 #[post("/api/boards/{board}/diagrams/{diagram}/duplicate", user: BoardUser, state: Extension<AppState>)]
 pub async fn duplicate_diagram(board: Uuid, diagram: Uuid) -> Result<Uuid, HttpError> {
-    user.require_verified()?;
-    ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), Some(Permission::Edit)).await?;
-    db::diagrams::duplicate(&state.db, board, diagram, user.0.id).await.found_or("this diagram has been moved to the trash or deleted")
+    Ok(actions::diagrams::duplicate(&Actor::app(&state, &user), board, diagram).await?)
 }
 
 #[post("/api/boards/{board}/diagrams/{diagram}/trash", user: BoardUser, state: Extension<AppState>)]
 pub async fn trash_diagram(board: Uuid, diagram: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), Some(Permission::Delete)).await?;
-    db::diagrams::trash(&state.db, board, diagram, user.0.id).await.found_or("no such diagram, or it's in the trash already")
+    Ok(actions::diagrams::trash(&Actor::app(&state, &user), board, diagram).await?)
 }
 
 /// The diagrams in the board's trash, most recently trashed first.
@@ -99,8 +93,7 @@ pub async fn trashed_diagrams(board: Uuid) -> Result<Vec<TrashedDiagram>, HttpEr
 
 #[post("/api/boards/{board}/diagrams/{diagram}/restore", user: BoardUser, state: Extension<AppState>)]
 pub async fn restore_diagram(board: Uuid, diagram: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), Some(Permission::Delete)).await?;
-    db::diagrams::restore(&state.db, board, diagram).await.found_or("no such diagram in the trash")
+    Ok(actions::diagrams::restore(&Actor::app(&state, &user), board, diagram).await?)
 }
 
 #[post("/api/boards/{board}/diagrams/{diagram}/delete", user: BoardUser, state: Extension<AppState>)]

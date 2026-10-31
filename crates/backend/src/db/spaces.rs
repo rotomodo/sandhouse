@@ -141,12 +141,14 @@ pub async fn update(db: &PgPool, board: Uuid, id: Uuid, title: &str, emoji: Opti
     .await
 }
 
-/// Makes a wiki readable by anyone with the link, or members only again.
-/// False if there's no such wiki, it's in the trash, or it's private.
+/// Makes a space readable by anyone with the link, or members only again.
+/// False if there's no such space of a kind that can be public
+/// (`SpaceKind::can_be_public`), it's in the trash, or it's private.
 pub async fn set_public(db: &PgPool, board: Uuid, id: Uuid, public: bool) -> sqlx::Result<bool> {
     sqlx::query!(
         "UPDATE spaces SET is_public = $3
-         WHERE board_id = $1 AND id = $2 AND kind = 'wiki' AND trashed_at IS NULL AND private_to IS NULL",
+         WHERE board_id = $1 AND id = $2 AND kind IN ('wiki', 'diagram', 'slides', 'study')
+           AND trashed_at IS NULL AND private_to IS NULL",
         board,
         id,
         public,
@@ -363,15 +365,17 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
         .collect())
 }
 
-/// A wiki anyone may read: public, and neither it nor its board gone.
-/// `None` otherwise, whether or not it exists, so private ones can't be
-/// told from missing ones.
+/// A space anyone may see (a wiki, or a diagram, slides or study space):
+/// public, and neither it nor its board gone. `None` otherwise, whether or
+/// not it exists, so private ones can't be told from missing ones. With
+/// its pages (a study space's notes), and its diagrams, presentations or
+/// decks (`PublicWiki::items`).
 pub async fn public_wiki(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicWiki>> {
     let Some(row) = sqlx::query!(
         r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public, b.name AS board_name,
                   s.private_to, s.created_by, 0::bigint AS "count!"
            FROM spaces s JOIN boards b ON b.id = s.board_id
-           WHERE s.id = $1 AND s.kind = 'wiki' AND s.is_public AND s.trashed_at IS NULL"#,
+           WHERE s.id = $1 AND s.is_public AND s.trashed_at IS NULL"#,
         id,
     )
     .fetch_optional(db)
@@ -390,6 +394,7 @@ pub async fn public_wiki(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicWik
     )
     .fetch_all(db)
     .await?;
-    space.count = pages.len() as i64;
-    Ok(Some(PublicWiki { space, board_name, pages }))
+    let items = super::items::in_space(db, &space).await?;
+    space.count = (pages.len() + items.len()) as i64;
+    Ok(Some(PublicWiki { space, board_name, pages, items }))
 }

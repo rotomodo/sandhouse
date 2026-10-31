@@ -26,6 +26,10 @@ The deck's page shows **Your progress**, how many cards sit in each box, and **H
 
 **Quiz** asks up to 10 multiple-choice questions from the deck's cards, or pick **Type the answer instead**. A quiz needs at least two cards with different text on the back. Quiz scores are shared with the board.
 
+## Share it
+
+Make the study space public (**⋯ → Settings → Public**, see [[Spaces]]) and anyone with the link can read its notes and flip through each deck's cards, pictures included. Studying and quizzes, and everyone's progress, stay with the board. **/embed** in a page shows a deck there, with how many cards it has.
+
 ## With an AI assistant
 
 An assistant can make a deck from your notes or a page on the board, with cards that test one thing each. See [[Connect an AI assistant]].

@@ -184,6 +184,8 @@
 
 /* A click below the text writes on at the end. */
 .le-tail { min-height: 96px; cursor: text; }
+/* `/image`: the upload under way, or why it didn't work. */
+.le-status { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
 
 /* `/` commands, a block's +, and right-click formatting. */
 .le-menu {

@@ -29,6 +29,7 @@ use crate::{
     components::{
         Loading, Markdown,
         icon::{self, Icon},
+        item_links::use_slides_links,
     },
     error_text, keyed, sleep,
 };
@@ -146,6 +147,7 @@ fn Stage(board: Uuid, presentation: Presentation, mode: Mode, start: Option<Uuid
     let index = use_signal(|| first);
     let current = use_memo(move || doc.read().slides.get(index()).map(|slide| slide.id));
     let show = Show { board, presentation: id, doc, index, current, detached: use_signal(|| false) };
+    use_slides_links(board, id, false, Some(&doc.read()));
     let title = presentation.title.clone();
 
     let (live, live_status) = use_presenting(board, id, current);

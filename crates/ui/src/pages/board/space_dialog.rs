@@ -211,8 +211,33 @@ fn SpaceForm(space: Option<Space>) -> Element {
         created_by: None,
         count: 0,
     };
-    let is_wiki = editing.as_ref().is_some_and(|space| space.kind.reads_as_wiki());
+    let can_be_public = editing.as_ref().is_some_and(|space| space.kind.can_be_public());
     let public_link = editing.as_ref().map(|space| Route::PublicWiki { space: space.id }.to_string());
+    let what_public = match editing.as_ref().map(|space| space.kind) {
+        Some(SpaceKind::Diagram) => "see its diagrams",
+        Some(SpaceKind::Slides) => "see its presentations",
+        Some(SpaceKind::Study) => "see its decks and notes, and flip through the cards",
+        _ => "read it",
+    };
+    // What the change picked would hide, before it's saved: links and
+    // embeds elsewhere of what's in it that would stop showing.
+    let change = editing.as_ref().and_then(|space| {
+        if private() && !space.private {
+            Some(api::items::VisibilityChange::MakePrivate)
+        } else if space.is_public && (!public() || private()) {
+            Some(api::items::VisibilityChange::Unpublish)
+        } else {
+            None
+        }
+    });
+    let editing_id = editing.as_ref().map(|space| space.id);
+    let hidden = use_resource(use_reactive!(|(change, editing_id)| async move {
+        match (change, editing_id) {
+            (Some(change), Some(space)) => api::items::hidden_links(board, space, change).await.ok(),
+            _ => None,
+        }
+    }));
+    let warning = (*hidden.read()).flatten().filter(|hidden| hidden.any()).map(hidden_text);
 
     rsx! {
         form { class: "form space-form", onsubmit: submit, novalidate: true,
@@ -351,12 +376,12 @@ fn SpaceForm(space: Option<Space>) -> Element {
             } else if editing.as_ref().is_some_and(|space| space.private) {
                 p { class: "form-hint", "Private: only you can see it. Your role can't share spaces with the board." }
             }
-            if is_wiki && !private() && ctx.can(Permission::Publish) {
+            if can_be_public && !private() && ctx.can(Permission::Publish) {
                 label { class: "space-public",
                     input { r#type: "checkbox", checked: public(), onchange: move |event| public.set(event.checked()) }
                     span {
                         strong { "Public" }
-                        " Anyone with the link can read it, signed in or not, and search engines can find it. Only the board's members can edit it."
+                        " Anyone with the link can {what_public}, signed in or not, and search engines can find it. Only the board's members can edit it."
                     }
                 }
                 if public() {
@@ -365,6 +390,12 @@ fn SpaceForm(space: Option<Space>) -> Element {
                             a { href: "{link}", target: "_blank", "{link}" }
                         }
                     }
+                }
+            }
+            if let Some(warning) = warning {
+                p { class: "form-hint space-hidden-links", role: "status",
+                    Icon { paths: icon::ALERT, size: 14 }
+                    span { "{warning}" }
                 }
             }
             ErrorLine { error: error() }
@@ -410,7 +441,7 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
     let on_copy = move |_| {
         spawn(async move {
             if !copy_link(&Route::PublicWiki { space: id }).await {
-                onerror.call("Couldn't copy the link; open the wiki's settings to see it".to_owned());
+                onerror.call("Couldn't copy the link; open the space's settings to see it".to_owned());
             }
         });
     };
@@ -450,6 +481,21 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
             }
         }
     }
+}
+
+/// What the settings say a change would hide.
+fn hidden_text(hidden: models::item::HiddenLinks) -> String {
+    let count = |n: i64, where_: &str| match n {
+        1 => format!("1 page or other text {where_}"),
+        n => format!("{n} pages or other texts {where_}"),
+    };
+    let texts = match (hidden.here, hidden.elsewhere) {
+        (here, 0) => count(here, "on this board"),
+        (0, elsewhere) => count(elsewhere, "on other boards"),
+        (here, elsewhere) => format!("{} and {elsewhere} on other boards", count(here, "on this board")),
+    };
+    let verb = if hidden.here + hidden.elsewhere == 1 { "links to or embeds" } else { "link to or embed" };
+    format!("{texts} {verb} what's in it. Once you save, they'll say \"No longer visible\" instead.")
 }
 
 /// Errors read as lowercase phrases; on their own in the form, they start

@@ -20,13 +20,13 @@ use models::slides::{LiveSession, LiveToBrowser, LiveToServer, Presentation, Pre
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
 #[cfg(feature = "server")]
-use models::{board::Permission, slides::validate_title, space::SpaceKind};
+use models::{board::Permission, space::SpaceKind};
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor},
     auth::session::BoardUser,
     db::{self, spaces::Holder},
-    error::{Found, OrInternal, bad_request},
+    error::{Found, OrInternal},
     state::AppState,
 };
 #[cfg(feature = "server")]
@@ -79,33 +79,19 @@ pub async fn save_presentation(board: Uuid, presentation: Uuid, base: i32, doc: 
 
 #[post("/api/boards/{board}/presentations/{presentation}/rename", user: BoardUser, state: Extension<AppState>)]
 pub async fn rename_presentation(board: Uuid, presentation: Uuid, title: String) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Presentation(presentation), Some(Permission::Edit)).await?;
-    let title = title.trim();
-    validate_title(title).map_err(bad_request)?;
-    db::presentations::rename(&state.db, board, presentation, title)
-        .await
-        .found_or("this presentation has been moved to the trash or deleted")
+    Ok(actions::slides::rename(&Actor::app(&state, &user), board, presentation, &title).await?)
 }
 
 /// Copies a presentation, and returns the copy's id.
 #[post("/api/boards/{board}/presentations/{presentation}/duplicate", user: BoardUser, state: Extension<AppState>)]
 pub async fn duplicate_presentation(board: Uuid, presentation: Uuid) -> Result<Uuid, HttpError> {
-    user.require_verified()?;
-    ensure_in(&state, board, user.0.id, Holder::Presentation(presentation), Some(Permission::Edit)).await?;
-    db::presentations::duplicate(&state.db, board, presentation, user.0.id)
-        .await
-        .found_or("this presentation has been moved to the trash or deleted")
+    Ok(actions::slides::duplicate(&Actor::app(&state, &user), board, presentation).await?)
 }
 
 /// Moves a presentation to the trash, ending it if it's being presented.
 #[post("/api/boards/{board}/presentations/{presentation}/trash", user: BoardUser, state: Extension<AppState>)]
 pub async fn trash_presentation(board: Uuid, presentation: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Presentation(presentation), Some(Permission::Delete)).await?;
-    db::presentations::trash(&state.db, board, presentation, user.0.id)
-        .await
-        .found_or("no such presentation, or it's in the trash already")?;
-    state.presenting.end(presentation);
-    Ok(())
+    Ok(actions::slides::trash(&Actor::app(&state, &user), board, presentation).await?)
 }
 
 /// The presentations in the board's trash, most recently trashed first.
@@ -117,8 +103,7 @@ pub async fn trashed_presentations(board: Uuid) -> Result<Vec<TrashedPresentatio
 
 #[post("/api/boards/{board}/presentations/{presentation}/restore", user: BoardUser, state: Extension<AppState>)]
 pub async fn restore_presentation(board: Uuid, presentation: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Presentation(presentation), Some(Permission::Delete)).await?;
-    db::presentations::restore(&state.db, board, presentation).await.found_or("no such presentation in the trash")
+    Ok(actions::slides::restore(&Actor::app(&state, &user), board, presentation).await?)
 }
 
 #[post("/api/boards/{board}/presentations/{presentation}/delete", user: BoardUser, state: Extension<AppState>)]
@@ -135,20 +120,8 @@ pub async fn delete_presentation(board: Uuid, presentation: Uuid) -> Result<(), 
 /// can see it.
 #[post("/api/boards/{board}/presentations/{presentation}/images", user: BoardUser, state: Extension<AppState>)]
 pub async fn upload_slide_image(board: Uuid, presentation: Uuid, file: FileStream) -> Result<String, HttpError> {
-    use models::{
-        post::POST_IMAGE_MAX_BYTES,
-        study::{CARD_IMAGE_HOURLY_LIMIT, CARD_IMAGE_SIDE, card_image_url},
-    };
-    use backend::images::{self, Fit};
-
-    user.require_verified()?;
-    ensure_in(&state, board, user.0.id, Holder::Presentation(presentation), Some(Permission::Edit)).await?;
-    let recent = db::study::card_images_last_hour(&state.db, user.0.id).await.or_internal()?;
-    images::ensure_under_hourly_limit(recent, CARD_IMAGE_HOURLY_LIMIT)?;
-    let image = images::accept(file, POST_IMAGE_MAX_BYTES, Fit::Within(CARD_IMAGE_SIDE)).await?;
-    let id = db::study::save_card_image(&state.db, board, user.0.id, &image).await.or_internal()?;
-    tracing::info!(board = %board, image_id = %id, bytes = image.data.len(), "slide picture uploaded");
-    Ok(card_image_url(id))
+    let upload = backend::images::read_upload(file, models::post::POST_IMAGE_MAX_BYTES).await?;
+    Ok(actions::images::upload(&Actor::app(&state, &user), board, Holder::Presentation(presentation), upload).await?)
 }
 
 /// What's being presented live on the board right now that you can see:

@@ -73,7 +73,22 @@ pub fn document(request: &PdfRequest, pictures: &HashMap<String, usize>, off: &H
         links: Vec::new(),
         cell: None,
     };
+    // An embed of another thing (`![…](item:…)`) prints as a link to it, as
+    // the screen shows one that isn't on a line of its own. (Images don't
+    // nest, so the next picture end is its end.)
+    let mut in_embed = false;
     for event in Parser::new_ext(&request.body, wiki::MARKDOWN) {
+        let event = match event {
+            Event::Start(Tag::Image { link_type, dest_url, title, id }) if ItemRef::parse(&dest_url).is_some() => {
+                in_embed = true;
+                Event::Start(Tag::Link { link_type, dest_url, title, id })
+            }
+            Event::End(TagEnd::Image) if in_embed => {
+                in_embed = false;
+                Event::End(TagEnd::Link)
+            }
+            event => event,
+        };
         writer.event(event);
     }
     writer.flush();
@@ -450,6 +465,17 @@ mod tests {
         assert!(out.contains(r#"#text(fill: luma(120))[#"No longer visible";]"#), "{out}");
         // Not an item address after all: like any other link it can't follow.
         assert_eq!(out.matches("#link(").count(), 2, "{out}");
+        assert!(!out.contains("item:"), "{out}");
+    }
+
+    #[test]
+    fn embeds_print_as_links() {
+        let map = "item:diagram/2b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f";
+        let mut req = request(&format!("![]({map})\n\n![the map]({map})"));
+        req.item_links = vec![PdfItemLink { href: map.into(), target: Some(("Map".into(), "https://x/m".into())) }];
+        let out = typst(&req);
+        assert!(out.contains(r#"#link("https://x/m")[#"Map";]"#), "{out}");
+        assert!(out.contains(r#"#link("https://x/m")[#"the map";]"#), "{out}");
         assert!(!out.contains("item:"), "{out}");
     }
 

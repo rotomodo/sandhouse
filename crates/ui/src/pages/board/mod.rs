@@ -94,6 +94,9 @@ pub use wiki::WikiReader;
 pub use work_item::WorkItemPage;
 
 pub(crate) use ctx::{BoardCtx, new_page, use_board};
+// What embeds and public pages draw diagrams and slides with.
+pub(crate) use diagram::DiagramThumb;
+pub(crate) use slides::SlideView;
 
 use bar::BoardTopBar;
 use overview::BoardView;

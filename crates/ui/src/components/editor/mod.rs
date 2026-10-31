@@ -44,7 +44,7 @@ pub mod table;
 
 use std::collections::HashSet;
 
-use dioxus::prelude::*;
+use dioxus::{html::FileData, prelude::*};
 use serde::{Deserialize, Serialize};
 
 use self::{
@@ -55,7 +55,8 @@ use self::{
 use crate::{
     components::{
         item_links::LinkSource,
-        markdown::{Markdown, WikiMarkdown, to_editor_html},
+        pictures::{PictureTarget, picture_markdown},
+        markdown::{Markdown, MarkdownHtml, WikiMarkdown, to_editor_html, use_item_links},
     },
     sleep,
 };
@@ -161,9 +162,10 @@ enum MenuKind {
     /// Emoji, for what's typed between the `:` at byte `colon` and the
     /// cursor at `caret`.
     Emoji { colon: usize, caret: usize },
-    /// Things on the board to link to (`/link`), found by what's typed
-    /// between the `@` at byte `at` and the cursor at `caret`.
-    Link { at: usize, caret: usize },
+    /// Things on the board to link to (`/link`) or, with `embed`, show in
+    /// place (`/embed`), found by what's typed between the `@` at byte `at`
+    /// and the cursor at `caret`.
+    Link { at: usize, caret: usize, embed: bool },
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -283,6 +285,8 @@ enum ToJs {
     /// `start..end`.
     Focus { key: u64, cell: Option<[usize; 2]>, start: usize, end: usize, len: usize },
     Menu { open: bool },
+    /// Open the file box for `/image` (`.le-picture`).
+    PickPicture,
 }
 
 #[derive(Serialize)]
@@ -316,6 +320,15 @@ struct Ed {
     targets: Signal<Vec<LinkTarget>>,
     searched: Signal<Option<String>>,
     answered: Signal<Option<String>>,
+    /// Where `/image` keeps pictures, if the page has somewhere: without
+    /// it, no `/image`.
+    pictures: Option<PictureTarget>,
+    /// The block a picture being picked goes after.
+    picture_for: Signal<Option<u64>>,
+    uploading: Signal<bool>,
+    picture_error: Signal<Option<String>>,
+    /// Bumped after each pick, so picking the same file again counts.
+    picks: Signal<u32>,
 }
 
 impl Ed {
@@ -654,14 +667,70 @@ impl Ed {
         self.links.is_some_and(|links| links.can_link())
     }
 
+    /// Whether `command` is offered here: linking where there's a
+    /// `LinkSource`, pictures where there's a `PictureTarget`.
+    fn offers(self, command: &Command) -> bool {
+        (self.can_link() || !command.action.links()) && (self.pictures.is_some() || command.action != Action::Image)
+    }
+
+    /// `/image`: asks for a file, for after block `block`.
+    fn pick_picture(self, block: u64) {
+        if self.pictures.is_none() {
+            return;
+        }
+        let mut picture_for = self.picture_for;
+        picture_for.set(Some(block));
+        self.send(ToJs::PickPicture);
+    }
+
+    /// The file picked for `/image`: uploaded, then put in.
+    fn add_picture(self, file: FileData) {
+        let (Some(target), Some(block)) = (self.pictures, *self.picture_for.peek()) else {
+            return;
+        };
+        let (mut uploading, mut picture_error, mut picks) = (self.uploading, self.picture_error, self.picks);
+        let name = file.name();
+        uploading.set(true);
+        picture_error.set(None);
+        spawn(async move {
+            match target.upload(file).await {
+                Ok(url) => self.put_picture(block, picture_markdown(&name, &url)),
+                Err(why) => picture_error.set(Some(why)),
+            }
+            uploading.set(false);
+            picks += 1;
+        });
+    }
+
+    /// A picture's Markdown in a block of its own after block `block` (in
+    /// it, if it's empty; at the end, if it's gone meanwhile), with the
+    /// cursor in a fresh block after it.
+    fn put_picture(self, block: u64, markdown: String) {
+        let key = match self.index(block) {
+            Some(_) => block,
+            None => match self.blocks.peek().last() {
+                Some(last) => last.key,
+                None => return,
+            },
+        };
+        let text = self.text(key).unwrap_or_default();
+        let (text, after) = if text.trim().is_empty() {
+            (markdown, vec![String::new()])
+        } else {
+            (text, vec![markdown, String::new()])
+        };
+        let focus = after.len();
+        self.apply(key, Applied { text, after, focus, select: (0, 0), grid: false });
+    }
+
     /// The link picker, searching after the `@` at byte `at`: to begin
     /// with, what changed last.
-    fn open_links(self, block: u64, cell: Option<(usize, usize)>, at: usize, x: f64, y: f64) {
+    fn open_links(self, block: u64, cell: Option<(usize, usize)>, at: usize, embed: bool, x: f64, y: f64) {
         let (mut targets, mut searched, mut answered) = (self.targets, self.searched, self.answered);
         targets.set(Vec::new());
         searched.set(None);
         answered.set(None);
-        self.open_menu(Menu { block, cell, kind: MenuKind::Link { at, caret: at + 1 }, x, y, selected: 0 });
+        self.open_menu(Menu { block, cell, kind: MenuKind::Link { at, caret: at + 1, embed }, x, y, selected: 0 });
         self.search_links(String::new());
     }
 
@@ -693,18 +762,32 @@ impl Ed {
     }
 
     /// A link to the picker's `n`th find in place of the `@` and search at
-    /// `at..caret`.
-    fn insert_link(self, block: u64, cell: Option<(usize, usize)>, at: usize, caret: usize, n: usize) {
+    /// `at..caret`. An embed goes in a block of its own instead (where it
+    /// shows in place), after what else the block has, with the cursor in
+    /// a fresh one after it.
+    fn insert_link(self, block: u64, cell: Option<(usize, usize)>, at: usize, caret: usize, embed: bool, n: usize) {
         let (Some(text), Some(target)) = (self.menu_text(block, cell), self.targets.peek().get(n).cloned()) else {
             return;
         };
         let (at, caret) = (at.min(text.len()), caret.clamp(at, text.len()));
-        let link = target.item.markdown();
-        let end = at + link.len();
         if let Some(links) = self.links {
             links.picked(&target);
         }
         self.close_menu();
+        if embed && cell.is_none() {
+            let rest = format!("{}{}", &text[..at], &text[caret..]);
+            let embedded = target.item.embed_markdown();
+            let (text, after) = if rest.trim().is_empty() {
+                (embedded, vec![String::new()])
+            } else {
+                (rest.trim_end().to_owned(), vec![embedded, String::new()])
+            };
+            let focus = after.len();
+            self.apply(block, Applied { text, after, focus, select: (0, 0), grid: false });
+            return;
+        }
+        let link = target.item.markdown();
+        let end = at + link.len();
         self.put(block, cell, format!("{}{link}{}", &text[..at], &text[caret..]), (end, end));
     }
 
@@ -749,7 +832,7 @@ impl Ed {
                 let links = self.can_link();
                 let finds = |query: &str| match cell {
                     Some(_) => !blocks::find_in_cell(query, cell_rest_empty(&text, slash, caret), links).is_empty(),
-                    None => !blocks::find(query, links).is_empty(),
+                    None => blocks::find(query, links).into_iter().any(|command| self.offers(command)),
                 };
                 match query {
                     Some(query) if !query.contains('\n') && finds(query) => {
@@ -777,14 +860,14 @@ impl Ed {
                     _ => self.close_menu(),
                 }
             }
-            MenuKind::Link { at, .. } => {
+            MenuKind::Link { at, embed, .. } => {
                 // Gone back past the `@`, onto another line, or typed on
                 // well past any title.
                 let query = text.get(at + 1..caret).filter(|_| text[at..].starts_with('@'));
                 match query {
                     Some(query) if !query.contains('\n') && query.chars().count() <= MAX_LINK_SEARCH => {
                         if let Some(menu) = menu.write().as_mut() {
-                            menu.kind = MenuKind::Link { at, caret };
+                            menu.kind = MenuKind::Link { at, caret, embed };
                         }
                         self.search_links(query.trim().to_owned());
                     }
@@ -806,7 +889,7 @@ impl Ed {
                 let query = text.get(slash + 1..caret).unwrap_or("");
                 let found = match menu.cell {
                     Some(_) => blocks::find_in_cell(query, cell_rest_empty(&text, slash, caret), self.can_link()),
-                    None => blocks::find(query, self.can_link()),
+                    None => blocks::find(query, self.can_link()).into_iter().filter(|command| self.offers(command)).collect(),
                 };
                 found.into_iter().map(Item::Command).collect()
             }
@@ -817,7 +900,7 @@ impl Ed {
             }
             MenuKind::Link { .. } => (0..self.targets.read().len()).map(Item::Target).collect(),
             MenuKind::Insert => {
-                COMMANDS.iter().filter(|command| self.can_link() || command.action != Action::ItemLink).map(Item::Command).collect()
+                COMMANDS.iter().filter(|command| self.offers(command)).map(Item::Command).collect()
             }
             MenuKind::Format { .. } => FORMATS.iter().copied().map(Item::Format).collect(),
             MenuKind::Table { .. } => TABLE_OPS.iter().copied().map(Item::Table).collect(),
@@ -847,7 +930,9 @@ impl Ed {
                 };
                 match (command.action, focus) {
                     (Action::Emoji, Some(focus)) => self.open_emoji(focus, menu.cell, colon, menu.x, menu.y),
-                    (Action::ItemLink, Some(focus)) => self.open_links(focus, menu.cell, colon, menu.x, menu.y),
+                    (Action::ItemLink, Some(focus)) => self.open_links(focus, menu.cell, colon, false, menu.x, menu.y),
+                    (Action::ItemEmbed, Some(focus)) => self.open_links(focus, menu.cell, colon, true, menu.x, menu.y),
+                    (Action::Image, Some(focus)) => self.pick_picture(focus),
                     _ => {}
                 }
             }
@@ -857,14 +942,16 @@ impl Ed {
                 let focus = self.apply(menu.block, applied);
                 match (command.action, focus) {
                     (Action::Emoji, Some(focus)) => self.open_emoji(focus, None, colon, menu.x, menu.y),
-                    (Action::ItemLink, Some(focus)) => self.open_links(focus, None, colon, menu.x, menu.y),
+                    (Action::ItemLink, Some(focus)) => self.open_links(focus, None, colon, false, menu.x, menu.y),
+                    (Action::ItemEmbed, Some(focus)) => self.open_links(focus, None, colon, true, menu.x, menu.y),
+                    (Action::Image, Some(focus)) => self.pick_picture(focus),
                     _ => {}
                 }
             }
             (MenuKind::Emoji { colon, caret }, Item::Emoji(found)) => {
                 self.insert_emoji(menu.block, menu.cell, colon, caret, found);
             }
-            (MenuKind::Link { at, caret }, Item::Target(n)) => self.insert_link(menu.block, menu.cell, at, caret, n),
+            (MenuKind::Link { at, caret, embed }, Item::Target(n)) => self.insert_link(menu.block, menu.cell, at, caret, embed, n),
             (MenuKind::Format { start, end }, Item::Format(format)) => {
                 let edit = format_edit(&text, start, end, format);
                 let select = edit.select;
@@ -1121,6 +1208,11 @@ fn Editing(
         targets: use_signal(Vec::new),
         searched: use_signal(|| None),
         answered: use_signal(|| None),
+        pictures: try_use_context::<PictureTarget>(),
+        picture_for: use_signal(|| None),
+        uploading: use_signal(|| false),
+        picture_error: use_signal(|| None),
+        picks: use_signal(|| 0),
     };
 
     // The browser's half, once the editor's on the page.
@@ -1239,6 +1331,28 @@ fn Editing(
                     }
                 }
             }
+            if ed.pictures.is_some() {
+                // `/image`'s file box, opened by the browser's half.
+                input {
+                    key: "{ed.picks}",
+                    class: "le-picture",
+                    r#type: "file",
+                    accept: "image/png,image/jpeg,image/webp,image/gif",
+                    hidden: true,
+                    tabindex: "-1",
+                    onchange: move |event: FormEvent| {
+                        if let Some(file) = event.files().into_iter().next() {
+                            ed.add_picture(file);
+                        }
+                    },
+                }
+            }
+            if *ed.uploading.read() {
+                div { class: "le-status", role: "status", "Uploading picture…" }
+            }
+            if let Some(err) = ed.picture_error.read().clone() {
+                div { class: "form-error le-status", role: "alert", "{err}" }
+            }
             div { class: "le-tail", onclick: move |_| ed.edit_end() }
         }
     }
@@ -1248,11 +1362,11 @@ fn Editing(
 /// doesn't render all the others again.
 #[component]
 fn Rendered(text: String, defs: String, links: Option<Vec<(String, String)>>) -> Element {
-    let items = try_use_context::<LinkSource>().map(|links| links.table());
+    let items = use_item_links();
     let source = if defs.is_empty() { text } else { format!("{text}\n\n{defs}") };
     let html = to_editor_html(&source, links.as_deref(), items.as_ref());
     rsx! {
-        div { class: "markdown le-rendered", dangerous_inner_html: "{html}" }
+        MarkdownHtml { html, class: "markdown le-rendered" }
     }
 }
 
@@ -1421,13 +1535,15 @@ fn MenuView(ed: Ed, menu: Menu) -> Element {
         MenuKind::Insert => "Add a block",
         MenuKind::Slash { .. } => "Commands",
         MenuKind::Emoji { .. } => "Emoji",
-        MenuKind::Link { .. } => "Link to",
+        MenuKind::Link { embed: false, .. } => "Link to",
+        MenuKind::Link { embed: true, .. } => "Embed",
     };
     let targets = ed.targets.read().clone();
     // Said only once the latest search has answered, not while it looks.
     let answered = ed.answered.read().is_some() && *ed.answered.read() == *ed.searched.read();
     let empty = match (&menu.kind, answered && items.is_empty()) {
-        (MenuKind::Link { .. }, true) if targets.is_empty() => Some("Nothing by that name you can link to here"),
+        (MenuKind::Link { embed: false, .. }, true) if targets.is_empty() => Some("Nothing by that name you can link to here"),
+        (MenuKind::Link { embed: true, .. }, true) if targets.is_empty() => Some("Nothing by that name you can embed here"),
         _ => None,
     };
     let style = format!("left: min({}px, calc(100% - 260px)); top: {}px;", menu.x.max(0.0), menu.y.max(0.0));
@@ -1478,7 +1594,11 @@ fn MenuView(ed: Ed, menu: Menu) -> Element {
                         Item::Target(n) => match targets.get(n) {
                             Some(target) => rsx! {
                                 span { class: "le-menu-label", "{target.shown_title()}" }
-                                span { class: "le-menu-hint", "{target.item.kind.label()}" }
+                                match &target.board_name {
+                                    // Public, on another board of yours.
+                                    Some(board) => rsx! { span { class: "le-menu-hint", "{target.item.kind.label()} · {board}" } },
+                                    None => rsx! { span { class: "le-menu-hint", "{target.item.kind.label()}" } },
+                                }
                             },
                             None => rsx! {},
                         },

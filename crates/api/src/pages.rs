@@ -84,9 +84,7 @@ pub async fn rename_page(board: Uuid, page: Uuid, title: String) -> Result<(), H
 /// Copies the page, with every page under it, and returns the copy's id.
 #[post("/api/boards/{board}/pages/{page}/duplicate", user: BoardUser, state: Extension<AppState>)]
 pub async fn duplicate_page(board: Uuid, page: Uuid) -> Result<Uuid, HttpError> {
-    user.require_verified()?;
-    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Edit)).await?;
-    db::pages::duplicate(&state.db, board, page, user.0.id).await.found_or("no such page")
+    Ok(actions::pages::duplicate(&Actor::app(&state, &user), board, page).await?)
 }
 
 /// Moves the page, with every page under it, where it was dragged in its
@@ -94,14 +92,7 @@ pub async fn duplicate_page(board: Uuid, page: Uuid) -> Result<Uuid, HttpError> 
 /// last there if that's `None`.
 #[post("/api/boards/{board}/pages/{page}/move", user: BoardUser, state: Extension<AppState>)]
 pub async fn move_page(board: Uuid, page: Uuid, parent: Option<Uuid>, before: Option<Uuid>) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Edit)).await?;
-    let moved = db::pages::place(&state.db, board, page, parent, before).await.or_internal()?;
-    if !moved {
-        return Err(bad_request(
-            "it can't go there: it or the page it was going in is gone or in the trash, or that page is inside it".into(),
-        ));
-    }
-    Ok(())
+    Ok(actions::pages::place(&Actor::app(&state, &user), board, page, parent, before).await?)
 }
 
 /// Moves the page, with every page under it, to the trash.
@@ -120,8 +111,7 @@ pub async fn trashed_pages(board: Uuid) -> Result<Vec<TrashedPage>, HttpError> {
 /// Takes the page out of the trash, with the pages that went in with it.
 #[post("/api/boards/{board}/pages/{page}/restore", user: BoardUser, state: Extension<AppState>)]
 pub async fn restore_page(board: Uuid, page: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Delete)).await?;
-    db::pages::restore(&state.db, board, page).await.found_or("no such page in the trash")
+    Ok(actions::pages::restore(&Actor::app(&state, &user), board, page).await?)
 }
 
 /// Deletes a page in the trash for good, with every page under it.
@@ -150,8 +140,7 @@ pub async fn page_revision(board: Uuid, page: Uuid, revision: Uuid) -> Result<Re
 /// Puts the page back to what a revision said, as a new revision.
 #[post("/api/boards/{board}/pages/{page}/history/{revision}/restore", user: BoardUser, state: Extension<AppState>)]
 pub async fn restore_revision(board: Uuid, page: Uuid, revision: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Edit)).await?;
-    db::pages::restore_revision(&state.db, board, page, revision, user.0.id).await.found_or("no such revision, or the page is in the trash")
+    Ok(actions::pages::restore_revision(&Actor::app(&state, &user), board, page, revision).await?)
 }
 
 /// A page read as a wiki page: with its space's pages, for the contents

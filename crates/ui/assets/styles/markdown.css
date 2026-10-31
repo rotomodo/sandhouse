@@ -4,6 +4,11 @@
 .markdown { font-size: 15px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
+/* Markdown with embeds comes in pieces around them (MarkdownHtml), which
+   lay out as if they weren't there. */
+.markdown .md-flow { display: contents; }
+.markdown > .md-flow:first-child > :first-child { margin-top: 0; }
+.markdown > .md-flow:last-child > :last-child { margin-bottom: 0; }
 .markdown p, .markdown ul, .markdown ol, .markdown blockquote, .markdown pre, .markdown table { margin: 0 0 12px; }
 .markdown h1, .markdown h2, .markdown h3, .markdown h4 { margin: 24px 0 8px; line-height: 1.3; }
 .markdown h1 { font-size: 1.75rem; }
@@ -82,3 +87,48 @@
   cursor: help;
 }
 .markdown .item-pending, .markdown .item-unlooked { color: var(--muted); }
+
+/* An embed (components::embed): another thing shown in place, in a frame
+   whose head opens it. */
+.markdown .item-embed, .item-embed {
+  display: block;
+  margin: 0 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.item-embed-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.markdown .item-embed-head { color: var(--text); text-decoration: none; }
+.item-embed-head:hover { background: var(--layer-hover); }
+.item-embed-head svg { flex: none; color: var(--muted); }
+.item-embed-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-embed-kind { flex: none; margin-left: auto; font-size: 12px; font-weight: 500; color: var(--muted); }
+.item-embed > :not(.item-embed-head) { margin: 10px 12px; }
+.item-embed-excerpt { color: var(--text-2); font-size: 14px; }
+.item-embed-empty { color: var(--placeholder); font-size: 14px; }
+.item-embed-facts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); }
+.item-embed-state { font-weight: 600; color: var(--text-2); }
+.item-embed-drawing { height: 320px; max-height: 60vh; margin: 0 !important; background: var(--layer); }
+.item-embed-slide { max-width: 560px; }
+/* Waiting for it, or not to be shown: one quiet line. */
+.item-embed-waiting, .item-embed-gone {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.item-embed-waiting > *, .item-embed-gone > * { margin: 0 !important; }
+.item-embed-gone { border-style: dashed !important; color: var(--placeholder); cursor: help; }

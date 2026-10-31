@@ -1,5 +1,7 @@
 //! `/w/<space>` and `/w/<space>/<page>`: a public wiki, for anyone with
-//! the link, signed in or not. Read only, and without who wrote what; the
+//! the link, signed in or not; and a public study space's notes (its own
+//! page, `/w/<space>`, is `public_items::PublicSpaceIndex`, as for diagram
+//! and slides spaces). Read only, and without who wrote what; the
 //! wiki's board publishes it from the space's settings (`board/space_dialog.rs`).
 //!
 //! Also the reader itself (`WikiReading`), which the board's own wiki pages
@@ -29,6 +31,7 @@ use crate::{
         toc_headings,
     },
     address,
+    pages::public_items::{PublicSpaceIndex, space_phrase},
 };
 
 /// `/w/<space>`: the wiki's first page.
@@ -54,7 +57,9 @@ pub fn PublicWikiPage(space: Uuid, page: Uuid) -> Element {
 fn PublicReader(space: Uuid, page: Option<Uuid>) -> Element {
     let loaded = use_server_future(use_reactive!(|(space, page)| async move {
         let wiki = api::spaces::public_wiki(space).await.map_err(not_found)?;
-        let page = page.or_else(|| wiki::reading_order(&wiki.pages).first().map(|first| first.id));
+        // A wiki opens at its first page; other spaces at their own.
+        let first = (wiki.space.kind == SpaceKind::Wiki).then(|| wiki::reading_order(&wiki.pages).first().map(|first| first.id)).flatten();
+        let page = page.or(first);
         let view = match page {
             Some(page) => Some(api::pages::public_wiki_page(space, page).await.map_err(not_found)?),
             None => None,
@@ -64,6 +69,8 @@ fn PublicReader(space: Uuid, page: Option<Uuid>) -> Element {
 
     let body = match &*loaded.read() {
         None => rsx! { Loading {} },
+        // A diagram, slides or study space's own page: what's in it.
+        Some(Ok((wiki, None))) if wiki.space.kind != SpaceKind::Wiki => rsx! { PublicSpaceIndex { space: wiki.clone() } },
         Some(Ok((wiki, view))) => rsx! { PublicView { key: "{space}-{page:?}", wiki: wiki.clone(), view: view.clone() } },
         Some(Err((true, _))) => rsx! {
             Missing { title: "Not found · SandHouse" }
@@ -91,13 +98,13 @@ fn PublicView(wiki: Wiki, view: Option<WikiPageView>) -> Element {
             span { class: "wr-public-icon",
                 match wiki.space.emoji.clone() {
                     Some(emoji) => rsx! { span { class: "space-emoji", "aria-hidden": "true", "{emoji}" } },
-                    None => rsx! { Icon { paths: icon::space_kind(SpaceKind::Wiki), size: 20 } },
+                    None => rsx! { Icon { paths: icon::space_kind(wiki.space.kind), size: 20 } },
                 }
             }
             div { class: "wr-public-name",
                 Link { class: "wr-public-title", to: Route::PublicWiki { space }, "{title}" }
                 span { class: "wr-public-board",
-                    "A wiki on "
+                    "{space_phrase(wiki.space.kind)} on "
                     Link { to: Route::BoardPage { id: wiki.space.board_id }, "{wiki.board_name}" }
                 }
             }
@@ -163,10 +170,7 @@ pub(crate) fn WikiReading(view: WikiPageView, at: ReadAt, #[props(default)] byli
     let links = wiki::link_table(&view.pages, |p| at.route(p.id).to_string());
     // Its links to other things, as its readers here may see them: on a
     // public wiki, only what's public.
-    let public = match at {
-        ReadAt::Board(_) => None,
-        ReadAt::Public(space) => Some(space),
-    };
+    let public = matches!(at, ReadAt::Public(_));
     let item_links = use_link_source(page.board_id, ItemRef::new(ItemKind::Page, id), public);
     use_links_in(item_links, page.body.clone());
     let (prev, next) = wiki::neighbors(&view.pages, id);

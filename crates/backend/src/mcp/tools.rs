@@ -68,7 +68,9 @@ impl From<ActionError> for ToolError {
         match err {
             ActionError::Internal(err) => ToolError::Internal(err),
             ActionError::BadRequest(message) => ToolError::Refused(message),
-            ActionError::NotFound(message) | ActionError::Forbidden(message) => ToolError::Refused(message.into_owned()),
+            ActionError::NotFound(message) | ActionError::Forbidden(message) | ActionError::TooMany(message) => {
+                ToolError::Refused(message.into_owned())
+            }
         }
     }
 }
@@ -87,11 +89,25 @@ type Handler = for<'a> fn(&'a Ctx<'a>, &'a Value) -> BoxFuture<'a, ToolResult>;
 /// takes none (and ignores any it's given).
 macro_rules! handler {
     ($tool:ident) => {
-        |ctx, args| Box::pin(async move { $tool(ctx, parse(args)?).await })
+        |ctx, args| Box::pin(async move { $tool(ctx, $crate::mcp::tools::parse(args)?).await })
     };
     ($tool:ident, no_args) => {
         |ctx, _| Box::pin($tool(ctx))
     };
+}
+
+// Each area's tools beyond the first ones below, in a file of their own.
+mod board;
+mod docs;
+mod images;
+mod meetings;
+mod pages;
+
+/// Every tool: the first ones (`TOOLS`), then each area's.
+const GROUPS: &[&[Tool]] = &[TOOLS, pages::TOOLS, docs::TOOLS, board::TOOLS, meetings::TOOLS, images::TOOLS];
+
+fn all_tools() -> impl Iterator<Item = &'static Tool> {
+    GROUPS.iter().flat_map(|group| group.iter())
 }
 
 /// One tool.
@@ -158,7 +174,8 @@ const TOOLS: &[Tool] = &[
         run: handler!(create_page),
         title: "Write a new page",
         description: "Adds a page to a pages space, wiki or study space (as a note), optionally under another page. The body is Markdown; wiki pages link to each other with [[Page title]]. \
-Link to anything on the board by id with [](item:<kind>/<id>), kind one of page, work-item, diagram, slides or deck: it shows that thing's title as it is now, to whoever may see it (put words in the brackets to show those instead).",
+Link to anything on the board by id with [](item:<kind>/<id>), kind one of page, work-item, diagram, slides or deck: it shows that thing's title as it is now, to whoever may see it (put words in the brackets to show those instead). \
+To show it in place instead (a diagram's drawing, a presentation's first slide), embed it: ![](item:<kind>/<id>) on a line of its own.",
         writes: true,
         destructive: false,
         schema: || {
@@ -533,8 +550,7 @@ With `version` from get_presentation, it's refused if someone has saved since, s
 /// The tools a token can use: all, or for a read-only one, those that only
 /// read.
 pub(super) fn catalog(bearer: &Bearer) -> Vec<Value> {
-    TOOLS
-        .iter()
+    all_tools()
         .filter(|tool| !tool.writes || bearer.access == TokenAccess::Write)
         .map(|tool| {
             json!({
@@ -557,7 +573,7 @@ pub(super) fn catalog(bearer: &Bearer) -> Vec<Value> {
 /// Runs `tools/call`.
 pub(super) async fn call(state: &AppState, bearer: &Bearer, params: &Value) -> Result<Value, RpcError> {
     let name = params.get("name").and_then(Value::as_str).ok_or_else(|| RpcError::new(INVALID_PARAMS, "which tool?"))?;
-    let tool = TOOLS.iter().find(|tool| tool.name == name).ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no tool {name}")))?;
+    let tool = all_tools().find(|tool| tool.name == name).ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no tool {name}")))?;
     let args = match params.get("arguments") {
         None | Some(Value::Null) => json!({}),
         Some(args) => args.clone(),
@@ -1555,7 +1571,7 @@ async fn update_diagram(ctx: &Ctx<'_>, args: UpdateDiagram) -> ToolResult {
         ));
     }
     if let Some(title) = title {
-        db::diagrams::rename(db, args.board_id, args.diagram_id, title).await?;
+        actions::diagrams::rename(&ctx.actor, args.board_id, args.diagram_id, title).await?;
     }
     get_diagram(ctx, DiagramArgs { board_id: args.board_id, diagram_id: args.diagram_id }).await
 }
@@ -1725,7 +1741,7 @@ async fn update_presentation(ctx: &Ctx<'_>, args: UpdatePresentation) -> ToolRes
         ));
     }
     if let Some(title) = title {
-        db::presentations::rename(db, args.board_id, args.presentation_id, title).await?;
+        actions::slides::rename(&ctx.actor, args.board_id, args.presentation_id, title).await?;
     }
     get_presentation(ctx, PresentationArgs { board_id: args.board_id, presentation_id: args.presentation_id }).await
 }
@@ -1817,18 +1833,18 @@ mod tests {
     fn read_only_tokens_see_only_tools_that_read() {
         let all = catalog(&bearer(TokenAccess::Write));
         let read = catalog(&bearer(TokenAccess::Read));
-        assert_eq!(all.len(), TOOLS.len());
+        assert_eq!(all.len(), all_tools().count());
         assert!(read.len() < all.len());
         assert!(read.iter().all(|tool| tool["annotations"]["readOnlyHint"] == true));
     }
 
     #[test]
     fn every_tool_has_a_unique_name_and_an_object_schema() {
-        let mut names: Vec<&str> = TOOLS.iter().map(|tool| tool.name).collect();
+        let mut names: Vec<&str> = all_tools().map(|tool| tool.name).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), TOOLS.len());
-        for tool in TOOLS {
+        assert_eq!(names.len(), all_tools().count());
+        for tool in all_tools() {
             let schema = (tool.schema)();
             assert_eq!(schema["type"], "object", "{}", tool.name);
             for required in schema["required"].as_array().unwrap() {

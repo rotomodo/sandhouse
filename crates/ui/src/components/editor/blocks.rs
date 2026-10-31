@@ -298,8 +298,23 @@ pub enum Action {
     /// (`models::item`), from an `@` put where the command was, the search
     /// typed after it. Only offered where there's a `LinkSource`.
     ItemLink,
+    /// The same picker, for something to show in place (`![](item:…)`, in
+    /// a block of its own). Not in a table's cell.
+    ItemEmbed,
     /// A table's cell as a checkbox (`[ ]`); only in a cell.
     Checkbox,
+    /// A picture: the editor asks for a file, uploads it, and puts it in a
+    /// block of its own after this one (`![name](url)`). Only offered where
+    /// there's a `PictureTarget`.
+    Image,
+}
+
+impl Action {
+    /// Whether it links to or embeds something on the board: only offered
+    /// where that's possible.
+    pub fn links(self) -> bool {
+        matches!(self, Action::ItemLink | Action::ItemEmbed)
+    }
 }
 
 const BOLD: Command =
@@ -321,6 +336,12 @@ const ITEM_LINK: Command = Command {
     keywords: "page diagram deck slides presentation work item task wiki note reference mention",
     action: Action::ItemLink,
 };
+const ITEM_EMBED: Command = Command {
+    label: "Embed",
+    hint: "preview",
+    keywords: "show preview diagram deck slides presentation page work item task wiki note insert",
+    action: Action::ItemEmbed,
+};
 const EQUATION: Command = Command {
     label: "Inline equation",
     hint: "$x$",
@@ -328,6 +349,8 @@ const EQUATION: Command = Command {
     action: Action::Wrap { mark: "$", placeholder: "x^2" },
 };
 const EMOJI: Command = Command { label: "Emoji", hint: ":tada:", keywords: "smiley face icon symbol", action: Action::Emoji };
+const IMAGE: Command =
+    Command { label: "Image", hint: "upload", keywords: "picture photo img upload screenshot figure", action: Action::Image };
 
 pub const COMMANDS: &[Command] = &[
     Command { label: "Text", hint: "Plain paragraph", keywords: "paragraph plain normal", action: Action::Line(None) },
@@ -343,6 +366,8 @@ pub const COMMANDS: &[Command] = &[
     STRIKE,
     CODE,
     ITEM_LINK,
+    ITEM_EMBED,
+    IMAGE,
     LINK,
     EQUATION,
     EMOJI,
@@ -370,7 +395,7 @@ pub const CELL_COMMANDS: &[Command] = &[
 /// whose name starts with it, then any with a word that does. `links` says
 /// whether things can be linked to here.
 pub fn find(query: &str, links: bool) -> Vec<&'static Command> {
-    find_in(COMMANDS, query).into_iter().filter(|command| links || command.action != Action::ItemLink).collect()
+    find_in(COMMANDS, query).into_iter().filter(|command| links || !command.action.links()).collect()
 }
 
 /// `find`, in a table's cell; `empty` says the cell has nothing else in
@@ -378,7 +403,7 @@ pub fn find(query: &str, links: bool) -> Vec<&'static Command> {
 pub fn find_in_cell(query: &str, empty: bool, links: bool) -> Vec<&'static Command> {
     find_in(CELL_COMMANDS, query)
         .into_iter()
-        .filter(|command| (empty || command.action != Action::Checkbox) && (links || command.action != Action::ItemLink))
+        .filter(|command| (empty || command.action != Action::Checkbox) && (links || !command.action.links()))
         .collect()
 }
 
@@ -450,12 +475,14 @@ fn apply_at(text: &str, at: usize, command: &Command) -> Applied {
             here(text, (at + 1, at + 1))
         }
         // Likewise the `@` the link picker searches after.
-        Action::ItemLink => {
+        Action::ItemLink | Action::ItemEmbed => {
             let text = format!("{}@{}", &text[..at], &text[at..]);
             here(text, (at + 1, at + 1))
         }
         // Only offered in an empty cell (`find_in_cell`), which it fills.
         Action::Checkbox => here("[ ]".to_owned(), (3, 3)),
+        // The command goes; the picture comes once it's uploaded.
+        Action::Image => here(text.to_owned(), (at, at)),
         Action::Block { text: block, select } if text.trim().is_empty() => here(block.to_owned(), select),
         Action::Block { text: block, select } => {
             Applied { text: text.trim_end().to_owned(), after: vec![block.to_owned()], focus: 1, select, grid: false }
@@ -631,13 +658,17 @@ mod tests {
     fn link_finds_links_to_pages_first_where_there_can_be_any() {
         let names = |q, links| find(q, links).iter().map(|c| c.label).collect::<Vec<_>>();
         assert_eq!(names("link", true), ["Link to a page", "Web link"]);
-        assert_eq!(names("diagram", true), ["Link to a page"]);
-        // Nothing to link from (a card, a work item elsewhere): web links only.
+        assert_eq!(names("diagram", true), ["Link to a page", "Embed"]);
+        assert_eq!(names("emb", true), ["Embed"]);
+        // Nothing to link from: web links only.
         assert_eq!(names("link", false), ["Web link"]);
-        assert_eq!(names("", false).len(), COMMANDS.len() - 1);
+        assert!(names("emb", false).is_empty());
+        assert_eq!(names("", false).len(), COMMANDS.len() - 2);
         let cell = |q, links| find_in_cell(q, true, links).iter().map(|c| c.label).collect::<Vec<_>>();
         assert_eq!(cell("link", true), ["Link to a page", "Web link"]);
         assert_eq!(cell("link", false), ["Web link"]);
+        // Nothing shows in place in a cell.
+        assert!(cell("emb", true).is_empty());
     }
 
     #[test]

@@ -278,6 +278,84 @@ try:
     O.ok("read the app's data", "get_app_data", board_id=b1, space_id=spaces["app"])
     O.ok("list meetings", "list_meetings", board_id=b1)
 
+    # --- What people do besides writing: copies, moves, history, the trash ---
+    copy = O.ok("duplicate a page", "duplicate_page", board_id=b1, page_id=page.get("id"))
+    check("the copy is a new page", copy.get("id") not in (None, page.get("id")), copy)
+    O.ok("move the copy under the page", "move_page", board_id=b1, page_id=copy.get("id"), parent_id=page.get("id"))
+    O.refused("a page can't go inside itself", "move_page", "", board_id=b1, page_id=page.get("id"), parent_id=copy.get("id"))
+    history = O.ok("page history", "page_history", board_id=b1, page_id=page.get("id"))
+    revisions = history.get("revisions", [])
+    check("history has the edits", len(revisions) >= 3, history)
+    first = revisions[-1].get("revision_id") if revisions else None
+    O.ok("read an old revision", "read_revision", board_id=b1, page_id=page.get("id"), revision_id=first)
+    back = O.ok("put back the first version", "restore_revision", board_id=b1, page_id=page.get("id"), revision_id=first)
+    again = O.ok("read the restored page", "read_page", board_id=b1, page_id=page.get("id"))
+    check("restored page has the first text", "Venue booked" not in again.get("body", "x"), again.get("body"))
+
+    O.ok("rename a diagram", "rename_diagram", board_id=b1, diagram_id=diagram.get("id"), title="System map")
+    dcopy = O.ok("duplicate a diagram", "duplicate_diagram", board_id=b1, diagram_id=diagram.get("id"))
+    O.ok("trash the diagram copy", "trash_diagram", board_id=b1, diagram_id=dcopy.get("id"))
+    O.ok("rename a presentation", "rename_presentation", board_id=b1, presentation_id=deck.get("id"), title="Launch day")
+    pcopy = O.ok("duplicate a presentation", "duplicate_presentation", board_id=b1, presentation_id=deck.get("id"))
+    O.ok("trash the presentation copy", "trash_presentation", board_id=b1, presentation_id=pcopy.get("id"))
+    decks = O.ok("list decks again", "list_decks", board_id=b1).get("decks", [])
+    study_deck = next((d["id"] for d in decks if d.get("title") == "Water cycle"), None)
+    O.ok("describe a deck", "update_deck", board_id=b1, deck_id=study_deck, description="Year 7 science")
+    C.refused("collaborator can't trash a deck", "trash_deck", "", board_id=b1, deck_id=study_deck)
+    O.ok("trash a deck", "trash_deck", board_id=b1, deck_id=study_deck)
+    O.ok("trash a page", "trash_page", board_id=b1, page_id=copy.get("id"))
+    C.refused("collaborator can't restore from the trash", "restore_page", "", board_id=b1, page_id=copy.get("id"))
+    trash = O.ok("list the trash", "list_trash", board_id=b1).get("trash", [])
+    kinds = {t.get("kind") for t in trash}
+    check("trash lists every kind trashed", {"page", "deck", "diagram", "presentation"} <= kinds, kinds)
+    check("each says how to restore it", all(t.get("restore_with", "").startswith("restore_") for t in trash), trash)
+    O.ok("restore the page", "restore_page", board_id=b1, page_id=copy.get("id"))
+    O.ok("restore the deck", "restore_deck", board_id=b1, deck_id=study_deck)
+    O.ok("restore the diagram", "restore_diagram", board_id=b1, diagram_id=dcopy.get("id"))
+    O.ok("restore the presentation", "restore_presentation", board_id=b1, presentation_id=pcopy.get("id"))
+
+    second = O.ok("another work item", "create_work_item", board_id=b1, title="Print flyers")
+    O.ok("move a work item into doing, first", "move_work_item", board_id=b1, number=second.get("number"), state="in_progress")
+    O.refused("unknown column refused", "move_work_item", "state", board_id=b1, number=second.get("number"), state="someday")
+    renamed = O.ok("rename a space", "update_space", board_id=b1, space_id=spaces["pages"], title="Plans", emoji="📋")
+    check("space renamed", renamed.get("title") == "Plans", renamed)
+    O.ok("move a space first", "move_space", board_id=b1, space_id=spaces["pages"], before=spaces["todo"])
+    extra = O.ok("a space to trash", "create_space", board_id=b1, kind="pages", title="Scratch")
+    C.refused("collaborator can't trash a space", "trash_space", "", board_id=b1, space_id=extra.get("id"))
+    O.ok("trash a space", "trash_space", board_id=b1, space_id=extra.get("id"))
+    O.ok("restore a space", "restore_space", board_id=b1, space_id=extra.get("id"))
+    O.ok("app data: set", "set_app_data", board_id=b1, space_id=spaces["app"], key="vote:1", value={"yes": 3})
+    data = O.ok("app data: read", "get_app_data", board_id=b1, space_id=spaces["app"])
+    check("app data kept", "vote:1" in json.dumps(data), data)
+    O.ok("app data: delete", "delete_app_data", board_id=b1, space_id=spaces["app"], key="vote:1")
+
+    # Meetings
+    meeting = O.ok("schedule a weekly meeting", "create_meeting", board_id=b1, title="Stand-up", starts_at="2030-01-07T09:00:00Z",
+                   time_zone="Europe/London", repeat="weekly")
+    mid = meeting.get("meeting_id")
+    O.refused("a time zone that isn't one refused", "create_meeting", "", board_id=b1, title="x", starts_at="2030-01-07T09:00:00Z",
+              time_zone="Mars/Olympus")
+    O.ok("change its title", "update_meeting", board_id=b1, meeting_id=mid, title="Daily stand-up")
+    times = [m["starts_at"] for m in O.ok("list meetings again", "list_meetings", board_id=b1).get("meetings", []) if m.get("meeting_id") == mid]
+    check("the series shows its times", len(times) >= 2, times)
+    if len(times) >= 2:
+        C.ok("collaborator says they're going", "answer_meeting", board_id=b1, meeting_id=mid, starts_at=times[0], answer="going")
+        O.ok("skip one time", "skip_meeting", board_id=b1, meeting_id=mid, starts_at=times[1])
+        O.ok("stop the series after the first", "stop_meeting", board_id=b1, meeting_id=mid, last_starts_at=times[0])
+    C.refused("collaborator can't cancel someone else's meeting", "cancel_meeting", "", board_id=b1, meeting_id=mid)
+    O.ok("cancel it", "cancel_meeting", board_id=b1, meeting_id=mid)
+
+    # Pictures: a 2x2 PNG, for a page, then shown in it.
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=="
+    pic = O.ok("upload a picture for a page", "upload_image", board_id=b1, page_id=page.get("id"), data=png, alt="Red square")
+    check("picture comes back as Markdown", pic.get("markdown", "").startswith("![Red square](/api/card-images/"), pic)
+    O.ok("put it in the page", "update_page", board_id=b1, page_id=page.get("id"), body=pic.get("markdown", ""), mode="append")
+    O.ok("data: URLs work too", "upload_image", board_id=b1, work_item=second.get("number"), data="data:image/png;base64," + png)
+    O.refused("not a picture refused", "upload_image", "picture", board_id=b1, page_id=page.get("id"), data="aGVsbG8=")
+    O.refused("needs exactly one target", "upload_image", "exactly one", board_id=b1, data=png)
+    V.refused("viewer can't upload", "upload_image", "", board_id=b1, page_id=page.get("id"), data=png)
+    O_read.refused("read-only token can't upload", "upload_image", "read only", board_id=b1, page_id=page.get("id"), data=png)
+
     # --- Trash -------------------------------------------------------------
     O.ok("owner trashes a work item", "trash_work_item", board_id=b1, number=item.get("number"))
     O.refused("can't change a trashed work item", "update_work_item", "trash", board_id=b1, number=item.get("number"), title="y")

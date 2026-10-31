@@ -181,6 +181,43 @@
 .wr-public-board { font-size: 13px; color: var(--muted); }
 .wr-public-board a { color: var(--text-2); }
 
+/* ---- A public diagram, presentation or deck (pages::public_items) ---- */
+
+.pi-title { margin: 0; }
+.pi-body { max-width: 1200px; margin: 0 auto; padding: 8px 24px 0; }
+.pi-updated { margin: 16px 0 0; font-size: 13px; color: var(--muted); }
+.pi-diagram { height: min(72vh, 820px); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.pi-slides { max-width: 960px; margin: 0 auto; outline: none; }
+.pi-slide { border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-raised); }
+.pi-pager { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 12px; }
+.pi-count { font-size: 13px; color: var(--muted); }
+.pi-description { max-width: 720px; margin-bottom: 12px; }
+.pi-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+.pi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-height: 160px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pi-card:hover { background: var(--layer-hover); }
+.pi-card-back { background: var(--accent-soft); }
+.pi-card-side { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.pi-card-drawing { height: 140px; }
+.pi-heading { margin: 24px 0 8px; font-size: 14px; color: var(--muted); }
+.pi-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; max-width: 720px; }
+.pi-entry { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-sm); color: var(--text); text-decoration: none; }
+.pi-entry:hover { background: var(--layer-hover); }
+.pi-entry svg { flex: none; color: var(--muted); }
+
 /* ---- History ---- */
 
 .hs {
@@ -292,6 +329,7 @@
   .wr-grid { padding: 20px var(--gutter) 64px; }
   .wr-public { padding-top: 16px; }
   .wr-public-head { padding: 0 var(--gutter) 12px; }
+  .pi-body { padding: 8px var(--gutter) 0; }
   .wr-pager { grid-template-columns: 1fr; }
   .wr-pager-next { grid-column: 1; }
   .hs { grid-template-columns: minmax(0, 1fr); padding: 16px var(--gutter) 48px; }

@@ -53,18 +53,18 @@ pub(crate) fn state(pool: &PgPool) -> AppState {
 }
 
 /// `user`, signed in to the app with a confirmed email.
-fn signed_in(mut user: User) -> CurrentUser {
+pub(crate) fn signed_in(mut user: User) -> CurrentUser {
     user.email_verified = true;
     CurrentUser(user)
 }
 
 /// A read-write token of `user`'s for all their boards.
-fn bearer(user: Uuid, verified: bool) -> Bearer {
+pub(crate) fn bearer(user: Uuid, verified: bool) -> Bearer {
     Bearer { token_id: Uuid::new_v4(), user_id: user, access: TokenAccess::Write, boards: None, verified }
 }
 
 /// A board by `owner` with `members` on it, as collaborators.
-async fn board_with(pool: &PgPool, owner: Uuid, members: &[Uuid]) -> Uuid {
+pub(crate) async fn board_with(pool: &PgPool, owner: Uuid, members: &[Uuid]) -> Uuid {
     let board = boards::create(pool, owner, "Co-op puzzle game").await.unwrap();
     for &member in members {
         assert!(boards::request(pool, board, member).await.unwrap());
@@ -73,7 +73,7 @@ async fn board_with(pool: &PgPool, owner: Uuid, members: &[Uuid]) -> Uuid {
     board
 }
 
-fn forbidden<T: std::fmt::Debug>(result: Result<T, ActionError>) -> String {
+pub(crate) fn forbidden<T: std::fmt::Debug>(result: Result<T, ActionError>) -> String {
     match result {
         Err(ActionError::Forbidden(message)) => message.into_owned(),
         other => panic!("expected Forbidden, got {other:?}"),

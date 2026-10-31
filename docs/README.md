@@ -35,9 +35,9 @@ second doc of a new kind shows up.
     diagrams and slides say which version they started from and merge
     with others' instead of overwriting them, and where that's going.
   - [Links between things](guides/links.md): how pages, work items,
-    diagrams, decks and slides link to each other (`item:` links,
-    `/link`), who sees what a link points at, and making a new kind of
-    thing linkable.
+    diagrams, decks and slides link to and embed each other (`item:`
+    links, `/link`, `/embed`), who sees what a link points at, across
+    boards too, and making a new kind of thing linkable.
   - [Actions](guides/actions.md): a change both the app and MCP make,
     written once (`backend::actions`) with a thin server function and MCP
     tool over it.

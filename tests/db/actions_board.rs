@@ -1,0 +1,185 @@
+//! `backend::actions` for board (see actions.rs for the shared setup), from both
+//! ways in: the app's (`Actor::app`) and MCP's (`Actor::mcp`).
+//! Here: moving and restoring work items, changing, ordering and trashing
+//! spaces, and what custom apps keep.
+
+use backend::{
+    actions::{self, ActionError, Actor},
+    db::{self, boards},
+};
+use models::{
+    board::{Role, RoleRef},
+    space::SpaceKind,
+    work_item::{WorkItemInput, WorkItemState},
+};
+use sqlx::{PgPool, types::Uuid};
+
+use crate::{
+    actions::{bearer, board_with, forbidden, signed_in, state},
+    space_of, todo, user,
+};
+
+async fn item(state: &backend::state::AppState, owner: &models::user::User, board: Uuid, title: &str) -> i32 {
+    let space = todo(&state.db, board).await;
+    let input = WorkItemInput::new(title.into(), WorkItemState::Todo);
+    actions::work_items::create(&Actor::app(state, &signed_in(owner.clone())), board, space, input)
+        .await
+        .unwrap()
+        .number
+}
+
+async fn column(pool: &PgPool, board: Uuid, state: WorkItemState) -> Vec<String> {
+    let space = todo(pool, board).await;
+    let items = db::work_items::list(pool, board, space).await.unwrap();
+    items.into_iter().filter(|item| item.state == state).map(|item| item.title).collect()
+}
+
+#[sqlx::test]
+async fn work_items_move_between_columns_and_within_one(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let vic = user(&pool, "vic").await;
+    let board = board_with(&pool, maya.id, &[priya.id, vic.id]).await;
+    assert!(boards::set_role(&pool, board, vic.id, RoleRef::Builtin(Role::Viewer)).await.unwrap());
+    let menu = item(&state, &maya, board, "Menu").await;
+    let music = item(&state, &maya, board, "Music").await;
+    let art = item(&state, &maya, board, "Art").await;
+
+    // A collaborator, in the app: Menu into In Progress, then Music before it.
+    let collaborator = Actor::app(&state, &signed_in(priya.clone()));
+    actions::work_items::place(&collaborator, board, menu, WorkItemState::InProgress, None).await.unwrap();
+    actions::work_items::place(&collaborator, board, music, WorkItemState::InProgress, Some(menu)).await.unwrap();
+    assert_eq!(column(&pool, board, WorkItemState::InProgress).await, ["Music", "Menu"]);
+
+    // Through MCP, the same action: Art to the top of Done.
+    db::boards::set_mcp_enabled(&pool, board, true).await.unwrap();
+    let token = bearer(priya.id, true);
+    actions::work_items::set_state(&Actor::mcp(&state, &token), board, art, WorkItemState::Done).await.unwrap();
+    assert_eq!(column(&pool, board, WorkItemState::Done).await, ["Art"]);
+
+    // Viewers don't move things.
+    forbidden(
+        actions::work_items::place(&Actor::app(&state, &signed_in(vic)), board, art, WorkItemState::Todo, None).await,
+    );
+    // Nor does anyone move what's in the trash.
+    actions::work_items::trash(&Actor::app(&state, &signed_in(maya)), board, art).await.unwrap();
+    let result = actions::work_items::place(&collaborator, board, art, WorkItemState::Todo, None).await;
+    assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
+}
+
+#[sqlx::test]
+async fn editors_restore_work_items_from_the_trash(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let board = board_with(&pool, maya.id, &[priya.id]).await;
+    let number = item(&state, &maya, board, "Menu").await;
+    let owner = Actor::app(&state, &signed_in(maya.clone()));
+
+    // Not in the trash: nothing to restore.
+    let result = actions::work_items::restore(&owner, board, number).await;
+    assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
+
+    actions::work_items::trash(&owner, board, number).await.unwrap();
+    // Collaborators can't take things out of the trash (that's `Delete`).
+    forbidden(actions::work_items::restore(&Actor::app(&state, &signed_in(priya)), board, number).await);
+
+    db::boards::set_mcp_enabled(&pool, board, true).await.unwrap();
+    let token = bearer(maya.id, true);
+    actions::work_items::restore(&Actor::mcp(&state, &token), board, number).await.unwrap();
+    let found = db::work_items::find(&pool, board, number).await.unwrap().unwrap();
+    assert!(found.trashed_at.is_none());
+}
+
+#[sqlx::test]
+async fn spaces_are_renamed_and_reordered_by_those_who_may(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let vic = user(&pool, "vic").await;
+    let board = board_with(&pool, maya.id, &[priya.id, vic.id]).await;
+    assert!(boards::set_role(&pool, board, vic.id, RoleRef::Builtin(Role::Viewer)).await.unwrap());
+    let notes = space_of(&pool, board, SpaceKind::Pages).await;
+    let tasks = space_of(&pool, board, SpaceKind::Todo).await;
+
+    let collaborator = Actor::app(&state, &signed_in(priya));
+    actions::spaces::update(&collaborator, board, notes, "  Lore ", Some("📜".into())).await.unwrap();
+    let (space, _) = db::spaces::find(&pool, board, notes).await.unwrap().unwrap();
+    assert_eq!((space.title.as_str(), space.emoji.as_deref()), ("Lore", Some("📜")));
+    // A blank emoji goes back to the kind's icon; a blank title is refused.
+    actions::spaces::update(&collaborator, board, notes, "Lore", Some(" ".into())).await.unwrap();
+    assert_eq!(db::spaces::find(&pool, board, notes).await.unwrap().unwrap().0.emoji, None);
+    let result = actions::spaces::update(&collaborator, board, notes, "  ", None).await;
+    assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
+
+    // Todo before notes, through MCP.
+    db::boards::set_mcp_enabled(&pool, board, true).await.unwrap();
+    let token = bearer(maya.id, true);
+    actions::spaces::place(&Actor::mcp(&state, &token), board, tasks, Some(notes)).await.unwrap();
+    let order: Vec<Uuid> = db::spaces::list(&pool, board, maya.id).await.unwrap().iter().map(|s| s.id).collect();
+    assert_eq!(order, [tasks, notes]);
+
+    // A viewer changes only their own private space.
+    let viewer = Actor::app(&state, &signed_in(vic));
+    forbidden(actions::spaces::update(&viewer, board, notes, "Mine now", None).await);
+    forbidden(actions::spaces::place(&viewer, board, notes, None).await);
+    let own = actions::spaces::create(&viewer, board, SpaceKind::Pages, "Diary", None, true).await.unwrap();
+    actions::spaces::update(&viewer, board, own.id, "Journal", None).await.unwrap();
+}
+
+#[sqlx::test]
+async fn spaces_go_to_the_trash_and_come_back(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let board = board_with(&pool, maya.id, &[priya.id]).await;
+    let notes = space_of(&pool, board, SpaceKind::Pages).await;
+
+    // Collaborators can't trash a shared space.
+    forbidden(actions::spaces::trash(&Actor::app(&state, &signed_in(priya)), board, notes).await);
+
+    db::boards::set_mcp_enabled(&pool, board, true).await.unwrap();
+    let token = bearer(maya.id, true);
+    let mcp = Actor::mcp(&state, &token);
+    actions::spaces::trash(&mcp, board, notes).await.unwrap();
+    assert!(db::spaces::find(&pool, board, notes).await.unwrap().unwrap().1.is_some());
+    let again = actions::spaces::trash(&mcp, board, notes).await;
+    assert!(matches!(again, Err(ActionError::NotFound(_))), "{again:?}");
+
+    actions::spaces::restore(&mcp, board, notes).await.unwrap();
+    assert!(db::spaces::find(&pool, board, notes).await.unwrap().unwrap().1.is_none());
+    let again = actions::spaces::restore(&mcp, board, notes).await;
+    assert!(matches!(again, Err(ActionError::NotFound(_))), "{again:?}");
+}
+
+#[sqlx::test]
+async fn apps_keep_json_from_those_who_may_edit(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let vic = user(&pool, "vic").await;
+    let board = board_with(&pool, maya.id, &[priya.id, vic.id]).await;
+    assert!(boards::set_role(&pool, board, vic.id, RoleRef::Builtin(Role::Viewer)).await.unwrap());
+    let app = space_of(&pool, board, SpaceKind::App).await;
+
+    let collaborator = Actor::app(&state, &signed_in(priya.clone()));
+    actions::apps::set_data(&collaborator, board, app, "scores", r#"{"maya": 3}"#).await.unwrap();
+    let kept = db::apps::get_value(&pool, board, app, "scores").await.unwrap().unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&kept.value).unwrap(), serde_json::json!({ "maya": 3 }));
+
+    let result = actions::apps::set_data(&collaborator, board, app, "scores", "not json").await;
+    assert!(matches!(result, Err(ActionError::BadRequest(message)) if message.contains("isn't JSON")));
+    forbidden(actions::apps::set_data(&Actor::app(&state, &signed_in(vic.clone())), board, app, "scores", "1").await);
+    forbidden(actions::apps::delete_data(&Actor::app(&state, &signed_in(vic)), board, app, "scores").await);
+
+    db::boards::set_mcp_enabled(&pool, board, true).await.unwrap();
+    let token = bearer(priya.id, true);
+    actions::apps::delete_data(&Actor::mcp(&state, &token), board, app, "scores").await.unwrap();
+    assert!(db::apps::get_value(&pool, board, app, "scores").await.unwrap().is_none());
+
+    // Not an app space: nothing kept there.
+    let notes = space_of(&pool, board, SpaceKind::Pages).await;
+    let result = actions::apps::set_data(&collaborator, board, notes, "scores", "1").await;
+    assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
+}

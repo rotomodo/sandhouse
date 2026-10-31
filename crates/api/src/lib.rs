@@ -27,6 +27,7 @@ pub mod diagrams;
 pub mod events;
 pub mod friends;
 pub mod gateway;
+pub mod images;
 pub mod inbox;
 pub mod items;
 pub mod meetings;
