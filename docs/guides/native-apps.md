@@ -296,9 +296,11 @@ until someone asks.
 
 ### Before any of it
 
-An Apple Developer Program membership, the App ID with the Sign in with
-Apple and Associated Domains capabilities, and the `.p8` key. On Google's
-side, the existing web client works for the system-sheet flow.
+Done: the Apple Developer Program membership (team `BS8KWZH3T8`), the App
+ID `app.sandhouse` with Sign in with Apple, Associated Domains and Push
+Notifications, the `.p8` key, and `mail.sandhouse.app` registered for
+private relay email. On Google's side, the existing web client works for
+the system-sheet flow.
 
 ## Not done yet
 
