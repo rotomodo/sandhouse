@@ -51,10 +51,15 @@ impl Fit {
         !self.they_bring.is_empty() || self.they_bring_other.is_some()
     }
 
+    /// They're looking for a role I bring, listed or typed in.
+    pub fn needs_mine(&self) -> bool {
+        !self.i_bring.is_empty() || self.i_bring_other.is_some()
+    }
+
     /// Both bring what the other needs. Someone not looking for a role
     /// (here to meet people in their field) only needs the one way.
     pub fn mutual(&self, me: &MatchProfile) -> bool {
-        self.brings_wanted() && (me.seeks_count() == 0 || !self.i_bring.is_empty() || self.i_bring_other.is_some())
+        self.brings_wanted() && (me.seeks_count() == 0 || self.needs_mine())
     }
 
     /// Listed roles count double: a typed-in match is a looser guess.
@@ -123,12 +128,6 @@ pub struct Reason {
 impl From<String> for Reason {
     fn from(text: String) -> Self {
         Reason { text, fits: true }
-    }
-}
-
-impl PartialEq<&str> for Reason {
-    fn eq(&self, other: &&str) -> bool {
-        self.text == *other
     }
 }
 
@@ -225,6 +224,11 @@ fn time_apart(gap: i16) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the reasons say, for comparing with text.
+    fn lines(me: &MatchProfile, them: &MatchProfile, fit: &Fit) -> Vec<String> {
+        reasons(me, them, fit).into_iter().map(|reason| reason.text).collect()
+    }
     use crate::matching::Ambition;
 
     fn card(brings: &[Skill], seeks: &[Skill]) -> MatchProfile {
@@ -294,9 +298,9 @@ mod tests {
             ..card(&[Skill::Marketing], &[Skill::Design])
         };
         let fit = Fit::of(&me, &them, &none());
-        assert_eq!(reasons(&me, &them, &fit), ["Needs design, which you bring", "Brings marketing", "Both at umich"]);
+        assert_eq!(lines(&me, &them, &fit), ["Needs design, which you bring", "Brings marketing", "Both at umich"]);
         let growth = card(&[Skill::Growth], &[]);
-        assert_eq!(reasons(&me, &growth, &Fit::of(&me, &growth, &none())), ["Brings growth, close to marketing"]);
+        assert_eq!(lines(&me, &growth, &Fit::of(&me, &growth, &none())), ["Brings growth, close to marketing"]);
     }
 
     #[test]
@@ -306,7 +310,7 @@ mod tests {
         let fit = Fit::of(&me, &them, &none());
         assert!(!fit.in_range);
         assert_eq!(
-            reasons(&me, &them, &fit),
+            lines(&me, &them, &fit),
             ["Needs design, which you bring", "Brings marketing", "Can give under 5 hours a week"]
         );
     }
@@ -318,7 +322,7 @@ mod tests {
         let fit = Fit::of(&me, &editor, &none());
         assert!(fit.mutual(&me));
         assert_eq!(fit.score(), 3, "below a match on two listed roles");
-        assert_eq!(reasons(&me, &editor, &fit), ["Needs design, which you bring", "Brings video editor"]);
+        assert_eq!(lines(&me, &editor, &fit), ["Needs design, which you bring", "Brings video editor"]);
 
         let legal = MatchProfile { brings_other: "Legal".into(), ..card(&[], &[Skill::Design]) };
         assert!(!Fit::of(&me, &legal, &none()).mutual(&me));
@@ -328,7 +332,7 @@ mod tests {
         let lawyer = MatchProfile { brings_other: "Legal advice".into(), seeks_other: "hardware prototyping".into(), ..Default::default() };
         let fit = Fit::of(&me, &lawyer, &none());
         assert!(fit.mutual(&me));
-        assert_eq!(reasons(&me, &lawyer, &fit), ["Needs hardware, which you bring", "Brings legal advice"]);
+        assert_eq!(lines(&me, &lawyer, &fit), ["Needs hardware, which you bring", "Brings legal advice"]);
     }
 
     #[test]

@@ -40,7 +40,7 @@ async fn filters_save_apart_from_the_card(pool: PgPool) {
     let card = ready(&[Skill::Design], &[Skill::Marketing]);
     db::match_profiles::save(&pool, maya.id, &card).await.unwrap();
     let filters = MatchFilters { verified_only: true, max_gap_hours: Some(2), min_hours: Some(Hours::FullTime), ..Default::default() };
-    db::match_profiles::save_filters(&pool, maya.id, &filters).await.unwrap();
+    db::match_profiles::save_filters(&pool, maya.id, &filters, true).await.unwrap();
     assert_eq!(db::match_profiles::filters(&pool, maya.id).await.unwrap(), filters);
     assert_eq!(db::match_profiles::get(&pool, maya.id).await.unwrap(), card);
 
@@ -103,11 +103,11 @@ async fn an_alert_waits_until_claimed_and_can_start_over(pool: PgPool) {
 
     db::match_mail::set_alert(&pool, maya.id).await.unwrap();
     assert!(db::match_mail::alert_waiting(&pool, maya.id).await.unwrap());
-    assert_eq!(db::match_mail::waiting_alerts(&pool, 10).await.unwrap().len(), 1);
+    assert_eq!(db::match_mail::alerts_to_check(&pool, 10).await.unwrap().len(), 1);
 
     assert!(db::match_mail::claim_alert(&pool, maya.id).await.unwrap());
     assert!(!db::match_mail::claim_alert(&pool, maya.id).await.unwrap(), "only once");
-    assert!(db::match_mail::waiting_alerts(&pool, 10).await.unwrap().is_empty());
+    assert!(db::match_mail::alerts_to_check(&pool, 10).await.unwrap().is_empty());
 
     db::match_mail::set_alert(&pool, maya.id).await.unwrap();
     assert!(db::match_mail::alert_waiting(&pool, maya.id).await.unwrap());
@@ -125,7 +125,7 @@ async fn matches_follow_the_viewers_filters(pool: PgPool) {
     assert!(!matches.filtered);
 
     let only_verified = MatchFilters { verified_only: true, ..Default::default() };
-    db::match_profiles::save_filters(&pool, me.id, &only_verified).await.unwrap();
+    db::match_profiles::save_filters(&pool, me.id, &only_verified, true).await.unwrap();
     db::match_mail::set_alert(&pool, me.id).await.unwrap();
     let matches = db::match_profiles::matches_for(&pool, "model", me.id).await.unwrap().unwrap();
     assert!(matches.exact.is_empty() && matches.more.is_empty());
@@ -134,4 +134,37 @@ async fn matches_follow_the_viewers_filters(pool: PgPool) {
 
     let nobody = user(&pool, "nobody").await;
     assert_eq!(db::match_profiles::matches_for(&pool, "model", nobody.id).await.unwrap(), None);
+}
+
+#[sqlx::test]
+async fn checked_alerts_wait_for_a_card_to_change_and_go_last(pool: PgPool) {
+    let (maya, sam) = (user(&pool, "maya").await, user(&pool, "sam").await);
+    for who in [maya.id, sam.id] {
+        confirmed_days_ago(&pool, who, 0).await;
+        db::match_mail::set_alert(&pool, who).await.unwrap();
+    }
+    let first = |list: Vec<db::match_mail::Recipient>| list.first().map(|r| r.id);
+
+    // Maya asked first, so she's looked at first; once she has been, she
+    // waits behind Sam, and with no card saved since, she isn't due at all.
+    assert_eq!(first(db::match_mail::alerts_to_check(&pool, 1).await.unwrap()), Some(maya.id));
+    db::match_mail::checked_alert(&pool, maya.id).await.unwrap();
+    assert_eq!(first(db::match_mail::alerts_to_check(&pool, 1).await.unwrap()), Some(sam.id));
+    db::match_mail::checked_alert(&pool, sam.id).await.unwrap();
+    assert!(db::match_mail::alerts_to_check(&pool, 10).await.unwrap().is_empty());
+
+    // Someone saving a card makes both due again.
+    let leo = user(&pool, "leo").await;
+    db::match_profiles::save(&pool, leo.id, &ready(&[Skill::Marketing], &[Skill::Design])).await.unwrap();
+    assert_eq!(db::match_mail::alerts_to_check(&pool, 10).await.unwrap().len(), 2);
+}
+
+#[sqlx::test]
+async fn a_typed_in_role_is_enough_to_skip_the_reminder(pool: PgPool) {
+    let editor = user(&pool, "editor").await;
+    confirmed_days_ago(&pool, editor.id, 3).await;
+    let card = MatchProfile { brings: vec![], brings_other: "Video editor".into(), ..ready(&[Skill::Design], &[Skill::Marketing]) };
+    db::match_profiles::save(&pool, editor.id, &card).await.unwrap();
+    assert!(card.is_match_ready());
+    assert!(db::match_mail::claim_reminders(&pool, 50).await.unwrap().is_empty());
 }

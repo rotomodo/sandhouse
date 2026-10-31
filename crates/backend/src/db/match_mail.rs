@@ -21,9 +21,8 @@ pub struct Recipient {
 
 /// Claims the reminders due now and returns who to send them to: confirmed
 /// emails, signed up `REMIND_AFTER_HOURS` to `REMIND_WITHIN_DAYS` ago, not
-/// suspended, never reminded, and short of the first four screens of the
-/// card (the rough cut `match_profiles::pool` makes too). Claiming first
-/// means two servers never send the same one.
+/// suspended, never reminded, and not match-ready (`match_card_ready`, the
+/// pool's rule). Claiming first means two servers never send the same one.
 pub async fn claim_reminders(db: &PgPool, limit: i64) -> sqlx::Result<Vec<Recipient>> {
     sqlx::query_as!(
         Recipient,
@@ -35,8 +34,7 @@ pub async fn claim_reminders(db: &PgPool, limit: i64) -> sqlx::Result<Vec<Recipi
                  AND u.created_at < now() - make_interval(hours => $1)
                  AND u.created_at > now() - make_interval(days => $2)
                  AND NOT EXISTS (SELECT 1 FROM match_reminders r WHERE r.user_id = u.id)
-                 AND (m.user_id IS NULL OR m.member IS NULL OR cardinality(m.goals) = 0
-                      OR cardinality(m.brings) = 0 OR m.hours IS NULL OR m.stage IS NULL OR m.ambition IS NULL)
+                 AND (m.user_id IS NULL OR NOT match_card_ready(m))
                ORDER BY u.created_at
                LIMIT $3
                ON CONFLICT DO NOTHING
@@ -55,7 +53,7 @@ pub async fn claim_reminders(db: &PgPool, limit: i64) -> sqlx::Result<Vec<Recipi
 pub async fn set_alert(db: &PgPool, user: Uuid) -> sqlx::Result<()> {
     sqlx::query!(
         "INSERT INTO match_alerts (user_id) VALUES ($1)
-         ON CONFLICT (user_id) DO UPDATE SET created_at = now(), notified_at = NULL",
+         ON CONFLICT (user_id) DO UPDATE SET created_at = now(), notified_at = NULL, checked_at = NULL",
         user,
     )
     .execute(db)
@@ -73,18 +71,29 @@ pub async fn alert_waiting(db: &PgPool, user: Uuid) -> sqlx::Result<bool> {
     .await
 }
 
-/// Everyone waiting to hear, oldest first, with a confirmed email.
-pub async fn waiting_alerts(db: &PgPool, limit: i64) -> sqlx::Result<Vec<Recipient>> {
+/// People waiting to hear whose matches may have changed: never checked,
+/// or some match card (theirs included) saved since the last check. Least
+/// recently checked first, with a confirmed email.
+pub async fn alerts_to_check(db: &PgPool, limit: i64) -> sqlx::Result<Vec<Recipient>> {
     sqlx::query_as!(
         Recipient,
         "SELECT u.id, u.email, u.username FROM match_alerts a JOIN users u ON u.id = a.user_id
          WHERE a.notified_at IS NULL AND u.email_verified AND u.suspended_at IS NULL
-         ORDER BY a.created_at
+           AND (a.checked_at IS NULL
+                OR EXISTS (SELECT 1 FROM user_match_profiles m WHERE m.updated_at > a.checked_at))
+         ORDER BY a.checked_at NULLS FIRST, a.created_at
          LIMIT $1",
         limit,
     )
     .fetch_all(db)
     .await
+}
+
+/// Notes that their matches were just looked at, so they wait until a card
+/// changes and go behind everyone not yet looked at.
+pub async fn checked_alert(db: &PgPool, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query!("UPDATE match_alerts SET checked_at = now() WHERE user_id = $1", user).execute(db).await?;
+    Ok(())
 }
 
 /// Marks their alert sent. False if someone else (another server) already

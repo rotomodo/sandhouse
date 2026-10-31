@@ -125,7 +125,7 @@ fn typed_in_roles_match_but_rank_below_listed_ones() {
     let matches = rank(&me, &none(), pool);
     assert_eq!(names_in(&matches.exact), ["marketer", "editor"]);
     assert_eq!(matches.looking_for, ["Marketing", "Video editing"]);
-    assert_eq!(matches.exact[1].reasons, ["Needs design, which you bring", "Brings video editor"]);
+    assert_eq!(matches.exact[1].reasons.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["Needs design, which you bring", "Brings video editor"]);
 }
 
 #[test]

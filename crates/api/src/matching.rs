@@ -13,8 +13,6 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use models::matching::to_slugs;
-#[cfg(feature = "server")]
 use axum::Extension;
 
 /// Saves the match card, whole, as `/welcome` goes screen by screen (and
@@ -51,11 +49,7 @@ pub async fn my_matches() -> Result<MatchesPage, HttpError> {
     };
     let (card, strength) = db::match_profiles::strength(&state.db, user.id).await.or_internal()?;
     if !strength.is_match_ready() {
-        let seeking_you = if card.brings.is_empty() {
-            0
-        } else {
-            db::match_profiles::seeking(&state.db, user.id, &to_slugs(&card.brings)).await.or_internal()?
-        };
+        let seeking_you = db::match_profiles::seeking_you(&state.db, user.id, &card).await.or_internal()?;
         return Ok(MatchesPage::Gate { strength, seeking_you });
     }
     let matches = db::match_profiles::matches_for(&state.db, MODEL_ID, user.id).await.or_internal()?;
@@ -72,10 +66,12 @@ pub async fn my_match_filters() -> Result<(MatchFilters, bool), HttpError> {
     Ok((filters, verified))
 }
 
+/// Settings → Matching's Save: the filters and the Open to partner switch,
+/// without touching the rest of the card.
 #[post("/api/match-filters", user: CurrentUser, state: Extension<AppState>)]
-pub async fn save_match_filters(filters: MatchFilters) -> Result<(), HttpError> {
+pub async fn save_match_filters(filters: MatchFilters, open_to_partner: bool) -> Result<(), HttpError> {
     filters.validate().map_err(bad_request)?;
-    db::match_profiles::save_filters(&state.db, user.0.id, &filters).await.or_internal()
+    db::match_profiles::save_filters(&state.db, user.0.id, &filters, open_to_partner).await.or_internal()
 }
 
 /// "Tell me when one joins": one email the first time they have an exact

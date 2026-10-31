@@ -122,7 +122,18 @@ fn Wizard(status: OnboardingStatus) -> Element {
                 tags: (draft.tags)(),
                 bio: (draft.bio)(),
             };
-            save.run(api::onboarding::finish_onboarding(input), move |_| done.set(true));
+            // Only "You're in the match pool" if they are; Continue makes sure
+            // of it, but the card is checked as saved, not as remembered.
+            save.run(
+                async move {
+                    api::onboarding::finish_onboarding(input).await?;
+                    api::matching::my_match_card().await
+                },
+                move |card| match card.and_then(|(_, strength)| strength.next.filter(|_| !strength.is_match_ready())) {
+                    Some(next) => step.set(next),
+                    None => done.set(true),
+                },
+            );
             return;
         }
         let card = match screen(draft, at, needs_username) {
@@ -148,7 +159,7 @@ fn Wizard(status: OnboardingStatus) -> Element {
     // never loses an answer; a half-filled screen is left as it was.
     let skip = move |_| {
         save.clear();
-        let card = if last { None } else { screen(draft, at, false).ok() };
+        let card = if last { None } else { savable(draft).ok() };
         let username = username_to_set(draft, needs_username);
         save.run(
             async move {
@@ -233,18 +244,24 @@ fn Wizard(status: OnboardingStatus) -> Element {
     }
 }
 
-/// The card as the current screen leaves it, or why it can't be saved yet:
-/// screen 1 needs a username (when they have none) and "I'm a…", the roles
-/// screen a typed role for a ticked "Other".
+/// The card as the current screen leaves it, or why Continue can't go on:
+/// each of the first four screens has to be answered (`Step::answered_by`;
+/// Skip is the way past one), screen 1 needs a username when they have
+/// none, and a ticked "Other" needs a typed role.
 fn screen(draft: Draft, at: Step, needs_username: bool) -> Result<MatchProfile, String> {
-    if at == Step::Who {
-        if needs_username && draft.username.read().trim().is_empty() {
-            return Err("Pick a username.".into());
-        }
-        if draft.card.read().member.is_none() {
-            return Err("Choose one under I'm a… to continue.".into());
-        }
+    if at == Step::Who && needs_username && draft.username.read().trim().is_empty() {
+        return Err("Pick a username.".into());
     }
+    let card = savable(draft)?;
+    if !at.answered_by(&card) {
+        return Err(at.unanswered().into());
+    }
+    Ok(card)
+}
+
+/// The card as it stands, if it can be saved at all: what Skip keeps, even
+/// from a half-answered screen.
+fn savable(draft: Draft) -> Result<MatchProfile, String> {
     if let Some(err) = other_role::missing(draft) {
         return Err(err);
     }

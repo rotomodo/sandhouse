@@ -57,14 +57,7 @@ fn MatchForm(card: MatchProfile, filters: MatchFilters, verified: bool) -> Eleme
             return;
         }
         saved.set(false);
-        let card = MatchProfile { open_to_partner: open(), ..card.clone() };
-        save.run(
-            async move {
-                api::matching::save_match_filters(filters).await?;
-                api::matching::save_match_card(card).await
-            },
-            move |_| saved.set(true),
-        );
+        save.run(api::matching::save_match_filters(filters, open()), move |_| saved.set(true));
     };
 
     let current = draft();
@@ -76,7 +69,7 @@ fn MatchForm(card: MatchProfile, filters: MatchFilters, verified: bool) -> Eleme
             }
 
             h2 { "Who you want to see" }
-            p { class: "form-hint", "These narrow your exact matches. People outside your hours and time zone still show further down, marked as not an exact match." }
+            p { class: "form-hint", "These narrow your exact matches. People outside your hours and time zone still show further down, under \"A good fit, a little further out\"." }
             label { class: "match-check",
                 input { r#type: "checkbox", checked: current.verified_only,
                     onchange: move |evt| draft.write().verified_only = evt.checked(),

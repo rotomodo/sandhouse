@@ -29,6 +29,31 @@ impl Step {
         Step::ALL.iter().position(|step| *step == self).unwrap_or(0) + 1
     }
 
+    /// Whether `card` answers this screen. Interests aren't on the card
+    /// (`Extras`), so that one is never answered here.
+    pub fn answered_by(self, card: &MatchProfile) -> bool {
+        match self {
+            Step::Who => card.member.is_some(),
+            Step::Goals => !card.goals.is_empty(),
+            // Someone only here to meet people or look around needn't say
+            // what they're looking for.
+            Step::Roles => card.brings_count() > 0 && (card.seeks_count() > 0 || !wants_partners(card)),
+            Step::TimeAndStage => card.hours.is_some() && card.stage.is_some() && card.ambition.is_some(),
+            Step::Interests => false,
+        }
+    }
+
+    /// What Continue says when the screen isn't answered yet.
+    pub fn unanswered(self) -> &'static str {
+        match self {
+            Step::Who => "Choose one under I'm a… to continue.",
+            Step::Goals => "Pick at least one, or skip for now.",
+            Step::Roles => "Pick what you bring and what you're looking for, or skip for now.",
+            Step::TimeAndStage => "Pick your hours, stage and what you want it to become, or skip for now.",
+            Step::Interests => "",
+        }
+    }
+
     /// What finishing it does for them, for the card's next-step line.
     pub fn nudge(self) -> &'static str {
         match self {
@@ -87,7 +112,7 @@ impl Strength {
     pub fn of(card: &MatchProfile, extras: Extras) -> Self {
         let done: Vec<Step> = Step::ALL.into_iter().filter(|step| answered(*step, card, extras)).collect();
         let next = Step::ALL.into_iter().find(|step| !done.contains(step));
-        let first_four = Step::ALL[..4].iter().all(|step| done.contains(step));
+        let first_four = card.is_match_ready();
         let level = if first_four && next.is_none() && extras.has_links {
             Level::AllStar
         } else if first_four {
@@ -112,13 +137,8 @@ impl Strength {
 
 fn answered(step: Step, card: &MatchProfile, extras: Extras) -> bool {
     match step {
-        Step::Who => card.member.is_some(),
-        Step::Goals => !card.goals.is_empty(),
-        // Someone only here to meet people or look around needn't say
-        // what they're looking for.
-        Step::Roles => card.brings_count() > 0 && (card.seeks_count() > 0 || !wants_partners(card)),
-        Step::TimeAndStage => card.hours.is_some() && card.stage.is_some() && card.ambition.is_some(),
         Step::Interests => extras.has_interests,
+        _ => step.answered_by(card),
     }
 }
 

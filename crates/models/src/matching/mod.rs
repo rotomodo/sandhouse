@@ -227,6 +227,14 @@ impl MatchProfile {
         labels(&self.brings, &self.brings_other)
     }
 
+    /// The first four screens answered: in the match pool, and able to
+    /// see matches. The database's `match_card_ready` (migration
+    /// 20261113000005) is the same rule, for the pool and the reminder; a
+    /// database test keeps the two in step.
+    pub fn is_match_ready(&self) -> bool {
+        strength::Step::ALL[..4].iter().all(|step| step.answered_by(self))
+    }
+
     pub fn seeks_labels(&self) -> Vec<String> {
         labels(&self.seeks, &self.seeks_other)
     }

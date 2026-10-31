@@ -7,21 +7,21 @@ fit together, and what to touch to change them.
 
 | What | Where |
 |---|---|
-| The card's values (roles, goals, hours, stage, ambition), related roles | `src/models/matching/mod.rs` |
-| Profile strength: Incomplete → Basic → Match-ready → All-star, the next screen | `src/models/matching/strength.rs` |
-| How two cards fit, and the "why you matched" lines | `src/models/matching/fit.rs` |
-| Ranking: exact matches, then the looser sections | `src/models/matching/ranking.rs` (tests in `ranking_tests.rs`) |
-| Table | `user_match_profiles` (`migrations/20261105000001_match_profiles.sql`) |
-| Queries: the card, strength, the pool, "N people are looking for…" | `src/server/db/match_profiles.rs` |
-| Server functions | `src/api/matching.rs`, plus `skip_onboarding` in `src/api/onboarding.rs` |
-| The five screens | `src/ui/pages/welcome/` |
-| The Matches view, the gate and the Discover banner | `src/ui/pages/feed/matches.rs` |
-| The Profile section's card and "Open to partner" | `src/ui/pages/account/profile.rs` (`MatchCardPanel`) |
-| Filters (verified only, my school only, time zone, minimum hours) | `src/models/matching/filters.rs`, Settings → Matching (`src/ui/pages/account/matching.rs`) |
-| The reminder and "Tell me when one joins" emails | `src/server/match_mail.rs` (the job), `src/server/db/match_mail.rs` (`match_reminders`, `match_alerts`) |
-| "Ask to partner" (a first message written from your card) | `src/ui/pages/messages/new.rs` (`partner_request`, `?about=partner`) |
-| "Other" roles (typed in), "Did you mean…?" and how two write-ins match | `src/models/matching/write_in.rs`, the screen in `src/ui/pages/welcome/other_role.rs` |
-| "Post that you're looking for…" | `src/ui/pages/new_post.rs` (`?looking=Marketing,Sales`) |
+| The card's values (roles, goals, hours, stage, ambition), related roles | `crates/models/src/matching/mod.rs` |
+| Profile strength: Incomplete → Basic → Match-ready → All-star, the next screen | `crates/models/src/matching/strength.rs` |
+| How two cards fit, and the "why you matched" lines | `crates/models/src/matching/fit.rs` |
+| Ranking: exact matches, then the looser sections | `crates/models/src/matching/ranking.rs` (tests in `ranking_tests.rs`) |
+| Table | `user_match_profiles` (`migrations/20261113000001_match_profiles.sql`) |
+| Queries: the card, strength, the pool, "N people are looking for…" (`seeking_you`, from the pool and `Fit::needs_mine`) | `crates/backend/src/db/match_profiles.rs` |
+| Server functions | `crates/api/src/matching.rs`, plus `skip_onboarding` in `crates/api/src/onboarding.rs` |
+| The five screens | `crates/ui/src/pages/welcome/` |
+| The Matches view, the gate and the Discover banner | `crates/ui/src/pages/feed/matches.rs` |
+| The Profile section's card and "Open to partner" | `crates/ui/src/pages/account/profile.rs` (`MatchCardPanel`) |
+| Filters (verified only, my school only, time zone, minimum hours) | `crates/models/src/matching/filters.rs`, Settings → Matching (`crates/ui/src/pages/account/matching.rs`) |
+| The reminder and "Tell me when one joins" emails | `crates/backend/src/match_mail.rs` (the job), `crates/backend/src/db/match_mail.rs` (`match_reminders`, `match_alerts`) |
+| "Ask to partner" (a first message written from your card) | `crates/ui/src/pages/messages/new.rs` (`partner_request`, `?about=partner`) |
+| "Other" roles (typed in), "Did you mean…?" and how two write-ins match | `crates/models/src/matching/write_in.rs`, the screen in `crates/ui/src/pages/welcome/other_role.rs` |
+| "Post that you're looking for…" | `crates/ui/src/pages/new_post.rs` (`?looking=Marketing,Sales`) |
 
 ## How a match is made
 
@@ -88,11 +88,15 @@ and a card that says Student. The check is SQL, in
 (`SMTP_HOST`). Each email goes once: a row is claimed before it's sent, so
 two servers can't both send it.
 
-- **Reminder:** confirmed, signed up 2 to 7 days ago, short of the first
-  four screens, never reminded (`match_reminders`).
+- **Reminder:** confirmed, signed up 2 to 7 days ago, not match-ready,
+  never reminded (`match_reminders`).
 - **Tell me when one joins:** the button on Your matches when there are no
   exact matches (`match_alerts`). The first time the person has an exact
   match, one email, then the alert is done. Asking again starts over.
+  Each round looks at the least recently checked first (`checked_at`),
+  and only at people whose matches may have changed: never checked, or a
+  match card saved since. A long wait for one person never holds up the
+  rest, and an unchanged pool costs one query, not a ranking per person.
 
 ## Changing it
 
@@ -101,9 +105,13 @@ two servers can't both send it.
   enums, so no `ALTER TYPE`). For a role, give it `related()` roles too.
   A value dropped from an enum is skipped when read (`from_slugs`), not an
   error.
-- **What counts as match-ready:** `strength::answered`. The pool's SQL
-  makes a rough cut of the same thing, and `Strength::of` has the last
-  word, so keep the two close.
+- **What counts as match-ready:** `MatchProfile::is_match_ready` (each
+  screen's rule is `Step::answered_by`) in Rust, and the database function
+  `match_card_ready` (migration `20261113000005`), which the pool and the
+  reminder both use. Change both together, in a new migration for the SQL
+  one; `tests/db/match_profiles.rs` (`the_pool_and_rust_agree_on_match_ready`)
+  fails if they drift. `/welcome`'s Continue needs each screen answered;
+  Skip is the way past one.
 - **Part of the card goes into the profile's embedding**
   (`embed::text::card`): what they bring and study, not what they seek.
   The same vector ranks Discover People and a post's "people for this

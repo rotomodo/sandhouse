@@ -10,6 +10,7 @@ use models::{
         Ambition, Hours, MatchProfile, Member, Skill, Stage,
         filters::MatchFilters,
         from_slugs,
+        fit::Fit,
         ranking::{self, Candidate, Matches},
         strength::{Extras, Strength},
         to_slugs,
@@ -129,20 +130,24 @@ pub async fn filters(db: &PgPool, user: Uuid) -> sqlx::Result<MatchFilters> {
         .unwrap_or_default())
 }
 
-/// Replaces their filters, leaving the card as it is (an empty one if
-/// there's none yet). `filters` must be validated.
-pub async fn save_filters(db: &PgPool, user: Uuid, filters: &MatchFilters) -> sqlx::Result<()> {
+/// Replaces their filters and the Open to partner switch (Settings →
+/// Matching) in one go, leaving the rest of the card as it is (an empty one
+/// if there's none yet). `filters` must be validated.
+pub async fn save_filters(db: &PgPool, user: Uuid, filters: &MatchFilters, open_to_partner: bool) -> sqlx::Result<()> {
     sqlx::query!(
-        "INSERT INTO user_match_profiles (user_id, verified_only, same_school_only, max_gap_hours, min_hours)
-         VALUES ($1, $2, $3, $4, $5)
+        "INSERT INTO user_match_profiles
+             (user_id, verified_only, same_school_only, max_gap_hours, min_hours, open_to_partner)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (user_id) DO UPDATE SET
              verified_only = EXCLUDED.verified_only, same_school_only = EXCLUDED.same_school_only,
-             max_gap_hours = EXCLUDED.max_gap_hours, min_hours = EXCLUDED.min_hours",
+             max_gap_hours = EXCLUDED.max_gap_hours, min_hours = EXCLUDED.min_hours,
+             open_to_partner = EXCLUDED.open_to_partner",
         user,
         filters.verified_only,
         filters.same_school_only,
         filters.max_gap_hours,
         filters.min_hours.map(|h| h.slug()),
+        open_to_partner,
     )
     .execute(db)
     .await?;
@@ -185,17 +190,18 @@ pub async fn strength(db: &PgPool, user: Uuid) -> sqlx::Result<(MatchProfile, St
     Ok((card, strength))
 }
 
-/// How many people open to partners are looking for one of `brings`.
-pub async fn seeking(db: &PgPool, viewer: Uuid, brings: &[String]) -> sqlx::Result<i64> {
-    sqlx::query_scalar!(
-        r#"SELECT count(*) AS "n!" FROM user_match_profiles m JOIN users u ON u.id = m.user_id
-           WHERE m.user_id <> $1 AND m.open_to_partner AND m.seeks && $2
-             AND u.username IS NOT NULL AND u.suspended_at IS NULL"#,
-        viewer,
-        brings,
-    )
-    .fetch_one(db)
-    .await
+/// How many people in the match pool are looking for a role `card`
+/// brings, listed or typed in, for the gate's "3 people are looking for
+/// what you bring". The pool's own rules (blocks, match-ready, open to
+/// partners) and the ranking's (`Fit::needs_mine`), so it agrees with what
+/// they'll see once they're in.
+pub async fn seeking_you(db: &PgPool, viewer: Uuid, card: &MatchProfile) -> sqlx::Result<i64> {
+    if card.brings_count() == 0 {
+        return Ok(0);
+    }
+    let candidates = pool(db, "", viewer, None, POOL).await?;
+    let filters = MatchFilters::default();
+    Ok(candidates.iter().filter(|c| Fit::of(card, &c.card, &filters).needs_mine()).count() as i64)
 }
 
 /// The roles people open to partners are looking for most, with how many
@@ -261,9 +267,7 @@ pub async fn pool(
            LEFT JOIN user_embeddings e ON e.user_id = u.id AND e.model = $1
            LEFT JOIN friendships f ON f.user_low = LEAST(u.id, $2) AND f.user_high = GREATEST(u.id, $2)
            WHERE m.open_to_partner
-             AND m.member IS NOT NULL AND cardinality(m.goals) > 0
-             AND (cardinality(m.brings) > 0 OR m.brings_other <> '')
-             AND m.hours IS NOT NULL AND m.stage IS NOT NULL AND m.ambition IS NOT NULL
+             AND match_card_ready(m)
              AND u.username IS NOT NULL AND u.suspended_at IS NULL AND u.id <> $2
              AND NOT EXISTS (
                  SELECT 1 FROM user_blocks ub

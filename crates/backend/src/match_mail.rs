@@ -49,8 +49,10 @@ async fn remind(db: &PgPool, mailer: &Arc<Mailer>, public_url: &str) -> sqlx::Re
 
 async fn alert(db: &PgPool, mailer: &Arc<Mailer>, public_url: &str) -> sqlx::Result<usize> {
     let mut sent = 0;
-    for who in db::match_mail::waiting_alerts(db, BATCH).await? {
-        let Some(matches) = db::match_profiles::matches_for(db, MODEL_ID, who.id).await? else {
+    for who in db::match_mail::alerts_to_check(db, BATCH).await? {
+        let matches = db::match_profiles::matches_for(db, MODEL_ID, who.id).await?;
+        db::match_mail::checked_alert(db, who.id).await?;
+        let Some(matches) = matches else {
             continue;
         };
         if matches.exact.is_empty() || !db::match_mail::claim_alert(db, who.id).await? {
