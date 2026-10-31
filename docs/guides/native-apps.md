@@ -107,7 +107,9 @@ its newer `[linux]` / `[windows]` sections yet):
 
 `.github/workflows/release-apps.yml` builds the Windows installers (on
 Windows) and the `.deb`, `.rpm` and AppImage (on Ubuntu 22.04, for an old
-enough glibc) and publishes them as a release of the public
+enough glibc; dx is built from source there, since Dioxus's prebuilt one
+needs a newer glibc, and cached by version) and publishes them as a release
+of the public
 [Rotomodo/sandhouse-releases](https://github.com/Rotomodo/sandhouse-releases)
 repo, with a `SHA256SUMS`. To release:
 

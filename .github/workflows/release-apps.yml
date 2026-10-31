@@ -64,10 +64,22 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      # Pinned to the dioxus crate in Cargo.toml.
-      - uses: taiki-e/install-action@v2
+      # Pinned to the dioxus crate in Cargo.toml. Built here rather than
+      # downloaded: Dioxus's prebuilt Linux dx needs glibc 2.39 and won't
+      # start on 22.04. Building takes a while, so it's cached by version
+      # (change both when bumping).
+      - id: dx-cache
+        uses: actions/cache@v4
         with:
-          tool: dioxus-cli@0.7.10
+          path: ~/dx
+          key: dx-0.7.10-ubuntu-22.04
+
+      - name: Build dx
+        if: steps.dx-cache.outputs.cache-hit != 'true'
+        run: cargo install dioxus-cli --version 0.7.10 --locked --root ~/dx
+
+      - name: Put dx on the PATH
+        run: echo "$HOME/dx/bin" >> "$GITHUB_PATH"
 
       - name: Bundle .deb and AppImage
         run: |
