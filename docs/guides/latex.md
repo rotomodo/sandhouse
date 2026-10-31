@@ -124,9 +124,9 @@ adding a TeX Live engine behind the same request.
 
 | Where | How |
 |---|---|
-| Dev | The compose file's `latex` service: the app's image, `fetch-tex.sh` into the `tex` volume on first start (2.9 GB, once), then `cargo run --release -p ant-latex` on 8091. After changing `crates/latex`, `./start.sh -r latex`. |
+| Dev | The compose file's `latex` service: the app's image, `fetch-tex.sh` into the `tex` volume on first start (2.9 GB, once), then `cargo run --release -p ant-latex` on 8091. Until it's up (the download, then a release build), compiling says the service didn't answer. After changing `crates/latex`, `./start.sh -r latex`; after changing `fetch-tex.sh`, restart the container too, as it's mounted as a single file and a running container keeps the copy it started with. |
 | Host | Linux only. With Tectonic and an unpacked bundle somewhere: `TEX_DIR=~/tex build/dev/fetch-tex.sh`, then `LATEX_TECTONIC=~/tex/bin/tectonic LATEX_BUNDLE=~/tex/bundle LATEX_CACHE=~/tex/cache LATEX_ADDR=127.0.0.1:8091 cargo run -p ant-latex`. |
-| Prod | Its own image, `build/prod/Dockerfile.latex` (the service, Tectonic and the bundle), so the 2.8 GB stays out of the app's. Not built by CI yet. |
+| Prod | The app's image carries `/app/ant-latex` and `fetch-tex.sh`, not the bundle, so deploys don't download 2.8 GB again. The `containers` repo's compose file runs `fetch-tex.sh` as a one-off service (`sandhouse-tex`) into a volume, before the service starts and on every deploy: it downloads the first time, and later only checks. `sandhouse-latex` mounts that volume read only, on an internal network that only the apps share, and the apps get `LATEX_URL`. The smoke test checks the binary runs and the image can fill the volume, but not a compile (no bundle in CI). See [CI and deploying](ci-and-deploy.md). |
 
 To compile one request without the server, put a `CompileRequest` in a
 file and run `ant-latex compile request.json` (same environment); it
@@ -157,5 +157,5 @@ prints the `CompileResult`. For example:
 - **A whole-project download** (a zip), and copying a document.
 - The service itself doesn't do biblatex with `biber` yet (BibTeX styles
   and `biblatex` with `backend=bibtex` work), `.blg` warnings in the
-  diagnostics, caching between compiles of the same document, or a CI job
-  for the image.
+  diagnostics, caching between compiles of the same document, or a CI
+  check that compiles (it would need the bundle in CI).

@@ -226,7 +226,7 @@ jobs:
   # (crates/pdf). A job of its own: built with cargo's `release` profile, not
   # dx's, so it would share nothing with the app's build anyway.
   binaries:
-    name: Build the worker and the PDF service
+    name: Build the worker, the PDF service and the LaTeX service
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     steps:
@@ -239,9 +239,9 @@ jobs:
 
       - name: Build
         run: |
-          cargo build --release --locked -p ant-worker -p ant-pdf
+          cargo build --release --locked -p ant-worker -p ant-pdf -p ant-latex
           mkdir -p dist
-          cp target/release/ant-worker target/release/ant-pdf dist/
+          cp target/release/ant-worker target/release/ant-pdf target/release/ant-latex dist/
 
       - uses: actions/upload-artifact@v4
         with:
@@ -273,7 +273,7 @@ jobs:
 
       # Artifacts don't keep file modes.
       - name: Make the binaries executable
-        run: chmod +x dist/server dist/ant-worker dist/ant-pdf
+        run: chmod +x dist/server dist/ant-worker dist/ant-pdf dist/ant-latex
 
       - uses: docker/setup-buildx-action@v3
 

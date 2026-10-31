@@ -263,11 +263,11 @@ pub async fn compile(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<
     let request = CompileRequest { main: found.main_file.clone(), files, synctex: false, stop_on_first_error: false };
     let result = state.latex.compile(&request).await.map_err(|err| match err {
         LatexError::NotSetUp => invalid("compiling isn't set up on this server (LATEX_URL)".into()),
+        // Said as it is, not as an "internal error": it's usually the
+        // service still starting (its first start downloads the TeX files).
         LatexError::Failed(why) => {
             tracing::warn!(doc = %doc, "LaTeX service failed: {why}");
-            ActionError::Internal(sqlx::Error::Protocol(
-                "the LaTeX service didn't answer; try again in a moment".into(),
-            ))
+            invalid("the LaTeX service didn't answer; it may still be starting, so try again in a minute".into())
         }
     })?;
     let pdf = result.pdf.as_deref().and_then(|pdf| STANDARD.decode(pdf).ok());

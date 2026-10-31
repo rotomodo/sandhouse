@@ -2,8 +2,9 @@
 # Smoke tests a prod image: starts it against an empty, throwaway Postgres
 # and checks that migrations apply, /api/health answers 200, pages render,
 # the stylesheets and wasm bundle are served, the worker (ant-worker)
-# starts and takes the background jobs, and the PDF service (ant-pdf) makes
-# a PDF. CI runs it before pushing
+# starts and takes the background jobs, the PDF service (ant-pdf) makes
+# a PDF, and the LaTeX service (ant-latex) has what it needs short of the
+# TeX files, which are a volume on the server. CI runs it before pushing
 # an image; it works locally too, after building one as build/prod/Dockerfile
 # says:
 #
@@ -31,6 +32,7 @@ cleanup() {
         docker logs "$NAME-pdf" 2>&1 | tail -50 || true
     fi
     docker rm -f "$NAME-app" "$NAME-worker" "$NAME-pdf" "$NAME-db" >/dev/null 2>&1 || true
+    docker volume rm "$NAME-tex" >/dev/null 2>&1 || true
     docker network rm "$NAME" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -117,5 +119,33 @@ request='{"title":"Smoke","byline":"Now","body":"# Hi\n\n$x^2$\n\n| a | b |\n|--
 magic="$(docker exec "$NAME-pdf" sh -c "curl -fsS -X POST -H 'content-type: application/json' --data '$request' http://127.0.0.1:8090/pdf | head -c 5")"
 [ "$magic" = "%PDF-" ] || fail "the PDF service didn't make a PDF (got '$magic')"
 log "ok  ant-pdf makes a PDF"
+
+# The LaTeX service compiles with Tectonic and the TeX bundle from a volume
+# that fetch-tex.sh fills on the server once (2.9 GB), too much to download
+# here. So: the binary runs on this image and stops for want of Tectonic; a
+# new, empty volume at /opt/tex is the app user's to fill, as on the
+# server; and the script is there with what it runs.
+log "checking the LaTeX service"
+said="$(docker run --rm --no-healthcheck "$IMAGE" /app/ant-latex 2>&1 || true)"
+case "$said" in
+    *"LATEX_TECTONIC"*"not found"*) ;;
+    *) fail "ant-latex didn't start as expected without Tectonic: $said" ;;
+esac
+docker volume create "$NAME-tex" >/dev/null
+docker run --rm --no-healthcheck -v "$NAME-tex:/opt/tex" "$IMAGE" sh -c '
+    touch /opt/tex/.probe || { echo "a new volume at /opt/tex is not writable"; exit 1; }
+    [ -x /usr/local/bin/fetch-tex.sh ] || { echo "no fetch-tex.sh"; exit 1; }
+    for tool in bash curl tar flock mkfifo sha256sum; do
+        command -v "$tool" >/dev/null || { echo "no $tool"; exit 1; }
+    done' || fail "the image can't fill the TeX volume"
+log "ok  ant-latex runs, and the image can fill its TeX volume"
+# Its sandbox needs Landlock, which the kernel and Docker's seccomp profile
+# must allow. Here that's only a warning (this isn't the server's kernel);
+# on the server, the service refuses to start without it.
+if sandbox="$(docker run --rm --no-healthcheck --security-opt no-new-privileges "$IMAGE" /app/ant-latex sandbox --check 2>&1)"; then
+    log "ok  ant-latex's sandbox here: $sandbox"
+else
+    echo "::warning::ant-latex's sandbox doesn't work in this Docker: $sandbox"
+fi
 
 log "passed"

@@ -27,8 +27,8 @@ binaries ┴▶ image
 | `test` | Unit tests with the embedding model present; database tests | Any test fails |
 | `audit` | `cargo audit` on `Cargo.lock` | A crate has a RustSec advisory not ignored, with its reason, in `.cargo/audit.toml` |
 | `app` | Main only: `dx bundle` (the server and the wasm bundle), kept as an artifact | It doesn't build |
-| `binaries` | Main only: `ant-worker` and `ant-pdf`, kept as an artifact. Apart from `app`, as cargo's `release` profile shares nothing with dx's | They don't build |
-| `image` | Packages both with `build/prod/Dockerfile`, runs `build/prod/smoke-test.sh` on it, pushes it as `candidate-<commit>` | The image doesn't come up healthy against an empty database and serve its pages, CSS and wasm; the worker doesn't take the jobs; the PDF service doesn't make a PDF |
+| `binaries` | Main only: `ant-worker`, `ant-pdf` and `ant-latex`, kept as an artifact. Apart from `app`, as cargo's `release` profile shares nothing with dx's | They don't build |
+| `image` | Packages both with `build/prod/Dockerfile`, runs `build/prod/smoke-test.sh` on it, pushes it as `candidate-<commit>` | The image doesn't come up healthy against an empty database and serve its pages, CSS and wasm; the worker doesn't take the jobs; the PDF service doesn't make a PDF; the LaTeX service doesn't run, or the image can't fill its TeX volume |
 | `release` | Once all of the above pass: tags the candidate `latest` and `sha-<short commit>` (copying its manifest, so seconds) | |
 
 Each job keeps its own Rust cache (rust-cache keys them by job). They share
@@ -66,8 +66,13 @@ The app is compiled on the runner (ubuntu-24.04), not in Docker, and
 the runner's glibc must not be newer than trixie's: bump the runner and the
 base image together. The image also carries the embedding model, so it
 needs no volume and no download on start. Next to the app (`/app/server`) it
-carries the worker, `/app/ant-worker`, and the PDF service, `/app/ant-pdf`
-([PDF export](pdf.md)), each run as a container of its own. It runs as uid 10001, serves on
+carries the worker, `/app/ant-worker`, the PDF service, `/app/ant-pdf`
+([PDF export](pdf.md)), and the LaTeX service, `/app/ant-latex`
+([LaTeX spaces](latex.md)), each run as a container of its own. The
+LaTeX service's TeX files (2.8 GB) aren't in the image but in a volume
+on the server. Layers that rarely change (the model, `fetch-tex.sh`) come
+before the binaries in `build/prod/Dockerfile`, so they're cached
+unchanged and a deploy downloads only the binaries' layers again. It runs as uid 10001, serves on
 8080, and applies migrations on startup; `/api/health` answers 503 until the
 database is reachable, and the image's `HEALTHCHECK` uses it.
 
@@ -75,7 +80,8 @@ To build and check it by hand (slow: a full release build):
 
 ```sh
 dx bundle --web --release --out-dir dist
-cargo build --release -p ant-worker -p ant-pdf && cp target/release/ant-worker target/release/ant-pdf dist/
+cargo build --release -p ant-worker -p ant-pdf -p ant-latex \
+  && cp target/release/ant-worker target/release/ant-pdf target/release/ant-latex dist/
 docker build -f build/prod/Dockerfile -t sandhouse .
 build/prod/smoke-test.sh sandhouse
 ```
@@ -100,7 +106,7 @@ dotfiles would block.
 
 ### More than one copy
 
-Prod runs two copies of the app, one `ant-worker` and one `ant-pdf` (the compose file and
+Prod runs two copies of the app, one `ant-worker`, one `ant-pdf` and one `ant-latex` (the compose file and
 nginx config are in the `containers` repo, next to this one), so a crash or
 a deploy that restarts one copy leaves the other answering. What lets them
 share the work:
@@ -124,6 +130,15 @@ share the work:
   `curl -fsS http://127.0.0.1:8090/health`, in place of the image's. Keep
   it on the private network only: it fetches the pictures pages show, and
   doesn't need to be reachable from outside.
+- **LaTeX compiles** go through one `ant-latex` container (command
+  `/app/ant-latex`), which every copy reaches at `LATEX_URL`. Its TeX
+  files are a volume that a one-off container (`/usr/local/bin/fetch-tex.sh`)
+  fills before it starts: 2.9 GB the first time, a quick check on later
+  deploys. It keeps nothing else, so it can restart any time (it remakes
+  its LaTeX format in seconds); healthcheck
+  `curl -fsS http://127.0.0.1:8091/health`. Put it on an internal network
+  with only the apps, as compiles run what people write. It needs Landlock
+  (Linux 5.13+) or it won't start. See [LaTeX spaces](latex.md).
 - **Rate limits** (contact form, new OAuth apps) are counted in postgres
   (`db::rate_limits`), shared by every copy.
 - **Live updates** go through postgres (`LISTEN/NOTIFY`, see
