@@ -11,6 +11,7 @@
 
 import { WidgetType } from "@codemirror/view";
 import { undo, redo } from "@codemirror/commands";
+import { cellTarget } from "./menu.js";
 
 // --------------------------------------------------------------- reading
 
@@ -140,6 +141,17 @@ export class TableWidget extends WidgetType {
       const at = cellAt(event.target);
       if (!at) return;
       event.preventDefault();
+      // Text selected in the cell being typed in: formatting for it.
+      // Otherwise, the table menu.
+      const el = event.target.closest(".cm-md-grid-cell");
+      const sel = window.getSelection();
+      if (el?._box && document.activeElement === el._box && !sel.isCollapsed && el._box.contains(sel.anchorNode)) {
+        const target = targetOf(wrap, el);
+        const from = Math.min(target.selectionFrom(), target.caret());
+        const to = Math.max(target.selectionFrom(), target.caret());
+        wrap._grid.store.menus.open("format", target, from, to, { x: event.clientX, y: event.clientY });
+        return;
+      }
       openMenu(wrap, at.row, at.col, event.clientX, event.clientY);
     });
     wrap.classList.toggle("cm-md-grid-readonly", view.state.readOnly);
@@ -321,7 +333,20 @@ function fillCell(wrap, el, text) {
   check?.remove();
   box.hidden = false;
   if (editing) {
+    // Changed under the cursor (undo, or someone else): the cursor keeps
+    // its place in what didn't change.
+    const was = box.textContent;
+    const caret = caretOffset(box);
     box.textContent = text;
+    if (caret != null) {
+      let head = 0;
+      while (head < was.length && head < text.length && was[head] === text[head]) head++;
+      let tail = 0;
+      while (tail < was.length - head && tail < text.length - head && was[was.length - 1 - tail] === text[text.length - 1 - tail])
+        tail++;
+      const at = caret <= head ? caret : caret >= was.length - tail ? text.length - (was.length - caret) : text.length - tail;
+      selectIn(box, at, at);
+    }
     return;
   }
   // Only what has Markdown in it goes to the app to render.
@@ -347,6 +372,8 @@ function wireCell(wrap, el) {
   });
   el.addEventListener("focusout", (e) => {
     if (e.target !== el._box) return;
+    const { menus } = wrap._grid.store;
+    if (menus.isOpenOn(targetOf(wrap, el))) menus.close();
     el.classList.remove("cm-md-grid-editing");
     el._text = undefined;
     const r = Number(el.dataset.row);
@@ -359,6 +386,9 @@ function wireCell(wrap, el) {
     const text = el._box.textContent.replace(/[\r\n]+/g, " ");
     el._text = text;
     setCell(wrap, Number(el.dataset.row), Number(el.dataset.col), text);
+    // `/` and `:` open menus here too.
+    if (e.inputType?.startsWith("insert")) wrap._grid.store.menus.typed(targetOf(wrap, el), () => false);
+    else wrap._grid.store.menus.sync();
   });
   el.addEventListener("keydown", (e) => keys(wrap, el, e));
 }
@@ -479,9 +509,57 @@ export function applyTableOp(view, store, request, src, row, col) {
 
 // ------------------------------------------------------------------ keys
 
+// The cell as a menu's target (menu.js).
+function targetOf(wrap, el) {
+  return cellTarget(el, (text, from, to) => {
+    el._text = text;
+    el._box.textContent = text;
+    selectIn(el._box, from, to);
+    setCell(wrap, Number(el.dataset.row), Number(el.dataset.col), text);
+  });
+}
+
+// Where the cursor is in a cell's text, if it's there.
+function caretOffset(box) {
+  const sel = window.getSelection();
+  if (!sel.rangeCount || !box.contains(sel.focusNode)) return null;
+  const range = document.createRange();
+  range.selectNodeContents(box);
+  range.setEnd(sel.focusNode, sel.focusOffset);
+  return range.toString().length;
+}
+
+// Selects `from..to` of a cell's text.
+function selectIn(box, from, to) {
+  const node = box.firstChild;
+  const range = document.createRange();
+  if (node && node.nodeType === 3) {
+    range.setStart(node, Math.min(from, node.length));
+    range.setEnd(node, Math.min(to, node.length));
+  } else {
+    range.selectNodeContents(box);
+    range.collapse(false);
+  }
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
 function keys(wrap, el, e) {
   if (e.target !== el._box && !e.target.matches?.(".cm-md-grid-check")) return;
-  const { view, table } = wrap._grid;
+  const { view, table, store } = wrap._grid;
+  // An open menu's keys first; then the formatting shortcuts.
+  if (e.target === el._box && store.menus.key(targetOf(wrap, el), e.key)) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+  if (e.target === el._box && (e.ctrlKey || e.metaKey) && !e.altKey && /^[bike]$/i.test(e.key) && !view.state.readOnly) {
+    e.preventDefault();
+    e.stopPropagation();
+    store.menus.shortcut(targetOf(wrap, el), e.key.toLowerCase());
+    return;
+  }
   const row = Number(el.dataset.row);
   const col = Number(el.dataset.col);
   const rows = table.rows.length;

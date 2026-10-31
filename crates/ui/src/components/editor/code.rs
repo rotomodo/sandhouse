@@ -20,15 +20,32 @@
 //! typed in there; changes to the grid itself (rows and columns added,
 //! moved or deleted, sorting, a checkbox column) are `table::TableOp`s,
 //! done here on the table's Markdown (`table_op`), which goes back.
+//!
+//! Its menus (`/` commands, emoji, the link picker, formatting) list and
+//! do what the block editor's do, worked out here (`menus`) for the
+//! editor to show and make. `/image` uploads the file picked here, and
+//! the editor puts the picture in where the command was.
 
-use dioxus::{document::Eval, prelude::*};
+mod menus;
+
+use dioxus::{document::Eval, html::FileData, prelude::*};
 use serde::{Deserialize, Serialize};
 
+use self::menus::{Edit, Kind, Menu, Offers, Place};
 use super::{
-    PLACEHOLDER,
+    LINK_SEARCH_MS, MAX_LINK_SEARCH, PLACEHOLDER, emoji,
+    format::Format,
     table::{TABLE_OPS, Table, TableOp},
 };
-use crate::components::markdown::{ItemLinks, Markdown, WikiMarkdown, to_html, use_item_links};
+use crate::{
+    components::{
+        item_links::LinkSource,
+        markdown::{ItemLinks, Markdown, WikiMarkdown, to_html, use_item_links},
+        pictures::{PictureTarget, picture_markdown},
+    },
+    sleep,
+};
+use models::item::LinkTarget;
 
 const BRIDGE: &str = include_str!("cm_bridge.js");
 // `dx serve` copies this folder when it builds the app, not when what's in
@@ -64,6 +81,20 @@ enum ToJs<'a> {
         src: String,
         row: usize,
         col: usize,
+    },
+    /// A menu asked for with `seq`.
+    Menu {
+        seq: u64,
+        menu: Menu,
+    },
+    /// What a choice (or shortcut) asked for with `seq` does; `None`: nothing.
+    Edit {
+        seq: u64,
+        edit: Option<Edit>,
+    },
+    /// A picture uploaded for `/image`, to put in.
+    Picture {
+        markdown: String,
     },
     Flush,
     Wiki {
@@ -112,6 +143,26 @@ enum FromJs {
         row: usize,
         col: usize,
         to: Option<usize>,
+    },
+    /// A menu to show: what it lists at `place`.
+    Menu {
+        seq: u64,
+        kind: Kind,
+        place: Place,
+    },
+    /// The menu's `index`th item chosen at `place`.
+    Pick {
+        seq: u64,
+        kind: Kind,
+        index: usize,
+        place: Place,
+    },
+    /// A formatting shortcut (Ctrl/Cmd and `letter`) on the selection at
+    /// `place`.
+    Shortcut {
+        seq: u64,
+        letter: String,
+        place: Place,
     },
     Leave,
     Failed {
@@ -171,6 +222,17 @@ pub(super) fn CodeEditor(
     // editor's pieces render with.
     let items = use_item_links();
     let mut items_now = use_signal(|| items.clone());
+    // What its menus can offer, and the link picker's latest finds and the
+    // search they're for.
+    let links = try_use_context::<LinkSource>().filter(LinkSource::can_link);
+    let pictures = try_use_context::<PictureTarget>();
+    let offers = Offers { links: links.is_some(), pictures: pictures.is_some() };
+    let mut targets = use_signal(Vec::<LinkTarget>::new);
+    let mut searching = use_signal(|| 0u64);
+    let mut uploading = use_signal(|| false);
+    let mut picture_error = use_signal(|| None::<String>);
+    // Bumped to empty the file box after each pick.
+    let mut picks = use_signal(|| 0u32);
 
     {
         let mount = mount.clone();
@@ -218,6 +280,72 @@ pub(super) fn CodeEditor(
                             if let Some((src, row, col)) = table_op(&src, &op, row, col, to) {
                                 let _ = eval.send(ToJs::Tabled { key, src, row, col });
                             }
+                        }
+                        FromJs::Menu { seq, kind, place } => {
+                            let menu = match kind {
+                                Kind::Slash => menus::command_menu(&place, offers),
+                                Kind::Emoji => menus::emoji_menu(place.query()),
+                                Kind::Format => menus::format_menu(place.cell),
+                                Kind::Link | Kind::Embed => {
+                                    // Looked for once typing pauses; only
+                                    // the latest search answers.
+                                    let embed = kind == Kind::Embed;
+                                    let query = place.query().trim().to_owned();
+                                    searching.set(seq);
+                                    let Some(links) = links else {
+                                        continue;
+                                    };
+                                    if query.chars().count() > MAX_LINK_SEARCH {
+                                        let _ =
+                                            eval.send(ToJs::Menu { seq, menu: menus::link_menu(&[], embed, false) });
+                                        continue;
+                                    }
+                                    spawn(async move {
+                                        sleep(LINK_SEARCH_MS).await;
+                                        if *searching.peek() != seq {
+                                            return;
+                                        }
+                                        let found = links.find(query).await;
+                                        if *searching.peek() == seq {
+                                            let menu = menus::link_menu(&found, embed, true);
+                                            targets.set(found);
+                                            let _ = eval.send(ToJs::Menu { seq, menu });
+                                        }
+                                    });
+                                    continue;
+                                }
+                            };
+                            let _ = eval.send(ToJs::Menu { seq, menu });
+                        }
+                        FromJs::Pick { seq, kind, index, place } => {
+                            let edit = match kind {
+                                Kind::Slash => {
+                                    menus::commands(&place, offers).get(index).map(|c| menus::command_edit(&place, c))
+                                }
+                                Kind::Emoji if place.query().ends_with(':') => menus::shortcode_edit(&place),
+                                Kind::Emoji => {
+                                    emoji::find(place.query()).get(index).map(|found| menus::emoji_edit(&place, found))
+                                }
+                                Kind::Format => {
+                                    menus::formats(place.cell).get(index).map(|f| menus::format_edit_at(&place, *f))
+                                }
+                                Kind::Link | Kind::Embed => {
+                                    let target = targets.peek().get(index).cloned();
+                                    target.map(|target| {
+                                        if let Some(links) = links {
+                                            links.picked(&target);
+                                        }
+                                        menus::link_edit(&place, &target, kind == Kind::Embed)
+                                    })
+                                }
+                            };
+                            let _ = eval.send(ToJs::Edit { seq, edit });
+                        }
+                        FromJs::Shortcut { seq, letter, place } => {
+                            let edit = Format::from_shortcut(&letter.to_lowercase())
+                                .filter(|format| menus::formats(place.cell).contains(format))
+                                .map(|format| menus::format_edit_at(&place, format));
+                            let _ = eval.send(ToJs::Edit { seq, edit });
                         }
                         FromJs::Open { href } => {
                             navigator().push(href.as_str());
@@ -274,6 +402,28 @@ pub(super) fn CodeEditor(
         }
     });
 
+    // The file picked for `/image`: uploaded, then put in.
+    let mut add_picture = move |file: FileData| {
+        let Some(target) = pictures else {
+            return;
+        };
+        let name = file.name();
+        uploading.set(true);
+        picture_error.set(None);
+        spawn(async move {
+            match target.upload(file).await {
+                Ok(url) => {
+                    if let Some(js) = *js.peek() {
+                        let _ = js.send(ToJs::Picture { markdown: picture_markdown(&name, &url) });
+                    }
+                }
+                Err(why) => picture_error.set(Some(why)),
+            }
+            uploading.set(false);
+            picks += 1;
+        });
+    };
+
     use_drop(move || {
         if let Some(js) = *js.peek() {
             let _ = js.send(ToJs::Destroy);
@@ -290,6 +440,29 @@ pub(super) fn CodeEditor(
                     Some(links) => rsx! { WikiMarkdown { source: source.clone(), links, empty: PLACEHOLDER } },
                     None => rsx! { Markdown { source: source.clone(), empty: PLACEHOLDER } },
                 }
+            }
+            if pictures.is_some() {
+                // `/image`'s file box, opened by the editor.
+                input {
+                    key: "{picks}",
+                    id: "{mount}-picture",
+                    class: "le-picture",
+                    r#type: "file",
+                    accept: "image/png,image/jpeg,image/webp,image/gif",
+                    hidden: true,
+                    tabindex: "-1",
+                    onchange: move |event: FormEvent| {
+                        if let Some(file) = event.files().into_iter().next() {
+                            add_picture(file);
+                        }
+                    },
+                }
+            }
+            if uploading() {
+                div { class: "le-status", role: "status", "Uploading picture…" }
+            }
+            if let Some(err) = picture_error() {
+                div { class: "form-error le-status", role: "alert", "{err}" }
             }
             if let Some(message) = failed() {
                 p { class: "form-error", "The editor couldn't load ({message}). Reload the page to try again." }

@@ -16,7 +16,7 @@ use crate::{
     components::{
         Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
         icon::{self, Icon},
-        use_mutation,
+        open_menu, use_mutation,
     },
     copy_link, error_text,
     gateway::use_topic,
@@ -127,7 +127,7 @@ pub fn LatexSpace(space: Space) -> Element {
 }
 
 /// One document: a link to it, with a ⋯ (rename, copy link, move to the
-/// trash) on hovering it for those who can edit. A new title shows at once,
+/// trash) on hovering or right-clicking it for those who can edit. A new title shows at once,
 /// until the list has it or the save fails.
 #[component]
 fn DocRow(
@@ -202,6 +202,12 @@ fn DocRow(
     };
     rsx! {
         li { class: "lx-doc-row",
+            oncontextmenu: move |event| {
+                if can_edit && !renaming() {
+                    event.prevent_default();
+                    open_menu(&format!("latex-row-{id}"));
+                }
+            },
             if renaming() {
                 div { class: "lx-doc",
                     Icon { paths: icon::LATEX, size: 18 }

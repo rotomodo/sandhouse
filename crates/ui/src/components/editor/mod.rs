@@ -40,9 +40,10 @@
 //! It's being replaced by a CodeMirror editor (`code`), which shows the
 //! Markdown styled as it's typed, Obsidian style. That one's used instead
 //! where it's been switched on (`set_code_editor`), until it does all of
-//! the above. So far it has the formatting, equations, pictures, links,
-//! checkboxes and tables (the same grid, with the same menu, done by
-//! `table`); not yet `/` commands, emoji or right-click formatting.
+//! the above. It has all of it, from the same code: tables are the same
+//! grid with the same menu (`table`), and its `/` commands, emoji, link
+//! picker and formatting list and do what these do (`code::menus`). A
+//! block's + has no counterpart there: `/` on an empty line does it.
 
 pub mod blocks;
 pub mod code;

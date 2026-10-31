@@ -23,6 +23,7 @@
 .dg-card-text { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; min-width: 0; }
 .dg-card-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dg-card-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg-card-text .dg-title-input { width: 100%; box-sizing: border-box; }
 
 /* The header: the title (click to rename) and how saving's going. */
 .dg-title {

@@ -20,7 +20,7 @@ Pages are written in Markdown, but you don't need to know it. Each block shows f
 - **/embed** shows one of those in the page itself, on a line of its own: a diagram's drawing, a presentation's first slide, a deck's size, a work item's state, or a page's first lines. Its title at the top opens it. The search also finds public diagrams, presentations and decks on your other boards.
 - Pictures: **/image** uploads one from your device (JPEG, PNG, WebP or GIF, up to 8 MB) and puts it on a line of its own. Only the board's members can see it, and on a public wiki, anyone reading the page it's in. It works in work items' descriptions and flash cards too. A picture elsewhere on the web goes in as Markdown, `![what it shows](https://…)`.
 
-Each page's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move to trash**.
+Each page's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move to trash**. Right-click a page in the side panel or the pages list to open it there.
 
 ## Edit together
 

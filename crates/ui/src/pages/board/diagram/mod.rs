@@ -1,7 +1,8 @@
 //! Diagram spaces: boxes and arrows, drawn together, draw.io style.
 //!
 //! - `/boards/<id>/s/<space>` (`DiagramSpace`, here): the space's diagrams,
-//!   each as a card with a thumbnail of it.
+//!   each as a card with a thumbnail of it, and the editor's ⋯ menu
+//!   (`DiagramMenu`) on hovering or right-clicking it.
 //! - `/boards/<id>/diagrams/<diagram>` (`DiagramPage`, here): one, in the
 //!   editor (`editor/`), which saves by itself and takes in what others
 //!   draw at the same time.
@@ -20,11 +21,11 @@ use models::{
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, ago,
+        Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
         icon::{self, Icon},
-        use_mutation,
+        open_menu, use_mutation,
     },
-    copy_link, error_text, keyed,
+    copy_link, error_text, keyed, sleep,
 };
 
 mod canvas;
@@ -34,18 +35,21 @@ pub(crate) use canvas::DiagramThumb;
 pub(crate) use editor::{DiagramCanvas, DiagramState, use_diagram_state};
 use editor::DiagramEditor;
 
+/// How long the ⋯ shows a tick after Copy link, in milliseconds.
+const COPIED_MS: u32 = 1_500;
+
 /// `/boards/<id>/s/<space>` for a diagram space: its diagrams.
 #[component]
 pub fn DiagramSpace(space: Space) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let space_id = space.id;
-    // Adding one; also what goes wrong in the ⋯ menu.
+    // Adding one; also what goes wrong in the ⋯ menus.
     let adding = use_mutation();
     let can_edit = ctx.can_in(space_id, Permission::Edit);
     let board_name = ctx.board.read().name.clone();
 
-    let loaded = use_server_future(use_reactive!(|(board, space_id)| async move {
+    let mut loaded = use_server_future(use_reactive!(|(board, space_id)| async move {
         api::diagrams::diagram_space(board, space_id).await.map_err(|err| error_text(&err))
     }))?;
 
@@ -77,7 +81,7 @@ pub fn DiagramSpace(space: Space) -> Element {
         Some(Ok(diagrams)) => rsx! {
             div { class: "dg-cards",
                 for diagram in diagrams.clone() {
-                    DiagramCard { key: "{diagram.id}", diagram }
+                    DiagramCard { key: "{diagram.id}", diagram, errors: adding, on_change: move |_| loaded.restart() }
                 }
             }
         },
@@ -106,24 +110,182 @@ pub fn DiagramSpace(space: Space) -> Element {
     }
 }
 
+/// A diagram in the space's list, with its ⋯ (`DiagramMenu`) in the
+/// corner on hovering it, and on right-clicking it. Renaming it there turns
+/// its title into a box to type in; trashing it reloads the list
+/// (`on_change`). What goes wrong goes to `errors`.
 #[component]
-fn DiagramCard(diagram: DiagramSummary) -> Element {
+fn DiagramCard(diagram: DiagramSummary, errors: Mutation, on_change: EventHandler<()>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let id = diagram.id;
+    let mut renaming = use_signal(|| false);
+    let title_now = use_signal(|| None::<String>);
+    let title = title_now().unwrap_or_else(|| diagram.title.clone());
     let edited = when_edited(&ago(diagram.updated_at));
     let by = diagram.updated_by.as_ref().and_then(|user| user.username.clone());
+    let inside = rsx! {
+        div { class: "dg-card-thumb", DiagramThumb { doc: diagram.doc.clone() } }
+        div { class: "dg-card-text",
+            if renaming() {
+                TitleField {
+                    title: title.clone(),
+                    on_done: move |next: Option<String>| {
+                        renaming.set(false);
+                        if let Some(next) = next {
+                            save_title(board, id, next, title_now, errors);
+                        }
+                    },
+                }
+            } else {
+                span { class: "dg-card-title", "{title}" }
+            }
+            span { class: "dg-card-meta",
+                "Edited {edited}"
+                if let Some(by) = by { " by {by}" }
+            }
+        }
+    };
     rsx! {
-        Link { class: "card dg-card", to: Route::DiagramPage { id: board, diagram: diagram.id },
-            div { class: "dg-card-thumb", DiagramThumb { doc: diagram.doc.clone() } }
-            div { class: "dg-card-text",
-                span { class: "dg-card-title", "{diagram.title}" }
-                span { class: "dg-card-meta",
-                    "Edited {edited}"
-                    if let Some(by) = by { " by {by}" }
+        div {
+            class: "item-card",
+            oncontextmenu: move |event| {
+                event.prevent_default();
+                open_menu(&menu_id("card", id));
+            },
+            if renaming() {
+                div { class: "card dg-card", {inside} }
+            } else {
+                Link { class: "card dg-card", to: Route::DiagramPage { id: board, diagram: id }, {inside} }
+            }
+            span { class: "page-actions item-card-actions",
+                DiagramMenu {
+                    board,
+                    diagram: id,
+                    space: diagram.space_id,
+                    title,
+                    place: "card",
+                    menu: errors,
+                    on_rename: move |_| renaming.set(true),
+                    on_trashed: move |_| on_change.call(()),
                 }
             }
         }
     }
+}
+
+/// Which `DiagramMenu` is whose: `place` tells the editor's from a card's.
+fn menu_id(place: &str, diagram: Uuid) -> String {
+    format!("diagram-{place}-{diagram}")
+}
+
+/// A diagram's ⋯: rename, duplicate, download, copy link, move to the
+/// trash. The same in the editor's header and on its card in the space's
+/// list. Renaming is up to where it is (`on_rename`, then `TitleField`), as
+/// is what follows trashing it (`on_trashed`); duplicating opens the copy.
+/// Calls run on `menu`, and fail into its error. Download only where the
+/// editor's canvas is on screen (`download`), as it saves what's drawn there.
+#[component]
+fn DiagramMenu(
+    board: Uuid,
+    diagram: Uuid,
+    space: Uuid,
+    title: String,
+    place: &'static str,
+    #[props(default)] trashed: bool,
+    #[props(default)] download: bool,
+    menu: Mutation,
+    on_rename: EventHandler<()>,
+    on_trashed: EventHandler<()>,
+) -> Element {
+    let ctx = use_board();
+    let can_edit = ctx.can_in(space, Permission::Edit) && !trashed && ctx.space(space).is_some();
+    let can_delete = ctx.can_in(space, Permission::Delete) && !trashed;
+    let mut copied = use_signal(|| false);
+
+    let on_duplicate = move |_| {
+        menu.run_as("duplicate it", api::diagrams::duplicate_diagram(board, diagram), move |copy| {
+            ctx.refresh_nav();
+            navigator().push(Route::DiagramPage { id: board, diagram: copy });
+        });
+    };
+    let on_trash = move |_| {
+        menu.run_as("move it to the trash", api::diagrams::trash_diagram(board, diagram), move |()| {
+            ctx.refresh_nav();
+            on_trashed.call(());
+        });
+    };
+    let on_copy = move |_| {
+        spawn(async move {
+            if copy_link(&Route::DiagramPage { id: board, diagram }).await {
+                copied.set(true);
+                sleep(COPIED_MS).await;
+                copied.set(false);
+            } else {
+                menu.fail("Couldn't copy the link; copy it from the address bar instead");
+            }
+        });
+    };
+    let download_name = title.clone();
+    let on_download = move |_| {
+        let name = download_name.clone();
+        spawn(async move {
+            let ok = document::eval(&download_svg_script(&name, &editor::canvas_id(diagram))).join::<bool>().await.unwrap_or(false);
+            if !ok {
+                menu.fail("Couldn't make the picture; try again");
+            }
+        });
+    };
+
+    rsx! {
+        Dropdown {
+            id: menu_id(place, diagram),
+            class: if copied() { "page-action page-action-done" } else { "page-action" },
+            label: if copied() { "Link copied".to_owned() } else { format!("Rename, duplicate and more: {title}") },
+            align_end: true,
+            trigger: rsx! { Icon { paths: if copied() { icon::CHECK } else { icon::DOTS }, size: 16 } },
+            if can_edit {
+                DropdownAction { onclick: move |_| on_rename.call(()),
+                    Icon { paths: icon::PENCIL, size: 16 }
+                    span { class: "dropdown-item-text", "Rename" }
+                }
+                DropdownAction { onclick: on_duplicate,
+                    Icon { paths: icon::COPY, size: 16 }
+                    span { class: "dropdown-item-text", "Duplicate" }
+                }
+            }
+            if download {
+                DropdownAction { onclick: on_download,
+                    Icon { paths: icon::DOWNLOAD, size: 16 }
+                    span { class: "dropdown-item-text", "Download as SVG" }
+                }
+            }
+            DropdownAction { onclick: on_copy,
+                Icon { paths: icon::LINK, size: 16 }
+                span { class: "dropdown-item-text", "Copy link" }
+            }
+            if can_delete {
+                DropdownSeparator {}
+                DropdownAction { danger: true, onclick: on_trash,
+                    Icon { paths: icon::TRASH, size: 16 }
+                    span { class: "dropdown-item-text", "Move to trash" }
+                }
+            }
+        }
+    }
+}
+
+/// Saves a diagram's new title, shown at once through `title_now`, which
+/// goes back to what it was if the save fails (into `menu`'s error).
+fn save_title(board: Uuid, diagram: Uuid, next: String, mut title_now: Signal<Option<String>>, menu: Mutation) {
+    let before = title_now.peek().clone();
+    title_now.set(Some(next.clone()));
+    spawn(async move {
+        if let Err(err) = api::diagrams::rename_diagram(board, diagram, next).await {
+            title_now.set(before);
+            menu.fail(format!("Couldn't rename it: {}", error_text(&err)));
+        }
+    });
 }
 
 /// `/boards/<id>/diagrams/<diagram>`: a diagram, to draw on.
@@ -141,7 +303,7 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
     // the banner.
     let menu = use_mutation();
     let mut renaming = use_signal(|| false);
-    let mut title_now = use_signal(|| None::<String>);
+    let title_now = use_signal(|| None::<String>);
 
     let found = loaded.read().clone();
     let found = match found {
@@ -167,48 +329,12 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
     let diagram_id = found.id;
     let space_id = found.space_id;
 
-    let on_duplicate = move |_| {
-        menu.run_as("duplicate it", api::diagrams::duplicate_diagram(id, diagram_id), move |copy| {
-            navigator().push(Route::DiagramPage { id, diagram: copy });
-        });
-    };
-    let on_trash = move |_| {
-        menu.run_as("move it to the trash", api::diagrams::trash_diagram(id, diagram_id), move |()| {
-            ctx.refresh_nav();
-            let to = match ctx.space(space_id) {
-                Some(space) => super::space::space_route(&space),
-                None => Route::BoardPage { id },
-            };
-            navigator().push(to);
-        });
-    };
     let on_restore = move |_| {
         menu.run_as("put it back", api::diagrams::restore_diagram(id, diagram_id), move |()| {
             ctx.refresh_nav();
             reload += 1;
         });
     };
-    let mut copied = use_signal(|| false);
-    let on_copy = move |_| {
-        spawn(async move {
-            if copy_link(&Route::DiagramPage { id, diagram: diagram_id }).await {
-                copied.set(true);
-            } else {
-                menu.fail("Couldn't copy the link; copy it from the address bar instead");
-            }
-        });
-    };
-    let download_name = title.clone();
-    let on_download = move |_| {
-        let name = download_name.clone();
-        spawn(async move {
-            let ok = document::eval(&download_svg_script(&name, &editor::canvas_id(diagram_id))).join::<bool>().await.unwrap_or(false);
-            if !ok {
-                menu.fail("Couldn't make the picture; try again");
-            }
-        });
-    };
-
     rsx! {
         document::Title { "{title} · {board_name} · SandHouse" }
         PaneHeader {
@@ -219,37 +345,23 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
                         "{status}"
                     }
                 }
-                Dropdown {
-                    id: format!("diagram-{diagram_id}"),
-                    class: "page-action",
-                    label: if copied() { "Link copied".to_owned() } else { format!("Rename, duplicate and more: {title}") },
-                    align_end: true,
-                    trigger: rsx! { Icon { paths: if copied() { icon::CHECK } else { icon::DOTS }, size: 16 } },
-                    if can_edit {
-                        DropdownAction { onclick: move |_| renaming.set(true),
-                            Icon { paths: icon::PENCIL, size: 16 }
-                            span { class: "dropdown-item-text", "Rename" }
-                        }
-                        DropdownAction { onclick: on_duplicate,
-                            Icon { paths: icon::COPY, size: 16 }
-                            span { class: "dropdown-item-text", "Duplicate" }
-                        }
-                    }
-                    DropdownAction { onclick: on_download,
-                        Icon { paths: icon::DOWNLOAD, size: 16 }
-                        span { class: "dropdown-item-text", "Download as SVG" }
-                    }
-                    DropdownAction { onclick: on_copy,
-                        Icon { paths: icon::LINK, size: 16 }
-                        span { class: "dropdown-item-text", "Copy link" }
-                    }
-                    if can_delete && !trashed {
-                        DropdownSeparator {}
-                        DropdownAction { danger: true, onclick: on_trash,
-                            Icon { paths: icon::TRASH, size: 16 }
-                            span { class: "dropdown-item-text", "Move to trash" }
-                        }
-                    }
+                DiagramMenu {
+                    board: id,
+                    diagram: diagram_id,
+                    space: space_id,
+                    title: title.clone(),
+                    place: "head",
+                    trashed,
+                    download: true,
+                    menu,
+                    on_rename: move |_| renaming.set(true),
+                    on_trashed: move |_| {
+                        let to = match ctx.space(space_id) {
+                            Some(space) => super::space::space_route(&space),
+                            None => Route::BoardPage { id },
+                        };
+                        navigator().push(to);
+                    },
                 }
             },
             SpaceCrumb { space: space_id }
@@ -259,15 +371,9 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
                     title: title.clone(),
                     on_done: move |next: Option<String>| {
                         renaming.set(false);
-                        let Some(next) = next else { return };
-                        let before = title_now.peek().clone();
-                        title_now.set(Some(next.clone()));
-                        spawn(async move {
-                            if let Err(err) = api::diagrams::rename_diagram(id, diagram_id, next).await {
-                                title_now.set(before);
-                                menu.fail(format!("Couldn't rename it: {}", error_text(&err)));
-                            }
-                        });
+                        if let Some(next) = next {
+                            save_title(id, diagram_id, next, title_now, menu);
+                        }
                     },
                 }
             } else if can_edit {

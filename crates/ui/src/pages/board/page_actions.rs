@@ -1,6 +1,7 @@
 //! What you can do to a page from a list of them, Notion style: a + for a
 //! page inside it and a ⋯ menu (rename, duplicate, copy link, making a
-//! wiki's page its home, move to the trash), shown on hovering its row. Used by the side panel's trees and
+//! wiki's page its home, move to the trash), shown on hovering its row, and
+//! on right-clicking it (`menu_id`). Used by the side panel's trees and
 //! by the pages list (`pages_space.rs`). Only for members who can edit;
 //! Move to trash only for editors and up.
 
@@ -97,7 +98,7 @@ pub(super) fn PageActions(
     rsx! {
         span { class: "page-actions",
             Dropdown {
-                id: format!("{place}-page-{id}"),
+                id: menu_id(place, id),
                 class: if copied() { "page-action page-action-done" } else { "page-action" },
                 label: if copied() { "Link copied".to_owned() } else { format!("Rename, duplicate and more: {title}") },
                 trigger: rsx! {
@@ -139,6 +140,12 @@ pub(super) fn PageActions(
             }
         }
     }
+}
+
+/// Which `PageActions` menu is whose, for opening it on right-clicking the
+/// row (`open_menu`).
+pub(super) fn menu_id(place: &str, page: Uuid) -> String {
+    format!("{place}-page-{page}")
 }
 
 /// The page's title as a box to type a new one in, in place of its link:

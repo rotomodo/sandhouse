@@ -1,0 +1,430 @@
+//! The CodeMirror editor's menus: `/` commands, emoji after `:`, the link
+//! picker (`/link`, `/embed`) and formatting (right-click, Ctrl/Cmd+B, I,
+//! K, E). What each lists and what choosing does are the block editor's
+//! (`blocks`, `format`, `emoji`), worked out here; the editor draws the
+//! menus and makes the edits (`js/src/markdown/menu.js`).
+//!
+//! The editor sends the text a choice works on: in the page, the
+//! paragraphs around the cursor (what the block editor called a block);
+//! in a table, the cell's text. Offsets both ways are UTF-16 units, as JS
+//! counts them.
+
+use serde::{Deserialize, Serialize};
+
+use models::item::LinkTarget;
+
+use super::super::{
+    CELL_FORMATS, FORMATS,
+    blocks::{self, Action, Applied, Command},
+    cell_rest_empty, emoji,
+    format::{Format, byte_to_utf16, format_edit, utf16_to_byte},
+};
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Slash,
+    Emoji,
+    /// Things to link to, found by what's typed after an `@`.
+    Link,
+    /// The same, to show in place.
+    Embed,
+    Format,
+}
+
+/// A menu, for the editor to draw.
+#[derive(Serialize, Clone, PartialEq, Debug)]
+pub struct Menu {
+    pub title: &'static str,
+    pub items: Vec<Item>,
+    /// What to say when there's nothing in it (the link picker).
+    pub empty: Option<&'static str>,
+}
+
+#[derive(Serialize, Clone, PartialEq, Debug)]
+pub struct Item {
+    pub label: String,
+    pub hint: Option<String>,
+    /// An emoji, shown big before its name.
+    pub emoji: Option<&'static str>,
+}
+
+/// What this editor can offer: links under a `LinkSource` that can write
+/// them, pictures under a `PictureTarget`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Offers {
+    pub links: bool,
+    pub pictures: bool,
+}
+
+impl Offers {
+    fn offers(self, command: &Command) -> bool {
+        (self.links || !command.action.links()) && (self.pictures || command.action != Action::Image)
+    }
+}
+
+/// Where a choice was made: the text (`text`) and the trigger and cursor
+/// in it (`from`, `to`), or for formatting the selection.
+#[derive(Deserialize, Clone, PartialEq, Debug)]
+pub struct Place {
+    pub text: String,
+    pub from: usize,
+    pub to: usize,
+    /// In a table's cell.
+    #[serde(default)]
+    pub cell: bool,
+}
+
+impl Place {
+    /// `from..to` as bytes, on character boundaries and in order.
+    fn bytes(&self) -> (usize, usize) {
+        let from = utf16_to_byte(&self.text, self.from);
+        let to = utf16_to_byte(&self.text, self.to).max(from);
+        (from, to)
+    }
+
+    /// What's typed after the trigger (`/`, `:`, `@`).
+    pub fn query(&self) -> &str {
+        let (from, to) = self.bytes();
+        self.text.get(from + 1..to).unwrap_or("")
+    }
+}
+
+/// What a choice does to the text it was given: `start..end` becomes
+/// `insert`, then `select` (in the new text) is selected. `then` is what
+/// opens next.
+#[derive(Serialize, Clone, PartialEq, Debug)]
+pub struct Edit {
+    pub start: usize,
+    pub end: usize,
+    pub insert: String,
+    pub select: (usize, usize),
+    pub then: Option<Then>,
+}
+
+#[derive(Serialize, Clone, Copy, PartialEq, Debug)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Then {
+    /// The emoji menu, from the `:` at `at`.
+    Emoji {
+        at: usize,
+    },
+    /// The link picker, from the `@` at `at`.
+    Link {
+        at: usize,
+    },
+    Embed {
+        at: usize,
+    },
+    /// The file box for a picture, which goes in where the cursor is.
+    Picture,
+    /// The table starting at `at`, opened at its first cell.
+    Grid {
+        at: usize,
+    },
+}
+
+/// The `/` commands `query` finds here, as the block editor's `/` finds
+/// them; in a cell, what fits in one.
+pub fn commands(place: &Place, offers: Offers) -> Vec<&'static Command> {
+    let query = place.query();
+    match place.cell {
+        true => {
+            let (from, to) = place.bytes();
+            blocks::find_in_cell(query, cell_rest_empty(&place.text, from, to), offers.links)
+        }
+        false => blocks::find(query, offers.links).into_iter().filter(|command| offers.offers(command)).collect(),
+    }
+}
+
+pub fn formats(cell: bool) -> &'static [Format] {
+    if cell { CELL_FORMATS } else { FORMATS }
+}
+
+pub fn command_menu(place: &Place, offers: Offers) -> Menu {
+    let items = commands(place, offers)
+        .into_iter()
+        .map(|command| Item { label: command.label.to_owned(), hint: Some(command.hint.to_owned()), emoji: None })
+        .collect();
+    Menu { title: "Commands", items, empty: None }
+}
+
+pub fn emoji_menu(query: &str) -> Menu {
+    let items = match emoji::is_query(query) {
+        true => emoji::find(query)
+            .into_iter()
+            .map(|found| Item {
+                label: found.name().to_owned(),
+                hint: found.shortcode().map(|code| format!(":{code}:")),
+                emoji: Some(found.as_str()),
+            })
+            .collect(),
+        false => Vec::new(),
+    };
+    Menu { title: "Emoji", items, empty: None }
+}
+
+pub fn format_menu(cell: bool) -> Menu {
+    let items = formats(cell)
+        .iter()
+        .map(|format| Item {
+            label: format.label().to_owned(),
+            hint: format.shortcut().map(str::to_owned),
+            emoji: None,
+        })
+        .collect();
+    Menu { title: "Format", items, empty: None }
+}
+
+/// The link picker's finds. `answered`: the search is done, so finding
+/// nothing is said.
+pub fn link_menu(targets: &[LinkTarget], embed: bool, answered: bool) -> Menu {
+    let items = targets
+        .iter()
+        .map(|target| Item {
+            label: target.shown_title().to_owned(),
+            hint: Some(match &target.board_name {
+                // Public, on another board of yours.
+                Some(board) => format!("{} · {board}", target.item.kind.label()),
+                None => target.item.kind.label().to_owned(),
+            }),
+            emoji: None,
+        })
+        .collect();
+    let empty = match (answered && targets.is_empty(), embed) {
+        (true, false) => Some("Nothing by that name you can link to here"),
+        (true, true) => Some("Nothing by that name you can embed here"),
+        _ => None,
+    };
+    Menu { title: if embed { "Embed" } else { "Link to" }, items, empty }
+}
+
+/// The `/` command `command` chosen, with `/` and what was typed after it
+/// at `place`.
+pub fn command_edit(place: &Place, command: &Command) -> Edit {
+    let (slash, caret) = place.bytes();
+    let applied = blocks::apply_slash(&place.text, slash, caret, command);
+    let then = match command.action {
+        Action::Emoji => Some(After::Emoji),
+        Action::ItemLink => Some(After::Link),
+        Action::ItemEmbed => Some(After::Embed),
+        Action::Image => Some(After::Picture),
+        _ => None,
+    };
+    whole(&place.text, applied, then)
+}
+
+/// `found` in place of the `:` and what was typed after it.
+pub fn emoji_edit(place: &Place, found: &emojis::Emoji) -> Edit {
+    let (colon, caret) = place.bytes();
+    let at = colon + found.as_str().len();
+    edit(&place.text, colon, caret, found.as_str().to_owned(), (at, at), None)
+}
+
+/// A whole shortcode closed with `:` (`:tada:`): its emoji, if it's one.
+pub fn shortcode_edit(place: &Place) -> Option<Edit> {
+    let code = place.query().strip_suffix(':')?;
+    emoji::by_shortcode(code).map(|found| emoji_edit(place, found))
+}
+
+/// A link to `target` in place of the `@` and what was typed after it; an
+/// embed in a paragraph of its own instead, after what else was there,
+/// with the cursor in a fresh one after it.
+pub fn link_edit(place: &Place, target: &LinkTarget, embed: bool) -> Edit {
+    let (at, caret) = place.bytes();
+    let text = &place.text;
+    if embed && !place.cell {
+        let rest = format!("{}{}", &text[..at], &text[caret..]);
+        let embedded = target.item.embed_markdown();
+        let (text, after) = match rest.trim().is_empty() {
+            true => (embedded, vec![String::new()]),
+            false => (rest.trim_end().to_owned(), vec![embedded, String::new()]),
+        };
+        let focus = after.len();
+        return whole(&place.text, Applied { text, after, focus, select: (0, 0), grid: false }, None);
+    }
+    let link = target.item.markdown();
+    let end = at + link.len();
+    edit(text, at, caret, link, (end, end), None)
+}
+
+/// `format` on the selection at `place`.
+pub fn format_edit_at(place: &Place, format: Format) -> Edit {
+    let (start, end) = place.bytes();
+    let made = format_edit(&place.text, start, end, format);
+    let select = made.select;
+    edit(&place.text, made.start, made.end, made.insert, select, None)
+}
+
+/// What opens after a command, before its place in the new text is known.
+#[derive(Clone, Copy)]
+enum After {
+    Emoji,
+    Link,
+    Embed,
+    Picture,
+}
+
+/// `applied` (a block made over, with any blocks after it, a blank line
+/// apart) in place of all of `text`.
+fn whole(text: &str, applied: Applied, after: Option<After>) -> Edit {
+    let mut joined = applied.text;
+    let mut starts = vec![0];
+    for block in applied.after {
+        joined.push_str("\n\n");
+        starts.push(joined.len());
+        joined.push_str(&block);
+    }
+    let base = starts.get(applied.focus).copied().unwrap_or(0);
+    let select = (base + applied.select.0, base + applied.select.1);
+    // A `:` or `@` the command put just before the cursor.
+    let mark = select.0.saturating_sub(1);
+    let then = match (applied.grid, after) {
+        (true, _) => Some(ThenAt::Grid(base)),
+        (_, Some(After::Emoji)) => Some(ThenAt::Emoji(mark)),
+        (_, Some(After::Link)) => Some(ThenAt::Link(mark)),
+        (_, Some(After::Embed)) => Some(ThenAt::Embed(mark)),
+        (_, Some(After::Picture)) => Some(ThenAt::Picture),
+        (_, None) => None,
+    };
+    edit(text, 0, text.len(), joined, select, then)
+}
+
+/// `Then`, at a byte offset in the new text.
+#[derive(Clone, Copy)]
+enum ThenAt {
+    Emoji(usize),
+    Link(usize),
+    Embed(usize),
+    Picture,
+    Grid(usize),
+}
+
+/// The edit `start..end` (bytes) of `text` to `insert`, `select` and
+/// `then` being bytes in the new text, in UTF-16 units.
+fn edit(text: &str, start: usize, end: usize, insert: String, select: (usize, usize), then: Option<ThenAt>) -> Edit {
+    let new = format!("{}{}{}", &text[..start], insert, &text[end..]);
+    let units = |at: usize| byte_to_utf16(&new, at.min(new.len()));
+    Edit {
+        start: byte_to_utf16(text, start),
+        end: byte_to_utf16(text, end),
+        select: (units(select.0), units(select.1)),
+        then: then.map(|then| match then {
+            ThenAt::Emoji(at) => Then::Emoji { at: units(at) },
+            ThenAt::Link(at) => Then::Link { at: units(at) },
+            ThenAt::Embed(at) => Then::Embed { at: units(at) },
+            ThenAt::Picture => Then::Picture,
+            ThenAt::Grid(at) => Then::Grid { at: units(at) },
+        }),
+        insert,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use models::item::{ItemKind, ItemRef};
+    use uuid::Uuid;
+
+    const ALL: Offers = Offers { links: true, pictures: true };
+
+    fn place(text: &str, from: usize, to: usize) -> Place {
+        Place { text: text.to_owned(), from, to, cell: false }
+    }
+
+    fn apply(text: &str, edit: &Edit) -> String {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let mut out = String::from_utf16(&units[..edit.start]).unwrap();
+        out.push_str(&edit.insert);
+        out.push_str(&String::from_utf16(&units[edit.end..]).unwrap());
+        out
+    }
+
+    fn command(label: &str) -> &'static Command {
+        blocks::COMMANDS.iter().chain(blocks::CELL_COMMANDS).find(|c| c.label == label).unwrap()
+    }
+
+    #[test]
+    fn commands_are_found_as_the_block_editor_finds_them() {
+        let found = commands(&place("intro /hea", 6, 10), ALL);
+        assert_eq!(found.iter().map(|c| c.label).collect::<Vec<_>>(), ["Heading 1", "Heading 2", "Heading 3"]);
+        // No pictures without somewhere to keep them, no links without a
+        // source; in a cell, only what fits there.
+        let none = Offers { links: false, pictures: false };
+        assert!(!commands(&place("/", 0, 1), none).iter().any(|c| c.action == Action::Image || c.action.links()));
+        let cell = Place { cell: true, ..place("/che", 0, 4) };
+        assert_eq!(commands(&cell, ALL).iter().map(|c| c.label).collect::<Vec<_>>(), ["Checkbox"]);
+        let busy = Place { cell: true, ..place("Dune /che", 5, 9) };
+        assert!(commands(&busy, ALL).is_empty());
+    }
+
+    #[test]
+    fn a_command_makes_its_block_over() {
+        let text = "Intro\n/h2";
+        let edit = command_edit(&place(text, 6, 9), command("Heading 2"));
+        assert_eq!(apply(text, &edit), "Intro\n## ");
+        assert_eq!(edit.select, (9, 9));
+        let code = command_edit(&place("Some text /code", 10, 15), command("Code block"));
+        assert_eq!(apply("Some text /code", &code), "Some text\n\n```\n\n```");
+        assert_eq!(code.select, (15, 15), "in the fence");
+    }
+
+    #[test]
+    fn a_table_opens_as_a_grid_and_emoji_open_their_menu() {
+        let edit = command_edit(&place("Fruit /table", 6, 12), command("Table"));
+        let text = apply("Fruit /table", &edit);
+        assert!(text.starts_with("Fruit\n\n|  |  |  |"), "{text}");
+        assert_eq!(edit.then, Some(Then::Grid { at: 7 }));
+        let edit = command_edit(&place("Party /emo", 6, 10), command("Emoji"));
+        assert_eq!(apply("Party /emo", &edit), "Party :");
+        assert_eq!(edit.then, Some(Then::Emoji { at: 6 }));
+        let edit = command_edit(&place("/image", 0, 6), command("Image"));
+        assert_eq!((apply("/image", &edit).as_str(), edit.then), ("", Some(Then::Picture)));
+    }
+
+    #[test]
+    fn emoji_and_shortcodes() {
+        let text = "Yay :tad";
+        let tada = emoji::by_shortcode("tada").unwrap();
+        let edit = emoji_edit(&place(text, 4, 8), tada);
+        assert_eq!(apply(text, &edit), "Yay 🎉");
+        // 🎉 is two UTF-16 units.
+        assert_eq!(edit.select, (6, 6));
+        let edit = shortcode_edit(&place("Yay :tada:", 4, 10)).unwrap();
+        assert_eq!(apply("Yay :tada:", &edit), "Yay 🎉");
+        assert!(shortcode_edit(&place("Yay :nope:", 4, 10)).is_none());
+        assert!(emoji_menu("ta da").items.is_empty());
+    }
+
+    #[test]
+    fn links_go_in_place_and_embeds_on_their_own() {
+        let target = LinkTarget {
+            item: ItemRef { kind: ItemKind::Page, id: Uuid::nil() },
+            board_id: Uuid::nil(),
+            space_id: Uuid::nil(),
+            title: "Plan".into(),
+            number: None,
+            public: false,
+            board_name: None,
+        };
+        let text = "See @pla here";
+        let link = link_edit(&place(text, 4, 8), &target, false);
+        assert_eq!(apply(text, &link), format!("See {} here", target.item.markdown()));
+        let embed = link_edit(&place(text, 4, 8), &target, true);
+        assert_eq!(apply(text, &embed), format!("See  here\n\n{}\n\n", target.item.embed_markdown()));
+        assert_eq!(link_menu(&[], true, true).empty, Some("Nothing by that name you can embed here"));
+        assert_eq!(link_menu(&[], false, false).empty, None, "still looking");
+    }
+
+    #[test]
+    fn formats_toggle_on_the_selection() {
+        let text = "a word here";
+        let bold = format_edit_at(&place(text, 2, 6), Format::Bold);
+        let made = apply(text, &bold);
+        assert_eq!(made, "a **word** here");
+        assert_eq!(bold.select, (4, 8));
+        let unbold = format_edit_at(&place(&made, 4, 8), Format::Bold);
+        assert_eq!(apply(&made, &unbold), text);
+        assert_eq!(format_menu(true).items.len(), CELL_FORMATS.len());
+    }
+}

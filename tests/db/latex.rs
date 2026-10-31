@@ -208,6 +208,11 @@ async fn text_files_are_edited_together(pool: PgPool) {
     assert!(matches!(push(a.edit_to("Zero\nOne, by A\nTwo, by B\nThree\n").unwrap()).await, Push::Kept(_)));
     assert_eq!(text(&pool, doc.id, "intro.tex").await, "Zero\nOne, by A\nTwo, by B\nThree\n");
 
+    // Only deleting (an edit that writes nothing): kept all the same.
+    let (mut d, _) = editor(&pool, doc.id, file).await;
+    assert!(matches!(push(d.edit_to("Zero\nOne, by A\nThree\n").unwrap()).await, Push::Kept(_)));
+    assert_eq!(text(&pool, doc.id, "intro.tex").await, "Zero\nOne, by A\nThree\n");
+
     // Refused: not an edit; another file's document.
     assert!(matches!(push(b"junk".to_vec()).await, Push::Refused(_)));
     let mut stranger = PageDoc::from_text("x");

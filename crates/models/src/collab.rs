@@ -108,7 +108,9 @@ impl PageDoc {
         self.doc.transact().encode_state_as_update_v1(&StateVector::default())
     }
 
-    /// What it has seen of each editor, in short, to compare.
+    /// What it has seen of each editor, in short, to compare. Only what
+    /// they've written moves it, not what they've deleted: whether an edit
+    /// changed anything takes the text as well.
     pub fn seen(&self) -> Vec<u8> {
         self.doc.transact().state_vector().encode_v1()
     }

@@ -5,12 +5,15 @@ use uuid::Uuid;
 use super::super::{
     ctx::{Drag, DropTarget, Zone, use_board},
     dnd::{DropArea, drop_page, is_ancestor, start_drag},
-    page_actions::{PageActions, RenameField},
+    page_actions::{PageActions, RenameField, menu_id},
 };
 use models::{board::Permission, page::PageSummary};
 use crate::{
     Route,
-    components::icon::{self, Icon},
+    components::{
+        icon::{self, Icon},
+        open_menu,
+    },
 };
 
 /// A page in its space's tree, indented by `depth`; one with pages under it
@@ -90,6 +93,12 @@ pub(super) fn PageTreeItem(
                     }
                 },
                 ondragend: move |_| ctx.end_drag(),
+                oncontextmenu: move |event| {
+                    if draggable && !renaming() {
+                        event.prevent_default();
+                        open_menu(&menu_id("tree", id));
+                    }
+                },
                 if let Some(zone @ (Zone::Before | Zone::After)) = hint {
                     span {
                         class: if zone == Zone::Before { "bw-drop-line bw-drop-line-before" } else { "bw-drop-line bw-drop-line-after" },

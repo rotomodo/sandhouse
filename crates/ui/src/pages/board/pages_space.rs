@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{
     BoardCtx, PaneHeader, new_page,
-    page_actions::{PageActions, RenameField},
+    page_actions::{PageActions, RenameField, menu_id},
     space::SpaceIcon,
     space_dialog::SpaceActions,
     use_board,
@@ -20,6 +20,7 @@ use crate::{
     components::{
         EmptyState, ErrorLine, ago,
         icon::{self, Icon},
+        open_menu,
     },
 };
 
@@ -94,16 +95,25 @@ pub(super) fn PagesSpace(space: Space) -> Element {
     }
 }
 
-/// One page in the list, indented by `depth`, with its + and ⋯ on hover.
+/// One page in the list, indented by `depth`, with its + and ⋯ on hover,
+/// the ⋯ on right-clicking it too.
 #[component]
 fn WikiRow(page: PageSummary, depth: usize, error: Signal<Option<String>>) -> Element {
     let ctx = use_board();
     let id = ctx.id();
     let mut renaming = use_signal(|| false);
     let indent = 20 + depth * INDENT_PX;
+    let has_menu = ctx.can_in(page.space_id, Permission::Edit);
+    let page_id = page.id;
 
     rsx! {
         li { class: "wk-row",
+            oncontextmenu: move |event| {
+                if has_menu && !renaming() {
+                    event.prevent_default();
+                    open_menu(&menu_id("list", page_id));
+                }
+            },
             if renaming() {
                 div { class: "wk-row-link", style: "padding-left: {indent}px;",
                     Icon { paths: icon::PAGE, size: 16 }
@@ -120,7 +130,7 @@ fn WikiRow(page: PageSummary, depth: usize, error: Signal<Option<String>>) -> El
                     }
                     span { class: "wk-row-when", "edited {when_edited(&ago(page.updated_at))}" }
                 }
-                if ctx.can_in(page.space_id, Permission::Edit) {
+                if has_menu {
                     PageActions { page: page.clone(), place: "list",
                         on_rename: move |_| renaming.set(true),
                         onerror: move |err| error.set(Some(err)),

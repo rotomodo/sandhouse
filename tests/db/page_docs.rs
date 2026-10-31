@@ -91,6 +91,23 @@ async fn two_editors_edits_both_land_in_the_body(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn deleting_alone_lands_and_others_hear_it(pool: PgPool) {
+    let f = fixture(&pool, "One\nTwo, typo\n").await;
+    let (mut a, _) = editor(&pool, &f).await;
+    let (mut b, head_b) = editor(&pool, &f).await;
+    // An edit that only deletes (Backspace, or undoing typing): nothing
+    // new written, so only the text says it changed.
+    push(&pool, &f, &a.edit_to("One\nTwo\n").unwrap()).await;
+    assert_eq!(body(&pool, &f).await, "One\nTwo\n");
+    let head = catch_up(&pool, &f, &mut b, head_b).await;
+    assert_eq!((b.text().as_str(), head), ("One\nTwo\n", head_b + 1));
+    // Sent again, it changes nothing.
+    push(&pool, &f, &a.state()).await;
+    let state = page_docs::state(&pool, f.board, f.page).await.unwrap().unwrap();
+    assert_eq!(state.head, head);
+}
+
+#[sqlx::test]
 async fn a_body_written_some_other_way_merges_in_as_edits(pool: PgPool) {
     let f = fixture(&pool, "Intro\nMiddle\nEnd\n").await;
     let (mut a, head) = editor(&pool, &f).await;

@@ -350,6 +350,10 @@
 @media (hover: none) {
   .le-code .cm-md-grid-menu-button, .le-code .cm-md-grid .cm-md-grid-handle, .le-code .cm-md-grid-add { opacity: 1; }
 }
+/* Its menus (js/src/markdown/menu.js): the block editor's look, on the
+   page itself, by the text they're for. */
+.le-menu.cm-md-menu { position: fixed; z-index: 50; }
+
 /* A page that can't be changed: no ways to change the grid. */
 .le-code .cm-md-grid-readonly :is(.cm-md-grid-add, .cm-md-grid-menu-button) { display: none; }
 .le-code .cm-md-grid-readonly .cm-md-grid .cm-md-grid-handle { visibility: hidden; }

@@ -12,6 +12,9 @@
 //   flush     forget what's been rendered (links' titles came in)
 //   wiki      { links: [[titleKey, href], …] | null }
 //   tabled    { key, src, row, col }: a table change done
+//   menu      { seq, menu }: what a menu lists
+//   edit      { seq, edit }: what a menu choice or shortcut does
+//   picture   { markdown }: `/image`'s picture, uploaded
 //   start     put the cursor at the top
 //   destroy
 // and hears back:
@@ -21,6 +24,8 @@
 //   render    { items: [{ key, src }] }: Markdown to render
 //   open      { href }: a link in the app to follow
 //   table     { key, src, op, row, col, to }: a change to a table to make
+//   menu, pick, shortcut  { seq, … }: questions about the menus
+//                         (code/menus.rs), answered by seq
 //   leave     focus left it
 //   failed    { message } the editor couldn't load
 const init = await dioxus.recv();
@@ -52,6 +57,9 @@ const editor = mod.mountMarkdown(el, {
   onOpen: (href) => send({ t: "open", href }),
   ops: init.ops,
   onTable: (request) => send({ t: "table", ...request }),
+  onAsk: (msg) => send(msg),
+  // `/image`: the file box Rust put next to the editor.
+  onPicture: () => document.getElementById(init.mount + "-picture")?.click(),
 });
 send({ t: "ready" });
 
@@ -71,6 +79,12 @@ while (true) {
     editor.setRendered(msg.items);
   } else if (msg.t === "tabled") {
     editor.tableDone(msg.key, msg.src, msg.row, msg.col);
+  } else if (msg.t === "menu") {
+    editor.answer(msg.seq, msg.menu);
+  } else if (msg.t === "edit") {
+    editor.answer(msg.seq, msg.edit);
+  } else if (msg.t === "picture") {
+    editor.insertPicture(msg.markdown);
   } else if (msg.t === "flush") {
     editor.clearRendered();
   } else if (msg.t === "wiki") {

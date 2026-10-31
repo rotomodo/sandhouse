@@ -16,7 +16,6 @@
 
 import {
   Annotation,
-  EditorSelection,
   EditorState,
   Compartment,
   Prec,
@@ -30,6 +29,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
 import { diffChanges, normalizeNewlines } from "../shared/text.js";
 import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
+import { createMenus, docTarget, isLiteralAt } from "./menu.js";
 
 // ---------------------------------------------------------------- language
 
@@ -406,7 +406,7 @@ function decorate(state, store) {
         // "Edit as Markdown"), or it isn't one the grid can show.
         const first = doc.lineAt(node.from);
         const last = doc.lineAt(node.to);
-        const table = !at.onLines(node.from, node.to) && readTable(doc, first.from, last.to);
+        const table = !at.onLines(node.from, node.to) && !lazyTable(state, first) && readTable(doc, first.from, last.to);
         if (!table || !replace(first.from, last.to, Decoration.replace({ widget: new TableWidget(table, store), block: true }))) {
           eachLine(node.from, node.to, line("cm-md-table"));
         }
@@ -415,6 +415,19 @@ function decorate(state, store) {
     },
   });
   return Decoration.set(ranges, true);
+}
+
+// A table right under a list item or a quote, no blank line between: the
+// app's renderer (pulldown-cmark) reads it as more of that item's text,
+// not a table, so it isn't shown as a grid.
+function lazyTable(state, first) {
+  if (first.number === 1) return false;
+  const prev = state.doc.line(first.number - 1);
+  if (!prev.text.trim()) return false;
+  for (let node = syntaxTree(state).resolveInner(prev.to, -1); node; node = node.parent) {
+    if (node.name === "ListItem" || node.name === "Blockquote") return true;
+  }
+  return false;
 }
 
 // `[text](url "title")`: the text styled as a link, and the rest hidden
@@ -507,41 +520,6 @@ function openLinks(store) {
   });
 }
 
-// ---------------------------------------------------------------- commands
-
-// Puts `mark` around the selection, or takes it off if it's there already;
-// with nothing selected, puts a pair in to type between.
-function toggleMark(mark) {
-  return (view) => {
-    const { state } = view;
-    const n = mark.length;
-    view.dispatch(
-      state.changeByRange((range) => {
-        const before = state.sliceDoc(range.from - n, range.from);
-        const after = state.sliceDoc(range.to, range.to + n);
-        if (before === mark && after === mark) {
-          return {
-            changes: [
-              { from: range.from - n, to: range.from },
-              { from: range.to, to: range.to + n },
-            ],
-            range: EditorSelection.range(range.from - n, range.to - n),
-          };
-        }
-        return {
-          changes: [
-            { from: range.from, insert: mark },
-            { from: range.to, insert: mark },
-          ],
-          range: EditorSelection.range(range.from + n, range.to + n),
-        };
-      }),
-      { userEvent: "input" },
-    );
-    return true;
-  };
-}
-
 // ------------------------------------------------------------------- theme
 
 const theme = EditorView.theme({
@@ -576,14 +554,25 @@ const external = Annotation.define();
 //   ops          [[slug, label], …]: the table menu
 //   onTable({ key, src, op, row, col, to })  a change to a table for the
 //                   app to make; answer with tableDone
+//   onAsk(msg)      a question for the app about a menu (menu.js), with a
+//                   `seq` to answer with answer(seq, value)
+//   onPicture()     `/image` chose: open the file box; the picture comes
+//                   with insertPicture
 // Returns { getText, setText, setReadOnly, setRendered, clearRendered,
-// setWiki, tableDone, focusStart, focus, destroy }.
+// setWiki, tableDone, answer, insertPicture, focusStart, focus, destroy }.
 export function mountMarkdown(parent, options = {}) {
   let onChange = options.onChange || null;
   let onBlur = options.onBlur || null;
   let onRender = options.onRender || null;
   let onOpen = options.onOpen || null;
   let onTable = options.onTable || null;
+  let onAsk = options.onAsk || null;
+  let onPicture = options.onPicture || null;
+  // Questions for the app, by seq, until it answers.
+  const answers = new Map();
+  let nextSeq = 0;
+  // Where `/image`'s picture goes, kept in place as the text changes.
+  let pictureAt = null;
   let timer = null;
   let pending = false;
   let destroyed = false;
@@ -623,6 +612,37 @@ export function mountMarkdown(parent, options = {}) {
       }
       return null;
     },
+    ask(msg) {
+      return new Promise((resolve) => {
+        if (!onAsk) return resolve(null);
+        const seq = ++nextSeq;
+        answers.set(seq, resolve);
+        onAsk({ ...msg, seq });
+      });
+    },
+    pickPicture(at) {
+      pictureAt = at;
+      if (onPicture) onPicture();
+    },
+    // A table a command just made: opened at its first cell, the cursor
+    // put past it (on a line made for it, if there's none) so it shows as
+    // a grid.
+    openGrid(from) {
+      const doc = view.state.doc;
+      let line = doc.lineAt(from);
+      while (line.number < doc.lines && doc.line(line.number + 1).text.trimStart().startsWith("|")) {
+        line = doc.line(line.number + 1);
+      }
+      if (line.number === doc.lines) {
+        view.dispatch({ changes: { from: line.to, insert: "\n" }, selection: { anchor: line.to + 1 } });
+      } else {
+        view.dispatch({ selection: { anchor: line.to + 1 } });
+      }
+      requestAnimationFrame(() => {
+        const wrap = store.tables.get(from);
+        if (wrap) focusCell(wrap, 0, 0);
+      });
+    },
     open(href) {
       if (!href) return;
       if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith(location.origin)) {
@@ -636,6 +656,16 @@ export function mountMarkdown(parent, options = {}) {
     const items = wanted.map((src) => ({ key: src, src }));
     wanted = [];
     if (items.length && onRender) onRender(items);
+  };
+  const menus = createMenus(store);
+  store.menus = menus;
+  let docT = null;
+  const doc = () => (docT ||= docTarget(view));
+  const menuKey = (name) => () => menus.key(doc(), name);
+  const shortcut = (letter) => (v) => {
+    if (v.state.readOnly) return false;
+    menus.shortcut(doc(), letter);
+    return true;
   };
   const redraw = () => {
     store.version++;
@@ -689,11 +719,16 @@ export function mountMarkdown(parent, options = {}) {
       openLinks(store),
       placeholder(options.placeholder || ""),
       readOnly.of([EditorState.readOnly.of(!!options.readOnly), EditorView.editable.of(!options.readOnly)]),
+      // An open menu has the keys it needs first.
+      Prec.highest(
+        keymap.of(["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].map((key) => ({ key, run: menuKey(key) }))),
+      ),
       Prec.high(
         keymap.of([
-          { key: "Mod-b", run: toggleMark("**") },
-          { key: "Mod-i", run: toggleMark("*") },
-          { key: "Mod-e", run: toggleMark("`") },
+          { key: "Mod-b", run: shortcut("b") },
+          { key: "Mod-i", run: shortcut("i") },
+          { key: "Mod-k", run: shortcut("k") },
+          { key: "Mod-e", run: shortcut("e") },
           { key: "ArrowDown", run: intoGrid(true) },
           { key: "ArrowUp", run: intoGrid(false) },
           {
@@ -709,14 +744,35 @@ export function mountMarkdown(parent, options = {}) {
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
       theme,
       EditorView.updateListener.of((update) => {
+        if (update.docChanged && pictureAt != null) pictureAt = update.changes.mapPos(pictureAt, 1);
+        // Menus follow the typing; `/` and `:` open them.
+        if (update.docChanged || update.selectionSet) {
+          if (update.docChanged) menus.map(doc(), (pos) => update.changes.mapPos(pos, 1));
+          if (update.transactions.some((tr) => tr.isUserEvent("input.type"))) {
+            menus.typed(doc(), (pos) => isLiteralAt(update.state, pos));
+          } else if (menus.isOpenOn(doc())) {
+            menus.sync();
+          }
+        }
         if (!update.docChanged) return;
         if (update.transactions.some((tr) => tr.docChanged && !tr.annotation(external))) schedule();
       }),
       EditorView.domEventHandlers({
         blur: () => {
+          if (menus.isOpenOn(doc())) menus.close();
           flush();
           if (onBlur) onBlur();
           return false;
+        },
+        // Right-click on selected text: formatting.
+        contextmenu: (event, v) => {
+          const sel = v.state.selection.main;
+          if (sel.empty || v.state.readOnly) return false;
+          const pos = v.posAtCoords({ x: event.clientX, y: event.clientY });
+          if (pos == null || pos < sel.from || pos > sel.to) return false;
+          event.preventDefault();
+          menus.open("format", doc(), sel.from, sel.to, { x: event.clientX, y: event.clientY });
+          return true;
         },
       }),
     ],
@@ -772,6 +828,30 @@ export function mountMarkdown(parent, options = {}) {
       tableAsks.delete(String(key));
       if (request) applyTableOp(view, store, request, String(src ?? ""), row, col);
     },
+    // What the app answered to question `seq`.
+    answer(seq, value) {
+      const resolve = answers.get(seq);
+      answers.delete(seq);
+      if (resolve && !destroyed) resolve(value ?? null);
+    },
+    // `/image`'s picture, uploaded: in a paragraph of its own where the
+    // command was (after the paragraph it was in), the cursor after it.
+    insertPicture(markdown) {
+      if (destroyed || !markdown) return;
+      const doc = view.state.doc;
+      const at = Math.min(pictureAt ?? doc.length, doc.length);
+      pictureAt = null;
+      let line = doc.lineAt(at);
+      if (!line.text.trim()) {
+        const insert = `${markdown}\n`;
+        view.dispatch({ changes: { from: line.from, to: line.to, insert }, selection: { anchor: line.from + insert.length } });
+      } else {
+        while (line.number < doc.lines && doc.line(line.number + 1).text.trim()) line = doc.line(line.number + 1);
+        const insert = `\n\n${markdown}\n`;
+        view.dispatch({ changes: { from: line.to, insert }, selection: { anchor: line.to + insert.length } });
+      }
+      view.focus();
+    },
     setWiki(wiki) {
       if (destroyed) return;
       store.wiki = toWiki(wiki);
@@ -789,7 +869,9 @@ export function mountMarkdown(parent, options = {}) {
       if (destroyed) return;
       flush();
       destroyed = true;
-      onChange = onBlur = onRender = onOpen = onTable = null;
+      onChange = onBlur = onRender = onOpen = onTable = onAsk = onPicture = null;
+      menus.close();
+      answers.clear();
       view.destroy();
     },
   };

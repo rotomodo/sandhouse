@@ -27,7 +27,7 @@ Select an arrow to change how it looks: **Elbow** or **Straight** lines, **Dashe
 
 With shapes selected, set their **Fill**, the colour of their **Line and text**, the text size (S, M or L) and **Bold**. **Bring to front** and **Send to back** change which shape is on top. **Duplicate** (Ctrl+D), **Delete** (Del), **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z) work as you'd expect. Zoom with Ctrl+plus and minus, or **Fit to screen**.
 
-The diagram's **⋯** menu has **Rename**, **Duplicate**, **Download as SVG**, **Copy link** and **Move to trash**.
+The diagram's **⋯** menu has **Rename**, **Duplicate**, **Download as SVG**, **Copy link** and **Move to trash**. In the space's list, hover over a diagram for its **⋯**, or right-click it (all but **Download as SVG**, which needs the diagram open).
 
 ## Share it
 

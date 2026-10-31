@@ -195,15 +195,17 @@ pub async fn push(db: &PgPool, doc: Uuid, file: Uuid, by: Uuid, edit: &[u8]) -> 
     if !live {
         return Ok(Push::Gone);
     }
-    let seen = open.doc.seen();
+    // Deletions don't move what it's seen (`PageDoc::seen`): an edit that
+    // only deletes changes just the text.
+    let (seen, was) = (open.doc.seen(), open.doc.text());
     if let Err(err) = open.doc.apply(edit) {
         return Ok(Push::Refused(err.to_string()));
     }
     if open.doc.waiting() {
         return Ok(Push::Refused("that change builds on others the file doesn't have".into()));
     }
-    if open.doc.seen() != seen {
-        let body = open.doc.text();
+    let body = open.doc.text();
+    if open.doc.seen() != seen || body != was {
         if body.len() > MAX_TEXT_FILE {
             return Ok(Push::Refused(format!("a file can be at most {} MB", MAX_TEXT_FILE / 1024 / 1024)));
         }

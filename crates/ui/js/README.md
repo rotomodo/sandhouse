@@ -19,7 +19,9 @@ the app needs no Node), sharing one set of CodeMirror packages:
   shown styled, with its marks hidden but where the cursor is. Equations,
   pictures and links to things on the board show as the app renders them;
   tables are a grid (`src/markdown/table.js`) whose menu's changes the app
-  makes (`components::editor::table`).
+  makes (`components::editor::table`). Its menus (`src/markdown/menu.js`:
+  `/` commands, emoji, the link picker, formatting) ask the app what to
+  list and what a choice does (`components::editor::code::menus`).
 - `src/shared/`: what the editors share, like turning a whole new text into
   the smallest changes (co-editing).
 

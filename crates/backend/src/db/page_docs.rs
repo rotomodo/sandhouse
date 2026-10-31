@@ -185,7 +185,9 @@ pub async fn push(db: &PgPool, board: Uuid, page: Uuid, by: Uuid, edit: &[u8]) -
     if !live {
         return Ok(Push::Gone);
     }
-    let seen = open.doc.seen();
+    // Deletions don't move what it's seen (`PageDoc::seen`): an edit that
+    // only deletes changes just the text.
+    let (seen, was) = (open.doc.seen(), open.doc.text());
     if let Err(err) = open.doc.apply(edit) {
         return Ok(Push::Refused(err.to_string()));
     }
@@ -194,8 +196,8 @@ pub async fn push(db: &PgPool, board: Uuid, page: Uuid, by: Uuid, edit: &[u8]) -
     if open.doc.waiting() {
         return Ok(Push::Refused("that change builds on others the page doesn't have".into()));
     }
-    if open.doc.seen() != seen {
-        let body = open.doc.text();
+    let body = open.doc.text();
+    if open.doc.seen() != seen || body != was {
         if body.chars().count() > Page::MAX_BODY {
             return Ok(Push::Refused(format!("pages are at most {} characters", Page::MAX_BODY)));
         }

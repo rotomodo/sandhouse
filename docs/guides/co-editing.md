@@ -63,7 +63,11 @@ same code runs in the browser, the apps and the server.
 - **`push`** takes an edit (Edit permission, page and space not trashed),
   refuses what doesn't decode, builds on edits the server hasn't got, or
   makes the body longer than `Page::MAX_BODY`, and skips one it already
-  has. **`pull(since)`** returns the edits after `since`, or the whole
+  has. "Already has" is the text unchanged *and* nothing new seen
+  (`PageDoc::seen`, the state vector): an edit that only deletes
+  (Backspace, undoing typing) doesn't move the state vector, so checking
+  that alone drops it while answering "kept". LaTeX files
+  (`latex_docs::push`) check the same way. **`pull(since)`** returns the edits after `since`, or the whole
   document (`Pulled::Whole`) if those were folded away.
 - **`fold`** (every minute in `backend::jobs`) puts a log longer than
   `FOLD_AFTER` into the snapshot.
