@@ -1,0 +1,63 @@
+// The browser's half of the CodeMirror Markdown editor (editor/code.rs): it
+// loads the editor (assets/markdown/, built from crates/ui/js) into its box
+// and passes messages between it and Rust, which owns the text. Like the
+// LaTeX space's bridge (pages/board/latex/bridge.js).
+//
+// Rust sends { t: "init", mount, base, text, placeholder } first, then:
+//   offer     { text }: the text as it now is with others' changes. Shown
+//             unless there's typing Rust hasn't heard yet; then that goes
+//             instead, and Rust offers again.
+//   start     put the cursor at the top
+//   destroy
+// and hears back:
+//   ready     the editor's in its box
+//   typed     { text } as it now reads, after typing
+//   shown     { text } an offer the editor took in
+//   leave     focus left it
+//   failed    { message } the editor couldn't load
+const init = await dioxus.recv();
+const send = (msg) => { try { dioxus.send(msg); } catch (_) {} };
+let mod;
+try {
+  mod = await import(init.base + "/editor.js");
+} catch (e) {
+  send({ t: "failed", message: String(e && e.message || e) });
+  return;
+}
+const el = document.getElementById(init.mount);
+if (!el) return;
+el.replaceChildren();
+
+// The text Rust last knew the editor to show: what it sent, the last offer
+// taken in, or the last typing it heard. Anything else is typing on its way.
+let known = init.text;
+const editor = mod.mountMarkdown(el, {
+  text: init.text,
+  placeholder: init.placeholder,
+  onChange: (text) => {
+    known = text;
+    send({ t: "typed", text });
+  },
+  onBlur: () => send({ t: "leave" }),
+});
+send({ t: "ready" });
+
+while (true) {
+  const msg = await dioxus.recv();
+  if (msg.t === "offer") {
+    const now = editor.getText();
+    if (now !== known) {
+      known = now;
+      send({ t: "typed", text: now });
+      continue;
+    }
+    editor.setText(msg.text);
+    known = editor.getText();
+    send({ t: "shown", text: msg.text });
+  } else if (msg.t === "start") {
+    editor.focusStart();
+  } else if (msg.t === "destroy") {
+    editor.destroy();
+    return;
+  }
+}

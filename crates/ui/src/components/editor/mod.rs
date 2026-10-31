@@ -36,8 +36,14 @@
 //!
 //! The browser's half (`editor.js`) watches keys and clicks as they happen
 //! and tells this side, which owns the text.
+//!
+//! It's being replaced by a CodeMirror editor (`code`), which shows the
+//! Markdown styled as it's typed, Obsidian style. That one's used instead
+//! where it's been switched on (`set_code_editor`), until it does all of
+//! the above.
 
 pub mod blocks;
+pub mod code;
 pub mod emoji;
 pub mod format;
 pub mod table;
@@ -61,6 +67,8 @@ use crate::{
     sleep,
 };
 use models::item::LinkTarget;
+
+pub use self::code::{set_code_editor, use_code_editor};
 
 const ENGINE: &str = include_str!("editor.js");
 
@@ -116,11 +124,15 @@ pub fn LiveEditor(
     #[props(default)]
     on_shown: Option<EventHandler<String>>,
 ) -> Element {
+    let code = use_code_editor();
     if !editable {
         return match wiki_links {
             Some(links) => rsx! { WikiMarkdown { source, links, empty } },
             None => rsx! { Markdown { source, empty } },
         };
+    }
+    if code {
+        return rsx! { code::CodeEditor { id, source, on_change, on_leave, wiki_links, start, on_shown } };
     }
     rsx! { Editing { id, source, on_change, on_leave, wiki_links, start, on_shown } }
 }

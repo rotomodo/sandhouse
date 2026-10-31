@@ -1,5 +1,5 @@
 // The browser's half of a LaTeX document's page (latex/doc.rs): it loads
-// the editor and PDF viewer (assets/latex/, built from crates/ui/js/latex)
+// the editor and PDF viewer (assets/latex/, built from crates/ui/js)
 // and passes messages between them and Rust, which owns the files and
 // their shared documents (page_sync.rs's DocSync).
 //

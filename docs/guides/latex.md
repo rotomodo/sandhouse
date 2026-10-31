@@ -19,7 +19,7 @@ service, `crates/latex` (`ant-latex`).
 | References | `backend::citations`: DOIs from Crossref, arXiv ids from arXiv's API, anything else searched on OpenAlex, all made into BibTeX; pasted BibTeX is read with the `biblatex` crate. Keys come from author, year and title (`vaswani2017attention`). |
 | App | `api::latex` (server functions), `backend::routes::latex` (the PDF and raw files), MCP's `tools/latex.rs`. |
 | UI | `crates/ui/src/pages/board/latex/`: `mod.rs` (the space's documents), `doc.rs` (a document: files, editor, PDF, problems), `refs.rs` (the library), `bridge.js` (between Rust and the JavaScript). |
-| Editor and PDF viewer | CodeMirror 6 and pdf.js, bundled from `crates/ui/js/latex/` into `crates/ui/assets/latex/` (committed, so building the app needs no Node). `npm ci && npm run build` there after changing them; see its README. |
+| Editor and PDF viewer | CodeMirror 6 and pdf.js, bundled from `crates/ui/js/src/latex/` into `crates/ui/assets/latex/` (committed, so building the app needs no Node). `npm ci && npm run build` in `crates/ui/js/` after changing them; see its README. The pages' Markdown editor shares the package and its CodeMirror. |
 
 Text files are edited live by everyone with the document open, the way
 pages are; see [Editing together](co-editing.md#latex-files). Pictures,
