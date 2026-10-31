@@ -113,7 +113,7 @@ button.board-switch-item { width: 100%; border: none; background: none; font: in
   min-width: 0;
   padding: 5px 8px;
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 20px;
   color: var(--text-2);
@@ -127,7 +127,7 @@ button.board-switch-item { width: 100%; border: none; background: none; font: in
 
 .bw-section { margin-top: 16px; }
 .bw-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 4px 8px; }
-.bw-section-head h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--placeholder); }
+.bw-section-head h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--placeholder); }
 .bw-section-add {
   display: grid;
   place-items: center;
@@ -161,17 +161,24 @@ button.board-switch-item { width: 100%; border: none; background: none; font: in
 .bw-live { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 /* Who's in a voice channel, under it. */
 .bw-voice-people { list-style: none; margin: 0; padding: 0 0 2px 32px; }
-.bw-voice-person { display: flex; align-items: center; gap: 6px; padding: 2px 4px; font-size: 12px; color: var(--muted); }
+.bw-voice-person { display: flex; align-items: center; gap: 6px; padding: 2px 4px; font-size: 13px; color: var(--muted); }
 .bw-voice-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bw-voice-muted { display: flex; color: var(--down); }
 .bw-voice-speaking { color: var(--text); }
 .bw-voice-speaking > :first-child { border-radius: 50%; box-shadow: 0 0 0 2px var(--ok); }
 
-/* The page tree: a chevron to open a page's children, then the page. */
-.bw-tree-row { display: flex; align-items: center; gap: 2px; }
+/* The spaces and their page trees. A row with pages under it has a
+   chevron to show them laid over its icon (placed inline, as the indent
+   varies), which it turns into on hovering or focusing into the row. On
+   touch screens the icon stays, and tapping it is the chevron. */
+.bw-tree-row { display: flex; align-items: center; }
 .bw-tree-row .bw-link { flex: 1; }
 .bw-tree-toggle {
-  flex: none;
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  transform: translateY(-50%);
+  opacity: 0;
   display: grid;
   place-items: center;
   width: 20px;
@@ -183,8 +190,11 @@ button.board-switch-item { width: 100%; border: none; background: none; font: in
   color: var(--placeholder);
   cursor: pointer;
 }
-span.bw-tree-toggle { cursor: default; }
-button.bw-tree-toggle:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+@media (hover: hover) {
+  .bw-tree-row:is(:hover, :focus-within):not(:has(.bw-link-renaming)) > .bw-tree-toggle { opacity: 1; }
+  .bw-tree-row:is(:hover, :focus-within):not(:has(.bw-link-renaming)) > .bw-tree-toggle ~ .bw-link > :first-child { visibility: hidden; }
+}
+.bw-tree-toggle:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
 .bw-tree-toggle .icon { transition: transform 0.12s ease; }
 .bw-tree-toggle-open .icon { transform: rotate(90deg); }
 /* The row is what hovers, so the link and its + and ⋯ light up as one. */

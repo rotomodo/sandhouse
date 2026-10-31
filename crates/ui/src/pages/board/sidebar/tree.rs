@@ -11,7 +11,9 @@ use crate::{
     components::icon::{self, Icon},
 };
 
-/// A page in its space's tree, indented by `depth`. Wiki pages open at the
+/// A page in its space's tree, indented by `depth`; one with pages under it
+/// has its icon turn into the chevron that shows them, as spaces do
+/// (`SpaceItem`). Wiki pages open at the
 /// wiki's address (`wiki`), which is the editor for those who can edit it
 /// and the reader for everyone else; others in the editor.
 #[component]
@@ -47,7 +49,7 @@ pub(super) fn PageTreeItem(page: PageSummary, depth: u32, wiki: bool, error: Sig
     let mut expanded = use_signal(|| None::<bool>);
     let mut renaming = use_signal(|| false);
     let shown = expanded().unwrap_or(holds_open);
-    let indent = depth * 14;
+    let indent = depth * 16;
     let on = open_page == Some(page.id);
     let id = page.id;
     let hint = match *ctx.target.read() {
@@ -81,14 +83,13 @@ pub(super) fn PageTreeItem(page: PageSummary, depth: u32, wiki: bool, error: Sig
                 if let Some(zone @ (Zone::Before | Zone::After)) = hint {
                     span {
                         class: if zone == Zone::Before { "bw-drop-line bw-drop-line-before" } else { "bw-drop-line bw-drop-line-after" },
-                        style: "left: {indent + 20}px;",
+                        style: "left: {indent + 8}px;",
                     }
                 }
-                if children.is_empty() {
-                    span { class: "bw-tree-toggle" }
-                } else {
+                if !children.is_empty() {
                     button {
                         class: if shown { "bw-tree-toggle bw-tree-toggle-open" } else { "bw-tree-toggle" },
+                        style: "left: {indent + 6}px;",
                         r#type: "button",
                         "aria-label": if shown { "Hide pages under this one" } else { "Show pages under this one" },
                         "aria-expanded": shown,

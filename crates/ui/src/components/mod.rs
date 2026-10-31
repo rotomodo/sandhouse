@@ -42,7 +42,7 @@ pub use block_button::BlockButton;
 pub use board_tile::BoardTile;
 pub use brand::{Brand, DESCRIPTION, LOGO, TAGLINE, TITLE};
 pub use confirm::{ConfirmAction, TrashedBanner};
-pub use dropdown::{Dropdown, DropdownAction, DropdownItem, DropdownLabel, DropdownLink, DropdownSeparator};
+pub use dropdown::{Dropdown, DropdownAction, DropdownItem, DropdownLabel, DropdownLink, DropdownSeparator, open_menu};
 pub use footer::Footer;
 pub use form::{ErrorLine, FormStatus, Mutation, StatusLine, SubmitButton, use_mutation};
 pub use friend_button::FriendButton;

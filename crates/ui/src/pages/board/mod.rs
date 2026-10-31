@@ -105,7 +105,7 @@ pub(crate) use slides::SlideView;
 use bar::BoardTopBar;
 use overview::BoardView;
 use sidebar::BoardSidebar;
-use space_dialog::SpaceDialog;
+use space_dialog::{IconDialog, SpaceDialog};
 use visibility::VisibilityDialog;
 use channel_dialog::ChannelDialog;
 
@@ -214,8 +214,9 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
     let trashed = use_signal(|| 0);
     let dialog = use_signal(|| (0, None));
     let visibility = use_signal(|| (0, None));
+    let icon = use_signal(|| (0, None));
     let people = use_signal(|| (0, None));
-    let ctx = use_context_provider(|| BoardCtx { board, nav, drag, target, trashed, dialog, visibility, people });
+    let ctx = use_context_provider(|| BoardCtx { board, nav, drag, target, trashed, dialog, visibility, icon, people });
     let my_boards = use_my_boards();
     let voice = use_voice();
 
@@ -267,6 +268,7 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
             ondragover: move |_| ctx.aim(None),
             BoardSidebar {}
             SpaceDialog {}
+            IconDialog {}
             VisibilityDialog {}
             ChannelDialog {}
             main { class: "bw-main", "data-board-bg": look.background.slug(), style: "{backdrop}",

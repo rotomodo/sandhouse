@@ -32,6 +32,9 @@ pub(crate) struct BoardCtx {
     /// The space the visibility dialog is about and the level it starts
     /// at, and how many times it's been opened (`visibility::open`).
     pub visibility: Signal<(u64, Option<(Space, Visibility)>)>,
+    /// The space the icon dialog is about, and how many times it's been
+    /// opened (`space_dialog::open_icon`).
+    pub icon: Signal<(u64, Option<Space>)>,
     /// What the channel dialog is for, and how many times it's been opened
     /// (`channel_dialog::open`).
     pub people: Signal<(u64, Option<PeopleFor>)>,

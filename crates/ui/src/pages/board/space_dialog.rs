@@ -3,7 +3,7 @@
 //! kind's icon, and who sees it (`visibility::VisibilityChoice`); for
 //! editors, a way to the trash. Opened from the overview's + tile, the
 //! side panel's +, and a space's ⋯ menu (`SpaceActions`), which also
-//! changes who sees it on its own.
+//! changes who sees it, and its icon (`IconDialog`), on their own.
 //!
 //! It's a `popover`, like the footer's contact form: drawn above the page,
 //! closed by Esc or a click outside. There's one per board, told what it's
@@ -34,6 +34,7 @@ use crate::{
 };
 
 const DIALOG: &str = "space-dialog";
+const ICON_DIALOG: &str = "space-icon-dialog";
 
 /// Opens the dialog: for a new space (`None`), or to change `space`.
 pub(super) fn open(ctx: BoardCtx, space: Option<Space>) {
@@ -45,6 +46,20 @@ pub(super) fn open(ctx: BoardCtx, space: Option<Space>) {
 
 fn close() {
     popover::hide(DIALOG);
+}
+
+/// Opens `IconDialog` for `space`.
+pub(super) fn open_icon(ctx: BoardCtx, space: Space) {
+    let mut icon = ctx.icon;
+    let opened = icon.peek().0 + 1;
+    icon.set((opened, Some(space)));
+    popover::show(ICON_DIALOG);
+}
+
+/// The id of `space`'s ⋯ menu (`SpaceActions`) at `place`, to open it from
+/// elsewhere (`dropdown::open`).
+pub(super) fn menu_id(place: &str, space: Uuid) -> String {
+    format!("{place}-space-{space}")
 }
 
 /// Moves a space, with everything in it, to the trash. If what's open
@@ -124,7 +139,6 @@ fn SpaceForm(space: Option<Space>) -> Element {
         None => Visibility::Private,
     });
     let mut picking = use_signal(|| false);
-    let mut typed = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let board = ctx.id();
@@ -209,19 +223,6 @@ fn SpaceForm(space: Option<Space>) -> Element {
             });
         }
     };
-    let mut use_typed = move |_: ()| {
-        let cleaned = clean_emoji(&typed.peek());
-        match cleaned {
-        Ok(picked) => {
-            emoji.set(Some(picked));
-            typed.set(String::new());
-            picking.set(false);
-            error.set(None);
-        }
-        Err(err) => error.set(Some(capitalized(&err))),
-        }
-    };
-
     // What the icon button shows: the emoji picked, or the kind's icon.
     let preview = Space {
         id: Uuid::nil(),
@@ -295,50 +296,13 @@ fn SpaceForm(space: Option<Space>) -> Element {
                 }
             }
             if picking() {
-                div { class: "emoji-picker",
-                    div { class: "emoji-grid", role: "listbox", "aria-label": "Emoji",
-                        for choice in EMOJI_CHOICES.iter().copied() {
-                            button {
-                                key: "{choice}",
-                                class: if emoji().as_deref() == Some(choice) { "emoji-choice emoji-choice-on" } else { "emoji-choice" },
-                                r#type: "button",
-                                role: "option",
-                                "aria-selected": emoji().as_deref() == Some(choice),
-                                onclick: move |_| {
-                                    emoji.set(Some(choice.to_owned()));
-                                    picking.set(false);
-                                },
-                                "{choice}"
-                            }
-                        }
-                    }
-                    div { class: "emoji-other",
-                        input {
-                            r#type: "text",
-                            placeholder: "Or paste any emoji",
-                            "aria-label": "Any other emoji",
-                            value: "{typed}",
-                            oninput: move |event| typed.set(event.value()),
-                            onkeydown: move |event| {
-                                if event.key() == Key::Enter {
-                                    event.prevent_default();
-                                    use_typed(());
-                                }
-                            },
-                        }
-                        button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| use_typed(()), "Use it" }
-                        if emoji().is_some() {
-                            button {
-                                class: "button button-ghost button-small",
-                                r#type: "button",
-                                onclick: move |_| {
-                                    emoji.set(None);
-                                    picking.set(false);
-                                },
-                                "Use the {kind().label().to_lowercase()} icon"
-                            }
-                        }
-                    }
+                EmojiPicker {
+                    current: emoji(),
+                    kind: kind(),
+                    onpick: move |picked| {
+                        emoji.set(picked);
+                        picking.set(false);
+                    },
                 }
             }
             VisibilityChoice { space: editing.clone(), kind: kind(), choice }
@@ -380,6 +344,7 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
     let id = space.id;
     let title = space.title.clone();
     let settings = space.clone();
+    let icon_of = space.clone();
     let current = space.visibility();
     let on_copy = move |_| {
         spawn(async move {
@@ -399,7 +364,7 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
 
     rsx! {
         Dropdown {
-            id: format!("{place}-space-{id}"),
+            id: menu_id(place, id),
             class: "page-action",
             label: format!("Settings and more: {title}"),
             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
@@ -462,6 +427,10 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
             }
             if can_edit {
                 DropdownSeparator {}
+                DropdownAction { onclick: move |_| open_icon(ctx, icon_of.clone()),
+                    Icon { paths: icon::SMILE, size: 16 }
+                    span { class: "dropdown-item-text", "Change icon" }
+                }
                 DropdownAction { onclick: move |_| open(ctx, Some(settings.clone())),
                     Icon { paths: icon::PENCIL, size: 16 }
                     span { class: "dropdown-item-text", "Settings" }
@@ -480,6 +449,126 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
                     span { class: "dropdown-item-text", "Move to trash" }
                 }
             }
+        }
+    }
+}
+
+/// The emoji to choose from, a field for any other, and a way back to the
+/// kind's icon if `current` is an emoji. `onpick` hears the one chosen, or
+/// `None` for the kind's icon.
+#[component]
+fn EmojiPicker(current: Option<String>, kind: SpaceKind, onpick: EventHandler<Option<String>>) -> Element {
+    let mut typed = use_signal(String::new);
+    let mut error = use_signal(|| None::<String>);
+    let mut use_typed = move || {
+        let cleaned = clean_emoji(&typed.peek());
+        match cleaned {
+            Ok(picked) => {
+                typed.set(String::new());
+                error.set(None);
+                onpick.call(Some(picked));
+            }
+            Err(err) => error.set(Some(capitalized(&err))),
+        }
+    };
+    rsx! {
+        div { class: "emoji-picker",
+            div { class: "emoji-grid", role: "listbox", "aria-label": "Emoji",
+                for choice in EMOJI_CHOICES.iter().copied() {
+                    button {
+                        key: "{choice}",
+                        class: if current.as_deref() == Some(choice) { "emoji-choice emoji-choice-on" } else { "emoji-choice" },
+                        r#type: "button",
+                        role: "option",
+                        "aria-selected": current.as_deref() == Some(choice),
+                        onclick: move |_| onpick.call(Some(choice.to_owned())),
+                        "{choice}"
+                    }
+                }
+            }
+            div { class: "emoji-other",
+                input {
+                    r#type: "text",
+                    placeholder: "Or paste any emoji",
+                    "aria-label": "Any other emoji",
+                    value: "{typed}",
+                    oninput: move |event| typed.set(event.value()),
+                    onkeydown: move |event| {
+                        if event.key() == Key::Enter {
+                            event.prevent_default();
+                            use_typed();
+                        }
+                    },
+                }
+                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| use_typed(), "Use it" }
+                if current.is_some() {
+                    button {
+                        class: "button button-ghost button-small",
+                        r#type: "button",
+                        onclick: move |_| onpick.call(None),
+                        "Use the {kind.label().to_lowercase()} icon"
+                    }
+                }
+            }
+            ErrorLine { error: error() }
+        }
+    }
+}
+
+/// A space's icon on its own: what its ⋯ menu's Change icon opens. Picking
+/// one saves it. One per board, like the space dialog.
+#[component]
+pub(super) fn IconDialog() -> Element {
+    let ctx = use_board();
+    let (opened, space) = ctx.icon.read().clone();
+    let title = match &space {
+        Some(space) => format!("Icon for {}", space.title),
+        None => "Icon".to_owned(),
+    };
+    rsx! {
+        PopoverDialog { id: ICON_DIALOG, class: "space-dialog", title,
+            if let Some(space) = space {
+                {keyed(rsx! { IconForm { key: "{opened}", space } })}
+            }
+        }
+    }
+}
+
+#[component]
+fn IconForm(space: Space) -> Element {
+    let ctx = use_board();
+    let mut busy = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let board = ctx.id();
+    let pick = {
+        let space = space.clone();
+        move |picked: Option<String>| {
+            if busy() {
+                return;
+            }
+            if picked == space.emoji {
+                popover::hide(ICON_DIALOG);
+                return;
+            }
+            busy.set(true);
+            error.set(None);
+            let (id, title) = (space.id, space.title.clone());
+            spawn(async move {
+                match api::spaces::update_space(board, id, title, picked).await {
+                    Ok(()) => {
+                        ctx.fetch_nav().await;
+                        popover::hide(ICON_DIALOG);
+                    }
+                    Err(err) => error.set(Some(capitalized(&error_text(&err)))),
+                }
+                busy.set(false);
+            });
+        }
+    };
+    rsx! {
+        div { class: "form space-form",
+            EmojiPicker { current: space.emoji.clone(), kind: space.kind, onpick: pick }
+            ErrorLine { error: error() }
         }
     }
 }

@@ -62,6 +62,15 @@ pub fn Dropdown(
     }
 }
 
+/// Opens `Dropdown` `id`'s menu from code, as on right-clicking what it's
+/// the menu of; placed by its button, as when that's clicked. Already open,
+/// it stays so.
+pub fn open_menu(id: &str) {
+    document::eval(&format!(
+        "{{ const menu = document.getElementById({id:?}); if (menu && !menu.matches(':popover-open')) menu.showPopover(); }}"
+    ));
+}
+
 /// One choice in a `Dropdown`, ticked when `selected`; choosing it closes
 /// the menu.
 #[component]

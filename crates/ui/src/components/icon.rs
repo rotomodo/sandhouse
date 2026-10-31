@@ -288,6 +288,14 @@ pub const GLOBE: &[&str] = &[
 pub const ALERT: &[&str] = &["M10 3 2.5 16.5h15L10 3Z", "M10 8.5v3.5", "M10 14.5h.01"];
 
 /// An open eye: who can see something.
+/// A smiling face: a space's icon, to change it to an emoji.
+pub const SMILE: &[&str] = &[
+    "M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15Z",
+    "M6.75 11.5a4 4 0 0 0 6.5 0",
+    "M7.5 8h.01",
+    "M12.5 8h.01",
+];
+
 pub const EYE: &[&str] = &[
     "M1.75 10S4.75 4.5 10 4.5 18.25 10 18.25 10 15.25 15.5 10 15.5 1.75 10 1.75 10Z",
     "M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",

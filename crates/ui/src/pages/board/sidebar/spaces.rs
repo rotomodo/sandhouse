@@ -5,7 +5,7 @@ use super::{
         ctx::{Drag, DropTarget, new_page, use_board},
         dnd::{DropArea, drop_space, next_space, start_drag, welcome_drop},
         space::{SpaceIcon, space_route},
-        space_dialog::{self, SpaceActions},
+        space_dialog::{self, SpaceActions, menu_id},
     },
     tree::PageTreeItem,
 };
@@ -15,6 +15,7 @@ use crate::{
     components::{
         ErrorLine,
         icon::{self, Icon},
+        open_menu,
     },
 };
 
@@ -68,8 +69,11 @@ pub(super) fn SpacesSection() -> Element {
     }
 }
 
-/// A space in the side panel: its icon or emoji and title, its ⋯ menu, a +
-/// for a new page in spaces made of them, and those pages as a tree.
+/// A space in the side panel: its icon or emoji and title, its ⋯ menu
+/// (right-clicking the row opens it too), a + for a new page in spaces made
+/// of them, and those pages as a tree. Its icon turns into the chevron that
+/// shows and hides them on hovering the row, rather than taking a column of
+/// its own.
 #[component]
 fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
     let ctx = use_board();
@@ -117,20 +121,23 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
                     }
                 },
                 ondragend: move |_| ctx.end_drag(),
+                oncontextmenu: move |event| {
+                    event.prevent_default();
+                    open_menu(&menu_id("side", id));
+                },
                 if lit {
                     span { class: "bw-drop-line bw-drop-line-before", style: "left: 8px;" }
                 }
                 if tree && !top.is_empty() {
                     button {
                         class: if shown { "bw-tree-toggle bw-tree-toggle-open" } else { "bw-tree-toggle" },
+                        style: "left: 6px;",
                         r#type: "button",
                         "aria-label": if shown { "Hide its pages" } else { "Show its pages" },
                         "aria-expanded": shown,
                         onclick: move |_| expanded.set(Some(!shown)),
                         Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
                     }
-                } else {
-                    span { class: "bw-tree-toggle" }
                 }
                 Link {
                     class: if on { "bw-link bw-link-on" } else { "bw-link" },
