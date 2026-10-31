@@ -309,6 +309,36 @@ button.board-switch-item { width: 100%; border: none; background: none; font: in
 .bw-crumbs .icon { flex: none; color: var(--muted); }
 .bw-crumbs a:hover { color: var(--text); text-decoration: underline; }
 .bw-actions { flex: none; display: flex; align-items: center; gap: 8px; }
+/* Full screen and back, at the end of a space's header (PaneHeader). */
+.bw-full {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: -6px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.bw-full:hover { background: var(--layer-hover); color: var(--text); }
+.bw-full:focus-visible { outline: 2px solid var(--accent); }
+/* Full screen: what's open covers the rail, the top bar and the side
+   panel (which stay put underneath, so nothing reloads on the way back).
+   The bars' heights read as gone, for panes sized by them. */
+@media (min-width: 721px) {
+  .bw[data-full] .bw-main {
+    --topbar-h: var(--safe-top);
+    --spacebar-h: 0px;
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    padding-top: var(--safe-top);
+  }
+}
 /* Messages and the inbox, on phones only (see the phone rules below); wide
    screens have them in the top bar. */
 .bw-inbox { display: none; }
@@ -392,6 +422,7 @@ button.board-switch-item { width: 100%; border: none; background: none; font: in
     background: var(--bg);
   }
   .bw-head-phone { display: flex; }
+  .bw-full { display: none; }
   .bw-inbox { display: flex; align-items: center; gap: 2px; flex: none; }
   .bw-back { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: none; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; }
   .bw-back:hover { background: var(--layer-hover); color: var(--text); }

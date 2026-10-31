@@ -15,7 +15,8 @@ use crate::db::{self, spaces::Holder};
 
 /// Adds a space after the others. With no title (or a blank one), it's
 /// named after its kind (`SpaceKind::default_title`). Any member can add a
-/// `private` one, just for them, whatever their role.
+/// `private` one, just for them, whatever their role. A wiki starts with
+/// its home page (`home_page`), to be written.
 pub async fn create(
     actor: &Actor<'_>,
     board: Uuid,
@@ -33,7 +34,40 @@ pub async fn create(
         typed => typed.to_owned(),
     };
     let (title, emoji) = checked(&title, emoji)?;
-    Ok(db::spaces::create(db, board, kind, &title, emoji.as_deref(), actor.user, private).await?)
+    let mut space = db::spaces::create(db, board, kind, &title, emoji.as_deref(), actor.user, private).await?;
+    if kind == SpaceKind::Wiki
+        && let Some(page) = db::pages::create(db, board, space.id, None, actor.user, HOME_TITLE).await?
+    {
+        db::pages::save(db, board, page, actor.user, HOME_TITLE, &home_body(&title)).await?;
+        if db::spaces::set_home(db, board, space.id, Some(page)).await? {
+            space.home_page = Some(page);
+        }
+    }
+    Ok(space)
+}
+
+/// A new wiki's home page.
+const HOME_TITLE: &str = "Home";
+
+/// What a new wiki's home page starts with: where to say what it's for,
+/// and to link to its other pages.
+fn home_body(wiki: &str) -> String {
+    format!(
+        "Welcome to {wiki}. Say here what it's for and who it's for.\n\n\
+         ## Where to start\n\n\
+         Link to the main pages by their titles, like `[[Page title]]`.\n"
+    )
+}
+
+/// Makes `page` the wiki's home page, where it opens, or (`None`) leaves
+/// it to open on its first page. Takes `Permission::Spaces`, like its
+/// other settings.
+pub async fn set_home(actor: &Actor<'_>, board: Uuid, space: Uuid, page: Option<Uuid>) -> ActionResult<()> {
+    actor.within(board, Holder::Space(space), Need::Write(Permission::Spaces)).await?;
+    db::spaces::set_home(&actor.state.db, board, space, page).await?.found(actor.say(
+        "no such wiki, or that page isn't in it",
+        "that isn't a wiki out of the trash, or page_id isn't one of its pages",
+    ))
 }
 
 /// A new title, and an emoji or (`None`) the kind's icon.

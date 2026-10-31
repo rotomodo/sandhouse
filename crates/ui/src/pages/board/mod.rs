@@ -215,8 +215,9 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
     let dialog = use_signal(|| (0, None));
     let visibility = use_signal(|| (0, None));
     let icon = use_signal(|| (0, None));
+    let mut full = use_signal(|| false);
     let people = use_signal(|| (0, None));
-    let ctx = use_context_provider(|| BoardCtx { board, nav, drag, target, trashed, dialog, visibility, icon, people });
+    let ctx = use_context_provider(|| BoardCtx { board, nav, drag, target, trashed, dialog, visibility, icon, full, people });
     let my_boards = use_my_boards();
     let voice = use_voice();
 
@@ -228,6 +229,9 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
     use_effect(use_reactive!(|route| {
         if route.is_place() {
             my_boards.placed(id, &route);
+        }
+        if !route.in_space() && *full.peek() {
+            full.set(false);
         }
     }));
 
@@ -263,6 +267,7 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
             class: "bw",
             "data-view": view,
             "data-board-theme": look.theme.slug(),
+            "data-full": if full() { "true" },
             // Dragged over somewhere nothing can go: the drop targets stop
             // their own events before they get here.
             ondragover: move |_| ctx.aim(None),
@@ -292,10 +297,16 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
 /// board's nav (`PhoneNav`) and ends with Messages and the inbox (Sign in
 /// for a guest, who has neither). `phone`
 /// keeps it off wide screens, for pages that don't otherwise have one.
+/// In a space, it ends with the way in and out of full screen
+/// (`FullScreenButton`).
 #[component]
 pub(crate) fn PaneHeader(children: Element, actions: Option<Element>, #[props(default)] phone: bool) -> Element {
     let nav = use_phone_nav();
     let signed_in = use_me().is_some();
+    // Members' boards only: guests reading a public board have no side
+    // panel to hide.
+    let board = try_use_context::<BoardCtx>();
+    let in_space = use_route::<Route>().in_space();
     rsx! {
         header { class: if phone { "bw-head bw-head-phone" } else { "bw-head" },
             button { class: "bw-back", r#type: "button", title: "The board's channels and spaces", "aria-label": "Open the board's nav",
@@ -306,6 +317,9 @@ pub(crate) fn PaneHeader(children: Element, actions: Option<Element>, #[props(de
             if let Some(actions) = actions {
                 div { class: "bw-actions", {actions} }
             }
+            if let Some(board) = board.filter(|_| in_space) {
+                FullScreenButton { full: board.full }
+            }
             div { class: "bw-inbox",
                 if signed_in {
                     InboxLinks {}
@@ -313,6 +327,26 @@ pub(crate) fn PaneHeader(children: Element, actions: Option<Element>, #[props(de
                     Link { class: "button button-ghost button-small", to: Route::sign_in(), "Sign in" }
                 }
             }
+        }
+    }
+}
+
+/// Full screen and back (`BoardCtx::full`): only what's open, its header
+/// and all, with the side panel and the app's bars out of sight. Wide
+/// screens only; phones show only what's open already.
+#[component]
+fn FullScreenButton(full: Signal<bool>) -> Element {
+    let on = full();
+    let label = if on { "Exit full screen" } else { "Full screen" };
+    rsx! {
+        button {
+            class: "bw-full",
+            r#type: "button",
+            title: label,
+            "aria-label": label,
+            "aria-pressed": on,
+            onclick: move |_| full.toggle(),
+            Icon { paths: if on { icon::SHRINK } else { icon::EXPAND }, size: 16 }
         }
     }
 }

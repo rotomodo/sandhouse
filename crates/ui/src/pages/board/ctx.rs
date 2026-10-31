@@ -35,6 +35,10 @@ pub(crate) struct BoardCtx {
     /// The space the icon dialog is about, and how many times it's been
     /// opened (`space_dialog::open_icon`).
     pub icon: Signal<(u64, Option<Space>)>,
+    /// Full screen: what's open alone, header and all, over the side panel
+    /// and the app's bars. Only in a space (`Route::in_space`); leaving
+    /// for anywhere else turns it off. Toggled in `PaneHeader`.
+    pub full: Signal<bool>,
     /// What the channel dialog is for, and how many times it's been opened
     /// (`channel_dialog::open`).
     pub people: Signal<(u64, Option<PeopleFor>)>,

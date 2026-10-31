@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO spaces (board_id, kind, title, emoji, created_by, private_to, position)\n           VALUES ($1, $2, $3, $4, $5, $6,\n                   (SELECT COALESCE(max(position), -1) + 1 FROM spaces WHERE board_id = $1))\n           RETURNING id, board_id, kind AS \"kind: SpaceKind\", title, emoji, is_public, private_to, created_by,\n                     NULL::uuid[] AS members, 0::bigint AS \"count!\"",
+  "query": "SELECT s.id, s.board_id, s.kind AS \"kind: SpaceKind\", s.title, s.emoji, s.is_public, b.name AS board_name,\n                  s.private_to, s.created_by, s.home_page_id, NULL::uuid[] AS members, 0::bigint AS \"count!\"\n           FROM spaces s JOIN boards b ON b.id = s.board_id\n           WHERE s.id = $1 AND s.is_public AND s.trashed_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -51,48 +51,37 @@
       },
       {
         "ordinal": 6,
+        "name": "board_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
         "name": "private_to",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "created_by",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
+        "name": "home_page_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 10,
         "name": "members",
         "type_info": "UuidArray"
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "count!",
         "type_info": "Int8"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        {
-          "Custom": {
-            "name": "space_kind",
-            "kind": {
-              "Enum": [
-                "pages",
-                "todo",
-                "wiki",
-                "study",
-                "diagram",
-                "slides",
-                "app",
-                "latex"
-              ]
-            }
-          }
-        },
-        "Text",
-        "Text",
-        "Uuid",
         "Uuid"
       ]
     },
@@ -103,11 +92,13 @@
       false,
       true,
       false,
+      false,
+      true,
       true,
       true,
       null,
       null
     ]
   },
-  "hash": "03116320b4482573ae47040ab183a956d77ba4b05d4344e540b1d8d3e2f44fce"
+  "hash": "c6c2456b298071e4c451e47f8bb7a18d435156230f83f365d34c5412dda8d2e8"
 }

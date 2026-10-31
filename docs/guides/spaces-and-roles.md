@@ -13,7 +13,7 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 |-------|------------|-----------------------------------------|-----------------------------|
 | pages | Pages      | `board_pages`, a tree of Markdown notes | `board/pages_space.rs`      |
 | todo  | Todo board | `work_items`, as a list or a kanban     | `board/work_items/`         |
-| wiki  | Wiki       | `board_pages`, read like a docs site    | `board/wiki.rs`, `pages/public_wiki.rs` |
+| wiki  | Wiki       | `board_pages`, read like a docs site, opening on `spaces.home_page_id` (`wiki::home`) | `board/wiki.rs`, `pages/public_wiki.rs` |
 | study | Study      | `study_decks` and their cards, plus notes in `board_pages` | `board/study/`, `pages/public_items.rs` |
 | diagram | Diagrams | `diagrams`, each a canvas of shapes and arrows (JSON) | `board/diagram/`, `pages/public_items.rs` |
 | slides | Slides | `presentations`, each a deck of slides (JSON), presented live | `board/slides/`, `pages/public_items.rs` |

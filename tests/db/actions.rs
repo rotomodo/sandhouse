@@ -156,6 +156,32 @@ async fn a_deck_comes_with_its_cards_checked(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_new_wiki_starts_on_its_home_page(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let vic = user(&pool, "vic").await;
+    let board = board_with(&pool, maya.id, &[vic.id]).await;
+    assert!(boards::set_role(&pool, board, vic.id, RoleRef::Builtin(Role::Viewer)).await.unwrap());
+    let actor = Actor::app(&state, &signed_in(maya.clone()));
+
+    let wiki = actions::spaces::create(&actor, board, SpaceKind::Wiki, "Player guide", None, false).await.unwrap();
+    let home = wiki.home_page.expect("a home page");
+    let page = db::pages::find(&pool, board, home).await.unwrap().unwrap();
+    assert_eq!((page.space_id, page.title.as_str()), (wiki.id, "Home"));
+    assert!(page.body.starts_with("Welcome to Player guide."));
+    // Other kinds start empty.
+    let notes = actions::spaces::create(&actor, board, SpaceKind::Pages, "Notes", None, false).await.unwrap();
+    assert_eq!(notes.home_page, None);
+    assert!(db::pages::in_space(&pool, notes.id).await.unwrap().is_empty());
+
+    // Changing it is a setting of the wiki's: not for viewers.
+    let other = actions::pages::create(&actor, board, wiki.id, None, "Rules", "").await.unwrap();
+    forbidden(actions::spaces::set_home(&Actor::app(&state, &signed_in(vic)), board, wiki.id, Some(other)).await);
+    actions::spaces::set_home(&actor, board, wiki.id, Some(other)).await.unwrap();
+    assert_eq!(db::spaces::find(&pool, board, wiki.id).await.unwrap().unwrap().0.home_page, Some(other));
+}
+
+#[sqlx::test]
 async fn viewers_add_only_private_spaces(pool: PgPool) {
     let state = state(&pool);
     let maya = user(&pool, "maya").await;

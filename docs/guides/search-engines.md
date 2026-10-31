@@ -25,7 +25,7 @@ one anyone can read without signing in.
 - **Canonical is the router's address.** Pass `address(&Route::…)` for the
   thing the page is about, not the address it was reached by: the board
   overview gives the overview's address even when a non-member opened a
-  channel link, and a public wiki's first page gives its own address when
+  channel link, and a public wiki's home page gives its own address when
   opened at `/w/<space>`.
 - **Not found is a 404.** Render `Missing { title }` in the branch that says
   something isn't there. The status is read once the page's data has

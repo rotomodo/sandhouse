@@ -3,7 +3,8 @@
 //! with their history in `history.rs`). Those who can edit the wiki get
 //! that editor straight away, as in a pages space, typing wherever they
 //! click; a public wiki's editor links to its public copy. Everyone else
-//! reads it here: the space opens on its first page, and each page has the
+//! reads it here: the space opens on its home page (`wiki::home`: the one
+//! set from a page's ⋯ menu, or else its first), and each page has the
 //! wiki's contents down the side, its headings, what links to it, and the
 //! pages before and after.
 //! The reader itself is shared with the public copy of a wiki
@@ -29,7 +30,7 @@ use crate::{
     pages::public_wiki::{ReadAt, WikiReading},
 };
 
-/// `/boards/<id>/s/<space>` for a wiki: its first page, read, or a way to
+/// `/boards/<id>/s/<space>` for a wiki: its home page, read, or a way to
 /// start one.
 #[component]
 pub fn WikiHome(space: Space) -> Element {
@@ -37,7 +38,7 @@ pub fn WikiHome(space: Space) -> Element {
     let first = {
         let nav = ctx.nav.read();
         let mine: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == space.id).cloned().collect();
-        wiki::reading_order(&mine).first().map(|page| page.id)
+        wiki::home(&mine, space.home_page).map(|page| page.id)
     };
     match first {
         Some(page) => keyed(rsx! { WikiReader { key: "{page}", id: space.board_id, page } }),
@@ -95,7 +96,7 @@ fn EmptyWiki(space: Space) -> Element {
                 if can_edit {
                     button { class: "button button-primary button-small", r#type: "button", disabled: busy(), onclick: start,
                         Icon { paths: icon::PLUS, size: 14 }
-                        "Write the first page"
+                        "Write the home page"
                     }
                 }
             }

@@ -235,3 +235,41 @@ async fn only_public_wikis_out_of_the_trash_can_be_read_by_anyone(pool: PgPool) 
     assert!(spaces::set_public(&pool, board, wiki, false).await.unwrap());
     assert!(spaces::public_wiki(&pool, wiki).await.unwrap().is_none());
 }
+
+#[sqlx::test]
+async fn a_wiki_opens_on_a_home_page_of_its_own(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let wiki = space_of(&pool, board, SpaceKind::Wiki).await;
+    let notes = notes(&pool, board).await;
+    let home = |pool: PgPool| async move {
+        spaces::find(&pool, board, wiki).await.unwrap().expect("wiki exists").0.home_page
+    };
+    let rules = pages::create(&pool, board, wiki, None, maya.id, "Rules").await.unwrap().unwrap();
+    let elsewhere = pages::create(&pool, board, notes, None, maya.id, "Plans").await.unwrap().unwrap();
+    assert_eq!(home(pool.clone()).await, None, "none until one's set");
+
+    assert!(spaces::set_home(&pool, board, wiki, Some(rules)).await.unwrap());
+    assert_eq!(home(pool.clone()).await, Some(rules));
+    let listed = spaces::list(&pool, board, maya.id).await.unwrap();
+    assert_eq!(listed.iter().find(|space| space.id == wiki).unwrap().home_page, Some(rules));
+
+    // Only one of its own pages, out of the trash, and only for a wiki.
+    assert!(!spaces::set_home(&pool, board, wiki, Some(elsewhere)).await.unwrap());
+    assert!(!spaces::set_home(&pool, board, notes, Some(elsewhere)).await.unwrap());
+    let old = pages::create(&pool, board, wiki, None, maya.id, "Old").await.unwrap().unwrap();
+    assert!(pages::trash(&pool, board, old, maya.id).await.unwrap());
+    assert!(!spaces::set_home(&pool, board, wiki, Some(old)).await.unwrap());
+    assert_eq!(home(pool.clone()).await, Some(rules));
+
+    // Deleted for good, it's no longer anyone's home.
+    assert!(pages::trash(&pool, board, rules, maya.id).await.unwrap());
+    assert!(pages::delete(&pool, board, rules).await.unwrap());
+    assert_eq!(home(pool.clone()).await, None);
+
+    // And it can be cleared by hand.
+    let again = pages::create(&pool, board, wiki, None, maya.id, "Again").await.unwrap().unwrap();
+    assert!(spaces::set_home(&pool, board, wiki, Some(again)).await.unwrap());
+    assert!(spaces::set_home(&pool, board, wiki, None).await.unwrap());
+    assert_eq!(home(pool.clone()).await, None);
+}

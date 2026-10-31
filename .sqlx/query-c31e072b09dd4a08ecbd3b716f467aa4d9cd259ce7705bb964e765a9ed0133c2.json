@@ -1,0 +1,99 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.board_id, s.kind AS \"kind: SpaceKind\", s.title, s.emoji, s.is_public,\n                  s.private_to, s.created_by, s.home_page_id, space_member_ids(s.id, s.members_only) AS members,\n                  CASE s.kind\n                      WHEN 'todo' THEN (SELECT count(*) FROM work_items w\n                                        WHERE w.space_id = s.id AND w.trashed_at IS NULL\n                                          AND w.state NOT IN ('done', 'cancelled'))\n                      WHEN 'study' THEN (SELECT count(*) FROM study_decks d\n                                         WHERE d.space_id = s.id AND d.trashed_at IS NULL)\n                      WHEN 'diagram' THEN (SELECT count(*) FROM diagrams g\n                                           WHERE g.space_id = s.id AND g.trashed_at IS NULL)\n                      WHEN 'slides' THEN (SELECT count(*) FROM presentations p\n                                          WHERE p.space_id = s.id AND p.trashed_at IS NULL)\n                      WHEN 'app' THEN (SELECT count(*) FROM space_apps a WHERE a.space_id = s.id)\n                      WHEN 'latex' THEN (SELECT count(*) FROM latex_docs l\n                                         WHERE l.space_id = s.id AND l.trashed_at IS NULL)\n                      ELSE (SELECT count(*) FROM board_pages p WHERE p.space_id = s.id AND p.trashed_at IS NULL)\n                  END AS \"count!\"\n           FROM spaces s\n           WHERE s.board_id = $1 AND s.trashed_at IS NULL AND space_visible(s.id, s.private_to, s.members_only, $2)\n           ORDER BY s.position, s.created_at, s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind: SpaceKind",
+        "type_info": {
+          "Custom": {
+            "name": "space_kind",
+            "kind": {
+              "Enum": [
+                "pages",
+                "todo",
+                "wiki",
+                "study",
+                "diagram",
+                "slides",
+                "app",
+                "latex"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "emoji",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "is_public",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "private_to",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "home_page_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "members",
+        "type_info": "UuidArray"
+      },
+      {
+        "ordinal": 10,
+        "name": "count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "c31e072b09dd4a08ecbd3b716f467aa4d9cd259ce7705bb964e765a9ed0133c2"
+}

@@ -51,6 +51,13 @@ pub async fn update_space(board: Uuid, space: Uuid, title: String, emoji: Option
     Ok(actions::spaces::update(&Actor::app(&state, &user), board, space, &title, emoji).await?)
 }
 
+/// Makes `page` the wiki's home page, where it opens, or (`None`) leaves
+/// it to open on its first page.
+#[post("/api/boards/{board}/spaces/{space}/home", user: BoardUser, state: Extension<AppState>)]
+pub async fn set_wiki_home(board: Uuid, space: Uuid, page: Option<Uuid>) -> Result<(), HttpError> {
+    Ok(actions::spaces::set_home(&Actor::app(&state, &user), board, space, page).await?)
+}
+
 /// Moves a space just before space `before`, or last.
 #[post("/api/boards/{board}/spaces/{space}/move", user: BoardUser, state: Extension<AppState>)]
 pub async fn move_space(board: Uuid, space: Uuid, before: Option<Uuid>) -> Result<(), HttpError> {

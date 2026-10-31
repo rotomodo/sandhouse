@@ -290,6 +290,27 @@ impl Route {
         }
     }
 
+    /// Whether this page is a space or something in one: what can go full
+    /// screen (`pages::board::PaneHeader`). Not the overview, channels,
+    /// meetings, settings or the trash.
+    fn in_space(&self) -> bool {
+        matches!(
+            self,
+            Route::SpacePage { .. }
+                | Route::WorkItemPage { .. }
+                | Route::PageView { .. }
+                | Route::History { .. }
+                | Route::WikiReader { .. }
+                | Route::DeckPage { .. }
+                | Route::DeckStudy { .. }
+                | Route::DeckQuiz { .. }
+                | Route::DiagramPage { .. }
+                | Route::PresentationPage { .. }
+                | Route::PresentPage { .. }
+                | Route::LatexDocPage { .. }
+        )
+    }
+
     /// Pages for reading, which visitors often land on from outside (a
     /// search, a shared link): About, the policies, the downloads, the help
     /// centre and public spaces. They get the simple top bar (just the brand

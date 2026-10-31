@@ -196,6 +196,10 @@ pub struct Space {
     pub members: Option<Vec<Uuid>>,
     /// Who added it, if they still have an account.
     pub created_by: Option<Uuid>,
+    /// A wiki's home page, where it opens (`wiki::home`), if one's been
+    /// set; always `None` for other kinds.
+    #[serde(default)]
+    pub home_page: Option<Uuid>,
     /// What's in it, for the overview: pages (pages and wikis), open work
     /// items (todo boards), decks (study), diagrams, presentations, or for an app, 1 once
     /// it's been written.
@@ -403,6 +407,7 @@ mod tests {
             private: false,
             members: None,
             created_by: None,
+            home_page: None,
             count: 0,
         };
         assert_eq!(SpaceKind::Wiki.default_title(&[]), "Wiki");
@@ -445,6 +450,7 @@ mod tests {
             private: false,
             members: None,
             created_by: None,
+            home_page: None,
             count,
         };
         assert_eq!(space(SpaceKind::Pages, 0).summary(), "No pages yet");

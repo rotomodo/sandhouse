@@ -1,5 +1,7 @@
 use dioxus::prelude::*;
 
+use uuid::Uuid;
+
 use super::super::{
     ctx::{Drag, DropTarget, Zone, use_board},
     dnd::{DropArea, drop_page, is_ancestor, start_drag},
@@ -13,11 +15,18 @@ use crate::{
 
 /// A page in its space's tree, indented by `depth`; one with pages under it
 /// has its icon turn into the chevron that shows them, as spaces do
-/// (`SpaceItem`). Wiki pages open at the
+/// (`SpaceItem`). A wiki's `home` page has a house for its icon. Wiki
+/// pages open at the
 /// wiki's address (`wiki`), which is the editor for those who can edit it
 /// and the reader for everyone else; others in the editor.
 #[component]
-pub(super) fn PageTreeItem(page: PageSummary, depth: u32, wiki: bool, error: Signal<Option<String>>) -> Element {
+pub(super) fn PageTreeItem(
+    page: PageSummary,
+    depth: u32,
+    wiki: bool,
+    home: Option<Uuid>,
+    error: Signal<Option<String>>,
+) -> Element {
     let ctx = use_board();
     let route = use_route::<Route>();
     let open_page = match route {
@@ -67,6 +76,7 @@ pub(super) fn PageTreeItem(page: PageSummary, depth: u32, wiki: bool, error: Sig
         class.push_str(" bw-tree-row-drop-inside");
     }
     let title = page.display_title().to_owned();
+    let page_icon = if home == Some(id) { icon::HOME } else { icon::PAGE };
 
     rsx! {
         li {
@@ -99,7 +109,7 @@ pub(super) fn PageTreeItem(page: PageSummary, depth: u32, wiki: bool, error: Sig
                 }
                 if renaming() {
                     div { class: "bw-link bw-link-renaming",
-                        Icon { paths: icon::PAGE, size: 16 }
+                        Icon { paths: page_icon, size: 16 }
                         RenameField { page: page.clone(), class: "bw-rename", on_done: move |_| renaming.set(false) }
                     }
                 } else {
@@ -109,7 +119,7 @@ pub(super) fn PageTreeItem(page: PageSummary, depth: u32, wiki: bool, error: Sig
                         "aria-current": if on { "page" },
                         // Not draggable itself, so dragging it drags the row.
                         draggable: "false",
-                        Icon { paths: icon::PAGE, size: 16 }
+                        Icon { paths: page_icon, size: 16 }
                         span { class: "bw-link-label", "{page.display_title()}" }
                     }
                     if draggable {
@@ -150,7 +160,7 @@ pub(super) fn PageTreeItem(page: PageSummary, depth: u32, wiki: bool, error: Sig
             if shown {
                 ul { class: "bw-list",
                     for child in children {
-                        PageTreeItem { key: "{child.id}", page: child, depth: depth + 1, wiki, error }
+                        PageTreeItem { key: "{child.id}", page: child, depth: depth + 1, wiki, home, error }
                     }
                 }
             }

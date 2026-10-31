@@ -39,6 +39,7 @@ macro_rules! space {
             private: row.private_to.is_some(),
             members: row.members,
             created_by: row.created_by,
+            home_page: row.home_page_id,
             count: row.count,
         }
     }};
@@ -50,7 +51,7 @@ macro_rules! space {
 pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Space>> {
     let rows = sqlx::query!(
         r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public,
-                  s.private_to, s.created_by, space_member_ids(s.id, s.members_only) AS members,
+                  s.private_to, s.created_by, s.home_page_id, space_member_ids(s.id, s.members_only) AS members,
                   CASE s.kind
                       WHEN 'todo' THEN (SELECT count(*) FROM work_items w
                                         WHERE w.space_id = s.id AND w.trashed_at IS NULL
@@ -88,7 +89,8 @@ pub async fn board_of(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
 pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<(Space, Option<DateTime<Utc>>)>> {
     let row = sqlx::query!(
         r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public, s.trashed_at,
-                  s.private_to, s.created_by, space_member_ids(s.id, s.members_only) AS members, 0::bigint AS "count!"
+                  s.private_to, s.created_by, s.home_page_id, space_member_ids(s.id, s.members_only) AS members,
+                  0::bigint AS "count!"
            FROM spaces s WHERE s.board_id = $1 AND s.id = $2"#,
         board,
         id,
@@ -117,7 +119,7 @@ pub async fn create(
            VALUES ($1, $2, $3, $4, $5, $6,
                    (SELECT COALESCE(max(position), -1) + 1 FROM spaces WHERE board_id = $1))
            RETURNING id, board_id, kind AS "kind: SpaceKind", title, emoji, is_public, private_to, created_by,
-                     NULL::uuid[] AS members, 0::bigint AS "count!""#,
+                     home_page_id, NULL::uuid[] AS members, 0::bigint AS "count!""#,
         board,
         kind as SpaceKind,
         title,
@@ -128,6 +130,23 @@ pub async fn create(
     .fetch_one(db)
     .await?;
     Ok(space!(row))
+}
+
+/// Makes `page` the wiki's home page (`Space::home_page`), or (`None`)
+/// leaves it to open on its first page. False if there's no such wiki, it's
+/// in the trash, or `page` isn't one of its pages out of the trash.
+pub async fn set_home(db: &PgPool, board: Uuid, id: Uuid, page: Option<Uuid>) -> sqlx::Result<bool> {
+    sqlx::query!(
+        "UPDATE spaces s SET home_page_id = $3
+         WHERE s.board_id = $1 AND s.id = $2 AND s.kind = 'wiki' AND s.trashed_at IS NULL
+           AND ($3::uuid IS NULL
+                OR EXISTS (SELECT 1 FROM board_pages p WHERE p.id = $3 AND p.space_id = s.id AND p.trashed_at IS NULL))",
+        board,
+        id,
+        page,
+    )
+    .one(db)
+    .await
 }
 
 /// A new title and emoji (`None` for the kind's icon). False if there's no
@@ -488,7 +507,7 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
 pub async fn public_wiki(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicWiki>> {
     let Some(row) = sqlx::query!(
         r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public, b.name AS board_name,
-                  s.private_to, s.created_by, NULL::uuid[] AS members, 0::bigint AS "count!"
+                  s.private_to, s.created_by, s.home_page_id, NULL::uuid[] AS members, 0::bigint AS "count!"
            FROM spaces s JOIN boards b ON b.id = s.board_id
            WHERE s.id = $1 AND s.is_public AND s.trashed_at IS NULL"#,
         id,

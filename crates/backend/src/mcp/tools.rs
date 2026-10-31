@@ -353,7 +353,7 @@ A title change or an append goes onto the page as it is when saved, so it never 
         name: "create_space",
         run: handler!(create_space),
         title: "Add a space",
-        description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\", \"study\" (flash cards and notes), \"diagram\" (boxes and arrows), \"slides\" (presentations), \"app\" (a custom app; write it with set_app) or \"latex\" (LaTeX documents compiled to PDF, with a shared library of references). Without a title it's named after its kind. A private one is only yours: nobody else on the board sees it.",
+        description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\" (starts with a Home page, where it opens), \"study\" (flash cards and notes), \"diagram\" (boxes and arrows), \"slides\" (presentations), \"app\" (a custom app; write it with set_app) or \"latex\" (LaTeX documents compiled to PDF, with a shared library of references). Without a title it's named after its kind. A private one is only yours: nobody else on the board sees it.",
         writes: true,
         destructive: false,
         schema: || {

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.board_id, s.kind AS \"kind: SpaceKind\", s.title, s.emoji, s.is_public, b.name AS board_name,\n                  s.private_to, s.created_by, NULL::uuid[] AS members, 0::bigint AS \"count!\"\n           FROM spaces s JOIN boards b ON b.id = s.board_id\n           WHERE s.id = $1 AND s.is_public AND s.trashed_at IS NULL",
+  "query": "INSERT INTO spaces (board_id, kind, title, emoji, created_by, private_to, position)\n           VALUES ($1, $2, $3, $4, $5, $6,\n                   (SELECT COALESCE(max(position), -1) + 1 FROM spaces WHERE board_id = $1))\n           RETURNING id, board_id, kind AS \"kind: SpaceKind\", title, emoji, is_public, private_to, created_by,\n                     home_page_id, NULL::uuid[] AS members, 0::bigint AS \"count!\"",
   "describe": {
     "columns": [
       {
@@ -51,17 +51,17 @@
       },
       {
         "ordinal": 6,
-        "name": "board_name",
-        "type_info": "Text"
-      },
-      {
-        "ordinal": 7,
         "name": "private_to",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 8,
+        "ordinal": 7,
         "name": "created_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "home_page_id",
         "type_info": "Uuid"
       },
       {
@@ -77,6 +77,27 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "space_kind",
+            "kind": {
+              "Enum": [
+                "pages",
+                "todo",
+                "wiki",
+                "study",
+                "diagram",
+                "slides",
+                "app",
+                "latex"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Text",
+        "Uuid",
         "Uuid"
       ]
     },
@@ -87,12 +108,12 @@
       false,
       true,
       false,
-      false,
+      true,
       true,
       true,
       null,
       null
     ]
   },
-  "hash": "dc0d94c6bf567162119b4258ee11ce6dbe63cde6a4ede2cbf0e2edb0b6d6d23f"
+  "hash": "f1d2addfa2fa2c1210a75b27d6a8bc8ae7c24f1da3110022af3a1b1cbc579c45"
 }

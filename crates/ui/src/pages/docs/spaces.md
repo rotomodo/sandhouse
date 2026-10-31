@@ -52,10 +52,18 @@ Publishing needs the **Publish spaces** permission (admins and the owner, by def
 
 Drag spaces in the side panel to put them in order. The overview follows the same order.
 
-Each space's **⋯** menu has:
+Each space's **⋯** menu has (right-click the space in the side panel to open it there):
 
+- **Visibility**: who sees it (see above).
+- **Change icon**: pick an emoji to show in place of its kind's icon, or go back to that icon. Needs **Manage spaces**.
 - **Settings**: change its title and emoji. Needs **Manage spaces**.
-- **Copy public link**: for a space that's been made public. It opens the space's own page: a wiki's first page, or a list of what's in it.
+- **Copy public link**: for a space that's been made public. It opens the space's own page: a wiki's home page, or a list of what's in it.
 - **Move to trash**: moves the space and everything in it to the board's trash. Needs **Delete content**.
 
 Restoring a space from the trash brings everything in it back with it.
+
+In the side panel, hover over a space or page with pages inside it and its icon turns into an arrow: click it to show or hide them.
+
+## Full screen
+
+The button at the right end of a space's header (and of anything open in one: a page, a diagram, a LaTeX document) hides the side panel and the bars around it, leaving only what's open and its header. Click it again, or go to something outside a space, to bring them back. It's on computers and tablets; phones already show one thing at a time.

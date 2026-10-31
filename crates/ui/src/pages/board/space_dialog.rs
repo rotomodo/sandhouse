@@ -234,6 +234,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
         private: false,
         members: None,
         created_by: None,
+        home_page: None,
         count: 0,
     };
     rsx! {

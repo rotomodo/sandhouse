@@ -34,7 +34,7 @@ use crate::{
     pages::public_items::{PublicSpaceIndex, space_phrase},
 };
 
-/// `/w/<space>`: the wiki's first page.
+/// `/w/<space>`: the wiki's home page.
 #[component]
 pub fn PublicWiki(space: Uuid) -> Element {
     rsx! {
@@ -50,15 +50,15 @@ pub fn PublicWikiPage(space: Uuid, page: Uuid) -> Element {
     }
 }
 
-/// The wiki, and the page (`None` for its first, if it has any), rendered
+/// The wiki, and the page (`None` for its home, if it has any), rendered
 /// on the server so the page arrives filled in for readers and search
 /// engines alike.
 #[component]
 fn PublicReader(space: Uuid, page: Option<Uuid>) -> Element {
     let loaded = use_server_future(use_reactive!(|(space, page)| async move {
         let wiki = api::spaces::public_wiki(space).await.map_err(not_found)?;
-        // A wiki opens at its first page; other spaces at their own.
-        let first = (wiki.space.kind == SpaceKind::Wiki).then(|| wiki::reading_order(&wiki.pages).first().map(|first| first.id)).flatten();
+        // A wiki opens at its home page; other spaces at their own.
+        let first = (wiki.space.kind == SpaceKind::Wiki).then(|| wiki::home(&wiki.pages, wiki.space.home_page).map(|home| home.id)).flatten();
         let page = page.or(first);
         let view = match page {
             Some(page) => Some(api::pages::public_wiki_page(space, page).await.map_err(not_found)?),
@@ -123,7 +123,7 @@ fn PublicView(wiki: Wiki, view: Option<WikiPageView>) -> Element {
                 let page_title = view.page.display_title().to_owned();
                 let description = wiki::excerpt(&view.page.body, DESCRIPTION_CHARS);
                 // The page's own address, also when it's open at the wiki's
-                // (its first page).
+                // (its home page).
                 let path = address(&Route::PublicWikiPage { space, page: view.page.id });
                 // A date, not "3h ago": the same on the server as in the
                 // browser, and it's what readers outside the board want.

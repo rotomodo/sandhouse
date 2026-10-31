@@ -46,6 +46,8 @@ The download button at the top of a page saves it as a PDF: its title, when it w
 
 A wiki's pages are written the same way: if you can edit the wiki, click anywhere on a page and type. Everyone else on the board reads them like a docs site: the wiki's pages down the side, the headings of the page you're on under **On this page**, the pages that link to it under **Linked from**, and **Previous** and **Next** at the bottom. On a public wiki, **Public** at the top of a page opens it in a new tab as anyone with the link sees it.
 
+A wiki opens on its **home page**, marked with a house in the side panel: the place for what the wiki is for, a summary, and links to its main pages. A new wiki starts with one called "Home", ready to write. To make another page the home page, open its **⋯** in the side panel and choose **Set as wiki home** (needs **Manage spaces**). A wiki without a home page, or whose home page is in the trash, opens on its first page instead.
+
 Link one wiki page to another by its title in double brackets:
 
 - `[[Getting started]]` links to the page called "Getting started".

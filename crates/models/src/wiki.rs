@@ -226,6 +226,13 @@ pub fn reading_order(pages: &[PageSummary]) -> Vec<&PageSummary> {
     out
 }
 
+/// Where the wiki opens: its home page (`Space::home_page`) if that's
+/// among `pages`, or else its first page in reading order. `None` for a
+/// wiki with no pages.
+pub fn home(pages: &[PageSummary], home: Option<Uuid>) -> Option<&PageSummary> {
+    home.and_then(|home| pages.iter().find(|page| page.id == home)).or_else(|| reading_order(pages).into_iter().next())
+}
+
 /// The wiki's pages in reading order, each with how deep it is (0 for top
 /// level), for the contents down the side.
 pub fn outline(pages: &[PageSummary]) -> Vec<(&PageSummary, usize)> {
@@ -387,6 +394,16 @@ mod tests {
             table,
             [("intro".into(), "/p/1".into()), ("setup".into(), "/p/3".into()), ("rules".into(), "/p/4".into())]
         );
+    }
+
+    #[test]
+    fn wikis_open_on_their_home_or_else_their_first_page() {
+        let pages = [page(1, None, "Intro"), page(2, None, "Rules"), page(3, Some(1), "Setup")];
+        assert_eq!(home(&pages, Some(Uuid::from_u128(3))).unwrap().id.as_u128(), 3);
+        assert_eq!(home(&pages, None).unwrap().id.as_u128(), 1);
+        // Trashed, or in another space: not among them.
+        assert_eq!(home(&pages, Some(Uuid::from_u128(9))).unwrap().id.as_u128(), 1);
+        assert!(home(&[], Some(Uuid::from_u128(1))).is_none());
     }
 
     #[test]

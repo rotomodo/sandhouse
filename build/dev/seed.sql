@@ -480,6 +480,10 @@ INSERT INTO board_pages (id, board_id, space_id, parent_id, title, body, positio
      now() - interval '18 hours', now() - interval '18 hours')
 ON CONFLICT DO NOTHING;
 
+-- It opens on How to play, its home page.
+UPDATE spaces SET home_page_id = '5eed000a-0000-4000-8000-000000000006'
+WHERE id = pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'wiki') AND home_page_id IS NULL;
+
 -- History for the pages above, as saving them would have started it (on
 -- a fresh database the migration that starts history runs before this
 -- file, when there are no pages).

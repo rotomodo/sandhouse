@@ -1,6 +1,6 @@
 //! What you can do to a page from a list of them, Notion style: a + for a
-//! page inside it and a ⋯ menu (rename, duplicate, copy link, move to the
-//! trash), shown on hovering its row. Used by the side panel's trees and
+//! page inside it and a ⋯ menu (rename, duplicate, copy link, making a
+//! wiki's page its home, move to the trash), shown on hovering its row. Used by the side panel's trees and
 //! by the pages list (`pages_space.rs`). Only for members who can edit;
 //! Move to trash only for editors and up.
 
@@ -43,6 +43,11 @@ pub(super) fn PageActions(
     };
     let mut copied = use_signal(|| false);
     let can_delete = ctx.can_in(page.space_id, Permission::Delete);
+    // A wiki's page that isn't its home yet, for those who change the
+    // wiki's settings.
+    let can_be_home = ctx.space(page.space_id).is_some_and(|space| {
+        space.kind.reads_as_wiki() && space.home_page != Some(page.id) && ctx.can_in(space.id, Permission::Spaces)
+    });
     let id = page.id;
     let space = page.space_id;
     let title = page.display_title().to_owned();
@@ -70,6 +75,14 @@ pub(super) fn PageActions(
                 copied.set(false);
             } else {
                 onerror.call("Couldn't copy the link; copy it from the address bar instead".to_owned());
+            }
+        });
+    };
+    let on_home = move |_| {
+        spawn(async move {
+            match api::spaces::set_wiki_home(ctx.id(), space, Some(id)).await {
+                Ok(()) => ctx.fetch_nav().await,
+                Err(err) => onerror.call(format!("Couldn't make it the home page: {}", error_text(&err))),
             }
         });
     };
@@ -101,6 +114,12 @@ pub(super) fn PageActions(
                 DropdownAction { onclick: on_copy,
                     Icon { paths: icon::LINK, size: 16 }
                     span { class: "dropdown-item-text", "Copy link" }
+                }
+                if can_be_home {
+                    DropdownAction { onclick: on_home,
+                        Icon { paths: icon::HOME, size: 16 }
+                        span { class: "dropdown-item-text", "Set as wiki home" }
+                    }
                 }
                 if can_delete {
                     DropdownSeparator {}

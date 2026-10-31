@@ -253,6 +253,7 @@ impl TrashEntry {
             private: space.private,
             members: space.members_only.then(Vec::new),
             created_by: None,
+            home_page: None,
             count: 0,
         };
         Self {

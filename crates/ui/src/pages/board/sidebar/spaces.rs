@@ -9,7 +9,7 @@ use super::{
     },
     tree::PageTreeItem,
 };
-use models::{board::Permission, page::PageSummary, space::Space};
+use models::{board::Permission, page::PageSummary, space::Space, wiki};
 use crate::{
     Route,
     components::{
@@ -83,12 +83,17 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
         Route::PageView { page, .. } | Route::WikiReader { page, .. } | Route::History { page, .. } => Some(page),
         _ => None,
     };
-    let (top, holds_open) = {
+    let (top, holds_open, home) = {
         let nav = ctx.nav.read();
         let top: Vec<PageSummary> =
             nav.pages.iter().filter(|page| page.space_id == id && page.parent_id.is_none()).cloned().collect();
         let holds_open = open_page.is_some_and(|open| nav.pages.iter().any(|page| page.id == open && page.space_id == id));
-        (top, holds_open)
+        // Where a wiki opens, marked with a house.
+        let home = space.kind.reads_as_wiki().then(|| {
+            let mine: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == id).cloned().collect();
+            wiki::home(&mine, space.home_page).map(|page| page.id)
+        });
+        (top, holds_open, home.flatten())
     };
     let on = matches!(route, Route::SpacePage { space, .. } if space == id);
     let tree = space.kind.has_page_tree();
@@ -191,7 +196,7 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
             if shown {
                 ul { class: "bw-list bw-tree",
                     for page in top {
-                        PageTreeItem { key: "{page.id}", page, depth: 1, wiki: space.kind.reads_as_wiki(), error }
+                        PageTreeItem { key: "{page.id}", page, depth: 1, wiki: space.kind.reads_as_wiki(), home, error }
                     }
                 }
             }
