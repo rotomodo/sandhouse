@@ -160,9 +160,12 @@ pub const DELETE_SIGN_IN_MINUTES: i32 = 10;
 /// account's own session can, and it has to prove it's still its owner:
 /// `confirm_email` must be the account's email (so it can't happen by
 /// accident), and the password must be given when there is one. Accounts
-/// that sign in with Google only must have signed in within
+/// that sign in with Google or Apple only must have signed in within
 /// `DELETE_SIGN_IN_MINUTES` instead, so a session left open on a shared
 /// computer isn't enough.
+///
+/// Apple's refresh tokens are revoked afterwards, as App Review requires
+/// (`revoke_apple`).
 ///
 /// The session cookie isn't cleared here, but its session is gone with the
 /// account, so it no longer signs anyone in.
