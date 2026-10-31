@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM channel_members WHERE channel_id = $1 AND user_id <> $2 AND NOT (user_id = ANY($3))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d31cc6fbf18a3146928001cb22bc7c989effb61da199bcecffce37c56a83be06"
+}

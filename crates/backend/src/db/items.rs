@@ -48,11 +48,13 @@ struct Row {
     live: bool,
     is_public: bool,
     private_to: Option<Uuid>,
+    /// A members-only space's members.
+    members: Option<Vec<Uuid>>,
 }
 
 impl Row {
     fn found(self) -> Option<Found> {
-        let audience = Audience::of_space(self.board_id, self.is_public, self.private_to);
+        let audience = Audience::of_space(self.board_id, self.is_public, self.private_to, self.members);
         let target = LinkTarget {
             item: ItemRef::new(ItemKind::from_slug(&self.kind)?, self.id),
             board_id: self.board_id,
@@ -72,7 +74,7 @@ pub async fn find(db: &PgPool, item: ItemRef) -> sqlx::Result<Option<Found>> {
         Row,
         r#"SELECT i.kind AS "kind!", i.id AS "id!", i.board_id AS "board_id!", i.space_id AS "space_id!",
                   i.title AS "title!", i.number, (i.trashed_at IS NULL AND s.trashed_at IS NULL) AS "live!",
-                  s.is_public, s.private_to
+                  s.is_public, s.private_to, space_member_ids(s.id, s.members_only) AS members
            FROM items i JOIN spaces s ON s.id = i.space_id
            WHERE i.id = $1 AND i.kind = $2"#,
         item.id,
@@ -94,7 +96,7 @@ pub async fn resolve(db: &PgPool, source: &Found, refs: &[ItemRef], embeds: &[It
         Row,
         r#"SELECT i.kind AS "kind!", i.id AS "id!", i.board_id AS "board_id!", i.space_id AS "space_id!",
                   i.title AS "title!", i.number, (i.trashed_at IS NULL AND s.trashed_at IS NULL) AS "live!",
-                  s.is_public, s.private_to
+                  s.is_public, s.private_to, space_member_ids(s.id, s.members_only) AS members
            FROM items i JOIN spaces s ON s.id = i.space_id
            WHERE i.id = ANY($1)"#,
         &ids,
@@ -108,7 +110,7 @@ pub async fn resolve(db: &PgPool, source: &Found, refs: &[ItemRef], embeds: &[It
             item: *item,
             target: found
                 .iter()
-                .find(|found| found.target.item == *item && found.live && source.audience.can_reference(found.audience))
+                .find(|found| found.target.item == *item && found.live && source.audience.can_reference(&found.audience))
                 .map(|found| found.target.clone()),
             preview: None,
         })
@@ -205,24 +207,19 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
 pub async fn search(db: &PgPool, source: &Found, user: Uuid, text: &str, limit: usize) -> sqlx::Result<Vec<LinkTarget>> {
     let pattern = format!("%{}%", like_escape(text));
     let prefix = format!("{}%", like_escape(text));
-    // A private source may also link to its owner's private spaces.
-    let owner = match source.audience {
-        Audience::Private { owner, .. } => Some(owner),
-        Audience::Board(_) | Audience::Public => None,
-    };
     let rows = sqlx::query!(
         r#"SELECT i.kind AS "kind!", i.id AS "id!", i.board_id AS "board_id!", i.space_id AS "space_id!",
-                  i.title AS "title!", i.number, s.is_public, s.private_to, b.name AS board_name
+                  i.title AS "title!", i.number, s.is_public, s.private_to,
+                  space_member_ids(s.id, s.members_only) AS members, b.name AS board_name
            FROM items i JOIN spaces s ON s.id = i.space_id JOIN boards b ON b.id = i.board_id
-           WHERE i.id <> $2 AND i.trashed_at IS NULL AND s.trashed_at IS NULL AND i.title ILIKE $4
-             AND ((i.board_id = $1 AND (s.private_to IS NULL OR s.private_to = $3))
+           WHERE i.id <> $2 AND i.trashed_at IS NULL AND s.trashed_at IS NULL AND i.title ILIKE $3
+             AND ((i.board_id = $1 AND space_visible(s.id, s.private_to, s.members_only, $6))
                   OR (i.board_id <> $1 AND s.is_public
-                      AND EXISTS (SELECT 1 FROM board_members m WHERE m.board_id = i.board_id AND m.user_id = $7)))
-           ORDER BY i.board_id = $1 DESC, i.title ILIKE $5 DESC, i.updated_at DESC
-           LIMIT $6"#,
+                      AND EXISTS (SELECT 1 FROM board_members m WHERE m.board_id = i.board_id AND m.user_id = $6)))
+           ORDER BY i.board_id = $1 DESC, i.title ILIKE $4 DESC, i.updated_at DESC
+           LIMIT $5"#,
         source.target.board_id,
         source.target.item.id,
-        owner,
         pattern,
         prefix,
         // Some may be left out below (a public page can't link to the
@@ -247,11 +244,12 @@ pub async fn search(db: &PgPool, source: &Found, user: Uuid, text: &str, limit: 
                 live: true,
                 is_public: row.is_public,
                 private_to: row.private_to,
+                members: row.members,
             }
             .found()?;
             let mut target = found.target;
             target.board_name = elsewhere.then_some(row.board_name);
-            source.audience.can_reference(found.audience).then_some(target)
+            source.audience.can_reference(&found.audience).then_some(target)
         })
         .take(limit)
         .collect())
@@ -273,11 +271,13 @@ pub async fn links_from(db: &PgPool, source: Uuid) -> sqlx::Result<Vec<(ItemRef,
 /// the texts elsewhere whose links to what's in it work now and wouldn't
 /// then (`Audience::loses`), counted on its board and off it. Texts in the
 /// space itself change with it, so they don't count.
-pub async fn hidden_by(db: &PgPool, board: Uuid, space: Uuid, now: Audience) -> sqlx::Result<HiddenLinks> {
+pub async fn hidden_by(db: &PgPool, board: Uuid, space: Uuid, now: &Audience) -> sqlx::Result<HiddenLinks> {
     let rows = sqlx::query!(
         r#"SELECT DISTINCT ON (l.source_id)
                   l.source_id, src.board_id AS "board_id!", ss.is_public, ss.private_to,
-                  ts.is_public AS was_public, ts.private_to AS was_private_to
+                  space_member_ids(ss.id, ss.members_only) AS members,
+                  ts.is_public AS was_public, ts.private_to AS was_private_to,
+                  space_member_ids(ts.id, ts.members_only) AS was_members
            FROM item_links l
            JOIN items t ON t.id = l.target_id JOIN spaces ts ON ts.id = t.space_id
            JOIN items src ON src.id = l.source_id JOIN spaces ss ON ss.id = src.space_id
@@ -290,9 +290,9 @@ pub async fn hidden_by(db: &PgPool, board: Uuid, space: Uuid, now: Audience) -> 
     .await?;
     let mut hidden = HiddenLinks::default();
     for row in rows {
-        let source = Audience::of_space(row.board_id, row.is_public, row.private_to);
-        let was = Audience::of_space(board, row.was_public, row.was_private_to);
-        if source.loses(was, now) {
+        let source = Audience::of_space(row.board_id, row.is_public, row.private_to, row.members);
+        let was = Audience::of_space(board, row.was_public, row.was_private_to, row.was_members);
+        if source.loses(&was, now) {
             if row.board_id == board {
                 hidden.here += 1;
             } else {

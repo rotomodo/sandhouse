@@ -12,7 +12,10 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::item::{HiddenLinks, ItemRef, LinkTarget, Linked, PublicDeck, PublicDiagram, PublicPresentation};
+use models::{
+    item::{HiddenLinks, ItemRef, LinkTarget, Linked, PublicDeck, PublicDiagram, PublicPresentation},
+    space::Visibility,
+};
 
 #[cfg(feature = "server")]
 use crate::boards::ensure_in;
@@ -80,26 +83,23 @@ pub async fn resolve_public_links(source: ItemRef, refs: Vec<ItemRef>, embeds: V
     db::items::resolve(&state.db, &source, &refs, &embeds).await.or_internal()
 }
 
-/// A change to who can see a space, to ask what it would hide first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum VisibilityChange {
-    /// Members only, from public.
-    Unpublish,
-    /// Only you, from the board's.
-    MakePrivate,
-}
-
-/// What `change` to `space` would hide (`HiddenLinks`): texts elsewhere
-/// whose links and embeds of what's in it would say "no longer visible".
-/// For the space's settings to warn before it's made.
+/// What changing who sees `space` `to` that would hide (`HiddenLinks`):
+/// texts elsewhere whose links and embeds of what's in it would say "no
+/// longer visible". For the space's settings to warn before it's made. A
+/// list of members counts you in, as setting it does.
 #[post("/api/boards/{board}/spaces/{space}/hidden-links", user: BoardUser, state: Extension<AppState>)]
-pub async fn hidden_links(board: Uuid, space: Uuid, change: VisibilityChange) -> Result<HiddenLinks, HttpError> {
+pub async fn hidden_links(board: Uuid, space: Uuid, to: Visibility) -> Result<HiddenLinks, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
-    let now = match change {
-        VisibilityChange::Unpublish => Audience::Board(board),
-        VisibilityChange::MakePrivate => Audience::Private { board, owner: user.0.id },
+    let now = match to {
+        Visibility::Public => Audience::Public,
+        Visibility::Board => Audience::Board(board),
+        Visibility::Members(mut members) => {
+            members.push(user.0.id);
+            Audience::members(board, members)
+        }
+        Visibility::Private => Audience::Private { board, owner: user.0.id },
     };
-    db::items::hidden_by(&state.db, board, space, now).await.or_internal()
+    db::items::hidden_by(&state.db, board, space, &now).await.or_internal()
 }
 
 /// A diagram in a public space, for anyone. 404 otherwise, as for one that

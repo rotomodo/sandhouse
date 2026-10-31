@@ -420,7 +420,7 @@ pub async fn board_nav(id: Uuid) -> Result<BoardNav, HttpError> {
     ensure_member(&state, id, user.0.id).await?;
     db::boards::seen(&state.db, id, user.0.id).await.or_internal()?;
     Ok(BoardNav {
-        channels: db::channels::list(&state.db, id).await.or_internal()?,
+        channels: db::channels::list_for(&state.db, id, user.0.id).await.or_internal()?,
         voice: db::channels::voice_members(&state.db, id).await.or_internal()?,
         spaces: db::spaces::list(&state.db, id, user.0.id).await.or_internal()?,
         pages: db::pages::list(&state.db, id, user.0.id).await.or_internal()?,

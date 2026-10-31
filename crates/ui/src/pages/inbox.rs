@@ -104,7 +104,8 @@ fn BusyChannelRow(channel: BusyChannel) -> Element {
                     span { class: "inbox-line",
                         strong { "{channel.unread} unread" }
                         " in "
-                        strong { "#{channel.channel_name}" }
+                        // A chat without a name comes as "a chat".
+                        strong { if channel.channel_name == "a chat" { "a chat" } else { "#{channel.channel_name}" } }
                     }
                     span { class: "inbox-meta", "{channel.board_name} · latest {ago(channel.latest_at)}" }
                 }

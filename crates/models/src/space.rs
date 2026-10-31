@@ -152,6 +152,10 @@ pub struct Space {
     /// board. Any member can add one; only the creator can make a shared
     /// space private, and sharing it again takes `Permission::Spaces`.
     pub private: bool,
+    /// Only these members see it (`Visibility::Members`), in no particular
+    /// order; `None` for any other space.
+    #[serde(default)]
+    pub members: Option<Vec<Uuid>>,
     /// Who added it, if they still have an account.
     pub created_by: Option<Uuid>,
     /// What's in it, for the overview: pages (pages and wikis), open work
@@ -162,6 +166,16 @@ pub struct Space {
 
 impl Space {
     pub const MAX_TITLE: usize = 80;
+
+    /// Who sees it.
+    pub fn visibility(&self) -> Visibility {
+        match (&self.members, self.private, self.is_public) {
+            (Some(members), _, _) => Visibility::Members(members.clone()),
+            (None, true, _) => Visibility::Private,
+            (None, false, true) => Visibility::Public,
+            (None, false, false) => Visibility::Board,
+        }
+    }
 
     /// Checks a trimmed title. The browser and the server both run it.
     pub fn validate_title(title: &str) -> Result<(), String> {
@@ -195,6 +209,51 @@ impl Space {
     }
 }
 
+/// Who sees a space, from fewest to most.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Visibility {
+    /// Only whoever added it.
+    Private,
+    /// Only these members of the board. Whoever chooses them is always
+    /// among them.
+    Members(Vec<Uuid>),
+    /// Everyone on the board.
+    Board,
+    /// Anyone with the link, signed in or not (`SpaceKind::can_be_public`).
+    Public,
+}
+
+impl Visibility {
+    /// The most members a list may name.
+    pub const MAX_MEMBERS: usize = 1000;
+
+    /// What the menus call it.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Visibility::Private => "Private",
+            Visibility::Members(_) => "Chosen members",
+            Visibility::Board => "Whole board",
+            Visibility::Public => "Public",
+        }
+    }
+
+    /// Its name in MCP's answers: `private`, `members`, `board` or
+    /// `public`.
+    pub fn slug(&self) -> &'static str {
+        match self {
+            Visibility::Private => "private",
+            Visibility::Members(_) => "members",
+            Visibility::Board => "board",
+            Visibility::Public => "public",
+        }
+    }
+
+    /// The same level, ignoring who's on a list.
+    pub fn same_level(&self, other: &Visibility) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+}
+
 /// A space in the board's trash, with everything in it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TrashedSpace {
@@ -204,6 +263,9 @@ pub struct TrashedSpace {
     pub emoji: Option<String>,
     /// Only the one trashing it sees it (they're the only one who can).
     pub private: bool,
+    /// Only its chosen members see it.
+    #[serde(default)]
+    pub members_only: bool,
     pub trashed_at: DateTime<Utc>,
     /// `None` if they've since deleted their account.
     pub trashed_by: Option<PublicUser>,
@@ -270,6 +332,7 @@ mod tests {
             emoji: None,
             is_public: false,
             private: false,
+            members: None,
             created_by: None,
             count: 0,
         };
@@ -311,6 +374,7 @@ mod tests {
             emoji: None,
             is_public: false,
             private: false,
+            members: None,
             created_by: None,
             count,
         };

@@ -56,6 +56,7 @@ use uuid::Uuid;
 mod app;
 mod bar;
 mod channel;
+mod channel_dialog;
 mod ctx;
 mod diagram;
 mod dnd;
@@ -73,6 +74,7 @@ mod space;
 mod space_dialog;
 mod study;
 mod trash;
+mod visibility;
 mod voice;
 mod wiki;
 mod work_item;
@@ -102,6 +104,8 @@ use bar::BoardTopBar;
 use overview::BoardView;
 use sidebar::BoardSidebar;
 use space_dialog::SpaceDialog;
+use visibility::VisibilityDialog;
+use channel_dialog::ChannelDialog;
 
 use models::{
     board::{Board, BoardBackground, BoardNav},
@@ -207,7 +211,9 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
     let target = use_signal(|| None);
     let trashed = use_signal(|| 0);
     let dialog = use_signal(|| (0, None));
-    let ctx = use_context_provider(|| BoardCtx { board, nav, drag, target, trashed, dialog });
+    let visibility = use_signal(|| (0, None));
+    let people = use_signal(|| (0, None));
+    let ctx = use_context_provider(|| BoardCtx { board, nav, drag, target, trashed, dialog, visibility, people });
     let my_boards = use_my_boards();
     let voice = use_voice();
 
@@ -259,6 +265,8 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
             ondragover: move |_| ctx.aim(None),
             BoardSidebar {}
             SpaceDialog {}
+            VisibilityDialog {}
+            ChannelDialog {}
             main { class: "bw-main", "data-board-bg": look.background.slug(), style: "{backdrop}",
                 // Panes load their own data; while one does, only the pane
                 // waits, not the whole app (the root boundary blanks it all).

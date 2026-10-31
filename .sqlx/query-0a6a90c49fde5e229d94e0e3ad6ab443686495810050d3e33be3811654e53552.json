@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.number, w.title, w.state AS \"state: WorkItemState\"\n           FROM work_items w JOIN spaces s ON s.id = w.space_id\n           WHERE w.board_id = $1 AND w.trashed_at IS NULL AND s.trashed_at IS NULL\n             AND (w.title ILIKE $2 OR w.description ILIKE $2)\n             AND space_visible(s.id, s.private_to, s.members_only, $4)\n           ORDER BY w.number DESC\n           LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "state: WorkItemState",
+        "type_info": {
+          "Custom": {
+            "name": "work_item_state",
+            "kind": {
+              "Enum": [
+                "backlog",
+                "todo",
+                "in_progress",
+                "done",
+                "cancelled"
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0a6a90c49fde5e229d94e0e3ad6ab443686495810050d3e33be3811654e53552"
+}

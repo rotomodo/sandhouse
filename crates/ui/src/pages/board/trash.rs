@@ -238,6 +238,7 @@ impl TrashEntry {
             emoji: space.emoji.clone(),
             is_public: false,
             private: space.private,
+            members: space.members_only.then(Vec::new),
             created_by: None,
             count: 0,
         };

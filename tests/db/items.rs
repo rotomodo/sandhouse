@@ -238,13 +238,13 @@ async fn changing_who_sees_a_space_says_what_it_hides(pool: PgPool) {
 
     // Unpublished: the public pages lose it, here and elsewhere; the team's
     // page doesn't.
-    assert_eq!(items::hidden_by(&pool, board, maps, Audience::Board(board)).await.unwrap(), HiddenLinks { here: 1, elsewhere: 1 });
+    assert_eq!(items::hidden_by(&pool, board, maps, &Audience::Board(board)).await.unwrap(), HiddenLinks { here: 1, elsewhere: 1 });
     // Made private: the team's page too.
     let private = Audience::Private { board, owner: fred.id };
-    assert_eq!(items::hidden_by(&pool, board, maps, private).await.unwrap(), HiddenLinks { here: 2, elsewhere: 1 });
+    assert_eq!(items::hidden_by(&pool, board, maps, &private).await.unwrap(), HiddenLinks { here: 2, elsewhere: 1 });
     // Already members only, unpublishing again hides nothing more.
     assert!(spaces::set_public(&pool, board, maps, false).await.unwrap());
-    assert_eq!(items::hidden_by(&pool, board, maps, Audience::Board(board)).await.unwrap(), HiddenLinks::default());
+    assert_eq!(items::hidden_by(&pool, board, maps, &Audience::Board(board)).await.unwrap(), HiddenLinks::default());
 }
 
 #[sqlx::test]

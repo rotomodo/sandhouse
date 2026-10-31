@@ -18,7 +18,11 @@ use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, Offset, TimeDelta, Utc}
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{PaneHeader, use_board};
+use super::{
+    PaneHeader,
+    channel_dialog::{self, PeopleFor, channel_title},
+    use_board,
+};
 use api::{self, channels::PAGE_SIZE};
 use models::{
     board::Permission,
@@ -34,6 +38,7 @@ use crate::{
     error_text,
     gateway::use_topic,
     keyed,
+    shell::use_me,
     voice::use_voice,
 };
 
@@ -115,7 +120,7 @@ pub fn TextChannel(id: Uuid, channel: Uuid) -> Element {
         Some(Err(err)) => rsx! {
             ChannelHead { channel: found.clone() }
             div { class: "bw-scroll",
-                LoadError { what: format!("load #{}", found.name), err }
+                LoadError { what: format!("load {}", if found.is_chat { "this chat".to_owned() } else { format!("#{}", found.name) }), err }
             }
         },
         _ => rsx! {
@@ -127,6 +132,7 @@ pub fn TextChannel(id: Uuid, channel: Uuid) -> Element {
 
 #[component]
 fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) -> Element {
+    let ctx = use_board();
     let (board, id) = (channel.board_id, channel.id);
     let offset = use_local_offset();
     // Oldest first, as shown.
@@ -245,14 +251,19 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
 
     let offset = offset();
     let today = Utc::now().with_timezone(&offset).date_naive();
-    let name = channel.name.clone();
+    // A channel by its #name; a chat by who's in it.
+    let name = if channel.is_chat {
+        channel_title(ctx, Some(me), &channel)
+    } else {
+        format!("#{}", channel.name)
+    };
     let shown = messages.read();
     let empty = draft.read().trim().is_empty();
 
     rsx! {
         ChannelHead { channel: channel.clone() }
         div { class: "ch",
-            div { class: "ch-messages", role: "log", "aria-label": "Messages in #{name}",
+            div { class: "ch-messages", role: "log", "aria-label": "Messages in {name}",
                 div { class: "ch-list",
                     if has_older() {
                         button {
@@ -265,7 +276,7 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
                     } else {
                         div { class: "ch-start",
                             span { class: "ch-start-icon", Icon { paths: icon::HASH, size: 32 } }
-                            h2 { "Welcome to #{name}" }
+                            h2 { "Welcome to {name}" }
                             p {
                                 if shown.is_empty() {
                                     "This is the start of the channel. Say something to get it going."
@@ -303,10 +314,10 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
                         id: "ch-input",
                         class: "ch-input",
                         rows: "1",
-                        placeholder: "Message #{name}",
+                        placeholder: "Message {name}",
                         disabled: sending(),
                         maxlength: "{ChannelMessage::MAX_BODY}",
-                        "aria-label": "Message #{name}",
+                        "aria-label": "Message {name}",
                         value: "{draft}",
                         oninput: move |evt| draft.set(evt.value()),
                         onkeydown: move |evt: KeyboardEvent| {
@@ -404,23 +415,80 @@ fn MessageRow(
     }
 }
 
-/// The bar on top of a channel: its name, and for the board's owner, Delete
-/// channel. Also used by `VoiceChannel`.
+/// The bar on top of a channel: its name (a chat's people), and what you
+/// may do: for a private channel, choose its members (with the permission
+/// adding channels takes) or leave; for a chat, add people or leave; and
+/// for the board's owner, Delete channel. Also used by `VoiceChannel`.
 #[component]
 pub(super) fn ChannelHead(channel: Channel) -> Element {
     let ctx = use_board();
+    let me = use_me().map(|me| me.id);
     let board = ctx.board.read().name.clone();
+    let shown = channel_title(ctx, me, &channel);
     let (paths, title) = match channel.kind {
-        ChannelKind::Text => (icon::HASH, format!("#{}", channel.name)),
-        ChannelKind::Voice => (icon::SPEAKER, channel.name.clone()),
+        _ if channel.is_chat => (icon::PEOPLE, shown.clone()),
+        ChannelKind::Text => (if channel.members.is_some() { icon::LOCK } else { icon::HASH }, format!("#{shown}")),
+        ChannelKind::Voice => (icon::SPEAKER, shown.clone()),
     };
-    let actions = ctx.can(Permission::Channels).then(|| rsx! { DeleteChannel { channel: channel.clone() } });
+    let can_manage = ctx.can(Permission::Channels);
+    let count = channel.members.as_ref().map(Vec::len);
+    let (board_id, id) = (channel.board_id, channel.id);
+    let mut error = use_signal(|| None::<String>);
+    let leave = move |_| {
+        spawn(async move {
+            match api::channels::leave_channel(board_id, id).await {
+                Ok(()) => {
+                    ctx.fetch_nav().await;
+                    navigator().push(Route::BoardPage { id: board_id });
+                }
+                Err(err) => error.set(Some(error_text(&err))),
+            }
+        });
+    };
+    let actions = rsx! {
+        ErrorLine { error: error(), class: "ch-delete-error", inline: true }
+        if let Some(count) = count {
+            if channel.is_chat {
+                button {
+                    class: "button button-ghost button-small",
+                    r#type: "button",
+                    title: "Add people to this chat",
+                    onclick: {
+                        let channel = channel.clone();
+                        move |_| channel_dialog::open(ctx, PeopleFor::AddToChat(channel.clone()))
+                    },
+                    Icon { paths: icon::PLUS, size: 14 }
+                    span { class: "ch-delete-label", "Add people" }
+                }
+            } else if can_manage {
+                button {
+                    class: "button button-ghost button-small",
+                    r#type: "button",
+                    title: "Choose who's in this channel",
+                    onclick: {
+                        let channel = channel.clone();
+                        move |_| channel_dialog::open(ctx, PeopleFor::Members(channel.clone()))
+                    },
+                    Icon { paths: icon::PEOPLE, size: 14 }
+                    span { class: "ch-delete-label", if count == 1 { "1 member" } else { "{count} members" } }
+                }
+            } else {
+                span { class: "ch-members", Icon { paths: icon::PEOPLE, size: 14 } if count == 1 { "1 member" } else { "{count} members" } }
+            }
+            button { class: "button button-ghost button-small", r#type: "button", onclick: leave, title: "Leave",
+                span { class: "ch-delete-label", "Leave" }
+            }
+        }
+        if can_manage && !channel.is_chat {
+            DeleteChannel { channel: channel.clone() }
+        }
+    };
 
     rsx! {
         document::Title { "{title} · {board} · SandHouse" }
         PaneHeader { actions,
             Icon { paths, size: 16 }
-            span { class: "ch-crumb", "{channel.name}" }
+            span { class: "ch-crumb", "{shown}" }
         }
     }
 }

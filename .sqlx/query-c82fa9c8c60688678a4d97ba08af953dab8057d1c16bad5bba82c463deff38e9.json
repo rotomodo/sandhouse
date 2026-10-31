@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM channel_members m USING board_channels c\n         WHERE m.channel_id = $2 AND m.user_id = $3 AND c.id = m.channel_id AND c.board_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c82fa9c8c60688678a4d97ba08af953dab8057d1c16bad5bba82c463deff38e9"
+}

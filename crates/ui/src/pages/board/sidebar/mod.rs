@@ -9,7 +9,7 @@ mod channels;
 mod spaces;
 mod tree;
 
-use channels::ChannelSection;
+use channels::{ChannelSection, ChatSection};
 use spaces::SpacesSection;
 
 use super::{
@@ -58,6 +58,7 @@ pub(super) fn BoardSidebar() -> Element {
                     }
                 }
                 ChannelSection { kind: ChannelKind::Text }
+                ChatSection {}
                 ChannelSection { kind: ChannelKind::Voice }
                 SpacesSection {}
             }

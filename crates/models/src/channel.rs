@@ -1,6 +1,8 @@
 //! A board's channels, Discord style: text channels to chat in, and voice
-//! channels that, for now, only show who's in them (no audio yet). Only
-//! members see them; the board's owner makes and removes them.
+//! channels to talk in. Only members see them; the board's owner makes and
+//! removes them. A text channel can be for chosen members only (`members`),
+//! and a chat is one without a name, among a few members, that any of them
+//! can start (`is_chat`), as in Slack.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -25,11 +27,47 @@ pub struct Channel {
     pub id: Uuid,
     pub board_id: Uuid,
     pub kind: ChannelKind,
+    /// Empty for a chat, which goes by who's in it (`Channel::title`).
     pub name: String,
+    /// Only these members see it, in the order they were added; `None` for
+    /// a channel the whole board sees.
+    #[serde(default)]
+    pub members: Option<Vec<Uuid>>,
+    /// A chat among `members`: any of them can add people or leave.
+    #[serde(default)]
+    pub is_chat: bool,
+    /// Who made it, if they still have an account.
+    #[serde(default)]
+    pub created_by: Option<Uuid>,
 }
 
 impl Channel {
     pub const MAX_NAME: usize = 60;
+    /// The most members a members-only channel or chat may have.
+    pub const MAX_MEMBERS: usize = 1000;
+
+    /// What to call it: `#name`'s name, or for a chat, who else is in it,
+    /// named by `name_of` (just you, if nobody else is left).
+    pub fn title(&self, me: Option<Uuid>, name_of: impl Fn(Uuid) -> Option<String>) -> String {
+        if !self.is_chat {
+            return self.name.clone();
+        }
+        if !self.name.is_empty() {
+            return self.name.clone();
+        }
+        let others: Vec<String> = self
+            .members
+            .iter()
+            .flatten()
+            .filter(|id| Some(**id) != me)
+            .map(|id| name_of(*id).unwrap_or_else(|| "someone who left".to_owned()))
+            .collect();
+        match others.len() {
+            0 => "Just you".to_owned(),
+            1..=3 => others.join(", "),
+            n => format!("{}, {} and {} others", others[0], others[1], n - 2),
+        }
+    }
 
     /// Text channel names are written the way Discord shows them: lowercase,
     /// with dashes for spaces ("Level design" is `#level-design`). Voice

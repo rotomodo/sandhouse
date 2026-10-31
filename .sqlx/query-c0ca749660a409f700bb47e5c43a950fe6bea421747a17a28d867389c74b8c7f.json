@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.head AS \"head?\", d.folded AS \"folded?\", (d.version IS NOT DISTINCT FROM p.version) AS \"matches!\"\n               FROM board_pages p LEFT JOIN page_docs d ON d.page_id = p.id\n               WHERE p.board_id = $1 AND p.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "head?",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "folded?",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "matches!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "c0ca749660a409f700bb47e5c43a950fe6bea421747a17a28d867389c74b8c7f"
+}

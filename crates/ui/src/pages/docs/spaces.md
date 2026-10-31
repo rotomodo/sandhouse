@@ -20,18 +20,30 @@ Click **New project space** on the board's overview, or the **+** beside **Space
 
 Adding a space needs the **Manage spaces** permission (collaborators and up, by default).
 
-## Private spaces
+## Who sees a space
 
-A space can be just for you: personal notes in a study group's board, say, or a draft before you share it.
+Every space's **⋯** menu has **Visibility**, which opens to four choices (its **Settings** have them too):
+
+- **Private**: just you. Personal notes in a study group's board, say, or a draft before you share it.
+- **Chosen members**: only the members you tick, and you. Good for a few people working on something the rest of the board doesn't need to see.
+- **Whole board**: everyone on the board.
+- **Public**: anyone with the link (wikis, diagrams, slides and study spaces only; see below).
+
+Who can choose what:
 
 - Any member can add a private space. Only they can see it and what's in it, and they can do anything in it, whatever their role.
-- Only whoever made a shared space can make it private.
-- Sharing a private space with the board needs the **Manage spaces** permission.
-- A private space can't be made public.
+- Only whoever made a space can make it private.
+- Choosing members needs the **Manage spaces** permission, unless you made the space. You're always one of the members you choose.
+- In a space for chosen members, each of them works in it as their role allows. Someone who leaves the board comes off its list.
+- Sharing a space with the whole board needs the **Manage spaces** permission.
+- Making a space public, or no longer public, needs the **Publish spaces** permission.
+- A private space, or one for chosen members, can't also be public.
+
+Before you save a change that hides a space from someone, it says how many pages elsewhere link to what's in it and would show **No longer visible** instead.
 
 ## Public spaces
 
-A wiki, a diagrams space, a slides space or a study space can be made public: open its **⋯ → Settings** and tick **Public**. Anyone with the link can then see what's in it, signed in or not, and search engines can find it: a wiki's pages, each diagram, each presentation (a slide at a time), and each deck's cards (click one to turn it over) and notes. Only the board's members can change anything. Plain pages and todo boards stay with the board.
+A wiki, a diagrams space, a slides space or a study space can be made public: open its **⋯ → Visibility** and choose **Public**. Anyone with the link can then see what's in it, signed in or not, and search engines can find it: a wiki's pages, each diagram, each presentation (a slide at a time), and each deck's cards (click one to turn it over) and notes. Only the board's members can change anything. Plain pages and todo boards stay with the board.
 
 Publishing needs the **Publish spaces** permission (admins and the owner, by default).
 

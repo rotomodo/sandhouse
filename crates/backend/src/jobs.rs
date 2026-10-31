@@ -1,5 +1,6 @@
-//! Background work: keeping embeddings up to date, meeting reminders, and
-//! pruning what's past its time.
+//! Background work: keeping embeddings up to date, meeting reminders,
+//! folding pages' edits into their snapshots, and pruning what's past its
+//! time.
 //!
 //! However many processes start it (every app instance, and `worker`),
 //! only one runs it at a time: whichever holds a postgres advisory lock on
@@ -108,9 +109,9 @@ fn start(db: &PgPool, embedder: Option<Arc<Embedder>>) -> Vec<JoinHandle<()>> {
     jobs
 }
 
-/// Meetings' "starting soon" notices, checked every minute, and once an
-/// hour clearing out what's past: old meetings, and rate limit hits that no
-/// longer count. Each reminder goes once however many run this (see
+/// Meetings' "starting soon" notices and folding pages' edit logs, every
+/// minute, and once an hour clearing out what's past: old meetings, and
+/// rate limit hits that no longer count. Each reminder goes once however many run this (see
 /// `db::meetings::send_reminders`).
 async fn every_minute(db: PgPool) {
     for minute in 0u64.. {
@@ -118,6 +119,12 @@ async fn every_minute(db: PgPool) {
             Ok(0) => {}
             Ok(count) => tracing::info!(count, "sent meeting reminders"),
             Err(err) => tracing::warn!("sending meeting reminders: {err}"),
+        }
+        // Pages' edit logs, into their snapshots (db::page_docs).
+        match db::page_docs::fold(&db).await {
+            Ok(0) => {}
+            Ok(count) => tracing::info!(count, "folded pages' edits"),
+            Err(err) => tracing::warn!("folding pages' edits: {err}"),
         }
         if minute % 60 == 0 {
             if let Err(err) = db::meetings::prune(&db).await {

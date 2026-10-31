@@ -59,7 +59,7 @@ Write one action and two thin adapters.
   (reading the page it's about to append to, a clearer "that's a todo
   space" for an assistant, parsing pasted cards), it calls
   `actor.within(...)` itself first. The actor remembers the board's access
-  and each `private_to` it looked up, so the action's own check costs no
+  and each space's `sight` it looked up, so the action's own check costs no
   more queries. Don't skip the action's check because the adapter did one.
 - **What only one way in does stays in its adapter**: MCP's `append` mode,
   `@username` assignees and `YYYY-MM-DD` dates, the app's "Untitled

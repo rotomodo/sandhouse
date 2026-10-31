@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.board_id, c.kind AS \"kind: ChannelKind\", c.name,\n                  CASE WHEN c.members_only THEN ARRAY(\n                      SELECT m.user_id FROM channel_members m WHERE m.channel_id = c.id ORDER BY m.added_at, m.user_id\n                  ) END AS members,\n                  c.is_chat, c.created_by\n           FROM board_channels c WHERE c.board_id = $1 AND c.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind: ChannelKind",
+        "type_info": {
+          "Custom": {
+            "name": "channel_kind",
+            "kind": {
+              "Enum": [
+                "text",
+                "voice"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "members",
+        "type_info": "UuidArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "is_chat",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "created_by",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      true
+    ]
+  },
+  "hash": "333c9dba1fb17272f4b1c068da1c13fe65c884846d798df5987390f9e62cbb44"
+}

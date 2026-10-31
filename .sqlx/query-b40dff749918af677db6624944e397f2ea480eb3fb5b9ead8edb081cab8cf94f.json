@@ -1,0 +1,98 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.board_id, s.kind AS \"kind: SpaceKind\", s.title, s.emoji, s.is_public, s.trashed_at,\n                  s.private_to, s.created_by, space_member_ids(s.id, s.members_only) AS members, 0::bigint AS \"count!\"\n           FROM spaces s WHERE s.board_id = $1 AND s.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind: SpaceKind",
+        "type_info": {
+          "Custom": {
+            "name": "space_kind",
+            "kind": {
+              "Enum": [
+                "pages",
+                "todo",
+                "wiki",
+                "study",
+                "diagram",
+                "slides",
+                "app"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "emoji",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "is_public",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "trashed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "private_to",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "members",
+        "type_info": "UuidArray"
+      },
+      {
+        "ordinal": 10,
+        "name": "count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "b40dff749918af677db6624944e397f2ea480eb3fb5b9ead8edb081cab8cf94f"
+}

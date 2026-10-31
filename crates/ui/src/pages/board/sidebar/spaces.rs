@@ -147,6 +147,11 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
                             Icon { paths: icon::LOCK, size: 12 }
                         }
                     }
+                    if let Some(members) = &space.members {
+                        span { class: "bw-public bw-private", title: "Only {members.len()} chosen members can see it",
+                            Icon { paths: icon::PEOPLE, size: 12 }
+                        }
+                    }
                 }
                 span { class: "page-actions",
                     SpaceActions { space: space.clone(), place: "side", onerror: move |err| error.set(Some(err)) }

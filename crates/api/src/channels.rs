@@ -1,6 +1,9 @@
 //! A board's channels: chatting in text channels, and talking in voice
 //! channels. Members only, viewers included; the owner and admins make and
-//! remove channels.
+//! remove channels. A text channel can be for chosen members only, and
+//! any member can start a chat with others (`start_chat`), which is a
+//! members-only channel without a name; nobody else on the board finds,
+//! reads or hears about either.
 //!
 //! New text messages reach the browser through the gateway
 //! (`api::gateway`), which tells it to fetch again; it still asks every so
@@ -52,10 +55,82 @@ pub async fn create_channel(board: Uuid, kind: ChannelKind, name: String) -> Res
     db::channels::create(&state.db, board, kind, &name).await.or_internal()
 }
 
+/// A text channel only `members` see, and you. Takes the permission
+/// adding channels does.
+#[post("/api/boards/{board}/channels/private", user: BoardUser, state: Extension<AppState>)]
+pub async fn create_private_channel(board: Uuid, name: String, members: Vec<Uuid>) -> Result<Channel, HttpError> {
+    user.require_verified()?;
+    ensure_can(&state, board, user.0.id, Permission::Channels).await?;
+    let name = Channel::normalize_name(ChannelKind::Text, &name);
+    Channel::validate_name(&name).map_err(bad_request)?;
+    (members.len() <= Channel::MAX_MEMBERS).or_bad_request("that's too many members for one channel")?;
+    db::channels::create_members_only(&state.db, board, &name, user.0.id, &members, false).await.or_internal()
+}
+
+/// A chat with `members` of the board, which any member can start: the
+/// one already among just you and them, if there is one.
+#[post("/api/boards/{board}/chats", user: BoardUser, state: Extension<AppState>)]
+pub async fn start_chat(board: Uuid, members: Vec<Uuid>) -> Result<Channel, HttpError> {
+    user.require_verified()?;
+    ensure_member(&state, board, user.0.id).await?;
+    let me = user.0.id;
+    let mut members: Vec<Uuid> = members.into_iter().filter(|member| *member != me).collect();
+    members.sort_unstable();
+    members.dedup();
+    (!members.is_empty()).or_bad_request("choose who to chat with")?;
+    (members.len() < Channel::MAX_MEMBERS).or_bad_request("that's too many people for one chat")?;
+    let mut everyone = members.clone();
+    everyone.push(me);
+    if let Some(id) = db::channels::chat_among(&state.db, board, &everyone).await.or_internal()? {
+        return db::channels::find(&state.db, board, id).await.found_or("no such chat");
+    }
+    let chat = db::channels::create_members_only(&state.db, board, "", me, &members, true).await.or_internal()?;
+    // Someone named isn't on the board: no chat with nobody.
+    if chat.members.as_ref().is_none_or(|list| list.len() < 2) {
+        db::channels::delete(&state.db, board, chat.id).await.or_internal()?;
+        return Err(bad_request("they aren't members of this board".to_owned()));
+    }
+    Ok(chat)
+}
+
+/// Who's on a members-only channel: `members` and you. Takes the
+/// permission adding channels does, and being on it.
+#[post("/api/boards/{board}/channels/{channel}/members", user: BoardUser, state: Extension<AppState>)]
+pub async fn set_channel_members(board: Uuid, channel: Uuid, members: Vec<Uuid>) -> Result<Channel, HttpError> {
+    ensure_can(&state, board, user.0.id, Permission::Channels).await?;
+    let found = ensure_on(&state, board, channel, user.0.id).await?;
+    (found.members.is_some() && !found.is_chat).or_bad_request("only a private channel has members to choose")?;
+    (members.len() <= Channel::MAX_MEMBERS).or_bad_request("that's too many members for one channel")?;
+    db::channels::set_members(&state.db, board, channel, user.0.id, &members).await.or_internal()?;
+    db::channels::find(&state.db, board, channel).await.found_or("no such channel")
+}
+
+/// Adds `members` of the board to a chat you're in.
+#[post("/api/boards/{board}/chats/{channel}/add", user: BoardUser, state: Extension<AppState>)]
+pub async fn add_to_chat(board: Uuid, channel: Uuid, members: Vec<Uuid>) -> Result<Channel, HttpError> {
+    user.require_verified()?;
+    let found = ensure_on(&state, board, channel, user.0.id).await?;
+    found.is_chat.or_bad_request("that's a channel, not a chat")?;
+    let count = found.members.as_ref().map_or(0, Vec::len);
+    (count + members.len() <= Channel::MAX_MEMBERS).or_bad_request("that's too many people for one chat")?;
+    db::channels::add_to_chat(&state.db, board, channel, &members).await.or_internal()?;
+    db::channels::find(&state.db, board, channel).await.found_or("no such chat")
+}
+
+/// Leaves a private channel or chat; a chat nobody's left in goes.
+#[post("/api/boards/{board}/channels/{channel}/leave", user: BoardUser, state: Extension<AppState>)]
+pub async fn leave_channel(board: Uuid, channel: Uuid) -> Result<(), HttpError> {
+    ensure_on(&state, board, channel, user.0.id).await?;
+    db::channels::leave(&state.db, board, channel, user.0.id).await.or_internal()?.or_bad_request("you're not in it")?;
+    Ok(())
+}
+
 /// The owner or an admin removes a channel, and its messages with it.
+/// Only one they see.
 #[post("/api/boards/{board}/channels/{channel}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_channel(board: Uuid, channel: Uuid) -> Result<(), HttpError> {
     ensure_can(&state, board, user.0.id, Permission::Channels).await?;
+    ensure_on(&state, board, channel, user.0.id).await?;
     db::channels::delete(&state.db, board, channel).await.found_or("no such channel")?;
     state.voice.end(channel);
     Ok(())
@@ -196,12 +271,23 @@ pub async fn voice_call(
     }))
 }
 
-/// 404 unless `channel` is a text channel on `board`; 403 unless `user` is
-/// on the board.
+/// 404 unless `channel` is a text channel on `board` that `user` sees; 403
+/// unless they're on the board.
 #[cfg(feature = "server")]
 async fn ensure_text_channel(state: &AppState, board: Uuid, channel: Uuid, user: Uuid) -> Result<(), HttpError> {
-    ensure_member(state, board, user).await?;
-    let found = db::channels::find(&state.db, board, channel).await.found_or("no such channel")?;
+    let found = ensure_on(state, board, channel, user).await?;
     (found.kind == ChannelKind::Text).or_bad_request("that's a voice channel")?;
     Ok(())
+}
+
+/// The channel, if it's on `board` and `user` sees it (the whole board's,
+/// or one they're on): 404 otherwise, as if it weren't there; 403 unless
+/// they're on the board.
+#[cfg(feature = "server")]
+async fn ensure_on(state: &AppState, board: Uuid, channel: Uuid, user: Uuid) -> Result<Channel, HttpError> {
+    ensure_member(state, board, user).await?;
+    let found = db::channels::find(&state.db, board, channel).await.found_or("no such channel")?;
+    let seen = found.members.as_ref().is_none_or(|members| members.contains(&user));
+    seen.or_not_found("no such channel")?;
+    Ok(found)
 }

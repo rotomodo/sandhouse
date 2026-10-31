@@ -264,7 +264,7 @@ fn QuickLinks(id: Uuid) -> Element {
     let ctx = use_board();
     let (general, spaces) = {
         let nav = ctx.nav.read();
-        (nav.channels.iter().find(|channel| channel.kind == ChannelKind::Text).cloned(), nav.spaces.clone())
+        (nav.channels.iter().find(|channel| channel.kind == ChannelKind::Text && channel.members.is_none()).cloned(), nav.spaces.clone())
     };
     rsx! {
         div { class: "board-quick",
@@ -284,6 +284,7 @@ fn QuickLinks(id: Uuid) -> Element {
                         strong { "{space.title}" }
                         span {
                             if space.private { "Private · " }
+                            if space.members.is_some() { "Chosen members · " }
                             "{space.kind.label()} · {space.summary()}"
                         }
                     }

@@ -222,7 +222,7 @@ pub async fn trashed_decks(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Resu
            JOIN spaces s ON s.id = d.space_id
            LEFT JOIN users u ON u.id = d.trashed_by
            WHERE d.board_id = $1 AND d.trashed_at IS NOT NULL AND s.trashed_at IS NULL
-             AND (s.private_to IS NULL OR s.private_to = $2)
+             AND space_visible(s.id, s.private_to, s.members_only, $2)
            ORDER BY d.trashed_at DESC, d.id"#,
         board,
         viewer,

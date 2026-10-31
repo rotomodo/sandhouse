@@ -37,7 +37,7 @@ When you connect an assistant, you choose **Read only** or **Read and write**, a
 
 | In | Read | Write |
 |---|---|---|
-| Boards | List your boards, see a board's spaces and members, see what's in the trash | Add a space, shared or private; rename, reorder, trash or restore one; put things back from the trash |
+| Boards | List your boards, see a board's spaces and members, see what's in the trash | Add a space, shared or private; rename, reorder, trash or restore one; change who sees one, as you could; put things back from the trash |
 | Pages and wikis | List, search and read pages, see a page's history and old versions | Write a page, edit or add to one, copy or move one, put back an old version, add pictures, move one to the trash and back |
 | Todo boards | List, search and read work items | Add, change and move work items, add pictures to them, move one to the trash and back |
 | Study | List decks and read their cards | Make a deck, rename or describe one, add and change cards, add pictures to them, delete a card, move a deck to the trash and back |
@@ -46,7 +46,7 @@ When you connect an assistant, you choose **Read only** or **Read and write**, a
 | Custom apps | Read an app and the data it keeps | Write the app, change or remove the data it keeps |
 | Meetings | See upcoming meetings | Schedule and change meetings, skip one time or stop a series, cancel one, say whether you're going |
 
-Assistants can't invite or remove members, change roles or settings, delete anything for good (they can only move things to the trash), make a space public or private, or post on Discover.
+Assistants can't invite or remove members, change roles or settings, delete anything for good (they can only move things to the trash), read or write in channels and chats, or post on Discover.
 
 ## Keeping things safe
 

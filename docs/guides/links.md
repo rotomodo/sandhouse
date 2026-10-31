@@ -31,12 +31,18 @@ for it).
 ## Who sees what a link points at
 
 Visibility comes from the space (`models::item::Audience`): public,
-the board's members, or one member's private space. The one rule is
+the board's members, some of them (a members-only space's list), or one
+member's private space. The one rule is
 `Audience::can_reference(source, target)`: **a link's target must be at
-least as visible as the text it's in.** Private may link to its owner's
-private spaces on the board, the board's spaces and anything public; a
-board's spaces to that board's and anything public; public only to
-public, on any board.
+least as visible as the text it's in**, so everyone who can see the
+source can see the target. Private may link to its owner's private
+spaces on the board, members-only spaces with them on the list, the
+board's spaces and anything public. Members-only may link to spaces
+whose lists include all its members (or the private space of its only
+member), the board's spaces and anything public. A board's spaces link
+to that board's and anything public; public only to public, on any board.
+Queries read a members-only space's list with the database's
+`space_member_ids`.
 
 It's checked every time a link is shown, not when it's written, since a
 space can be made private later. A link that fails it, or whose target is
@@ -51,7 +57,7 @@ and everything else follows (`db::items::resolve`). A public source (a
 public wiki's page, deck or presentation) has its own look-up for anyone
 (`resolve_public_links`), which only ever shows what's public.
 
-Before a space is made private or unpublished, its settings ask
+Before who sees a space changes, its settings ask
 `api::items::hidden_links` what that would hide: the texts outside the
 space whose links into it work now and wouldn't after
 (`Audience::loses`), counted on the board and off it. Counts only, since

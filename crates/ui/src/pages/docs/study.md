@@ -28,7 +28,7 @@ The deck's page shows **Your progress**, how many cards sit in each box, and **H
 
 ## Share it
 
-Make the study space public (**⋯ → Settings → Public**, see [[Spaces]]) and anyone with the link can read its notes and flip through each deck's cards, pictures included. Studying and quizzes, and everyone's progress, stay with the board. **/embed** in a page shows a deck there, with how many cards it has.
+Make the study space public (**⋯ → Visibility → Public**, see [[Spaces]]) and anyone with the link can read its notes and flip through each deck's cards, pictures included. Studying and quizzes, and everyone's progress, stay with the board. **/embed** in a page shows a deck there, with how many cards it has.
 
 ## With an AI assistant
 

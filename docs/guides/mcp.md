@@ -138,7 +138,8 @@ More writes, each the same action as the app's (one file per area in
   `trash_*` / `restore_*` for diagrams, presentations and decks.
 - Work items, spaces, apps (`tools/board.rs`): `move_work_item` (another
   state's column, or a place in one), `restore_work_item`, `update_space`
-  (title, emoji), `move_space`, `trash_space`, `restore_space`,
+  (title, emoji), `move_space`, `set_space_visibility` (private, chosen
+  members by username, the board, or public), `trash_space`, `restore_space`,
   `set_app_data` and `delete_app_data` (what a custom app keeps; `Edit`).
 - Meetings (`tools/meetings.rs`): `create_meeting` (RFC 3339 times and an
   IANA time zone; a voice channel by name), `update_meeting` (what's left
@@ -148,8 +149,7 @@ More writes, each the same action as the app's (one file per area in
   `answer_meeting` (going, maybe, not_going or none).
 - Pictures (`tools/images.rs`): `upload_image`, below.
 
-Not yet: making a space public or private (being reworked), channels and
-chat, and anything in a board's settings. Deleting anything for good stays
+Not yet: channels and chats, and anything in a board's settings. Deleting anything for good stays
 in the app, as do settings, on purpose.
 
 ### Pictures

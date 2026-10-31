@@ -120,45 +120,70 @@ fn linked_in(markdown: &str, embeds_only: bool) -> Vec<ItemRef> {
 }
 
 /// Who can see something, which comes from its space.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Audience {
     /// Anyone, signed in or not: a public space.
     Public,
     /// The members of this board: a shared space.
     Board(Uuid),
+    /// Some members of this board: a members-only space. `members` is
+    /// sorted, without repeats (`Audience::members`).
+    Members { board: Uuid, members: Vec<Uuid> },
     /// One member of this board: their private space.
     Private { board: Uuid, owner: Uuid },
 }
 
 impl Audience {
-    /// A space's audience, from its row: `is_public` and `private_to`.
-    pub fn of_space(board: Uuid, is_public: bool, private_to: Option<Uuid>) -> Audience {
-        match (is_public, private_to) {
-            (true, _) => Audience::Public,
-            (false, Some(owner)) => Audience::Private { board, owner },
-            (false, None) => Audience::Board(board),
+    /// A space's audience, from its row: `is_public`, `private_to`, and for
+    /// a members-only space its members.
+    pub fn of_space(board: Uuid, is_public: bool, private_to: Option<Uuid>, members: Option<Vec<Uuid>>) -> Audience {
+        match (is_public, private_to, members) {
+            (true, _, _) => Audience::Public,
+            (false, Some(owner), _) => Audience::Private { board, owner },
+            (false, None, Some(members)) => Audience::members(board, members),
+            (false, None, None) => Audience::Board(board),
         }
+    }
+
+    /// Some members of `board`, in any order.
+    pub fn members(board: Uuid, mut members: Vec<Uuid>) -> Audience {
+        members.sort_unstable();
+        members.dedup();
+        Audience::Members { board, members }
     }
 
     /// Whether something seen by `self` may link to or embed something seen
     /// by `target`: only if everyone who can see it can see the target too,
     /// so the link gives nobody a look at anything new. Private links to
-    /// its owner's private spaces, its board's and anything public; a
-    /// board's spaces to that board's and anything public; public only to
-    /// public.
-    pub fn can_reference(self, target: Audience) -> bool {
+    /// its owner's private spaces, members-only spaces with them on the
+    /// list, its board's and anything public; members-only to spaces whose
+    /// lists include all its members (or the private space of its only
+    /// member), its board's and anything public; a board's spaces to that
+    /// board's and anything public; public only to public.
+    pub fn can_reference(&self, target: &Audience) -> bool {
         match (self, target) {
             (_, Audience::Public) => true,
             (Audience::Board(from), Audience::Board(to)) => from == to,
-            (Audience::Private { board, .. }, Audience::Board(to)) => board == to,
-            (Audience::Private { board, owner }, Audience::Private { board: to, owner: theirs }) => board == to && owner == theirs,
-            (Audience::Public, _) | (Audience::Board(_), Audience::Private { .. }) => false,
+            (Audience::Private { board, .. } | Audience::Members { board, .. }, Audience::Board(to)) => board == to,
+            (Audience::Private { board, owner }, Audience::Private { board: to, owner: theirs }) => {
+                board == to && owner == theirs
+            }
+            (Audience::Private { board, owner }, Audience::Members { board: to, members }) => {
+                board == to && members.binary_search(owner).is_ok()
+            }
+            (Audience::Members { board, members: ours }, Audience::Members { board: to, members: theirs }) => {
+                board == to && ours.iter().all(|member| theirs.binary_search(member).is_ok())
+            }
+            (Audience::Members { board, members }, Audience::Private { board: to, owner }) => {
+                board == to && members.as_slice() == [*owner]
+            }
+            (Audience::Public, _) | (Audience::Board(_), Audience::Private { .. } | Audience::Members { .. }) => false,
         }
     }
 
     /// Whether changing who can see a target from `was` to `now` hides it
     /// from a link in `self`: allowed before, not after.
-    pub fn loses(self, was: Audience, now: Audience) -> bool {
+    pub fn loses(&self, was: &Audience, now: &Audience) -> bool {
         self.can_reference(was) && !self.can_reference(now)
     }
 }
@@ -344,43 +369,74 @@ mod tests {
 
     #[test]
     fn a_change_hides_only_what_was_allowed_before() {
-        let (board, fred) = (id(1), id(10));
+        let (board, fred, ray) = (id(1), id(10), id(11));
         let (public, shared, freds) =
             (Audience::Public, Audience::Board(board), Audience::Private { board, owner: fred });
+        let both = Audience::members(board, vec![ray, fred]);
         // Unpublishing hides it from public texts, not the board's.
-        assert!(public.loses(public, shared));
-        assert!(!shared.loses(public, shared));
+        assert!(public.loses(&public, &shared));
+        assert!(!shared.loses(&public, &shared));
         // Making it private hides it from everyone else's texts.
-        assert!(shared.loses(shared, freds));
-        assert!(!freds.loses(shared, freds));
+        assert!(shared.loses(&shared, &freds));
+        assert!(!freds.loses(&shared, &freds));
         // Already hidden doesn't count again.
-        assert!(!public.loses(shared, freds));
+        assert!(!public.loses(&shared, &freds));
+        // Choosing members hides it from the board's texts, not from theirs.
+        assert!(shared.loses(&shared, &both));
+        assert!(!freds.loses(&shared, &both));
+        assert!(!both.loses(&shared, &both));
+        // Taking someone off the list hides it from texts they all see.
+        assert!(both.loses(&both, &Audience::members(board, vec![fred])));
     }
 
     #[test]
     fn targets_must_be_at_least_as_visible_as_the_source() {
         let (one, two) = (id(1), id(2));
-        let (fred, ray) = (id(10), id(11));
+        let (fred, ray, maya) = (id(10), id(11), id(12));
         let public = Audience::Public;
         let board = Audience::Board(one);
         let other_board = Audience::Board(two);
         let freds = Audience::Private { board: one, owner: fred };
         let rays = Audience::Private { board: one, owner: ray };
         let freds_elsewhere = Audience::Private { board: two, owner: fred };
+        let fred_ray = Audience::members(one, vec![ray, fred]);
+        let all_three = Audience::members(one, vec![maya, fred, ray]);
+        let just_fred = Audience::members(one, vec![fred]);
+        let fred_ray_elsewhere = Audience::members(two, vec![fred, ray]);
 
         // Allowed: the same tier, or a more visible one.
-        for (from, to) in [(freds, freds), (freds, board), (freds, public), (board, board), (board, public), (public, public)] {
+        for (from, to) in [
+            (&freds, &freds),
+            (&freds, &board),
+            (&freds, &public),
+            (&board, &board),
+            (&board, &public),
+            (&public, &public),
+            (&freds, &fred_ray),
+            (&fred_ray, &fred_ray),
+            (&fred_ray, &all_three),
+            (&fred_ray, &board),
+            (&fred_ray, &public),
+            (&just_fred, &freds),
+        ] {
             assert!(from.can_reference(to), "{from:?} -> {to:?}");
         }
         // Blocked: anything that would show someone what they can't see.
         for (from, to) in [
-            (public, board),
-            (public, freds),
-            (board, freds),
-            (board, other_board),
-            (freds, rays),
-            (freds, other_board),
-            (freds, freds_elsewhere),
+            (&public, &board),
+            (&public, &freds),
+            (&board, &freds),
+            (&board, &other_board),
+            (&freds, &rays),
+            (&freds, &other_board),
+            (&freds, &freds_elsewhere),
+            (&rays, &just_fred),
+            (&all_three, &fred_ray),
+            (&fred_ray, &freds),
+            (&fred_ray, &fred_ray_elsewhere),
+            (&fred_ray, &other_board),
+            (&board, &fred_ray),
+            (&public, &fred_ray),
         ] {
             assert!(!from.can_reference(to), "{from:?} -> {to:?}");
         }
@@ -388,9 +444,13 @@ mod tests {
 
     #[test]
     fn a_spaces_row_says_its_audience() {
-        let (board, fred) = (id(1), id(10));
-        assert_eq!(Audience::of_space(board, true, None), Audience::Public);
-        assert_eq!(Audience::of_space(board, false, None), Audience::Board(board));
-        assert_eq!(Audience::of_space(board, false, Some(fred)), Audience::Private { board, owner: fred });
+        let (board, fred, ray) = (id(1), id(10), id(11));
+        assert_eq!(Audience::of_space(board, true, None, None), Audience::Public);
+        assert_eq!(Audience::of_space(board, false, None, None), Audience::Board(board));
+        assert_eq!(Audience::of_space(board, false, Some(fred), None), Audience::Private { board, owner: fred });
+        assert_eq!(
+            Audience::of_space(board, false, None, Some(vec![ray, fred, ray])),
+            Audience::Members { board, members: vec![fred, ray] },
+        );
     }
 }

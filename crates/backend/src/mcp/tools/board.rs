@@ -1,4 +1,5 @@
-//! Work items (moving, restoring), spaces (renaming, moving, trash) and custom apps' data.
+//! Work items (moving, restoring), spaces (renaming, moving, who sees them,
+//! trash) and custom apps' data.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -14,7 +15,7 @@ use crate::{
 };
 use models::{
     app::MAX_KEY,
-    space::{Space, SpaceKind},
+    space::{Space, SpaceKind, Visibility},
     work_item::{WorkItem, WorkItemState},
 };
 
@@ -64,6 +65,31 @@ Leave out `state` to reorder it within its column. To only change its state (put
                     "emoji": { "type": "string", "description": "One emoji, or \"\" for the kind's icon." },
                 }),
                 &["board_id", "space_id"],
+            )
+        },
+    },
+    Tool {
+        name: "set_space_visibility",
+        run: handler!(set_space_visibility),
+        title: "Change who sees a space",
+        description: "Changes who sees a space: `private` (only whoever added it; only they can make it so), `members` (only the board members named in `members`, by username, and you), `board` (everyone on the board) or `public` (anyone with the link: wiki, diagram, slides and study spaces only). \
+Choosing members takes the Manage spaces permission unless you added the space; the whole board takes Manage spaces; public, and leaving public, take Publish spaces. \
+Links to what's in it from texts that can then no longer see it say \"no longer visible\" to their readers.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "space_id": space_id("The space's id."),
+                    "visibility": { "type": "string", "enum": ["private", "members", "board", "public"] },
+                    "members": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "For `members`: the usernames of the board members who may see it (you're always among them).",
+                    },
+                }),
+                &["board_id", "space_id", "visibility"],
             )
         },
     },
@@ -198,6 +224,7 @@ fn space_json(ctx: &Ctx<'_>, space: &Space) -> Value {
         "title": space.title,
         "emoji": space.emoji,
         "private": space.private,
+        "visibility": space.visibility().slug(),
         "url": ctx.url(format!("/boards/{}/s/{}", space.board_id, space.id)),
     })
 }
@@ -220,6 +247,45 @@ async fn update_space(ctx: &Ctx<'_>, args: UpdateSpace) -> ToolResult {
     // Left out keeps the emoji; "" goes back to the kind's icon.
     let emoji = args.emoji.or_else(|| space.emoji.clone());
     actions::spaces::update(&ctx.actor, args.board_id, args.space_id, &title, emoji).await?;
+    let space = live_space(ctx, args.board_id, args.space_id, &SpaceKind::ALL).await?;
+    Ok(space_json(ctx, &space))
+}
+
+#[derive(Deserialize)]
+struct SetSpaceVisibility {
+    board_id: Uuid,
+    space_id: Uuid,
+    visibility: String,
+    #[serde(default)]
+    members: Vec<String>,
+}
+
+async fn set_space_visibility(ctx: &Ctx<'_>, args: SetSpaceVisibility) -> ToolResult {
+    let to = match args.visibility.as_str() {
+        "private" => Visibility::Private,
+        "board" => Visibility::Board,
+        "public" => Visibility::Public,
+        "members" => {
+            if args.members.len() > Visibility::MAX_MEMBERS {
+                return refused(format!("at most {} members", Visibility::MAX_MEMBERS));
+            }
+            let on_board = db::boards::settings(&ctx.state.db, args.board_id)
+                .await?
+                .map(|settings| settings.members)
+                .unwrap_or_default();
+            let mut members = Vec::new();
+            for name in &args.members {
+                let name = name.trim().trim_start_matches('@');
+                match on_board.iter().find(|member| member.user.username.as_deref().is_some_and(|it| it.eq_ignore_ascii_case(name))) {
+                    Some(member) => members.push(member.user.id),
+                    None => return refused(format!("{name} isn't a member of this board")),
+                }
+            }
+            Visibility::Members(members)
+        }
+        _ => return refused("`visibility` is one of private, members, board or public"),
+    };
+    actions::spaces::set_visibility(&ctx.actor, args.board_id, args.space_id, to).await?;
     let space = live_space(ctx, args.board_id, args.space_id, &SpaceKind::ALL).await?;
     Ok(space_json(ctx, &space))
 }

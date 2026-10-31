@@ -229,6 +229,27 @@
   color: var(--muted);
 }
 
-/* Who can see a space: the board, or only its creator. */
+/* Who can see a space (pages::board::visibility): only its creator,
+   chosen members, the board, or anyone with the link. */
 .space-who { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 0; padding: 0; border: 0; min-width: 0; }
 .space-who legend { padding: 0; margin-bottom: 4px; }
+.space-who-icon { flex: none; margin-top: 2px; color: var(--muted); }
+.space-who-off { color: var(--muted); }
+.space-who-off strong { color: var(--muted); }
+/* The board's members, to tick for chosen members. */
+.space-members {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 2px 0 4px 24px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.space-member { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 6px; font-weight: 400 !important; cursor: pointer; }
+.space-member:hover { background: var(--layer-hover); }
+.space-member input { width: auto; margin: 0; }
+.space-member-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.space-member-you { color: var(--muted); font-size: 12px; }

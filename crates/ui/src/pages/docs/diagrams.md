@@ -31,7 +31,7 @@ The diagram's **⋯** menu has **Rename**, **Duplicate**, **Download as SVG**, *
 
 ## Share it
 
-Make the diagrams space public (**⋯ → Settings → Public**, see [[Spaces]]) and anyone with the link can see its diagrams. To show a diagram inside a page, type **/embed** there and pick it: the page shows the drawing as it is now, and clicking its title opens it.
+Make the diagrams space public (**⋯ → Visibility → Public**, see [[Spaces]]) and anyone with the link can see its diagrams. To show a diagram inside a page, type **/embed** there and pick it: the page shows the drawing as it is now, and clicking its title opens it.
 
 ## Drawing together
 

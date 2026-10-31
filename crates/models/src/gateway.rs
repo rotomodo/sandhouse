@@ -29,6 +29,8 @@ pub enum Topic {
     Space(Uuid),
     /// A user's badge counts (inbox, unread messages); only ever your own.
     Inbox(Uuid),
+    /// A page's body: someone's edits to pull (`api::page_docs`).
+    Page(Uuid),
 }
 
 /// What the client says.

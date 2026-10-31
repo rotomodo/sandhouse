@@ -181,7 +181,8 @@ themselves share one trash. To give a new kind of thing one:
    for the new table's queries.
 3. Write its `trashed` list by hand: it joins the space, to leave out
    things whose space is in the trash or private to someone else.
-4. Add a `Holder` variant and arm to `db::spaces::private_to`.
+4. Add a `Holder` variant and arm to `db::spaces::space_of` (which
+   `db::spaces::sight` uses).
 5. Test it with the shared trash tests: see [Testing](testing.md#the-trash).
 6. List it on the trash page (`crates/ui/src/pages/board/trash.rs`): a
    `TrashTarget` arm (its restore and delete calls), a `TrashEntry`

@@ -120,6 +120,9 @@ url = "2.5.8"
 # New ids for shapes and arrows made in the browser (models::diagram), from
 # the browser's random numbers ("js").
 uuid = { version = "1.26.1", features = ["serde", "v4", "js"] }
+# Editing a page together (models::collab): the Yjs CRDT, the same code in
+# the browser, the apps and the server.
+yrs = "0.26.0"
 
 # Browser only: timers for polling (new messages, badges).
 gloo-timers = { version = "0.3.0", features = ["futures"] }

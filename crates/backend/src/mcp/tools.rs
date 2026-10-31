@@ -42,7 +42,7 @@ use models::{
 };
 use crate::{
     actions::{self, ActionError, Actor, Need},
-    db::{self, api_tokens::Bearer, spaces::Holder},
+    db::{self, api_tokens::Bearer, spaces::{Holder, Sight}},
     state::AppState,
 };
 
@@ -706,6 +706,7 @@ async fn get_board(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
             "kind": space.kind.slug(),
             "title": space.title,
             "private": space.private,
+            "visibility": space.visibility().slug(),
             "contents": space.summary(),
         })).collect::<Vec<_>>(),
         "members": members.iter().map(|member| json!({
@@ -748,7 +749,9 @@ async fn create_space(ctx: &Ctx<'_>, args: CreateSpace) -> ToolResult {
 /// A live (not trashed) space of the board, of one of `kinds`.
 async fn live_space(ctx: &Ctx<'_>, board: Uuid, space: Uuid, kinds: &[SpaceKind]) -> Result<Space, ToolError> {
     match db::spaces::find(&ctx.state.db, board, space).await? {
-        Some((space, _)) if space.private && space.created_by != Some(ctx.user()) => refused("no such space on this board"),
+        Some(_) if ctx.actor.sight(board, Holder::Space(space)).await? == Sight::Hidden => {
+            refused("no such space on this board")
+        }
         Some((space, None)) if kinds.contains(&space.kind) => Ok(space),
         Some((_, Some(_))) => refused("that space is in the trash"),
         Some((space, None)) => refused(format!(

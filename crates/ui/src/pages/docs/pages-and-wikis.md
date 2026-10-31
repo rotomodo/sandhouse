@@ -24,11 +24,13 @@ Each page's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move
 
 ## Edit together
 
-Several people can edit a page at once without losing each other's work. A page you have open takes in others' changes every few seconds. When you're typing in a block, they wait until you click out of it. If someone saved just before you, your changes and theirs are put together, and the page says **Saved, with others' changes**. If you both changed the same lines, both versions are kept, one after the other, so you can choose what stays. What each of you wrote is in the page's history either way.
+Several people can edit a page at once, even the same line, without losing each other's work. What you type goes out as you type, and others' typing shows up in your page as they make it. When you're typing in a block, their changes to it wait until you click out of it, and then everyone's words are there. What each of you wrote is in the page's history.
+
+If you lose your connection, keep typing: the page says your changes are saved on this device, and sends them when it's back. Close the tab before then and they go the next time you open the page on that device.
 
 ## Who sees a link
 
-A link or embed only ever shows what everyone who can read the page could already open. So you can link to things that are at least as visible as the page you're writing: a page in a private space can link to your own private pages, the board's, and anything public; a page the whole board sees can link to the board's and anything public; a public wiki only to what's public, from any board. **/link** and **/embed** only offer what fits. If something you linked to is later moved to the trash, deleted or made private, the link says **No longer visible** instead of its title. Before you make a space private or stop it being public, its settings say how many pages link to what's in it and would show that.
+A link or embed only ever shows what everyone who can read the page could already open. So you can link to things that are at least as visible as the page you're writing: a page in a private space can link to your own private pages, the board's, and anything public; a page in a space for chosen members can link to spaces those members can all see (the board's, a space whose members include all of them) and anything public; a page the whole board sees can link to the board's and anything public; a public wiki only to what's public, from any board. **/link** and **/embed** only offer what fits. If something you linked to is later moved to the trash, deleted, or hidden from some of the page's readers, the link says **No longer visible** instead of its title. Before you change who sees a space, its settings say how many pages link to what's in it and would show that.
 
 Flash cards can have links and embeds too: **/link** and **/embed** work when you write a card.
 
@@ -53,6 +55,6 @@ A link to a page that doesn't exist yet shows as missing until someone writes th
 
 ## Make a wiki public
 
-Open the wiki's **⋯ → Settings** and tick **Public**. Anyone with the link can then read it, signed in or not, and search engines can find it. Only the board's members can edit it. Use **⋯ → Copy public link** to share it.
+Open the wiki's **⋯ → Visibility** and choose **Public**. Anyone with the link can then read it, signed in or not, and search engines can find it. Only the board's members can edit it. Use **⋯ → Copy public link** to share it.
 
 Publishing needs the **Publish spaces** permission (admins and the owner, by default). Diagrams, slides and study spaces can be public too; plain pages and todo boards can't. See [[Spaces]].

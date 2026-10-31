@@ -1,22 +1,23 @@
 //! A board's project spaces: add one, rename it or change its icon, put
-//! them in order, make one public (`SpaceKind::can_be_public`), make one private or share it, and
-//! trash, restore or delete one. Adding and changing take
-//! `Permission::Spaces`; the trash, `Delete`; publishing, `Publish`.
+//! them in order, change who sees it (`Visibility`: private, chosen
+//! members, the board, public), and trash, restore or delete one. Adding
+//! and changing take `Permission::Spaces`; the trash, `Delete`;
+//! publishing, `Publish`.
 //!
 //! A private space is its creator's alone (`Space::private`): any member
 //! can add one, and does what they like with it whatever their role;
-//! nobody else sees it (`boards::ensure_in`). Only the creator makes a
-//! shared space private; sharing one takes `Spaces`, as adding a shared
-//! one does. What's in each is in `pages`, `work_items` and
+//! nobody else sees it (`boards::ensure_in`). A members-only one is its
+//! members' (`Space::members`), who do what their roles allow in it.
+//! What's in each is in `pages`, `work_items` and
 //! `study`; the list comes with the side panel (`boards::board_nav`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::space::{PublicWiki, Space, SpaceKind, TrashedSpace};
+use models::space::{PublicWiki, Space, SpaceKind, TrashedSpace, Visibility};
 
 #[cfg(feature = "server")]
-use crate::boards::{ensure_can, ensure_in, ensure_member};
+use crate::boards::{ensure_in, ensure_member};
 #[cfg(feature = "server")]
 use models::board::Permission;
 #[cfg(feature = "server")]
@@ -56,37 +57,31 @@ pub async fn move_space(board: Uuid, space: Uuid, before: Option<Uuid>) -> Resul
     Ok(actions::spaces::place(&Actor::app(&state, &user), board, space, before).await?)
 }
 
-/// Makes a wiki, diagram, slides or study space readable by anyone with
-/// the link (`/w/<space>`, and each thing in it at its own address), or
-/// members only again. Not a private one: share it with the board first.
+/// Changes who sees a space: only you (who added it), chosen members
+/// (you among them), the whole board, or anyone with the link (a wiki,
+/// diagram, slides or study space: `/w/<space>`, and each thing in it at
+/// its own address). Returns it as set. The rules are
+/// `actions::spaces::set_visibility`'s.
+#[post("/api/boards/{board}/spaces/{space}/visibility", user: BoardUser, state: Extension<AppState>)]
+pub async fn set_space_visibility(board: Uuid, space: Uuid, to: Visibility) -> Result<Visibility, HttpError> {
+    Ok(actions::spaces::set_visibility(&Actor::app(&state, &user), board, space, to).await?)
+}
+
+/// Public or the board's: `set_space_visibility`, as the apps before it
+/// asked.
 #[post("/api/boards/{board}/spaces/{space}/public", user: BoardUser, state: Extension<AppState>)]
 pub async fn set_space_public(board: Uuid, space: Uuid, public: bool) -> Result<(), HttpError> {
-    ensure_can(&state, board, user.0.id, Permission::Publish).await?;
-    ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
-    db::spaces::set_public(&state.db, board, space, public)
-        .await
-        .found_or("no such space that can be public, or it's in the trash or private")?;
-    tracing::info!(board = %board, space = %space, public, "changed who can read a space");
+    let to = if public { Visibility::Public } else { Visibility::Board };
+    actions::spaces::set_visibility(&Actor::app(&state, &user), board, space, to).await?;
     Ok(())
 }
 
-/// Makes a space private to you, who created it (a public wiki stops being
-/// public), or shares your private space with the board, which takes
-/// `Permission::Spaces`.
+/// Private or the board's: `set_space_visibility`, as the apps before it
+/// asked.
 #[post("/api/boards/{board}/spaces/{space}/private", user: BoardUser, state: Extension<AppState>)]
 pub async fn set_space_private(board: Uuid, space: Uuid, private: bool) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
-    if !private {
-        ensure_can(&state, board, user.0.id, Permission::Spaces).await?;
-    }
-    let set = db::spaces::set_private(&state.db, board, space, user.0.id, private).await.or_internal()?;
-    let refusal = if private {
-        "only whoever added a space can make it private, and it can't be in the trash or private already"
-    } else {
-        "no such private space of yours, or it's in the trash"
-    };
-    set.or_bad_request(refusal)?;
-    tracing::info!(board = %board, space = %space, private, "changed who can see a space");
+    let to = if private { Visibility::Private } else { Visibility::Board };
+    actions::spaces::set_visibility(&Actor::app(&state, &user), board, space, to).await?;
     Ok(())
 }
 

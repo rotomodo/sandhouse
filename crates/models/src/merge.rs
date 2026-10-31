@@ -113,7 +113,7 @@ pub fn merge_text(base: &str, mine: &str, theirs: &str) -> MergedText {
 /// longest common subsequence once the shared start and end are set
 /// aside. Past `MAX_CELLS` the middle is left unmatched, so a merge treats
 /// it as one change rather than taking long.
-fn matches(a: &[&str], b: &[&str]) -> Vec<Option<usize>> {
+pub(crate) fn matches(a: &[&str], b: &[&str]) -> Vec<Option<usize>> {
     const MAX_CELLS: usize = 1_000_000;
     let mut found = vec![None; a.len()];
     let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();

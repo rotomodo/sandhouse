@@ -19,7 +19,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        Avatar, Brand, Dropdown, DropdownLink, DropdownSeparator, PostForm,
+        Avatar, Brand, Dropdown, DropdownLink, DropdownSeparator, NewBoardLink, PostForm,
         icon::{self, Icon},
     },
     pages::try_use_inbox,
@@ -93,7 +93,7 @@ pub fn BoardBar(children: Element) -> Element {
 fn AccountMenu() -> Element {
     rsx! {
         nav { class: "nav-account",
-            Link { class: "button button-primary", to: "/post", "Post" }
+            NewBoardLink { class: "button button-primary", "Create board" }
             AccountLinks {}
         }
     }

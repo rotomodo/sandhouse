@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE page_docs SET snapshot = $2, folded = $3 WHERE page_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6691c816e2d710f7f3fd1ca8751bf698f9c61d253ddf5142524ff13fff4a9177"
+}

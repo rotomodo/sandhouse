@@ -1,0 +1,92 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.kind AS \"kind: SpaceKind\", s.title, s.emoji, s.trashed_at AS \"trashed_at!\",\n                  s.private_to IS NOT NULL AS \"private!\", s.members_only,\n                  u.id AS \"u_id?\", u.username AS \"u_username?\", u.avatar_url AS u_avatar_url\n           FROM spaces s\n           LEFT JOIN users u ON u.id = s.trashed_by\n           WHERE s.board_id = $1 AND s.trashed_at IS NOT NULL AND space_visible(s.id, s.private_to, s.members_only, $2)\n           ORDER BY s.trashed_at DESC, s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind: SpaceKind",
+        "type_info": {
+          "Custom": {
+            "name": "space_kind",
+            "kind": {
+              "Enum": [
+                "pages",
+                "todo",
+                "wiki",
+                "study",
+                "diagram",
+                "slides",
+                "app"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "emoji",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "trashed_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "private!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "members_only",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "u_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "u_username?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "u_avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "0f4adbcf3b5706bc1f7800883353a0548e515acc04d8de505879244b785196f3"
+}

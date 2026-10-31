@@ -59,16 +59,34 @@ Things to keep true:
   it again takes `Permission::Spaces`. A private space can't be a public
   wiki (a `CHECK`). Deleting the account deletes their private spaces
   (`ON DELETE CASCADE`); leaving the board keeps them, hidden.
+- **Members-only spaces are their members'.** Between private and the
+  whole board: `spaces.members_only`, with the members in
+  `space_members` (`Space::members`, `Visibility::Members`). Members on the
+  list do what their role allows in it, as in a shared space. Whoever sets
+  the list is always on it, and only the board's members go on it; leaving
+  the board takes you off (a trigger). It can't be public either (a
+  `CHECK`).
+- **Changing who sees a space** is one action,
+  `actions::spaces::set_visibility` (`api::spaces::set_space_visibility`,
+  MCP's `set_space_visibility`), from any level to any other: private
+  takes being its creator; chosen members, being its creator or `Spaces`;
+  the whole board, `Spaces`; public, `Publish` (and `Spaces` from private
+  or members only); leaving public, `Publish`. It clears inbox notices
+  about its work items for whoever can't see it now. In the app it's every
+  space's ⋯ → Visibility (`pages/board/visibility.rs`), and the space's
+  settings.
+
   Everything that reaches into a space goes through one check:
   - **Server:** `api::boards::ensure_in(&state, board, user, Holder::X(id),
     Some(Permission::Y))` in place of `ensure_can`/`ensure_member`. It
-    finds the holding space (`db::spaces::private_to`) and answers 404 for
-    someone else's private space, lets the owner do anything in their own,
-    and otherwise checks the permission (`None` for reads). MCP tools use
+    finds how they see the holding space (`db::spaces::sight`: shared,
+    their own, on its list, or hidden) and answers 404 for one they can't
+    see, lets the owner do anything in their own private space, and
+    otherwise checks the permission (`None` for reads). MCP tools use
     `Ctx::within` the same way.
   - **Lists across a board** (side panel, search, the trash, inbox
-    notices) take the viewer and filter
-    `(s.private_to IS NULL OR s.private_to = $viewer)`.
+    notices) take the viewer and filter with the database's
+    `space_visible(s.id, s.private_to, s.members_only, $viewer)`.
   - **UI:** `use_board().can_in(space, Permission::X)` rather than `can`
     for anything inside a space.
 

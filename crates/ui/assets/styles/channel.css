@@ -280,3 +280,6 @@
   .vc-stage { padding: 24px 12px 32px; }
   .vc-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
 }
+
+/* A private channel's member count, for those who can't change it. */
+.ch-members { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }

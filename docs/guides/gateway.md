@@ -39,7 +39,9 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
   The client sends `Subscribe { topics }` (the whole set, at most
   `MAX_TOPICS`) and pings every `PING_SECS`. Each topic is checked when
   subscribed to, the way reading it would be (`backend::gateway::allowed`):
-  members only, not someone else's private space, only your own badges.
+  members only, not a space or channel you can't see (someone else's
+  private space, a members-only space or channel or a chat you're not
+  on), only your own badges.
 - **Pages still poll, slowly** (`SAFETY_POLL_MS`) while connected, and at
   their old pace while not, so a page works the same with no gateway at
   all. The board's nav keeps its 10-second pace either way: fetching it is

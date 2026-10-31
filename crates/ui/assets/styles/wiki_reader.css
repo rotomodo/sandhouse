@@ -3,20 +3,20 @@
 
    The reader lays out by the width it has, not the window's (it sits next
    to the board's side panel): one column with the contents folded up above
-   the page; from 760px the wiki's pages down the left; from 1080px "On this
-   page" down the right too. */
+   the page; from 760px the wiki's pages down the left; from 1240px "On this
+   page" down the right too. The page itself is up to 900px wide. */
 
 /* ---- The reader ---- */
 
 .wr { container-type: inline-size; --wr-sticky: 16px; }
-.wr-grid { max-width: 760px; margin: 0 auto; padding: 32px 24px 96px; }
+.wr-grid { max-width: 948px; margin: 0 auto; padding: 32px 24px 96px; }
 .wr-article { min-width: 0; }
 .wr-side { display: none; }
 
 @container (min-width: 760px) {
   .wr-grid {
     display: grid;
-    grid-template-columns: 200px minmax(0, 720px);
+    grid-template-columns: 200px minmax(0, 900px);
     justify-content: center;
     gap: 40px;
     max-width: none;
@@ -25,8 +25,8 @@
   .wr-fold-nav { display: none; }
   .wr-fold-nav-only { display: none; }
 }
-@container (min-width: 1080px) {
-  .wr-has-toc { grid-template-columns: 200px minmax(0, 720px) 180px; }
+@container (min-width: 1240px) {
+  .wr-has-toc { grid-template-columns: 200px minmax(0, 900px) 180px; }
   .wr-side-toc { display: block; }
   .wr-fold { display: none; }
 }

@@ -1,10 +1,9 @@
 //! Making a project space, and changing one: a dialog with the kinds to
-//! pick from (new spaces only), a title, and an emoji to show in place of
-//! the kind's icon. Who sees it: the whole board, or (private) only whoever
-//! made it; any member can make a private one, only the creator can make a
-//! shared one private, and sharing takes `Permission::Spaces`. For a wiki,
-//! whether it's public; for editors, a way to the trash. Opened from the overview's + tile, the side panel's +, and a
-//! space's ⋯ menu (`SpaceActions`).
+//! pick from (new spaces only), a title, an emoji to show in place of the
+//! kind's icon, and who sees it (`visibility::VisibilityChoice`); for
+//! editors, a way to the trash. Opened from the overview's + tile, the
+//! side panel's +, and a space's ⋯ menu (`SpaceActions`), which also
+//! changes who sees it on its own.
 //!
 //! It's a `popover`, like the footer's contact form: drawn above the page,
 //! closed by Esc or a click outside. There's one per board, told what it's
@@ -13,15 +12,20 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{BoardCtx, space::{SpaceIcon, space_route}, use_board};
+use super::{
+    BoardCtx,
+    space::{SpaceIcon, space_route},
+    use_board,
+    visibility::{self, VisibilityChoice, level_icon, levels, why_not},
+};
 use models::{
     board::Permission,
-    space::{EMOJI_CHOICES, Space, SpaceKind, clean_emoji},
+    space::{EMOJI_CHOICES, Space, SpaceKind, Visibility, clean_emoji},
 };
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownSeparator, ErrorLine, PopoverDialog,
+        Dropdown, DropdownAction, DropdownItem, DropdownSeparator, ErrorLine, PopoverDialog,
         icon::{self, Icon},
         popover,
     },
@@ -92,19 +96,14 @@ fn SpaceForm(space: Option<Space>) -> Element {
         None => default_title(SpaceKind::Pages),
     });
     let mut emoji = use_signal(|| space.as_ref().and_then(|space| space.emoji.clone()));
-    let mut public = use_signal(|| space.as_ref().is_some_and(|space| space.is_public));
-    // Whether only its creator sees it. A new one starts private for members
-    // whose role can't add shared spaces, since that's all they can add.
+    // Who sees it. A new one starts private for members whose role can't
+    // add shared spaces, since that's all they can add.
     let can_share = ctx.can(Permission::Spaces);
-    let mut private = use_signal(|| space.as_ref().map_or(!can_share, |space| space.private));
-    let me = use_me().map(|me| me.id);
-    // Who can change it: the creator, to make it private; with the role for
-    // it, to share their private one.
-    let can_set_private = match &space {
-        None => true,
-        Some(space) if space.private => can_share,
-        Some(space) => space.created_by.is_some() && space.created_by == me,
-    };
+    let choice = use_signal(|| match &space {
+        Some(space) => space.visibility(),
+        None if can_share => Visibility::Board,
+        None => Visibility::Private,
+    });
     let mut picking = use_signal(|| false);
     let mut typed = use_signal(String::new);
     let mut busy = use_signal(|| false);
@@ -127,33 +126,38 @@ fn SpaceForm(space: Option<Space>) -> Element {
             error.set(None);
             let editing = editing.clone();
             spawn(async move {
+                let to = choice();
                 let result = match &editing {
-                    None => match api::spaces::create_space(board, kind(), name, emoji(), private()).await {
-                        Ok(created) => {
-                            let mut nav = ctx.nav;
-                            nav.write().spaces.push(created.clone());
-                            close();
-                            navigator().push(space_route(&created));
-                            Ok(())
+                    None => {
+                        // Made shared or private; anything else after.
+                        let shared = matches!(to, Visibility::Board | Visibility::Public);
+                        match api::spaces::create_space(board, kind(), name, emoji(), !shared).await {
+                            Ok(created) => {
+                                let mut result = Ok(());
+                                if !matches!(to, Visibility::Board | Visibility::Private) {
+                                    result = api::spaces::set_space_visibility(board, created.id, to).await.map(|_| ());
+                                }
+                                ctx.fetch_nav().await;
+                                close();
+                                navigator().push(space_route(&created));
+                                result
+                            }
+                            Err(err) => Err(err),
                         }
-                        Err(err) => Err(err),
-                    },
+                    }
                     Some(space) => {
-                        let private = private();
-                        // Made private first and shared last, so that in
-                        // between it's theirs and they may rename it.
+                        let changed = to != space.visibility();
+                        // Made private first, so that in between it's theirs
+                        // and they may rename it; anything else last.
                         let mut result = Ok(());
-                        if private && !space.private {
-                            result = api::spaces::set_space_private(board, space.id, true).await;
+                        if changed && to == Visibility::Private {
+                            result = api::spaces::set_space_visibility(board, space.id, to.clone()).await.map(|_| ());
                         }
                         if result.is_ok() && (name != space.title || emoji() != space.emoji) {
                             result = api::spaces::update_space(board, space.id, name, emoji()).await;
                         }
-                        if result.is_ok() && !private && public() != space.is_public {
-                            result = api::spaces::set_space_public(board, space.id, public()).await;
-                        }
-                        if result.is_ok() && !private && space.private {
-                            result = api::spaces::set_space_private(board, space.id, false).await;
+                        if result.is_ok() && changed && to != Visibility::Private {
+                            result = api::spaces::set_space_visibility(board, space.id, to).await.map(|_| ());
                         }
                         if result.is_ok() {
                             ctx.fetch_nav().await;
@@ -208,37 +212,10 @@ fn SpaceForm(space: Option<Space>) -> Element {
         emoji: emoji(),
         is_public: false,
         private: false,
+        members: None,
         created_by: None,
         count: 0,
     };
-    let can_be_public = editing.as_ref().is_some_and(|space| space.kind.can_be_public());
-    let public_link = editing.as_ref().map(|space| Route::PublicWiki { space: space.id }.to_string());
-    let what_public = match editing.as_ref().map(|space| space.kind) {
-        Some(SpaceKind::Diagram) => "see its diagrams",
-        Some(SpaceKind::Slides) => "see its presentations",
-        Some(SpaceKind::Study) => "see its decks and notes, and flip through the cards",
-        _ => "read it",
-    };
-    // What the change picked would hide, before it's saved: links and
-    // embeds elsewhere of what's in it that would stop showing.
-    let change = editing.as_ref().and_then(|space| {
-        if private() && !space.private {
-            Some(api::items::VisibilityChange::MakePrivate)
-        } else if space.is_public && (!public() || private()) {
-            Some(api::items::VisibilityChange::Unpublish)
-        } else {
-            None
-        }
-    });
-    let editing_id = editing.as_ref().map(|space| space.id);
-    let hidden = use_resource(use_reactive!(|(change, editing_id)| async move {
-        match (change, editing_id) {
-            (Some(change), Some(space)) => api::items::hidden_links(board, space, change).await.ok(),
-            _ => None,
-        }
-    }));
-    let warning = (*hidden.read()).flatten().filter(|hidden| hidden.any()).map(hidden_text);
-
     rsx! {
         form { class: "form space-form", onsubmit: submit, novalidate: true,
             if editing.is_none() {
@@ -336,68 +313,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
                     }
                 }
             }
-            if can_set_private {
-                fieldset { class: "space-who",
-                    legend { class: "space-form-label", "Who can see it?" }
-                    label { class: "space-public",
-                        input {
-                            r#type: "radio",
-                            name: "space-who",
-                            checked: !private(),
-                            disabled: !can_share,
-                            onchange: move |_| private.set(false),
-                        }
-                        span {
-                            strong { "The whole board" }
-                            if can_share {
-                                " Every member sees it, and works in it as their role allows."
-                            } else {
-                                " Your role can't add shared spaces; someone who manages spaces can."
-                            }
-                        }
-                    }
-                    label { class: "space-public",
-                        input {
-                            r#type: "radio",
-                            name: "space-who",
-                            checked: private(),
-                            onchange: move |_| private.set(true),
-                        }
-                        span {
-                            strong { "Only me" }
-                            if editing.as_ref().is_some_and(|space| !space.private) {
-                                " Private: nobody else on the board can see it or anything in it, from the moment you save."
-                            } else {
-                                " Private: nobody else on the board can see it or anything in it. Good for your own notes."
-                            }
-                        }
-                    }
-                }
-            } else if editing.as_ref().is_some_and(|space| space.private) {
-                p { class: "form-hint", "Private: only you can see it. Your role can't share spaces with the board." }
-            }
-            if can_be_public && !private() && ctx.can(Permission::Publish) {
-                label { class: "space-public",
-                    input { r#type: "checkbox", checked: public(), onchange: move |event| public.set(event.checked()) }
-                    span {
-                        strong { "Public" }
-                        " Anyone with the link can {what_public}, signed in or not, and search engines can find it. Only the board's members can edit it."
-                    }
-                }
-                if public() {
-                    if let Some(link) = public_link {
-                        p { class: "form-hint space-public-link", "Its address: "
-                            a { href: "{link}", target: "_blank", "{link}" }
-                        }
-                    }
-                }
-            }
-            if let Some(warning) = warning {
-                p { class: "form-hint space-hidden-links", role: "status",
-                    Icon { paths: icon::ALERT, size: 14 }
-                    span { "{warning}" }
-                }
-            }
+            VisibilityChoice { space: editing.clone(), kind: kind(), choice }
             ErrorLine { error: error() }
             div { class: "contact-actions space-actions",
                 button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
@@ -421,9 +337,9 @@ fn SpaceForm(space: Option<Space>) -> Element {
     }
 }
 
-/// A space's ⋯ menu: its settings, its public link, the trash. Nothing for
-/// viewers, unless there's a public link to copy or it's theirs (to make
-/// private).
+/// A space's ⋯ menu, on every space: who sees it (Visibility, which opens
+/// to the levels, each opening `visibility::VisibilityDialog`), its
+/// settings, its public link, the trash.
 #[component]
 pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHandler<String>) -> Element {
     let ctx = use_board();
@@ -432,12 +348,11 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
     let mine = space.created_by.is_some() && space.created_by == me;
     let can_edit = ctx.can_in(space.id, Permission::Spaces) || mine;
     let can_delete = ctx.can_in(space.id, Permission::Delete);
-    if !can_edit && !can_delete && !space.is_public {
-        return rsx! {};
-    }
+    let mut showing = use_signal(|| false);
     let id = space.id;
     let title = space.title.clone();
     let settings = space.clone();
+    let current = space.visibility();
     let on_copy = move |_| {
         spawn(async move {
             if !copy_link(&Route::PublicWiki { space: id }).await {
@@ -460,7 +375,65 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
             class: "page-action",
             label: format!("Settings and more: {title}"),
             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+            // Stays open, to show the levels under it.
+            button {
+                class: "dropdown-item",
+                r#type: "button",
+                role: "menuitem",
+                "aria-expanded": showing(),
+                onclick: move |_| showing.toggle(),
+                Icon { paths: icon::EYE, size: 16 }
+                span { class: "dropdown-item-text", "Visibility" }
+                span { class: "dropdown-item-hint", "{current.label()}" }
+                Icon { paths: if showing() { icon::CHEVRON_DOWN } else { icon::CHEVRON_RIGHT }, size: 14 }
+            }
+            if showing() {
+                for level in levels(space.kind, me) {
+                    {
+                        let refused = why_not(ctx, Some(&space), space.kind, me, &level);
+                        let on = current.same_level(&level);
+                        let space = space.clone();
+                        // Chosen members start as they are, or just you.
+                        let to = match (&level, &space.members) {
+                            (Visibility::Members(_), Some(members)) => Visibility::Members(members.clone()),
+                            _ => level.clone(),
+                        };
+                        rsx! {
+                            if refused.is_some() && !on {
+                                button {
+                                    key: "{level.slug()}",
+                                    class: "dropdown-item dropdown-sub",
+                                    r#type: "button",
+                                    role: "menuitemradio",
+                                    "aria-checked": "false",
+                                    disabled: true,
+                                    title: refused,
+                                    Icon { paths: level_icon(&level), size: 16 }
+                                    span { class: "dropdown-item-text", "{level.label()}" }
+                                }
+                            } else {
+                                DropdownItem {
+                                    key: "{level.slug()}",
+                                    selected: on,
+                                    onclick: move |_| {
+                                        // The same level again is nothing to change,
+                                        // but a list to pick again.
+                                        if !on || matches!(to, Visibility::Members(_)) {
+                                            visibility::open(ctx, space.clone(), to.clone());
+                                        }
+                                    },
+                                    span { class: "dropdown-sub-icon", Icon { paths: level_icon(&level), size: 16 } }
+                                    span { class: "dropdown-item-text",
+                                        if on && matches!(level, Visibility::Members(_)) { "Chosen members…" } else { "{level.label()}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if can_edit {
+                DropdownSeparator {}
                 DropdownAction { onclick: move |_| open(ctx, Some(settings.clone())),
                     Icon { paths: icon::PENCIL, size: 16 }
                     span { class: "dropdown-item-text", "Settings" }
@@ -481,21 +454,6 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
             }
         }
     }
-}
-
-/// What the settings say a change would hide.
-fn hidden_text(hidden: models::item::HiddenLinks) -> String {
-    let count = |n: i64, where_: &str| match n {
-        1 => format!("1 page or other text {where_}"),
-        n => format!("{n} pages or other texts {where_}"),
-    };
-    let texts = match (hidden.here, hidden.elsewhere) {
-        (here, 0) => count(here, "on this board"),
-        (0, elsewhere) => count(elsewhere, "on other boards"),
-        (here, elsewhere) => format!("{} and {elsewhere} on other boards", count(here, "on this board")),
-    };
-    let verb = if hidden.here + hidden.elsewhere == 1 { "links to or embeds" } else { "link to or embed" };
-    format!("{texts} {verb} what's in it. Once you save, they'll say \"No longer visible\" instead.")
 }
 
 /// Errors read as lowercase phrases; on their own in the form, they start

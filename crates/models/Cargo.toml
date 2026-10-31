@@ -14,11 +14,13 @@ publish = false
 server = ["dep:sqlx", "dep:serde_json"]
 
 [dependencies]
+base64.workspace = true
 chrono.workspace = true
 pulldown-cmark.workspace = true
 serde.workspace = true
 url.workspace = true
 uuid.workspace = true
+yrs.workspace = true
 
 serde_json = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true }

@@ -78,7 +78,8 @@ async fn the_nav_hears_of_renames_but_not_of_page_bodies_or_heartbeats(pool: PgP
 
     assert!(pages::save(&pool, board, page, maya.id, "Ideas", "Ice world, lava world.").await.unwrap());
     assert!(channels::voice_heartbeat(&pool, lounge, maya.id, false).await.unwrap());
-    assert_eq!(heard(&mut listener).await, HashSet::new(), "nothing the nav shows changed");
+    // Only the page's own editors hear of its body (to pull its edits).
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Page(page)]), "nothing the nav shows changed");
 
     assert!(pages::rename(&pool, board, page, maya.id, "Level ideas").await.unwrap());
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));

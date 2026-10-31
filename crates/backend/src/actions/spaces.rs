@@ -1,14 +1,15 @@
 //! A board's project spaces (`api::spaces`, MCP's `create_space`,
-//! `update_space`, `move_space`, `trash_space` and `restore_space`).
-//! Changing one takes `Permission::Spaces`, the trash `Delete`; in your own
-//! private space, your role doesn't limit you.
+//! `update_space`, `move_space`, `set_space_visibility`, `trash_space` and
+//! `restore_space`). Changing one takes `Permission::Spaces`, the trash
+//! `Delete`; in your own private space, your role doesn't limit you. Who
+//! sees one is `set_visibility`'s, with rules of its own.
 
 use uuid::Uuid;
 
 use super::{Actor, ActionResult, Found, Need, invalid};
 use models::{
     board::Permission,
-    space::{Space, SpaceKind, clean_emoji},
+    space::{Space, SpaceKind, Visibility, clean_emoji},
 };
 use crate::db::{self, spaces::Holder};
 
@@ -48,6 +49,75 @@ pub async fn update(
     db::spaces::update(&actor.state.db, board, space, &title, emoji.as_deref())
         .await?
         .found(actor.say("no such space, or it's in the trash", "that space is gone or in the trash"))
+}
+
+/// Changes who sees a space (`Visibility`), from wherever it is now:
+/// - private: only whoever added it may, as it hides it from everyone else;
+/// - chosen members: whoever added it, or anyone with `Permission::Spaces`.
+///   Whoever chooses is always on the list, and only the board's members
+///   go on it (others are left off);
+/// - the whole board: `Spaces`, as for adding a shared space;
+/// - public: `Publish`, for a kind that can be (`SpaceKind::can_be_public`),
+///   and `Spaces` too from private or chosen members.
+///
+/// Leaving public (for any other) takes `Publish` as well. The same level
+/// again is nothing to do, except a new list of members.
+pub async fn set_visibility(actor: &Actor<'_>, board: Uuid, space: Uuid, to: Visibility) -> ActionResult<Visibility> {
+    let access = actor.within(board, Holder::Space(space), Need::Read).await?;
+    let db = &actor.state.db;
+    let gone = || actor.say("no such space, or it's in the trash", "that space is gone or in the trash");
+    let Some((found, None)) = db::spaces::find(db, board, space).await? else {
+        return Err(super::ActionError::NotFound(gone()));
+    };
+    let was = found.visibility();
+    let to = match to {
+        Visibility::Members(mut members) => {
+            if members.len() > Visibility::MAX_MEMBERS {
+                return Err(invalid(format!("a space can have at most {} chosen members", Visibility::MAX_MEMBERS)));
+            }
+            members.push(actor.user);
+            members.sort_unstable();
+            members.dedup();
+            Visibility::Members(members)
+        }
+        to => to,
+    };
+    if was == to {
+        return Ok(to);
+    }
+    let creator = found.created_by == Some(actor.user);
+    let mut needs = Vec::new();
+    if was == Visibility::Public {
+        needs.push(Permission::Publish);
+    }
+    match &to {
+        Visibility::Private if !creator => {
+            return Err(super::ActionError::Forbidden(
+                "only whoever added a space can make it private".into(),
+            ));
+        }
+        Visibility::Private => {}
+        Visibility::Members(_) if !creator => needs.push(Permission::Spaces),
+        Visibility::Members(_) => {}
+        Visibility::Board => needs.push(Permission::Spaces),
+        Visibility::Public => {
+            if !found.kind.can_be_public() {
+                return Err(invalid(format!("{} spaces can't be public", found.kind.label())));
+            }
+            needs.push(Permission::Publish);
+            if matches!(was, Visibility::Private | Visibility::Members(_)) {
+                needs.push(Permission::Spaces);
+            }
+        }
+    }
+    // A change through MCP is a change, even with nothing else to check.
+    actor.allow(access.clone(), Need::Write(Permission::Spaces), true)?;
+    for need in needs {
+        actor.allow(access.clone(), Need::Write(need), false)?;
+    }
+    db::spaces::set_visibility(db, board, space, &to, actor.user).await?.found(gone())?;
+    tracing::info!(board = %board, space = %space, visibility = to.label(), "changed who can see a space");
+    Ok(to)
 }
 
 /// Moves a space just before space `before`, or last.

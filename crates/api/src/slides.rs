@@ -125,14 +125,17 @@ pub async fn upload_slide_image(board: Uuid, presentation: Uuid, file: FileStrea
 }
 
 /// What's being presented live on the board right now that you can see:
-/// not presentations in someone else's private space.
+/// not presentations in someone else's private space, or a members-only
+/// one you're not on.
 #[get("/api/boards/{board}/presenting", user: BoardUser, state: Extension<AppState>)]
 pub async fn live_presentations(board: Uuid) -> Result<Vec<LiveSession>, HttpError> {
     ensure_member(&state, board, user.0.id).await?;
     let mut visible = Vec::new();
     for session in state.presenting.live(board) {
-        let owner = db::spaces::private_to(&state.db, board, Holder::Presentation(session.presentation)).await.or_internal()?;
-        if owner.is_none_or(|owner| owner == user.0.id) {
+        let sight = db::spaces::sight(&state.db, board, Holder::Presentation(session.presentation), user.0.id)
+            .await
+            .or_internal()?;
+        if sight != db::spaces::Sight::Hidden {
             visible.push(session);
         }
     }

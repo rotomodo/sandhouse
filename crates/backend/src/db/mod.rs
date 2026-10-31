@@ -23,6 +23,7 @@ pub mod items;
 pub mod link_sites;
 pub mod meetings;
 pub mod oauth;
+pub mod page_docs;
 pub mod pages;
 pub mod people;
 pub mod password_resets;

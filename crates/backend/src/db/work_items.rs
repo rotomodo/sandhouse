@@ -275,7 +275,7 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
            JOIN spaces s ON s.id = w.space_id
            LEFT JOIN users u ON u.id = w.trashed_by
            WHERE w.board_id = $1 AND w.trashed_at IS NOT NULL AND s.trashed_at IS NULL
-             AND (s.private_to IS NULL OR s.private_to = $2)
+             AND space_visible(s.id, s.private_to, s.members_only, $2)
            ORDER BY w.trashed_at DESC, w.number DESC"#,
         board,
         viewer,
@@ -321,7 +321,7 @@ pub async fn search(db: &PgPool, board: Uuid, viewer: Uuid, text: &str, limit: i
            FROM work_items w JOIN spaces s ON s.id = w.space_id
            WHERE w.board_id = $1 AND w.trashed_at IS NULL AND s.trashed_at IS NULL
              AND (w.title ILIKE $2 OR w.description ILIKE $2)
-             AND (s.private_to IS NULL OR s.private_to = $4)
+             AND space_visible(s.id, s.private_to, s.members_only, $4)
            ORDER BY w.number DESC
            LIMIT $3"#,
         board,

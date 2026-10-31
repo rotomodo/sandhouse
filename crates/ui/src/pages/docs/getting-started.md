@@ -30,7 +30,7 @@ You don't need an account to start a board. If you aren't signed in, the board i
 
 ## Stay in touch
 
-- **Messages** are one-to-one. People who aren't your friends can send you one message, which waits in **Requests** until you accept or reply.
+- **Messages** are one-to-one, with anyone. For a group chat with people on a board, start one under **Chats** in its side panel (see [[Boards]]). People who aren't your friends can send you one message, which waits in **Requests** until you accept or reply.
 - **Friends**: send a request from someone's profile or from Discover's People.
 - **Inbox** collects requests to join your boards, invites, new work items, meetings and busy channels. You can answer join requests and invites right there.
 

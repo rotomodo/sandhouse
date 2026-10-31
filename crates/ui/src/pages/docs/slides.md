@@ -41,7 +41,7 @@ The presentation's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and
 
 ## Share it
 
-Make the slides space public (**⋯ → Settings → Public**, see [[Spaces]]) and anyone with the link can page through its presentations, with the arrow keys or the buttons. **/embed** in a page shows a presentation's first slide there.
+Make the slides space public (**⋯ → Visibility → Public**, see [[Spaces]]) and anyone with the link can page through its presentations, with the arrow keys or the buttons. **/embed** in a page shows a presentation's first slide there.
 
 ## With an AI assistant
 

@@ -7,7 +7,10 @@ use models::{
     slides::{Saved, Slide, SlideDoc, SlideLayout, SlideTheme},
     space::SpaceKind,
 };
-use backend::db::{boards, presentations, spaces, spaces::Holder};
+use backend::db::{
+    boards, presentations, spaces,
+    spaces::{Holder, Sight},
+};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{space_of, trash::{Kind, new_space, trash_contract}, user, ANYONE};
@@ -144,15 +147,17 @@ async fn presentations_copy_rename_and_stay_put_in_the_trash(pool: PgPool) {
 #[sqlx::test]
 async fn a_private_spaces_presentations_are_its_owners(pool: PgPool) {
     let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Platform team").await.unwrap();
     let shared = new_space(&pool, board, SpaceKind::Slides, maya.id, false).await;
     let private = new_space(&pool, board, SpaceKind::Slides, maya.id, true).await;
     let open = presentations::create(&pool, board, shared, maya.id, "Team", &deck()).await.unwrap().unwrap();
     let mine = presentations::create(&pool, board, private, maya.id, "Draft", &deck()).await.unwrap().unwrap();
 
-    assert_eq!(spaces::private_to(&pool, board, Holder::Presentation(open)).await.unwrap(), None);
-    assert_eq!(spaces::private_to(&pool, board, Holder::Presentation(mine)).await.unwrap(), Some(maya.id));
+    assert_eq!(spaces::sight(&pool, board, Holder::Presentation(open), jonah.id).await.unwrap(), Sight::Shared);
+    assert_eq!(spaces::sight(&pool, board, Holder::Presentation(mine), maya.id).await.unwrap(), Sight::Own);
+    assert_eq!(spaces::sight(&pool, board, Holder::Presentation(mine), jonah.id).await.unwrap(), Sight::Hidden);
     // Not on this board: nobody's, and so nothing to find either.
     let other = boards::create(&pool, maya.id, "Other").await.unwrap();
-    assert_eq!(spaces::private_to(&pool, other, Holder::Presentation(mine)).await.unwrap(), None);
+    assert_eq!(spaces::sight(&pool, other, Holder::Presentation(mine), jonah.id).await.unwrap(), Sight::Shared);
 }

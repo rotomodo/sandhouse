@@ -31,9 +31,10 @@ The board's front page shows who started it, its members, a **Chat** card, and a
 
 ## Channels
 
-The side panel lists **Text channels** and **Voice channels**. Adding or deleting channels needs the **Manage channels** permission.
+The side panel lists **Text channels**, **Chats** and **Voice channels**. Adding or deleting channels needs the **Manage channels** permission.
 
-- **Text channels**: Enter sends, and Shift+Enter starts a new line.
+- **Text channels**: Enter sends, and Shift+Enter starts a new line. When you add one, choose **Whole board** or **Chosen members**. A channel for chosen members has a lock beside its name, and only they see it. Its header shows how many are in it: click that to change who (with **Manage channels**), or **Leave** to step out.
+- **Chats**: any member can start one with the **+** beside **Chats**. Tick who to chat with; a chat with the same people opens the one you already have. Only the people in a chat see it. Anyone in it can **Add people**, and **Leave**; a chat goes once everyone's left.
 - **Voice channels**: click **Join voice**, then use **Mute**, **Deafen** or **Share screen**. You stay in the call while you move around the site, until you click **Leave**. Calls go straight between the browsers in them, so the people in a call can see your IP address. Nothing is recorded.
 
 ## Meetings

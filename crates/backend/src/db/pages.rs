@@ -44,7 +44,7 @@ pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Pa
         "SELECT p.id, p.space_id, p.parent_id, p.title, p.updated_at
          FROM board_pages p JOIN spaces s ON s.id = p.space_id
          WHERE p.board_id = $1 AND p.trashed_at IS NULL AND s.trashed_at IS NULL
-           AND (s.private_to IS NULL OR s.private_to = $2)
+           AND space_visible(s.id, s.private_to, s.members_only, $2)
          ORDER BY p.position, p.created_at, p.id",
         board,
         viewer,
@@ -237,7 +237,7 @@ pub async fn rename(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, title: &str) -
 /// newest revision is `by`'s and they saved it lately, that one's brought
 /// up to date instead of adding another, so typing doesn't add one per
 /// pause. Old revisions past `MAX_REVISIONS` go.
-async fn record(tx: &mut Transaction<'_, Postgres>, page: Uuid, by: Uuid, coalesce: bool) -> sqlx::Result<()> {
+pub(crate) async fn record(tx: &mut Transaction<'_, Postgres>, page: Uuid, by: Uuid, coalesce: bool) -> sqlx::Result<()> {
     let updated = if coalesce {
         sqlx::query!(
             "UPDATE page_revisions r SET title = p.title, body = p.body, updated_at = now()
@@ -465,7 +465,7 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
            LEFT JOIN users u ON u.id = p.trashed_by
            WHERE p.board_id = $1 AND p.trashed_at IS NOT NULL AND s.trashed_at IS NULL
              AND (up.id IS NULL OR up.trashed_at IS DISTINCT FROM p.trashed_at)
-             AND (s.private_to IS NULL OR s.private_to = $2)
+             AND space_visible(s.id, s.private_to, s.members_only, $2)
            ORDER BY p.trashed_at DESC, p.id"#,
         board,
         viewer,
@@ -686,7 +686,7 @@ pub async fn search(db: &PgPool, board: Uuid, viewer: Uuid, text: &str, limit: i
            FROM board_pages p JOIN spaces s ON s.id = p.space_id
            WHERE p.board_id = $1 AND p.trashed_at IS NULL AND s.trashed_at IS NULL
              AND (p.title ILIKE $2 OR p.body ILIKE $2)
-             AND (s.private_to IS NULL OR s.private_to = $5)
+             AND space_visible(s.id, s.private_to, s.members_only, $5)
            ORDER BY p.title ILIKE $2 DESC, p.updated_at DESC
            LIMIT $4"#,
         board,

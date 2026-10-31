@@ -1,6 +1,9 @@
 use dioxus::prelude::*;
 
-use super::super::ctx::use_board;
+use super::super::{
+    channel_dialog::{self, PeopleFor, channel_route, channel_title},
+    ctx::use_board,
+};
 use models::{
     board::Permission,
     channel::{Channel, ChannelKind},
@@ -12,10 +15,13 @@ use crate::{
         icon::{self, Icon},
         use_mutation,
     },
+    shell::use_me,
     voice::use_voice,
 };
 
-/// Text or voice channels, with a + for the owner to add one. Voice
+/// Text or voice channels (not chats: `ChatSection`), with a + for the
+/// owner to add one: a voice channel by name, right here; a text channel
+/// in the channel dialog, which can make it chosen members' only. Voice
 /// channels list who's in them underneath, Discord style.
 #[component]
 pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
@@ -34,7 +40,8 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
     };
     let (channels, in_voice) = {
         let nav = ctx.nav.read();
-        let channels: Vec<Channel> = nav.channels.iter().filter(|channel| channel.kind == kind).cloned().collect();
+        let channels: Vec<Channel> =
+            nav.channels.iter().filter(|channel| channel.kind == kind && !channel.is_chat).cloned().collect();
         (channels, nav.voice.clone())
     };
     let open = match route {
@@ -70,6 +77,10 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
                         "aria-label": add_label,
                         "aria-expanded": adding(),
                         onclick: move |_| {
+                            if kind == ChannelKind::Text {
+                                channel_dialog::open(ctx, PeopleFor::NewChannel);
+                                return;
+                            }
                             adding.toggle();
                             create.clear();
                         },
@@ -110,6 +121,11 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
                             "aria-current": if open == Some(channel.id) { "page" },
                             Icon { paths: if kind == ChannelKind::Text { icon::HASH } else { icon::SPEAKER }, size: 16 }
                             span { class: "bw-link-label", "{channel.name}" }
+                            if channel.members.is_some() {
+                                span { class: "bw-public bw-private", title: "Only its members see it",
+                                    Icon { paths: icon::LOCK, size: 12 }
+                                }
+                            }
                             if kind == ChannelKind::Voice && voice.is_in(channel.id) {
                                 span { class: "bw-live", title: "You're in this channel", "aria-label": "You're in this channel" }
                             }
@@ -138,9 +154,44 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
     }
 }
 
-fn channel_route(channel: &Channel) -> Route {
-    match channel.kind {
-        ChannelKind::Text => Route::TextChannel { id: channel.board_id, channel: channel.id },
-        ChannelKind::Voice => Route::VoiceChannel { id: channel.board_id, channel: channel.id },
+/// Chats with some of the board's members, with a + for anyone to start
+/// one. Each goes by who else is in it.
+#[component]
+pub(super) fn ChatSection() -> Element {
+    let ctx = use_board();
+    let route = use_route::<Route>();
+    let me = use_me().map(|me| me.id);
+    let chats: Vec<Channel> = ctx.nav.read().channels.iter().filter(|channel| channel.is_chat).cloned().collect();
+    let open = match route {
+        Route::TextChannel { channel, .. } => Some(channel),
+        _ => None,
+    };
+    rsx! {
+        section { class: "bw-section",
+            div { class: "bw-section-head",
+                h2 { "Chats" }
+                button {
+                    class: "bw-section-add",
+                    r#type: "button",
+                    title: "Start a chat",
+                    "aria-label": "Start a chat",
+                    onclick: move |_| channel_dialog::open(ctx, PeopleFor::NewChat),
+                    Icon { paths: icon::PLUS, size: 14 }
+                }
+            }
+            ul { class: "bw-list",
+                for chat in chats {
+                    li { key: "{chat.id}",
+                        Link {
+                            class: if open == Some(chat.id) { "bw-link bw-link-on" } else { "bw-link" },
+                            to: channel_route(&chat),
+                            "aria-current": if open == Some(chat.id) { "page" },
+                            Icon { paths: icon::PEOPLE, size: 16 }
+                            span { class: "bw-link-label", "{channel_title(ctx, me, &chat)}" }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
