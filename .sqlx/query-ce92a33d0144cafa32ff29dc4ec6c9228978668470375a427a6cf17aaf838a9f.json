@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.body AS \"body!\", f.version, f.updated_by,\n                  (d.trashed_at IS NULL AND s.trashed_at IS NULL) AS \"live!\"\n           FROM latex_files f JOIN latex_docs d ON d.id = f.doc_id JOIN spaces s ON s.id = d.space_id\n           WHERE f.doc_id = $1 AND f.id = $2 AND f.body IS NOT NULL\n           FOR UPDATE OF f",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "body!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "version",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 2,
+        "name": "updated_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "live!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "ce92a33d0144cafa32ff29dc4ec6c9228978668470375a427a6cf17aaf838a9f"
+}

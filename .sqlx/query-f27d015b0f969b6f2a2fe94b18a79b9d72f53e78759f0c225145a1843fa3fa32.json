@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notifications n USING work_items w, spaces s\n         WHERE n.work_item_id = w.id AND w.space_id = $1 AND s.id = $1\n           AND NOT space_visible(s.id, s.private_to, s.members_only, n.user_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f27d015b0f969b6f2a2fe94b18a79b9d72f53e78759f0c225145a1843fa3fa32"
+}

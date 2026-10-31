@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM embed_jobs WHERE target = $1 AND failed_at IS NULL ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "embed_target",
+            "kind": {
+              "Enum": [
+                "post",
+                "user",
+                "board"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ec27e51c30eea3bfb10556a36dd60f6e69e940508628c490fb061dd8e9c5f5ad"
+}

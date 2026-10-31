@@ -1,7 +1,8 @@
 //! `db::pages`: the page tree and its order, moving pages, saving and
-//! renaming, duplicating, and the trash (with the shared `trash` tests).
+//! renaming, versions and saving over one, duplicating, and the trash
+//! (with the shared `trash` tests).
 
-use models::space::SpaceKind;
+use models::{page::Saved, space::SpaceKind};
 use backend::db::{boards, pages};
 use sqlx::{PgPool, types::Uuid};
 
@@ -208,4 +209,75 @@ async fn pages_move_and_keep_their_order(pool: PgPool) {
     let tree = pages::list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(titles(&tree, None), ["Design", "Design (copy)", "Art"]);
     assert_eq!(titles(&tree, Some(copy)), ["Notes"]);
+}
+
+#[sqlx::test]
+async fn a_save_over_an_old_version_is_refused_with_theirs(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design").await.unwrap().unwrap();
+    assert_eq!(pages::version(&pool, board, design).await.unwrap(), Some(0));
+
+    // Both opened version 0; Jonah saves first.
+    let Some(Saved::Saved { page }) = pages::save_over(&pool, board, design, jonah.id, 0, "Design", "Jonah's").await.unwrap() else {
+        panic!("Jonah's save over the version he opened goes through");
+    };
+    assert_eq!((page.version, page.body.as_str()), (1, "Jonah's"));
+
+    // Maya's, over the version she opened, comes back with his, and his stays.
+    let Some(Saved::Behind { latest }) = pages::save_over(&pool, board, design, maya.id, 0, "Design", "Maya's").await.unwrap() else {
+        panic!("Maya's save over an old version is refused");
+    };
+    assert_eq!((latest.version, latest.body.as_str()), (1, "Jonah's"));
+    assert_eq!(pages::find(&pool, board, design).await.unwrap().unwrap().body, "Jonah's");
+
+    // Over his version, hers goes through, as a revision in her name.
+    let Some(Saved::Saved { page }) = pages::save_over(&pool, board, design, maya.id, 1, "Design", "Both").await.unwrap() else {
+        panic!("a save over the latest version goes through");
+    };
+    assert_eq!((page.version, page.updated_by.unwrap().id), (2, maya.id));
+    let history = pages::history(&pool, board, design).await.unwrap().unwrap();
+    assert_eq!(history[0].edited_by.as_ref().unwrap().id, maya.id);
+    assert_eq!(history[1].edited_by.as_ref().unwrap().id, jonah.id);
+}
+
+#[sqlx::test]
+async fn every_change_to_the_text_moves_the_version_on(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let space = notes(&pool, board).await;
+    let design = pages::create(&pool, board, space, None, maya.id, "Design").await.unwrap().unwrap();
+    let other = pages::create(&pool, board, space, None, maya.id, "Other").await.unwrap().unwrap();
+    let version = || async { pages::version(&pool, board, design).await.unwrap().unwrap() };
+
+    assert!(pages::save(&pool, board, design, maya.id, "Design", "v1").await.unwrap());
+    assert_eq!(version().await, 1);
+    // The same text again changes nothing, so an editor that opened it
+    // isn't sent back to merge.
+    assert!(pages::save(&pool, board, design, maya.id, "Design", "v1").await.unwrap());
+    assert_eq!(version().await, 1);
+    // Jonah's rename is a revision of its own, so there's one to go back to.
+    assert!(pages::rename(&pool, board, design, jonah.id, "Level design").await.unwrap());
+    assert_eq!(version().await, 2);
+    let first = pages::history(&pool, board, design).await.unwrap().unwrap().last().unwrap().id;
+    assert!(pages::restore_revision(&pool, board, design, first, maya.id).await.unwrap());
+    assert_eq!(version().await, 3);
+    // Moving it isn't a change to what it says.
+    assert!(pages::place(&pool, board, design, Some(other), None).await.unwrap());
+    assert_eq!(version().await, 3);
+}
+
+#[sqlx::test]
+async fn saving_over_a_page_in_the_trash_finds_nothing(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design").await.unwrap().unwrap();
+    let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
+
+    assert!(pages::save_over(&pool, zine, design, maya.id, 0, "Design", "elsewhere").await.unwrap().is_none());
+    assert!(pages::trash(&pool, board, design, maya.id).await.unwrap());
+    assert!(pages::save_over(&pool, board, design, maya.id, 0, "Design", "late edit").await.unwrap().is_none());
+    assert_eq!(pages::find(&pool, board, design).await.unwrap().unwrap().body, "");
 }

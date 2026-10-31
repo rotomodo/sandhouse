@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.kind AS \"kind: PostKind\", p.title, p.body, p.looking_for, p.updated_at,\n                  e.content_hash AS \"content_hash?\"\n           FROM posts p\n           LEFT JOIN post_embeddings e ON e.post_id = p.id AND e.model = $1\n           WHERE p.id = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind: PostKind",
+        "type_info": {
+          "Custom": {
+            "name": "post_kind",
+            "kind": {
+              "Enum": [
+                "passion",
+                "school",
+                "education",
+                "research",
+                "art",
+                "music",
+                "game",
+                "app",
+                "travel",
+                "startup",
+                "fandom",
+                "contract",
+                "other"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "body",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "looking_for",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "content_hash?",
+        "type_info": "Bytea"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "0d4cac868fa319342a533ce678e173d27f6abbe8808e5b3390eb22737c9ae22c"
+}

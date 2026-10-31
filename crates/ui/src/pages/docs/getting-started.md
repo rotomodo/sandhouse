@@ -1,4 +1,4 @@
-SandHouse is where people find others to build things with, and then build them together. You post what you're working on, find people on **Discover**, and work together on a **board**: a shared space with chat, voice, meetings, and project spaces for notes, tasks, wikis, flash cards, diagrams, slides and small apps.
+SandHouse is a collaborative platform where users cooperative through **boards**, a shared space with chat, voice, and project spaces for notes, tasks, wikis, flash cards, diagrams, slides and small apps. You can post your board on the [discover](/discover) page for users to find through the platform or web search.
 
 ## Make an account
 
@@ -46,9 +46,11 @@ Click **Start a board** (or **Boards → New board**), give it a **Name**, and c
 - Decide who can find and join it under **Settings → Access**. See [[Boards]].
 - Choose what each member can do. See [[Roles and permissions]].
 
+You don't need an account to start a board. If you aren't signed in, the board is saved in your browser on that device only, and it's private. Sign in or create an account on the same device and your boards move to your account. After that you can open them anywhere, invite people, use voice and post them on Discover.
+
 ## Stay in touch
 
-- **Messages** are one-to-one. People who aren't your friends can send you one message, which waits in **Requests** until you accept or reply.
+- **Messages** are one-to-one, with anyone. For a group chat with people on a board, start one under **Chats** in its side panel (see [[Boards]]). People who aren't your friends can send you one message, which waits in **Requests** until you accept or reply.
 - **Friends**: send a request from someone's profile or from Discover's People.
 - **Inbox** collects requests to join your boards, invites, new work items, meetings and busy channels. You can answer join requests and invites right there.
 

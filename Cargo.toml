@@ -1,6 +1,6 @@
 [package]
 name = "ant"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 rust-version = "1.90"
 
@@ -27,8 +27,9 @@ rust-version = "1.90"
 [features]
 default = ["web", "server"]
 web = ["dioxus/web", "ui/web"]
-# The iOS and macOS apps: the same UI in a native window, calling the
-# server functions on a remote server (see crates/ui/src/native.rs).
+# The native apps (iOS; macOS, Windows, Linux): the same UI in a native
+# window, calling the server functions on a remote server (see
+# crates/ui/src/native/).
 # `dx` turns off the default features and picks one of these by platform:
 #   dx serve --ios        dx bundle --ios
 #   dx serve --desktop    dx bundle --macos
@@ -48,6 +49,13 @@ server = [
     "dep:axum",
     "dep:tracing-subscriber",
 ]
+
+# The app's binary. Named for what people install: the Windows and Linux
+# packages and the Linux command take this name, and `ant` is already
+# Apache Ant in Debian and Fedora.
+[[bin]]
+name = "sandhouse"
+path = "src/main.rs"
 
 [dependencies]
 models = { package = "ant-models", path = "crates/models" }
@@ -78,6 +86,12 @@ required-features = ["db-tests"]
 [workspace]
 members = ["crates/*"]
 
+# Every crate's version, and the apps' (the packages carry it): bump it here
+# to release (docs/guides/native-apps.md). The server reports it to the apps
+# as the newest (api::app_version), so bump it only in the commit you tag.
+[workspace.package]
+version = "0.1.0"
+
 # One version of each dependency for every crate; each crate says which it
 # uses (`dep.workspace = true`) and with which extra features.
 [workspace.dependencies]
@@ -90,6 +104,9 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 # Equations in that Markdown ($…$, $$…$$), as MathML the browser lays out
 # itself (ui::components::markdown::math).
 pulldown-latex = "0.8"
+# Every emoji, with its name and GitHub's shortcodes, for the editor's
+# emoji picker (ui::components::editor::emoji). About 85 KB compressed.
+emojis = "0.9.1"
 serde = { version = "1.0.229", features = ["derive"] }
 # Streams of uploaded files on the server; waiting on several things at
 # once in a voice call's loop (select!) in the browser.
@@ -103,16 +120,31 @@ url = "2.5.8"
 # New ids for shapes and arrows made in the browser (models::diagram), from
 # the browser's random numbers ("js").
 uuid = { version = "1.26.1", features = ["serde", "v4", "js"] }
+# Editing a page together (models::collab): the Yjs CRDT, the same code in
+# the browser, the apps and the server.
+yrs = "0.26.0"
 
 # Browser only: timers for polling (new messages, badges).
 gloo-timers = { version = "0.3.0", features = ["futures"] }
 
-# Native apps only: the session token, kept in the Keychain.
+# Native apps only: the session token, kept in the Keychain on Apple
+# platforms and through keyring-core on the others: Windows' Credential
+# Manager, Linux's Secret Service (GNOME Keyring, KWallet), the latter over
+# zbus so there's no libdbus to link.
 security-framework = "3.7.0"
+keyring-core = "1.0.1"
+windows-native-keyring-store = { version = "1.1.0", default-features = false }
+zbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
+# The desktop app's data folder, for where its window was (ui::native::window).
+dirs = "6"
 
 # Server only.
 anyhow = "1.0"
 argon2 = "0.6.0"
+# LaTeX spaces' reference libraries (backend::citations): reading BibTeX
+# entries people paste or that lookups make. Already in the tree through
+# Typst (hayagriva).
+biblatex = "0.11.0"
 axum = "0.8.9"
 axum-extra = { version = "0.12.6", features = ["cookie-private"] }
 base64 = "0.23.1"
@@ -148,6 +180,22 @@ sqlx = { version = "0.8.6", default-features = false, features = [
     "json",
 ] }
 time = "0.3.55"
+# The PDF service only (crates/pdf, its own binary and container, so none
+# of this is in the app's): Typst lays out and writes the PDF, with its
+# bundled fonts; reqwest fetches the pictures pages link to (the version
+# openidconnect and dioxus already pull in); imagesize checks a picture's
+# size before Typst decodes it.
+typst = "0.14.2"
+typst-pdf = "0.14.2"
+typst-assets = { version = "0.14.2", features = ["fonts"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
+imagesize = "0.14"
+# The LaTeX service only (crates/latex, its own binary and container): it
+# runs Tectonic's prebuilt binary per compile, sandboxed with Landlock and
+# resource limits (Linux only), in a throwaway folder (tempfile).
+landlock = "0.4.7"
+libc = "0.2.190"
+tempfile = "3.27.0"
 tokenizers = { version = "0.22.2", default-features = false, features = ["fancy-regex"] }
 tokio = { version = "1.53", features = ["macros", "rt", "sync", "time"] }
 # CORS is for the OAuth endpoints (backend::oauth), which clients call from anywhere.

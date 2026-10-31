@@ -11,10 +11,17 @@
 pub mod text;
 pub mod worker;
 
+/// How vectors are stored (halfvec), for code outside `backend` that makes
+/// some, like the tests.
+pub use pgvector::HalfVector;
+
 use std::{
     env,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use anyhow::{Context, anyhow};
@@ -22,7 +29,6 @@ use ort::{
     session::{Session, builder::GraphOptimizationLevel},
     value::Tensor,
 };
-use pgvector::HalfVector;
 use tokenizers::{PaddingParams, PaddingStrategy, Tokenizer, TruncationParams};
 
 /// Stored with every vector. Vectors are only comparable with others made
@@ -45,9 +51,13 @@ const DEFAULT_DIR: &str = "models/embeddinggemma-300m";
 const ONNX_FILE: &str = "onnx/model_quantized.onnx";
 
 pub struct Embedder {
-    // `Session::run` takes `&mut`; one inference at a time is also what keeps
-    // embedding from crowding out requests.
-    session: Mutex<Session>,
+    // `Session::run` takes `&mut`, so one inference at a time per copy of
+    // the model: `EMBED_SESSIONS` copies (1 unless set), each a few hundred
+    // MB, so that many embed at once. One is also what keeps embedding from
+    // crowding out requests on an app that runs the jobs.
+    sessions: Vec<Mutex<Session>>,
+    /// Where the next call starts looking for a free copy.
+    next: AtomicUsize,
     tokenizer: Tokenizer,
 }
 
@@ -91,20 +101,31 @@ impl Embedder {
             ..Default::default()
         }));
 
-        // A couple of cores: enough to embed a post in well under a second,
-        // while leaving the rest for serving pages.
+        // A couple of cores per copy: enough to embed a post in well under
+        // a second, while leaving the rest for serving pages. Copies times
+        // threads should stay within the machine's cores.
         let threads = env::var("EMBED_THREADS").ok().and_then(|n| n.parse().ok()).unwrap_or(2);
+        let copies = env::var("EMBED_SESSIONS").ok().and_then(|n| n.parse().ok()).unwrap_or(1usize).max(1);
         let options = |err: ort::Error<_>| anyhow!("onnx session options: {err}");
-        let session = Session::builder()
-            .map_err(|err| anyhow!("onnx session: {err}"))?
-            .with_optimization_level(GraphOptimizationLevel::Level3)
-            .map_err(options)?
-            .with_intra_threads(threads)
-            .map_err(options)?
-            .commit_from_file(dir.join(ONNX_FILE))
-            .map_err(|err| anyhow!("loading {ONNX_FILE}: {err}"))?;
+        let mut sessions = Vec::with_capacity(copies);
+        for _ in 0..copies {
+            let session = Session::builder()
+                .map_err(|err| anyhow!("onnx session: {err}"))?
+                .with_optimization_level(GraphOptimizationLevel::Level3)
+                .map_err(options)?
+                .with_intra_threads(threads)
+                .map_err(options)?
+                .commit_from_file(dir.join(ONNX_FILE))
+                .map_err(|err| anyhow!("loading {ONNX_FILE}: {err}"))?;
+            sessions.push(Mutex::new(session));
+        }
 
-        Ok(Embedder { session: Mutex::new(session), tokenizer })
+        Ok(Embedder { sessions, next: AtomicUsize::new(0), tokenizer })
+    }
+
+    /// How many texts it can embed at once: one per copy of the model.
+    pub fn copies(&self) -> usize {
+        self.sessions.len()
     }
 
     /// Embeds texts already wrapped in their prompts (see `text`), as unit
@@ -139,7 +160,15 @@ impl Embedder {
 
         let ids = Tensor::from_array(([batch, len], ids))?;
         let mask = Tensor::from_array(([batch, len], mask))?;
-        let mut session = self.session.lock().map_err(|_| anyhow!("embedding session poisoned"))?;
+        // A free copy if there is one, else wait for the next in turn.
+        let start = self.next.fetch_add(1, Ordering::Relaxed) % self.sessions.len();
+        let free = (0..self.sessions.len())
+            .map(|i| &self.sessions[(start + i) % self.sessions.len()])
+            .find_map(|session| session.try_lock().ok());
+        let mut session = match free {
+            Some(session) => session,
+            None => self.sessions[start].lock().map_err(|_| anyhow!("embedding session poisoned"))?,
+        };
         let outputs = session.run(ort::inputs!["input_ids" => ids, "attention_mask" => mask])?;
         let (shape, data) = outputs["sentence_embedding"].try_extract_tensor::<f32>()?;
         anyhow::ensure!(

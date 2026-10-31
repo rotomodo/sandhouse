@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE boards SET description = 'Patching modular synths' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "df3cfd102542139498c2059c9bd47e2a93d0e236cf7456ad97a5b242f4c5ab1d"
+}

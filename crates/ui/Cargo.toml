@@ -1,6 +1,6 @@
 [package]
 name = "ant-ui"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 rust-version = "1.90"
 publish = false
@@ -15,10 +15,18 @@ web = ["dioxus/web", "dep:gloo-timers"]
 # Server-side rendering: data loaded on the server and handed to the
 # browser, real status codes for missing pages.
 server = ["dioxus/server", "api/server", "dep:serde_json"]
-# The iOS and macOS apps: timers, and the session token in the Keychain.
-native = ["dep:tokio", "dep:security-framework"]
+# The native apps: timers, and the session token in the OS's credential
+# store (each platform only gets its own; see the target tables below).
+native = [
+    "dep:tokio",
+    "dep:security-framework",
+    "dep:keyring-core",
+    "dep:windows-native-keyring-store",
+    "dep:zbus-secret-service-keyring-store",
+]
 mobile = ["dioxus/mobile", "native"]
-desktop = ["dioxus/desktop", "native"]
+# Plus where the window was, kept in a file (native::window).
+desktop = ["dioxus/desktop", "native", "dep:dirs", "dep:serde_json"]
 
 [dependencies]
 models = { package = "ant-models", path = "../models" }
@@ -26,6 +34,7 @@ api = { package = "ant-api", path = "../api" }
 
 chrono.workspace = true
 dioxus.workspace = true
+emojis.workspace = true
 futures-channel.workspace = true
 futures-util.workspace = true
 pulldown-cmark.workspace = true
@@ -35,6 +44,19 @@ url.workspace = true
 uuid.workspace = true
 
 gloo-timers = { workspace = true, optional = true }
-security-framework = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
+dirs = { workspace = true, optional = true }
+
+# The session token's store, per platform (see native::credentials).
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+security-framework = { workspace = true, optional = true }
+
+[target.'cfg(not(any(target_os = "macos", target_os = "ios")))'.dependencies]
+keyring-core = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = { workspace = true, optional = true }
+
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+zbus-secret-service-keyring-store = { workspace = true, optional = true }

@@ -5,7 +5,7 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
-use models::post::PostKind;
+use models::{item::ItemKind, post::PostKind};
 
 /// Most of each kind listed, newest first. Together they stay under a
 /// sitemap file's 50,000 URLs; past that it needs splitting into an index.
@@ -18,9 +18,11 @@ pub struct Public {
     /// their kind (for Discover's page of each). Closed ones still open by
     /// link, but aren't worth sending people to.
     pub posts: Vec<(Uuid, PostKind, DateTime<Utc>)>,
-    /// Pages of public wikis, as `(wiki, page, updated)`; neither in the
-    /// trash.
+    /// Pages of public wikis and notes of public study spaces, as `(space,
+    /// page, updated)`; neither in the trash.
     pub wiki_pages: Vec<(Uuid, Uuid, DateTime<Utc>)>,
+    /// Diagrams, presentations and decks in public spaces, out of the trash.
+    pub items: Vec<(ItemKind, Uuid, DateTime<Utc>)>,
 }
 
 pub async fn public(db: &PgPool) -> sqlx::Result<Public> {
@@ -49,7 +51,7 @@ pub async fn public(db: &PgPool) -> sqlx::Result<Public> {
     let wiki_pages = sqlx::query!(
         r#"SELECT p.space_id AS "space_id!", p.id, p.updated_at
            FROM board_pages p JOIN spaces s ON s.id = p.space_id
-           WHERE s.kind = 'wiki' AND s.is_public AND s.trashed_at IS NULL AND p.trashed_at IS NULL
+           WHERE s.kind IN ('wiki', 'study') AND s.is_public AND s.trashed_at IS NULL AND p.trashed_at IS NULL
            ORDER BY p.updated_at DESC LIMIT $1"#,
         MOST,
     )
@@ -59,5 +61,18 @@ pub async fn public(db: &PgPool) -> sqlx::Result<Public> {
     .map(|row| (row.space_id, row.id, row.updated_at))
     .collect();
 
-    Ok(Public { boards, posts, wiki_pages })
+    let items = sqlx::query!(
+        r#"SELECT i.kind AS "kind!", i.id AS "id!", i.updated_at AS "updated_at!"
+           FROM items i JOIN spaces s ON s.id = i.space_id
+           WHERE i.kind IN ('diagram', 'slides', 'deck') AND s.is_public AND s.trashed_at IS NULL AND i.trashed_at IS NULL
+           ORDER BY i.updated_at DESC LIMIT $1"#,
+        MOST,
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .filter_map(|row| Some((ItemKind::from_slug(&row.kind)?, row.id, row.updated_at)))
+    .collect();
+
+    Ok(Public { boards, posts, wiki_pages, items })
 }

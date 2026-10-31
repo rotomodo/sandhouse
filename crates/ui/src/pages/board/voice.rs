@@ -170,6 +170,10 @@ fn VoiceView(channel: Channel, me: Option<PublicUser>) -> Element {
                             Icon { paths: icon::HANG_UP, size: 18 }
                             "Leave"
                         }
+                    } else if me.is_none() {
+                        // A guest: voice is for boards with other people
+                        // on them, which takes an account.
+                        Link { class: "button button-primary", to: Route::sign_in(), "Sign in to use voice" }
                     } else {
                         button { class: "button button-primary", r#type: "button", disabled: busy(), onclick: join,
                             Icon { paths: icon::SPEAKER, size: 18 }

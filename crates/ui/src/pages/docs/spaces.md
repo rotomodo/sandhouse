@@ -11,6 +11,7 @@ A board's work lives in its project spaces. A board starts with none: add the ki
 | **Diagrams** | Flowcharts, maps and sketches: boxes and arrows, drawn together. See [[Diagrams]]. |
 | **Slides** | Presentations to make together, then present, with the board following along. See [[Slides]]. |
 | **Custom app** | A small app of your own, written in HTML, or by an AI assistant. See [[Custom apps]]. |
+| **LaTeX** | Papers and theses in LaTeX, written together and compiled to PDF, with a shared library of references. See [[LaTeX]]. |
 
 ## Add one
 
@@ -20,14 +21,32 @@ Click **New project space** on the board's overview, or the **+** beside **Space
 
 Adding a space needs the **Manage spaces** permission (collaborators and up, by default).
 
-## Private spaces
+## Who sees a space
 
-A space can be just for you: personal notes in a study group's board, say, or a draft before you share it.
+Every space's **⋯** menu has **Visibility**, which opens to four choices (its **Settings** have them too):
+
+- **Private**: just you. Personal notes in a study group's board, say, or a draft before you share it.
+- **Chosen members**: only the members you tick, and you. Good for a few people working on something the rest of the board doesn't need to see.
+- **Whole board**: everyone on the board.
+- **Public**: anyone with the link (wikis, diagrams, slides and study spaces only; see below).
+
+Who can choose what:
 
 - Any member can add a private space. Only they can see it and what's in it, and they can do anything in it, whatever their role.
-- Only whoever made a shared space can make it private.
-- Sharing a private space with the board needs the **Manage spaces** permission.
-- A private wiki can't be made public.
+- Only whoever made a space can make it private.
+- Choosing members needs the **Manage spaces** permission, unless you made the space. You're always one of the members you choose.
+- In a space for chosen members, each of them works in it as their role allows. Someone who leaves the board comes off its list.
+- Sharing a space with the whole board needs the **Manage spaces** permission.
+- Making a space public, or no longer public, needs the **Publish spaces** permission.
+- A private space, or one for chosen members, can't also be public.
+
+Before you save a change that hides a space from someone, it says how many pages elsewhere link to what's in it and would show **No longer visible** instead.
+
+## Public spaces
+
+A wiki, a diagrams space, a slides space or a study space can be made public: open its **⋯ → Visibility** and choose **Public**. Anyone with the link can then see what's in it, signed in or not, and search engines can find it: a wiki's pages, each diagram, each presentation (a slide at a time), and each deck's cards (click one to turn it over) and notes. Only the board's members can change anything. Plain pages and todo boards stay with the board.
+
+Publishing needs the **Publish spaces** permission (admins and the owner, by default).
 
 ## Arrange them
 
@@ -36,7 +55,7 @@ Drag spaces in the side panel to put them in order. The overview follows the sam
 Each space's **⋯** menu has:
 
 - **Settings**: change its title and emoji. Needs **Manage spaces**.
-- **Copy public link**: for a wiki that's been made public.
+- **Copy public link**: for a space that's been made public. It opens the space's own page: a wiki's first page, or a list of what's in it.
 - **Move to trash**: moves the space and everything in it to the board's trash. Needs **Delete content**.
 
 Restoring a space from the trash brings everything in it back with it.

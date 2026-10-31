@@ -1,10 +1,11 @@
-//! `/boards/<id>/trash`: the board's spaces, pages, decks, diagrams, presentations and work items
+//! `/boards/<id>/trash`: the board's spaces, pages, decks, diagrams, presentations, LaTeX documents
+//! and work items
 //! in the trash, to put back or delete for good (editors and up; everyone
 //! else just sees them), and what a page in the trash shows when it's
 //! opened (`TrashedView`), read-only. Spaces go there from their ⋯ menu
 //! (`space_dialog.rs`), pages from theirs (`page_actions.rs`) or their own
 //! page, decks from their own page (`study/deck.rs`), diagrams from theirs
-//! (`diagram/mod.rs`), work items from
+//! (`diagram/mod.rs`), LaTeX documents from theirs (`latex/doc.rs`), work items from
 //! theirs (`work_item.rs`), and spaces, pages and work items by being
 //! dragged onto the side panel's Trash. A space takes everything in it
 //! along, so what's in a trashed space isn't listed on its own.
@@ -25,6 +26,7 @@ use super::{BoardCtx, PaneHeader, page::SpaceCrumb, pages_space::when_edited, sp
 use models::{
     board::Permission,
     diagram::TrashedDiagram,
+    latex::TrashedLatexDoc,
     slides::TrashedPresentation,
     page::{Page, TrashedPage},
     space::{Space, TrashedSpace},
@@ -106,6 +108,7 @@ struct Trashed {
     decks: Vec<TrashedDeck>,
     diagrams: Vec<TrashedDiagram>,
     presentations: Vec<TrashedPresentation>,
+    latex: Vec<TrashedLatexDoc>,
     items: Vec<TrashedWorkItem>,
 }
 
@@ -117,6 +120,7 @@ impl Trashed {
             decks: api::study::trashed_decks(board).await?,
             diagrams: api::diagrams::trashed_diagrams(board).await?,
             presentations: api::slides::trashed_presentations(board).await?,
+            latex: api::latex::trashed_latex_docs(board).await?,
             items: api::work_items::trashed_work_items(board).await?,
         })
     }
@@ -133,6 +137,7 @@ impl Trashed {
             ("Decks", rows(&self.decks, |deck| TrashEntry::deck(deck, ctx))),
             ("Diagrams", rows(&self.diagrams, |diagram| TrashEntry::diagram(diagram, ctx))),
             ("Presentations", rows(&self.presentations, |presentation| TrashEntry::presentation(presentation, ctx))),
+            ("LaTeX documents", rows(&self.latex, |doc| TrashEntry::latex(doc, ctx))),
             ("Work items", rows(&self.items, |item| TrashEntry::item(item, ctx))),
         ]
     }
@@ -146,6 +151,7 @@ enum TrashTarget {
     Deck(Uuid),
     Diagram(Uuid),
     Presentation(Uuid),
+    Latex(Uuid),
     Item(i32),
 }
 
@@ -153,7 +159,9 @@ impl TrashTarget {
     /// Its row's key, unique in its list.
     fn key(self) -> String {
         match self {
-            Self::Space(id) | Self::Page(id) | Self::Deck(id) | Self::Diagram(id) | Self::Presentation(id) => id.to_string(),
+            Self::Space(id) | Self::Page(id) | Self::Deck(id) | Self::Diagram(id) | Self::Presentation(id) | Self::Latex(id) => {
+                id.to_string()
+            }
             Self::Item(number) => number.to_string(),
         }
     }
@@ -186,6 +194,10 @@ impl TrashTarget {
                     api::slides::restore_presentation(board, id).await?;
                     ctx.refresh_nav();
                 }
+                Self::Latex(id) => {
+                    api::latex::restore_latex_doc(board, id).await?;
+                    ctx.refresh_nav();
+                }
                 Self::Item(number) => api::work_items::restore_work_item(board, number).await?,
             }
             Ok(())
@@ -199,6 +211,7 @@ impl TrashTarget {
             Self::Deck(id) => api::study::delete_deck(board, id).await,
             Self::Diagram(id) => api::diagrams::delete_diagram(board, id).await,
             Self::Presentation(id) => api::slides::delete_presentation(board, id).await,
+            Self::Latex(id) => api::latex::delete_latex_doc(board, id).await,
             Self::Item(number) => api::work_items::delete_work_item(board, number).await,
         }
     }
@@ -238,6 +251,7 @@ impl TrashEntry {
             emoji: space.emoji.clone(),
             is_public: false,
             private: space.private,
+            members: space.members_only.then(Vec::new),
             created_by: None,
             count: 0,
         };
@@ -300,6 +314,21 @@ impl TrashEntry {
             link: Some(Route::DiagramPage { id: ctx.id(), diagram: diagram.id }),
             can_delete: ctx.can_in(diagram.space_id, Permission::Delete),
             prompt: "Delete this diagram for good?".into(),
+        }
+    }
+
+    fn latex(doc: &TrashedLatexDoc, ctx: BoardCtx) -> Self {
+        Self {
+            target: TrashTarget::Latex(doc.id),
+            leading: rsx! { Icon { paths: icon::LATEX, size: 16 } },
+            title: doc.title.clone(),
+            untitled: false,
+            badge: None,
+            kind: None,
+            meta: format!("in {} · {}", doc.space_title, trashed_line(doc.trashed_at, doc.trashed_by.as_ref(), 0)),
+            link: Some(Route::LatexDocPage { id: ctx.id(), doc: doc.id }),
+            can_delete: ctx.can_in(doc.space_id, Permission::Delete),
+            prompt: "Delete this document and its files for good?".into(),
         }
     }
 
@@ -455,8 +484,13 @@ pub(super) fn TrashedView(page: Page, on_restored: EventHandler<()>) -> Element 
 
 /// "Spaces, pages and work items", from the trash's headings.
 fn kinds_line<'a>(headings: impl Iterator<Item = &'a str>) -> String {
+    // Lowercase after the first, but names like "LaTeX" stay as they are.
+    let lower = |heading: &str| {
+        let first = heading.split(' ').next().unwrap_or(heading);
+        if first.chars().skip(1).any(char::is_uppercase) { heading.to_owned() } else { heading.to_lowercase() }
+    };
     let kinds: Vec<String> =
-        headings.enumerate().map(|(n, heading)| if n == 0 { heading.to_owned() } else { heading.to_lowercase() }).collect();
+        headings.enumerate().map(|(n, heading)| if n == 0 { heading.to_owned() } else { lower(heading) }).collect();
     match kinds.split_last() {
         None => String::new(),
         Some((last, [])) => last.clone(),
@@ -509,8 +543,8 @@ mod tests {
     fn the_empty_trash_names_every_kind() {
         let line = |headings: &[&'static str]| kinds_line(headings.iter().copied());
         assert_eq!(
-            line(&["Spaces", "Pages", "Decks", "Diagrams", "Presentations", "Work items"]),
-            "Spaces, pages, decks, diagrams, presentations and work items"
+            line(&["Spaces", "Pages", "Decks", "Diagrams", "Presentations", "LaTeX documents", "Work items"]),
+            "Spaces, pages, decks, diagrams, presentations, LaTeX documents and work items"
         );
         assert_eq!(line(&["Spaces", "Pages"]), "Spaces and pages");
         assert_eq!(line(&["Spaces"]), "Spaces");

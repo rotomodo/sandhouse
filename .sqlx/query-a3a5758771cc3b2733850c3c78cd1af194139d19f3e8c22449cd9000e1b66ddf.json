@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT snapshot, folded, head, version FROM page_docs WHERE page_id = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "snapshot",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 1,
+        "name": "folded",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "head",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "version",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a3a5758771cc3b2733850c3c78cd1af194139d19f3e8c22449cd9000e1b66ddf"
+}

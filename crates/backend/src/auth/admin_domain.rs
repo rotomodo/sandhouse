@@ -58,6 +58,7 @@ mod tests {
             bio: None,
             social_links: vec![],
             suspended_at: None,
+            is_guest: false,
         }
     }
 

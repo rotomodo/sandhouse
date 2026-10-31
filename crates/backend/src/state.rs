@@ -5,13 +5,16 @@ use axum_extra::extract::cookie::Key;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use models::voice::IceServer;
+use models::{item::LinkTarget, voice::IceServer};
 use crate::{
     auth::{admin_domain::AdminDomain, google::Google},
     bus::Bus,
     embed::Embedder,
     link_icons::IconClient,
     mail::Mailer,
+    pdf::PdfClient,
+    latex::LatexClient,
+    citations::CitationClient,
     presenting::PresentHub,
     voice::VoiceHub,
 };
@@ -24,6 +27,14 @@ pub struct Site {
     /// `path`'s canonical address if it's a place inside `board` (a
     /// channel, a space, a page; `ui::board_place`), else `None`.
     pub board_place: fn(Uuid, &str) -> Option<String>,
+    /// The path of a wiki's page on its board (`board`, `page`), and on the
+    /// public wiki (`space`, `page`): where a PDF's `[[links]]` go.
+    pub wiki_page: fn(Uuid, Uuid) -> String,
+    pub public_wiki_page: fn(Uuid, Uuid) -> String,
+    /// The path of a link's target (`models::item`), on its board or (with
+    /// `true`) for readers outside it: where a PDF's links to other things
+    /// go.
+    pub item: fn(&LinkTarget, bool) -> String,
 }
 
 #[derive(Clone)]
@@ -50,6 +61,14 @@ pub struct AppState {
     pub secure_cookies: bool,
     /// Looks up the icons of sites linked from profiles.
     pub link_icons: IconClient,
+    /// The PDF service, for exporting pages (PDF_URL; see `pdf`).
+    pub pdf: PdfClient,
+    /// The LaTeX service, for compiling LaTeX documents (LATEX_URL; see
+    /// `latex`).
+    pub latex: LatexClient,
+    /// Looks up references by DOI or arXiv id, and searches for them, for
+    /// LaTeX spaces' libraries (see `citations`).
+    pub citations: CitationClient,
     /// The embedding model; `None` when its files aren't there, and then
     /// search is keywords only and nothing new gets a vector.
     pub embedder: Option<Arc<Embedder>>,

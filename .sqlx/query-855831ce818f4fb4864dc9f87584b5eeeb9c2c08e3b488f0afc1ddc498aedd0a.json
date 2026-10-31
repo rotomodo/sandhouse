@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM space_activity WHERE day <= current_date - $1::int",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "855831ce818f4fb4864dc9f87584b5eeeb9c2c08e3b488f0afc1ddc498aedd0a"
+}

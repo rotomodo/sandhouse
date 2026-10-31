@@ -117,6 +117,13 @@ const ARTICLES: &[Article] = &[
         body: include_str!("slides.md"),
     },
     Article {
+        slug: "latex",
+        title: "LaTeX",
+        summary: "Write papers in LaTeX together, compile them to PDF, and cite from a shared library of references.",
+        section: Section::Spaces,
+        body: include_str!("latex.md"),
+    },
+    Article {
         slug: "custom-apps",
         title: "Custom apps",
         summary: "Give a board a small app of its own, written in HTML by you or an AI assistant.",

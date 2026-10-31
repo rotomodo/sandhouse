@@ -7,6 +7,8 @@ pub mod auth;
 pub mod bus;
 pub mod images;
 pub mod jobs;
+pub mod latex;
+pub mod citations;
 pub mod db;
 pub mod discovery;
 pub mod embed;
@@ -17,8 +19,10 @@ pub mod mail;
 pub mod match_mail;
 pub mod mcp;
 pub mod oauth;
+pub mod pdf;
 pub mod presenting;
 pub mod routes;
+pub mod space_order;
 pub mod state;
 pub mod voice;
 
@@ -75,6 +79,9 @@ pub async fn state(site: Site) -> anyhow::Result<AppState> {
         cookie_key: cookie_key()?,
         secure_cookies: public_url.starts_with("https://"),
         link_icons: IconClient::new()?,
+        pdf: pdf::PdfClient::from_env()?,
+        latex: latex::LatexClient::from_env()?,
+        citations: citations::CitationClient::new()?,
         embedder,
         voice: Default::default(),
         presenting: Default::default(),

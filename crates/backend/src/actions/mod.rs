@@ -15,6 +15,9 @@
 pub mod actor;
 pub mod apps;
 pub mod diagrams;
+pub mod images;
+pub mod latex;
+pub mod meetings;
 pub mod pages;
 pub mod slides;
 pub mod spaces;
@@ -38,6 +41,8 @@ pub enum ActionError {
     NotFound(Cow<'static, str>),
     /// They may not (403).
     Forbidden(Cow<'static, str>),
+    /// Too many of these lately, like pictures in an hour (429).
+    TooMany(Cow<'static, str>),
     /// A database error: logged, and reported only as an internal error.
     Internal(sqlx::Error),
 }
@@ -49,7 +54,9 @@ impl ActionError {
     pub fn message(&self) -> Cow<'_, str> {
         match self {
             ActionError::BadRequest(message) => Cow::Borrowed(message),
-            ActionError::NotFound(message) | ActionError::Forbidden(message) => Cow::Borrowed(message),
+            ActionError::NotFound(message) | ActionError::Forbidden(message) | ActionError::TooMany(message) => {
+                Cow::Borrowed(message)
+            }
             ActionError::Internal(_) => Cow::Borrowed("internal error"),
         }
     }
@@ -70,6 +77,7 @@ impl From<ActionError> for HttpError {
             ActionError::BadRequest(message) => HttpError::new(StatusCode::BAD_REQUEST, message),
             ActionError::NotFound(message) => HttpError::new(StatusCode::NOT_FOUND, message),
             ActionError::Forbidden(message) => HttpError::new(StatusCode::FORBIDDEN, message),
+            ActionError::TooMany(message) => HttpError::new(StatusCode::TOO_MANY_REQUESTS, message),
             ActionError::Internal(err) => crate::error::internal(err),
         }
     }
@@ -109,6 +117,7 @@ mod tests {
         assert_eq!(status(ActionError::BadRequest("x".into())), StatusCode::BAD_REQUEST);
         assert_eq!(status(ActionError::NotFound("x".into())), StatusCode::NOT_FOUND);
         assert_eq!(status(ActionError::Forbidden("x".into())), StatusCode::FORBIDDEN);
+        assert_eq!(status(ActionError::TooMany("x".into())), StatusCode::TOO_MANY_REQUESTS);
         let internal = HttpError::from(ActionError::Internal(sqlx::Error::RowNotFound));
         assert_eq!(internal.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(internal.message.as_deref(), Some("internal error"));

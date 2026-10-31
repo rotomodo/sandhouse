@@ -7,7 +7,11 @@ use models::{
     space::SpaceKind,
     work_item::{WorkItemInput, WorkItemState},
 };
-use backend::db::{boards, inbox, pages, spaces, spaces::Holder, users, work_items};
+use backend::db::{
+    boards, inbox, pages, spaces,
+    spaces::{Holder, Sight},
+    users, work_items,
+};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{ANYONE, trash::{Kind, new_space, trash_contract}, user};
@@ -280,11 +284,12 @@ async fn a_private_space_is_its_creators_alone(pool: PgPool) {
     assert!(pages::search(&pool, board, maya.id, "krebs", 10).await.unwrap().is_empty());
     assert!(work_items::search(&pool, board, maya.id, "mitosis", 10).await.unwrap().is_empty());
 
-    // What the API checks before reaching into a space: who it's private to.
-    assert_eq!(spaces::private_to(&pool, board, Holder::Space(mine.id)).await.unwrap(), Some(jonah.id));
-    assert_eq!(spaces::private_to(&pool, board, Holder::Page(page)).await.unwrap(), Some(jonah.id));
-    assert_eq!(spaces::private_to(&pool, board, Holder::WorkItem(number)).await.unwrap(), Some(jonah.id));
-    assert_eq!(spaces::private_to(&pool, board, Holder::Space(shared.id)).await.unwrap(), None);
+    // What the API checks before reaching into a space: how they see it.
+    for holder in [Holder::Space(mine.id), Holder::Page(page), Holder::WorkItem(number)] {
+        assert_eq!(spaces::sight(&pool, board, holder, jonah.id).await.unwrap(), Sight::Own);
+        assert_eq!(spaces::sight(&pool, board, holder, maya.id).await.unwrap(), Sight::Hidden);
+    }
+    assert_eq!(spaces::sight(&pool, board, Holder::Space(shared.id), maya.id).await.unwrap(), Sight::Shared);
 
     // Nobody hears about work on a private todo board.
     inbox::notify_members(&pool, board, models::inbox::NoticeKind::WorkItem, jonah.id, Some(item.id)).await.unwrap();

@@ -28,19 +28,33 @@ pub struct PostSource {
 }
 
 /// Posts without a vector from `model`, or edited since theirs was checked,
-/// oldest change first.
-pub async fn stale_posts(db: &PgPool, model: &str, limit: i64) -> sqlx::Result<Vec<PostSource>> {
+/// oldest change first: for the sweep, which queues them.
+pub async fn stale_posts(db: &PgPool, model: &str, limit: i64) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar!(
+        "SELECT p.id
+         FROM posts p
+         LEFT JOIN post_embeddings e ON e.post_id = p.id AND e.model = $1
+         WHERE e.post_id IS NULL OR e.source_version < p.updated_at
+         ORDER BY p.updated_at
+         LIMIT $2",
+        model,
+        limit,
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// These posts as they are now, to embed (those that still exist).
+pub async fn post_sources(db: &PgPool, model: &str, ids: &[Uuid]) -> sqlx::Result<Vec<PostSource>> {
     sqlx::query_as!(
         PostSource,
         r#"SELECT p.id, p.kind AS "kind: PostKind", p.title, p.body, p.looking_for, p.updated_at,
                   e.content_hash AS "content_hash?"
            FROM posts p
            LEFT JOIN post_embeddings e ON e.post_id = p.id AND e.model = $1
-           WHERE e.post_id IS NULL OR e.source_version < p.updated_at
-           ORDER BY p.updated_at
-           LIMIT $2"#,
+           WHERE p.id = ANY($2)"#,
         model,
-        limit,
+        ids,
     )
     .fetch_all(db)
     .await
@@ -105,15 +119,10 @@ pub struct UserSource {
 /// People with something to embed (a bio, interests or an open post) but no vector
 /// from `model`; people whose profile or posts changed since theirs was
 /// checked; and anyone not checked for a day, which catches what the version
-/// can't see, like a deleted post.
-pub async fn stale_users(db: &PgPool, model: &str, limit: i64) -> sqlx::Result<Vec<UserSource>> {
-    sqlx::query_as!(
-        UserSource,
-        r#"SELECT u.id, u.bio,
-                  COALESCE(i.kinds, '{}') AS "kinds!: Vec<PostKind>", COALESCE(i.tags, '{}') AS "tags!",
-                  COALESCE(m.brings, '{}') AS "brings!", COALESCE(m.brings_other, '') AS "brings_other!",
-                  COALESCE(m.major, '') AS "major!",
-                  v.version AS "version!", e.content_hash AS "content_hash?"
+/// can't see, like a deleted post. For the sweep, which queues them.
+pub async fn stale_users(db: &PgPool, model: &str, limit: i64) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar!(
+        r#"SELECT u.id
            FROM users u
            LEFT JOIN user_interests i ON i.user_id = u.id
            LEFT JOIN user_match_profiles m ON m.user_id = u.id
@@ -132,6 +141,31 @@ pub async fn stale_users(db: &PgPool, model: &str, limit: i64) -> sqlx::Result<V
            LIMIT $2"#,
         model,
         limit,
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// These people as they are now, to embed (those that still exist).
+pub async fn user_sources(db: &PgPool, model: &str, ids: &[Uuid]) -> sqlx::Result<Vec<UserSource>> {
+    sqlx::query_as!(
+        UserSource,
+        r#"SELECT u.id, u.bio,
+                  COALESCE(i.kinds, '{}') AS "kinds!: Vec<PostKind>", COALESCE(i.tags, '{}') AS "tags!",
+                  COALESCE(m.brings, '{}') AS "brings!", COALESCE(m.brings_other, '') AS "brings_other!",
+                  COALESCE(m.major, '') AS "major!",
+                  v.version AS "version!", e.content_hash AS "content_hash?"
+           FROM users u
+           LEFT JOIN user_interests i ON i.user_id = u.id
+           LEFT JOIN user_match_profiles m ON m.user_id = u.id
+           CROSS JOIN LATERAL (
+               SELECT GREATEST(u.updated_at, i.updated_at, m.updated_at,
+                               (SELECT max(p.updated_at) FROM posts p WHERE p.author_id = u.id)) AS version
+           ) v
+           LEFT JOIN user_embeddings e ON e.user_id = u.id AND e.model = $1
+           WHERE u.id = ANY($2)"#,
+        model,
+        ids,
     )
     .fetch_all(db)
     .await
@@ -196,6 +230,84 @@ pub async fn delete_user(db: &PgPool, user: Uuid, model: &str) -> sqlx::Result<(
     sqlx::query!("DELETE FROM user_embeddings WHERE user_id = $1 AND model = $2", user, model)
         .execute(db)
         .await?;
+    Ok(())
+}
+
+/// A board whose vector is missing or may be out of date.
+pub struct BoardSource {
+    pub id: Uuid,
+    pub name: String,
+    pub description: String,
+    pub updated_at: DateTime<Utc>,
+    pub content_hash: Option<Vec<u8>>,
+}
+
+/// Boards without a vector from `model`, or changed since theirs was
+/// checked: for the sweep, which queues them.
+pub async fn stale_boards(db: &PgPool, model: &str, limit: i64) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar!(
+        "SELECT b.id
+         FROM boards b
+         LEFT JOIN board_embeddings e ON e.board_id = b.id AND e.model = $1
+         WHERE e.board_id IS NULL OR e.source_version < b.updated_at
+         ORDER BY b.updated_at
+         LIMIT $2",
+        model,
+        limit,
+    )
+    .fetch_all(db)
+    .await
+}
+
+pub async fn board_sources(db: &PgPool, model: &str, ids: &[Uuid]) -> sqlx::Result<Vec<BoardSource>> {
+    sqlx::query_as!(
+        BoardSource,
+        r#"SELECT b.id, b.name, b.description, b.updated_at, e.content_hash AS "content_hash?"
+           FROM boards b
+           LEFT JOIN board_embeddings e ON e.board_id = b.id AND e.model = $1
+           WHERE b.id = ANY($2)"#,
+        model,
+        ids,
+    )
+    .fetch_all(db)
+    .await
+}
+
+pub async fn save_board(
+    db: &PgPool,
+    board: Uuid,
+    model: &str,
+    content_hash: &[u8],
+    version: DateTime<Utc>,
+    embedding: &HalfVector,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO board_embeddings (board_id, model, content_hash, source_version, embedding)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (board_id, model) DO UPDATE
+         SET content_hash = EXCLUDED.content_hash, source_version = EXCLUDED.source_version,
+             embedding = EXCLUDED.embedding, embedded_at = now()",
+        board,
+        model,
+        content_hash,
+        version,
+        embedding as _,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The board changed, but not its name or description: the vector stands.
+pub async fn check_board(db: &PgPool, board: Uuid, model: &str, version: DateTime<Utc>) -> sqlx::Result<()> {
+    sqlx::query!(
+        "UPDATE board_embeddings SET source_version = $3 WHERE board_id = $1 AND model = $2",
+        board,
+        model,
+        version,
+    )
+    .execute(db)
+    .await?;
     Ok(())
 }
 

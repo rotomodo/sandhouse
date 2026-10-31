@@ -23,7 +23,7 @@ pub fn AccountInfo(notice: String) -> Element {
     rsx! {
         header { class: "account-section-head",
             h1 { "Account" }
-            p { "How you sign in, signing out, who you've blocked, and leaving for good." }
+            p { "Manage authentication, blocked users, and account deletion." }
         }
         if let Some(notice) = notice {
             p {

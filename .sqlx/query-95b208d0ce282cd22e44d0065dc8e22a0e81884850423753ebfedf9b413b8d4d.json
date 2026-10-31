@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kind AS \"kind: SpaceKind\", share FROM board_cluster_kinds WHERE model = $1 AND number = 0",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind: SpaceKind",
+        "type_info": {
+          "Custom": {
+            "name": "space_kind",
+            "kind": {
+              "Enum": [
+                "pages",
+                "todo",
+                "wiki",
+                "study",
+                "diagram",
+                "slides",
+                "app",
+                "latex"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "share",
+        "type_info": "Float4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "95b208d0ce282cd22e44d0065dc8e22a0e81884850423753ebfedf9b413b8d4d"
+}

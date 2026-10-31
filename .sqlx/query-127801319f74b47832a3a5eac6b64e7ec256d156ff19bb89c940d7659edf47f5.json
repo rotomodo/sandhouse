@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT board_id, embedding AS \"embedding: HalfVector\" FROM board_embeddings WHERE model = $1 ORDER BY board_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "embedding: HalfVector",
+        "type_info": {
+          "Custom": {
+            "name": "halfvec",
+            "kind": "Simple"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "127801319f74b47832a3a5eac6b64e7ec256d156ff19bb89c940d7659edf47f5"
+}

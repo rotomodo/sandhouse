@@ -5,6 +5,7 @@ mod admin;
 mod board;
 mod boards;
 mod docs;
+mod download;
 mod feed;
 mod inbox;
 mod messages;
@@ -16,6 +17,7 @@ mod password_reset;
 mod post;
 mod privacy;
 mod profile;
+mod public_items;
 mod public_wiki;
 mod signin;
 mod terms;
@@ -25,12 +27,14 @@ pub use about::About;
 pub use account::{AccessTokens, Account, AccountInfo, AccountLayout, MatchSettings, Preferences};
 pub use admin::Admin;
 pub use board::{
-    BoardLayout, BoardPage, BoardSettingsPage, DeckPage, DeckQuiz, DeckStudy, DiagramPage, History, LegacyItems, LegacyPages, MeetingsPage, PageView,
+    BoardLayout, BoardPage, BoardSettingsPage, DeckPage, DeckQuiz, DeckStudy, DiagramPage, History, LatexDocPage, LegacyItems, LegacyPages, MeetingsPage, PageView,
     PresentPage, PresentationPage,
     SpacePage, TextChannel, Trash, VoiceChannel, WikiReader, WorkItemPage,
 };
+pub(crate) use board::{DiagramThumb, SlideView};
 pub use boards::Boards;
 pub use docs::{Docs, DocsArticle};
+pub use download::Download;
 pub(crate) use docs::slugs as help_slugs;
 pub use feed::{Feed, FeedQuery, FeedView};
 pub(crate) use feed::{provide_feed_memory, use_feed_memory};
@@ -46,6 +50,7 @@ pub use password_reset::{ForgotPassword, ResetPassword};
 pub use post::PostPage;
 pub use privacy::Privacy;
 pub use profile::Profile;
+pub use public_items::{PublicDeckPage, PublicDiagramPage, PublicSlidesPage};
 pub use public_wiki::{PublicWiki, PublicWikiPage};
 pub use terms::Terms;
 pub use signin::{SignIn, SignUp};

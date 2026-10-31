@@ -56,14 +56,17 @@ use uuid::Uuid;
 mod app;
 mod bar;
 mod channel;
+mod channel_dialog;
 mod ctx;
 mod diagram;
 mod dnd;
 mod history;
+mod latex;
 mod meetings;
 mod overview;
 mod page;
 mod page_actions;
+mod page_sync;
 mod pages_space;
 mod settings;
 mod sidebar;
@@ -72,6 +75,7 @@ mod space;
 mod space_dialog;
 mod study;
 mod trash;
+mod visibility;
 mod voice;
 mod wiki;
 mod work_item;
@@ -80,6 +84,7 @@ mod work_items;
 pub use channel::TextChannel;
 pub use diagram::DiagramPage;
 pub use history::History;
+pub use latex::LatexDocPage;
 pub use meetings::MeetingsPage;
 pub use overview::BoardPage;
 pub use page::PageView;
@@ -93,11 +98,16 @@ pub use wiki::WikiReader;
 pub use work_item::WorkItemPage;
 
 pub(crate) use ctx::{BoardCtx, new_page, use_board};
+// What embeds and public pages draw diagrams and slides with.
+pub(crate) use diagram::DiagramThumb;
+pub(crate) use slides::SlideView;
 
 use bar::BoardTopBar;
 use overview::BoardView;
 use sidebar::BoardSidebar;
 use space_dialog::SpaceDialog;
+use visibility::VisibilityDialog;
+use channel_dialog::ChannelDialog;
 
 use models::{
     board::{Board, BoardBackground, BoardNav},
@@ -113,7 +123,7 @@ use crate::{
     error_text,
     gateway::use_topic,
     keyed,
-    shell::use_my_boards,
+    shell::{use_me, use_my_boards},
     swipes::use_phone_nav,
     voice::use_voice,
 };
@@ -203,7 +213,9 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
     let target = use_signal(|| None);
     let trashed = use_signal(|| 0);
     let dialog = use_signal(|| (0, None));
-    let ctx = use_context_provider(|| BoardCtx { board, nav, drag, target, trashed, dialog });
+    let visibility = use_signal(|| (0, None));
+    let people = use_signal(|| (0, None));
+    let ctx = use_context_provider(|| BoardCtx { board, nav, drag, target, trashed, dialog, visibility, people });
     let my_boards = use_my_boards();
     let voice = use_voice();
 
@@ -255,6 +267,8 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
             ondragover: move |_| ctx.aim(None),
             BoardSidebar {}
             SpaceDialog {}
+            VisibilityDialog {}
+            ChannelDialog {}
             main { class: "bw-main", "data-board-bg": look.background.slug(), style: "{backdrop}",
                 // Panes load their own data; while one does, only the pane
                 // waits, not the whole app (the root boundary blanks it all).
@@ -273,11 +287,13 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
 /// left (`children`, usually a few `span`s and links), actions on the right.
 /// On phones it's the only bar (the board's top bar and the Discover |
 /// Boards switch are hidden; see board.css), so it starts with a way to the
-/// board's nav (`PhoneNav`) and ends with Messages and the inbox. `phone`
+/// board's nav (`PhoneNav`) and ends with Messages and the inbox (Sign in
+/// for a guest, who has neither). `phone`
 /// keeps it off wide screens, for pages that don't otherwise have one.
 #[component]
 pub(crate) fn PaneHeader(children: Element, actions: Option<Element>, #[props(default)] phone: bool) -> Element {
     let nav = use_phone_nav();
+    let signed_in = use_me().is_some();
     rsx! {
         header { class: if phone { "bw-head bw-head-phone" } else { "bw-head" },
             button { class: "bw-back", r#type: "button", title: "The board's channels and spaces", "aria-label": "Open the board's nav",
@@ -288,7 +304,13 @@ pub(crate) fn PaneHeader(children: Element, actions: Option<Element>, #[props(de
             if let Some(actions) = actions {
                 div { class: "bw-actions", {actions} }
             }
-            div { class: "bw-inbox", InboxLinks {} }
+            div { class: "bw-inbox",
+                if signed_in {
+                    InboxLinks {}
+                } else {
+                    Link { class: "button button-ghost button-small", to: Route::sign_in(), "Sign in" }
+                }
+            }
         }
     }
 }

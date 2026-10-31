@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO space_members (space_id, user_id)\n         SELECT $1, m.user_id FROM board_members m\n         WHERE m.board_id = $2 AND m.joined_at IS NOT NULL AND m.user_id = ANY($3)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6ef05a7e61c559df07fb35d6897fd4ec662b19702e1f8c261ae52da784ea8df0"
+}

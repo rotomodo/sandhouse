@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (l.source_id)\n                  l.source_id, src.board_id AS \"board_id!\", ss.is_public, ss.private_to,\n                  space_member_ids(ss.id, ss.members_only) AS members,\n                  ts.is_public AS was_public, ts.private_to AS was_private_to,\n                  space_member_ids(ts.id, ts.members_only) AS was_members\n           FROM item_links l\n           JOIN items t ON t.id = l.target_id JOIN spaces ts ON ts.id = t.space_id\n           JOIN items src ON src.id = l.source_id JOIN spaces ss ON ss.id = src.space_id\n           WHERE t.space_id = $1 AND t.board_id = $2 AND src.space_id <> $1\n             AND src.trashed_at IS NULL AND ss.trashed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "board_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_public",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "private_to",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "members",
+        "type_info": "UuidArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "was_public",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "was_private_to",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "was_members",
+        "type_info": "UuidArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      null,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "b81023e869167aff12c957666eeddecf31c88b6687b0c98681674106ea984887"
+}

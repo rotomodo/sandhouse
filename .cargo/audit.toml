@@ -39,6 +39,16 @@ ignore = [
     # dioxus-server 0.7.10 can't take (it wants ^0.16); drop this once
     # we're on a dioxus that depends on lru 0.18.2 or later.
     "RUSTSEC-2026-0253",
+    # quick-xml 0.38: quadratic time on duplicate attribute names, and
+    # unbounded allocation in `NsReader`, both on hostile XML. It comes in
+    # only through Typst in the PDF service (crates/pdf): typst-library ->
+    # hayagriva -> citationberg, which reads CSL bibliography styles. Our
+    # PDFs never have a bibliography: the page's Markdown reaches Typst only
+    # as text (docs/guides/pdf.md), and its World serves no other files, so
+    # no XML from anyone reaches quick-xml. The fix needs Typst 0.15, which
+    # needs Rust 1.92 (we're on 1.90); drop these when we move to it.
+    "RUSTSEC-2026-0194",
+    "RUSTSEC-2026-0195",
     # The next four come in only through dioxus-desktop's webview (wry), on
     # platforms we don't ship: the server, the wasm bundle and the iOS /
     # macOS apps contain none of them (`cargo tree -i <crate> --target

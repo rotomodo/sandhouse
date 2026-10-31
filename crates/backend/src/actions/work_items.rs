@@ -1,5 +1,6 @@
 //! A board's work items, on its todo boards (`api::work_items`, MCP's
-//! `create_work_item`, `update_work_item` and `trash_work_item`).
+//! `create_work_item`, `update_work_item`, `move_work_item`,
+//! `trash_work_item` and `restore_work_item`).
 
 use uuid::Uuid;
 
@@ -7,7 +8,7 @@ use super::{ActionError, Actor, ActionResult, Found, Need, invalid};
 use models::{
     board::Permission,
     inbox::NoticeKind,
-    work_item::{WorkItem, WorkItemInput},
+    work_item::{WorkItem, WorkItemInput, WorkItemState},
 };
 use crate::db::{self, spaces::Holder};
 
@@ -36,6 +37,24 @@ pub async fn update(actor: &Actor<'_>, board: Uuid, number: i32, input: WorkItem
     db::work_items::find(db, board, number).await?.found(actor.say("no such work item", format!("no work item #{number} on this board")))
 }
 
+/// Moves an item to the top of state `to`'s column, without touching the
+/// rest of it.
+pub async fn set_state(actor: &Actor<'_>, board: Uuid, number: i32, to: WorkItemState) -> ActionResult<()> {
+    actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
+    db::work_items::set_state(&actor.state.db, board, number, to).await?.found(
+        actor.say("no such work item, or it's in the trash", format!("no work item #{number}, or it's in the trash")),
+    )
+}
+
+/// Puts an item where it was dragged: into state `to`'s column, just
+/// before item `before`, or last there if that's `None`.
+pub async fn place(actor: &Actor<'_>, board: Uuid, number: i32, to: WorkItemState, before: Option<i32>) -> ActionResult<()> {
+    actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
+    db::work_items::place(&actor.state.db, board, number, to, before)
+        .await?
+        .found(actor.say("no such work item, or it's in the trash", format!("no work item #{number}, or it's in the trash")))
+}
+
 /// Moves an item to the trash.
 pub async fn trash(actor: &Actor<'_>, board: Uuid, number: i32) -> ActionResult<()> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Delete)).await?;
@@ -43,6 +62,14 @@ pub async fn trash(actor: &Actor<'_>, board: Uuid, number: i32) -> ActionResult<
         "no such work item, or it's in the trash already",
         format!("no work item #{number}, or it's in the trash already"),
     ))
+}
+
+/// Takes an item out of the trash, on top of its state's column.
+pub async fn restore(actor: &Actor<'_>, board: Uuid, number: i32) -> ActionResult<()> {
+    actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Delete)).await?;
+    db::work_items::restore(&actor.state.db, board, number)
+        .await?
+        .found(actor.say("no such work item in the trash", format!("no work item #{number} in the trash")))
 }
 
 /// Trims and validates an input from someone who may edit `thing` (a todo

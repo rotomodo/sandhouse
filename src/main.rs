@@ -10,8 +10,9 @@
 //!
 //! Web: hydrates the server-rendered page.
 //!
-//! iOS and macOS (`mobile`, `desktop`): the same UI in a native window, with
-//! server functions going to a remote server (see `ui::native`).
+//! The native apps (`mobile` for iOS, `desktop` for macOS, Windows and
+//! Linux): the same UI in a native window, with server functions going to
+//! a remote server (see `ui::native`).
 
 use ui::App;
 
@@ -28,7 +29,13 @@ fn main() {
         .init();
 
     dioxus::serve(|| async move {
-        let state = backend::state(backend::state::Site { board_place: ui::board_place }).await?;
+        let site = backend::state::Site {
+            board_place: ui::board_place,
+            wiki_page: ui::wiki_page_path,
+            public_wiki_page: ui::public_paths::wiki_page,
+            item: ui::item_path,
+        };
+        let state = backend::state(site).await?;
         let app = dioxus::server::router(App).merge(site::router(state.clone()));
         Ok(backend::router(app, state))
     });
@@ -39,5 +46,9 @@ fn main() {
     // The iOS and macOS apps talk to a remote server (see ui::native).
     #[cfg(feature = "native")]
     ui::native::init();
+    // The desktop window opens where it was left (ui::native::window).
+    #[cfg(feature = "desktop")]
+    dioxus::LaunchBuilder::new().with_cfg(ui::native::window::config()).launch(App);
+    #[cfg(not(feature = "desktop"))]
     dioxus::launch(App);
 }

@@ -18,7 +18,9 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
 
 - **Topics** (`models::gateway::Topic`) name what a page shows: a channel's
   messages, a conversation, a board's side panel (`BoardNav`), a space's
-  contents (work items, app data), a user's badges (`Inbox`).
+  contents (work items, app data, a LaTeX space's documents), a user's
+  badges (`Inbox`), a page's edits (`Page`), and a LaTeX document's edits,
+  files and compiles (`Latex`).
 - **Events are hints, not data.** `Changed { topic }` means "fetch this
   again", through the server functions the page already uses. A missed
   event costs a delay, never wrong data. That's also why nothing is
@@ -39,7 +41,9 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
   The client sends `Subscribe { topics }` (the whole set, at most
   `MAX_TOPICS`) and pings every `PING_SECS`. Each topic is checked when
   subscribed to, the way reading it would be (`backend::gateway::allowed`):
-  members only, not someone else's private space, only your own badges.
+  members only, not a space or channel you can't see (someone else's
+  private space, a members-only space or channel or a chat you're not
+  on), only your own badges.
 - **Pages still poll, slowly** (`SAFETY_POLL_MS`) while connected, and at
   their old pace while not, so a page works the same with no gateway at
   all. The board's nav keeps its 10-second pace either way: fetching it is

@@ -14,10 +14,11 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 | pages | Pages      | `board_pages`, a tree of Markdown notes | `board/pages_space.rs`      |
 | todo  | Todo board | `work_items`, as a list or a kanban     | `board/work_items/`         |
 | wiki  | Wiki       | `board_pages`, read like a docs site    | `board/wiki.rs`, `pages/public_wiki.rs` |
-| study | Study      | `study_decks` and their cards, plus notes in `board_pages` | `board/study/` |
-| diagram | Diagrams | `diagrams`, each a canvas of shapes and arrows (JSON) | `board/diagram/` |
-| slides | Slides | `presentations`, each a deck of slides (JSON), presented live | `board/slides/` |
+| study | Study      | `study_decks` and their cards, plus notes in `board_pages` | `board/study/`, `pages/public_items.rs` |
+| diagram | Diagrams | `diagrams`, each a canvas of shapes and arrows (JSON) | `board/diagram/`, `pages/public_items.rs` |
+| slides | Slides | `presentations`, each a deck of slides (JSON), presented live | `board/slides/`, `pages/public_items.rs` |
 | app   | Custom app | `space_apps` (one HTML file) and `space_app_data` (what it keeps) | `board/app.rs` |
+| latex | LaTeX | `latex_docs` and their files, compiled to PDF, and a library of references (`latex_refs`); see [LaTeX spaces](latex.md) | `board/latex/` |
 
 A board can have several spaces of one kind. `/boards/<id>/s/<space>` shows
 any space; `board/space.rs` picks the component by kind.
@@ -37,11 +38,19 @@ Things to keep true:
 - **Numbers stay per board.** Work item numbers come from
   `boards.work_item_seq`, whichever todo board they're in, so `#12` links
   keep working.
-- **Public wikis.** Only a wiki can be public (a `CHECK` says so). Anything
-  served to signed-out readers (`api::spaces::public_wiki`,
-  `api::pages::public_wiki_page`) goes through `db::spaces::public_wiki`,
-  which answers `None` for private, trashed and missing alike, and strips
-  who edited.
+- **Public spaces.** Wikis, diagram, slides and study spaces can be public
+  (`SpaceKind::can_be_public`; a `CHECK` says the same); plain pages, todo
+  boards and apps can't. Anything served to signed-out readers goes
+  through a query that answers `None` for private, trashed and missing
+  alike, and strips who edited: `db::spaces::public_wiki` for the space
+  and its pages (`api::spaces::public_wiki`, `api::pages::public_wiki_page`;
+  a study space's notes read like a wiki's pages), and
+  `db::items::public_diagram` / `public_presentation` / `public_deck` for
+  the rest (`api::items`, shown by `pages/public_items.rs`). Pictures on
+  cards and pages are served to anyone once something public shows them
+  (`db::study::card_image`). Making a space private or unpublishing it
+  first says what links and embeds it would hide
+  ([Links between things](links.md#who-sees-what-a-link-points-at)).
 - **Private spaces are their creator's alone.** `spaces.private_to` is the
   one member who sees a private space (`Space::private`); `NULL` means the
   whole board shares it. Any member can add one, whatever their role, and
@@ -51,16 +60,34 @@ Things to keep true:
   it again takes `Permission::Spaces`. A private space can't be a public
   wiki (a `CHECK`). Deleting the account deletes their private spaces
   (`ON DELETE CASCADE`); leaving the board keeps them, hidden.
+- **Members-only spaces are their members'.** Between private and the
+  whole board: `spaces.members_only`, with the members in
+  `space_members` (`Space::members`, `Visibility::Members`). Members on the
+  list do what their role allows in it, as in a shared space. Whoever sets
+  the list is always on it, and only the board's members go on it; leaving
+  the board takes you off (a trigger). It can't be public either (a
+  `CHECK`).
+- **Changing who sees a space** is one action,
+  `actions::spaces::set_visibility` (`api::spaces::set_space_visibility`,
+  MCP's `set_space_visibility`), from any level to any other: private
+  takes being its creator; chosen members, being its creator or `Spaces`;
+  the whole board, `Spaces`; public, `Publish` (and `Spaces` from private
+  or members only); leaving public, `Publish`. It clears inbox notices
+  about its work items for whoever can't see it now. In the app it's every
+  space's ⋯ → Visibility (`pages/board/visibility.rs`), and the space's
+  settings.
+
   Everything that reaches into a space goes through one check:
   - **Server:** `api::boards::ensure_in(&state, board, user, Holder::X(id),
     Some(Permission::Y))` in place of `ensure_can`/`ensure_member`. It
-    finds the holding space (`db::spaces::private_to`) and answers 404 for
-    someone else's private space, lets the owner do anything in their own,
-    and otherwise checks the permission (`None` for reads). MCP tools use
+    finds how they see the holding space (`db::spaces::sight`: shared,
+    their own, on its list, or hidden) and answers 404 for one they can't
+    see, lets the owner do anything in their own private space, and
+    otherwise checks the permission (`None` for reads). MCP tools use
     `Ctx::within` the same way.
   - **Lists across a board** (side panel, search, the trash, inbox
-    notices) take the viewer and filter
-    `(s.private_to IS NULL OR s.private_to = $viewer)`.
+    notices) take the viewer and filter with the database's
+    `space_visible(s.id, s.private_to, s.members_only, $viewer)`.
   - **UI:** `use_board().can_in(space, Permission::X)` rather than `can`
     for anything inside a space.
 
@@ -78,6 +105,13 @@ Things to keep true:
    `Ctx::within`) with a `Holder` for what they take, adding a variant to
    `db::spaces::Holder` if it's a new kind of thing, so private spaces stay
    private.
+7. If what it holds should be linkable from pages (`/link`), follow
+   [Links between things](links.md#making-a-new-kind-of-thing-linkable).
+8. Give its tables a `space_activity` trigger (`note_space_activity` for a
+   table with a `space_id`; one joining to it otherwise), so work in it
+   counts towards the new space menu's order. The kind is in the order
+   anyway, through `SpaceKind::ALL`; see
+   [Background jobs](background-jobs.md#the-new-space-menus-order).
 
 ## Flash cards
 
@@ -256,7 +290,7 @@ Each comes from their **role**: one of the built-in roles
 | `members.manage`               | `Members`    | change roles, remove people, pick the joining role     |
 | `roles.manage`                 | `Roles`      | create, change and delete roles                        |
 | `channels.manage`              | `Channels`   | add and remove channels                                |
-| `wiki.publish`                 | `Publish`    | make wikis public                                      |
+| `wiki.publish`                 | `Publish`    | make spaces public (wikis, diagrams, slides, study)    |
 | `board.customize`              | `Customize`  | name, picture, color, theme, background, overview      |
 | `board.settings`               | `Settings`   | who can find and join, posts about the board, MCP      |
 | `board.post`                   | `Post`       | post about the board on Discover                       |

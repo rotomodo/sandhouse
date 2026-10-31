@@ -2,7 +2,9 @@
 //! join for everyone else, and for the owner and admins, the requests
 //! waiting on them; members also get the next few meetings
 //! (`meetings::ComingUp`, if the board's settings turn it on) and cards for the board's chat and each of its
-//! project spaces, ending with a + to add one (`space_dialog.rs`).
+//! project spaces, ending with a + to add one (`space_dialog.rs`). A guest
+//! (on a board they started without signing in) also gets
+//! `components::GuestNote`, saying how to keep it.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -22,13 +24,13 @@ use models::{
 use crate::{
     Route,
     components::{
-        Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, ErrorLine, JoinButton, PageMeta, ago,
+        Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, ErrorLine, GuestNote, JoinButton, PageMeta, ago,
         icon::{self, Icon},
         use_mutation,
     },
     address,
     history::use_trail,
-    shell::use_my_boards,
+    shell::{use_me, use_my_boards},
 };
 
 /// What a member sees first: the board's head, then requests (for the
@@ -59,6 +61,8 @@ pub(super) fn BoardView(board: Board) -> Element {
     let mut members = use_signal(|| board.members.clone());
     let mut requests = use_signal(|| board.requests.clone());
     let owner = board.owner.display_name().to_owned();
+    // On it without being signed in: a guest, on a board they started.
+    let guest = use_me().is_none() && board.membership.is_member();
     let count = members.read().len();
     let my_boards = use_my_boards();
     // Only members have one; the owner, who answers requests, always does.
@@ -112,10 +116,14 @@ pub(super) fn BoardView(board: Board) -> Element {
             div { class: "board-title",
                 h1 { "{board.name}" }
                 p { class: "board-sub",
-                    "Started by "
-                    Link { to: Route::Profile { handle: board.owner.handle() }, "{owner}" }
-                    " · "
-                    if count == 1 { "1 member" } else { "{count} members" }
+                    if guest {
+                        "Started by you"
+                    } else {
+                        "Started by "
+                        Link { to: Route::Profile { handle: board.owner.handle() }, "{owner}" }
+                        " · "
+                        if count == 1 { "1 member" } else { "{count} members" }
+                    }
                 }
                 if !board.description.is_empty() {
                     p { class: "board-description", "{board.description}" }
@@ -146,6 +154,10 @@ pub(super) fn BoardView(board: Board) -> Element {
             }
         }
 
+        if guest {
+            GuestNote {}
+        }
+
         if board.hidden() {
             section { class: "card board-section board-private",
                 span { class: "board-private-icon", Icon { paths: icon::LOCK, size: 20 } }
@@ -169,7 +181,8 @@ pub(super) fn BoardView(board: Board) -> Element {
             }
         }
 
-        if !board.hidden() {
+        // A guest's board has only them on it.
+        if !board.hidden() && !guest {
         section { class: "card board-section",
             h2 { "Members" }
             ul { class: "board-people",
@@ -251,7 +264,7 @@ fn QuickLinks(id: Uuid) -> Element {
     let ctx = use_board();
     let (general, spaces) = {
         let nav = ctx.nav.read();
-        (nav.channels.iter().find(|channel| channel.kind == ChannelKind::Text).cloned(), nav.spaces.clone())
+        (nav.channels.iter().find(|channel| channel.kind == ChannelKind::Text && channel.members.is_none()).cloned(), nav.spaces.clone())
     };
     rsx! {
         div { class: "board-quick",
@@ -271,6 +284,7 @@ fn QuickLinks(id: Uuid) -> Element {
                         strong { "{space.title}" }
                         span {
                             if space.private { "Private · " }
+                            if space.members.is_some() { "Chosen members · " }
                             "{space.kind.label()} · {space.summary()}"
                         }
                     }

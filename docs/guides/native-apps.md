@@ -1,8 +1,10 @@
-# iOS and macOS apps
+# Native apps (iOS, macOS, Windows, Linux)
 
 The apps are the same Dioxus UI as the website, compiled for iOS (`mobile`
-feature) or macOS (`desktop` feature) instead of wasm. It runs in a native
-window with Apple's web view drawing the page. There's no server inside:
+feature) or the desktop (`desktop` feature: macOS, Windows, Linux) instead
+of wasm. It runs in a native window with the system's web view drawing the
+page: WKWebView on Apple platforms, WebView2 (Chromium) on Windows,
+WebKitGTK on Linux. There's no server inside:
 server functions go over the network to a SandHouse server, as they do
 from the browser.
 
@@ -36,8 +38,130 @@ workspace, `backend` would build too, and it's server only. (The `server`
 feature in the test command is only so the other unit tests in `ui`
 compile; it isn't used.)
 
-Output lands in `target/dx/ant/`. The bundle is named after the crate
-(`Ant.app`); the name people see is "SandHouse", from `Dioxus.toml`.
+Output lands in `target/dx/sandhouse/`. The binary is `sandhouse` (the
+`[[bin]]` in Cargo.toml; the package is still `ant`), and dx names the
+bundle after it (`Sandhouse.app`); the name people see is "SandHouse",
+from `Dioxus.toml`.
+
+## Windows and Linux
+
+Only built and checked from Linux so far; neither has been tried by
+people, and voice (WebRTC in WebKitGTK) is the part most likely to differ.
+
+**Linux** needs WebKitGTK 4.1, GTK 3, libsoup 3, libxdo and OpenSSL 3 (the
+last through Dioxus' devtools websocket), both to build and to run. On
+Debian/Ubuntu: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev
+libxdo-dev libssl-dev pkg-config`. On NixOS, wrap each command below in:
+
+```sh
+nix-shell -p dioxus-cli pkg-config webkitgtk_4_1 gtk3 libsoup_3 xdotool openssl --run '…'
+```
+
+| What | Command |
+|---|---|
+| Linux window, live | `dx serve --linux --fullstack=false` |
+| Linux build | `dx build --linux --fullstack=false` |
+| `.deb`, `.rpm`, AppImage | `dx bundle --linux --release --fullstack=false --package-types deb` (or `rpm`, `appimage`) |
+
+On NixOS the built binary can't find its libraries by itself (no
+`/usr/lib`); run it with `LD_LIBRARY_PATH` set from `pkg-config
+--libs-only-L webkit2gtk-4.1 gtk+-3.0 libsoup-3.0 cairo pango glib-2.0
+gdk-pixbuf-2.0 atk openssl`, plus xdotool's `lib`. A distro's own binary
+also only runs where glibc is at least as new as the build machine's, so
+release builds belong on the oldest distro we support.
+
+**Windows** builds best on Windows: `dx bundle --windows --release
+--fullstack=false` makes the `.msi` / NSIS installer. From Linux,
+[cargo-xwin](https://github.com/rust-cross/cargo-xwin) cross-compiles
+the `.exe` (it downloads Microsoft's CRT and SDK headers, under their
+licence). `dx --windows` alone still builds for the host, so give it the
+target and xwin's environment:
+
+```sh
+rustup target add x86_64-pc-windows-msvc   # once
+# needs cargo-xwin, clang and lld (nix: cargo-xwin llvmPackages.clang-unwrapped llvmPackages.bintools-unwrapped)
+eval "$(cargo xwin env --target x86_64-pc-windows-msvc)"
+dx build --windows --target x86_64-pc-windows-msvc --fullstack=false
+```
+
+That gives `target/dx/sandhouse/debug/windows/app/sandhouse.exe` and its
+`assets/`. Compile check only: `cargo xwin clippy --target
+x86_64-pc-windows-msvc` with the same `-p … --features desktop` as above.
+
+### Packaging
+
+dx names the packages, the Linux command and the Windows install folder
+after the binary, hence `sandhouse` (`ant` is Apache Ant in Debian and
+Fedora). The rest is in `Dioxus.toml`'s `[bundle]` (dx 0.7 doesn't read
+its newer `[linux]` / `[windows]` sections yet):
+
+- **Icons**: `build/icons/`, rendered from `icon.svg` by `render.sh`.
+- **The menu entry**: `build/linux/sandhouse.desktop`, so it says
+  "SandHouse"; dx would say "Sandhouse".
+- **Dependencies** (`[linux.deb] depends`): Debian package names. dx puts
+  the same list in the `.rpm`, where they'd mean nothing, so the release
+  workflow swaps in library names (`libgtk-3.so.0()(64bit)` and so on)
+  before building that one. A new system library goes in both lists.
+
+### Releasing
+
+`.github/workflows/release-apps.yml` builds the Windows installers (on
+Windows) and the `.deb`, `.rpm` and AppImage (on Ubuntu 22.04, for an old
+enough glibc; dx is built from source there, since Dioxus's prebuilt one
+needs a newer glibc, and cached by version) and publishes them as a release
+of the public
+[Rotomodo/sandhouse-releases](https://github.com/Rotomodo/sandhouse-releases)
+repo, with a `SHA256SUMS`. To release:
+
+1. Bump `version` under `[workspace.package]` in the root `Cargo.toml`
+   (every crate and package carries it). Do it in the commit you tag:
+   the server deploys from `main` and tells the apps that version is out
+   (see below), so bumping early shows "update available" for a download
+   that isn't there yet.
+2. Tag and push: `git tag app-v0.2.0 && git push origin app-v0.2.0`. The
+   tag has to match the version.
+
+`/download` (`crates/ui/src/pages/download/`) links to
+`releases/latest/download/<file>`, so the file names never change between
+releases; a test checks the page and workflow agree on them. The Nix
+flake ([Rotomodo/sandhouse-nix-flake](https://github.com/Rotomodo/sandhouse-nix-flake))
+picks up a new release on its own within a day.
+
+The workflow needs a `SANDHOUSE_RELEASES_TOKEN` secret: a fine-grained
+token with "Contents: read and write" on sandhouse-releases only.
+
+Not done yet: code signing on Windows (SmartScreen warns until then; the
+page says how to get past it), Flathub, the AUR, and an ARM build.
+
+### Versions and updates
+
+The apps don't update themselves, so the server says which versions it
+works with: `api::app_version` returns the newest (the server's own
+version) and the oldest it still works with
+(`models::app_version::MIN_APP_VERSION`). The app asks before showing
+anything, and every six hours after (`ui::native::gate`):
+
+- **Older than the minimum:** "Time to update", with a link to the
+  download page, in place of the app.
+- **Older than the newest:** a small "SandHouse 0.2.0 is out" card in the
+  corner, until it's dismissed.
+- **No answer:** "Can't reach SandHouse", trying again every few
+  seconds, with a button to try now.
+- **A 404** (a server from before this check, like a dev stack that
+  hasn't been rebuilt): nothing to compare, so the app carries on.
+
+Raise `MIN_APP_VERSION` when a server change breaks apps already out
+there: a server function removed, renamed or given different arguments,
+or a wire type changed in a way they can't read. Set it to the first
+version with the matching change, and release that version before the
+server change deploys, or everyone on an older app is cut off with
+nothing to update to. Never change `app_version` itself: every app
+ever released calls it.
+
+To see each screen without a real release, point a debug build at a
+server that answers `/api/app/version` with the versions you want
+(`SANDHOUSE_SERVER_URL`, below), or at nothing at all for the offline
+screen.
 
 ### Which server
 
@@ -72,10 +196,12 @@ dev database container afterwards. Screenshots and a JUnit report land in
 
 ## How it differs from the browser
 
-All of it is in `crates/ui/src/native.rs`, behind the `native` feature.
+All of it is in `crates/ui/src/native/`, behind the `native` feature.
 
 - **Session.** The browser keeps the `ant_session` cookie; the app keeps
-  the token in the Keychain and attaches it to every server function call
+  the token in the OS's credential store (the Keychain on Apple platforms,
+  Credential Manager on Windows, the Secret Service on Linux; a Linux
+  desktop without one signs in on every launch) and attaches it to every server function call
   as that same cookie. The server can't tell the difference.
 - **Plain forms.** Sign in, sign up, sign out, password reset and the
   avatar forms post to `/api/...` and rely on the redirect. They're all
@@ -89,6 +215,14 @@ All of it is in `crates/ui/src/native.rs`, behind the `native` feature.
 - **After signing in or out**, everything under `ui::Session` is rebuilt,
   so every page loads again as the new user.
 - **"Copy link"** copies the website's address for the page.
+- **Checking the server first** (`gate`): see
+  [Versions and updates](#versions-and-updates).
+- **The window** (desktop, `window`): opens where it was left, kept in
+  `window.json` in the data folder (`~/.local/share/sandhouse` on Linux;
+  on Wayland only the size, as windows can't see where they are). The
+  first launch opens at 1280×840.
+- **Links out of the app** (`http(s)`, `mailto:`) open in the system's
+  browser: Dioxus does that itself.
 
 ## Google and Apple sign-in
 
@@ -162,7 +296,8 @@ Everything App Review needs, ticked off as it lands, is in the
 [App Store checklist](app-store.md). On the app's own side:
 
 - Google and Apple sign-in (above).
-- **No server, no screen.** With the server unreachable the app shows a
-  blank page.
-- Links that leave the app (external sites, the OAuth consent page) aren't
-  handled specially yet.
+- **Notifications.** Messages and mentions as the OS's notifications,
+  and an unread count on the dock / taskbar icon; push notifications on
+  the phone (which need the server to keep device tokens and send them).
+- Signing in to another app from SandHouse (the OAuth consent page)
+  isn't handled yet.

@@ -6,27 +6,45 @@ Click **New page**. Use **Add subpage** (or **Add a page inside**) to put one pa
 
 Pages are written in Markdown, but you don't need to know it. Each block shows formatted, and turns into its Markdown when you click it. Your changes save as you type: the page says **Saving…**, then **Saved**.
 
-- Type **/** (or click a block's **+**) for commands: headings, bulleted, numbered and to-do lists, quotes, code blocks, tables, dividers and equations.
+- Type **/** (or click a block's **+**) for commands: headings, bulleted, numbered and to-do lists, quotes, code blocks, tables, dividers, equations and emoji.
+- Emoji: **/emoji** opens a list to search by name, or type a colon and a couple of letters, like `:ta`, and pick from what comes up. A whole shortcode closed with a colon, like `:tada:`, turns into 🎉 as you type it.
 - Select text and right-click to format it.
 - Shortcuts: Ctrl/Cmd+B for bold, I for italic, K for a link, E for an equation.
 - Enter starts a new block. Shift+Enter starts a new line in the same block.
-- Tables: **/table** makes one, and clicking a table opens it as a grid to type in, like a spreadsheet. Tab and Enter move between cells, the **+** on the right adds a column and the one below adds a row, and right-click a cell to add or delete rows and columns. **Edit as Markdown** in that menu shows the table's text instead.
+- Tables: **/table** makes one, and clicking a table opens it as a grid to type in, like a spreadsheet. Tab and Enter move between cells, the **+** on the right adds a column and the one below adds a row, and the handle at a row's left drags it somewhere else. The **▾** on a column's heading (or right-click on any cell) sorts the rows by that column, adds, moves or deletes rows and columns, or turns the column into checkboxes. **Edit as Markdown** in that menu shows the table's text instead.
+- **/** works in a table's cells too, for what fits in one: bold, italic, strikethrough, code, links, inline equations, emoji, and in an empty cell, a checkbox.
+- A cell that's just `[ ]` or `[x]` is a checkbox: tick it with a click, without opening the table. Handy for a reading list: a column of titles, one of authors, and one of checkboxes for what you've read, sorted however you like.
+- Sorting puts numbers in order by value and text A to Z (so "Part 2" comes before "Part 10"), with empty cells last. It changes the order the rows are saved in, so the table reads sorted everywhere, public wikis included.
 - Equations: `$E = mc^2$` in a line, or `$$…$$` on a line of its own.
-- Pictures: paste an `https://` link to one as Markdown, `![what it shows](https://…)`. Pages don't take uploads yet.
+- Links to other things on the board: **/link** (or **Link to a page**) and start typing a name to find a page, wiki page, work item, diagram, deck or presentation. The link shows its title, and keeps up if it's renamed. **Web link** is for addresses elsewhere.
+- **/embed** shows one of those in the page itself, on a line of its own: a diagram's drawing, a presentation's first slide, a deck's size, a work item's state, or a page's first lines. Its title at the top opens it. The search also finds public diagrams, presentations and decks on your other boards.
+- Pictures: **/image** uploads one from your device (JPEG, PNG, WebP or GIF, up to 8 MB) and puts it on a line of its own. Only the board's members can see it, and on a public wiki, anyone reading the page it's in. It works in work items' descriptions and flash cards too. A picture elsewhere on the web goes in as Markdown, `![what it shows](https://…)`.
 
 Each page's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move to trash**.
+
+## Edit together
+
+Several people can edit a page at once, even the same line, without losing each other's work. What you type goes out as you type, and others' typing shows up in your page as they make it. When you're typing in a block, their changes to it wait until you click out of it, and then everyone's words are there. What each of you wrote is in the page's history.
+
+If you lose your connection, keep typing: the page says your changes are saved on this device, and sends them when it's back. Close the tab before then and they go the next time you open the page on that device.
+
+## Who sees a link
+
+A link or embed only ever shows what everyone who can read the page could already open. So you can link to things that are at least as visible as the page you're writing: a page in a private space can link to your own private pages, the board's, and anything public; a page in a space for chosen members can link to spaces those members can all see (the board's, a space whose members include all of them) and anything public; a page the whole board sees can link to the board's and anything public; a public wiki only to what's public, from any board. **/link** and **/embed** only offer what fits. If something you linked to is later moved to the trash, deleted, or hidden from some of the page's readers, the link says **No longer visible** instead of its title. Before you change who sees a space, its settings say how many pages link to what's in it and would show that.
+
+Flash cards can have links and embeds too: **/link** and **/embed** work when you write a card.
 
 ## History
 
 Every page keeps its earlier versions. Open **History** to see them, newest first. Each stretch of someone's editing is one version. **Changes** shows what was added and removed, and **Preview** shows the page as it was. **Restore this version** puts the page back. What it said before stays in the history too, so nothing is lost.
 
-## Print
+## Export to PDF
 
-The printer button at the top of a page prints it, or saves it as a PDF from the print dialog. Only the page goes on paper: its title, when it was last edited, and what it says, in the light theme, with web links written out. It's there on wiki pages too, and on a public wiki for anyone reading it.
+The download button at the top of a page saves it as a PDF: its title, when it was last edited, and what it says, with its tables, code, equations and pictures from the web (pictures uploaded with **/image** show as their description for now). Links in it still work, and links to other wiki pages go to those pages. To print a page, open the PDF and print that. It's there on wiki pages too, and on a public wiki for anyone reading it.
 
 ## Wikis
 
-A wiki's pages are written the same way, but read like a docs site: the wiki's pages down the side, the headings of the page you're on under **On this page**, the pages that link to it under **Linked from**, and **Previous** and **Next** at the bottom. Each page has **Read** and **Edit**.
+A wiki's pages are written the same way: if you can edit the wiki, click anywhere on a page and type. Everyone else on the board reads them like a docs site: the wiki's pages down the side, the headings of the page you're on under **On this page**, the pages that link to it under **Linked from**, and **Previous** and **Next** at the bottom. On a public wiki, **Public** at the top of a page opens it in a new tab as anyone with the link sees it.
 
 Link one wiki page to another by its title in double brackets:
 
@@ -37,6 +55,6 @@ A link to a page that doesn't exist yet shows as missing until someone writes th
 
 ## Make a wiki public
 
-Open the wiki's **⋯ → Settings** and tick **Public**. Anyone with the link can then read it, signed in or not, and search engines can find it. Only the board's members can edit it. Use **⋯ → Copy public link** to share it.
+Open the wiki's **⋯ → Visibility** and choose **Public**. Anyone with the link can then read it, signed in or not, and search engines can find it. Only the board's members can edit it. Use **⋯ → Copy public link** to share it.
 
-Publishing needs the **Publish wikis** permission (admins and the owner, by default). Only wikis can be public.
+Publishing needs the **Publish spaces** permission (admins and the owner, by default). Diagrams, slides and study spaces can be public too; plain pages and todo boards can't. See [[Spaces]].

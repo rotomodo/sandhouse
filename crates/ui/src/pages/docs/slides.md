@@ -39,6 +39,10 @@ Everyone on the board can look at presentations, present them and follow along. 
 
 The presentation's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move to trash**.
 
+## Share it
+
+Make the slides space public (**⋯ → Visibility → Public**, see [[Spaces]]) and anyone with the link can page through its presentations, with the arrow keys or the buttons. **/embed** in a page shows a presentation's first slide there.
+
 ## With an AI assistant
 
 A connected assistant can read and write presentations: ask it to "make a ten-slide pitch for our game in the Slides space", or to tighten up the one you have. See [[Connect an AI assistant]].

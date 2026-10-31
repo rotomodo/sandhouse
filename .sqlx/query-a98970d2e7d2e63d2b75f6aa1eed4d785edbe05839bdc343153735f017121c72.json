@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id FROM board_channels c\n           WHERE c.board_id = $1 AND c.is_chat AND c.name = ''\n             AND ARRAY(SELECT m.user_id FROM channel_members m WHERE m.channel_id = c.id ORDER BY m.user_id)\n                 = ARRAY(SELECT u FROM unnest($2::uuid[]) u ORDER BY u)\n           ORDER BY c.created_at\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a98970d2e7d2e63d2b75f6aa1eed4d785edbe05839bdc343153735f017121c72"
+}

@@ -14,12 +14,13 @@ mod shell;
 mod swipes;
 mod voice;
 
-use models::account::Theme;
+use models::{
+    account::Theme,
+    item::{ItemKind, LinkTarget},
+};
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
-    DocsArticle, Feed,
-    FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard,
-    NewMessage, NewPost, NotFound, OAuthConsent, PageView, PresentPage, PresentationPage, PostPage, Preferences, Privacy, Profile, PublicWiki, PublicWikiPage, Requests,
+    DocsArticle, Download, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
     ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
@@ -70,6 +71,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/diagrams.css"),
     asset!("/assets/styles/slides.css"),
     asset!("/assets/styles/apps.css"),
+    asset!("/assets/styles/latex.css"),
     asset!("/assets/styles/spaces.css"),
     asset!("/assets/styles/board_settings.css"),
     asset!("/assets/styles/board_themes.css"),
@@ -77,8 +79,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/not_found.css"),
     asset!("/assets/styles/privacy.css"),
     asset!("/assets/styles/docs.css"),
-    // Last, to override the rest on paper.
-    asset!("/assets/styles/print.css"),
+    asset!("/assets/styles/download.css"),
 ];
 
 #[derive(Clone, Debug, PartialEq, Routable)]
@@ -196,13 +197,26 @@ enum Route {
                 PresentationPage { id: Uuid, presentation: Uuid },
                 #[route("/presentations/:presentation/present?:view&:slide")]
                 PresentPage { id: Uuid, presentation: Uuid, view: String, slide: String },
+                // A LaTeX space's document: its files, the editor and the PDF.
+                #[route("/latex/:doc")]
+                LatexDocPage { id: Uuid, doc: Uuid },
             #[end_layout]
         #[end_nest]
-        // A public wiki, for anyone with the link, signed in or not.
+        // A public space, for anyone with the link, signed in or not: a
+        // wiki's first page, or what's in a diagram, slides or study space;
+        // and a page (a wiki's, or a study space's note).
         #[route("/w/:space")]
         PublicWiki { space: Uuid },
         #[route("/w/:space/:page")]
         PublicWikiPage { space: Uuid, page: Uuid },
+        // What's in a public diagram, slides or study space, on its own
+        // (`pages::public_items`).
+        #[route("/diagrams/:diagram")]
+        PublicDiagramPage { diagram: Uuid },
+        #[route("/slides/:presentation?:slide")]
+        PublicSlidesPage { presentation: Uuid, slide: String },
+        #[route("/decks/:deck")]
+        PublicDeckPage { deck: Uuid },
         // The help centre: articles on how to use SandHouse (`pages::docs`).
         #[route("/docs")]
         Docs {},
@@ -211,6 +225,9 @@ enum Route {
         // What SandHouse is, for newcomers and search engines.
         #[route("/about")]
         About {},
+        // The desktop apps' downloads (`pages::download`).
+        #[route("/download")]
+        Download {},
         #[route("/privacy")]
         Privacy {},
         #[route("/terms")]
@@ -268,7 +285,8 @@ impl Route {
             | Route::WikiReader { .. }
             | Route::DeckPage { .. }
             | Route::DiagramPage { .. }
-            | Route::PresentationPage { .. } => true,
+            | Route::PresentationPage { .. }
+            | Route::LatexDocPage { .. } => true,
             Route::BoardSettingsPage { .. }
             | Route::LegacyItems { .. }
             | Route::LegacyPages { .. }
@@ -279,6 +297,28 @@ impl Route {
             | Route::PresentPage { .. } => false,
             _ => false,
         }
+    }
+
+    /// Pages for reading, which visitors often land on from outside (a
+    /// search, a shared link): About, the policies, the downloads, the help
+    /// centre and public spaces. They get the simple top bar (just the brand
+    /// and your account, `components::TopBar`), and visitors who aren't
+    /// signed in don't get the rail or the phone switch (`ui::shell`).
+    fn is_simple(&self) -> bool {
+        matches!(
+            self,
+            Route::About {}
+                | Route::Privacy {}
+                | Route::Terms {}
+                | Route::Download {}
+                | Route::Docs {}
+                | Route::DocsArticle { .. }
+                | Route::PublicWiki { .. }
+                | Route::PublicWikiPage { .. }
+                | Route::PublicDiagramPage { .. }
+                | Route::PublicSlidesPage { .. }
+                | Route::PublicDeckPage { .. }
+        )
     }
 
     /// The board a page is inside, if any.
@@ -302,6 +342,7 @@ impl Route {
             | Route::DeckQuiz { id, .. }
             | Route::DiagramPage { id, .. }
             | Route::PresentationPage { id, .. }
+            | Route::LatexDocPage { id, .. }
             | Route::PresentPage { id, .. } => Some(id),
             _ => None,
         }
@@ -315,6 +356,46 @@ impl Route {
 pub fn board_place(board: Uuid, path: &str) -> Option<String> {
     let route = path.parse::<Route>().ok()?;
     (route.is_place() && route.board_id() == Some(board)).then(|| address(&route))
+}
+
+/// Where a wiki's page is read on its board, for a PDF's `[[links]]`
+/// (`backend::state::Site`).
+pub fn wiki_page_path(board: Uuid, page: Uuid) -> String {
+    address(&Route::WikiReader { id: board, page })
+}
+
+/// Where a link to `target` goes (`models::item`): where it opens on its
+/// board, or with `public`, for readers who may not be on it (on a public
+/// page, or reading from another board), its public page if it's public.
+pub(crate) fn item_route(target: &LinkTarget, public: bool) -> Route {
+    let id = target.board_id;
+    let thing = target.item.id;
+    if public && target.public {
+        match target.item.kind {
+            ItemKind::Page => return Route::PublicWikiPage { space: target.space_id, page: thing },
+            ItemKind::Diagram => return Route::PublicDiagramPage { diagram: thing },
+            ItemKind::Slides => return Route::PublicSlidesPage { presentation: thing, slide: String::new() },
+            ItemKind::Deck => return Route::PublicDeckPage { deck: thing },
+            // Todo boards and LaTeX documents are never public.
+            ItemKind::WorkItem | ItemKind::Latex => {}
+        }
+    }
+    match target.item.kind {
+        ItemKind::Page => Route::PageView { id, page: thing },
+        ItemKind::WorkItem => match target.number {
+            Some(number) => Route::WorkItemPage { id, number },
+            None => Route::SpacePage { id, space: target.space_id, layout: String::new() },
+        },
+        ItemKind::Diagram => Route::DiagramPage { id, diagram: thing },
+        ItemKind::Slides => Route::PresentationPage { id, presentation: thing },
+        ItemKind::Deck => Route::DeckPage { id, deck: thing },
+        ItemKind::Latex => Route::LatexDocPage { id, doc: thing },
+    }
+}
+
+/// `item_route`'s address, for a PDF's links (`backend::state::Site`).
+pub fn item_path(target: &LinkTarget, public: bool) -> String {
+    address(&item_route(target, public))
 }
 
 /// A route's address as its page gives it to search engines: without the
@@ -331,7 +412,7 @@ pub mod public_paths {
     use uuid::Uuid;
 
     use super::{FeedQuery, Route, address, pages::help_slugs};
-    use models::post::PostKind;
+    use models::{item::ItemKind, post::PostKind};
 
     pub fn board(id: Uuid) -> String {
         address(&Route::BoardPage { id })
@@ -350,12 +431,29 @@ pub mod public_paths {
         address(&Route::PublicWikiPage { space, page })
     }
 
+    /// A public diagram's, presentation's or deck's page; `None` for kinds
+    /// without one of their own.
+    pub fn item(kind: ItemKind, id: Uuid) -> Option<String> {
+        let route = match kind {
+            ItemKind::Diagram => Route::PublicDiagramPage { diagram: id },
+            ItemKind::Slides => Route::PublicSlidesPage { presentation: id, slide: String::new() },
+            ItemKind::Deck => Route::PublicDeckPage { deck: id },
+            ItemKind::Page | ItemKind::WorkItem | ItemKind::Latex => return None,
+        };
+        Some(address(&route))
+    }
+
     /// What's always there: Discover, the help centre and its articles,
     /// About, the policies.
     pub fn fixed() -> Vec<String> {
         let mut paths = vec![address(&Route::discover()), address(&Route::Docs {})];
         paths.extend(help_slugs().map(|slug| address(&Route::DocsArticle { slug: slug.to_owned() })));
-        paths.extend([address(&Route::About {}), address(&Route::Privacy {}), address(&Route::Terms {})]);
+        paths.extend([
+            address(&Route::About {}),
+            address(&Route::Download {}),
+            address(&Route::Privacy {}),
+            address(&Route::Terms {}),
+        ]);
         paths
     }
 }
@@ -404,16 +502,21 @@ fn use_page_lang() {
 
 /// The router in the user's theme. In the native apps, everything under
 /// here loads again after signing in or out (see `native::SessionEpoch`),
-/// as the browser's redirect would make it.
+/// as the browser's redirect would make it, and waits until the server has
+/// answered (`native::Gate`).
 #[component]
 fn Session() -> Element {
     #[cfg(feature = "native")]
     {
         native::use_api_proxy();
+        #[cfg(feature = "desktop")]
+        native::window::use_remember_window();
         let epoch = native::use_session_epoch_provider();
-        keyed(rsx! {
-            Themed { key: "{epoch}", Router::<Route> {} }
-        })
+        rsx! {
+            native::Gate {
+                {keyed(rsx! { Themed { key: "{epoch}", Router::<Route> {} } })}
+            }
+        }
     }
     #[cfg(not(feature = "native"))]
     rsx! {

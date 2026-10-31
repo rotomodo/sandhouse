@@ -6,7 +6,9 @@
 //!
 //! Inside a board (for its members) it's `BoardBar` instead: no
 //! Post, and the board's own things (who's active, an invite link) in their
-//! place.
+//! place. On pages for reading (`Route::is_simple`: About, the policies,
+//! the help centre, public wikis) it's just the brand and your avatar, or
+//! Sign in.
 
 use dioxus::prelude::*;
 
@@ -17,7 +19,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        Avatar, Brand, Dropdown, DropdownLink, DropdownSeparator, PostForm,
+        Avatar, Brand, Dropdown, DropdownLink, DropdownSeparator, NewBoardLink, PostForm,
         icon::{self, Icon},
     },
     pages::try_use_inbox,
@@ -27,12 +29,30 @@ use crate::{
 
 #[component]
 pub fn TopBar() -> Element {
+    let simple = use_route::<Route>().is_simple();
     rsx! {
         header { class: "topbar",
             Brand {}
-            AccountMenu {}
+            if simple {
+                SimpleAccount {}
+            } else {
+                AccountMenu {}
+            }
         }
         VerifyEmailBanner {}
+    }
+}
+
+/// The simple bar's right end: your avatar and its menu, or Sign in.
+#[component]
+fn SimpleAccount() -> Element {
+    rsx! {
+        nav { class: "nav-account",
+            match use_me() {
+                Some(user) => rsx! { UserMenu { user } },
+                None => rsx! { Link { class: "button button-ghost", to: Route::sign_in(), "Sign in" } },
+            }
+        }
     }
 }
 
@@ -74,7 +94,7 @@ fn AccountMenu() -> Element {
     rsx! {
         nav { class: "nav-account",
             if use_me().is_some() {
-                Link { class: "button button-primary", to: "/post", "Post" }
+                NewBoardLink { class: "button button-primary", "Create board" }
             }
             AccountLinks {}
         }

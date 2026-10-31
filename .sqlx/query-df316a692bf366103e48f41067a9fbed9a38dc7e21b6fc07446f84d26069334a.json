@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM embed_jobs WHERE target = $1 AND id = $2 AND ticket = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "embed_target",
+            "kind": {
+              "Enum": [
+                "post",
+                "user",
+                "board"
+              ]
+            }
+          }
+        },
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "df316a692bf366103e48f41067a9fbed9a38dc7e21b6fc07446f84d26069334a"
+}

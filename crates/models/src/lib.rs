@@ -2,9 +2,11 @@
 //! here compiles to wasm, so no sqlx, tokio or axum.
 pub mod account;
 pub mod app;
+pub mod app_version;
 pub mod auth;
 pub mod board;
 pub mod channel;
+pub mod collab;
 pub mod contact;
 pub mod conversation;
 pub mod diagram;
@@ -15,12 +17,15 @@ pub mod gateway;
 pub mod health;
 pub mod inbox;
 pub mod matching;
+pub mod item;
+pub mod latex;
 pub mod meeting;
 pub mod merge;
 pub mod oauth;
 pub mod onboarding;
 pub mod order;
 pub mod page;
+pub mod pdf;
 pub mod permission;
 pub mod person;
 pub mod post;

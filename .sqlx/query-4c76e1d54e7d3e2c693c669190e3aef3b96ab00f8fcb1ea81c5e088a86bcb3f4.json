@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO latex_refs (board_id, space_id, key, entry, title, authors, year, doi, created_by)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n         ON CONFLICT (space_id, key) DO UPDATE\n         SET entry = EXCLUDED.entry, title = EXCLUDED.title, authors = EXCLUDED.authors,\n             year = EXCLUDED.year, doi = EXCLUDED.doi\n         RETURNING id, key, entry, title, authors, year, doi",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "key",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "entry",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "authors",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "year",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "doi",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "4c76e1d54e7d3e2c693c669190e3aef3b96ab00f8fcb1ea81c5e088a86bcb3f4"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_embeddings SET source_version = $3 WHERE board_id = $1 AND model = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e24df482106cdf12d93ba1cde46e19e511d40ef415bdb30ef230c0420a069369"
+}

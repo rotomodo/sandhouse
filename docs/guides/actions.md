@@ -11,7 +11,7 @@ apart.
 |------|-------|
 | Who's asking, and may they (`Actor`, `Need`, `Via`) | `crates/backend/src/actions/actor.rs` |
 | `ActionError`, and how it becomes an HTTP status | `crates/backend/src/actions/mod.rs` |
-| The actions, one module per kind of thing | `crates/backend/src/actions/{spaces,pages,work_items,study,diagrams,slides,apps}.rs` |
+| The actions, one module per kind of thing | `crates/backend/src/actions/{spaces,pages,work_items,study,diagrams,slides,apps,meetings,images}.rs` |
 
 ## Adding a change both the app and MCP make
 
@@ -59,7 +59,7 @@ Write one action and two thin adapters.
   (reading the page it's about to append to, a clearer "that's a todo
   space" for an assistant, parsing pasted cards), it calls
   `actor.within(...)` itself first. The actor remembers the board's access
-  and each `private_to` it looked up, so the action's own check costs no
+  and each space's `sight` it looked up, so the action's own check costs no
   more queries. Don't skip the action's check because the adapter did one.
 - **What only one way in does stays in its adapter**: MCP's `append` mode,
   `@username` assignees and `YYYY-MM-DD` dates, the app's "Untitled

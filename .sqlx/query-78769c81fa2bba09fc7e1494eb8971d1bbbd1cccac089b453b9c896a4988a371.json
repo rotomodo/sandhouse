@@ -57,6 +57,11 @@
         "ordinal": 10,
         "name": "suspended_at",
         "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "is_guest",
+        "type_info": "Bool"
       }
     ],
     "parameters": {
@@ -75,7 +80,8 @@
       true,
       true,
       false,
-      true
+      true,
+      false
     ]
   },
   "hash": "78769c81fa2bba09fc7e1494eb8971d1bbbd1cccac089b453b9c896a4988a371"

@@ -4,6 +4,11 @@
 .markdown { font-size: 15px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
+/* Markdown with embeds comes in pieces around them (MarkdownHtml), which
+   lay out as if they weren't there. */
+.markdown .md-flow { display: contents; }
+.markdown > .md-flow:first-child > :first-child { margin-top: 0; }
+.markdown > .md-flow:last-child > :last-child { margin-bottom: 0; }
 .markdown p, .markdown ul, .markdown ol, .markdown blockquote, .markdown pre, .markdown table { margin: 0 0 12px; }
 .markdown h1, .markdown h2, .markdown h3, .markdown h4 { margin: 24px 0 8px; line-height: 1.3; }
 .markdown h1 { font-size: 1.75rem; }
@@ -30,6 +35,8 @@
 .markdown table { border-collapse: collapse; display: block; overflow-x: auto; }
 .markdown th, .markdown td { border: 1px solid var(--border-strong); padding: 6px 10px; text-align: left; }
 .markdown th { background: var(--layer); font-weight: 600; }
+/* A `[ ]` or `[x]` cell (components::markdown). */
+.markdown .md-check { width: 16px; height: 16px; margin: 0; vertical-align: -3px; accent-color: var(--accent); }
 .markdown-empty { color: var(--placeholder); }
 
 /* Equations (components::markdown::math): MathML, laid out by the browser.
@@ -63,3 +70,65 @@
 /* An equation that isn't LaTeX: its source, marked. */
 .markdown .math-error { color: var(--down); text-decoration: wavy underline; text-underline-offset: 3px; }
 .markdown .math-error-block { display: block; width: fit-content; margin: 12px 0; }
+/* Links to other things on boards (models::item): to the thing, with a
+   faint box so they read as more than a web link; gone, greyed and
+   dotted; not looked up yet, quiet. */
+.markdown .item-link {
+  text-decoration: none;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.markdown .item-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.markdown .item-gone {
+  color: var(--placeholder);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: help;
+}
+.markdown .item-pending, .markdown .item-unlooked { color: var(--muted); }
+
+/* An embed (components::embed): another thing shown in place, in a frame
+   whose head opens it. */
+.markdown .item-embed, .item-embed {
+  display: block;
+  margin: 0 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.item-embed-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.markdown .item-embed-head { color: var(--text); text-decoration: none; }
+.item-embed-head:hover { background: var(--layer-hover); }
+.item-embed-head svg { flex: none; color: var(--muted); }
+.item-embed-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-embed-kind { flex: none; margin-left: auto; font-size: 12px; font-weight: 500; color: var(--muted); }
+.item-embed > :not(.item-embed-head) { margin: 10px 12px; }
+.item-embed-excerpt { color: var(--text-2); font-size: 14px; }
+.item-embed-empty { color: var(--placeholder); font-size: 14px; }
+.item-embed-facts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); }
+.item-embed-state { font-weight: 600; color: var(--text-2); }
+.item-embed-drawing { height: 320px; max-height: 60vh; margin: 0 !important; background: var(--layer); }
+.item-embed-slide { max-width: 560px; }
+/* Waiting for it, or not to be shown: one quiet line. */
+.item-embed-waiting, .item-embed-gone {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.item-embed-waiting > *, .item-embed-gone > * { margin: 0 !important; }
+.item-embed-gone { border-style: dashed !important; color: var(--placeholder); cursor: help; }

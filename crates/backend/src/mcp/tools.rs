@@ -29,7 +29,7 @@ use models::{
         Arrow, DiagramDoc, Edge, End, MAX_EDGES, MAX_SHAPES, MAX_TITLE as MAX_DIAGRAM_TITLE, Routing, Saved, Shape, ShapeKind,
         TextSize, validate_title as validate_diagram_title,
     },
-    page::Page,
+    page::{Page, Saved as PageSaved},
     slides::{
         MAX_SLIDE_TITLE, MAX_SLIDES, MAX_TEXT as MAX_SLIDE_TEXT, MAX_TITLE as MAX_PRESENTATION_TITLE, Saved as SlidesSaved, Slide,
         SlideDoc, SlideLayout, SlideTheme, validate_title as validate_presentation_title,
@@ -42,7 +42,7 @@ use models::{
 };
 use crate::{
     actions::{self, ActionError, Actor, Need},
-    db::{self, api_tokens::Bearer, spaces::Holder},
+    db::{self, api_tokens::Bearer, spaces::{Holder, Sight}},
     state::AppState,
 };
 
@@ -68,7 +68,9 @@ impl From<ActionError> for ToolError {
         match err {
             ActionError::Internal(err) => ToolError::Internal(err),
             ActionError::BadRequest(message) => ToolError::Refused(message),
-            ActionError::NotFound(message) | ActionError::Forbidden(message) => ToolError::Refused(message.into_owned()),
+            ActionError::NotFound(message) | ActionError::Forbidden(message) | ActionError::TooMany(message) => {
+                ToolError::Refused(message.into_owned())
+            }
         }
     }
 }
@@ -87,11 +89,27 @@ type Handler = for<'a> fn(&'a Ctx<'a>, &'a Value) -> BoxFuture<'a, ToolResult>;
 /// takes none (and ignores any it's given).
 macro_rules! handler {
     ($tool:ident) => {
-        |ctx, args| Box::pin(async move { $tool(ctx, parse(args)?).await })
+        |ctx, args| Box::pin(async move { $tool(ctx, $crate::mcp::tools::parse(args)?).await })
     };
     ($tool:ident, no_args) => {
         |ctx, _| Box::pin($tool(ctx))
     };
+}
+
+// Each area's tools beyond the first ones below, in a file of their own.
+mod board;
+mod docs;
+mod images;
+mod latex;
+mod meetings;
+mod pages;
+
+/// Every tool: the first ones (`TOOLS`), then each area's.
+const GROUPS: &[&[Tool]] =
+    &[TOOLS, pages::TOOLS, docs::TOOLS, board::TOOLS, meetings::TOOLS, images::TOOLS, latex::TOOLS];
+
+fn all_tools() -> impl Iterator<Item = &'static Tool> {
+    GROUPS.iter().flat_map(|group| group.iter())
 }
 
 /// One tool.
@@ -121,7 +139,7 @@ const TOOLS: &[Tool] = &[
         name: "get_board",
         run: handler!(get_board),
         title: "Get a board",
-        description: "A board's name, description, your role and permissions, its spaces (pages, todo boards, wikis, study, diagrams, slides, custom apps) with their ids, and its members.",
+        description: "A board's name, description, your role and permissions, its spaces (pages, todo boards, wikis, study, diagrams, slides, custom apps, LaTeX) with their ids, and its members.",
         writes: false,
         destructive: false,
         schema: || object(json!({ "board_id": board_id() }), &["board_id"]),
@@ -157,7 +175,9 @@ const TOOLS: &[Tool] = &[
         name: "create_page",
         run: handler!(create_page),
         title: "Write a new page",
-        description: "Adds a page to a pages space, wiki or study space (as a note), optionally under another page. The body is Markdown; wiki pages link to each other with [[Page title]].",
+        description: "Adds a page to a pages space, wiki or study space (as a note), optionally under another page. The body is Markdown; wiki pages link to each other with [[Page title]]. \
+Link to anything on the board by id with [](item:<kind>/<id>), kind one of page, work-item, diagram, slides or deck: it shows that thing's title as it is now, to whoever may see it (put words in the brackets to show those instead). \
+To show it in place instead (a diagram's drawing, a presentation's first slide), embed it: ![](item:<kind>/<id>) on a line of its own.",
         writes: true,
         destructive: false,
         schema: || {
@@ -177,7 +197,8 @@ const TOOLS: &[Tool] = &[
         name: "update_page",
         run: handler!(update_page),
         title: "Edit a page",
-        description: "Changes a page's title, or its body: replaced, or added to the end with mode \"append\". Each edit is kept in the page's history.",
+        description: "Changes a page's title, or its body: replaced, or added to the end with mode \"append\". Each edit is kept in the page's history. \
+A title change or an append goes onto the page as it is when saved, so it never undoes anyone's typing. With `version` from read_page, it's refused if someone has saved since: read it again and retry.",
         writes: true,
         destructive: false,
         schema: || {
@@ -188,6 +209,7 @@ const TOOLS: &[Tool] = &[
                     "title": { "type": "string", "maxLength": Page::MAX_TITLE },
                     "body": { "type": "string", "maxLength": Page::MAX_BODY, "description": "Markdown." },
                     "mode": { "type": "string", "enum": ["replace", "append"], "default": "replace", "description": "Whether body replaces the page's text or is added after it." },
+                    "version": { "type": "integer", "description": "The version read_page gave; leave out to edit whatever's there." },
                 }),
                 &["board_id", "page_id"],
             )
@@ -331,7 +353,7 @@ const TOOLS: &[Tool] = &[
         name: "create_space",
         run: handler!(create_space),
         title: "Add a space",
-        description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\", \"study\" (flash cards and notes), \"diagram\" (boxes and arrows), \"slides\" (presentations) or \"app\" (a custom app; write it with set_app). Without a title it's named after its kind. A private one is only yours: nobody else on the board sees it.",
+        description: "Adds a project space to a board: \"pages\" (nested notes), \"todo\" (a todo board of work items), \"wiki\", \"study\" (flash cards and notes), \"diagram\" (boxes and arrows), \"slides\" (presentations), \"app\" (a custom app; write it with set_app) or \"latex\" (LaTeX documents compiled to PDF, with a shared library of references). Without a title it's named after its kind. A private one is only yours: nobody else on the board sees it.",
         writes: true,
         destructive: false,
         schema: || {
@@ -530,8 +552,7 @@ With `version` from get_presentation, it's refused if someone has saved since, s
 /// The tools a token can use: all, or for a read-only one, those that only
 /// read.
 pub(super) fn catalog(bearer: &Bearer) -> Vec<Value> {
-    TOOLS
-        .iter()
+    all_tools()
         .filter(|tool| !tool.writes || bearer.access == TokenAccess::Write)
         .map(|tool| {
             json!({
@@ -554,7 +575,7 @@ pub(super) fn catalog(bearer: &Bearer) -> Vec<Value> {
 /// Runs `tools/call`.
 pub(super) async fn call(state: &AppState, bearer: &Bearer, params: &Value) -> Result<Value, RpcError> {
     let name = params.get("name").and_then(Value::as_str).ok_or_else(|| RpcError::new(INVALID_PARAMS, "which tool?"))?;
-    let tool = TOOLS.iter().find(|tool| tool.name == name).ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no tool {name}")))?;
+    let tool = all_tools().find(|tool| tool.name == name).ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no tool {name}")))?;
     let args = match params.get("arguments") {
         None | Some(Value::Null) => json!({}),
         Some(args) => args.clone(),
@@ -687,6 +708,7 @@ async fn get_board(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
             "kind": space.kind.slug(),
             "title": space.title,
             "private": space.private,
+            "visibility": space.visibility().slug(),
             "contents": space.summary(),
         })).collect::<Vec<_>>(),
         "members": members.iter().map(|member| json!({
@@ -729,7 +751,9 @@ async fn create_space(ctx: &Ctx<'_>, args: CreateSpace) -> ToolResult {
 /// A live (not trashed) space of the board, of one of `kinds`.
 async fn live_space(ctx: &Ctx<'_>, board: Uuid, space: Uuid, kinds: &[SpaceKind]) -> Result<Space, ToolError> {
     match db::spaces::find(&ctx.state.db, board, space).await? {
-        Some((space, _)) if space.private && space.created_by != Some(ctx.user()) => refused("no such space on this board"),
+        Some(_) if ctx.actor.sight(board, Holder::Space(space)).await? == Sight::Hidden => {
+            refused("no such space on this board")
+        }
         Some((space, None)) if kinds.contains(&space.kind) => Ok(space),
         Some((_, Some(_))) => refused("that space is in the trash"),
         Some((space, None)) => refused(format!(
@@ -831,6 +855,7 @@ fn page_json(ctx: &Ctx<'_>, page: &Page) -> Value {
         "updated_at": page.updated_at,
         "updated_by": page.updated_by.as_ref().and_then(|user| user.username.clone()),
         "in_trash": page.trashed_at.is_some(),
+        "version": page.version,
         "url": ctx.url(format!("/boards/{}/pages/{}", page.board_id, page.id)),
     })
 }
@@ -863,6 +888,7 @@ struct UpdatePage {
     body: Option<String>,
     #[serde(default)]
     mode: BodyMode,
+    version: Option<i32>,
 }
 
 #[derive(Deserialize, Default, PartialEq)]
@@ -873,27 +899,46 @@ enum BodyMode {
     Append,
 }
 
-/// A partial edit or an append, made whole and saved by the app's action.
+/// A partial edit or an append, made whole and saved by the app's action
+/// over the version it was made from. If someone saved in between, it's
+/// made again from theirs (or, given `version`, refused).
 async fn update_page(ctx: &Ctx<'_>, args: UpdatePage) -> ToolResult {
+    /// How many times someone else's save gets in first before giving up.
+    const TRIES: usize = 3;
     ctx.within(args.board_id, Holder::Page(args.page_id), Need::Write(Permission::Edit)).await?;
-    let Some(page) = db::pages::find(&ctx.state.db, args.board_id, args.page_id).await? else {
-        return refused("no such page on this board");
-    };
-    if page.trashed_at.is_some() {
-        return refused("that page is in the trash; a member can restore it first");
-    }
     if args.title.is_none() && args.body.is_none() {
         return refused("give a new title, a body, or both");
     }
-    let title = args.title.as_deref().map_or(page.title.as_str(), str::trim).to_owned();
-    let body = match (args.body, args.mode) {
-        (None, _) => page.body.clone(),
-        (Some(body), BodyMode::Replace) => body,
-        (Some(more), BodyMode::Append) if page.body.trim().is_empty() => more,
-        (Some(more), BodyMode::Append) => format!("{}\n\n{more}", page.body.trim_end()),
-    };
-    let page = actions::pages::save(&ctx.actor, args.board_id, args.page_id, &title, &body).await?;
-    Ok(page_json(ctx, &page))
+    let changed_since = |version: i32| format!("someone has saved this page since version {version}; read it again and retry");
+    for _ in 0..TRIES {
+        let Some(page) = db::pages::find(&ctx.state.db, args.board_id, args.page_id).await? else {
+            return refused("no such page on this board");
+        };
+        if page.trashed_at.is_some() {
+            return refused("that page is in the trash; a member can restore it first");
+        }
+        if let Some(version) = args.version
+            && version != page.version
+        {
+            return refused(changed_since(version));
+        }
+        let title = args.title.as_deref().map_or(page.title.as_str(), str::trim).to_owned();
+        let body = match (&args.body, &args.mode) {
+            (None, _) => page.body.clone(),
+            (Some(body), BodyMode::Replace) => body.clone(),
+            (Some(more), BodyMode::Append) if page.body.trim().is_empty() => more.clone(),
+            (Some(more), BodyMode::Append) => format!("{}\n\n{more}", page.body.trim_end()),
+        };
+        match actions::pages::save(&ctx.actor, args.board_id, args.page_id, Some(page.version), &title, &body).await? {
+            PageSaved::Saved { page } => return Ok(page_json(ctx, &page)),
+            PageSaved::Behind { .. } => {
+                if let Some(version) = args.version {
+                    return refused(changed_since(version));
+                }
+            }
+        }
+    }
+    refused("the page keeps changing as people edit it; try again in a moment")
 }
 
 async fn trash_page(ctx: &Ctx<'_>, args: PageArgs) -> ToolResult {
@@ -959,6 +1004,9 @@ async fn get_work_item(ctx: &Ctx<'_>, args: ItemArgs) -> ToolResult {
 
 fn item_json(ctx: &Ctx<'_>, item: &models::work_item::WorkItem) -> Value {
     json!({
+        // For links to it from pages ([](item:work-item/<id>)); tools take
+        // its number.
+        "id": item.id,
         "number": item.number,
         "title": item.title,
         "description": item.description,
@@ -1528,7 +1576,7 @@ async fn update_diagram(ctx: &Ctx<'_>, args: UpdateDiagram) -> ToolResult {
         ));
     }
     if let Some(title) = title {
-        db::diagrams::rename(db, args.board_id, args.diagram_id, title).await?;
+        actions::diagrams::rename(&ctx.actor, args.board_id, args.diagram_id, title).await?;
     }
     get_diagram(ctx, DiagramArgs { board_id: args.board_id, diagram_id: args.diagram_id }).await
 }
@@ -1698,7 +1746,7 @@ async fn update_presentation(ctx: &Ctx<'_>, args: UpdatePresentation) -> ToolRes
         ));
     }
     if let Some(title) = title {
-        db::presentations::rename(db, args.board_id, args.presentation_id, title).await?;
+        actions::slides::rename(&ctx.actor, args.board_id, args.presentation_id, title).await?;
     }
     get_presentation(ctx, PresentationArgs { board_id: args.board_id, presentation_id: args.presentation_id }).await
 }
@@ -1790,18 +1838,18 @@ mod tests {
     fn read_only_tokens_see_only_tools_that_read() {
         let all = catalog(&bearer(TokenAccess::Write));
         let read = catalog(&bearer(TokenAccess::Read));
-        assert_eq!(all.len(), TOOLS.len());
+        assert_eq!(all.len(), all_tools().count());
         assert!(read.len() < all.len());
         assert!(read.iter().all(|tool| tool["annotations"]["readOnlyHint"] == true));
     }
 
     #[test]
     fn every_tool_has_a_unique_name_and_an_object_schema() {
-        let mut names: Vec<&str> = TOOLS.iter().map(|tool| tool.name).collect();
+        let mut names: Vec<&str> = all_tools().map(|tool| tool.name).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), TOOLS.len());
-        for tool in TOOLS {
+        assert_eq!(names.len(), all_tools().count());
+        for tool in all_tools() {
             let schema = (tool.schema)();
             assert_eq!(schema["type"], "object", "{}", tool.name);
             for required in schema["required"].as_array().unwrap() {

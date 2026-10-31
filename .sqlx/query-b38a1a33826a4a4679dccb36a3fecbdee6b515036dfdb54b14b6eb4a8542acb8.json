@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE embed_jobs j\n           SET claimed_until = now() + make_interval(secs => $2), attempts = j.attempts + 1\n           FROM (SELECT target, id FROM embed_jobs\n                 WHERE failed_at IS NULL AND run_after <= now()\n                   AND (claimed_until IS NULL OR claimed_until < now())\n                   AND attempts < $3\n                 ORDER BY run_after\n                 LIMIT $1\n                 FOR UPDATE SKIP LOCKED) due\n           WHERE j.target = due.target AND j.id = due.id\n           RETURNING j.target AS \"target: Target\", j.id, j.ticket",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "target: Target",
+        "type_info": {
+          "Custom": {
+            "name": "embed_target",
+            "kind": {
+              "Enum": [
+                "post",
+                "user",
+                "board"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "ticket",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b38a1a33826a4a4679dccb36a3fecbdee6b515036dfdb54b14b6eb4a8542acb8"
+}

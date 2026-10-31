@@ -17,6 +17,7 @@ use backend::{
     auth::session::CurrentUser,
     db::{self, api_tokens::Bearer, boards, boards::RoleWrite},
     link_icons::IconClient,
+    pdf::PdfClient,
     state::AppState,
 };
 use axum_extra::extract::cookie::Key;
@@ -25,12 +26,17 @@ use sqlx::{PgPool, types::Uuid};
 use crate::{notes, space_of, todo, user};
 
 /// The server's state around `pool`, with nothing optional configured: no
-/// mail (it's logged), no Google, no embedding model.
+/// mail (it's logged), no Google, no embedding model, no PDF service.
 pub(crate) fn state(pool: &PgPool) -> AppState {
     AppState {
         db: pool.clone(),
         bus: Default::default(),
-        site: backend::state::Site { board_place: |_, path| Some(path.to_owned()) },
+        site: backend::state::Site {
+            board_place: |_, path| Some(path.to_owned()),
+            wiki_page: |board, page| format!("/boards/{board}/wiki/{page}"),
+            public_wiki_page: |space, page| format!("/w/{space}/{page}"),
+            item: |target, _| format!("/items/{}", target.item.id),
+        },
         public_url: "http://test.invalid".into(),
         google: None,
         admin_domain: None,
@@ -38,6 +44,9 @@ pub(crate) fn state(pool: &PgPool) -> AppState {
         cookie_key: Key::generate(),
         secure_cookies: false,
         link_icons: IconClient::new().unwrap(),
+        pdf: PdfClient::from_env().unwrap(),
+        latex: backend::latex::LatexClient::from_env().unwrap(),
+        citations: backend::citations::CitationClient::new().unwrap(),
         embedder: None,
         voice: Default::default(),
         presenting: Default::default(),
@@ -46,18 +55,18 @@ pub(crate) fn state(pool: &PgPool) -> AppState {
 }
 
 /// `user`, signed in to the app with a confirmed email.
-fn signed_in(mut user: User) -> CurrentUser {
+pub(crate) fn signed_in(mut user: User) -> CurrentUser {
     user.email_verified = true;
     CurrentUser(user)
 }
 
 /// A read-write token of `user`'s for all their boards.
-fn bearer(user: Uuid, verified: bool) -> Bearer {
+pub(crate) fn bearer(user: Uuid, verified: bool) -> Bearer {
     Bearer { token_id: Uuid::new_v4(), user_id: user, access: TokenAccess::Write, boards: None, verified }
 }
 
 /// A board by `owner` with `members` on it, as collaborators.
-async fn board_with(pool: &PgPool, owner: Uuid, members: &[Uuid]) -> Uuid {
+pub(crate) async fn board_with(pool: &PgPool, owner: Uuid, members: &[Uuid]) -> Uuid {
     let board = boards::create(pool, owner, "Co-op puzzle game").await.unwrap();
     for &member in members {
         assert!(boards::request(pool, board, member).await.unwrap());
@@ -66,7 +75,7 @@ async fn board_with(pool: &PgPool, owner: Uuid, members: &[Uuid]) -> Uuid {
     board
 }
 
-fn forbidden<T: std::fmt::Debug>(result: Result<T, ActionError>) -> String {
+pub(crate) fn forbidden<T: std::fmt::Debug>(result: Result<T, ActionError>) -> String {
     match result {
         Err(ActionError::Forbidden(message)) => message.into_owned(),
         other => panic!("expected Forbidden, got {other:?}"),

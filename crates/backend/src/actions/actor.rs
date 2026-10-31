@@ -12,8 +12,12 @@ use uuid::Uuid;
 use super::{ActionError, ActionResult};
 use models::board::{Access, Permission};
 use crate::{
-    auth::session::CurrentUser,
-    db::{self, api_tokens::Bearer, spaces::Holder},
+    auth::session::SignedIn,
+    db::{
+        self,
+        api_tokens::Bearer,
+        spaces::{Holder, Sight},
+    },
     state::AppState,
 };
 
@@ -53,19 +57,21 @@ pub struct Actor<'a> {
     pub via: Via<'a>,
     /// The board looked up last, and the caller's access there.
     reached: Mutex<Option<(Uuid, Access)>>,
-    /// Whose private space things are in (`private_to`), by board and
-    /// thing, as looked up.
-    private: Mutex<HashMap<(Uuid, HolderKey), Option<Uuid>>>,
+    /// How they see the spaces things are in (`db::spaces::sight`), by
+    /// board and thing, as looked up.
+    sights: Mutex<HashMap<(Uuid, HolderKey), Sight>>,
 }
 
 impl<'a> Actor<'a> {
     fn new(state: &'a AppState, user: Uuid, verified: bool, via: Via<'a>) -> Self {
-        Self { state, user, verified, via, reached: Mutex::new(None), private: Mutex::new(HashMap::new()) }
+        Self { state, user, verified, via, reached: Mutex::new(None), sights: Mutex::new(HashMap::new()) }
     }
 
-    /// Someone signed in to the app.
-    pub fn app(state: &'a AppState, user: &CurrentUser) -> Self {
-        Self::new(state, user.0.id, user.0.email_verified, Via::App)
+    /// Someone signed in to the app, or a guest on their own board (who
+    /// counts as verified: nobody else is there).
+    pub fn app(state: &'a AppState, user: &impl SignedIn) -> Self {
+        let user = user.user();
+        Self::new(state, user.id, user.email_verified || user.is_guest, Via::App)
     }
 
     /// Someone in the app, for access checks alone (`api::boards::ensure_*`):
@@ -107,8 +113,9 @@ impl<'a> Actor<'a> {
     }
 
     /// `board`, for something in a space (`thing`): in someone else's
-    /// private space it's as if it weren't there, and in your own your
-    /// role's permissions don't limit you (MCP's own still do).
+    /// private space, or a members-only one you're not on, it's as if it
+    /// weren't there; in your own private space your role's permissions
+    /// don't limit you (MCP's own still do).
     pub async fn within(&self, board: Uuid, thing: Holder, need: Need) -> ActionResult<Access> {
         let access = self.reach(board).await?;
         self.inside(access, board, thing, need).await
@@ -117,14 +124,14 @@ impl<'a> Actor<'a> {
     /// `within`, with the caller's `access` to `board` (from `reach`)
     /// already in hand.
     pub async fn inside(&self, access: Access, board: Uuid, thing: Holder, need: Need) -> ActionResult<Access> {
-        let own = match self.private_to(board, thing).await? {
-            Some(owner) if owner != self.user => {
+        let own = match self.sight(board, thing).await? {
+            Sight::Hidden => {
                 return Err(ActionError::NotFound(
-                    self.say("not found, or it's in someone's private space", "not found on this board"),
+                    self.say("not found, or it's in a space you can't see", "not found on this board"),
                 ));
             }
-            Some(_) => true,
-            None => false,
+            Sight::Own => true,
+            Sight::Shared | Sight::Listed => false,
         };
         self.allow(access, need, own)
     }
@@ -196,15 +203,15 @@ impl<'a> Actor<'a> {
         Ok(access)
     }
 
-    /// `db::spaces::private_to`, looked up once per thing.
-    async fn private_to(&self, board: Uuid, thing: Holder) -> ActionResult<Option<Uuid>> {
+    /// `db::spaces::sight`, looked up once per thing.
+    pub async fn sight(&self, board: Uuid, thing: Holder) -> ActionResult<Sight> {
         let key = (board, HolderKey::of(thing));
-        if let Some(owner) = self.private.lock().expect("not poisoned").get(&key) {
-            return Ok(*owner);
+        if let Some(sight) = self.sights.lock().expect("not poisoned").get(&key) {
+            return Ok(*sight);
         }
-        let owner = db::spaces::private_to(&self.state.db, board, thing).await?;
-        self.private.lock().expect("not poisoned").insert(key, owner);
-        Ok(owner)
+        let sight = db::spaces::sight(&self.state.db, board, thing, self.user).await?;
+        self.sights.lock().expect("not poisoned").insert(key, sight);
+        Ok(sight)
     }
 }
 
@@ -218,6 +225,7 @@ enum HolderKey {
     Card(Uuid),
     Diagram(Uuid),
     Presentation(Uuid),
+    LatexDoc(Uuid),
 }
 
 impl HolderKey {
@@ -230,6 +238,7 @@ impl HolderKey {
             Holder::Card(id) => HolderKey::Card(id),
             Holder::Diagram(id) => HolderKey::Diagram(id),
             Holder::Presentation(id) => HolderKey::Presentation(id),
+            Holder::LatexDoc(id) => HolderKey::LatexDoc(id),
         }
     }
 }

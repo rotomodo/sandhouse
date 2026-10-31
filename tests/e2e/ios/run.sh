@@ -52,7 +52,7 @@ xcrun simctl list devices booted | grep -q Booted || { echo "boot a simulator fi
 
 echo "building the app against $DEV_URL"
 SANDHOUSE_SERVER_URL="$DEV_URL" dx build --ios --fullstack=false >/dev/null
-xcrun simctl install booted target/dx/ant/debug/ios/Ant.app
+xcrun simctl install booted target/dx/sandhouse/debug/ios/Sandhouse.app
 
 trap cleanup EXIT
 mkdir -p "$OUT"

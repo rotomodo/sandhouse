@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE latex_file_docs SET snapshot = $2, folded = $3 WHERE file_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4ced99705cbefbf77071f1ee66ebc93c1e26a5a1b52e50307e84fe5ee05396c5"
+}

@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.kind AS \"kind!: SpaceKind\",\n                  (count(DISTINCT s.id) + COALESCE(sum(power(0.5, (current_date - a.day) / $3::float8)), 0))::real AS \"used!\"\n           FROM spaces s\n           LEFT JOIN space_activity a ON a.space_id = s.id AND a.day > current_date - $2::int\n           WHERE s.board_id = $1 AND s.trashed_at IS NULL\n           GROUP BY s.kind",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!: SpaceKind",
+        "type_info": {
+          "Custom": {
+            "name": "space_kind",
+            "kind": {
+              "Enum": [
+                "pages",
+                "todo",
+                "wiki",
+                "study",
+                "diagram",
+                "slides",
+                "app",
+                "latex"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "used!",
+        "type_info": "Float4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "b761c767398cbbd0652a39af54b20a55ad0b798a10d3909827379972feea5b00"
+}

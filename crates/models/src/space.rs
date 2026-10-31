@@ -19,12 +19,12 @@ slug_enum! {
         /// Markdown notes that nest, Notion style.
         Pages = "pages" {
             label: "Pages",
-            description: "Notes, plans and docs that nest, written together.",
+            description: "Notes, plans and docs.",
         },
         /// Work items, as a list or a kanban.
         Todo = "todo" {
             label: "Todo board",
-            description: "What needs doing, who's on it, and how far along it is.",
+            description: "Create work items, and track progress.",
         },
         /// Pages read like a docs site, linking to each other, and publishable.
         Wiki = "wiki" {
@@ -34,26 +34,63 @@ slug_enum! {
         /// Flash card decks to learn from together, and notes.
         Study = "study" {
             label: "Study",
-            description: "Flash card decks, quizzes and notes to learn from together.",
+            description: "Flash card decks, quizzes and notes for group study.",
         },
         /// Boxes and arrows on a canvas, draw.io style.
         Diagram = "diagram" {
             label: "Diagrams",
-            description: "Flowcharts, maps and sketches: boxes and arrows, drawn together.",
+            description: "Flowcharts, maps, and sketches.",
         },
         /// Slide decks, laid out in Markdown, presented with the board
         /// following along.
         Slides = "slides" {
             label: "Slides",
-            description: "Presentations to make together, then present, with the board following along.",
+            description: "Presentations and slide decks.",
+        },
+        /// Papers in LaTeX, written together and compiled to a PDF beside
+        /// them, with a shared library of references.
+        Latex = "latex" {
+            label: "LaTeX",
+            description: "Research papers in LaTeX, written together, with the PDF beside them.",
         },
         /// A small web app the board writes itself (one HTML file), run in a
         /// sandboxed frame, with somewhere to keep what it saves.
         App = "app" {
             label: "Custom app",
-            description: "A small app of your own, written in HTML, or by an AI assistant.",
+            description: "A small app of your own, written in HTML.",
         },
     }
+}
+
+/// How many kinds the new space menu shows before "More".
+pub const MENU_KINDS: usize = 4;
+
+/// How much use a board needs of its own before that counts as much as
+/// what boards like it use: its own share of the order is `n / (n +
+/// OWN_PRIOR)`, `n` its spaces plus the days it's been worked in (recent
+/// ones counting more). So a new board goes by boards like it, and after a
+/// few spaces or days of work by itself, mostly.
+pub const OWN_PRIOR: f32 = 2.0;
+
+/// The kinds, most likely wanted first, for the new space menu
+/// (`backend::space_order`): a board's own use of each (`own`: spaces plus
+/// active days, any scale) mixed with what boards like it use (`others`:
+/// shares adding up to about 1). Kinds with nothing to go on keep `ALL`'s
+/// order, after the rest.
+pub fn order_kinds(own: &[(SpaceKind, f32)], others: &[(SpaceKind, f32)]) -> Vec<SpaceKind> {
+    let total: f32 = own.iter().map(|(_, used)| used.max(0.0)).sum();
+    let mine = total / (total + OWN_PRIOR);
+    let of = |list: &[(SpaceKind, f32)], kind: SpaceKind| -> f32 {
+        list.iter().filter(|(k, _)| *k == kind).map(|(_, value)| value.max(0.0)).sum()
+    };
+    let score = |kind: SpaceKind| -> f32 {
+        let own = if total > 0.0 { of(own, kind) / total } else { 0.0 };
+        mine * own + (1.0 - mine) * of(others, kind)
+    };
+    let mut kinds: Vec<(SpaceKind, f32)> = SpaceKind::ALL.iter().map(|&kind| (kind, score(kind))).collect();
+    // Stable, so ties keep `ALL`'s order.
+    kinds.sort_by(|a, b| b.1.total_cmp(&a.1));
+    kinds.into_iter().map(|(kind, _)| kind).collect()
 }
 
 impl SpaceKind {
@@ -79,6 +116,7 @@ impl SpaceKind {
             SpaceKind::Diagram => "Architecture",
             SpaceKind::Slides => "Pitch deck",
             SpaceKind::App => "Scoreboard",
+            SpaceKind::Latex => "Thesis",
         }
     }
 
@@ -93,7 +131,7 @@ impl SpaceKind {
     pub fn has_pages(self) -> bool {
         match self {
             SpaceKind::Pages | SpaceKind::Wiki | SpaceKind::Study => true,
-            SpaceKind::Todo | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App => false,
+            SpaceKind::Todo | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App | SpaceKind::Latex => false,
         }
     }
 
@@ -103,7 +141,7 @@ impl SpaceKind {
     pub fn has_page_tree(self) -> bool {
         match self {
             SpaceKind::Pages | SpaceKind::Wiki => true,
-            SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App => false,
+            SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App | SpaceKind::Latex => false,
         }
     }
 
@@ -112,17 +150,27 @@ impl SpaceKind {
     pub fn starts_expanded(self) -> bool {
         match self {
             SpaceKind::Pages => true,
-            SpaceKind::Wiki | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App => false,
+            SpaceKind::Wiki | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App | SpaceKind::Latex => false,
         }
     }
 
-    /// Whether its pages read like a docs site: they open in the reader,
-    /// their `[[links]]` resolve to each other, and the space can be made
-    /// public (`/w/<space>`; the server's queries check `kind = 'wiki'`).
+    /// Whether it can be made public, for anyone with the link: its pages
+    /// (`/w/<space>`), diagrams, presentations or decks. Not todo boards
+    /// (who's doing what is the board's business), plain pages or apps.
+    /// (The database checks the same kinds: `spaces_public_kinds`.)
+    pub fn can_be_public(self) -> bool {
+        match self {
+            SpaceKind::Wiki | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::Study => true,
+            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::App | SpaceKind::Latex => false,
+        }
+    }
+
+    /// Whether its pages read like a docs site: they open in the reader and
+    /// their `[[links]]` resolve to each other.
     pub fn reads_as_wiki(self) -> bool {
         match self {
             SpaceKind::Wiki => true,
-            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App => false,
+            SpaceKind::Pages | SpaceKind::Todo | SpaceKind::Study | SpaceKind::Diagram | SpaceKind::Slides | SpaceKind::App | SpaceKind::Latex => false,
         }
     }
 }
@@ -136,12 +184,16 @@ pub struct Space {
     pub title: String,
     /// Shown in place of the kind's icon.
     pub emoji: Option<String>,
-    /// Readable by anyone with the link (wikis only).
+    /// Readable by anyone with the link (`SpaceKind::can_be_public`).
     pub is_public: bool,
     /// Only its creator sees it (`created_by`): personal notes in a shared
     /// board. Any member can add one; only the creator can make a shared
     /// space private, and sharing it again takes `Permission::Spaces`.
     pub private: bool,
+    /// Only these members see it (`Visibility::Members`), in no particular
+    /// order; `None` for any other space.
+    #[serde(default)]
+    pub members: Option<Vec<Uuid>>,
     /// Who added it, if they still have an account.
     pub created_by: Option<Uuid>,
     /// What's in it, for the overview: pages (pages and wikis), open work
@@ -152,6 +204,16 @@ pub struct Space {
 
 impl Space {
     pub const MAX_TITLE: usize = 80;
+
+    /// Who sees it.
+    pub fn visibility(&self) -> Visibility {
+        match (&self.members, self.private, self.is_public) {
+            (Some(members), _, _) => Visibility::Members(members.clone()),
+            (None, true, _) => Visibility::Private,
+            (None, false, true) => Visibility::Public,
+            (None, false, false) => Visibility::Board,
+        }
+    }
 
     /// Checks a trimmed title. The browser and the server both run it.
     pub fn validate_title(title: &str) -> Result<(), String> {
@@ -173,6 +235,7 @@ impl Space {
             SpaceKind::Study => ("deck", "decks"),
             SpaceKind::Diagram => ("diagram", "diagrams"),
             SpaceKind::Slides => ("presentation", "presentations"),
+            SpaceKind::Latex => ("document", "documents"),
             SpaceKind::App => {
                 return if n == 0 { "Not written yet".into() } else { "A custom app".into() };
             }
@@ -185,6 +248,51 @@ impl Space {
     }
 }
 
+/// Who sees a space, from fewest to most.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Visibility {
+    /// Only whoever added it.
+    Private,
+    /// Only these members of the board. Whoever chooses them is always
+    /// among them.
+    Members(Vec<Uuid>),
+    /// Everyone on the board.
+    Board,
+    /// Anyone with the link, signed in or not (`SpaceKind::can_be_public`).
+    Public,
+}
+
+impl Visibility {
+    /// The most members a list may name.
+    pub const MAX_MEMBERS: usize = 1000;
+
+    /// What the menus call it.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Visibility::Private => "Private",
+            Visibility::Members(_) => "Chosen members",
+            Visibility::Board => "Whole board",
+            Visibility::Public => "Public",
+        }
+    }
+
+    /// Its name in MCP's answers: `private`, `members`, `board` or
+    /// `public`.
+    pub fn slug(&self) -> &'static str {
+        match self {
+            Visibility::Private => "private",
+            Visibility::Members(_) => "members",
+            Visibility::Board => "board",
+            Visibility::Public => "public",
+        }
+    }
+
+    /// The same level, ignoring who's on a list.
+    pub fn same_level(&self, other: &Visibility) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+}
+
 /// A space in the board's trash, with everything in it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TrashedSpace {
@@ -194,18 +302,29 @@ pub struct TrashedSpace {
     pub emoji: Option<String>,
     /// Only the one trashing it sees it (they're the only one who can).
     pub private: bool,
+    /// Only its chosen members see it.
+    #[serde(default)]
+    pub members_only: bool,
     pub trashed_at: DateTime<Utc>,
     /// `None` if they've since deleted their account.
     pub trashed_by: Option<PublicUser>,
 }
 
-/// A public wiki, as anyone with the link reads it (`/w/<space>`).
+/// A public space, as anyone with the link reads it (`/w/<space>`): a
+/// wiki, or a diagram, slides or study space. (Named for wikis, which came
+/// first; the wire name stays.)
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PublicWiki {
     pub space: Space,
     pub board_name: String,
-    /// Its pages, but those in the trash; `parent_id` makes the tree.
+    /// Its pages, but those in the trash; `parent_id` makes the tree. A
+    /// study space's notes; none for diagrams and slides.
     pub pages: Vec<super::page::PageSummary>,
+    /// What else is in it, but what's in the trash: a diagram space's
+    /// diagrams, a slides space's presentations, a study space's decks; in
+    /// the space's order.
+    #[serde(default)]
+    pub items: Vec<super::item::LinkTarget>,
 }
 
 /// The emoji the picker offers first; any other can be typed or pasted.
@@ -236,6 +355,36 @@ mod tests {
     use crate::slug::testing::*;
 
     #[test]
+    fn with_nothing_to_go_on_the_menu_keeps_its_usual_order() {
+        assert_eq!(order_kinds(&[], &[]), SpaceKind::ALL);
+    }
+
+    #[test]
+    fn a_new_board_goes_by_boards_like_it() {
+        let others = [(SpaceKind::Study, 0.6), (SpaceKind::Slides, 0.3), (SpaceKind::Pages, 0.1)];
+        let order = order_kinds(&[], &others);
+        assert_eq!(order[..3], [SpaceKind::Study, SpaceKind::Slides, SpaceKind::Pages]);
+        // The rest keep their usual order.
+        let rest: Vec<SpaceKind> = SpaceKind::ALL.iter().copied().filter(|kind| !order[..3].contains(kind)).collect();
+        assert_eq!(order[3..], rest[..]);
+    }
+
+    #[test]
+    fn a_boards_own_use_soon_outweighs_its_neighbours() {
+        let others = [(SpaceKind::Study, 0.9), (SpaceKind::Todo, 0.1)];
+        // One diagram space: half its own, so not yet ahead of Study.
+        assert_eq!(order_kinds(&[(SpaceKind::Diagram, 1.0)], &others)[0], SpaceKind::Study);
+        // A few days' work in it, and it leads.
+        let order = order_kinds(&[(SpaceKind::Diagram, 6.0)], &others);
+        assert_eq!(order[..3], [SpaceKind::Diagram, SpaceKind::Study, SpaceKind::Todo]);
+        // Making a space of a kind moves it up.
+        let before = order_kinds(&[(SpaceKind::Diagram, 6.0)], &others);
+        let after = order_kinds(&[(SpaceKind::Diagram, 6.0), (SpaceKind::Latex, 1.0)], &others);
+        let at = |order: &[SpaceKind]| order.iter().position(|&kind| kind == SpaceKind::Latex).unwrap();
+        assert!(at(&after) < at(&before));
+    }
+
+    #[test]
     fn slugs_round_trip_and_are_the_wire_names() {
         round_trips::<SpaceKind>();
         serde_is_slug::<SpaceKind>();
@@ -252,6 +401,7 @@ mod tests {
             emoji: None,
             is_public: false,
             private: false,
+            members: None,
             created_by: None,
             count: 0,
         };
@@ -293,6 +443,7 @@ mod tests {
             emoji: None,
             is_public: false,
             private: false,
+            members: None,
             created_by: None,
             count,
         };

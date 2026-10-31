@@ -1,5 +1,6 @@
-//! Study spaces' decks and cards (`api::study`, MCP's `create_deck`,
-//! `add_cards` and `delete_card`).
+//! Study spaces' decks and cards (`api::study`, and MCP's deck tools:
+//! `create_deck`, `add_cards`, `delete_card`, and the ones in
+//! `mcp::tools::docs`).
 
 use uuid::Uuid;
 
@@ -33,6 +34,36 @@ pub async fn create_deck(
         db::study::add_cards(db, board, deck, actor.user, &cards).await?;
     }
     Ok(deck)
+}
+
+/// A deck's new title and description.
+pub async fn update_deck(
+    actor: &Actor<'_>,
+    board: Uuid,
+    deck: Uuid,
+    title: &str,
+    description: &str,
+) -> ActionResult<()> {
+    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Edit)).await?;
+    let (title, description) = (title.trim(), description.trim());
+    validate_deck(title, description).map_err(invalid)?;
+    db::study::update_deck(&actor.state.db, board, deck, title, description)
+        .await?
+        .found(actor.say("this deck has been moved to the trash or deleted", "no such deck, or it's in the trash"))
+}
+
+/// Moves a deck, with its cards, to the trash.
+pub async fn trash_deck(actor: &Actor<'_>, board: Uuid, deck: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Delete)).await?;
+    db::study::trash_deck(&actor.state.db, board, deck, actor.user)
+        .await?
+        .found("no such deck, or it's in the trash already".into())
+}
+
+/// Takes a deck, with its cards, out of the trash.
+pub async fn restore_deck(actor: &Actor<'_>, board: Uuid, deck: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Delete)).await?;
+    db::study::restore_deck(&actor.state.db, board, deck).await?.found("no such deck in the trash".into())
 }
 
 /// Adds `cards`, already checked (`checked_cards`, or the app's

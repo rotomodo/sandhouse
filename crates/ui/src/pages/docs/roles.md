@@ -29,7 +29,7 @@ A role is a set of these permissions:
 - **Manage members**: change members' roles and remove them.
 - **Manage roles**: change what roles allow, and make new ones.
 - **Manage channels**
-- **Publish wikis**: make a wiki readable by anyone with the link.
+- **Publish spaces**: make a wiki, diagram, slides or study space readable by anyone with the link.
 - **Customize the board**: its picture, colours and background.
 - **Board settings**: its name, description, who can find and join it, and MCP.
 - **Post on Discover**

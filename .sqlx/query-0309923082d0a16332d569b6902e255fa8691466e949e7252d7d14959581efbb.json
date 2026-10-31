@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO space_activity (space_id, day) VALUES ($1, current_date - 90), ($1, current_date)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0309923082d0a16332d569b6902e255fa8691466e949e7252d7d14959581efbb"
+}

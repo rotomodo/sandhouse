@@ -1,0 +1,33 @@
+[package]
+name = "ant-latex"
+version.workspace = true
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+# The LaTeX service: compiles a LaTeX space's documents to PDF with
+# Tectonic. Its own binary and container, because people write the TeX it
+# runs: each compile is a separate Tectonic process, in a folder of its
+# own, under Landlock and resource limits, with no network and only an
+# offline TeX bundle to read. The app checks who may read a document and
+# sends its files here over HTTP; see docs/guides/latex.md. Server only,
+# and Linux only at runtime (it refuses to start elsewhere).
+#
+# Tectonic itself is not a dependency: the container carries its prebuilt
+# static binary, so neither the workspace nor CI needs its C libraries.
+
+[dependencies]
+models = { package = "ant-models", path = "../models" }
+
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "net", "process", "rt-multi-thread"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock.workspace = true
+libc.workspace = true

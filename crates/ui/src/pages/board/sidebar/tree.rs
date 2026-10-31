@@ -11,8 +11,9 @@ use crate::{
     components::icon::{self, Icon},
 };
 
-/// A page in its space's tree, indented by `depth`. Wiki pages open to be
-/// read (`wiki`), others in the editor.
+/// A page in its space's tree, indented by `depth`. Wiki pages open at the
+/// wiki's address (`wiki`), which is the editor for those who can edit it
+/// and the reader for everyone else; others in the editor.
 #[component]
 pub(super) fn PageTreeItem(page: PageSummary, depth: u32, wiki: bool, error: Signal<Option<String>>) -> Element {
     let ctx = use_board();

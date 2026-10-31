@@ -9,17 +9,26 @@
 //!   inside code, equations and tables. Shift+Enter is always a line break.
 //!   Backspace at a block's start joins it to the one above.
 //! - **`/`** at the start of a line or after a space opens the commands:
-//!   headings, lists, equations, tables… (`blocks::COMMANDS`), found by
-//!   typing on. Each block's **+** opens them too, for a new block below.
+//!   headings, lists, equations, tables, emoji… (`blocks::COMMANDS`), found
+//!   by typing on. Each block's **+** opens them too, for a new block
+//!   below. In a table's cell it offers what fits in one
+//!   (`blocks::CELL_COMMANDS`).
+//! - **Emoji** (`emoji`): `/emoji`, or `:` at the start of a word and two
+//!   letters of a name or shortcode (`:ta`), opens a list to pick from as
+//!   you type on; a whole shortcode closed with `:` (`:tada:`) becomes its
+//!   emoji straight away. In cells too.
 //! - **Right-click** on selected text, rendered or in the Markdown, gives
 //!   formatting (bold, a link, an equation…); Ctrl/Cmd+B, I, K and E do
 //!   the same while typing.
 //! - **Tables** open as a grid (`table`), a box per cell: Tab and Enter
 //!   move on like a sheet, the + on the right adds a column and the one
-//!   below a row, and right-click has the rest (rows and columns added
-//!   or deleted, or "Edit as Markdown" for the text, for the rest of the
-//!   visit). `/table` starts one. A table typed out by hand stays text
-//!   until you leave it.
+//!   below a row, a row's handle on its left drags it elsewhere, and each
+//!   heading's ▾ (or right-click on any cell) has the rest: sorting by
+//!   that column, rows and columns added, moved or deleted, a checkbox
+//!   column, or "Edit as Markdown" for the text, for the rest of the
+//!   visit. `/table` starts one. A table typed out by hand stays text
+//!   until you leave it. A `[ ]` or `[x]` cell is a checkbox, ticked with
+//!   a click whether the table's open or not.
 //!
 //! What's typed goes to `on_change` as the whole text, blocks joined by a
 //! blank line; the page decides when to save. `on_leave` says editing has
@@ -29,22 +38,36 @@
 //! and tells this side, which owns the text.
 
 pub mod blocks;
+pub mod emoji;
 pub mod format;
 pub mod table;
 
 use std::collections::HashSet;
 
-use dioxus::prelude::*;
+use dioxus::{html::FileData, prelude::*};
 use serde::{Deserialize, Serialize};
 
 use self::{
-    blocks::{Applied, COMMANDS, Command, Enter, Kind},
+    blocks::{Action, Applied, COMMANDS, Command, Enter, Kind},
     format::{Format, byte_to_utf16, format_edit, utf16_to_byte},
-    table::{Align, TABLE_OPS, Table, TableOp},
+    table::{Align, Check, TABLE_OPS, Table, TableOp},
 };
-use crate::components::markdown::{Markdown, WikiMarkdown, to_html, to_wiki_html};
+use crate::{
+    components::{
+        item_links::LinkSource,
+        pictures::{PictureTarget, picture_markdown},
+        markdown::{Markdown, MarkdownHtml, WikiMarkdown, to_editor_html, use_item_links},
+    },
+    sleep,
+};
+use models::item::LinkTarget;
 
 const ENGINE: &str = include_str!("editor.js");
+
+/// How long typing in the link picker pauses before it searches, in
+/// milliseconds; and the longest search it keeps open for.
+const LINK_SEARCH_MS: u32 = 150;
+const MAX_LINK_SEARCH: usize = 80;
 
 /// What an empty block says while you're in it, or an empty page.
 pub const PLACEHOLDER: &str = "Write in markdown. Type '/' for commands.";
@@ -86,6 +109,12 @@ pub fn LiveEditor(
     /// Bumped to start editing at the top (Enter in a page's title).
     #[props(default)]
     start: Option<Signal<u64>>,
+    /// Told the text when a change to `source` from outside has been taken
+    /// in and shown. With it, one that comes while a block's being typed in
+    /// waits until it's left, and lands then; without, it's dropped (the
+    /// parent's `source` is expected to follow `on_change`).
+    #[props(default)]
+    on_shown: Option<EventHandler<String>>,
 ) -> Element {
     if !editable {
         return match wiki_links {
@@ -93,7 +122,7 @@ pub fn LiveEditor(
             None => rsx! { Markdown { source, empty } },
         };
     }
-    rsx! { Editing { id, source, on_change, on_leave, wiki_links, start } }
+    rsx! { Editing { id, source, on_change, on_leave, wiki_links, start, on_shown } }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -107,6 +136,9 @@ struct Block {
 #[derive(Clone, PartialEq, Debug)]
 struct Menu {
     block: u64,
+    /// The table cell (row, column) it's for, when it's `/` or emoji typed
+    /// in one: what it edits is that cell's text, not the block's.
+    cell: Option<(usize, usize)>,
     kind: MenuKind,
     /// Where it opens, in pixels from the block's top left.
     x: f64,
@@ -127,6 +159,13 @@ enum MenuKind {
     Table { row: usize, col: usize },
     /// Formatting for `start..end` (bytes) of a table's cell.
     CellFormat { row: usize, col: usize, start: usize, end: usize },
+    /// Emoji, for what's typed between the `:` at byte `colon` and the
+    /// cursor at `caret`.
+    Emoji { colon: usize, caret: usize },
+    /// Things on the board to link to (`/link`) or, with `embed`, show in
+    /// place (`/embed`), found by what's typed between the `@` at byte `at`
+    /// and the cursor at `caret`.
+    Link { at: usize, caret: usize, embed: bool },
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -134,6 +173,9 @@ enum Item {
     Command(&'static Command),
     Format(Format),
     Table(TableOp),
+    Emoji(&'static emojis::Emoji),
+    /// The link picker's `n`th find (`Ed::targets`).
+    Target(usize),
 }
 
 /// Where a key in a table's cell goes (see `editor.js`).
@@ -168,6 +210,8 @@ enum FromJs {
     Format { key: u64, value: String, letter: String, start: usize, end: usize },
     Slash { key: u64, value: String, at: usize, x: f64, y: f64 },
     Caret { key: u64, value: String, at: usize },
+    /// `:` (at `at`) and two letters typed, the cursor at `caret`.
+    Colon { key: u64, value: String, at: usize, caret: usize, x: f64, y: f64 },
     Context { key: u64, value: String, start: usize, end: usize, x: f64, y: f64 },
     MenuKey { key: String },
     /// `cell` is the row and column, for a click in a rendered table.
@@ -182,8 +226,19 @@ enum FromJs {
     CellKey { key: u64, row: usize, col: usize, value: String, dir: Dir },
     CellFormat { key: u64, row: usize, col: usize, value: String, letter: String, start: usize, end: usize },
     CellContext { key: u64, row: usize, col: usize, value: String, start: usize, end: usize, x: f64, y: f64 },
-    /// Right-click on a rendered table's cell, nothing selected.
+    // `Slash`, `Caret` and `Colon`, typed in a cell.
+    CellSlash { key: u64, row: usize, col: usize, value: String, at: usize, x: f64, y: f64 },
+    CellCaret { key: u64, row: usize, col: usize, value: String, at: usize },
+    CellColon { key: u64, row: usize, col: usize, value: String, at: usize, caret: usize, x: f64, y: f64 },
+    /// Right-click on a rendered table's cell, nothing selected, or a
+    /// heading's ▾ in the grid.
     CellMenu { key: u64, row: usize, col: usize, x: f64, y: f64 },
+    /// A checkbox cell clicked, in a rendered table or the grid.
+    Toggle { key: u64, row: usize, col: usize },
+    /// Backspace or Delete on a checkbox cell in the grid: back to text.
+    CellClear { key: u64, row: usize, col: usize },
+    /// A row dragged by its handle from `from` to `to` (the header is 0).
+    RowMove { key: u64, from: usize, to: usize },
     /// Right-click on text selected in a rendered block.
     ContextRendered { key: u64, before: String, selected: String, rendered: String, x: f64, y: f64 },
     Left,
@@ -201,6 +256,7 @@ impl FromJs {
             | FromJs::Format { key, value, .. }
             | FromJs::Slash { key, value, .. }
             | FromJs::Caret { key, value, .. }
+            | FromJs::Colon { key, value, .. }
             | FromJs::Context { key, value, .. } => Some((*key, value)),
             _ => None,
         }
@@ -211,7 +267,10 @@ impl FromJs {
         match self {
             FromJs::CellKey { key, row, col, value, .. }
             | FromJs::CellFormat { key, row, col, value, .. }
-            | FromJs::CellContext { key, row, col, value, .. } => Some((*key, *row, *col, value)),
+            | FromJs::CellContext { key, row, col, value, .. }
+            | FromJs::CellSlash { key, row, col, value, .. }
+            | FromJs::CellCaret { key, row, col, value, .. }
+            | FromJs::CellColon { key, row, col, value, .. } => Some((*key, *row, *col, value)),
             _ => None,
         }
     }
@@ -226,6 +285,8 @@ enum ToJs {
     /// `start..end`.
     Focus { key: u64, cell: Option<[usize; 2]>, start: usize, end: usize, len: usize },
     Menu { open: bool },
+    /// Open the file box for `/image` (`.le-picture`).
+    PickPicture,
 }
 
 #[derive(Serialize)]
@@ -251,6 +312,23 @@ struct Ed {
     js: Signal<Option<document::Eval>>,
     on_change: EventHandler<String>,
     on_leave: EventHandler<()>,
+    /// What links to other things are made from and shown with, if the
+    /// page has one (`item_links`): without it, no `/link`.
+    links: Option<LinkSource>,
+    /// What the link picker found, for what it last searched, and the
+    /// search `targets` answer (behind `searched` while one's out).
+    targets: Signal<Vec<LinkTarget>>,
+    searched: Signal<Option<String>>,
+    answered: Signal<Option<String>>,
+    /// Where `/image` keeps pictures, if the page has somewhere: without
+    /// it, no `/image`.
+    pictures: Option<PictureTarget>,
+    /// The block a picture being picked goes after.
+    picture_for: Signal<Option<u64>>,
+    uploading: Signal<bool>,
+    picture_error: Signal<Option<String>>,
+    /// Bumped after each pick, so picking the same file again counts.
+    picks: Signal<u32>,
 }
 
 impl Ed {
@@ -360,6 +438,31 @@ impl Ed {
         if table.cell(row, col) != value {
             table.set(row, col, value);
             self.set_text(key, table.to_markdown());
+        }
+    }
+
+    /// Ticks or unticks a checkbox cell. Works on a table that isn't open
+    /// (ticked where it's rendered), and leaves the grid as it was.
+    fn toggle_cell(self, key: u64, row: usize, col: usize) {
+        let Some(text) = self.text(key).filter(|text| Kind::of(text) == Kind::Table) else {
+            return;
+        };
+        let Some(mut table) = Table::parse(&text) else {
+            return;
+        };
+        if table.toggle(row, col) {
+            self.set_text(key, table.to_markdown());
+        }
+    }
+
+    /// A row dragged elsewhere; the cursor goes with it.
+    fn move_row(self, key: u64, from: usize, to: usize) {
+        let Some(mut table) = self.table(key) else {
+            return;
+        };
+        if table.move_row(from, to) {
+            self.set_text(key, table.to_markdown());
+            self.focus_cell(key, to, 0, usize::MAX, usize::MAX);
         }
     }
 
@@ -496,11 +599,9 @@ impl Ed {
     }
 
     /// The text `applied` leaves in block `key` and the blocks it adds,
-    /// then the cursor where it says.
-    fn apply(self, key: u64, applied: Applied) {
-        let Some(at) = self.index(key) else {
-            return;
-        };
+    /// then the cursor where it says: in the block it returns.
+    fn apply(self, key: u64, applied: Applied) -> Option<u64> {
+        let at = self.index(key)?;
         let added: Vec<Block> = applied.after.into_iter().map(|text| Block { key: self.new_key(), text }).collect();
         let focus = if applied.focus == 0 { key } else { added[applied.focus - 1].key };
         let mut blocks = self.blocks;
@@ -519,6 +620,262 @@ impl Ed {
         } else {
             self.focus(focus, applied.select.0, applied.select.1);
         }
+        Some(focus)
+    }
+
+    /// The text a menu works on: its cell's, or its block's.
+    fn menu_text(self, block: u64, cell: Option<(usize, usize)>) -> Option<String> {
+        match cell {
+            Some((row, col)) => self.table(block).map(|table| table.cell(row, col).to_owned()),
+            None => self.text(block),
+        }
+    }
+
+    /// Puts `text` in a cell or block (as `menu_text`), with `select`
+    /// (bytes) selected.
+    fn put(self, block: u64, cell: Option<(usize, usize)>, text: String, select: (usize, usize)) {
+        match cell {
+            Some((row, col)) => {
+                self.set_cell(block, row, col, &text);
+                self.focus_cell(block, row, col, select.0, select.1);
+            }
+            None => {
+                self.set_text(block, text);
+                self.focus(block, select.0, select.1);
+            }
+        }
+    }
+
+    /// The emoji list, searching after the `:` at byte `colon`.
+    fn open_emoji(self, block: u64, cell: Option<(usize, usize)>, colon: usize, x: f64, y: f64) {
+        self.open_menu(Menu { block, cell, kind: MenuKind::Emoji { colon, caret: colon + 1 }, x, y, selected: 0 });
+    }
+
+    /// `emoji` in place of the `:` and query at `colon..caret`.
+    fn insert_emoji(self, block: u64, cell: Option<(usize, usize)>, colon: usize, caret: usize, emoji: &emojis::Emoji) {
+        let Some(text) = self.menu_text(block, cell) else {
+            return;
+        };
+        let (colon, caret) = (colon.min(text.len()), caret.clamp(colon, text.len()));
+        let at = colon + emoji.as_str().len();
+        self.close_menu();
+        self.put(block, cell, format!("{}{}{}", &text[..colon], emoji.as_str(), &text[caret..]), (at, at));
+    }
+
+    /// Whether `/link` is offered.
+    fn can_link(self) -> bool {
+        self.links.is_some_and(|links| links.can_link())
+    }
+
+    /// Whether `command` is offered here: linking where there's a
+    /// `LinkSource`, pictures where there's a `PictureTarget`.
+    fn offers(self, command: &Command) -> bool {
+        (self.can_link() || !command.action.links()) && (self.pictures.is_some() || command.action != Action::Image)
+    }
+
+    /// `/image`: asks for a file, for after block `block`.
+    fn pick_picture(self, block: u64) {
+        if self.pictures.is_none() {
+            return;
+        }
+        let mut picture_for = self.picture_for;
+        picture_for.set(Some(block));
+        self.send(ToJs::PickPicture);
+    }
+
+    /// The file picked for `/image`: uploaded, then put in.
+    fn add_picture(self, file: FileData) {
+        let (Some(target), Some(block)) = (self.pictures, *self.picture_for.peek()) else {
+            return;
+        };
+        let (mut uploading, mut picture_error, mut picks) = (self.uploading, self.picture_error, self.picks);
+        let name = file.name();
+        uploading.set(true);
+        picture_error.set(None);
+        spawn(async move {
+            match target.upload(file).await {
+                Ok(url) => self.put_picture(block, picture_markdown(&name, &url)),
+                Err(why) => picture_error.set(Some(why)),
+            }
+            uploading.set(false);
+            picks += 1;
+        });
+    }
+
+    /// A picture's Markdown in a block of its own after block `block` (in
+    /// it, if it's empty; at the end, if it's gone meanwhile), with the
+    /// cursor in a fresh block after it.
+    fn put_picture(self, block: u64, markdown: String) {
+        let key = match self.index(block) {
+            Some(_) => block,
+            None => match self.blocks.peek().last() {
+                Some(last) => last.key,
+                None => return,
+            },
+        };
+        let text = self.text(key).unwrap_or_default();
+        let (text, after) = if text.trim().is_empty() {
+            (markdown, vec![String::new()])
+        } else {
+            (text, vec![markdown, String::new()])
+        };
+        let focus = after.len();
+        self.apply(key, Applied { text, after, focus, select: (0, 0), grid: false });
+    }
+
+    /// The link picker, searching after the `@` at byte `at`: to begin
+    /// with, what changed last.
+    fn open_links(self, block: u64, cell: Option<(usize, usize)>, at: usize, embed: bool, x: f64, y: f64) {
+        let (mut targets, mut searched, mut answered) = (self.targets, self.searched, self.answered);
+        targets.set(Vec::new());
+        searched.set(None);
+        answered.set(None);
+        self.open_menu(Menu { block, cell, kind: MenuKind::Link { at, caret: at + 1, embed }, x, y, selected: 0 });
+        self.search_links(String::new());
+    }
+
+    /// Looks for things to link to by `query`, once typing pauses; only the
+    /// latest search's finds are kept.
+    fn search_links(self, query: String) {
+        let Some(links) = self.links else {
+            return;
+        };
+        let (mut targets, mut searched, mut answered, mut menu) = (self.targets, self.searched, self.answered, self.menu);
+        if searched.peek().as_deref() == Some(query.as_str()) {
+            return;
+        }
+        searched.set(Some(query.clone()));
+        spawn(async move {
+            sleep(LINK_SEARCH_MS).await;
+            if searched.peek().as_deref() != Some(query.as_str()) {
+                return;
+            }
+            let found = links.find(query.clone()).await;
+            if searched.peek().as_deref() == Some(query.as_str()) {
+                targets.set(found);
+                answered.set(Some(query));
+                if let Some(menu) = menu.write().as_mut() {
+                    menu.selected = 0;
+                }
+            }
+        });
+    }
+
+    /// A link to the picker's `n`th find in place of the `@` and search at
+    /// `at..caret`. An embed goes in a block of its own instead (where it
+    /// shows in place), after what else the block has, with the cursor in
+    /// a fresh one after it.
+    fn insert_link(self, block: u64, cell: Option<(usize, usize)>, at: usize, caret: usize, embed: bool, n: usize) {
+        let (Some(text), Some(target)) = (self.menu_text(block, cell), self.targets.peek().get(n).cloned()) else {
+            return;
+        };
+        let (at, caret) = (at.min(text.len()), caret.clamp(at, text.len()));
+        if let Some(links) = self.links {
+            links.picked(&target);
+        }
+        self.close_menu();
+        if embed && cell.is_none() {
+            let rest = format!("{}{}", &text[..at], &text[caret..]);
+            let embedded = target.item.embed_markdown();
+            let (text, after) = if rest.trim().is_empty() {
+                (embedded, vec![String::new()])
+            } else {
+                (rest.trim_end().to_owned(), vec![embedded, String::new()])
+            };
+            let focus = after.len();
+            self.apply(block, Applied { text, after, focus, select: (0, 0), grid: false });
+            return;
+        }
+        let link = target.item.markdown();
+        let end = at + link.len();
+        self.put(block, cell, format!("{}{link}{}", &text[..at], &text[caret..]), (end, end));
+    }
+
+    /// `/` typed at `at` (UTF-16) in a block or cell: the commands.
+    fn slash(self, block: u64, cell: Option<(usize, usize)>, at: usize, x: f64, y: f64) {
+        let Some(text) = self.menu_text(block, cell) else {
+            return;
+        };
+        let slash = utf16_to_byte(&text, at);
+        self.open_menu(Menu { block, cell, kind: MenuKind::Slash { slash, caret: slash + 1 }, x, y, selected: 0 });
+    }
+
+    /// `:` and two letters typed: the emoji list, if they find any.
+    fn colon(self, block: u64, cell: Option<(usize, usize)>, at: usize, caret: usize, x: f64, y: f64) {
+        let Some(text) = self.menu_text(block, cell) else {
+            return;
+        };
+        let (colon, caret) = (utf16_to_byte(&text, at), utf16_to_byte(&text, caret));
+        let query = text.get(colon + 1..caret).filter(|_| text[colon..].starts_with(':')).unwrap_or("");
+        if !query.is_empty() && emoji::is_query(query) && !emoji::find(query).is_empty() {
+            self.open_menu(Menu { block, cell, kind: MenuKind::Emoji { colon, caret }, x, y, selected: 0 });
+        }
+    }
+
+    /// The cursor's moved (at `at`, UTF-16) while a menu's open: the `/`
+    /// or `:` menu follows what's typed after it, and closes once that
+    /// finds nothing (or the cursor's gone back before it). A whole
+    /// shortcode closed with `:` becomes its emoji.
+    fn caret(self, block: u64, cell: Option<(usize, usize)>, at: usize) {
+        let Some(text) = self.menu_text(block, cell) else {
+            return;
+        };
+        let mut menu = self.menu;
+        let Some(kind) = menu.peek().as_ref().filter(|m| m.block == block && m.cell == cell).map(|m| m.kind.clone()) else {
+            return;
+        };
+        let caret = utf16_to_byte(&text, at);
+        match kind {
+            MenuKind::Slash { slash, .. } => {
+                // Gone back past the `/`, or typed on into nothing it finds.
+                let query = text.get(slash + 1..caret).filter(|_| text[slash..].starts_with('/'));
+                let links = self.can_link();
+                let finds = |query: &str| match cell {
+                    Some(_) => !blocks::find_in_cell(query, cell_rest_empty(&text, slash, caret), links).is_empty(),
+                    None => blocks::find(query, links).into_iter().any(|command| self.offers(command)),
+                };
+                match query {
+                    Some(query) if !query.contains('\n') && finds(query) => {
+                        if let Some(menu) = menu.write().as_mut() {
+                            menu.kind = MenuKind::Slash { slash, caret };
+                            menu.selected = 0;
+                        }
+                    }
+                    _ => self.close_menu(),
+                }
+            }
+            MenuKind::Emoji { colon, .. } => {
+                let query = text.get(colon + 1..caret).filter(|_| text[colon..].starts_with(':'));
+                match query {
+                    Some(query) if query.len() > 1 && query.ends_with(':') => match emoji::by_shortcode(&query[..query.len() - 1]) {
+                        Some(found) => self.insert_emoji(block, cell, colon, caret, found),
+                        None => self.close_menu(),
+                    },
+                    Some(query) if emoji::is_query(query) && !emoji::find(query).is_empty() => {
+                        if let Some(menu) = menu.write().as_mut() {
+                            menu.kind = MenuKind::Emoji { colon, caret };
+                            menu.selected = 0;
+                        }
+                    }
+                    _ => self.close_menu(),
+                }
+            }
+            MenuKind::Link { at, embed, .. } => {
+                // Gone back past the `@`, onto another line, or typed on
+                // well past any title.
+                let query = text.get(at + 1..caret).filter(|_| text[at..].starts_with('@'));
+                match query {
+                    Some(query) if !query.contains('\n') && query.chars().count() <= MAX_LINK_SEARCH => {
+                        if let Some(menu) = menu.write().as_mut() {
+                            menu.kind = MenuKind::Link { at, caret, embed };
+                        }
+                        self.search_links(query.trim().to_owned());
+                    }
+                    _ => self.close_menu(),
+                }
+            }
+            _ => {}
+        }
     }
 
     fn items(self) -> Vec<Item> {
@@ -528,11 +885,23 @@ impl Ed {
         };
         match menu.kind {
             MenuKind::Slash { slash, caret } => {
-                let text = self.text(menu.block).unwrap_or_default();
+                let text = self.menu_text(menu.block, menu.cell).unwrap_or_default();
                 let query = text.get(slash + 1..caret).unwrap_or("");
-                blocks::find(query).into_iter().map(Item::Command).collect()
+                let found = match menu.cell {
+                    Some(_) => blocks::find_in_cell(query, cell_rest_empty(&text, slash, caret), self.can_link()),
+                    None => blocks::find(query, self.can_link()).into_iter().filter(|command| self.offers(command)).collect(),
+                };
+                found.into_iter().map(Item::Command).collect()
             }
-            MenuKind::Insert => COMMANDS.iter().map(Item::Command).collect(),
+            MenuKind::Emoji { colon, caret } => {
+                let text = self.menu_text(menu.block, menu.cell).unwrap_or_default();
+                let query = text.get(colon + 1..caret).unwrap_or("");
+                emoji::find(query).into_iter().map(Item::Emoji).collect()
+            }
+            MenuKind::Link { .. } => (0..self.targets.read().len()).map(Item::Target).collect(),
+            MenuKind::Insert => {
+                COMMANDS.iter().filter(|command| self.offers(command)).map(Item::Command).collect()
+            }
             MenuKind::Format { .. } => FORMATS.iter().copied().map(Item::Format).collect(),
             MenuKind::Table { .. } => TABLE_OPS.iter().copied().map(Item::Table).collect(),
             MenuKind::CellFormat { .. } => CELL_FORMATS.iter().copied().map(Item::Format).collect(),
@@ -543,15 +912,46 @@ impl Ed {
         let Some(menu) = self.menu.peek().clone() else {
             return;
         };
-        let Some(text) = self.text(menu.block) else {
+        let Some(text) = self.menu_text(menu.block, menu.cell) else {
             return;
         };
         self.close_menu();
         match (menu.kind, item) {
             (MenuKind::Slash { slash, caret }, Item::Command(command)) => {
-                self.apply(menu.block, blocks::apply_slash(&text, slash, caret, command));
+                let applied = blocks::apply_slash(&text, slash, caret, command);
+                let colon = applied.select.0.saturating_sub(1);
+                let focus = match menu.cell {
+                    // Only commands that stay in the cell are offered there.
+                    Some(_) => {
+                        self.put(menu.block, menu.cell, applied.text, applied.select);
+                        Some(menu.block)
+                    }
+                    None => self.apply(menu.block, applied),
+                };
+                match (command.action, focus) {
+                    (Action::Emoji, Some(focus)) => self.open_emoji(focus, menu.cell, colon, menu.x, menu.y),
+                    (Action::ItemLink, Some(focus)) => self.open_links(focus, menu.cell, colon, false, menu.x, menu.y),
+                    (Action::ItemEmbed, Some(focus)) => self.open_links(focus, menu.cell, colon, true, menu.x, menu.y),
+                    (Action::Image, Some(focus)) => self.pick_picture(focus),
+                    _ => {}
+                }
             }
-            (MenuKind::Insert, Item::Command(command)) => self.apply(menu.block, blocks::apply_new(&text, command)),
+            (MenuKind::Insert, Item::Command(command)) => {
+                let applied = blocks::apply_new(&text, command);
+                let colon = applied.select.0.saturating_sub(1);
+                let focus = self.apply(menu.block, applied);
+                match (command.action, focus) {
+                    (Action::Emoji, Some(focus)) => self.open_emoji(focus, None, colon, menu.x, menu.y),
+                    (Action::ItemLink, Some(focus)) => self.open_links(focus, None, colon, false, menu.x, menu.y),
+                    (Action::ItemEmbed, Some(focus)) => self.open_links(focus, None, colon, true, menu.x, menu.y),
+                    (Action::Image, Some(focus)) => self.pick_picture(focus),
+                    _ => {}
+                }
+            }
+            (MenuKind::Emoji { colon, caret }, Item::Emoji(found)) => {
+                self.insert_emoji(menu.block, menu.cell, colon, caret, found);
+            }
+            (MenuKind::Link { at, caret, embed }, Item::Target(n)) => self.insert_link(menu.block, menu.cell, at, caret, embed, n),
             (MenuKind::Format { start, end }, Item::Format(format)) => {
                 let edit = format_edit(&text, start, end, format);
                 let select = edit.select;
@@ -650,40 +1050,18 @@ impl Ed {
                 self.set_text(key, edit.apply(&text));
                 self.focus(key, select.0, select.1);
             }
-            FromJs::Slash { key, at, x, y, .. } => {
-                let Some(text) = self.text(key) else {
-                    return;
-                };
-                let slash = utf16_to_byte(&text, at);
-                self.open_menu(Menu { block: key, kind: MenuKind::Slash { slash, caret: slash + 1 }, x, y, selected: 0 });
-            }
-            FromJs::Caret { key, at, .. } => {
-                let Some(text) = self.text(key) else {
-                    return;
-                };
-                let mut menu = self.menu;
-                let Some(MenuKind::Slash { slash, .. }) = menu.peek().as_ref().filter(|m| m.block == key).map(|m| m.kind.clone()) else {
-                    return;
-                };
-                let caret = utf16_to_byte(&text, at);
-                // Gone back past the `/`, or typed on into nothing it finds.
-                let query = text.get(slash + 1..caret).filter(|_| text[slash..].starts_with('/'));
-                match query {
-                    Some(query) if !query.contains('\n') && !blocks::find(query).is_empty() => {
-                        if let Some(menu) = menu.write().as_mut() {
-                            menu.kind = MenuKind::Slash { slash, caret };
-                            menu.selected = 0;
-                        }
-                    }
-                    _ => self.close_menu(),
-                }
-            }
+            FromJs::Slash { key, at, x, y, .. } => self.slash(key, None, at, x, y),
+            FromJs::Caret { key, at, .. } => self.caret(key, None, at),
+            FromJs::Colon { key, at, caret, x, y, .. } => self.colon(key, None, at, caret, x, y),
+            FromJs::CellSlash { key, row, col, at, x, y, .. } => self.slash(key, Some((row, col)), at, x, y),
+            FromJs::CellCaret { key, row, col, at, .. } => self.caret(key, Some((row, col)), at),
+            FromJs::CellColon { key, row, col, at, caret, x, y, .. } => self.colon(key, Some((row, col)), at, caret, x, y),
             FromJs::Context { key, start, end, x, y, .. } => {
                 let Some(text) = self.text(key) else {
                     return;
                 };
                 let kind = MenuKind::Format { start: utf16_to_byte(&text, start), end: utf16_to_byte(&text, end) };
-                self.open_menu(Menu { block: key, kind, x, y, selected: 0 });
+                self.open_menu(Menu { block: key, cell: None, kind, x, y, selected: 0 });
             }
             FromJs::MenuKey { key } => {
                 let items = self.items();
@@ -723,7 +1101,7 @@ impl Ed {
                 };
                 let (start, end) = blocks::selection_for(&text, &before, &selected, &rendered);
                 self.focus(key, start, end);
-                self.open_menu(Menu { block: key, kind: MenuKind::Format { start, end }, x, y, selected: 0 });
+                self.open_menu(Menu { block: key, cell: None, kind: MenuKind::Format { start, end }, x, y, selected: 0 });
             }
             FromJs::CellKey { key, row, col, dir, .. } => self.cell_move(key, row, col, dir),
             FromJs::CellFormat { key, row, col, letter, start, end, .. } => {
@@ -740,7 +1118,7 @@ impl Ed {
                 let text = table.cell(row, col);
                 let (start, end) = (utf16_to_byte(text, start), utf16_to_byte(text, end));
                 let kind = if start < end { MenuKind::CellFormat { row, col, start, end } } else { MenuKind::Table { row, col } };
-                self.open_menu(Menu { block: key, kind, x, y, selected: 0 });
+                self.open_menu(Menu { block: key, cell: None, kind, x, y, selected: 0 });
             }
             FromJs::CellMenu { key, row, col, x, y } => {
                 let Some(table) = self.table(key) else {
@@ -748,8 +1126,14 @@ impl Ed {
                 };
                 let (row, col) = (row.min(table.rows.len() - 1), col.min(table.cols() - 1));
                 self.focus_cell(key, row, col, usize::MAX, usize::MAX);
-                self.open_menu(Menu { block: key, kind: MenuKind::Table { row, col }, x, y, selected: 0 });
+                self.open_menu(Menu { block: key, cell: None, kind: MenuKind::Table { row, col }, x, y, selected: 0 });
             }
+            FromJs::Toggle { key, row, col } => self.toggle_cell(key, row, col),
+            FromJs::CellClear { key, row, col } => {
+                self.set_cell(key, row, col, "");
+                self.focus_cell(key, row, col, 0, 0);
+            }
+            FromJs::RowMove { key, from, to } => self.move_row(key, from, to),
             FromJs::Left => self.leave(),
             FromJs::Dismiss => self.close_menu(),
         }
@@ -769,6 +1153,12 @@ impl Ed {
             }
         }
     }
+}
+
+/// A cell's text, but for the `/` and query at `slash..caret`, is empty:
+/// it can be made a checkbox.
+fn cell_rest_empty(text: &str, slash: usize, caret: usize) -> bool {
+    text.get(..slash).is_some_and(|before| before.trim().is_empty()) && text.get(caret..).is_none_or(|after| after.trim().is_empty())
 }
 
 fn to_blocks(source: &str) -> Vec<Block> {
@@ -799,6 +1189,7 @@ fn Editing(
     on_leave: EventHandler<()>,
     wiki_links: Option<Vec<(String, String)>>,
     start: Option<Signal<u64>>,
+    on_shown: Option<EventHandler<String>>,
 ) -> Element {
     let initial = to_blocks(&source);
     let next_key = initial.iter().map(|block| block.key).max().unwrap_or(0) + 1;
@@ -813,6 +1204,15 @@ fn Editing(
         js: use_signal(|| None),
         on_change,
         on_leave,
+        links: try_use_context::<LinkSource>(),
+        targets: use_signal(Vec::new),
+        searched: use_signal(|| None),
+        answered: use_signal(|| None),
+        pictures: try_use_context::<PictureTarget>(),
+        picture_for: use_signal(|| None),
+        uploading: use_signal(|| false),
+        picture_error: use_signal(|| None),
+        picks: use_signal(|| 0),
     };
 
     // The browser's half, once the editor's on the page.
@@ -830,16 +1230,23 @@ fn Editing(
         });
     });
 
-    // Changed from outside (a failed save put back, an old version
-    // restored): show it, unless it's being typed in.
+    // Changed from outside (someone else's changes merged in, an old
+    // version restored): show it, unless it's being typed in. With
+    // `on_shown`, leaving a block runs this again, so a change that came
+    // meanwhile lands then (`leave` has already passed on what was typed,
+    // and the page has merged it into `source`).
     use_effect(use_reactive!(|source| {
         let (mut blocks, mut emitted, mut next) = (ed.blocks, ed.emitted, ed.next);
-        if source != *emitted.peek() && ed.active.peek().is_none() {
+        let typing = if on_shown.is_some() { ed.active.read().is_some() } else { ed.active.peek().is_some() };
+        if source != *emitted.peek() && !typing {
             let fresh = to_blocks(&source);
             let base = *next.peek();
             next.set(base + fresh.len() as u64 + 1);
             blocks.set(fresh.into_iter().map(|block| Block { key: base + block.key, text: block.text }).collect());
-            emitted.set(source);
+            emitted.set(source.clone());
+            if let Some(on_shown) = on_shown {
+                on_shown.call(source);
+            }
         }
     }));
 
@@ -889,7 +1296,7 @@ fn Editing(
                         onmousedown: |event| event.prevent_default(),
                         onclick: {
                             let key = block.key;
-                            move |_| ed.open_menu(Menu { block: key, kind: MenuKind::Insert, x: 0.0, y: 30.0, selected: 0 })
+                            move |_| ed.open_menu(Menu { block: key, cell: None, kind: MenuKind::Insert, x: 0.0, y: 30.0, selected: 0 })
                         },
                         PlusIcon {}
                     }
@@ -924,6 +1331,28 @@ fn Editing(
                     }
                 }
             }
+            if ed.pictures.is_some() {
+                // `/image`'s file box, opened by the browser's half.
+                input {
+                    key: "{ed.picks}",
+                    class: "le-picture",
+                    r#type: "file",
+                    accept: "image/png,image/jpeg,image/webp,image/gif",
+                    hidden: true,
+                    tabindex: "-1",
+                    onchange: move |event: FormEvent| {
+                        if let Some(file) = event.files().into_iter().next() {
+                            ed.add_picture(file);
+                        }
+                    },
+                }
+            }
+            if *ed.uploading.read() {
+                div { class: "le-status", role: "status", "Uploading picture…" }
+            }
+            if let Some(err) = ed.picture_error.read().clone() {
+                div { class: "form-error le-status", role: "alert", "{err}" }
+            }
             div { class: "le-tail", onclick: move |_| ed.edit_end() }
         }
     }
@@ -933,13 +1362,32 @@ fn Editing(
 /// doesn't render all the others again.
 #[component]
 fn Rendered(text: String, defs: String, links: Option<Vec<(String, String)>>) -> Element {
+    let items = use_item_links();
     let source = if defs.is_empty() { text } else { format!("{text}\n\n{defs}") };
-    let html = match &links {
-        Some(links) => to_wiki_html(&source, links),
-        None => to_html(&source),
-    };
+    let html = to_editor_html(&source, links.as_deref(), items.as_ref());
     rsx! {
-        div { class: "markdown le-rendered", dangerous_inner_html: "{html}" }
+        MarkdownHtml { html, class: "markdown le-rendered" }
+    }
+}
+
+#[component]
+fn ChevronIcon() -> Element {
+    rsx! {
+        svg { view_box: "0 0 20 20", width: "14", height: "14", fill: "none", stroke: "currentColor", stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round",
+            path { d: "M6 8l4 4 4-4" }
+        }
+    }
+}
+
+/// Six dots, for a row's drag handle.
+#[component]
+fn HandleIcon() -> Element {
+    rsx! {
+        svg { view_box: "0 0 20 20", width: "14", height: "14", fill: "currentColor",
+            for (x, y) in [(7, 5), (13, 5), (7, 10), (13, 10), (7, 15), (13, 15)] {
+                circle { key: "{x}-{y}", cx: "{x}", cy: "{y}", r: "1.4" }
+            }
+        }
     }
 }
 
@@ -954,8 +1402,10 @@ fn PlusIcon() -> Element {
 }
 
 /// A table being written, as a grid: a box to type in per cell (the
-/// header row's are `th`), a + down its right for a column and one along
-/// its foot for a row. What's typed goes back as the table's Markdown.
+/// header row's are `th`, each with a ▾ for the column's menu), a handle
+/// on each row's left to drag it by (`editor.js`), a + down its right for
+/// a column and one along its foot for a row. What's typed goes back as
+/// the table's Markdown.
 #[component]
 fn TableGrid(ed: Ed, id: String, block: u64, table: Table) -> Element {
     let (rows, cols) = (table.rows.len(), table.cols());
@@ -964,10 +1414,23 @@ fn TableGrid(ed: Ed, id: String, block: u64, table: Table) -> Element {
             div { class: "le-grid-scroll",
                 table { class: "le-table",
                     thead {
-                        tr {
+                        tr { "data-row": "0",
+                            th { class: "le-row-gap", "aria-hidden": "true" }
                             for (col, text) in table.rows[0].iter().enumerate() {
                                 th { key: "{col}",
                                     GridCell { ed, id: id.clone(), block, row: 0, col, text: text.clone(), align: table.align[col] }
+                                    button {
+                                        class: "le-col-menu",
+                                        r#type: "button",
+                                        tabindex: "-1",
+                                        "data-col": "{col}",
+                                        title: "Sort, add or delete",
+                                        "aria-label": "Column {col + 1} options",
+                                        // Keeps the cell being typed in focused;
+                                        // the click is editor.js's.
+                                        onmousedown: |event| event.prevent_default(),
+                                        ChevronIcon {}
+                                    }
                                 }
                             }
                         }
@@ -975,7 +1438,12 @@ fn TableGrid(ed: Ed, id: String, block: u64, table: Table) -> Element {
                     if rows > 1 {
                         tbody {
                             for (row, cells) in table.rows.iter().enumerate().skip(1) {
-                                tr { key: "{row}",
+                                tr { key: "{row}", "data-row": "{row}",
+                                    td { class: "le-row-gap",
+                                        span { class: "le-row-handle", title: "Drag to move this row", "aria-hidden": "true",
+                                            HandleIcon {}
+                                        }
+                                    }
                                     for (col, text) in cells.iter().enumerate() {
                                         td { key: "{col}",
                                             GridCell { ed, id: id.clone(), block, row, col, text: text.clone(), align: table.align[col] }
@@ -1013,11 +1481,29 @@ fn TableGrid(ed: Ed, id: String, block: u64, table: Table) -> Element {
 }
 
 /// One cell's box. Its id (`<editor>-b<block>-r<row>-c<col>`) is how
-/// `editor.js` finds it to focus.
+/// `editor.js` finds it to focus. A checkbox cell is a checkbox, with its
+/// text in `data-text` for `editor.js`.
 #[component]
 fn GridCell(ed: Ed, id: String, block: u64, row: usize, col: usize, text: String, align: Align) -> Element {
     let label = if row == 0 { format!("Column {} heading", col + 1) } else { format!("Row {row}, column {}", col + 1) };
     let style = align.css().map(|align| format!("text-align: {align};")).unwrap_or_default();
+    if let Some(check) = Check::of(&text).filter(|_| row > 0) {
+        return rsx! {
+            span { class: "le-check-cell", style: "{style}",
+                input {
+                    id: "{id}-b{block}-r{row}-c{col}",
+                    class: "le-check",
+                    r#type: "checkbox",
+                    "data-row": "{row}",
+                    "data-col": "{col}",
+                    "data-text": "{text}",
+                    checked: check == Check::Checked,
+                    "aria-label": "{label}",
+                    onchange: move |_| ed.toggle_cell(block, row, col),
+                }
+            }
+        };
+    }
     rsx! {
         textarea {
             id: "{id}-b{block}-r{row}-c{col}",
@@ -1048,6 +1534,17 @@ fn MenuView(ed: Ed, menu: Menu) -> Element {
         MenuKind::Table { .. } => "Table",
         MenuKind::Insert => "Add a block",
         MenuKind::Slash { .. } => "Commands",
+        MenuKind::Emoji { .. } => "Emoji",
+        MenuKind::Link { embed: false, .. } => "Link to",
+        MenuKind::Link { embed: true, .. } => "Embed",
+    };
+    let targets = ed.targets.read().clone();
+    // Said only once the latest search has answered, not while it looks.
+    let answered = ed.answered.read().is_some() && *ed.answered.read() == *ed.searched.read();
+    let empty = match (&menu.kind, answered && items.is_empty()) {
+        (MenuKind::Link { embed: false, .. }, true) if targets.is_empty() => Some("Nothing by that name you can link to here"),
+        (MenuKind::Link { embed: true, .. }, true) if targets.is_empty() => Some("Nothing by that name you can embed here"),
+        _ => None,
     };
     let style = format!("left: min({}px, calc(100% - 260px)); top: {}px;", menu.x.max(0.0), menu.y.max(0.0));
     rsx! {
@@ -1059,6 +1556,9 @@ fn MenuView(ed: Ed, menu: Menu) -> Element {
             // Keeps the text box focused while choosing.
             onmousedown: |event| event.prevent_default(),
             p { class: "le-menu-title", "{title}" }
+            if let Some(empty) = empty {
+                p { class: "le-menu-empty", "{empty}" }
+            }
             for (i, item) in items.into_iter().enumerate() {
                 button {
                     key: "{i}",
@@ -1082,6 +1582,26 @@ fn MenuView(ed: Ed, menu: Menu) -> Element {
                         Item::Table(op) => rsx! {
                             span { class: "le-menu-label", "{op.label()}" }
                         },
+                        Item::Emoji(found) => rsx! {
+                            span { class: "le-menu-label le-emoji-label",
+                                span { class: "le-emoji", "aria-hidden": "true", "{found.as_str()}" }
+                                span { class: "le-emoji-name", "{found.name()}" }
+                            }
+                            if let Some(code) = found.shortcode() {
+                                span { class: "le-menu-hint", ":{code}:" }
+                            }
+                        },
+                        Item::Target(n) => match targets.get(n) {
+                            Some(target) => rsx! {
+                                span { class: "le-menu-label", "{target.shown_title()}" }
+                                match &target.board_name {
+                                    // Public, on another board of yours.
+                                    Some(board) => rsx! { span { class: "le-menu-hint", "{target.item.kind.label()} · {board}" } },
+                                    None => rsx! { span { class: "le-menu-hint", "{target.item.kind.label()}" } },
+                                }
+                            },
+                            None => rsx! {},
+                        },
                     }
                 }
             }
@@ -1099,6 +1619,14 @@ mod tests {
         assert!(!is_definitions("[docs] are good"));
         assert!(!is_definitions("[]: x"));
         assert!(!is_definitions(""));
+    }
+
+    #[test]
+    fn a_cell_with_only_the_command_is_empty() {
+        assert!(cell_rest_empty("/che", 0, 4));
+        assert!(cell_rest_empty("  /c ", 2, 4));
+        assert!(!cell_rest_empty("Dune /che", 5, 9));
+        assert!(!cell_rest_empty("/che more", 0, 4));
     }
 
     #[test]

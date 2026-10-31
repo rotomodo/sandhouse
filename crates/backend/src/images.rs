@@ -70,7 +70,7 @@ pub fn ensure_under_hourly_limit(recent: i64, limit: i64) -> Result<(), HttpErro
 
 /// The whole upload, or a 413 as soon as it passes `max` bytes. Server
 /// functions' body isn't size-limited, so this is what stops a huge one.
-async fn read_upload(mut file: FileStream, max: usize) -> Result<Vec<u8>, HttpError> {
+pub async fn read_upload(mut file: FileStream, max: usize) -> Result<Vec<u8>, HttpError> {
     use futures_util::StreamExt;
 
     let too_big = || {

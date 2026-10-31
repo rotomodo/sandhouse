@@ -29,6 +29,10 @@ With shapes selected, set their **Fill**, the colour of their **Line and text**,
 
 The diagram's **⋯** menu has **Rename**, **Duplicate**, **Download as SVG**, **Copy link** and **Move to trash**.
 
+## Share it
+
+Make the diagrams space public (**⋯ → Visibility → Public**, see [[Spaces]]) and anyone with the link can see its diagrams. To show a diagram inside a page, type **/embed** there and pick it: the page shows the drawing as it is now, and clicking its title opens it.
+
 ## Drawing together
 
 Diagrams save as you go. Other people's changes merge in every few seconds, and the diagram tells you when it's **Updated with others' changes**. Diagrams don't keep a history of earlier versions, so use **Duplicate** before big changes you might want to undo.

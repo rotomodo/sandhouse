@@ -1,6 +1,6 @@
 //! `/p/<id>`: one post, where a card in the feed (or on a profile) goes.
 //! All of it: the picture, the whole description, what they're looking
-//! for, likes, the comments, and its board with who's on it. A back arrow
+//! for, the comments, and its board with who's on it. A back arrow
 //! returns to where you came from, the feed as you left it.
 //!
 //! Closed posts still open here, marked as such; deleted ones, or ones by
@@ -131,7 +131,6 @@ fn PostDetail(loaded: Loaded) -> Element {
                 }
             }
             footer { class: "post-full-foot",
-                LikeButton { post_id: post.id, liked: post.liked, count: post.like_count }
                 if !post.mine {
                     Link {
                         class: "button button-ghost button-small",
@@ -159,65 +158,6 @@ fn PostDetail(loaded: Loaded) -> Element {
         }
 
         Comments { post_id: post.id, initial: comments, me, moderate: post.mine }
-    }
-}
-
-/// Like, or take it back. Signed out, a click goes to sign in.
-#[component]
-fn LikeButton(post_id: Uuid, liked: bool, count: i64) -> Element {
-    let memory = use_feed_memory();
-    let mut liked = use_signal(|| liked);
-    let mut count = use_signal(|| count);
-    let action = use_mutation();
-
-    // Shown straight away, and put back if it fails.
-    let mut show = move |on: bool| {
-        liked.set(on);
-        count += if on { 1 } else { -1 };
-    };
-    let toggle = move |_| {
-        if action.busy() {
-            return;
-        }
-        let like = !liked();
-        show(like);
-        action.run_with(
-            async move {
-                match like {
-                    true => api::posts::like_post(post_id).await,
-                    false => api::posts::unlike_post(post_id).await,
-                }
-            },
-            move |()| {
-                let (liked, count) = (liked(), count());
-                memory.update_post(post_id, |post| {
-                    post.liked = liked;
-                    post.like_count = count;
-                });
-            },
-            move |err| {
-                show(!like);
-                if err.status == StatusCode::UNAUTHORIZED {
-                    navigator().push(Route::sign_in());
-                    return None;
-                }
-                Some(error_text(&err))
-            },
-        );
-    };
-
-    let label = if liked() { "Unlike" } else { "Like" };
-    rsx! {
-        button {
-            class: if liked() { "button button-ghost button-small like-button like-button-on" } else { "button button-ghost button-small like-button" },
-            r#type: "button",
-            "aria-pressed": liked(),
-            "aria-label": "{label} ({count} likes)",
-            onclick: toggle,
-            span { "aria-hidden": "true", "♥" }
-            "{count}"
-        }
-        ErrorLine { error: action.error(), class: "post-full-error", inline: true }
     }
 }
 

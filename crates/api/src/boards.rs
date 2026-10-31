@@ -28,7 +28,7 @@ use models::{
 #[cfg(feature = "server")]
 use backend::{
     actions::{Actor, Need},
-    auth::session::{CurrentUser, MaybeUser},
+    auth::session::{BoardUser, CurrentUser, MaybeBoardUser},
     db,
     error::{Found, OrInternal, bad_request},
     state::AppState,
@@ -36,8 +36,9 @@ use backend::{
 #[cfg(feature = "server")]
 use axum::Extension;
 
-/// The boards you're on; `None` when signed out.
-#[get("/api/boards/mine", user: MaybeUser, state: Extension<AppState>)]
+/// The boards you're on; `None` when signed out (a guest's boards when
+/// this browser started some signed out).
+#[get("/api/boards/mine", user: MaybeBoardUser, state: Extension<AppState>)]
 pub async fn my_boards() -> Result<Option<MyBoards>, HttpError> {
     match user.0 {
         Some(user) => db::boards::mine(&state.db, user.id).await.or_internal().map(Some),
@@ -56,7 +57,7 @@ pub async fn create_board(name: String) -> Result<Uuid, HttpError> {
 
 /// A board's page. For a member, opening it also makes it the board the
 /// Boards switch (and `/`) goes back to.
-#[get("/api/boards/{id}", user: MaybeUser, state: Extension<AppState>)]
+#[get("/api/boards/{id}", user: MaybeBoardUser, state: Extension<AppState>)]
 pub async fn get_board(id: Uuid) -> Result<Board, HttpError> {
     let viewer = user.0.map(|u| u.id);
     let board = db::boards::find(&state.db, viewer, id).await.found_or("no such board")?;
@@ -72,7 +73,7 @@ pub async fn get_board(id: Uuid) -> Result<Board, HttpError> {
 /// and the Boards switch to come back to. `path` must be a page inside the
 /// board (the UI router's `board_place`, through `AppState::site`);
 /// anything else is turned away.
-#[post("/api/boards/{id}/place", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{id}/place", user: BoardUser, state: Extension<AppState>)]
 pub async fn record_place(id: Uuid, path: String) -> Result<(), HttpError> {
     let path = (state.site.board_place)(id, &path).ok_or_else(|| bad_request("not a place in this board".to_owned()))?;
     db::boards::place(&state.db, id, user.0.id, &path).await.or_internal()
@@ -80,7 +81,7 @@ pub async fn record_place(id: Uuid, path: String) -> Result<(), HttpError> {
 
 /// A board as its page would show it, without counting as opening it: for
 /// a post's board, shown with the post.
-#[get("/api/boards/{id}/preview", user: MaybeUser, state: Extension<AppState>)]
+#[get("/api/boards/{id}/preview", user: MaybeBoardUser, state: Extension<AppState>)]
 pub async fn board_preview(id: Uuid) -> Result<Board, HttpError> {
     let viewer = user.0.map(|u| u.id);
     db::boards::find(&state.db, viewer, id).await.found_or("no such board")
@@ -190,7 +191,7 @@ pub async fn decline_member(id: Uuid, member: Uuid) -> Result<(), HttpError> {
 /// Who's on the board in what role, the roles, and what people who join
 /// start as, for its settings page: for anyone whose role has something
 /// to do there (`Access::sees_settings`).
-#[get("/api/boards/{id}/settings", user: CurrentUser, state: Extension<AppState>)]
+#[get("/api/boards/{id}/settings", user: BoardUser, state: Extension<AppState>)]
 pub async fn board_settings(id: Uuid) -> Result<BoardSettings, HttpError> {
     let mine = ensure_member(&state, id, user.0.id).await?;
     mine.sees_settings().or_forbidden("your role here has nothing to change in the board's settings")?;
@@ -308,7 +309,7 @@ fn role_written(written: db::boards::RoleWrite) -> Result<Uuid, HttpError> {
 }
 
 /// A new name and description.
-#[post("/api/boards/{id}/profile", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{id}/profile", user: BoardUser, state: Extension<AppState>)]
 pub async fn update_board_profile(id: Uuid, name: String, description: String) -> Result<(), HttpError> {
     ensure_can(&state, id, user.0.id, Permission::Customize).await?;
     let (name, description) = (name.trim(), description.trim());
@@ -319,7 +320,7 @@ pub async fn update_board_profile(id: Uuid, name: String, description: String) -
 
 /// The tile color (`None` picks one by the board's id), the accent theme,
 /// and what's behind the panes.
-#[post("/api/boards/{id}/look", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{id}/look", user: BoardUser, state: Extension<AppState>)]
 pub async fn set_board_look(id: Uuid, color: Option<i16>, theme: BoardTheme, background: BoardBackground) -> Result<(), HttpError> {
     ensure_can(&state, id, user.0.id, Permission::Customize).await?;
     if let Some(color) = color {
@@ -332,7 +333,7 @@ pub async fn set_board_look(id: Uuid, color: Option<i16>, theme: BoardTheme, bac
 /// Uploads the board's picture (`icon`, shown in place of its initials) or
 /// background picture (`background`, which becomes the background), and
 /// returns its URL. The server redraws it (see `server::images`).
-#[post("/api/boards/{id}/images/{kind}", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{id}/images/{kind}", user: BoardUser, state: Extension<AppState>)]
 pub async fn upload_board_image(id: Uuid, kind: String, file: FileStream) -> Result<String, HttpError> {
     use backend::images::{self, Fit};
 
@@ -350,7 +351,7 @@ pub async fn upload_board_image(id: Uuid, kind: String, file: FileStream) -> Res
 }
 
 /// Takes the board's picture or background picture down.
-#[post("/api/boards/{id}/images/{kind}/remove", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{id}/images/{kind}/remove", user: BoardUser, state: Extension<AppState>)]
 pub async fn remove_board_image(id: Uuid, kind: String) -> Result<(), HttpError> {
     ensure_can(&state, id, user.0.id, Permission::Customize).await?;
     let kind = BoardImageKind::from_slug(&kind).or_not_found("no such picture")?;
@@ -384,7 +385,7 @@ pub async fn unlink_board_post(id: Uuid, post: Uuid) -> Result<(), HttpError> {
 
 /// Deletes the board for good, with everything in it. The owner only, who
 /// types its name to be sure.
-#[post("/api/boards/{id}/delete", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{id}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_board(id: Uuid, confirm_name: String) -> Result<(), HttpError> {
     let mine = ensure_member(&state, id, user.0.id).await?;
     mine.is_owner().or_forbidden("only the board's owner can delete it")?;
@@ -396,7 +397,7 @@ pub async fn delete_board(id: Uuid, confirm_name: String) -> Result<(), HttpErro
 }
 
 /// Whether the overview shows the next few meetings.
-#[post("/api/boards/{id}/show-meetings", user: CurrentUser, state: Extension<AppState>)]
+#[post("/api/boards/{id}/show-meetings", user: BoardUser, state: Extension<AppState>)]
 pub async fn set_show_meetings(id: Uuid, show: bool) -> Result<(), HttpError> {
     ensure_can(&state, id, user.0.id, Permission::Customize).await?;
     db::boards::set_show_meetings(&state.db, id, show).await.found_or("no such board")
@@ -414,16 +415,17 @@ pub async fn set_mcp_enabled(id: Uuid, enabled: bool) -> Result<(), HttpError> {
 /// and their pages) and who's active along its top. The board's open while it's being fetched
 /// (the browser refetches it every few seconds), so it also counts you as
 /// active.
-#[get("/api/boards/{id}/nav", user: CurrentUser, state: Extension<AppState>)]
+#[get("/api/boards/{id}/nav", user: BoardUser, state: Extension<AppState>)]
 pub async fn board_nav(id: Uuid) -> Result<BoardNav, HttpError> {
     ensure_member(&state, id, user.0.id).await?;
     db::boards::seen(&state.db, id, user.0.id).await.or_internal()?;
     Ok(BoardNav {
-        channels: db::channels::list(&state.db, id).await.or_internal()?,
+        channels: db::channels::list_for(&state.db, id, user.0.id).await.or_internal()?,
         voice: db::channels::voice_members(&state.db, id).await.or_internal()?,
         spaces: db::spaces::list(&state.db, id, user.0.id).await.or_internal()?,
         pages: db::pages::list(&state.db, id, user.0.id).await.or_internal()?,
         active: db::boards::active(&state.db, id).await.or_internal()?,
+        space_order: backend::space_order::order(&state.db, id).await.or_internal()?,
     })
 }
 

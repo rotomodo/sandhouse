@@ -63,8 +63,8 @@ pub async fn notify_managers(db: &PgPool, board: Uuid, kind: NoticeKind, actor: 
     Ok(())
 }
 
-/// Tells everyone on the board but `actor`; nobody, for a work item on a
-/// private todo board.
+/// Tells everyone on the board but `actor`; for a work item on a
+/// members-only todo board, its other members; on a private one, nobody.
 pub async fn notify_members(
     db: &PgPool,
     board: Uuid,
@@ -74,10 +74,12 @@ pub async fn notify_members(
 ) -> sqlx::Result<()> {
     sqlx::query!(
         "INSERT INTO notifications (user_id, kind, board_id, actor_id, work_item_id)
-         SELECT user_id, $2, board_id, $3, $4 FROM board_members
-         WHERE board_id = $1 AND joined_at IS NOT NULL AND user_id <> $3
+         SELECT m.user_id, $2, m.board_id, $3, $4 FROM board_members m
+         WHERE m.board_id = $1 AND m.joined_at IS NOT NULL AND m.user_id <> $3
            AND NOT EXISTS (SELECT 1 FROM work_items w JOIN spaces s ON s.id = w.space_id
-                           WHERE w.id = $4 AND s.private_to IS NOT NULL)",
+                           WHERE w.id = $4
+                             AND (s.private_to IS NOT NULL
+                                  OR NOT space_visible(s.id, s.private_to, s.members_only, m.user_id)))",
         board,
         kind.slug(),
         actor,
@@ -102,8 +104,8 @@ pub async fn forget_request(db: &PgPool, board: Uuid, actor: Uuid) -> sqlx::Resu
 }
 
 /// `user`'s notices, newest first, leaving out those about people either
-/// side has blocked since, and those about work items that have since gone
-/// private to someone else.
+/// side has blocked since, and those about work items they can't see now
+/// (gone private to someone else, or members only without them).
 pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<Notice>> {
     let rows = sqlx::query!(
         r#"SELECT n.id, n.kind, n.board_id, b.name AS board_name, n.created_at, n.read_at,
@@ -131,7 +133,7 @@ pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<No
                     OR (ub.blocker_id = n.actor_id AND ub.blocked_id = $1))
              AND NOT EXISTS (
                  SELECT 1 FROM spaces ws
-                 WHERE ws.id = w.space_id AND ws.private_to IS NOT NULL AND ws.private_to <> $1)
+                 WHERE ws.id = w.space_id AND NOT space_visible(ws.id, ws.private_to, ws.members_only, $1))
            ORDER BY n.created_at DESC, n.id
            LIMIT $2"#,
         user,
@@ -163,12 +165,14 @@ pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<No
         .collect())
 }
 
-/// Text channels on `user`'s boards with more than `BUSY_CHANNEL` messages
-/// from others since they last read them (or joined the board), most first.
+/// Text channels and chats on `user`'s boards that they see, with more than
+/// `BUSY_CHANNEL` messages from others since they last read them (or
+/// joined the board), most first. A chat without a name is "a chat".
 pub async fn busy_channels(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<BusyChannel>> {
     sqlx::query_as!(
         BusyChannel,
-        r#"SELECT c.board_id, b.name AS board_name, c.id AS channel_id, c.name AS channel_name,
+        r#"SELECT c.board_id, b.name AS board_name, c.id AS channel_id,
+                  CASE WHEN c.name = '' THEN 'a chat' ELSE c.name END AS "channel_name!",
                   count(msg.id) AS "unread!", max(msg.created_at) AS "latest_at!"
            FROM board_members m
            JOIN boards b ON b.id = m.board_id
@@ -177,7 +181,7 @@ pub async fn busy_channels(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<BusyChan
            JOIN channel_messages msg ON msg.channel_id = c.id
                 AND msg.author_id <> m.user_id
                 AND msg.created_at > COALESCE(r.read_at, m.joined_at)
-           WHERE m.user_id = $1 AND m.joined_at IS NOT NULL
+           WHERE m.user_id = $1 AND m.joined_at IS NOT NULL AND channel_visible(c.id, c.members_only, m.user_id)
            GROUP BY c.board_id, b.name, c.id, c.name
            HAVING count(msg.id) > $2
            ORDER BY count(msg.id) DESC, c.id"#,

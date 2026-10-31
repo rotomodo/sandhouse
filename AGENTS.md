@@ -25,7 +25,7 @@
 
 - A Cargo workspace. The root package `ant` is what `dx` builds (run `dx`
   from the root): `server` feature -> axum binary, `web` -> wasm,
-  `mobile` / `desktop` -> the iOS / macOS apps (`crates/ui/src/native.rs`).
+  `mobile` / `desktop` -> the iOS / macOS apps (`crates/ui/src/native/`).
   Its `src/` is only `main.rs` and `site/` (the `/` redirect, robots.txt,
   sitemap.xml: server routes that need the UI's router).
 - `crates/models` (`models`): wire types, server + wasm; must stay
@@ -35,7 +35,11 @@
   pulls in `backend`. `crates/ui` (`ui`): router, pages, components, and
   `crates/ui/assets/` (`asset!` paths must be inside the crate using them).
   `crates/worker` (`ant-worker`): a binary running only the background
-  jobs (`backend::jobs`).
+  jobs (`backend::jobs`). `crates/pdf` (`ant-pdf`): the PDF service, a
+  binary of its own (Typst) that the app calls to export pages; see
+  `docs/guides/pdf.md`. `crates/latex` (`ant-latex`): the LaTeX service,
+  a binary of its own that compiles LaTeX documents with Tectonic in a
+  sandbox; see `docs/guides/latex.md`.
 - `ui` never depends on `backend`; `backend` and `api` never depend on
   `ui` (what they need from it, like `board_place`, `main.rs` passes in
   through `AppState`). Server-only code lives in `backend` or behind a

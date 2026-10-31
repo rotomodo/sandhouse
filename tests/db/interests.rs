@@ -97,9 +97,9 @@ async fn interests_alone_are_enough_to_embed_someone(pool: PgPool) {
         .await
         .unwrap();
 
-    let stale = db::embeddings::stale_users(&pool, MODEL, 10).await.unwrap();
-    let ids: Vec<_> = stale.iter().map(|user| user.id).collect();
+    let ids = db::embeddings::stale_users(&pool, MODEL, 10).await.unwrap();
     assert_eq!(ids, [keen.id], "nothing to embed for someone who skipped");
+    let stale = db::embeddings::user_sources(&pool, MODEL, &ids).await.unwrap();
     assert_eq!(stale[0].kinds, [PostKind::Music]);
     assert_eq!(stale[0].tags, ["Synths"]);
 }

@@ -15,8 +15,11 @@ let menuOpen = false;
 const grows = !(window.CSS && CSS.supports("field-sizing", "content"));
 
 const input = (el) => el && el.classList && el.classList.contains("le-input") && root.contains(el) ? el : null;
-// A box in a table's grid (TableGrid in mod.rs).
-const cell = (el) => el && el.classList && el.classList.contains("le-cell") && root.contains(el) ? el : null;
+// A box in a table's grid (TableGrid in mod.rs): a text box, or a
+// checkbox (`le-check`) whose cell text is in data-text.
+const cell = (el) => el && el.matches && el.matches(".le-cell, .le-check") && root.contains(el) ? el : null;
+const isBox = (el) => el.type === "checkbox";
+const valueOf = (el) => isBox(el) ? (el.dataset.text || "") : el.value;
 const keyOf = (el) => Number(el.closest("[data-key]").dataset.key);
 const cellOf = (el) => ({ key: keyOf(el), row: Number(el.dataset.row), col: Number(el.dataset.col) });
 
@@ -26,8 +29,9 @@ function grow(el) {
   el.style.height = el.scrollHeight + "px";
 }
 
-// Where the cursor at `pos` sits, relative to the textarea's block, from a
-// hidden copy of the textarea laid out the same way.
+// Where the cursor at `pos` sits, relative to the textarea's block (where
+// menus open), from a hidden copy of the textarea laid over it. Works the
+// same for a block's text box and a table's cell.
 function caretXY(ta, pos) {
   const cs = getComputedStyle(ta);
   const copy = document.createElement("div");
@@ -36,16 +40,38 @@ function caretXY(ta, pos) {
     "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "textTransform", "wordSpacing", "textIndent", "tabSize"]) {
     copy.style[p] = cs[p];
   }
-  Object.assign(copy.style, { position: "absolute", visibility: "hidden", whiteSpace: "pre-wrap", overflowWrap: "break-word", top: "0", left: "0" });
+  const box = ta.getBoundingClientRect();
+  Object.assign(copy.style, { position: "fixed", visibility: "hidden", whiteSpace: "pre-wrap", overflowWrap: "break-word", top: box.top + "px", left: box.left + "px" });
   copy.textContent = ta.value.slice(0, pos);
   const mark = document.createElement("span");
   mark.textContent = ta.value.slice(pos, pos + 1) || ".";
   copy.appendChild(mark);
-  ta.parentElement.appendChild(copy);
+  document.body.appendChild(copy);
   const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5 || 22;
-  const at = { x: ta.offsetLeft + mark.offsetLeft, y: ta.offsetTop + mark.offsetTop + line };
+  const at = mark.getBoundingClientRect();
+  const block = ta.closest(".le-block").getBoundingClientRect();
   copy.remove();
-  return at;
+  return { x: at.left - block.left, y: at.top - block.top + line };
+}
+
+// After typing in a text box or cell (`fields` say which; cells' messages
+// start "cell_"): `/` at a line's start or after a space opens the
+// commands; with a menu open, where the cursor is now; else `:` at a
+// word's start and two letters of a shortcode open the emoji (not in code
+// or equations).
+function typed(ta, e, fields, prefix) {
+  const at = ta.selectionStart;
+  const kind = ta.dataset.kind;
+  if (e.inputType === "insertText" && e.data === "/" && (at === 1 || /\s/.test(ta.value[at - 2]))) {
+    const { x, y } = caretXY(ta, at - 1);
+    send({ t: prefix + "slash", ...fields, value: ta.value, at: at - 1, x, y });
+  } else if (menuOpen) {
+    send({ t: prefix + "caret", ...fields, value: ta.value, at });
+  } else if (e.inputType === "insertText" && kind !== "code" && kind !== "math" && /^[\w+-]$/.test(e.data || "")
+    && /(^|[\s(]):[\w+-]{2}$/.test(ta.value.slice(0, at))) {
+    const { x, y } = caretXY(ta, at - 3);
+    send({ t: prefix + "colon", ...fields, value: ta.value, at: at - 3, caret: at, x, y });
+  }
 }
 
 root.addEventListener("keydown", (e) => {
@@ -117,7 +143,10 @@ root.addEventListener("keydown", (e) => {
 // cell at the text's ends. Rust says where that is (Dir in mod.rs).
 function cellKey(e, c) {
   if (e.isComposing) return;
-  const [start, end] = [c.selectionStart, c.selectionEnd];
+  const box = isBox(c);
+  // A checkbox has no text to move through: the arrows always go on.
+  const [start, end] = box ? [0, 0] : [c.selectionStart, c.selectionEnd];
+  const length = box ? 0 : c.value.length;
   const collapsed = start === end;
   const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
   const mods = e.altKey || e.ctrlKey || e.metaKey;
@@ -128,12 +157,19 @@ function cellKey(e, c) {
   }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.length === 1 && "bike".includes(e.key.toLowerCase())) {
     e.preventDefault();
-    send({ t: "cell_format", ...cellOf(c), value: c.value, letter: e.key.toLowerCase(), start, end });
+    if (!box) send({ t: "cell_format", ...cellOf(c), value: c.value, letter: e.key.toLowerCase(), start, end });
     return;
   }
   if (e.key === "Escape") {
     e.preventDefault();
     send({ t: "escape" });
+    return;
+  }
+  // Space ticks a checkbox (the browser's own); Backspace or Delete makes
+  // it a text cell again.
+  if (box && (e.key === "Backspace" || e.key === "Delete") && !mods) {
+    e.preventDefault();
+    send({ t: "cell_clear", ...cellOf(c) });
     return;
   }
   let dir = null;
@@ -142,28 +178,24 @@ function cellKey(e, c) {
   else if (e.key === "ArrowUp" && plain) dir = "up";
   else if (e.key === "ArrowDown" && plain) dir = "down";
   else if (e.key === "ArrowLeft" && plain && collapsed && start === 0) dir = "left";
-  else if (e.key === "ArrowRight" && plain && collapsed && end === c.value.length) dir = "right";
+  else if (e.key === "ArrowRight" && plain && collapsed && end === length) dir = "right";
   if (!dir) return;
   e.preventDefault();
-  send({ t: "cell_key", ...cellOf(c), value: c.value, dir });
+  send({ t: "cell_key", ...cellOf(c), value: valueOf(c), dir });
 }
 
 root.addEventListener("input", (e) => {
-  if (cell(e.target)) {
-    grow(e.target);
+  const c = cell(e.target);
+  if (c) {
+    if (isBox(c)) return;
+    grow(c);
+    typed(c, e, cellOf(c), "cell_");
     return;
   }
   const ta = input(e.target);
   if (!ta) return;
   grow(ta);
-  const at = ta.selectionStart;
-  // A `/` at the start of a line or after a space opens the commands.
-  if (e.inputType === "insertText" && e.data === "/" && (at === 1 || /\s/.test(ta.value[at - 2]))) {
-    const { x, y } = caretXY(ta, at - 1);
-    send({ t: "slash", key: keyOf(ta), value: ta.value, at: at - 1, x, y });
-  } else if (menuOpen) {
-    send({ t: "caret", key: keyOf(ta), value: ta.value, at });
-  }
+  typed(ta, e, { key: keyOf(ta) }, "");
 });
 
 // Right-click on selected text: the formatting menu, instead of the
@@ -174,7 +206,8 @@ root.addEventListener("contextmenu", (e) => {
   if (c) {
     e.preventDefault();
     const box = c.closest(".le-block").getBoundingClientRect();
-    send({ t: "cell_context", ...cellOf(c), value: c.value, start: c.selectionStart, end: c.selectionEnd, x: e.clientX - box.left, y: e.clientY - box.top });
+    const [start, end] = isBox(c) ? [0, 0] : [c.selectionStart, c.selectionEnd];
+    send({ t: "cell_context", ...cellOf(c), value: valueOf(c), start, end, x: e.clientX - box.left, y: e.clientY - box.top });
     return;
   }
   const ta = input(e.target);
@@ -229,6 +262,23 @@ function renderedCell(shown, target) {
 // the click was (in a table, that cell). Not for links, boxes and buttons,
 // or after selecting text to copy it.
 root.addEventListener("click", (e) => {
+  // A heading's ▾ in the grid: the column's menu, under the button.
+  const colMenu = e.target.closest && e.target.closest(".le-col-menu");
+  if (colMenu && root.contains(colMenu)) {
+    const box = colMenu.closest(".le-block").getBoundingClientRect();
+    const at = colMenu.getBoundingClientRect();
+    send({ t: "cell_menu", key: keyOf(colMenu), row: 0, col: Number(colMenu.dataset.col), x: at.left - box.left, y: at.bottom - box.top + 4 });
+    return;
+  }
+  // A checkbox in a rendered table: ticked where it is, without opening
+  // the table.
+  const check = e.target.closest && e.target.closest(".le-rendered input.md-check");
+  if (check && root.contains(check)) {
+    const shown = check.closest(".le-rendered");
+    const at = renderedCell(shown, check);
+    if (at) send({ t: "toggle", key: keyOf(shown), row: at[0], col: at[1] });
+    return;
+  }
   const shown = e.target.closest && e.target.closest(".le-rendered");
   if (!shown || !root.contains(shown) || e.target.closest("a, input, button, summary")) return;
   const sel = window.getSelection();
@@ -251,6 +301,56 @@ root.addEventListener("click", (e) => {
   send({ t: "click", key: keyOf(shown), before, rendered: shown.textContent, cell: renderedCell(shown, e.target) });
 });
 
+// Dragging a row by its handle (TableGrid): a line shows where it'll go,
+// and letting go tells Rust to move it there. Pointer events rather than
+// the browser's drag and drop, so the cell being typed in keeps focus and
+// touch works too.
+root.addEventListener("pointerdown", (e) => {
+  const handle = e.target.closest && e.target.closest(".le-row-handle");
+  if (!handle || !root.contains(handle) || e.button !== 0) return;
+  e.preventDefault();
+  const row = handle.closest("tr");
+  const body = row.parentElement;
+  const from = Number(row.dataset.row);
+  let to = from;
+  row.classList.add("le-row-dragging");
+  const unmark = () => {
+    for (const tr of body.rows) tr.classList.remove("le-drop-above", "le-drop-below");
+  };
+  const mark = () => {
+    unmark();
+    if (to !== from) body.querySelector(`tr[data-row="${to}"]`)?.classList.add(to < from ? "le-drop-above" : "le-drop-below");
+  };
+  const move = (ev) => {
+    const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest("tr[data-row]");
+    if (over && over.parentElement === body) {
+      to = Number(over.dataset.row);
+    } else if (body.rows.length) {
+      // Past either end of the rows: the first or last place.
+      const first = body.rows[0].getBoundingClientRect();
+      const last = body.rows[body.rows.length - 1].getBoundingClientRect();
+      if (ev.clientY < first.top) to = Number(body.rows[0].dataset.row);
+      else if (ev.clientY > last.bottom) to = Number(body.rows[body.rows.length - 1].dataset.row);
+    }
+    mark();
+  };
+  const done = (ev) => {
+    handle.releasePointerCapture?.(e.pointerId);
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", done);
+    handle.removeEventListener("pointercancel", done);
+    row.classList.remove("le-row-dragging");
+    // The line goes either way: the rows are reused after the move (keyed
+    // by position), so one left on would stay on whichever row lands there.
+    unmark();
+    if (ev.type !== "pointercancel" && to !== from) send({ t: "row_move", key: keyOf(row), from, to });
+  };
+  handle.setPointerCapture?.(e.pointerId);
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", done);
+  handle.addEventListener("pointercancel", done);
+});
+
 // Focus leaving the editor altogether (menus keep it, see mousedown in
 // mod.rs): editing stops.
 root.addEventListener("focusout", () => {
@@ -259,7 +359,7 @@ root.addEventListener("focusout", () => {
 
 // A press anywhere outside an open menu closes it.
 document.addEventListener("mousedown", (e) => {
-  if (menuOpen && !(e.target.closest && e.target.closest(".le-menu, .le-plus"))) send({ t: "dismiss" });
+  if (menuOpen && !(e.target.closest && e.target.closest(".le-menu, .le-plus, .le-col-menu"))) send({ t: "dismiss" });
 }, true);
 
 // Focuses block `key`'s text box (or `cell`, [row, col], in its grid) once
@@ -268,13 +368,15 @@ document.addEventListener("mousedown", (e) => {
 function focusBlock({ key, cell, start, end, len }, tries) {
   const id = cell ? `${init.id}-b${key}-r${cell[0]}-c${cell[1]}` : `${init.id}-b${key}`;
   const ta = document.getElementById(id);
-  if (!ta || (ta.value.length !== len && tries < 30)) {
+  if (!ta || (valueOf(ta).length !== len && tries < 30)) {
     if (tries < 30) requestAnimationFrame(() => focusBlock({ key, cell, start, end, len }, tries + 1));
     return;
   }
   ta.focus({ preventScroll: true });
-  ta.setSelectionRange(start, end);
-  grow(ta);
+  if (!isBox(ta)) {
+    ta.setSelectionRange(start, end);
+    grow(ta);
+  }
   const box = ta.getBoundingClientRect();
   if (box.top < 0 || box.bottom > window.innerHeight) ta.scrollIntoView({ block: "nearest" });
 }
@@ -285,5 +387,9 @@ while (true) {
   else if (msg.t === "menu") {
     menuOpen = msg.open;
     if (menuOpen) requestAnimationFrame(() => root.querySelector(".le-menu-item-on")?.scrollIntoView({ block: "nearest" }));
+  } else if (msg.t === "pick_picture") {
+    // Still within the key press or click that chose `/image`, so the
+    // browser lets the file box open.
+    root.querySelector(".le-picture")?.click();
   }
 }

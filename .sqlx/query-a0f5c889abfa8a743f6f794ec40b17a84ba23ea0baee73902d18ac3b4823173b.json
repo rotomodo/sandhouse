@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.space_id, d.title, d.trashed_at AS \"trashed_at!\",\n                  (SELECT count(*) FROM study_cards c WHERE c.deck_id = d.id) AS \"cards!\",\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM study_decks d\n           JOIN spaces s ON s.id = d.space_id\n           LEFT JOIN users u ON u.id = d.trashed_by\n           WHERE d.board_id = $1 AND d.trashed_at IS NOT NULL AND s.trashed_at IS NULL\n             AND space_visible(s.id, s.private_to, s.members_only, $2)\n           ORDER BY d.trashed_at DESC, d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "trashed_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "cards!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "u_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "u_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "u_avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      null,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "a0f5c889abfa8a743f6f794ec40b17a84ba23ea0baee73902d18ac3b4823173b"
+}

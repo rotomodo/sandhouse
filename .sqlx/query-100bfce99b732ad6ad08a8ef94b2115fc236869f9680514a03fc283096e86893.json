@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE embed_jobs SET run_after = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "100bfce99b732ad6ad08a8ef94b2115fc236869f9680514a03fc283096e86893"
+}

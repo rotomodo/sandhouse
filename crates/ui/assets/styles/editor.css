@@ -107,6 +107,62 @@
 @supports (field-sizing: content) { .le-cell { width: auto; min-width: max(100%, 5em); } }
 .le-table th .le-cell { font-weight: 600; }
 .le-cell:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* A heading's ▾: the column's menu, on hover or while in the column's
+   heading. The heading's text leaves it room. */
+.le-table th { position: relative; }
+.le-table th .le-cell { padding-right: 30px; }
+.le-col-menu {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--layer);
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 100ms ease-out;
+}
+.le-table th:hover .le-col-menu, .le-table th:focus-within .le-col-menu { opacity: 1; }
+.le-col-menu:hover { background: var(--layer-hover); color: var(--text); }
+
+/* A checkbox cell: the box, where the text would start. */
+.le-check-cell { display: flex; align-items: center; min-height: calc(1.6em + 12px); padding: 0 10px; font-size: 15px; }
+.le-check-cell:has(.le-check:focus-visible) { box-shadow: inset 0 0 0 2px var(--accent); }
+.le-check { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.le-check:focus { outline: none; }
+
+/* Each row's drag handle, in a column of its own out in the margin (the
+   scroller reaches into it), so opening a table doesn't shift it. */
+.le-grid-scroll { margin-left: -24px; }
+.le-table .le-row-gap { width: 24px; min-width: 24px; padding: 0; border: none; background: none; vertical-align: middle; }
+.le-row-handle {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  color: var(--placeholder);
+  cursor: grab;
+  opacity: 0;
+  touch-action: none;
+  transition: opacity 100ms ease-out;
+}
+.le-table tr:hover .le-row-handle, .le-table tr:focus-within .le-row-handle, .le-row-dragging .le-row-handle { opacity: 1; }
+.le-row-handle:hover { background: var(--layer-hover); color: var(--text); }
+.le-row-dragging { cursor: grabbing; }
+.le-row-dragging > td:not(.le-row-gap) { background: var(--layer); opacity: 0.7; }
+/* Where the dragged row will land. */
+.le-drop-above > td:not(.le-row-gap) { box-shadow: inset 0 2px 0 var(--accent); }
+.le-drop-below > td:not(.le-row-gap) { box-shadow: inset 0 -2px 0 var(--accent); }
+@media (prefers-reduced-motion: reduce) { .le-col-menu, .le-row-handle { transition: none; } }
+@media (hover: none) { .le-col-menu, .le-row-handle { opacity: 1; } }
 .le-grid-add {
   display: grid;
   place-items: center;
@@ -128,6 +184,8 @@
 
 /* A click below the text writes on at the end. */
 .le-tail { min-height: 96px; cursor: text; }
+/* `/image`: the upload under way, or why it didn't work. */
+.le-status { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
 
 /* `/` commands, a block's +, and right-click formatting. */
 .le-menu {
@@ -144,6 +202,8 @@
   box-shadow: var(--shadow-raised);
 }
 .le-menu-title { margin: 4px 8px 6px; font-size: 11px; font-weight: 600; color: var(--muted); }
+/* The link picker finding nothing. */
+.le-menu-empty { margin: 2px 8px 6px; font-size: 13px; color: var(--placeholder); }
 .le-menu-item {
   display: flex;
   align-items: center;
@@ -162,6 +222,11 @@
 }
 .le-menu-item:hover, .le-menu-item-on { background: var(--layer-hover); }
 .le-menu-hint { flex: none; color: var(--muted); font: 11.5px/1.4 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+/* The emoji list: the emoji, its name (cut short if long), its shortcode. */
+.le-emoji-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.le-emoji { flex: none; font-size: 18px; line-height: 1; }
+.le-emoji-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.le-menu-item:has(.le-emoji-label) .le-menu-hint { overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
 
 /* Phones: no room in the margin, so the + sits inside it. */
 @media (max-width: 720px) {

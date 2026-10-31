@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE latex_docs SET trashed_at = now(), trashed_by = $3\n         WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "84422553b5c22faba2931674a77aae209a7efc2439b0dd1a774bfce05e703e85"
+}

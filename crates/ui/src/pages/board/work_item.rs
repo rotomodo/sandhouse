@@ -26,6 +26,7 @@ use super::{
 };
 use models::{
     board::Permission,
+    item::{ItemKind, ItemRef},
     work_item::{WorkItem, WorkItemInput},
 };
 use crate::{
@@ -34,6 +35,8 @@ use crate::{
         Avatar, EmptyState, LoadError, Loading, TrashedBanner, ago,
         editor::LiveEditor,
         icon::{self, Icon},
+        item_links::{use_link_source, use_links_in},
+        pictures::{PictureTarget, use_pictures},
         use_mutation,
     },
     error_text, keyed, sleep,
@@ -377,6 +380,12 @@ fn Description(editor: Editor, source: String, editable: bool) -> Element {
     // Typed and not yet sent.
     let mut draft = use_signal(|| None::<String>);
     let mut edits = use_signal(|| 0u64);
+    // Its links to other things, as its readers see them, made with `/link`.
+    let id = editor.item.peek().id;
+    let item_links = use_link_source(editor.board, ItemRef::new(ItemKind::WorkItem, id), false);
+    use_links_in(item_links, draft.read().clone().unwrap_or_else(|| source.clone()));
+    // Where `/image` keeps its pictures.
+    use_pictures(PictureTarget::WorkItem { board: editor.board, number: editor.number });
 
     let mut save = move || {
         let Some(text) = draft.take() else {

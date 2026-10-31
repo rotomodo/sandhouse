@@ -67,6 +67,7 @@ pub fn space_kind(kind: models::space::SpaceKind) -> &'static [&'static str] {
         SpaceKind::Diagram => DIAGRAM,
         SpaceKind::Slides => SLIDES,
         SpaceKind::App => APP,
+        SpaceKind::Latex => LATEX,
     }
 }
 
@@ -238,9 +239,6 @@ pub const LINK: &[&str] = &[
 ];
 
 /// A tick: done, copied.
-/// A heart: likes.
-pub const HEART: &[&str] = &["M10 16.5s-6.5-3.9-6.5-8.3A3.5 3.5 0 0 1 10 6.3a3.5 3.5 0 0 1 6.5 1.9c0 4.4-6.5 8.3-6.5 8.3Z"];
-
 pub const CHECK: &[&str] = &["M4.5 10.5 8 14l7.5-8"];
 
 /// Three dots in a row: more actions.
@@ -288,6 +286,12 @@ pub const GLOBE: &[&str] = &[
 
 /// A triangle with a mark: something that can't be undone.
 pub const ALERT: &[&str] = &["M10 3 2.5 16.5h15L10 3Z", "M10 8.5v3.5", "M10 14.5h.01"];
+
+/// An open eye: who can see something.
+pub const EYE: &[&str] = &[
+    "M1.75 10S4.75 4.5 10 4.5 18.25 10 18.25 10 15.25 15.5 10 15.5 1.75 10 1.75 10Z",
+    "M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
+];
 
 /// A padlock: private.
 pub const LOCK: &[&str] = &["M5.5 9h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z", "M7 9V6.5a3 3 0 0 1 6 0V9"];
@@ -343,12 +347,24 @@ pub const REDO: &[&str] = &["M13 4.5 16.5 8 13 11.5", "M16.5 8h-8a4.5 4.5 0 0 0 
 /// Four corners: fit to the screen.
 pub const FIT: &[&str] = &["M3.5 7.5v-4h4", "M12.5 3.5h4v4", "M16.5 12.5v4h-4", "M7.5 16.5h-4v-4"];
 
-/// A printer, with a sheet coming out: printing a page.
-pub const PRINTER: &[&str] = &[
-    "M6 7.5V3.5h8v4",
-    "M6 13.5H4.5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H14",
-    "M6 11.5h8v5H6Z",
-];
-
 /// An arrow down onto a tray: download.
 pub const DOWNLOAD: &[&str] = &["M10 3.5v9", "M6 8.5l4 4 4-4", "M3.5 13.5v2a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-2"];
+
+/// A page with a square root sign on it: LaTeX spaces and documents.
+pub const LATEX: &[&str] = &[
+    "M5.5 2.5h6l3.5 3.5v10a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 16V4a1.5 1.5 0 0 1 1.5-1.5Z",
+    "M11.5 2.5V6H15",
+    "M6.5 11.5h1l1.5 3 2-6.5h2.5",
+];
+
+/// An open book: a LaTeX space's library of references.
+pub const BOOK: &[&str] = &[
+    "M10 5.5C8.5 4.3 6.5 3.8 3 4v11c3.5-.2 5.5.3 7 1.5 1.5-1.2 3.5-1.7 7-1.5V4c-3.5-.2-5.5.3-7 1.5Z",
+    "M10 5.5v11",
+];
+
+/// A folder: folders in a LaTeX document's files.
+pub const FOLDER: &[&str] = &["M2.5 5.5a1 1 0 0 1 1-1h4l1.5 1.5h7.5a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1Z"];
+
+/// An arrow up out of a tray: uploading.
+pub const UPLOAD: &[&str] = &["M10 12.5v-9", "M6 7.5l4-4 4 4", "M3.5 13.5v2a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-2"];

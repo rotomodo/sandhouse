@@ -42,6 +42,20 @@ pub struct Page {
     pub updated_at: DateTime<Utc>,
     /// When it went in the trash, if it's there (see `TrashedPage`).
     pub trashed_at: Option<DateTime<Utc>>,
+    /// Goes up by one whenever the title or body changes, however they
+    /// changed; saves say which one they started from (see `Saved`).
+    /// Defaults for servers from before there were versions.
+    #[serde(default)]
+    pub version: i32,
+}
+
+/// What came of saving a page over the version it started from.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Saved {
+    /// It's saved: the page as it is now.
+    Saved { page: Page },
+    /// Someone saved first: here's theirs, to merge with and try again.
+    Behind { latest: Page },
 }
 
 impl Page {

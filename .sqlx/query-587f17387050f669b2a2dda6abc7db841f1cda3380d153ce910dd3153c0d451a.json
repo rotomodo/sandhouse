@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO notifications (user_id, kind, board_id, actor_id, work_item_id)\n         SELECT m.user_id, $2, m.board_id, $3, $4 FROM board_members m\n         WHERE m.board_id = $1 AND m.joined_at IS NOT NULL AND m.user_id <> $3\n           AND NOT EXISTS (SELECT 1 FROM work_items w JOIN spaces s ON s.id = w.space_id\n                           WHERE w.id = $4\n                             AND (s.private_to IS NOT NULL\n                                  OR NOT space_visible(s.id, s.private_to, s.members_only, m.user_id)))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "587f17387050f669b2a2dda6abc7db841f1cda3380d153ce910dd3153c0d451a"
+}

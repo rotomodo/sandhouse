@@ -1,0 +1,81 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.board_id AS \"board_id!\", b.name AS board_name, i.space_id AS \"space_id!\",\n                  s.kind AS \"space_kind: SpaceKind\", s.title AS space_title, s.emoji AS space_emoji,\n                  i.title AS \"title!\", i.updated_at AS \"updated_at!\"\n           FROM items i JOIN spaces s ON s.id = i.space_id JOIN boards b ON b.id = i.board_id\n           WHERE i.id = $1 AND i.kind = $2 AND s.is_public AND s.trashed_at IS NULL AND i.trashed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "board_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "board_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "space_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "space_kind: SpaceKind",
+        "type_info": {
+          "Custom": {
+            "name": "space_kind",
+            "kind": {
+              "Enum": [
+                "pages",
+                "todo",
+                "wiki",
+                "study",
+                "diagram",
+                "slides",
+                "app",
+                "latex"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "space_title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "space_emoji",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "title!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "updated_at!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "1491d9e700d627c61a447750cdd8642ee05b4ca591341c9ec99196f5ee77b0e6"
+}

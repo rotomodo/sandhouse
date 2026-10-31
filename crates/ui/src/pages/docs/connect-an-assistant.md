@@ -1,6 +1,6 @@
 An AI assistant connected to SandHouse can read your boards and, if you let it, write in them for you. Ask it to turn your notes into a page, make a flash card deck for your study group, break a goal into work items, explain a diagram, or draw one.
 
-Assistants connect over **MCP** (the Model Context Protocol), an open standard that Claude, ChatGPT, Codex, Cursor, OpenCode and many other tools support. The setup files, the plugin and the skills for each assistant are in our public repository, **[Retomodo/sandhouse-mcp-server](https://github.com/Retomodo/sandhouse-mcp-server)** on GitHub.
+Assistants connect over **MCP** (the Model Context Protocol), an open standard that Claude, ChatGPT, Codex, Cursor, OpenCode and many other tools support. The setup files, the plugin and the skills for each assistant are in our public repository, **[Rotomodo/sandhouse-mcp-server](https://github.com/Rotomodo/sandhouse-mcp-server)** on GitHub.
 
 ## Before you start
 
@@ -29,7 +29,7 @@ Click **Allow**, and you're sent back to your assistant.
 **Claude Code.** Install the SandHouse plugin. It brings the server and skills that teach Claude to write pages, wikis, decks, work items and diagrams that fit SandHouse.
 
 ```sh
-claude plugin marketplace add Retomodo/sandhouse-mcp-server
+claude plugin marketplace add Rotomodo/sandhouse-mcp-server
 claude plugin install sandhouse@sandhouse
 ```
 
@@ -44,14 +44,14 @@ Then run `/mcp`, pick **sandhouse**, and sign in. The skills run as `/sandhouse:
 **Codex** (the CLI, the IDE extension and the app). Add the plugin's marketplace, then install **sandhouse** from `/plugins`:
 
 ```sh
-codex plugin marketplace add Retomodo/sandhouse-mcp-server
+codex plugin marketplace add Rotomodo/sandhouse-mcp-server
 ```
 
-To add just the server instead, copy [`configs/codex/config.toml`](https://github.com/Retomodo/sandhouse-mcp-server/blob/main/configs/codex/config.toml) into `~/.codex/config.toml` and run `codex mcp login sandhouse`.
+To add just the server instead, copy [`configs/codex/config.toml`](https://github.com/Rotomodo/sandhouse-mcp-server/blob/main/configs/codex/config.toml) into `~/.codex/config.toml` and run `codex mcp login sandhouse`.
 
 ## Cursor
 
-Use the **Add to Cursor** button in the [repository's README](https://github.com/Retomodo/sandhouse-mcp-server#cursor), or put this in `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one project):
+Use the **Add to Cursor** button in the [repository's README](https://github.com/Rotomodo/sandhouse-mcp-server#cursor), or put this in `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one project):
 
 ```json
 { "mcpServers": { "sandhouse": { "url": "https://sandhouse.app/mcp" } } }
@@ -61,7 +61,7 @@ Then click **Connect** next to SandHouse in Cursor's **Settings → MCP** to sig
 
 ## OpenCode
 
-Add the `mcp` block from [`configs/opencode/opencode.json`](https://github.com/Retomodo/sandhouse-mcp-server/blob/main/configs/opencode/opencode.json) to `~/.config/opencode/opencode.json`. OpenCode asks you to sign in the first time it uses SandHouse, or run `opencode mcp auth sandhouse`.
+Add the `mcp` block from [`configs/opencode/opencode.json`](https://github.com/Rotomodo/sandhouse-mcp-server/blob/main/configs/opencode/opencode.json) to `~/.config/opencode/opencode.json`. OpenCode asks you to sign in the first time it uses SandHouse, or run `opencode mcp auth sandhouse`.
 
 ## Skills for other assistants
 
@@ -94,4 +94,4 @@ Treat a token like a password. Keep it out of files you share or commit.
 
 **Account → Access tokens** lists every assistant you've connected under **Connected apps**. Click **Disconnect…** to cut one off straight away. Personal tokens are listed under **Your tokens**, each with **Revoke…**.
 
-If signing in fails or loops, disconnect the app there, remove SandHouse from your assistant, and add it again. Report anything else in the repository's [issues](https://github.com/Retomodo/sandhouse-mcp-server/issues).
+If signing in fails or loops, disconnect the app there, remove SandHouse from your assistant, and add it again. Report anything else in the repository's [issues](https://github.com/Rotomodo/sandhouse-mcp-server/issues).

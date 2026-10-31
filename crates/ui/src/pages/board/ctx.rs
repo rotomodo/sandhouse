@@ -4,11 +4,11 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::work_items::ItemsCtx;
+use super::{channel_dialog::PeopleFor, work_items::ItemsCtx};
 use models::{
     board::{Access, Board, BoardNav, Permission},
     channel::Channel,
-    space::Space,
+    space::{Space, Visibility},
     work_item::WorkItemState,
 };
 use crate::{Route, error_text};
@@ -29,6 +29,12 @@ pub(crate) struct BoardCtx {
     /// The space the space dialog is about (`None` for a new one), and
     /// how many times it's been opened, so each opening starts fresh.
     pub dialog: Signal<(u64, Option<Space>)>,
+    /// The space the visibility dialog is about and the level it starts
+    /// at, and how many times it's been opened (`visibility::open`).
+    pub visibility: Signal<(u64, Option<(Space, Visibility)>)>,
+    /// What the channel dialog is for, and how many times it's been opened
+    /// (`channel_dialog::open`).
+    pub people: Signal<(u64, Option<PeopleFor>)>,
 }
 
 /// Something being dragged around the board.

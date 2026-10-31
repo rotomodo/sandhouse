@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.head AS \"head?\", d.folded AS \"folded?\", (d.version IS NOT DISTINCT FROM f.version) AS \"matches!\"\n               FROM latex_files f LEFT JOIN latex_file_docs d ON d.file_id = f.id\n               WHERE f.doc_id = $1 AND f.id = $2 AND f.body IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "head?",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "folded?",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "matches!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "ed898515c391271d7c966861d1135b65c2785ad538afd111d4a068fba8065c21"
+}

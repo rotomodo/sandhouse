@@ -57,9 +57,7 @@ fn Switch() -> Element {
         section { class: "card settings-section",
             h2 { "MCP" }
             p { class: "settings-hint",
-                "MCP (the Model Context Protocol) lets an AI assistant, like Claude, or another tool work in this board for a member: "
-                "read and write pages and wiki entries, add and update work items, make flash card decks and add spaces. "
-                "Each member connects their own, with a token from their account, and it can only do what their role allows."
+                "MCP (the Model Context Protocol) lets an AI assistant do work in the board for a member. The agent's permissions are scoped to the user's."
             }
             label { class: "settings-check",
                 input { r#type: "checkbox", checked: enabled(), onchange: toggle }
@@ -98,11 +96,6 @@ fn WhoCan() -> Element {
     rsx! {
         section { class: "card settings-section",
             h2 { "Who can use it" }
-            p { class: "settings-hint",
-                "Through MCP, a member can do what their role allows and no more: writing still needs \"{Permission::Edit.label()}\", trashing needs \"{Permission::Delete.label()}\", and so on. "
-                "On top of that, a role needs \"{Permission::McpRead.label()}\" to use MCP at all and \"{Permission::McpWrite.label()}\" to change anything. "
-                "Collaborators and up have both to start with; viewers have neither."
-            }
             ul { class: "bs-mcp-roles",
                 for (name, permissions, members) in rows {
                     {

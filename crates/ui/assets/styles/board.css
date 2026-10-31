@@ -411,6 +411,13 @@ button.bw-tree-toggle:hover { background: color-mix(in srgb, var(--text) 7%, tra
   font-weight: 600;
 }
 
+/* Not signed in: boards kept on this device only (components::GuestNote). */
+.guest-note { display: flex; align-items: flex-start; gap: 12px; }
+.guest-note-icon { display: inline-flex; flex: none; padding: 8px; border-radius: var(--radius); background: var(--layer); color: var(--accent); }
+.guest-note h2 { font-size: 15px; margin: 0; }
+.guest-note p { margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.guest-note-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
 /* A private board, seen from outside. */
 .board-private { display: flex; align-items: flex-start; gap: 12px; }
 .board-private-icon { display: inline-flex; flex: none; padding: 8px; border-radius: var(--radius); background: var(--layer); color: var(--muted); }

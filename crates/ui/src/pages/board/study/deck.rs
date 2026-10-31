@@ -28,6 +28,7 @@ use crate::{
     components::{
         Avatar, ConfirmAction, ErrorLine, TrashedBanner, ago,
         icon::{self, Icon},
+        item_links::use_deck_links,
         use_mutation,
     },
     error_text, keyed,
@@ -66,6 +67,8 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
     // The card popup: `Some(None)` adding one, `Some(Some(card))` changing
     // it.
     let mut dialog = use_signal(|| None::<Option<Card>>);
+    // Links in its cards, as the board sees them.
+    use_deck_links(board, id, false, &cards.read());
 
     let now = Utc::now();
     let (total, due) = {

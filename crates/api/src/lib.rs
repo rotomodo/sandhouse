@@ -27,11 +27,15 @@ pub mod diagrams;
 pub mod events;
 pub mod friends;
 pub mod gateway;
+pub mod images;
 pub mod inbox;
 pub mod matching;
+pub mod items;
+pub mod latex;
 pub mod meetings;
 pub mod oauth;
 pub mod onboarding;
+pub mod page_docs;
 pub mod pages;
 pub mod people;
 pub mod posts;
@@ -44,7 +48,7 @@ pub mod study;
 pub mod tokens;
 pub mod work_items;
 
-use models::{health::Health, user::User};
+use models::{app_version::AppVersions, health::Health, user::User};
 
 #[cfg(feature = "server")]
 use backend::{auth::session::MaybeUser, routes::health, state::AppState};
@@ -66,4 +70,17 @@ pub async fn current_user() -> Result<Option<User>> {
 #[get("/api/status", state: Extension<AppState>)]
 pub async fn status() -> Result<Health> {
     Ok(health::check(&state.db).await)
+}
+
+/// Which app versions this server works with (`models::app_version`). The
+/// native apps ask first thing, and every few hours after; nothing else
+/// does. Every app ever released calls it, so never change its path or
+/// what it returns. Its error is a `ServerFnError` so the app can tell a
+/// server without this check (404) from one it can't reach.
+#[get("/api/app/version")]
+pub async fn app_version() -> Result<AppVersions, ServerFnError> {
+    Ok(AppVersions {
+        latest: env!("CARGO_PKG_VERSION").to_owned(),
+        minimum: models::app_version::MIN_APP_VERSION.to_owned(),
+    })
 }

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_embeddings e\n         SET clusters = string_to_array(p.clusters, ',')::smallint[], weights = string_to_array(p.weights, ',')::real[]\n         FROM unnest($2::uuid[], $3::text[], $4::text[]) AS p(board_id, clusters, weights)\n         WHERE e.board_id = p.board_id AND e.model = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "UuidArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aa910f251203c5dc34b52b02c193db48fd605c71365c7891812da2686df58c1d"
+}

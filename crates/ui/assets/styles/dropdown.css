@@ -84,4 +84,10 @@ a.dropdown-item { text-decoration: none; }
 .dropdown-item > :not(.dropdown-item-check) { flex: none; }
 .dropdown-item .dropdown-item-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dropdown-item-check { flex: none; display: grid; place-items: center; width: 14px; margin-left: auto; color: var(--accent); }
+/* What an item that opens more items under it is set to now. */
+.dropdown-item .dropdown-item-hint { flex: none; color: var(--muted); font-size: 12px; }
+/* The items under it. */
+.dropdown-sub { padding-left: 32px; }
+.dropdown-sub-icon { display: flex; margin-left: 24px; }
+.dropdown-item:disabled { color: var(--muted); cursor: default; background: none; }
 .dropdown-item .avatar-img { border-radius: 50%; }

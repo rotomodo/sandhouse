@@ -10,7 +10,7 @@ pub fn Preferences() -> Element {
     rsx! {
         header { class: "account-section-head",
             h1 { "Preferences" }
-            p { "How SandHouse looks for you, on every device you sign in on." }
+            p { "How SandHouse looks for you on every device." }
         }
         AppearanceSection {}
     }

@@ -19,6 +19,10 @@
 //!
 //! What's here is loaded once (`BoardSettings`) and shared by the tabs
 //! (`SettingsCtx`), which reload it after a change.
+//!
+//! A guest (not signed in, on a board they started) gets only the tabs
+//! about the board itself (`Tab::for_guests`): the rest are about other
+//! people, which takes signing in.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -41,6 +45,7 @@ use crate::{
         icon::{self, Icon},
     },
     error_text,
+    shell::use_me,
 };
 
 /// A section of the settings page.
@@ -98,6 +103,12 @@ impl Tab {
         }
     }
 
+    /// Whether a guest gets it: not the tabs about other people, whose
+    /// changes need an account (`api::boards` keeps them `CurrentUser`).
+    fn for_guests(self) -> bool {
+        matches!(self, Tab::General | Tab::Appearance | Tab::Danger)
+    }
+
     /// Whether someone with `access` has anything to see or do in it.
     fn visible(self, access: &Access) -> bool {
         match self {
@@ -149,6 +160,7 @@ pub fn BoardSettingsPage(id: Uuid, tab: String) -> Element {
     let ctx = use_board();
     let board_name = ctx.board.read().name.clone();
     let access = ctx.access();
+    let guest = use_me().is_none();
     if !access.sees_settings() {
         return rsx! {
             document::Title { "Settings · {board_name} · SandHouse" }
@@ -161,7 +173,7 @@ pub fn BoardSettingsPage(id: Uuid, tab: String) -> Element {
             }
         };
     }
-    let tabs: Vec<Tab> = Tab::ALL.into_iter().filter(|tab| tab.visible(&access)).collect();
+    let tabs: Vec<Tab> = Tab::ALL.into_iter().filter(|tab| tab.visible(&access) && (!guest || tab.for_guests())).collect();
     let current = tabs.iter().copied().find(|t| t.slug() == tab).unwrap_or(tabs[0]);
     // On phones the tabs are a row that scrolls; keep the open one in view.
     use_effect(use_reactive!(|current| {

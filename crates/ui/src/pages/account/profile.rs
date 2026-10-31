@@ -6,6 +6,7 @@
 //! bio and links save together through server functions.
 
 use dioxus::prelude::*;
+use uuid::Uuid;
 
 use super::{AccountContext, use_account};
 use models::{
@@ -14,7 +15,11 @@ use models::{
 };
 use crate::{
     Route,
-    components::{Avatar, ErrorLine, FormStatus, LinkIcon, PostForm, ProfileCard, StatusLine, StrengthBar, joined, use_mutation},
+    components::{
+        Avatar, Dropdown, ErrorLine, FormStatus, LinkIcon, PostForm, ProfileCard, StatusLine, StrengthBar,
+        icon::{self, Icon},
+        joined, use_mutation,
+    },
     error_text,
 };
 
@@ -161,30 +166,7 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
     rsx! {
         ProfileCard {
             avatar: rsx! {
-                // Picking a file uploads it straight away.
-                PostForm {
-                    id: "avatar-form",
-                    action: "/api/account/avatar",
-                    multipart: true,
-                    label {
-                        class: "profile-photo-edit",
-                        r#for: "avatar-file",
-                        title: "Change your photo",
-                        Avatar { user_id: current.id, url: current.avatar_url.clone(), size: 96 }
-                        span { class: "profile-photo-overlay", "Change" }
-                    }
-                    input {
-                        id: "avatar-file",
-                        class: "profile-photo-input",
-                        r#type: "file",
-                        name: "avatar",
-                        accept: "image/jpeg,image/png,image/webp,image/gif",
-                        "aria-label": "Change your photo",
-                        onchange: move |_| {
-                            document::eval("document.getElementById('avatar-form').requestSubmit()");
-                        },
-                    }
-                }
+                PhotoEditor { user_id: current.id, url: current.avatar_url.clone() }
             },
             name: rsx! {
                 input {
@@ -293,13 +275,7 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
 
         div { class: "profile-editor-foot",
             p { class: "form-hint",
-                "Photos: JPEG, PNG, WebP or GIF, up to {max_mb} MB, cropped to a square. Links: your GitHub, LinkedIn, portfolio or anything else, up to {ProfileInput::MAX_LINKS}."
-            }
-            if current.avatar_url.is_some() {
-                // A plain post, like the upload; the server redirects back.
-                PostForm { action: "/api/account/avatar/remove",
-                    button { class: "button button-ghost button-small", r#type: "submit", "Remove photo" }
-                }
+                "Photos: JPEG, PNG, WebP or GIF, up to {max_mb} MB, cropped to a square.\n Links: your GitHub, LinkedIn, portfolio or anything else, up to {ProfileInput::MAX_LINKS}."
             }
         }
         StatusLine { status }
@@ -327,4 +303,84 @@ fn ProfileEditor(user: Signal<User>, notice: Option<AvatarNotice>) -> Element {
             }
         }
     }
+}
+
+/// Your photo, which changes it when clicked. With a photo, clicking opens a
+/// menu: upload a new one or remove it. Without one there's nothing to
+/// remove, so clicking goes straight to picking a file.
+///
+/// Both are plain posts (`PostForm`), and the server redirects back here.
+/// Picking a file uploads it straight away. "Upload photo" is a `<label>`
+/// for the file input, not a button that clicks it from a script, so the
+/// browser (and the apps' web views) open the file picker without asking
+/// whether a person really clicked.
+#[component]
+fn PhotoEditor(user_id: Uuid, url: Option<String>) -> Element {
+    let has_photo = url.is_some();
+    let photo = rsx! {
+        Avatar { user_id, url, size: 96 }
+        span { class: "profile-photo-overlay", "Change" }
+    };
+
+    rsx! {
+        div { class: "profile-photo",
+            if has_photo {
+                Dropdown {
+                    id: "avatar-menu",
+                    class: "profile-photo-edit",
+                    label: "Change your photo",
+                    trigger: photo,
+                    label {
+                        class: "dropdown-item",
+                        r#for: "avatar-file",
+                        role: "menuitem",
+                        tabindex: "0",
+                        onclick: move |_| close_menu(),
+                        // A label doesn't answer the keyboard on its own.
+                        onkeydown: move |evt: KeyboardEvent| {
+                            if evt.key() == Key::Enter || evt.key() == Key::Character(" ".into()) {
+                                evt.prevent_default();
+                                close_menu();
+                                document::eval("document.getElementById('avatar-file').click()");
+                            }
+                        },
+                        Icon { paths: icon::IMAGE, size: 16 }
+                        "Upload photo"
+                    }
+                    PostForm { class: "profile-photo-remove", action: "/api/account/avatar/remove",
+                        button {
+                            class: "dropdown-item dropdown-item-danger",
+                            r#type: "submit",
+                            role: "menuitem",
+                            onclick: move |_| close_menu(),
+                            Icon { paths: icon::TRASH, size: 16 }
+                            "Remove photo"
+                        }
+                    }
+                }
+            } else {
+                label { class: "profile-photo-edit", r#for: "avatar-file", title: "Add a photo", {photo} }
+            }
+            PostForm { id: "avatar-form", action: "/api/account/avatar", multipart: true,
+                input {
+                    id: "avatar-file",
+                    class: "profile-photo-input",
+                    r#type: "file",
+                    name: "avatar",
+                    accept: "image/jpeg,image/png,image/webp,image/gif",
+                    "aria-label": "Add a photo",
+                    // With a photo, the menu's "Upload photo" is the way in.
+                    tabindex: if has_photo { "-1" },
+                    onchange: move |_| {
+                        document::eval("document.getElementById('avatar-form').requestSubmit()");
+                    },
+                }
+            }
+        }
+    }
+}
+
+/// Closes the photo menu once something in it is chosen.
+fn close_menu() {
+    document::eval("document.getElementById('avatar-menu')?.hidePopover()");
 }

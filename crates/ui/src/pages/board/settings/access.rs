@@ -74,7 +74,7 @@ pub(super) fn Access() -> Element {
         section { class: "card settings-section",
             h2 { "How people join" }
             if private {
-                p { class: "settings-hint", "A private board takes invites only. Make it public to let people ask to join, or join by themselves." }
+                p { class: "settings-hint", "A private board is invite only. Make it public to let people ask to join." }
             }
             div { class: "bs-options", role: "radiogroup", "aria-label": "How people join",
                 for option in JoinPolicy::ALL {

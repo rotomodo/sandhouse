@@ -4,6 +4,8 @@
 #   app    -> `dx serve` (Dioxus fullstack on axum) on 6353, container-network only
 #   db     -> postgres + pgvector
 #   mailpit -> catches the app's emails; read them at http://localhost:8025
+#   pdf    -> exports pages to PDF (crates/pdf), container-network only
+#   latex  -> compiles LaTeX documents (crates/latex), container-network only
 # The app image builds from the repo root (it needs Cargo.toml); db and nginx
 # build from this directory.
 # ---------------------------------------------------------------------------
@@ -68,6 +70,10 @@ services:
       RUST_LOG: ${RUST_LOG:-debug}
       # Where the entrypoint puts the embedding model, and the server loads it.
       EMBED_MODEL_DIR: /models/embeddinggemma-300m
+      # The PDF service below, for "Export to PDF".
+      PDF_URL: http://pdf:8090
+      # The LaTeX service below, for compiling LaTeX spaces' documents.
+      LATEX_URL: http://latex:8091
     # No `ports:` on purpose — reachable only through nginx.
     expose:
       - "6353"
@@ -103,7 +109,132 @@ services:
     networks:
       - ant_dev_default
 
-  # Dev SMTP server: accepts every email the app sends and keeps it in a web
+  # The PDF service (crates/pdf, `ant-pdf`; docs/guides/pdf.md): Typst, in
+  # a binary of its own so it stays out of the app. Built from the mounted
+  # source with the app's image (it has the toolchain), in release so pages
+  # lay out quickly: the first start compiles Typst, a few minutes. After
+  # changing crates/pdf, `./start.sh -r pdf` (dx doesn't watch it).
+  pdf:
+    build:
+      context: ../..
+      dockerfile: build/dev/Dockerfile.app
+    image: ant/app:dev
+    container_name: ant_dev_pdf
+    restart: unless-stopped
+    entrypoint: ["cargo", "run", "--release", "--locked", "-p", "ant-pdf"]
+    environment:
+      PDF_ADDR: 0.0.0.0:8090
+      RUST_LOG: ${PDF_RUST_LOG:-ant_pdf=debug,info}
+      # Its own build dir, so it never waits on dx's.
+      CARGO_TARGET_DIR: /pdf-target
+    # No `ports:`: only the app calls it.
+    expose:
+      - "8090"
+    volumes:
+      - ../../Cargo.toml:/app/Cargo.toml:ro
+      - ../../Cargo.lock:/app/Cargo.lock:ro
+      - ../../src:/app/src:ro
+      - ../../crates:/app/crates:ro
+      - pdf_target:/pdf-target
+      - cargo_registry:/usr/local/cargo/registry
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8090/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 600s
+    networks:
+      - ant_dev_default
+
+  # The LaTeX service (crates/latex, `ant-latex`; docs/guides/latex.md):
+  # compiles LaTeX documents with Tectonic, each compile sandboxed. Like
+  # `pdf`, built from the mounted source with the app's image. On first
+  # start, fetch-tex.sh downloads Tectonic and the TeX bundle (2.9 GB) into
+  # the `tex` volume; after that it starts in seconds. It has network here
+  # only for that download: the compiles themselves have none (Landlock).
+  # After changing crates/latex, `./start.sh -r latex`.
+  latex:
+    image: ant/app:dev
+    container_name: ant_dev_latex
+    restart: unless-stopped
+    entrypoint:
+      - bash
+      - -c
+      - /usr/local/bin/fetch-tex.sh && exec cargo run --release --locked -p ant-latex
+    environment:
+      LATEX_ADDR: 0.0.0.0:8091
+      TEX_DIR: /tex
+      LATEX_TECTONIC: /tex/bin/tectonic
+      LATEX_BUNDLE: /tex/bundle
+      LATEX_CACHE: /tex/cache
+      RUST_LOG: ${LATEX_RUST_LOG:-ant_latex=debug,info}
+      CARGO_TARGET_DIR: /latex-target
+    # No `ports:`: only the app calls it.
+    expose:
+      - "8091"
+    volumes:
+      - ../../Cargo.toml:/app/Cargo.toml:ro
+      - ../../Cargo.lock:/app/Cargo.lock:ro
+      - ../../src:/app/src:ro
+      - ../../crates:/app/crates:ro
+      - ./fetch-tex.sh:/usr/local/bin/fetch-tex.sh:ro
+      - tex:/tex
+      - latex_target:/latex-target
+      - cargo_registry:/usr/local/cargo/registry
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8091/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      # The first start downloads the bundle and compiles the service.
+      start_period: 1800s
+    networks:
+      - ant_dev_default
+
+  # The background jobs (crates/worker, `ant-worker`), as prod runs them:
+  # embedding from the queue, reminders, the new space menu's clusters,
+  # pruning. The app still takes part too (no JOBS=off here), so dev works
+  # without this; with both up, they share the embedding queue and one of
+  # them runs the rest. Built from the mounted source with the app's image.
+  # After changing the backend's jobs, `./start.sh -r worker`.
+  worker:
+    image: ant/app:dev
+    container_name: ant_dev_worker
+    restart: unless-stopped
+    entrypoint: ["cargo", "run", "--locked", "-p", "ant-worker"]
+    depends_on:
+      # Its migrations applied and the model downloaded, by the app's
+      # entrypoint.
+      app:
+        condition: service_healthy
+    env_file:
+      - env/.env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-ant}:${POSTGRES_PASSWORD:-ant}@db:5432/${POSTGRES_DB:-ant}
+      RUST_LOG: ${WORKER_RUST_LOG:-ant=debug,info}
+      EMBED_MODEL_DIR: /models/embeddinggemma-300m
+      # Copies of the model embedding at once, and threads each.
+      EMBED_SESSIONS: ${EMBED_SESSIONS:-1}
+      EMBED_THREADS: ${EMBED_THREADS:-2}
+      # Its own build dir, so it never waits on dx's.
+      CARGO_TARGET_DIR: /worker-target
+    volumes:
+      - ../../Cargo.toml:/app/Cargo.toml:ro
+      - ../../Cargo.lock:/app/Cargo.lock:ro
+      - ../../src:/app/src:ro
+      - ../../crates:/app/crates:ro
+      # Embedded at compile time (sqlx::migrate!), and the queries' cache.
+      - ../../migrations:/app/migrations:ro
+      - ../../.sqlx:/app/.sqlx:ro
+      - ../../models:/models:ro
+      - worker_target:/worker-target
+      - cargo_registry:/usr/local/cargo/registry
+    networks:
+      - ant_dev_default
+
+
   # inbox instead of delivering it, so sign-ups work with any made-up address.
   mailpit:
     image: axllent/mailpit:v1.31
@@ -144,6 +275,11 @@ services:
 volumes:
   db_data:
   cargo_target:
+  pdf_target:
+  latex_target:
+  worker_target:
+  # Tectonic, the TeX bundle and its format cache (build/dev/fetch-tex.sh).
+  tex:
   cargo_registry:
   dx_tools:
 

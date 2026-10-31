@@ -5,14 +5,22 @@
 //! `components::editor`, with `/` commands, a + on each block and a
 //! formatting menu on right-click).
 //!
-//! Edits save themselves a moment after you stop typing, and on clicking
-//! away, Ctrl/Cmd+S and leaving the page, one save at a time. There's no
-//! collaborative editing: whoever saves last wins, and someone else's
-//! changes made while you have the page open are overwritten by your next
-//! save (see `api::pages::save_page`). Every stretch of editing is kept,
-//! though, in the page's history (`history.rs`).
+//! Everyone with the page open edits it together. Typing goes out a moment
+//! after each keystroke as small edits that merge with everyone else's
+//! (`page_sync`, `models::collab`), so nobody's typing is lost or saved
+//! over, however many are at it. Others' edits come in as they're made
+//! (the gateway's `Topic::Page`, or every few seconds without it) and show
+//! as soon as you're not typing in the block they're in. Edits that haven't
+//! reached the server are kept on the device, and go the next time the page
+//! is open there. The title saves on its own (`rename_page`). Every stretch
+//! of editing is kept in the page's history (`history.rs`).
 //!
-//! Viewers read it only: the title can't be typed in, nor the body.
+//! Viewers read it only, kept up to date the same way.
+//!
+//! A wiki's pages open here too, for those who can edit the wiki (see
+//! `wiki.rs`); viewers get the wiki's reader instead.
+
+use std::{future::Future, pin::Pin};
 
 use chrono::{DateTime, Utc};
 use dioxus::{core::spawn_forever, prelude::*};
@@ -22,23 +30,43 @@ use super::{
     PaneHeader, new_page, page_actions::trash, pages_space::when_edited, space::{SpaceIcon, space_route}, trash::TrashedView,
     use_board,
 };
+use super::page_sync::DocSync;
 use models::{
     board::{BoardNav, Permission},
+    collab::{Bytes, Pulled},
+    gateway::Topic,
+    item::{ItemKind, ItemRef},
     page::{Page, PageSummary},
     user::PublicUser,
 };
 use crate::{
     Route,
     components::{
-        ErrorLine, LoadError, Loading, NotHere, PrintButton, ago, not_found,
+        ErrorLine, LoadError, Loading, NotHere, PdfButton, ago, board_page_pdf, not_found,
         editor::LiveEditor,
         icon::{self, Icon},
+        item_links::{use_link_source, use_links_in},
+        pictures::{PictureTarget, use_pictures},
     },
-    error_text, keyed, sleep,
+    error_text,
+    gateway::use_topic,
+    keyed,
+    shell::use_me,
+    sleep,
 };
 
-/// How long after the last keystroke an edit saves, in milliseconds.
-const AUTOSAVE_MS: u32 = 1_200;
+/// How long after the last keystroke typing goes out, in milliseconds.
+const PUSH_MS: u32 = 300;
+/// And the title, which isn't merged, so waits for a pause.
+const TITLE_MS: u32 = 800;
+/// How often an open page asks for others' edits when the gateway isn't
+/// telling it, in milliseconds.
+const CHECK_MS: u32 = 4_000;
+/// How long others' edits gather before the page is fetched for who made
+/// them.
+const REFRESH_MS: u32 = 2_000;
+/// How long before trying again when the server can't be reached.
+const RETRY_MS: u32 = 5_000;
 
 /// The title's input, and the body's editor.
 const TITLE_ID: &str = "wk-title";
@@ -99,133 +127,446 @@ pub(super) fn SpaceCrumb(space: Uuid) -> Element {
     }
 }
 
-/// Where a save is at, for the quiet note under the title.
+/// Where saving is at, for the quiet note under the title.
 #[derive(Clone, PartialEq)]
 enum SaveState {
     Idle,
+    /// The page's document is loading, or couldn't be (why), and is being
+    /// tried again; it's read only until then.
+    Opening(Option<String>),
     Saving,
     Saved,
+    /// Others' edits came in.
+    Updated,
+    /// The server can't be reached: what's typed is kept on the device,
+    /// and goes when it can be.
+    Offline,
     Failed(String),
 }
 
-/// The page as you're editing it, and what's been saved. `Copy`, so every
-/// handler can hold it.
+/// Where the page's unsent edits are kept on the device.
+fn kept_key(page: Uuid) -> String {
+    format!("sandhouse.page-edits.{page}")
+}
+
+/// Edits kept on this device that may not have reached the server.
+async fn kept(page: Uuid) -> Option<Vec<u8>> {
+    let js = format!("try {{ return localStorage.getItem('{}'); }} catch (e) {{ return null; }}", kept_key(page));
+    let text = document::eval(&js).join::<Option<String>>().await.ok().flatten()?;
+    Bytes::from_base64(&text).map(|bytes| bytes.0)
+}
+
+/// Keeps `unsent` on the device (or, with nothing unsent, forgets it).
+fn keep(page: Uuid, unsent: Option<Vec<u8>>) {
+    let key = kept_key(page);
+    // Base64 and a page id: nothing that needs escaping.
+    let js = match unsent {
+        Some(edit) => format!("try {{ localStorage.setItem('{key}', '{}'); }} catch (e) {{}}", Bytes(edit).to_base64()),
+        None => format!("try {{ localStorage.removeItem('{key}'); }} catch (e) {{}}"),
+    };
+    document::eval(&js);
+}
+
+/// The page as you're editing it, and how it stands with the server's.
+/// `Copy`, so every handler can hold it.
 #[derive(Clone, Copy)]
 struct Draft {
     board: Uuid,
     page: Uuid,
     title: Signal<String>,
-    body: Signal<String>,
-    /// The title (trimmed) and body the server has, as of the last save.
-    saved: Signal<(String, String)>,
+    /// The title as the server has it (or will, once a rename lands).
+    saved_title: Signal<String>,
+    /// What the editor's given to show: everything known, which it takes
+    /// in once you stop typing in a block.
+    shown: Signal<String>,
+    /// The page's document: `None` until it's loaded.
+    sync: Signal<Option<DocSync>>,
+    /// Whether it's loaded, read on its own so typing doesn't re-render
+    /// the page.
+    ready: Signal<bool>,
     state: Signal<SaveState>,
-    in_flight: Signal<bool>,
-    /// Something asked to save while a save was in flight; it goes next.
-    again: Signal<bool>,
-    /// Counts edits, so a delayed save can tell it's been overtaken.
+    /// Counts keystrokes in the body, and in the title, so a delayed send
+    /// can tell it's been overtaken.
     edits: Signal<u64>,
+    title_edits: Signal<u64>,
+    /// A pull is on its way; and a send is waiting to try again.
+    pulling: Signal<bool>,
+    retrying: Signal<bool>,
+    /// A fetch of the page (for its byline and title) is coming.
+    refreshing: Signal<bool>,
     /// When it was last edited, and by whom.
     edited: Signal<(DateTime<Utc>, Option<PublicUser>)>,
     /// Set once it's deleted, so nothing tries to save it again.
     deleted: Signal<bool>,
     nav: Signal<BoardNav>,
+    /// Who's typing here, for the byline after a save.
+    me: Signal<Option<PublicUser>>,
 }
 
 impl Draft {
-    /// What's typed, as it would be saved, if it differs from what's saved.
-    fn unsaved(&self) -> Option<(String, String)> {
-        let title = self.title.try_peek().ok()?.trim().to_owned();
-        let body = self.body.try_peek().ok()?.clone();
-        let saved = self.saved.try_peek().ok()?;
-        (saved.0 != title || saved.1 != body).then_some((title, body))
+    fn set_state(self, next: SaveState) {
+        let mut state = self.state;
+        if *state.peek() != next {
+            state.set(next);
+        }
     }
 
-    /// After a keystroke: saves once typing pauses.
-    fn edited(self) {
+    /// Shows what the document reads now.
+    fn show(self) {
+        let mut shown = self.shown;
+        let Some(text) = self.sync.peek().as_ref().map(DocSync::text) else {
+            return;
+        };
+        if *shown.peek() != text {
+            shown.set(text);
+        }
+    }
+
+    /// Opens the page's document: the server's, with anything kept on
+    /// this device that may not have reached it, which goes out again.
+    /// Tries until it can.
+    async fn load(self) {
+        let (mut sync, mut ready) = (self.sync, self.ready);
+        let unsent = kept(self.page).await;
+        loop {
+            let opened = match api::page_docs::open_page_doc(self.board, self.page).await {
+                Ok(doc) => DocSync::open(&doc.state.0, doc.head, unsent.as_deref()).map_err(|err| err.to_string()),
+                Err(err) if err.status.is_client_error() => {
+                    return self.set_state(SaveState::Failed(error_text(&err)));
+                }
+                Err(err) => Err(error_text(&err)),
+            };
+            match opened {
+                Ok(opened) => {
+                    let unsaved = opened.unsaved();
+                    sync.set(Some(opened));
+                    ready.set(true);
+                    self.set_state(SaveState::Idle);
+                    self.show();
+                    if unsaved {
+                        self.push();
+                    } else {
+                        keep(self.page, None);
+                    }
+                    return;
+                }
+                Err(err) => self.set_state(SaveState::Opening(Some(err))),
+            }
+            sleep(RETRY_MS).await;
+            if *self.deleted.peek() {
+                return;
+            }
+        }
+    }
+
+    /// Starts over from the server's document, dropping what it wouldn't
+    /// take.
+    fn reopen(self) {
+        let (mut sync, mut ready) = (self.sync, self.ready);
+        sync.set(None);
+        ready.set(false);
+        keep(self.page, None);
+        spawn(async move { self.load().await });
+    }
+
+    /// The editor sent what it has now: made into edits, which go out once
+    /// typing pauses.
+    fn typed_body(self, text: String) {
+        let mut sync = self.sync;
+        let changed = sync.write().as_mut().is_some_and(|sync| sync.typed(&text));
+        if !changed {
+            return;
+        }
+        self.show();
+        keep(self.page, sync.peek().as_ref().and_then(DocSync::unsent));
         let mut edits = self.edits;
         edits += 1;
         let seen = *edits.peek();
         spawn(async move {
-            sleep(AUTOSAVE_MS).await;
+            sleep(PUSH_MS).await;
             if *edits.peek() == seen {
-                self.save();
+                self.push();
             }
         });
     }
 
-    /// Saves now, unless there's nothing new; if a save is in flight, once
-    /// it's back.
-    fn save(self) {
-        let (mut state, mut in_flight, mut again, mut saved, mut edited) =
-            (self.state, self.in_flight, self.again, self.saved, self.edited);
+    /// The editor took in what it was given.
+    fn took(self, text: String) {
+        let mut sync = self.sync;
+        let unsaved = sync.write().as_mut().is_some_and(|sync| {
+            sync.shown(&text);
+            sync.unsaved()
+        });
+        if unsaved {
+            self.push();
+        }
+    }
+
+    /// Sends what hasn't gone yet, unless something's on its way already
+    /// (it goes once that's back).
+    fn push(self) {
+        let (mut sync, mut retrying) = (self.sync, self.retrying);
         if *self.deleted.peek() {
             return;
         }
-        if *in_flight.peek() {
-            again.set(true);
-            return;
+        // Too long to keep: held here until it's cut, rather than refused.
+        let too_long = sync.peek().as_ref().is_some_and(|sync| sync.text().chars().count() > Page::MAX_BODY);
+        if too_long {
+            return self.set_state(SaveState::Failed(format!("pages are at most {} characters", Page::MAX_BODY)));
         }
-        let Some((title, body)) = self.unsaved() else {
+        let Some(edit) = sync.write().as_mut().and_then(DocSync::next_send) else {
             return;
         };
-        if let Err(err) = Page::validate(&title, &body) {
-            state.set(SaveState::Failed(err));
-            return;
-        }
-        in_flight.set(true);
-        state.set(SaveState::Saving);
+        self.set_state(SaveState::Saving);
         spawn(async move {
-            let result = api::pages::save_page(self.board, self.page, title.clone(), body.clone()).await;
-            in_flight.set(false);
-            match result {
-                Ok(page) => {
-                    saved.set((title, body));
-                    edited.set((page.updated_at, page.updated_by.clone()));
-                    patch_nav(self.nav, &page);
-                    state.set(SaveState::Saved);
-                }
-                Err(err) => state.set(SaveState::Failed(error_text(&err))),
+            let result = api::page_docs::push_page_doc(self.board, self.page, Bytes(edit)).await;
+            // Started over meanwhile: this was the old document's.
+            if sync.peek().is_none() {
+                return;
             }
-            if *again.peek() {
-                again.set(false);
-                self.save();
+            match result {
+                Ok(pushed) => {
+                    let unsaved = sync.write().as_mut().is_some_and(|sync| {
+                        sync.sent();
+                        sync.unsaved()
+                    });
+                    keep(self.page, sync.peek().as_ref().and_then(DocSync::unsent));
+                    let mut edited = self.edited;
+                    edited.set((pushed.updated_at, self.me.peek().clone()));
+                    patch_nav(self.nav, self.page, None, pushed.updated_at);
+                    if unsaved {
+                        self.push();
+                    } else {
+                        self.set_state(SaveState::Saved);
+                    }
+                }
+                // Not an edit it'll take: start over from the server's.
+                Err(err) if err.status == StatusCode::BAD_REQUEST => {
+                    if let Some(sync) = sync.write().as_mut() {
+                        sync.refused();
+                    }
+                    self.set_state(SaveState::Failed(format!(
+                        "{}. This is the page as it's saved now",
+                        error_text(&err)
+                    )));
+                    self.reopen();
+                }
+                // Gone, or no longer yours to edit.
+                Err(err) if err.status.is_client_error() => {
+                    if let Some(sync) = sync.write().as_mut() {
+                        sync.not_sent();
+                    }
+                    self.set_state(SaveState::Failed(error_text(&err)));
+                }
+                // Can't reach the server: kept, and tried again.
+                Err(_) => {
+                    if let Some(sync) = sync.write().as_mut() {
+                        sync.not_sent();
+                    }
+                    self.set_state(SaveState::Offline);
+                    if !*retrying.peek() {
+                        retrying.set(true);
+                        spawn(async move {
+                            sleep(RETRY_MS).await;
+                            retrying.set(false);
+                            self.push();
+                        });
+                    }
+                }
             }
         });
     }
 
+    /// Takes in what's new on the server.
+    async fn pull(self) {
+        let (sync, mut pulling) = (self.sync, self.pulling);
+        if *self.deleted.peek() || *pulling.peek() {
+            return;
+        }
+        let Some(since) = sync.peek().as_ref().map(DocSync::head) else {
+            return;
+        };
+        pulling.set(true);
+        let pulled = api::page_docs::pull_page_doc(self.board, self.page, since).await;
+        pulling.set(false);
+        if let Ok(pulled) = pulled {
+            self.heard(pulled);
+        }
+    }
+
+    /// Others' edits (or our own, coming back).
+    fn heard(self, pulled: Pulled) {
+        let mut sync = self.sync;
+        let Some(heard) = sync.write().as_mut().map(|sync| sync.heard(pulled)) else {
+            return;
+        };
+        match heard {
+            Ok(true) => {
+                self.show();
+                if !matches!(*self.state.peek(), SaveState::Saving | SaveState::Failed(_) | SaveState::Offline) {
+                    self.set_state(SaveState::Updated);
+                }
+                // Who it was, and any new title.
+                self.refresh();
+            }
+            Ok(false) => {}
+            // Edits that don't fit what's here, which shouldn't happen.
+            Err(_) => {
+                let unsent = sync.peek().as_ref().and_then(DocSync::unsent);
+                // What's typed is kept, to go with the server's document.
+                keep(self.page, unsent);
+                let (mut sync, mut ready) = (self.sync, self.ready);
+                sync.set(None);
+                ready.set(false);
+                spawn(async move { self.load().await });
+            }
+        }
+    }
+
+    /// The page as the server has it, for its byline and title: once
+    /// things go quiet for a moment, so someone typing away elsewhere
+    /// isn't a fetch per keystroke.
+    fn refresh(self) {
+        let mut refreshing = self.refreshing;
+        if *refreshing.peek() {
+            return;
+        }
+        refreshing.set(true);
+        spawn(async move {
+            sleep(REFRESH_MS).await;
+            refreshing.set(false);
+            let Ok(latest) = api::pages::get_page(self.board, self.page).await else {
+                return;
+            };
+            let mut edited = self.edited;
+            if latest.updated_at >= edited.peek().0 {
+                edited.set((latest.updated_at, latest.updated_by.clone()));
+            }
+            patch_nav(self.nav, self.page, Some(&latest.title), latest.updated_at);
+            // Someone else's title, if this one's untouched.
+            let (mut title, mut saved_title) = (self.title, self.saved_title);
+            let untouched = title.peek().trim() == saved_title.peek().as_str();
+            if untouched && *saved_title.peek() != latest.title {
+                title.set(latest.title.clone());
+                saved_title.set(latest.title);
+            }
+        });
+    }
+
+    /// After a keystroke in the title: saved once typing pauses.
+    fn typed_title(self, text: String) {
+        let (mut title, mut edits) = (self.title, self.title_edits);
+        title.set(text);
+        edits += 1;
+        let seen = *edits.peek();
+        spawn(async move {
+            sleep(TITLE_MS).await;
+            if *edits.peek() == seen {
+                self.save_title();
+            }
+        });
+    }
+
+    /// Renames the page, if the title's changed.
+    fn save_title(self) {
+        let mut saved_title = self.saved_title;
+        let Ok(title) = self.title.try_peek().map(|title| title.trim().to_owned()) else {
+            return;
+        };
+        if *self.deleted.peek() || title == *saved_title.peek() {
+            return;
+        }
+        if let Err(err) = Page::validate(&title, "") {
+            return self.set_state(SaveState::Failed(err));
+        }
+        let before = saved_title.replace(title.clone());
+        spawn(async move {
+            match api::pages::rename_page(self.board, self.page, title.clone()).await {
+                Ok(()) => {
+                    patch_nav(self.nav, self.page, Some(&title), Utc::now());
+                    if !matches!(*self.state.peek(), SaveState::Saving | SaveState::Failed(_)) {
+                        self.set_state(SaveState::Saved);
+                    }
+                }
+                Err(err) => {
+                    if *saved_title.peek() == title {
+                        saved_title.set(before);
+                    }
+                    self.set_state(SaveState::Failed(error_text(&err)));
+                }
+            }
+        });
+    }
+
+    /// Ctrl/Cmd+S: everything, now.
+    fn save(self) {
+        self.push();
+        self.save_title();
+    }
+
+    /// Ends any typing and sends it, waiting until it's landed: so an
+    /// export is of the page as it's shown. Leaving a block being edited
+    /// renders it again and writes its Markdown back, so that goes first.
+    async fn flush(self) {
+        document::eval("document.activeElement?.blur?.();");
+        sleep(150).await;
+        self.save();
+        // Sends take well under a second; don't hold the export forever.
+        for _ in 0..200 {
+            if !self.sync.try_peek().is_ok_and(|sync| sync.as_ref().is_some_and(DocSync::unsaved)) {
+                break;
+            }
+            sleep(50).await;
+        }
+    }
+
     /// On the way out (to another page, or off the board): sends what
-    /// hasn't been saved yet. On the app's root, since this page's own
-    /// tasks are cancelled as it goes.
+    /// hasn't been confirmed yet, and the title. On the app's root, since
+    /// this page's own tasks are cancelled as it goes, a send in flight
+    /// with them. Sending one again that did land changes nothing; and
+    /// what doesn't land is still kept on the device.
     fn save_on_leave(self) {
         match self.deleted.try_peek() {
             Ok(deleted) if !*deleted => {}
             _ => return,
         }
-        let Some((title, body)) = self.unsaved() else {
-            return;
+        let unsent = self.sync.try_peek().ok().and_then(|sync| sync.as_ref().and_then(DocSync::unsent));
+        let title = match (self.title.try_peek(), self.saved_title.try_peek()) {
+            (Ok(title), Ok(saved)) if title.trim() != saved.as_str() && Page::validate(title.trim(), "").is_ok() => {
+                Some(title.trim().to_owned())
+            }
+            _ => None,
         };
-        if Page::validate(&title, &body).is_err() {
-            return;
-        }
         let (board, page, nav) = (self.board, self.page, self.nav);
         spawn_forever(async move {
-            if let Ok(page) = api::pages::save_page(board, page, title, body).await {
-                patch_nav(nav, &page);
+            if let Some(edit) = unsent
+                && let Ok(pushed) = api::page_docs::push_page_doc(board, page, Bytes(edit)).await
+            {
+                keep(page, None);
+                patch_nav(nav, page, None, pushed.updated_at);
+            }
+            if let Some(title) = title
+                && api::pages::rename_page(board, page, title.clone()).await.is_ok()
+            {
+                patch_nav(nav, page, Some(&title), Utc::now());
             }
         });
     }
 }
 
-/// Shows a saved page's title and time in the side panel's tree, without
-/// refetching it. Quietly does nothing if the board's been left since.
-fn patch_nav(nav: Signal<BoardNav>, page: &Page) {
+/// Shows a page's new title (if it has one) and time in the side panel's
+/// tree, without refetching it. Quietly does nothing if the board's been
+/// left since.
+fn patch_nav(nav: Signal<BoardNav>, page: Uuid, title: Option<&str>, at: DateTime<Utc>) {
     let mut nav = nav;
     let Ok(mut nav) = nav.try_write() else {
         return;
     };
-    if let Some(summary) = nav.pages.iter_mut().find(|summary| summary.id == page.id) {
-        summary.title = page.title.clone();
-        summary.updated_at = page.updated_at;
+    if let Some(summary) = nav.pages.iter_mut().find(|summary| summary.id == page) {
+        if let Some(title) = title {
+            summary.title = title.to_owned();
+        }
+        summary.updated_at = summary.updated_at.max(at);
     }
 }
 
@@ -237,7 +578,9 @@ fn PageEditor(page: Page) -> Element {
     let space_id = page.space_id;
     let can_edit = ctx.can_in(space_id, Permission::Edit);
     let can_delete = ctx.can_in(space_id, Permission::Delete);
-    let is_wiki = ctx.space(space_id).is_some_and(|space| space.kind.reads_as_wiki());
+    let space = ctx.space(space_id);
+    let is_wiki = space.as_ref().is_some_and(|space| space.kind.reads_as_wiki());
+    let is_public_wiki = is_wiki && space.as_ref().is_some_and(|space| space.is_public);
     // A wiki page's [[links]], resolved against its wiki's pages, so the
     // preview shows them as the reader will.
     let links = if is_wiki {
@@ -247,21 +590,33 @@ fn PageEditor(page: Page) -> Element {
     } else {
         Vec::new()
     };
+    let me = use_me().map(PublicUser::from);
     let draft = Draft {
         board,
         page: page_id,
         title: use_signal(|| page.title.clone()),
-        body: use_signal(|| page.body.clone()),
-        saved: use_signal(|| (page.title.clone(), page.body.clone())),
-        state: use_signal(|| SaveState::Idle),
-        in_flight: use_signal(|| false),
-        again: use_signal(|| false),
+        saved_title: use_signal(|| page.title.clone()),
+        shown: use_signal(|| page.body.clone()),
+        sync: use_signal(|| None),
+        ready: use_signal(|| false),
+        state: use_signal(|| SaveState::Opening(None)),
         edits: use_signal(|| 0),
+        title_edits: use_signal(|| 0),
+        pulling: use_signal(|| false),
+        retrying: use_signal(|| false),
+        refreshing: use_signal(|| false),
         edited: use_signal(|| (page.updated_at, page.updated_by.clone())),
         deleted: use_signal(|| false),
         nav: ctx.nav,
+        me: use_signal(|| me),
     };
-    let (mut title, mut body) = (draft.title, draft.body);
+    let title = draft.title;
+    // Its links to other things, looked up as its readers see them, and
+    // made with `/link`.
+    let item_links = use_link_source(board, ItemRef::new(ItemKind::Page, page_id), false);
+    use_links_in(item_links, draft.shown.read().clone());
+    // Where `/image` keeps its pictures.
+    use_pictures(PictureTarget::Page { board, page: page_id });
     // Bumped by Enter in the title, to go on to the body.
     let mut to_body = use_signal(|| 0u64);
     let mut busy = use_signal(|| false);
@@ -269,27 +624,35 @@ fn PageEditor(page: Page) -> Element {
 
     use_drop(move || draft.save_on_leave());
 
-    // Renamed from the side panel (or by someone else, seen in the panel's
-    // next fetch): take the new title, unless one's being typed here. Only
-    // a rename newer than what's open, so a fetch that left before this
-    // page's last save can't put an old title back.
+    // The page's document, once it's on screen (it reads what's kept on
+    // the device, which only the browser and the apps have).
     use_effect(move || {
-        let renamed = ctx.nav.read().pages.iter().find(|p| p.id == page_id).map(|p| (p.title.clone(), p.updated_at));
-        let Some((renamed, at)) = renamed else {
-            return;
-        };
-        let (mut saved, mut edited) = (draft.saved, draft.edited);
-        let saved_title = saved.peek().0.clone();
-        if renamed != saved_title && at > edited.peek().0 && title.peek().trim() == saved_title {
-            title.set(renamed.clone());
-            saved.write().0 = renamed;
-            edited.write().0 = at;
+        spawn(async move { draft.load().await });
+    });
+
+    // Others' edits: as the gateway says there are some, or every few
+    // seconds without it.
+    let news = use_topic(Topic::Page(page_id));
+    use_future(move || async move {
+        loop {
+            news.changed(CHECK_MS).await;
+            draft.pull().await;
+        }
+    });
+
+    // Renamed from the side panel (or by someone else, seen in the panel's
+    // next fetch): fetch it now. Only for a change newer than what's open,
+    // so the panel catching up on this page's own edits doesn't.
+    use_effect(move || {
+        let at = ctx.nav.read().pages.iter().find(|p| p.id == page_id).map(|p| p.updated_at);
+        if at.is_some_and(|at| at > draft.edited.peek().0) {
+            draft.refresh();
         }
     });
 
     // A new, empty page: straight to its title.
     use_effect(move || {
-        if can_edit && title.peek().is_empty() && body.peek().is_empty() {
+        if can_edit && title.peek().is_empty() && draft.shown.peek().is_empty() {
             document::eval(&format!("document.getElementById('{TITLE_ID}')?.focus();"));
         }
     });
@@ -353,24 +716,34 @@ fn PageEditor(page: Page) -> Element {
         None => format!("Edited {}", when_edited(&ago(edited_at))),
     };
     let status = match &*draft.state.read() {
-        SaveState::Idle => String::new(),
+        _ if !can_edit => String::new(),
+        SaveState::Idle | SaveState::Opening(None) => String::new(),
+        SaveState::Opening(Some(err)) => format!("Couldn't open this page for editing: {err}. Trying again…"),
         SaveState::Saving => "Saving…".to_owned(),
         SaveState::Saved => "Saved".to_owned(),
+        SaveState::Updated => "Updated with others' changes".to_owned(),
+        SaveState::Offline => "Not connected: your changes are saved on this device, and go when it's back".to_owned(),
         SaveState::Failed(err) => format!("Couldn't save: {err}"),
     };
-    let failed = matches!(*draft.state.read(), SaveState::Failed(_));
-    let source = body.read().clone();
+    let failed = matches!(*draft.state.read(), SaveState::Failed(_) | SaveState::Opening(Some(_)) | SaveState::Offline);
+    let ready = (draft.ready)();
+    let source = draft.shown.read().clone();
     let mid = trail.len().saturating_sub(1);
 
     rsx! {
         document::Title { "{shown_title} · {board_name} · SandHouse" }
         PaneHeader {
             actions: rsx! {
-                if is_wiki {
-                    Link { class: "button button-ghost button-small wk-head-button", to: Route::WikiReader { id: board, page: page_id },
-                        title: "Read it as the wiki shows it",
-                        Icon { paths: icon::WIKI, size: 14 }
-                        span { class: "wk-head-label", "Read" }
+                // A public wiki's page: how anyone with the link (and search
+                // engines) reads it, in a new tab so the editing stays put.
+                if is_public_wiki {
+                    Link {
+                        class: "button button-ghost button-small wk-head-button wr-public-badge",
+                        to: Route::PublicWikiPage { space: space_id, page: page_id },
+                        new_tab: true,
+                        title: "This wiki is public: read this page as anyone with the link does",
+                        Icon { paths: icon::LINK_OUT, size: 14 }
+                        span { class: "wk-head-label", "Public" }
                     }
                 }
                 if can_edit {
@@ -385,7 +758,13 @@ fn PageEditor(page: Page) -> Element {
                         span { class: "wk-head-label", "Add subpage" }
                     }
                 }
-                PrintButton { class: "wk-icon-button" }
+                PdfButton {
+                    class: "wk-icon-button",
+                    href: board_page_pdf(board, page_id),
+                    title: shown_title.clone(),
+                    onerror: move |err| error.set(Some(err)),
+                    before: Some(Callback::new(move |_| Box::pin(draft.flush()) as Pin<Box<dyn Future<Output = ()>>>)),
+                }
                 Link { class: "wk-icon-button", to: Route::History { id: board, page: page_id },
                     title: "History",
                     "aria-label": "History",
@@ -437,10 +816,7 @@ fn PageEditor(page: Page) -> Element {
                     maxlength: Page::MAX_TITLE as i64,
                     readonly: !can_edit,
                     "aria-label": "Title",
-                    oninput: move |event| {
-                        title.set(event.value());
-                        draft.edited();
-                    },
+                    oninput: move |event| draft.typed_title(event.value()),
                     // Enter goes on to the body, as in Notion.
                     onkeydown: move |event| {
                         if event.key() == Key::Enter && can_edit {
@@ -458,15 +834,14 @@ fn PageEditor(page: Page) -> Element {
                     LiveEditor {
                         id: BODY_ID,
                         source,
-                        editable: can_edit,
+                        // Read only until its document's loaded.
+                        editable: can_edit && ready,
                         wiki_links: is_wiki.then(|| links.clone()),
                         empty: "Nothing's been written here yet.",
                         start: to_body,
-                        on_change: move |text: String| {
-                            body.set(text);
-                            draft.edited();
-                        },
-                        on_leave: move |_| draft.save(),
+                        on_change: move |text: String| draft.typed_body(text),
+                        on_leave: move |_| draft.push(),
+                        on_shown: move |text: String| draft.took(text),
                     }
                 }
 

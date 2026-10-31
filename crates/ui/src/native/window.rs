@@ -1,0 +1,152 @@
+//! The desktop window opens where it was left: its size, its place on the
+//! screen and whether it was maximized, kept in `window.json` in the app's
+//! data folder (`~/.local/share/sandhouse` on Linux, `Application
+//! Support/sandhouse` on the Mac, `%LOCALAPPDATA%\sandhouse` on Windows).
+//! The first time, it opens at a size that fits the app. Debug builds also
+//! get dx's own window memory, which runs after ours.
+
+use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
+
+use dioxus::desktop::{
+    Config, LogicalSize, WindowBuilder, WindowEvent,
+    tao::{
+        dpi::{PhysicalPosition, PhysicalSize},
+        event::Event,
+        window::Window,
+    },
+    use_wry_event_handler, window,
+};
+use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
+
+/// Where and how big the window was, in the screen's own pixels. When it's
+/// maximized, the size and place are from before, so un-maximizing after
+/// a restart goes back to them.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+struct Placement {
+    /// The top left corner, `[x, y]`. None on Wayland, where a window
+    /// can't see (or choose) where it is.
+    position: Option<[i32; 2]>,
+    width: u32,
+    height: u32,
+    maximized: bool,
+}
+
+/// The desktop app's launch settings: the window, then put back where it was.
+pub fn config() -> Config {
+    let window = WindowBuilder::new()
+        .with_title("SandHouse")
+        .with_inner_size(LogicalSize::new(1280.0, 840.0))
+        .with_min_inner_size(LogicalSize::new(360.0, 480.0));
+    Config::new().with_window(window).with_on_window(|window, _| restore(&window))
+}
+
+/// Runs as the window is made, before it's shown (on Linux, just after).
+fn restore(window: &Window) {
+    let Some(saved) = load() else { return };
+    window.set_inner_size(PhysicalSize::new(saved.width, saved.height));
+    // Only onto a screen that's still there: one unplugged since would
+    // leave the window out of sight.
+    if let Some([x, y]) = saved.position {
+        let (title_x, title_y) = (x.saturating_add(60), y.saturating_add(16));
+        let on_screen = window.available_monitors().any(|monitor| {
+            let (at, size) = (monitor.position(), monitor.size());
+            (at.x..at.x.saturating_add(size.width as i32)).contains(&title_x)
+                && (at.y..at.y.saturating_add(size.height as i32)).contains(&title_y)
+        });
+        if on_screen {
+            window.set_outer_position(PhysicalPosition::new(x, y));
+        }
+    }
+    if saved.maximized {
+        window.set_maximized(true);
+    }
+}
+
+/// Keeps `window.json` up to date as the window moves and resizes: noted on
+/// each change, written at most once a second, and at once on closing.
+pub fn use_remember_window() {
+    let desktop = window();
+    let state = use_hook(|| Rc::new(RefCell::new(Memory { latest: load(), saved: load() })));
+
+    let on_event = state.clone();
+    use_wry_event_handler(move |event, _| {
+        let Event::WindowEvent { window_id, event, .. } = event else { return };
+        if *window_id != desktop.window.id() {
+            return;
+        }
+        let mut memory = on_event.borrow_mut();
+        match event {
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                if let Some(now) = placement(&desktop.window, memory.latest) {
+                    memory.latest = Some(now);
+                }
+            }
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => memory.flush(),
+            _ => {}
+        }
+    });
+
+    use_future(move || {
+        let state = state.clone();
+        async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                state.borrow_mut().flush();
+            }
+        }
+    });
+}
+
+struct Memory {
+    /// Where the window is now.
+    latest: Option<Placement>,
+    /// What's in the file.
+    saved: Option<Placement>,
+}
+
+impl Memory {
+    fn flush(&mut self) {
+        let Some(latest) = self.latest else { return };
+        if self.saved == Some(latest) {
+            return;
+        }
+        match save(&latest) {
+            Ok(()) => self.saved = Some(latest),
+            Err(err) => eprintln!("sandhouse: saving the window's place: {err}"),
+        }
+    }
+}
+
+/// The window's placement now. Maximized, it keeps the size and place from
+/// before; minimized, nothing changes.
+fn placement(window: &Window, before: Option<Placement>) -> Option<Placement> {
+    if window.is_minimized() {
+        return None;
+    }
+    if window.is_maximized() {
+        return before.map(|before| Placement { maximized: true, ..before });
+    }
+    let position = window.outer_position().ok().map(|at| [at.x, at.y]);
+    let size = window.inner_size();
+    Some(Placement { position, width: size.width, height: size.height, maximized: false })
+}
+
+fn path() -> Option<PathBuf> {
+    Some(dirs::data_local_dir()?.join("sandhouse").join("window.json"))
+}
+
+fn load() -> Option<Placement> {
+    let text = std::fs::read_to_string(path()?).ok()?;
+    let placement: Placement = serde_json::from_str(&text).ok()?;
+    // A window too small to use (or a broken file) isn't worth restoring.
+    (placement.width >= 200 && placement.height >= 200).then_some(placement)
+}
+
+fn save(placement: &Placement) -> std::io::Result<()> {
+    let path = path().ok_or_else(|| std::io::Error::other("no data folder"))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, serde_json::to_string(placement).map_err(std::io::Error::other)?)
+}

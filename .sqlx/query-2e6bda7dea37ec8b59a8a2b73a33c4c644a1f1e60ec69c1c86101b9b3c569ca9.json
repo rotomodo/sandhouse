@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id AS \"id!\", w.state AS \"state!: WorkItemState\", w.priority AS \"priority!: Priority\", u.username AS \"username?\"\n               FROM work_items w LEFT JOIN users u ON u.id = w.assignee_id\n               WHERE w.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "state!: WorkItemState",
+        "type_info": {
+          "Custom": {
+            "name": "work_item_state",
+            "kind": {
+              "Enum": [
+                "backlog",
+                "todo",
+                "in_progress",
+                "done",
+                "cancelled"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "priority!: Priority",
+        "type_info": {
+          "Custom": {
+            "name": "work_item_priority",
+            "kind": {
+              "Enum": [
+                "urgent",
+                "high",
+                "medium",
+                "low",
+                "none"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "username?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "2e6bda7dea37ec8b59a8a2b73a33c4c644a1f1e60ec69c1c86101b9b3c569ca9"
+}
