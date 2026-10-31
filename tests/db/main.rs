@@ -28,6 +28,7 @@ mod email_verifications;
 mod embed_jobs;
 mod friends;
 mod guests;
+mod identities;
 mod gateway;
 mod inbox;
 mod interests;
