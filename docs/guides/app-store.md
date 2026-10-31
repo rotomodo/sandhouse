@@ -24,13 +24,13 @@ year. Last checked October 2026.
   Account → Delete account (`api::account::delete_account`).
   - [ ] Check it works in the app for accounts with no password (Google,
     Apple only).
-  - [ ] Revoke the user's Apple tokens when an Apple-linked account is
+  - [x] Revoke the user's Apple tokens when an Apple-linked account is
     deleted (Sign in with Apple REST API, `/auth/revoke`). Apple requires
-    this.
-- [ ] **Apple's private relay email.** People who hide their email get a
-  `@privaterelay.appleid.com` address. Register our sending domain
-  (`mail.sandhouse.app`) under Sign in with Apple → Email Communication in
-  the developer portal, or our emails never arrive.
+    this. `api::account::delete_account` does, in the background.
+- [x] **Apple's private relay email.** People who hide their email get a
+  `@privaterelay.appleid.com` address. `mail.sandhouse.app` is registered
+  under Sign in with Apple → Email Communication, with an SPF record on
+  `mail` itself (Resend's is on `send.mail`, which Apple doesn't check).
 - [x] **No sign-in wall (5.1.1(v)).** Browsing works signed out.
 - [ ] **Wrong-password message** mentions Google, which the app hides
   until Google sign-in lands.
