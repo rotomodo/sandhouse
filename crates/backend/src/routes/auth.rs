@@ -1,7 +1,7 @@
-//! `/api/auth`: Google sign-in, Apple sign-in from the apps (`apple`), email
-//! + password sign-up and sign-in, sign-out, and email verification links.
-//! Browser-redirect and plain-form flows, so plain axum routes; "who's
-//! signed in" is the `current_user` server function.
+//! `/api/auth`: Google sign-in, Apple sign-in from the apps (`apple`),
+//! email and password sign-up and sign-in, sign-out, and email verification
+//! links. Browser-redirect and plain-form flows, so plain axum routes;
+//! "who's signed in" is the `current_user` server function.
 
 use axum::{
     Form, Router,
