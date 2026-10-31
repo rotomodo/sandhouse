@@ -18,7 +18,7 @@
 #   DATABASE_URL   postgres with pgvector; migrations run on startup
 #   PUBLIC_URL     https://sandhouse.app (also turns on Secure cookies)
 #   COOKIE_KEY     the same on every copy of the app
-#   SMTP_*, MAIL_FROM, GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (optional)
+#   SMTP_*, MAIL_FROM, GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (optional), APPLE_* (optional)
 #   PDF_URL        the PDF service below, e.g. http://pdf:8090 (optional)
 #   LATEX_URL      the LaTeX service below, e.g. http://latex:8091 (optional)
 # The worker (command /app/ant-worker) only needs DATABASE_URL, and serves
