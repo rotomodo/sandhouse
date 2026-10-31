@@ -326,7 +326,7 @@ struct PasswordForm {
 }
 
 /// Back to the sign-in page with one of the fixed error messages.
-fn back_to_signin(err: AuthError) -> Redirect {
+pub(super) fn back_to_signin(err: AuthError) -> Redirect {
     Redirect::to(&format!("/signin?error={}", err.slug()))
 }
 
