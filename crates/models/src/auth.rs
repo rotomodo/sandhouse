@@ -38,6 +38,8 @@ impl AuthError {
             Self::BadEmail => "That doesn't look like an email address.",
             Self::BadPassword => "Passwords need 8 to 128 characters.",
             Self::Suspended => "This account has been suspended. If you think that's a mistake, reply to any email from us.",
+            Self::Apple => "Sign in with Apple didn't work. Please try again.",
+            Self::AppleNoEmail => "Apple didn't share an email with us. Sign in with your email instead.",
         }
     }
 }
