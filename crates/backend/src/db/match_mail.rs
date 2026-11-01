@@ -1,15 +1,9 @@
-//! The two match emails (`server::match_mail`): the one reminder to finish
-//! an incomplete match card (`match_reminders`), and "Tell me when one
-//! joins" (`match_alerts`).
+//! The "Tell me when one joins" email (`server::match_mail`,
+//! `match_alerts`).
 
 use sqlx::{PgPool, types::Uuid};
 
 use super::Affects;
-
-/// Reminders go to people who signed up at least this long ago…
-pub const REMIND_AFTER_HOURS: i32 = 48;
-/// …but not so long ago that it's out of the blue.
-pub const REMIND_WITHIN_DAYS: i32 = 7;
 
 /// Someone to email.
 #[derive(Debug, PartialEq)]
@@ -17,36 +11,6 @@ pub struct Recipient {
     pub id: Uuid,
     pub email: String,
     pub username: Option<String>,
-}
-
-/// Claims the reminders due now and returns who to send them to: confirmed
-/// emails, signed up `REMIND_AFTER_HOURS` to `REMIND_WITHIN_DAYS` ago, not
-/// suspended, never reminded, and not match-ready (`match_card_ready`, the
-/// pool's rule). Claiming first means two servers never send the same one.
-pub async fn claim_reminders(db: &PgPool, limit: i64) -> sqlx::Result<Vec<Recipient>> {
-    sqlx::query_as!(
-        Recipient,
-        r#"WITH due AS (
-               INSERT INTO match_reminders (user_id)
-               SELECT u.id FROM users u
-               LEFT JOIN user_match_profiles m ON m.user_id = u.id
-               WHERE u.email_verified AND u.suspended_at IS NULL
-                 AND u.created_at < now() - make_interval(hours => $1)
-                 AND u.created_at > now() - make_interval(days => $2)
-                 AND NOT EXISTS (SELECT 1 FROM match_reminders r WHERE r.user_id = u.id)
-                 AND (m.user_id IS NULL OR NOT match_card_ready(m))
-               ORDER BY u.created_at
-               LIMIT $3
-               ON CONFLICT DO NOTHING
-               RETURNING user_id
-           )
-           SELECT u.id, u.email, u.username FROM due JOIN users u ON u.id = due.user_id"#,
-        REMIND_AFTER_HOURS,
-        REMIND_WITHIN_DAYS,
-        limit,
-    )
-    .fetch_all(db)
-    .await
 }
 
 /// "Tell me when one joins": starts (or starts over) waiting.

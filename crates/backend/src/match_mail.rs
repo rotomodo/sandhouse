@@ -1,8 +1,7 @@
-//! The two match emails, checked every few minutes: the one reminder to
-//! finish an incomplete match card, two days after signing up, and
-//! "Tell me when one joins", the first time someone who asked has an
-//! exact match. Each goes once, however many servers run this (see
-//! `db::match_mail`). One of the `jobs`; only runs with email set up.
+//! "Tell me when one joins", checked every few minutes: one email the
+//! first time someone who asked has an exact match. It goes once, however
+//! many servers run this (see `db::match_mail`). One of the `jobs`; only
+//! runs with email set up. Nobody gets match email they didn't ask for.
 
 use std::{sync::Arc, time::Duration};
 
@@ -18,17 +17,12 @@ use crate::{
 };
 
 const EVERY: Duration = Duration::from_secs(10 * 60);
-/// How many of each to handle per round.
+/// How many to handle per round.
 const BATCH: i64 = 50;
 
 pub fn spawn(db: PgPool, mailer: Arc<Mailer>, public_url: String) -> JoinHandle<()> {
     tokio::spawn(async move {
         loop {
-            match remind(&db, &mailer, &public_url).await {
-                Ok(0) => {}
-                Ok(count) => tracing::info!(count, "sent match card reminders"),
-                Err(err) => tracing::warn!("sending match card reminders: {err}"),
-            }
             match alert(&db, &mailer, &public_url).await {
                 Ok(0) => {}
                 Ok(count) => tracing::info!(count, "sent match alerts"),
@@ -37,14 +31,6 @@ pub fn spawn(db: PgPool, mailer: Arc<Mailer>, public_url: String) -> JoinHandle<
             tokio::time::sleep(EVERY).await;
         }
     })
-}
-
-async fn remind(db: &PgPool, mailer: &Arc<Mailer>, public_url: &str) -> sqlx::Result<usize> {
-    let due = db::match_mail::claim_reminders(db, BATCH).await?;
-    for who in &due {
-        mailer.send(&who.email, "Finish your SandHouse match card", reminder(who, public_url));
-    }
-    Ok(due.len())
 }
 
 async fn alert(db: &PgPool, mailer: &Arc<Mailer>, public_url: &str) -> sqlx::Result<usize> {
@@ -70,17 +56,6 @@ fn greeting(who: &Recipient) -> String {
     who.username.as_deref().map_or_else(|| "Hi,".to_owned(), |name| format!("Hi {name},"))
 }
 
-fn reminder(who: &Recipient, public_url: &str) -> String {
-    format!(
-        "{}\n\n\
-         You started your SandHouse match card but didn't finish it, so you're not in anyone's matches yet.\n\n\
-         It takes about 2 minutes: say what you bring and what you're looking for, and we'll show you people who fit.\n\n\
-         {public_url}/welcome\n\n\
-         This is the only reminder we'll send.",
-        greeting(who),
-    )
-}
-
 fn match_found(who: &Recipient, wanted: &str, first: &[&str], public_url: &str) -> String {
     format!(
         "{}\n\n\
@@ -101,15 +76,6 @@ mod tests {
 
     fn maya() -> Recipient {
         Recipient { id: Uuid::nil(), email: "maya@test.invalid".into(), username: Some("maya".into()) }
-    }
-
-    #[test]
-    fn the_reminder_links_back_to_the_card() {
-        let body = reminder(&maya(), "https://sandhouse.app");
-        assert!(body.starts_with("Hi maya,"));
-        assert!(body.contains("https://sandhouse.app/welcome"));
-        let nameless = Recipient { username: None, ..maya() };
-        assert!(reminder(&nameless, "x").starts_with("Hi,"));
     }
 
     #[test]

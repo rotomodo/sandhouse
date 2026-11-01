@@ -1,7 +1,7 @@
 -- Whether a match card is match-ready: the first four /welcome screens
 -- answered. The same rule as MatchProfile::is_match_ready in Rust; the pool
--- (db::match_profiles::pool) and the reminder (db::match_mail) both use
--- this one, and tests/db/match_profiles.rs checks it agrees with Rust.
+-- (db::match_profiles::pool) uses this one, and tests/db/match_profiles.rs
+-- checks it agrees with Rust.
 CREATE FUNCTION match_card_ready(m user_match_profiles) RETURNS boolean
 LANGUAGE sql IMMUTABLE AS $$
     SELECT m.member IS NOT NULL

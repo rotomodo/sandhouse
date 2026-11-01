@@ -1,6 +1,6 @@
 //! `db::match_mail`, and the match settings in `db::match_profiles` they
-//! sit beside: filters, the Verified student badge, the reminder and
-//! "Tell me when one joins".
+//! sit beside: filters, the Verified student badge and "Tell me when one
+//! joins".
 
 use backend::db;
 use models::matching::{Ambition, Goal, Hours, MatchProfile, Member, Skill, Stage, filters::MatchFilters};
@@ -68,34 +68,6 @@ async fn only_confirmed_edu_students_are_verified(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn reminders_go_once_to_confirmed_incomplete_signups_two_days_in(pool: PgPool) {
-    let due = user(&pool, "due").await;
-    let too_new = user(&pool, "new").await;
-    let too_old = user(&pool, "old").await;
-    let finished = user(&pool, "finished").await;
-    let unconfirmed = user(&pool, "unconfirmed").await;
-    confirmed_days_ago(&pool, due.id, 3).await;
-    confirmed_days_ago(&pool, too_new.id, 1).await;
-    confirmed_days_ago(&pool, too_old.id, 10).await;
-    confirmed_days_ago(&pool, finished.id, 3).await;
-    db::match_profiles::save(&pool, finished.id, &ready(&[Skill::Design], &[Skill::Marketing])).await.unwrap();
-    sqlx::query("UPDATE users SET created_at = now() - interval '3 days' WHERE id = $1")
-        .bind(unconfirmed.id)
-        .execute(&pool)
-        .await
-        .unwrap();
-    // Half a card is still incomplete.
-    db::match_profiles::save(&pool, due.id, &MatchProfile { member: Some(Member::Student), ..Default::default() })
-        .await
-        .unwrap();
-
-    let sent = db::match_mail::claim_reminders(&pool, 50).await.unwrap();
-    let names: Vec<_> = sent.iter().map(|r| r.username.as_deref().unwrap()).collect();
-    assert_eq!(names, ["due"]);
-    assert!(db::match_mail::claim_reminders(&pool, 50).await.unwrap().is_empty(), "only once");
-}
-
-#[sqlx::test]
 async fn an_alert_waits_until_claimed_and_can_start_over(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     confirmed_days_ago(&pool, maya.id, 0).await;
@@ -157,14 +129,4 @@ async fn checked_alerts_wait_for_a_card_to_change_and_go_last(pool: PgPool) {
     let leo = user(&pool, "leo").await;
     db::match_profiles::save(&pool, leo.id, &ready(&[Skill::Marketing], &[Skill::Design])).await.unwrap();
     assert_eq!(db::match_mail::alerts_to_check(&pool, 10).await.unwrap().len(), 2);
-}
-
-#[sqlx::test]
-async fn a_typed_in_role_is_enough_to_skip_the_reminder(pool: PgPool) {
-    let editor = user(&pool, "editor").await;
-    confirmed_days_ago(&pool, editor.id, 3).await;
-    let card = MatchProfile { brings: vec![], brings_other: "Video editor".into(), ..ready(&[Skill::Design], &[Skill::Marketing]) };
-    db::match_profiles::save(&pool, editor.id, &card).await.unwrap();
-    assert!(card.is_match_ready());
-    assert!(db::match_mail::claim_reminders(&pool, 50).await.unwrap().is_empty());
 }

@@ -229,8 +229,8 @@ impl MatchProfile {
 
     /// The first four screens answered: in the match pool, and able to
     /// see matches. The database's `match_card_ready` (migration
-    /// 20261113000005) is the same rule, for the pool and the reminder; a
-    /// database test keeps the two in step.
+    /// 20261121000005) is the same rule, for the pool; a database test
+    /// keeps the two in step.
     pub fn is_match_ready(&self) -> bool {
         strength::Step::ALL[..4].iter().all(|step| step.answered_by(self))
     }
