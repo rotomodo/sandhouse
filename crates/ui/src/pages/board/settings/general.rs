@@ -85,7 +85,7 @@ fn Profile() -> Element {
     }
 }
 
-/// What the overview shows.
+/// What the overview shows
 #[component]
 fn Overview() -> Element {
     let ctx = use_board();
