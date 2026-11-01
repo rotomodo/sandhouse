@@ -4,6 +4,11 @@
 //! Support/sandhouse` on the Mac, `%LOCALAPPDATA%\sandhouse` on Windows).
 //! The first time, it opens at a size that fits the app. Debug builds also
 //! get dx's own window memory, which runs after ours.
+//!
+//! No menu bar inside the window (Dioxus would add Window and Edit), and on
+//! Linux no title bar either: the app's top bar is that (`native::chrome`).
+//! The Mac keeps Dioxus's menu: it's the system's menu bar, which has Quit,
+//! Copy and Paste.
 
 use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
 
@@ -38,7 +43,16 @@ pub fn config() -> Config {
         .with_title("SandHouse")
         .with_inner_size(LogicalSize::new(1280.0, 840.0))
         .with_min_inner_size(LogicalSize::new(360.0, 480.0));
-    Config::new().with_window(window).with_on_window(|window, _| restore(&window))
+    #[cfg(target_os = "linux")]
+    let window = window.with_decorations(false);
+    let config = Config::new().with_window(window);
+    #[cfg(not(target_os = "macos"))]
+    let config = config.with_menu(None::<dioxus::desktop::muda::Menu>);
+    config.with_on_window(|window, _| {
+        restore(&window);
+        #[cfg(target_os = "linux")]
+        super::chrome::read_layout(&window);
+    })
 }
 
 /// Runs as the window is made, before it's shown (on Linux, just after).
@@ -68,6 +82,7 @@ fn restore(window: &Window) {
 pub fn use_remember_window() {
     let desktop = window();
     let state = use_hook(|| Rc::new(RefCell::new(Memory { latest: load(), saved: load() })));
+    use_context_provider(|| Remembered(state.clone()));
 
     let on_event = state.clone();
     use_wry_event_handler(move |event, _| {
@@ -96,6 +111,18 @@ pub fn use_remember_window() {
             }
         }
     });
+}
+
+#[derive(Clone)]
+struct Remembered(Rc<RefCell<Memory>>);
+
+/// Writes the window's place now, for closing it from the page
+/// (`native::chrome`), which skips the close event.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn save_now() {
+    if let Some(Remembered(memory)) = try_consume_context::<Remembered>() {
+        memory.borrow_mut().flush();
+    }
 }
 
 struct Memory {

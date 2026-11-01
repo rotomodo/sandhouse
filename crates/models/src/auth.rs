@@ -23,6 +23,9 @@ slug_enum! {
         BadPassword = "password",
         /// An admin suspended the account.
         Suspended = "suspended",
+        /// A desktop app's Google sign-in didn't come back in time, or its
+        /// code was refused (`backend::auth::app_sign_in`).
+        GoogleFailed = "google",
     }
 }
 
@@ -34,6 +37,7 @@ impl AuthError {
             Self::BadEmail => "That doesn't look like an email address.",
             Self::BadPassword => "Passwords need 8 to 128 characters.",
             Self::Suspended => "This account has been suspended. If you think that's a mistake, reply to any email from us.",
+            Self::GoogleFailed => "Signing in with Google didn't finish. Try again.",
         }
     }
 }

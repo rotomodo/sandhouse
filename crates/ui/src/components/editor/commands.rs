@@ -55,6 +55,11 @@ pub enum Action {
     /// block of its own after this one (`![name](url)`). Only offered where
     /// there's a `PictureTarget`.
     Image,
+    /// The template picker: a page marked as a template, whose text goes
+    /// in after this block, from an `@` put where the command was, the
+    /// title typed after it. Only offered where there's a
+    /// `TemplateSource`, and not in a table's cell.
+    Template,
 }
 
 impl Action {
@@ -111,6 +116,12 @@ const EQUATION: Command = Command {
 };
 const EMOJI: Command =
     Command { label: "Emoji", hint: ":tada:", keywords: "smiley face icon symbol", action: Action::Emoji };
+const TEMPLATE: Command = Command {
+    label: "Template",
+    hint: "from a page",
+    keywords: "template copy boilerplate insert reuse",
+    action: Action::Template,
+};
 const IMAGE: Command = Command {
     label: "Image",
     hint: "upload",
@@ -176,6 +187,7 @@ pub const COMMANDS: &[Command] = &[
     },
     Command { label: "Table", hint: "| a | b |", keywords: "grid columns rows sheet", action: Action::Table },
     Command { label: "Divider", hint: "---", keywords: "rule line separator hr", action: Action::Divider },
+    TEMPLATE,
 ];
 
 /// What `/` offers in a table's cell: what fits on one line, and a
@@ -263,8 +275,8 @@ fn apply_at(text: &str, at: usize, command: &Command) -> Applied {
             let text = format!("{}:{}", &text[..at], &text[at..]);
             here(text, (at + 1, at + 1))
         }
-        // Likewise the `@` the link picker searches after.
-        Action::ItemLink | Action::ItemEmbed => {
+        // Likewise the `@` the link and template pickers search after.
+        Action::ItemLink | Action::ItemEmbed | Action::Template => {
             let text = format!("{}@{}", &text[..at], &text[at..]);
             here(text, (at + 1, at + 1))
         }

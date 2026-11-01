@@ -1,5 +1,6 @@
-//! `/api/auth`: Google sign-in, email + password sign-up and sign-in,
-//! sign-out, and email verification links. Browser-redirect and plain-form
+//! `/api/auth`: Google sign-in (in the browser, or for a desktop app through
+//! the system's browser: `auth::app_sign_in`), email + password sign-up and
+//! sign-in, sign-out, and email verification links. Browser-redirect and plain-form
 //! flows, so plain axum routes; "who's signed in" is the `current_user`
 //! server function.
 
@@ -27,6 +28,7 @@ use models::{
 };
 use crate::{
     auth::{
+        app_sign_in::{self, AppFlow},
         password, reset,
         session::{self, SESSION_COOKIE},
         verification,
@@ -46,6 +48,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/google/login", get(google_login))
         .route("/google/callback", get(google_callback))
+        .route("/google/app", get(google_app_login))
+        .route("/google/app/finish", post(google_app_finish))
         .route("/register", post(register))
         .route("/login", post(login))
         .route("/logout", post(logout))
@@ -60,6 +64,10 @@ struct Flow {
     csrf: String,
     nonce: String,
     pkce_verifier: String,
+    /// A desktop app started this sign-in (`google_app_login`): hand it a
+    /// code instead of signing the browser in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    app: Option<AppFlow>,
 }
 
 fn not_configured() -> ApiError {
@@ -73,6 +81,36 @@ fn google_failed() -> ApiError {
 async fn google_login(
     State(state): State<AppState>,
     jar: PrivateCookieJar,
+) -> Result<(PrivateCookieJar, Redirect), ApiError> {
+    start_google(&state, jar, None).await
+}
+
+#[derive(Deserialize)]
+struct AppLoginParams {
+    port: u16,
+    state: String,
+    challenge: String,
+}
+
+/// Where a desktop app sends the browser to sign in with Google (see
+/// `auth::app_sign_in`).
+async fn google_app_login(
+    State(state): State<AppState>,
+    jar: PrivateCookieJar,
+    Query(params): Query<AppLoginParams>,
+) -> Result<(PrivateCookieJar, Redirect), ApiError> {
+    let app = AppFlow::new(params.port, params.state, params.challenge).ok_or_else(|| {
+        ApiError::new(StatusCode::BAD_REQUEST, "this sign-in link is broken; start again from the app")
+    })?;
+    start_google(&state, jar, Some(app)).await
+}
+
+/// Off to Google, remembering (in the flow cookie) what to check when it
+/// sends the browser back, and whether an app is waiting.
+async fn start_google(
+    state: &AppState,
+    jar: PrivateCookieJar,
+    app: Option<AppFlow>,
 ) -> Result<(PrivateCookieJar, Redirect), ApiError> {
     let google = state.google.as_ref().ok_or_else(not_configured)?;
     let client = google.client().await;
@@ -95,6 +133,7 @@ async fn google_login(
         csrf: csrf.secret().clone(),
         nonce: nonce.secret().clone(),
         pkce_verifier: pkce_verifier.secret().clone(),
+        app,
     };
     let flow_json = serde_json::to_string(&flow).expect("Flow serializes");
     // Lax still sends it on the top-level redirect back from Google.
@@ -128,7 +167,12 @@ async fn google_callback(
     let flow_jar = flow_jar.remove(Cookie::build(FLOW_COOKIE).path(FLOW_PATH));
 
     if params.error.is_some() {
-        return Ok((flow_jar, session_jar, Redirect::to("/")));
+        let to = match &flow.app {
+            // So it stops waiting.
+            Some(app) => app.back(&[("error", "cancelled")]),
+            None => "/".to_owned(),
+        };
+        return Ok((flow_jar, session_jar, Redirect::to(&to)));
     }
     // CSRF: the callback must answer the sign-in this browser started.
     if params.state.as_deref() != Some(flow.csrf.as_str()) {
@@ -182,11 +226,48 @@ async fn google_callback(
 
     let user =
         db::users::find_or_create_from_identity(&state.db, "google", &subject, &email, picture).await?;
+    // A desktop app's: the browser stays signed out, and the app gets a code.
+    if let Some(app) = &flow.app {
+        let to = if user.suspended_at.is_some() {
+            app.back(&[("error", AuthError::Suspended.slug())])
+        } else {
+            let now = time::OffsetDateTime::now_utc().unix_timestamp();
+            app.back(&[("code", &app_sign_in::seal(&state.cookie_key, user.id, &app.challenge, now))])
+        };
+        return Ok((flow_jar, session_jar, Redirect::to(&to)));
+    }
     if user.suspended_at.is_some() {
         return Ok((flow_jar, session_jar, back_to_signin(AuthError::Suspended)));
     }
     let (session_jar, to) = finish_sign_in(&state, session_jar, &user, "signed in with Google").await?;
     Ok((flow_jar, session_jar, to))
+}
+
+#[derive(Deserialize)]
+struct AppFinishForm {
+    code: String,
+    verifier: String,
+}
+
+/// Posted by a desktop app with the code the browser handed it and its own
+/// verifier (see `auth::app_sign_in`): signs the app in like any form.
+async fn google_app_finish(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Form(form): Form<AppFinishForm>,
+) -> Result<(CookieJar, Redirect), ApiError> {
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let Some(user_id) = app_sign_in::open(&state.cookie_key, &form.code, &form.verifier, now) else {
+        return Ok((jar, back_to_signin(AuthError::GoogleFailed)));
+    };
+    // Deleted in the two minutes since.
+    let Some(user) = db::users::find_by_id(&state.db, user_id).await? else {
+        return Ok((jar, back_to_signin(AuthError::GoogleFailed)));
+    };
+    if user.suspended_at.is_some() {
+        return Ok((jar, back_to_signin(AuthError::Suspended)));
+    }
+    finish_sign_in(&state, jar, &user, "signed in to an app with Google").await
 }
 
 /// How every successful sign-in ends (Google, sign-up, password, reset),

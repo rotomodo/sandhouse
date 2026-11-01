@@ -2,8 +2,8 @@
    spaces, the space dialog and its emoji picker (ui::pages::board::space,
    space_dialog, overview), and the members and roles page (settings). */
 
-/* An emoji standing in for a space's icon, sized like the icon it
-   replaces (the size comes inline). */
+/* An emoji standing in for a space's or a page's icon, sized like the
+   icon it replaces (the size comes inline; components::PageIcon too). */
 .space-emoji {
   display: inline-grid;
   place-items: center;
@@ -79,6 +79,29 @@
 /* The space dialog: a popover like the contact form (footer.css). */
 .space-dialog { width: min(540px, calc(100vw - 32px)); }
 .space-form { gap: 8px; }
+/* New page from template (pages/board/templates.rs). */
+.template-list { gap: 12px; }
+.template-group h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.template-group ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.template-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.template-choice:hover:not(:disabled) { background: var(--layer-hover); }
+.template-choice:disabled { opacity: 0.6; cursor: default; }
+.template-empty, .template-hint { margin: 0; font-size: 13px; color: var(--muted); }
+.template-hint code { font-size: 12px; }
 .space-form-label { margin: 0; font-size: 13px; font-weight: 500; color: var(--text-2); }
 .space-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 6px; }
 /* "More kinds": the rest of the kinds, after the board's top four. */

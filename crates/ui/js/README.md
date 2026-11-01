@@ -23,6 +23,26 @@ the app needs no Node), sharing one set of CodeMirror packages:
   makes (`components::editor::table`). Its menus (`src/markdown/menu.js`:
   `/` commands, emoji, the link picker, formatting) ask the app what to
   list and what a choice does (`components::editor::code::menus`).
+- Code blocks, in the editor and on pages being read: `src/markdown/code.js`
+  names each language a fence can ask for (```` ```python ````) and loads its
+  CodeMirror legacy mode, in a chunk of its own, the first time a page has
+  one. The editor parses code blocks with it; `src/markdown/reader.js` →
+  `markdown/reader.js` (`watchCode()`, called once by the app:
+  `components::markdown::watch_code_blocks`) highlights the
+  `<pre><code class="language-…">` blocks of rendered Markdown with the
+  same parsers. Both put out @lezer/highlight's `tok-*` classes, coloured
+  in `assets/styles/markdown.css` from the `--code-*` tokens in `base.css`.
+  To add a language: a line in `codeLanguages`.
+- Mermaid diagrams (```` ```mermaid ````): `src/markdown/mermaid.js`, drawn
+  by beautiful-mermaid (MIT) in the editor (once the cursor leaves the block)
+  and on pages being read. It's the biggest chunk (~1.5 MB, mostly the ELK
+  layout engine), fetched only when a page has a diagram. Its SVG is
+  cleaned before it goes in the page (no script, links or outside fetches;
+  ids and CSS scoped to the one diagram), since wikis can be public. It
+  draws flowcharts, sequence, state, class and ER diagrams and XY charts;
+  anything else stays code, with a note why. The official `mermaid`
+  package draws every kind but is ~5 MB over 100 chunks; it could replace
+  `drawMermaid` if those kinds are wanted.
 - `src/shared/`: what the editors share, like turning a whole new text into
   the smallest changes (co-editing).
 
@@ -40,9 +60,12 @@ Rebuild after changing `src/` or bumping a package:
 it changes, so a running dev server picks the new one up at its next
 rebuild (any change to Rust code, or a restart).
 
-Only CodeMirror and Lezer (MIT) and pdfjs-dist (Apache-2.0) are bundled; no
+Only CodeMirror and Lezer (MIT), beautiful-mermaid and its ELK layout
+engine (MIT and EPL-2.0) and pdfjs-dist (Apache-2.0) are bundled; no
 Overleaf code. The Markdown editor uses `@codemirror/lang-markdown`'s
 language without `markdown()`, which would bring in HTML, CSS and
-JavaScript support for embedded HTML. pdf.js runs without cmaps, standard
+JavaScript support for embedded HTML. The Markdown bundle is split (esbuild
+`splitting`): `markdown/chunks/` is rebuilt from scratch each time, its
+files named by content. pdf.js runs without cmaps, standard
 font data or its wasm decoders (LaTeX output embeds its fonts); add those
 to `build.mjs` if a PDF ever needs them.

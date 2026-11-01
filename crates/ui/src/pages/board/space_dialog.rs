@@ -15,17 +15,17 @@ use uuid::Uuid;
 use super::{
     BoardCtx,
     space::{SpaceIcon, space_route},
-    use_board,
+    templates, use_board,
     visibility::{self, VisibilityChoice, level_icon, levels, why_not},
 };
 use models::{
     board::Permission,
-    space::{EMOJI_CHOICES, MENU_KINDS, Space, SpaceKind, Visibility, clean_emoji},
+    space::{MENU_KINDS, Space, SpaceKind, Visibility},
 };
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownItem, DropdownSeparator, ErrorLine, PopoverDialog,
+        Dropdown, DropdownAction, DropdownItem, DropdownSeparator, EmojiPicker, ErrorLine, PopoverDialog, capitalized,
         icon::{self, Icon},
         popover,
     },
@@ -299,7 +299,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
             if picking() {
                 EmojiPicker {
                     current: emoji(),
-                    kind: kind(),
+                    reset: format!("Use the {} icon", kind().label().to_lowercase()),
                     onpick: move |picked| {
                         emoji.set(picked);
                         picking.set(false);
@@ -331,8 +331,9 @@ fn SpaceForm(space: Option<Space>) -> Element {
 }
 
 /// A space's ⋯ menu, on every space: who sees it (Visibility, which opens
-/// to the levels, each opening `visibility::VisibilityDialog`), its
-/// settings, its public link, the trash.
+/// to the levels, each opening `visibility::VisibilityDialog`), a new page
+/// from a template (spaces with a page tree), its settings, its public
+/// link, the trash.
 #[component]
 pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHandler<String>) -> Element {
     let ctx = use_board();
@@ -341,6 +342,7 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
     let mine = space.created_by.is_some() && space.created_by == me;
     let can_edit = ctx.can_in(space.id, Permission::Spaces) || mine;
     let can_delete = ctx.can_in(space.id, Permission::Delete);
+    let from_template = space.kind.has_page_tree() && ctx.can_in(space.id, Permission::Edit);
     let mut showing = use_signal(|| false);
     let id = space.id;
     let title = space.title.clone();
@@ -426,6 +428,13 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
                     }
                 }
             }
+            if from_template {
+                DropdownSeparator {}
+                DropdownAction { onclick: move |_| templates::open(ctx, id, None),
+                    Icon { paths: icon::TEMPLATE, size: 16 }
+                    span { class: "dropdown-item-text", "New page from template…" }
+                }
+            }
             if can_edit {
                 DropdownSeparator {}
                 DropdownAction { onclick: move |_| open_icon(ctx, icon_of.clone()),
@@ -450,68 +459,6 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
                     span { class: "dropdown-item-text", "Move to trash" }
                 }
             }
-        }
-    }
-}
-
-/// The emoji to choose from, a field for any other, and a way back to the
-/// kind's icon if `current` is an emoji. `onpick` hears the one chosen, or
-/// `None` for the kind's icon.
-#[component]
-fn EmojiPicker(current: Option<String>, kind: SpaceKind, onpick: EventHandler<Option<String>>) -> Element {
-    let mut typed = use_signal(String::new);
-    let mut error = use_signal(|| None::<String>);
-    let mut use_typed = move || {
-        let cleaned = clean_emoji(&typed.peek());
-        match cleaned {
-            Ok(picked) => {
-                typed.set(String::new());
-                error.set(None);
-                onpick.call(Some(picked));
-            }
-            Err(err) => error.set(Some(capitalized(&err))),
-        }
-    };
-    rsx! {
-        div { class: "emoji-picker",
-            div { class: "emoji-grid", role: "listbox", "aria-label": "Emoji",
-                for choice in EMOJI_CHOICES.iter().copied() {
-                    button {
-                        key: "{choice}",
-                        class: if current.as_deref() == Some(choice) { "emoji-choice emoji-choice-on" } else { "emoji-choice" },
-                        r#type: "button",
-                        role: "option",
-                        "aria-selected": current.as_deref() == Some(choice),
-                        onclick: move |_| onpick.call(Some(choice.to_owned())),
-                        "{choice}"
-                    }
-                }
-            }
-            div { class: "emoji-other",
-                input {
-                    r#type: "text",
-                    placeholder: "Or paste any emoji",
-                    "aria-label": "Any other emoji",
-                    value: "{typed}",
-                    oninput: move |event| typed.set(event.value()),
-                    onkeydown: move |event| {
-                        if event.key() == Key::Enter {
-                            event.prevent_default();
-                            use_typed();
-                        }
-                    },
-                }
-                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| use_typed(), "Use it" }
-                if current.is_some() {
-                    button {
-                        class: "button button-ghost button-small",
-                        r#type: "button",
-                        onclick: move |_| onpick.call(None),
-                        "Use the {kind.label().to_lowercase()} icon"
-                    }
-                }
-            }
-            ErrorLine { error: error() }
         }
     }
 }
@@ -568,19 +515,13 @@ fn IconForm(space: Space) -> Element {
     };
     rsx! {
         div { class: "form space-form",
-            EmojiPicker { current: space.emoji.clone(), kind: space.kind, onpick: pick }
+            EmojiPicker {
+                current: space.emoji.clone(),
+                reset: format!("Use the {} icon", space.kind.label().to_lowercase()),
+                onpick: pick,
+            }
             ErrorLine { error: error() }
         }
-    }
-}
-
-/// Errors read as lowercase phrases; on their own in the form, they start
-/// with a capital.
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
     }
 }
 

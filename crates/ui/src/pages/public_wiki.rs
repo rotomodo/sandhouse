@@ -23,7 +23,7 @@ use crate::{
     Route,
     components::{
         DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, Missing, PageMeta, PagerLink, PdfButton, ReaderFrame, TopBar,
-        ErrorLine, public_wiki_page_pdf,
+        ErrorLine, PageIcon, public_wiki_page_pdf,
         not_found,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
@@ -190,6 +190,9 @@ pub(crate) fn WikiReading(view: WikiPageView, at: ReadAt, #[props(default)] byli
             pager_label: "Previous and next pages",
             prev,
             next,
+            if let Some(emoji) = &page.emoji {
+                div { class: "wk-emoji wk-emoji-static", "aria-hidden": "true", "{emoji}" }
+            }
             h1 { class: "wr-title", "{title}" }
             if let Some(byline) = byline {
                 p { class: "wr-byline", "{byline}" }
@@ -204,7 +207,7 @@ pub(crate) fn WikiReading(view: WikiPageView, at: ReadAt, #[props(default)] byli
                         for from in view.linked_from.iter() {
                             li { key: "{from.id}",
                                 Link { to: at.route(from.id),
-                                    Icon { paths: icon::PAGE, size: 14 }
+                                    PageIcon { emoji: from.emoji.clone(), size: 14 }
                                     span { "{from.display_title()}" }
                                 }
                             }
@@ -229,6 +232,9 @@ fn Contents(pages: Vec<PageSummary>, current: Uuid, at: ReadAt) -> Element {
                         to: at.route(page.id),
                         style: "padding-left: {8 + depth.min(6) * 14}px;",
                         "aria-current": if page.id == current { "page" },
+                        if let Some(emoji) = &page.emoji {
+                            span { class: "space-emoji wr-tree-emoji", "aria-hidden": "true", "{emoji}" }
+                        }
                         span { class: if page.title.trim().is_empty() { "wr-tree-title wk-untitled" } else { "wr-tree-title" },
                             "{page.display_title()}"
                         }

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_pages SET limit_level = $3, private_to = $4\n         WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        {
+          "Custom": {
+            "name": "page_limit",
+            "kind": {
+              "Enum": [
+                "private",
+                "members",
+                "board"
+              ]
+            }
+          }
+        },
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f7c4da692c5609d690c5100401a826ce7976fbabfc646ee566c74c9f40da1041"
+}

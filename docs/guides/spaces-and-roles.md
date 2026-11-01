@@ -91,6 +91,37 @@ Things to keep true:
   - **UI:** `use_board().can_in(space, Permission::X)` rather than `can`
     for anything inside a space.
 
+- **Pages can be seen by fewer than their space.** A page (and every page
+  under it) can have a limit of its own (`board_pages.limit_level`,
+  `models::page::PageLimit`): `board` (in a public wiki: the board's but
+  not the public's), `members` (chosen people, in `page_members`) or
+  `private` (`board_pages.private_to`). Limits only narrow: a page is seen
+  by whoever sees its space and passes every limit on it and the pages
+  above it (the database's `page_visible(page, viewer)`; `page_limited`
+  for "any limit at all", which keeps it off the public site). Only levels
+  below what's above it may be picked (`page::limits_below`; nothing under
+  a private space or page), by one action, `actions::pages::set_visibility`
+  (`api::pages::set_page_visibility`, MCP's `set_page_visibility`): `Edit`,
+  and being the page's creator or `Spaces` (`Publish` will do for `board`
+  and back); `private` only by its creator. Whoever chooses people, and
+  the page's creator, are always on the list. In the app it's a page's
+  ⋯ → Visibility (`pages/board/visibility.rs`, `PageVisibilityDialog`).
+
+  The check rides on the space's: `db::spaces::sight` answers `Hidden` for
+  a `Holder::Page` the viewer's limited from, so everything going through
+  `ensure_in` / `Actor::within` / `Ctx::within` (opening, editing, its
+  document, history, pictures, PDF, the gateway's `Topic::Page`) is
+  covered. Lists of pages add `AND page_visible(p.id, $viewer)` next to
+  `space_visible` (`db::pages::list`, `search`, `trashed`, `in_space`,
+  `linked_from`, templates, `db::spaces::list`'s count and home page), and
+  public ones `AND NOT page_limited(p.id)` (`db::spaces::public_wiki`, the
+  sitemap, public pictures). Copies leave out what the copier can't see
+  (`duplicate`, `create_from_template`). Links narrow a page's audience
+  by its limits (`Audience::of_page`, from `page_owner` and
+  `page_member_ids`), so a link to a limited page from a page more people
+  see says "No longer visible". A new query reading `board_pages` for
+  someone needs one of these filters.
+
 ### Adding a kind
 
 1. Add it to `space_kind` in a migration (`ALTER TYPE space_kind ADD VALUE`)

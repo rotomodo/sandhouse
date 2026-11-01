@@ -50,11 +50,21 @@ struct Row {
     private_to: Option<Uuid>,
     /// A members-only space's members.
     members: Option<Vec<Uuid>>,
+    /// A page's limits (`Audience::of_page`): whether it or one above it
+    /// has one, the one person they limit it to, who's on every list.
+    limited: bool,
+    limit_owner: Option<Uuid>,
+    limit_members: Option<Vec<Uuid>>,
 }
 
 impl Row {
     fn found(self) -> Option<Found> {
-        let audience = Audience::of_space(self.board_id, self.is_public, self.private_to, self.members);
+        let audience = Audience::of_space(self.board_id, self.is_public, self.private_to, self.members).of_page(
+            self.board_id,
+            self.limited,
+            self.limit_owner,
+            self.limit_members,
+        );
         let target = LinkTarget {
             item: ItemRef::new(ItemKind::from_slug(&self.kind)?, self.id),
             board_id: self.board_id,
@@ -74,7 +84,10 @@ pub async fn find(db: &PgPool, item: ItemRef) -> sqlx::Result<Option<Found>> {
         Row,
         r#"SELECT i.kind AS "kind!", i.id AS "id!", i.board_id AS "board_id!", i.space_id AS "space_id!",
                   i.title AS "title!", i.number, (i.trashed_at IS NULL AND s.trashed_at IS NULL) AS "live!",
-                  s.is_public, s.private_to, space_member_ids(s.id, s.members_only) AS members
+                  s.is_public, s.private_to, space_member_ids(s.id, s.members_only) AS members,
+                  (i.kind = 'page' AND page_limited(i.id)) AS "limited!",
+                  CASE WHEN i.kind = 'page' THEN page_owner(i.id) END AS limit_owner,
+                  CASE WHEN i.kind = 'page' THEN page_member_ids(i.id) END AS limit_members
            FROM items i JOIN spaces s ON s.id = i.space_id
            WHERE i.id = $1 AND i.kind = $2"#,
         item.id,
@@ -96,7 +109,10 @@ pub async fn resolve(db: &PgPool, source: &Found, refs: &[ItemRef], embeds: &[It
         Row,
         r#"SELECT i.kind AS "kind!", i.id AS "id!", i.board_id AS "board_id!", i.space_id AS "space_id!",
                   i.title AS "title!", i.number, (i.trashed_at IS NULL AND s.trashed_at IS NULL) AS "live!",
-                  s.is_public, s.private_to, space_member_ids(s.id, s.members_only) AS members
+                  s.is_public, s.private_to, space_member_ids(s.id, s.members_only) AS members,
+                  (i.kind = 'page' AND page_limited(i.id)) AS "limited!",
+                  CASE WHEN i.kind = 'page' THEN page_owner(i.id) END AS limit_owner,
+                  CASE WHEN i.kind = 'page' THEN page_member_ids(i.id) END AS limit_members
            FROM items i JOIN spaces s ON s.id = i.space_id
            WHERE i.id = ANY($1)"#,
         &ids,
@@ -233,11 +249,15 @@ pub async fn search(db: &PgPool, source: &Found, user: Uuid, text: &str, limit: 
     let rows = sqlx::query!(
         r#"SELECT i.kind AS "kind!", i.id AS "id!", i.board_id AS "board_id!", i.space_id AS "space_id!",
                   i.title AS "title!", i.number, s.is_public, s.private_to,
-                  space_member_ids(s.id, s.members_only) AS members, b.name AS board_name
+                  space_member_ids(s.id, s.members_only) AS members, b.name AS board_name,
+                  (i.kind = 'page' AND page_limited(i.id)) AS "limited!",
+                  CASE WHEN i.kind = 'page' THEN page_owner(i.id) END AS limit_owner,
+                  CASE WHEN i.kind = 'page' THEN page_member_ids(i.id) END AS limit_members
            FROM items i JOIN spaces s ON s.id = i.space_id JOIN boards b ON b.id = i.board_id
            WHERE i.id <> $2 AND i.trashed_at IS NULL AND s.trashed_at IS NULL AND i.title ILIKE $3
-             AND ((i.board_id = $1 AND space_visible(s.id, s.private_to, s.members_only, $6))
-                  OR (i.board_id <> $1 AND s.is_public
+             AND ((i.board_id = $1 AND space_visible(s.id, s.private_to, s.members_only, $6)
+                   AND (i.kind <> 'page' OR page_visible(i.id, $6)))
+                  OR (i.board_id <> $1 AND s.is_public AND (i.kind <> 'page' OR NOT page_limited(i.id))
                       AND EXISTS (SELECT 1 FROM board_members m WHERE m.board_id = i.board_id AND m.user_id = $6)))
            ORDER BY i.board_id = $1 DESC, i.title ILIKE $4 DESC, i.updated_at DESC
            LIMIT $5"#,
@@ -268,6 +288,9 @@ pub async fn search(db: &PgPool, source: &Found, user: Uuid, text: &str, limit: 
                 is_public: row.is_public,
                 private_to: row.private_to,
                 members: row.members,
+                limited: row.limited,
+                limit_owner: row.limit_owner,
+                limit_members: row.limit_members,
             }
             .found()?;
             let mut target = found.target;
@@ -300,7 +323,13 @@ pub async fn hidden_by(db: &PgPool, board: Uuid, space: Uuid, now: &Audience) ->
                   l.source_id, src.board_id AS "board_id!", ss.is_public, ss.private_to,
                   space_member_ids(ss.id, ss.members_only) AS members,
                   ts.is_public AS was_public, ts.private_to AS was_private_to,
-                  space_member_ids(ts.id, ts.members_only) AS was_members
+                  space_member_ids(ts.id, ts.members_only) AS was_members,
+                  (src.kind = 'page' AND page_limited(src.id)) AS "src_limited!",
+                  CASE WHEN src.kind = 'page' THEN page_owner(src.id) END AS src_owner,
+                  CASE WHEN src.kind = 'page' THEN page_member_ids(src.id) END AS src_members,
+                  (t.kind = 'page' AND page_limited(t.id)) AS "t_limited!",
+                  CASE WHEN t.kind = 'page' THEN page_owner(t.id) END AS t_owner,
+                  CASE WHEN t.kind = 'page' THEN page_member_ids(t.id) END AS t_members
            FROM item_links l
            JOIN items t ON t.id = l.target_id JOIN spaces ts ON ts.id = t.space_id
            JOIN items src ON src.id = l.source_id JOIN spaces ss ON ss.id = src.space_id
@@ -313,9 +342,21 @@ pub async fn hidden_by(db: &PgPool, board: Uuid, space: Uuid, now: &Audience) ->
     .await?;
     let mut hidden = HiddenLinks::default();
     for row in rows {
-        let source = Audience::of_space(row.board_id, row.is_public, row.private_to, row.members);
-        let was = Audience::of_space(board, row.was_public, row.was_private_to, row.was_members);
-        if source.loses(&was, now) {
+        // Pages' limits narrow both ends, before and after.
+        let source = Audience::of_space(row.board_id, row.is_public, row.private_to, row.members).of_page(
+            row.board_id,
+            row.src_limited,
+            row.src_owner,
+            row.src_members,
+        );
+        let was = Audience::of_space(board, row.was_public, row.was_private_to, row.was_members).of_page(
+            board,
+            row.t_limited,
+            row.t_owner,
+            row.t_members.clone(),
+        );
+        let now = now.clone().of_page(board, row.t_limited, row.t_owner, row.t_members);
+        if source.loses(&was, &now) {
             if row.board_id == board {
                 hidden.here += 1;
             } else {

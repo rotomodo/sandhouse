@@ -30,6 +30,29 @@
 }
 .markdown pre { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--layer); border: 1px solid var(--border); overflow-x: auto; }
 .markdown pre code { padding: 0; background: none; }
+/* Code blocks' highlighting (js/src/markdown/code.js), here and in the
+   editor's code blocks, which colour code the same way. */
+:is(.markdown pre, .le-code .cm-md-codeblock) .tok-keyword { color: var(--code-keyword); }
+:is(.markdown pre, .le-code .cm-md-codeblock) :is(.tok-string, .tok-string2, .tok-url) { color: var(--code-string); }
+:is(.markdown pre, .le-code .cm-md-codeblock) .tok-comment { color: var(--code-comment); }
+:is(.markdown pre, .le-code .cm-md-codeblock) :is(.tok-number, .tok-bool, .tok-atom, .tok-literal) { color: var(--code-number); }
+:is(.markdown pre, .le-code .cm-md-codeblock) :is(.tok-definition, .tok-macroName, .tok-variableName2) { color: var(--code-function); }
+:is(.markdown pre, .le-code .cm-md-codeblock) :is(.tok-typeName, .tok-className, .tok-namespace, .tok-heading) { color: var(--code-type); }
+:is(.markdown pre, .le-code .cm-md-codeblock) .tok-inserted { color: var(--code-tag); }
+:is(.markdown pre, .le-code .cm-md-codeblock) :is(.tok-deleted, .tok-invalid) { color: var(--code-deleted); }
+/* Mermaid diagrams (js/src/markdown/mermaid.js), drawn in the theme's
+   colours: the SVG's own variables, set here. */
+.md-mermaid { margin: 0 0 12px; overflow-x: auto; text-align: center; }
+.md-mermaid svg {
+  max-width: 100%;
+  height: auto;
+  --fg: var(--text);
+  --line: var(--muted);
+  --accent: var(--text-2);
+  --border: var(--border-strong);
+}
+.md-mermaid-failed { font-size: 13px; color: var(--muted); text-align: left; }
+.markdown pre + .md-mermaid-failed { margin-top: -6px; }
 .markdown hr { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
 .markdown img { max-width: 100%; border-radius: var(--radius-sm); }
 .markdown table { border-collapse: collapse; display: block; overflow-x: auto; }

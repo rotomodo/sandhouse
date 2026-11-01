@@ -98,6 +98,10 @@ curl -X POST -H 'content-type: application/json' -o page.pdf \
   option in `models::wiki::MARKDOWN`, a new kind of block): make the same
   change in `markup`, so the PDF shows what the page does. The safety rules
   (`safe_link`, raw HTML as text, card pictures) are mirrored there too.
+  Two things on screen are the browser's and don't reach the PDF that
+  way: code highlighting (Typst highlights `raw` blocks by their `lang`
+  itself) and Mermaid diagrams (`crates/ui/js/src/markdown/mermaid.js`),
+  which a PDF shows as their code.
 - **How PDFs look**: `PREAMBLE` in `markup.rs` (page size, fonts, heading
   sizes, code blocks, tables). Fonts must be in `typst-assets`, or bundled
   and added to `render::FONTS`.

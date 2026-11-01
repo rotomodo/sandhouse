@@ -92,17 +92,54 @@ fn AuthPage(title: &'static str, error: String, children: Element) -> Element {
             if let Some(error) = error {
                 p { class: "form-error", role: "alert", "{error.message()}" }
             }
-            // A plain link, not the router: the browser has to follow the
-            // redirects to Google and back. Signs up as well as in. Not in
-            // the native apps yet: Google refuses sign-in inside an app's
-            // web view, so they'll need the system's sign-in sheet.
-            if cfg!(not(feature = "native")) {
-                a { class: "button button-ghost auth-google", href: "/api/auth/google/login", "Continue with Google" }
+            // Signs up as well as in. Not in the iOS app yet: Google refuses
+            // sign-in inside an app's web view, so it'll need the system's
+            // sign-in sheet (docs/guides/native-apps.md).
+            if cfg!(any(not(feature = "native"), feature = "desktop")) {
+                GoogleButton {}
                 p { class: "auth-or", "or" }
             }
             {children}
         }
     }
+}
+
+/// A plain link, not the router: the browser has to follow the redirects to
+/// Google and back.
+#[cfg(not(feature = "native"))]
+#[component]
+fn GoogleButton() -> Element {
+    rsx! {
+        a { class: "button button-ghost auth-google", href: "/api/auth/google/login", "Continue with Google" }
+    }
+}
+
+/// The desktop apps: in the system's browser, which hands the app back a
+/// code (`native::google`).
+#[cfg(feature = "desktop")]
+#[component]
+fn GoogleButton() -> Element {
+    let google = crate::native::google::use_google_sign_in();
+    let waiting = google.waiting;
+    rsx! {
+        button {
+            class: "button button-ghost auth-google",
+            r#type: "button",
+            onclick: move |_| google.start(),
+            if waiting() { "Continue in your browser…" } else { "Continue with Google" }
+        }
+        if waiting() {
+            p { class: "form-hint auth-google-hint", role: "status",
+                "Finish signing in in the browser tab that opened. Didn't see one? Click again."
+            }
+        }
+    }
+}
+
+#[cfg(all(feature = "native", not(feature = "desktop")))]
+#[component]
+fn GoogleButton() -> Element {
+    rsx! {}
 }
 
 #[component]

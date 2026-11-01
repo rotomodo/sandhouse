@@ -202,6 +202,9 @@ mod tests {
             space_id: Uuid::nil(),
             parent_id: parent.map(Uuid::from_u128),
             title: String::new(),
+            emoji: None,
+            is_template: false,
+            limit: None,
             updated_at: Utc::now(),
         }
     }

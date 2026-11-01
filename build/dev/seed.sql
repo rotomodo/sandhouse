@@ -484,6 +484,24 @@ ON CONFLICT DO NOTHING;
 UPDATE spaces SET home_page_id = '5eed000a-0000-4000-8000-000000000006'
 WHERE id = pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'wiki') AND home_page_id IS NULL;
 
+-- Icons on a few of the pages, as someone would pick them (only where
+-- none's been set, so an existing database gets them too).
+UPDATE board_pages SET emoji = v.emoji
+FROM (VALUES ('5eed000a-0000-4000-8000-000000000001'::uuid, '🎮'),
+             ('5eed000a-0000-4000-8000-000000000006'::uuid, '📖')) AS v (id, emoji)
+WHERE board_pages.id = v.id AND board_pages.emoji IS NULL;
+
+-- A template in the puzzle board's pages: "New page from template…" on a
+-- page's or the space's ⋯ menu makes a copy with the placeholders filled in.
+INSERT INTO board_pages (id, board_id, space_id, parent_id, title, body, emoji, is_template, position, created_by, updated_by, created_at, updated_at) VALUES
+    ('5eed000a-0000-4000-8000-000000000009', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'pages'), NULL,
+     'Playtest {{date}}',
+     E'Run by {{me}}, {{date}} at {{time}}.\n\n## Who played\n\n- \n\n## What got them stuck\n\n- \n\n' ||
+     E'## What they said\n\n> \n\n## Follow-ups\n\n- [ ] \n',
+     '🧪', true, 10, '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001',
+     now() - interval '3 days', now() - interval '3 days')
+ON CONFLICT DO NOTHING;
+
 -- History for the pages above, as saving them would have started it (on
 -- a fresh database the migration that starts history runs before this
 -- file, when there are no pages).

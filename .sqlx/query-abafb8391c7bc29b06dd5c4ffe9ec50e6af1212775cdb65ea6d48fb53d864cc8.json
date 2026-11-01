@@ -1,0 +1,99 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.kind AS \"kind!\", i.id AS \"id!\", i.board_id AS \"board_id!\", i.space_id AS \"space_id!\",\n                  i.title AS \"title!\", i.number, s.is_public, s.private_to,\n                  space_member_ids(s.id, s.members_only) AS members, b.name AS board_name,\n                  (i.kind = 'page' AND page_limited(i.id)) AS \"limited!\",\n                  CASE WHEN i.kind = 'page' THEN page_owner(i.id) END AS limit_owner,\n                  CASE WHEN i.kind = 'page' THEN page_member_ids(i.id) END AS limit_members\n           FROM items i JOIN spaces s ON s.id = i.space_id JOIN boards b ON b.id = i.board_id\n           WHERE i.id <> $2 AND i.trashed_at IS NULL AND s.trashed_at IS NULL AND i.title ILIKE $3\n             AND ((i.board_id = $1 AND space_visible(s.id, s.private_to, s.members_only, $6)\n                   AND (i.kind <> 'page' OR page_visible(i.id, $6)))\n                  OR (i.board_id <> $1 AND s.is_public AND (i.kind <> 'page' OR NOT page_limited(i.id))\n                      AND EXISTS (SELECT 1 FROM board_members m WHERE m.board_id = i.board_id AND m.user_id = $6)))\n           ORDER BY i.board_id = $1 DESC, i.title ILIKE $4 DESC, i.updated_at DESC\n           LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "board_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "space_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "title!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "number",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "is_public",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "private_to",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "members",
+        "type_info": "UuidArray"
+      },
+      {
+        "ordinal": 9,
+        "name": "board_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "limited!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 11,
+        "name": "limit_owner",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 12,
+        "name": "limit_members",
+        "type_info": "UuidArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      null,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "abafb8391c7bc29b06dd5c4ffe9ec50e6af1212775cdb65ea6d48fb53d864cc8"
+}

@@ -12,7 +12,7 @@ use crate::{
     Route,
     components::{
         icon::{self, Icon},
-        open_menu,
+        PageIcon, open_menu,
     },
 };
 
@@ -79,6 +79,7 @@ pub(super) fn PageTreeItem(
         class.push_str(" bw-tree-row-drop-inside");
     }
     let title = page.display_title().to_owned();
+    // Its emoji, if it has one; otherwise a wiki's home shows as one.
     let page_icon = if home == Some(id) { icon::HOME } else { icon::PAGE };
 
     rsx! {
@@ -118,7 +119,11 @@ pub(super) fn PageTreeItem(
                 }
                 if renaming() {
                     div { class: "bw-link bw-link-renaming",
-                        Icon { paths: page_icon, size: 16 }
+                        if page.emoji.is_some() {
+                            PageIcon { emoji: page.emoji.clone() }
+                        } else {
+                            Icon { paths: page_icon, size: 16 }
+                        }
                         RenameField { page: page.clone(), class: "bw-rename", on_done: move |_| renaming.set(false) }
                     }
                 } else {
@@ -128,8 +133,23 @@ pub(super) fn PageTreeItem(
                         "aria-current": if on { "page" },
                         // Not draggable itself, so dragging it drags the row.
                         draggable: "false",
-                        Icon { paths: page_icon, size: 16 }
+                        if page.emoji.is_some() {
+                            PageIcon { emoji: page.emoji.clone() }
+                        } else {
+                            Icon { paths: page_icon, size: 16 }
+                        }
                         span { class: "bw-link-label", "{page.display_title()}" }
+                        if page.is_template {
+                            span { class: "bw-template-mark", title: "Template", "aria-label": "(template)",
+                                Icon { paths: icon::TEMPLATE, size: 12 }
+                            }
+                        }
+                        // Seen by fewer than its space (`PageLimit`).
+                        if let Some(limit) = page.limit {
+                            span { class: "bw-template-mark", title: "{limit.label()}", "aria-label": "({limit.label()})",
+                                Icon { paths: icon::LOCK, size: 12 }
+                            }
+                        }
                     }
                     if draggable {
                         PageActions { page: page.clone(), place: "tree",

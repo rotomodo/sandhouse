@@ -58,3 +58,50 @@
   .native-update { left: 16px; }
   .native-update span { flex: 1; }
 }
+
+/* The Linux app's window buttons (ui::native::chrome), which has no title
+   bar: in the top right corner, centred on the top bar. The bars at the
+   window's top leave them room (--window-controls-w: the buttons, 24px
+   each with 8px between, 12px from the edge, and 16px clear of the bar's
+   own buttons). */
+:root:has(.window-controls[data-buttons="1"]) { --window-controls-w: 52px; }
+:root:has(.window-controls[data-buttons="2"]) { --window-controls-w: 84px; }
+:root:has(.window-controls[data-buttons="3"]) { --window-controls-w: 116px; }
+
+.window-controls {
+  position: fixed;
+  top: 0;
+  right: 12px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 58px;
+}
+.window-button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--layer-hover);
+  color: var(--text-2);
+  cursor: default;
+}
+.window-button:hover { background: var(--border-strong); color: var(--text); }
+.window-button:active { background: var(--muted); color: var(--bg); }
+.window-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+:root:has(.window-controls) :is(.topbar, .topbar-board) {
+  padding-right: max(var(--gutter), var(--window-controls-w));
+}
+/* Phones' slimmer bars, where they replace the top bar (screen_bar.css,
+   messages.css). */
+@media (max-width: 720px) {
+  :root:has(.window-controls) body:has(.screenbar) .window-controls { height: 44px; }
+  :root:has(.window-controls) :is(.screenbar, .dm-thread-head) {
+    padding-right: var(--window-controls-w);
+  }
+}

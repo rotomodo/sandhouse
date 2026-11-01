@@ -1,8 +1,9 @@
 // Builds what's committed in crates/ui/assets/: latex/ (editor.js, pdf.js
-// and pdf.worker.js) and markdown/editor.js. Run with
-// `npm ci && npm run build` from this folder.
+// and pdf.worker.js) and markdown/ (editor.js, reader.js and the chunks
+// they load when they need them: each code language, the diagram drawer).
+// Run with `npm ci && npm run build` from this folder.
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync, statSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,6 +11,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, "../assets/latex");
 const md = join(here, "../assets/markdown");
 mkdirSync(out, { recursive: true });
+// Chunks are named by their content: last build's go.
+rmSync(md, { recursive: true, force: true });
 mkdirSync(md, { recursive: true });
 
 const common = {
@@ -24,12 +27,24 @@ const common = {
 
 await build({ ...common, entryPoints: [join(here, "src/latex/editor.js")], outfile: join(out, "editor.js") });
 await build({ ...common, entryPoints: [join(here, "src/latex/pdf.js")], outfile: join(out, "pdf.js") });
-await build({ ...common, entryPoints: [join(here, "src/markdown/editor.js")], outfile: join(md, "editor.js") });
+// Split, so a page only fetches the languages (and the diagram drawer) it
+// has; the two entries share CodeMirror's packages and code.js.
+await build({
+  ...common,
+  entryPoints: [join(here, "src/markdown/editor.js"), join(here, "src/markdown/reader.js")],
+  outdir: md,
+  splitting: true,
+  chunkNames: "chunks/[name]-[hash]",
+});
 // pdf.js's worker is already a minified ES module; it's loaded as-is from the
 // URL the app passes to mountPdf.
 copyFileSync(join(here, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs"), join(out, "pdf.worker.js"));
 
-for (const f of ["latex/editor.js", "latex/pdf.js", "latex/pdf.worker.js", "markdown/editor.js"]) {
+const chunks = readdirSync(join(md, "chunks")).map((f) => `markdown/chunks/${f}`);
+for (const f of ["latex/editor.js", "latex/pdf.js", "latex/pdf.worker.js", "markdown/editor.js", "markdown/reader.js"]) {
   const kb = (statSync(join(here, "../assets", f)).size / 1024).toFixed(0);
   console.log(`${f.padEnd(22)} ${kb} KiB`);
 }
+const total = chunks.reduce((sum, f) => sum + statSync(join(here, "../assets", f)).size, 0);
+const biggest = chunks.map((f) => [f, statSync(join(here, "../assets", f)).size]).sort((a, b) => b[1] - a[1])[0];
+console.log(`markdown/chunks/       ${chunks.length} files, ${(total / 1024).toFixed(0)} KiB (biggest ${biggest[0].slice(16)}, ${(biggest[1] / 1024).toFixed(0)} KiB)`);

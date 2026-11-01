@@ -142,6 +142,13 @@ windows-native-keyring-store = { version = "1.1.0", default-features = false }
 zbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
 # The desktop app's data folder, for where its window was (ui::native::window).
 dirs = "6"
+# The desktop app's Google sign-in (ui::native::google): opening the system's
+# browser (already in the tree through dioxus-desktop), and its PKCE secret,
+# made and hashed with the server's rand, sha2 and base64 below.
+webbrowser = "1.2.5"
+# The Linux app's own title bar (ui::native::chrome): which window buttons
+# the desktop wants, from GTK's settings. tao's GTK, so nothing new is built.
+gtk = "0.18.2"
 
 # Server only.
 anyhow = "1.0"
@@ -152,6 +159,9 @@ argon2 = "0.6.0"
 biblatex = "0.11.0"
 axum = "0.8.9"
 axum-extra = { version = "0.12.6", features = ["cookie-private"] }
+# axum-extra's own, for sealing a value with the cookie key outside a cookie
+# (backend::auth::app_sign_in).
+cookie = { version = "0.18.1", features = ["private"] }
 base64 = "0.23.1"
 # Avatar uploads: only the formats we accept, decoded and re-encoded.
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }

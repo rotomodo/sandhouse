@@ -23,6 +23,10 @@
 //!   works with this version of the app; and telling people about updates.
 //! - **The window's place** (`window`, desktop only): its size and position
 //!   are kept between launches.
+//! - **Google sign-in** (`google`, desktop only): in the system's browser,
+//!   which hands the app a code to sign in with.
+//! - **The title bar** (`chrome`, Linux only): the window has no title bar of
+//!   its own; the app's top bar moves it, and its corner has the buttons.
 
 use std::sync::{LazyLock, Mutex};
 
@@ -40,7 +44,11 @@ use dioxus::mobile as platform;
 
 use crate::Route;
 
+#[cfg(all(feature = "desktop", target_os = "linux"))]
+pub mod chrome;
 mod gate;
+#[cfg(feature = "desktop")]
+pub mod google;
 #[cfg(feature = "desktop")]
 pub mod window;
 
@@ -103,22 +111,25 @@ pub fn use_form_submit(action: &'static str) -> impl FnMut(FormEvent) {
     move |evt: FormEvent| {
         evt.prevent_default();
         let fields = evt.values();
-        let mut epoch = epoch;
-        spawn(async move {
-            let outcome = submit_form(action, fields).await;
-            if outcome.session_changed {
-                *epoch.write() += 1;
-            }
-            match outcome.redirect.as_deref().map(str::parse::<Route>) {
-                Some(Ok(route)) => {
-                    navigator().replace(route);
-                }
-                // Somewhere the app doesn't have (Google's sign-in, say):
-                // stay put rather than show a broken page.
-                Some(Err(_)) => eprintln!("sandhouse: {action} redirected outside the app"),
-                None => eprintln!("sandhouse: {action} failed"),
-            }
-        });
+        spawn(post_and_follow(action, fields, epoch));
+    }
+}
+
+/// What a `PostForm` does on submit, for forms of the app's own making too
+/// (`google`): post `fields`, then go where the server says.
+async fn post_and_follow(action: &str, fields: Vec<(String, FormValue)>, mut epoch: Signal<u64>) {
+    let outcome = submit_form(action, fields).await;
+    if outcome.session_changed {
+        *epoch.write() += 1;
+    }
+    match outcome.redirect.as_deref().map(str::parse::<Route>) {
+        Some(Ok(route)) => {
+            navigator().replace(route);
+        }
+        // Somewhere the app doesn't have: stay put rather than show a
+        // broken page.
+        Some(Err(_)) => eprintln!("sandhouse: {action} redirected outside the app"),
+        None => eprintln!("sandhouse: {action} failed"),
     }
 }
 

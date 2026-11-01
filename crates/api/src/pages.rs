@@ -11,11 +11,13 @@
 //! Wiki pages are read with what links to them (`wiki_page`), and pages in
 //! a public wiki by anyone (`public_wiki_page`).
 
+use chrono::NaiveDateTime;
 use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::{
-    page::{Page, PageHistory, RevisionView, Saved, TrashedPage},
+    page::{Page, PageHistory, PageVisibility, RevisionView, Saved, TrashedPage},
+    space::Visibility,
     wiki::WikiPageView,
 };
 
@@ -82,6 +84,48 @@ pub async fn rename_page(board: Uuid, page: Uuid, title: String) -> Result<(), H
     let title = title.trim();
     Page::validate(title, "").map_err(bad_request)?;
     db::pages::rename(&state.db, board, page, user.0.id, title).await.found_or("this page has been moved to the trash or deleted")
+}
+
+/// Gives the page an emoji for its icon, or (`None`) takes it away.
+#[post("/api/boards/{board}/pages/{page}/emoji", user: BoardUser, state: Extension<AppState>)]
+pub async fn set_page_emoji(board: Uuid, page: Uuid, emoji: Option<String>) -> Result<(), HttpError> {
+    Ok(actions::pages::set_emoji(&Actor::app(&state, &user), board, page, emoji.as_deref()).await?)
+}
+
+/// Who sees the page: its own limit, and who sees what it's in.
+#[get("/api/boards/{board}/pages/{page}/visibility", user: BoardUser, state: Extension<AppState>)]
+pub async fn page_visibility(board: Uuid, page: Uuid) -> Result<PageVisibility, HttpError> {
+    Ok(actions::pages::visibility(&Actor::app(&state, &user), board, page).await?)
+}
+
+/// Limits who sees the page (and the pages under it) to fewer than see
+/// what it's in, or (`None`) takes its limit away; answers the limit as
+/// saved (a list of people always has whoever chose them).
+#[post("/api/boards/{board}/pages/{page}/visibility", user: BoardUser, state: Extension<AppState>)]
+pub async fn set_page_visibility(board: Uuid, page: Uuid, to: Option<Visibility>) -> Result<Option<Visibility>, HttpError> {
+    Ok(actions::pages::set_visibility(&Actor::app(&state, &user), board, page, to).await?)
+}
+
+/// Makes the page a template (new pages can be made from it), or stops
+/// it being one.
+#[post("/api/boards/{board}/pages/{page}/template", user: BoardUser, state: Extension<AppState>)]
+pub async fn set_page_template(board: Uuid, page: Uuid, template: bool) -> Result<(), HttpError> {
+    Ok(actions::pages::set_template(&Actor::app(&state, &user), board, page, template).await?)
+}
+
+/// A new page from page `template`, with copies of the pages under it, in
+/// `space` under `parent` if given; returns its id. `at` is the maker's
+/// local time, for its `{{date}}` and `{{time}}` (see
+/// `models::page::TemplateFill`).
+#[post("/api/boards/{board}/templates/use", user: BoardUser, state: Extension<AppState>)]
+pub async fn create_page_from_template(
+    board: Uuid,
+    template: Uuid,
+    space: Uuid,
+    parent: Option<Uuid>,
+    at: Option<NaiveDateTime>,
+) -> Result<Uuid, HttpError> {
+    Ok(actions::pages::create_from_template(&Actor::app(&state, &user), board, template, space, parent, at).await?)
 }
 
 /// Copies the page, with every page under it, and returns the copy's id.
@@ -152,8 +196,8 @@ pub async fn restore_revision(board: Uuid, page: Uuid, revision: Uuid) -> Result
 pub async fn wiki_page(board: Uuid, page: Uuid) -> Result<WikiPageView, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Page(page), None).await?;
     let found = db::pages::find(&state.db, board, page).await.found_or("no such page")?;
-    let pages = db::pages::in_space(&state.db, found.space_id).await.or_internal()?;
-    let mut linked_from = db::pages::linked_from(&state.db, board, page).await.or_internal()?;
+    let pages = db::pages::in_space(&state.db, found.space_id, Some(user.0.id)).await.or_internal()?;
+    let mut linked_from = db::pages::linked_from(&state.db, board, page, Some(user.0.id)).await.or_internal()?;
     wiki::sort_by_reading(&pages, &mut linked_from);
     Ok(WikiPageView { page: found, pages, linked_from })
 }
@@ -164,12 +208,14 @@ pub async fn wiki_page(board: Uuid, page: Uuid) -> Result<WikiPageView, HttpErro
 pub async fn public_wiki_page(space: Uuid, page: Uuid) -> Result<WikiPageView, HttpError> {
     let wiki = db::spaces::public_wiki(&state.db, space).await.found_or("no such page")?;
     let found = db::pages::find(&state.db, wiki.space.board_id, page).await.or_internal()?;
-    let found = found.filter(|found| found.space_id == space && found.trashed_at.is_none());
+    // Its pages are those out of the trash without a limit (`PageLimit`).
+    let listed = wiki.pages.iter().any(|listed| listed.id == page);
+    let found = found.filter(|found| found.space_id == space && found.trashed_at.is_none() && listed);
     let mut found = found.or_not_found("no such page")?;
     // Readers outside the board don't need to know who wrote it.
     found.created_by = None;
     found.updated_by = None;
-    let mut linked_from = db::pages::linked_from(&state.db, wiki.space.board_id, page).await.or_internal()?;
+    let mut linked_from = db::pages::linked_from(&state.db, wiki.space.board_id, page, None).await.or_internal()?;
     wiki::sort_by_reading(&wiki.pages, &mut linked_from);
     Ok(WikiPageView { page: found, pages: wiki.pages, linked_from })
 }

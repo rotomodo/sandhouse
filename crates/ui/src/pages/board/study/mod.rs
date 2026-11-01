@@ -36,6 +36,7 @@ use crate::{
     Route,
     components::{
         EmptyState, ErrorLine, LoadError, Loading, NotHere, ago,
+        PageIcon,
         icon::{self, Icon},
         not_found, use_mutation,
     },
@@ -137,7 +138,7 @@ pub fn StudySpace(space: Space) -> Element {
                             class: "wk-row-link",
                             to: Route::PageView { id: board, page: page.id },
                             style: "padding-left: {20 + depth * INDENT_PX}px;",
-                            Icon { paths: icon::PAGE, size: 16 }
+                            PageIcon { emoji: page.emoji.clone() }
                             span { class: if page.title.is_empty() { "wk-row-title wk-untitled" } else { "wk-row-title" },
                                 "{page.display_title()}"
                             }

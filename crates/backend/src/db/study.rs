@@ -504,7 +504,7 @@ pub async fn card_image(db: &PgPool, id: Uuid, viewer: Option<Uuid>) -> sqlx::Re
                                AND d.trashed_at IS NULL AND (c.front LIKE $3 OR c.back LIKE $3))
                   OR EXISTS (SELECT 1 FROM board_pages p JOIN spaces s ON s.id = p.space_id
                              WHERE p.board_id = i.board_id AND s.is_public AND s.trashed_at IS NULL
-                               AND p.trashed_at IS NULL AND p.body LIKE $3)
+                               AND p.trashed_at IS NULL AND NOT page_limited(p.id) AND p.body LIKE $3)
                   OR EXISTS (SELECT 1 FROM presentations p JOIN spaces s ON s.id = p.space_id
                              WHERE p.board_id = i.board_id AND s.is_public AND s.trashed_at IS NULL
                                AND p.trashed_at IS NULL AND p.doc::text LIKE $3))"#,

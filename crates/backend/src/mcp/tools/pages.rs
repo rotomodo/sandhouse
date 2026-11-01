@@ -11,12 +11,38 @@ use crate::{
     actions::{self, Need},
     db::{self, spaces::Holder},
 };
-use models::{page::DiffKind, user::PublicUser};
+use models::{page::DiffKind, space::Visibility, user::PublicUser};
 
 /// At most this many revisions in `page_history`, newest first.
 const MAX_REVISIONS: usize = 200;
 
 pub(super) const TOOLS: &[Tool] = &[
+    Tool {
+        name: "set_page_visibility",
+        run: handler!(set_page_visibility),
+        title: "Change who sees a page",
+        description: "Limits who sees a page, and every page under it, to fewer than see what it's in (its space and the pages above it), or takes its limit away. \
+`limit` is `private` (only you; only whoever added the page can), `members` (the board members named in `members`, by username, and you; within a members-only space or page, only people already on that list), \
+`board` (everyone on the board but not the public: only in a public wiki), or `none` to see it as what it's in does. Only levels below what's above it are allowed (nothing, under a page or space only one person sees). \
+Takes edit access, and having added the page or the Manage spaces permission (Publish spaces will do for `board` and back). read_page's `limit` shows the current one.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "page_id": uuid("The page."),
+                    "limit": { "type": "string", "enum": ["none", "private", "members", "board"] },
+                    "members": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "For `members`: the usernames of the board members who may see it (you're always among them).",
+                    },
+                }),
+                &["board_id", "page_id", "limit"],
+            )
+        },
+    },
     Tool {
         name: "duplicate_page",
         run: handler!(duplicate_page),
@@ -317,5 +343,43 @@ async fn read_revision(ctx: &Ctx<'_>, args: RevisionArgs) -> ToolResult {
 
 async fn restore_revision(ctx: &Ctx<'_>, args: RevisionArgs) -> ToolResult {
     actions::pages::restore_revision(&ctx.actor, args.board_id, args.page_id, args.revision_id).await?;
+    page_now(ctx, args.board_id, args.page_id).await
+}
+
+#[derive(Deserialize)]
+struct SetPageVisibility {
+    board_id: Uuid,
+    page_id: Uuid,
+    limit: String,
+    #[serde(default)]
+    members: Vec<String>,
+}
+
+async fn set_page_visibility(ctx: &Ctx<'_>, args: SetPageVisibility) -> ToolResult {
+    let to = match args.limit.as_str() {
+        "none" => None,
+        "private" => Some(Visibility::Private),
+        "board" => Some(Visibility::Board),
+        "members" => {
+            if args.members.len() > Visibility::MAX_MEMBERS {
+                return refused(format!("at most {} members", Visibility::MAX_MEMBERS));
+            }
+            let on_board = db::boards::settings(&ctx.state.db, args.board_id)
+                .await?
+                .map(|settings| settings.members)
+                .unwrap_or_default();
+            let mut members = Vec::new();
+            for name in &args.members {
+                let name = name.trim().trim_start_matches('@');
+                match on_board.iter().find(|member| member.user.username.as_deref().is_some_and(|it| it.eq_ignore_ascii_case(name))) {
+                    Some(member) => members.push(member.user.id),
+                    None => return refused(format!("{name} isn't a member of this board")),
+                }
+            }
+            Some(Visibility::Members(members))
+        }
+        _ => return refused("`limit` is one of none, private, members or board"),
+    };
+    actions::pages::set_visibility(&ctx.actor, args.board_id, args.page_id, to).await?;
     page_now(ctx, args.board_id, args.page_id).await
 }

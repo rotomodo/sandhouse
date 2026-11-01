@@ -19,7 +19,8 @@ pub struct Public {
     /// link, but aren't worth sending people to.
     pub posts: Vec<(Uuid, PostKind, DateTime<Utc>)>,
     /// Pages of public wikis and notes of public study spaces, as `(space,
-    /// page, updated)`; neither in the trash.
+    /// page, updated)`; neither in the trash, nor kept off the public site
+    /// by a limit (`PageLimit`).
     pub wiki_pages: Vec<(Uuid, Uuid, DateTime<Utc>)>,
     /// Diagrams, presentations and decks in public spaces, out of the trash.
     pub items: Vec<(ItemKind, Uuid, DateTime<Utc>)>,
@@ -52,6 +53,7 @@ pub async fn public(db: &PgPool) -> sqlx::Result<Public> {
         r#"SELECT p.space_id AS "space_id!", p.id, p.updated_at
            FROM board_pages p JOIN spaces s ON s.id = p.space_id
            WHERE s.kind IN ('wiki', 'study') AND s.is_public AND s.trashed_at IS NULL AND p.trashed_at IS NULL
+             AND NOT page_limited(p.id)
            ORDER BY p.updated_at DESC LIMIT $1"#,
         MOST,
     )

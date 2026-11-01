@@ -17,7 +17,7 @@
 //! moved or deleted, sorting, a checkbox column) are `table::TableOp`s,
 //! done here on the table's Markdown (`table_op`), which goes back.
 //!
-//! Its menus (`/` commands, emoji, the link picker, formatting) are
+//! Its menus (`/` commands, emoji, the link and template pickers, formatting) are
 //! worked out here (`menus`) for the editor to show and make. `/image` uploads the file picked here, and
 //! the editor puts the picture in where the command was.
 
@@ -31,6 +31,7 @@ use super::{
     PLACEHOLDER, emoji,
     format::Format,
     table::{TABLE_OPS, Table, TableOp},
+    templates::TemplateSource,
 };
 use crate::{
     components::{
@@ -46,7 +47,8 @@ const BRIDGE: &str = include_str!("cm_bridge.js");
 // `dx serve` copies this folder when it builds the app, not when what's in
 // it changes: after `npm run build` in `crates/ui/js`, it serves the new
 // bundle from its next rebuild (a change to Rust code, or a restart).
-const MODULES: Asset = asset!("/assets/markdown", AssetOptions::folder());
+// Pages being read load its `reader.js` too (`markdown::watch_code_blocks`).
+pub(crate) const MODULES: Asset = asset!("/assets/markdown", AssetOptions::folder());
 /// How long typing in the link picker pauses before it searches, in
 /// milliseconds; and the longest search it keeps open for.
 const LINK_SEARCH_MS: u32 = 150;
@@ -193,7 +195,8 @@ pub(super) fn CodeEditor(
     // search they're for.
     let links = try_use_context::<LinkSource>().filter(LinkSource::can_link);
     let pictures = try_use_context::<PictureTarget>();
-    let offers = Offers { links: links.is_some(), pictures: pictures.is_some() };
+    let templates = try_use_context::<TemplateSource>();
+    let offers = Offers { links: links.is_some(), pictures: pictures.is_some(), templates: templates.is_some() };
     let mut targets = use_signal(Vec::<LinkTarget>::new);
     let mut searching = use_signal(|| 0u64);
     let mut uploading = use_signal(|| false);
@@ -253,6 +256,10 @@ pub(super) fn CodeEditor(
                                 Kind::Slash => menus::command_menu(&place, offers),
                                 Kind::Emoji => menus::emoji_menu(place.query()),
                                 Kind::Format => menus::format_menu(place.cell),
+                                Kind::Template => match templates {
+                                    Some(templates) => menus::template_menu(&templates.find(place.query())),
+                                    None => continue,
+                                },
                                 Kind::Link | Kind::Embed => {
                                     // Looked for once typing pauses; only
                                     // the latest search answers.
@@ -295,6 +302,26 @@ pub(super) fn CodeEditor(
                                 }
                                 Kind::Format => {
                                     menus::formats(place.cell).get(index).map(|f| menus::format_edit_at(&place, *f))
+                                }
+                                // Its text is fetched first: the edit's
+                                // sent once it's here.
+                                Kind::Template => {
+                                    let choice = templates.and_then(|t| t.find(place.query()).get(index).cloned());
+                                    let (Some(templates), Some(choice)) = (templates, choice) else {
+                                        let _ = eval.send(ToJs::Edit { seq, edit: None });
+                                        continue;
+                                    };
+                                    spawn(async move {
+                                        let edit = match templates.text(choice.id).await {
+                                            Ok(body) => Some(menus::template_edit(&place, &body)),
+                                            Err(err) => {
+                                                picture_error.set(Some(format!("Couldn't use that template: {err}")));
+                                                None
+                                            }
+                                        };
+                                        let _ = eval.send(ToJs::Edit { seq, edit });
+                                    });
+                                    continue;
                                 }
                                 Kind::Link | Kind::Embed => {
                                     let target = targets.peek().get(index).cloned();

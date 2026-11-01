@@ -245,6 +245,15 @@ pub const CHECK: &[&str] = &["M4.5 10.5 8 14l7.5-8"];
 pub const DOTS: &[&str] = &["M5 10h.01", "M10 10h.01", "M15 10h.01"];
 
 /// Two overlapping sheets: duplicate.
+/// A page with a stamp in its corner: a template, or one made from it.
+pub const TEMPLATE: &[&str] = &[
+    "M12 17.5H5.5A1.5 1.5 0 0 1 4 16V4a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 16 4v6",
+    "M7 6.5h6",
+    "M7 9.5h4",
+    "M13 13v5",
+    "M10.5 15.5h5",
+];
+
 pub const COPY: &[&str] = &[
     "M7.5 7.5h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z",
     "M4.5 12.5h-.5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h7.5a1 1 0 0 1 1 1v.5",

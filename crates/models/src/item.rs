@@ -188,6 +188,57 @@ impl Audience {
     pub fn loses(&self, was: &Audience, now: &Audience) -> bool {
         self.can_reference(was) && !self.can_reference(now)
     }
+
+    /// The audience of a page in a space seen by `self`, given the limits
+    /// on it and the pages above it (`page::PageLimit`), as the database
+    /// sums them up: whether there are any (`limited`), the one person
+    /// they limit it to (`owner`: the nil id if two limit it to different
+    /// people) and who's on every list (`members`). Never wider than
+    /// `self`; nobody at all is chosen members with none chosen. `of_page`
+    /// first takes a public space's page down to its board.
+    fn narrowed(self, limited: bool, owner: Option<Uuid>, members: Option<Vec<Uuid>>) -> Audience {
+        if !limited {
+            return self;
+        }
+        let board = match &self {
+            Audience::Public => None,
+            Audience::Board(board) | Audience::Members { board, .. } | Audience::Private { board, .. } => Some(*board),
+        };
+        let Some(board) = board else {
+            return self;
+        };
+        let nobody = || Audience::Members { board, members: Vec::new() };
+        let mut audience = self;
+        if let Some(owner) = owner {
+            audience = match audience {
+                _ if owner.is_nil() => nobody(),
+                Audience::Public | Audience::Board(_) => Audience::Private { board, owner },
+                Audience::Members { members, .. } if members.binary_search(&owner).is_ok() => {
+                    Audience::Private { board, owner }
+                }
+                Audience::Private { owner: theirs, .. } if theirs == owner => Audience::Private { board, owner },
+                Audience::Members { .. } | Audience::Private { .. } => nobody(),
+            };
+        }
+        if let Some(listed) = members {
+            audience = match audience {
+                Audience::Public | Audience::Board(_) => Audience::members(board, listed),
+                Audience::Members { members, .. } => {
+                    Audience::members(board, members.into_iter().filter(|member| listed.contains(member)).collect())
+                }
+                Audience::Private { owner, .. } if listed.contains(&owner) => Audience::Private { board, owner },
+                Audience::Private { .. } => nobody(),
+            };
+        }
+        audience
+    }
+
+    /// `narrowed`, for a page of a space on `board` seen by `self`: a public
+    /// space's page with any limit is its board's members' at most.
+    pub fn of_page(self, board: Uuid, limited: bool, owner: Option<Uuid>, members: Option<Vec<Uuid>>) -> Audience {
+        let start = if limited && self == Audience::Public { Audience::Board(board) } else { self };
+        start.narrowed(limited, owner, members)
+    }
 }
 
 /// An item a link may go to, with what it takes to show the link: its
@@ -457,5 +508,32 @@ mod tests {
             Audience::of_space(board, false, None, Some(vec![ray, fred, ray])),
             Audience::Members { board, members: vec![fred, ray] },
         );
+    }
+
+    #[test]
+    fn page_limits_narrow_who_sees_a_page() {
+        let board = Uuid::from_u128(1);
+        let (ada, bo, cy) = (Uuid::from_u128(10), Uuid::from_u128(11), Uuid::from_u128(12));
+        // No limits: the space's.
+        assert_eq!(Audience::Public.of_page(board, false, None, None), Audience::Public);
+        // Any limit takes a public wiki's page off the public site.
+        assert_eq!(Audience::Public.of_page(board, true, None, None), Audience::Board(board));
+        assert_eq!(Audience::Board(board).of_page(board, true, Some(ada), None), Audience::Private { board, owner: ada });
+        assert_eq!(
+            Audience::Board(board).of_page(board, true, None, Some(vec![bo, ada])),
+            Audience::members(board, vec![ada, bo])
+        );
+        // Within chosen members: those on both lists.
+        let space = Audience::members(board, vec![ada, bo]);
+        assert_eq!(space.clone().of_page(board, true, None, Some(vec![bo, cy])), Audience::members(board, vec![bo]));
+        // Limited to someone the space hides it from: nobody.
+        let nobody = Audience::members(board, Vec::new());
+        assert_eq!(space.clone().of_page(board, true, Some(cy), None), nobody);
+        assert_eq!(space.of_page(board, true, Some(Uuid::nil()), None), nobody);
+        let mine = Audience::Private { board, owner: ada };
+        assert_eq!(mine.clone().of_page(board, true, Some(ada), Some(vec![ada, bo])), mine);
+        assert_eq!(mine.of_page(board, true, None, Some(vec![bo])), nobody);
+        // Nobody may be linked to from anything that somebody sees.
+        assert!(!Audience::Board(board).can_reference(&nobody));
     }
 }

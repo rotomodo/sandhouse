@@ -24,12 +24,15 @@ import {
   Transaction,
 } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, drawSelection, keymap, placeholder } from "@codemirror/view";
-import { Language, syntaxTree } from "@codemirror/language";
+import { Language, ParseContext, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { parseCode } from "@lezer/markdown";
+import { classHighlighter } from "@lezer/highlight";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
 import { diffChanges, normalizeNewlines } from "../shared/text.js";
 import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
 import { createMenus, docTarget, isLiteralAt } from "./menu.js";
+import { findLanguage } from "./code.js";
 
 // ---------------------------------------------------------------- language
 
@@ -106,13 +109,23 @@ const WikiSyntax = {
   ],
 };
 
+// A code block's language, from its fence (```python): parsed inside it,
+// for highlighting. Each one's fetched the first time it's needed
+// (code.js), and the block parsed again once it's come, as
+// `@codemirror/lang-markdown` does.
+function codeParser(info) {
+  const desc = findLanguage(info);
+  if (!desc) return null;
+  return desc.support ? desc.support.language.parser : ParseContext.getSkippingParser(desc.load());
+}
+
 // GFM (tables, strikethrough, task lists) and the above, without
 // `markdown()`'s HTML, CSS and JavaScript for embedded HTML, which pages
 // don't need. Its language data stays markdownLanguage's, so the Markdown
 // commands (Enter carrying a list on) know it.
 const language = new Language(
   markdownLanguage.data,
-  markdownLanguage.parser.configure([MathSyntax, WikiSyntax]),
+  markdownLanguage.parser.configure([MathSyntax, WikiSyntax, parseCode({ codeParser })]),
   [],
   "markdown",
 );
@@ -202,6 +215,57 @@ class RenderedWidget extends WidgetType {
       }
       const at = view.posAtDOM(el);
       view.dispatch({ selection: { anchor: Math.min(at + 1, view.state.doc.length) } });
+      view.focus();
+    });
+    return el;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+// A Mermaid diagram, drawn (mermaid.js, loaded the first time one shows),
+// in place of its code block; or, if it can't be, its code and why.
+// Clicking it puts the cursor in it, which shows the code to change.
+let mermaid = null;
+let mermaidLoading = null;
+function loadMermaid(store) {
+  if (!mermaidLoading) {
+    mermaidLoading = import("./mermaid.js").then((mod) => {
+      mermaid = mod;
+    });
+  }
+  mermaidLoading.then(() => store.redraw?.()).catch(() => {});
+}
+
+class MermaidWidget extends WidgetType {
+  constructor(src) {
+    super();
+    this.src = src;
+  }
+  eq(other) {
+    return other.src === this.src;
+  }
+  toDOM(view) {
+    const el = document.createElement("div");
+    el.className = "cm-md-render cm-md-render-block md-mermaid";
+    const { svg, error } = mermaid.drawMermaid(this.src);
+    if (svg) {
+      // Cleaned by mermaid.js: nothing in it runs or loads anything.
+      el.innerHTML = svg;
+    } else {
+      const pre = document.createElement("pre");
+      pre.className = "cm-md-mermaid-source";
+      pre.textContent = this.src;
+      const why = document.createElement("div");
+      why.className = "md-mermaid-failed";
+      why.textContent = error;
+      el.append(pre, why);
+    }
+    el.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      const at = view.posAtDOM(el);
+      view.dispatch({ selection: { anchor: Math.min(at, view.state.doc.length) } });
       view.focus();
     });
     return el;
@@ -388,10 +452,13 @@ function decorate(state, store) {
         else ranges.push(mark("cm-md-listmark").range(node.from, node.to));
         return;
       }
+      if (name === "FencedCode" && mermaidBlock(node.node, doc, at, replace, store)) return false;
       if (name === "FencedCode" || name === "CodeBlock") {
         eachLine(node.from, node.to, line("cm-md-codeblock"));
         return;
       }
+      // The code itself: its own language's tree, highlighted as it is.
+      if (name === "CodeText") return false;
       if (name === "CodeInfo") {
         ranges.push(DIM.range(node.from, node.to));
         return;
@@ -415,6 +482,23 @@ function decorate(state, store) {
     },
   });
   return Decoration.set(ranges, true);
+}
+
+// A ```mermaid block, not nested in anything and the cursor not in it:
+// drawn, once mermaid.js is here (it's sent for until then).
+function mermaidBlock(block, doc, at, replace, store) {
+  const info = block.getChild("CodeInfo");
+  if (!info || !/^mermaid$/i.test(doc.sliceString(info.from, info.to))) return false;
+  const first = doc.lineAt(block.from);
+  const last = doc.lineAt(block.to);
+  if (block.from !== first.from || block.to !== last.to || at.onLines(block.from, block.to)) return false;
+  if (!mermaid) {
+    loadMermaid(store);
+    return false;
+  }
+  const code = block.getChild("CodeText");
+  const src = code ? doc.sliceString(code.from, code.to) : "";
+  return replace(first.from, last.to, Decoration.replace({ widget: new MermaidWidget(src), block: true }));
 }
 
 // A table right under a list item or a quote, no blank line between: the
@@ -732,9 +816,11 @@ export function mountMarkdown(parent, options = {}) {
     return true;
   };
   const redraw = () => {
+    if (destroyed) return;
     store.version++;
     if (view) view.dispatch({ effects: refresh.of(null) });
   };
+  store.redraw = redraw;
   // From the line next to a grid, the arrow keys go into it.
   const intoGrid = (down) => (v) => {
     const { state } = v;
@@ -777,6 +863,9 @@ export function mountMarkdown(parent, options = {}) {
       drawSelection(),
       EditorView.lineWrapping,
       language,
+      // Code blocks' highlighting: tok-* classes, coloured by the app
+      // (markdown.css) as on a page being read.
+      syntaxHighlighting(classHighlighter),
       focused,
       EditorView.focusChangeEffect.of((_, focusing) => setFocus.of(focusing)),
       previewField(store),

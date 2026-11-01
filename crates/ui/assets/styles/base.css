@@ -43,6 +43,16 @@
   --on-accent:    light-dark(oklch(1 0 0), oklch(0.9851 0 0));
   --ok:           light-dark(oklch(0.4965 0.1172 149.18), oklch(0.7785 0.1398 151.07));
   --down:         light-dark(oklch(0.4754 0.1647 28.98), oklch(0.791 0.0874 23.59));
+  /* Code blocks' highlighting (GitHub's colours), in the editor and on
+     pages being read: the tok-* classes in markdown.css and editor.css. */
+  --code-keyword:  light-dark(oklch(0.5517 0.2051 24.53), oklch(0.7345 0.1626 25.78));
+  --code-string:   light-dark(oklch(0.321 0.1084 259.11), oklch(0.856 0.0768 244.09));
+  --code-comment:  light-dark(oklch(0.5651 0.0189 250.97), oklch(0.6625 0.0181 250.92));
+  --code-number:   light-dark(oklch(0.4509 0.1641 258.18), oklch(0.7857 0.1153 246.66));
+  --code-function: light-dark(oklch(0.5631 0.2069 294.97), oklch(0.8005 0.1275 305.86));
+  --code-type:     light-dark(oklch(0.4657 0.1371 43.35), oklch(0.7991 0.1412 60.1));
+  --code-tag:      light-dark(oklch(0.4391 0.1179 148.07), oklch(0.8416 0.1641 145.75));
+  --code-deleted:  light-dark(oklch(0.387 0.1507 20.77), oklch(0.8014 0.1134 25.81));
   /* Behind other sites' icons: light in both themes, since most favicons
      are drawn for a white page. */
   --icon-tile:    light-dark(oklch(1 0 0), oklch(0.9235 0.0017 230.69));

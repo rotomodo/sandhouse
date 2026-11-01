@@ -38,6 +38,7 @@ mod link_sites;
 mod meetings;
 mod oauth;
 mod page_docs;
+mod page_visibility;
 mod pages;
 mod people;
 mod password_resets;

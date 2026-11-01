@@ -36,7 +36,7 @@ pub async fn study_space(board: Uuid, space: Uuid) -> Result<StudySpace, HttpErr
     let live = found.is_some_and(|(found, trashed_at)| found.kind == SpaceKind::Study && trashed_at.is_none());
     live.or_not_found("no such study space, or it's in the trash")?;
     let decks = db::study::decks(&state.db, board, space, user.0.id).await.or_internal()?;
-    let notes = db::pages::in_space(&state.db, space).await.or_internal()?;
+    let notes = db::pages::in_space(&state.db, space, Some(user.0.id)).await.or_internal()?;
     Ok(StudySpace { decks, notes })
 }
 

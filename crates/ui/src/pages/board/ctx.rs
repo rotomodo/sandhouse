@@ -4,10 +4,11 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{channel_dialog::PeopleFor, work_items::ItemsCtx};
+use super::{channel_dialog::PeopleFor, templates::TemplateFor, work_items::ItemsCtx};
 use models::{
     board::{Access, Board, BoardNav, Permission},
     channel::Channel,
+    page::PageSummary,
     space::{Space, Visibility},
     work_item::WorkItemState,
 };
@@ -42,6 +43,12 @@ pub(crate) struct BoardCtx {
     /// What the channel dialog is for, and how many times it's been opened
     /// (`channel_dialog::open`).
     pub people: Signal<(u64, Option<PeopleFor>)>,
+    /// Where the template dialog's new page goes, and how many times it's
+    /// been opened (`templates::open`).
+    pub template: Signal<(u64, Option<TemplateFor>)>,
+    /// The page the page visibility dialog is about, and how many times
+    /// it's been opened (`visibility::open_page`).
+    pub page_visibility: Signal<(u64, Option<PageSummary>)>,
 }
 
 /// Something being dragged around the board.

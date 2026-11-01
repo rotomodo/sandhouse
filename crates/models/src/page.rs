@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::user::PublicUser;
+use super::{space::Visibility, user::PublicUser};
 
 /// A page as the board's page tree shows it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -17,6 +17,15 @@ pub struct PageSummary {
     /// The page it sits under, in the same space; `None` at the top.
     pub parent_id: Option<Uuid>,
     pub title: String,
+    /// Shown in place of the page icon (`Page::emoji`).
+    #[serde(default)]
+    pub emoji: Option<String>,
+    /// New pages can be made from it (`Page::is_template`).
+    #[serde(default)]
+    pub is_template: bool,
+    /// Its own limit on who sees it, if it has one (`Page::limit`).
+    #[serde(default)]
+    pub limit: Option<PageLimit>,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -33,6 +42,22 @@ pub struct Page {
     pub space_id: Uuid,
     pub parent_id: Option<Uuid>,
     pub title: String,
+    /// Its icon, before the title and wherever it's listed, in place of the
+    /// page icon; checked as a space's is (`space::clean_emoji`). Not part
+    /// of its text: setting it moves neither `version` nor `updated_at`.
+    #[serde(default)]
+    pub emoji: Option<String>,
+    /// A template: new pages can be made from it, copies of it and the
+    /// pages under it with its placeholders filled in (`TemplateFill`),
+    /// and `/template` puts its text in a page. Like the icon, not part of
+    /// its text.
+    #[serde(default)]
+    pub is_template: bool,
+    /// Its own limit on who sees it, narrower than its space and the pages
+    /// above it; `None` for none: it's seen as the page above it is (see
+    /// `PageLimit`). Pages under it are limited by it too.
+    #[serde(default)]
+    pub limit: Option<PageLimit>,
     /// Markdown.
     pub body: String,
     /// `None` if they've since deleted their account.
@@ -47,6 +72,93 @@ pub struct Page {
     /// Defaults for servers from before there were versions.
     #[serde(default)]
     pub version: i32,
+}
+
+/// A page's own limit on who sees it, which the pages under it share:
+/// always fewer than see what's above it (its space, and the pages it's
+/// in). In a public wiki, `Board` keeps it off the public site; `Members`
+/// is chosen people; `Private` only whoever limited it. Who may see a
+/// page is everyone who sees its space and passes every limit above it
+/// (the database's `page_visible`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "page_limit", rename_all = "lowercase"))]
+pub enum PageLimit {
+    Private,
+    Members,
+    Board,
+}
+
+impl PageLimit {
+    /// The level it stands for (with nobody chosen, for `Members`).
+    pub fn level(self) -> Visibility {
+        match self {
+            PageLimit::Private => Visibility::Private,
+            PageLimit::Members => Visibility::Members(Vec::new()),
+            PageLimit::Board => Visibility::Board,
+        }
+    }
+
+    /// What the page's badge and menus call it.
+    pub fn label(self) -> &'static str {
+        match self {
+            PageLimit::Private => "Only you",
+            PageLimit::Members => "Chosen people",
+            PageLimit::Board => "Board members only",
+        }
+    }
+}
+
+/// Who sees a page, for its visibility settings: its own limit, and who
+/// sees what's above it, which a limit can only narrow.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PageVisibility {
+    /// Its own limit (`Members` with its list); `None` for none.
+    pub own: Option<Visibility>,
+    /// Who sees what's above it: its space, narrowed by every limit on the
+    /// pages it's in (`narrowed`).
+    pub above: Visibility,
+    /// Who added it, if they still have an account: only they may limit
+    /// it to themselves.
+    pub created_by: Option<Uuid>,
+}
+
+impl PageVisibility {
+    /// The limits the page may have, fewest who see it first: the levels
+    /// below `above` (`limits_below`).
+    pub fn choices(&self) -> Vec<Visibility> {
+        limits_below(&self.above)
+    }
+}
+
+/// The limits a page may have under something seen by `above`: every level
+/// below it. Under a public wiki, the board's members (off the public
+/// site), chosen people or only you; under the board, chosen people or only
+/// you; under chosen people, fewer of them or only you; under only one
+/// person, nothing.
+pub fn limits_below(above: &Visibility) -> Vec<Visibility> {
+    match above {
+        Visibility::Public => vec![Visibility::Private, Visibility::Members(Vec::new()), Visibility::Board],
+        Visibility::Board | Visibility::Members(_) => vec![Visibility::Private, Visibility::Members(Vec::new())],
+        Visibility::Private => Vec::new(),
+    }
+}
+
+/// Who sees something seen by `outer`, limited by `limit` too: the fewer
+/// of the two. Chosen people within chosen people are those on both lists.
+pub fn narrowed(outer: &Visibility, limit: &Visibility) -> Visibility {
+    match (outer, limit) {
+        (Visibility::Private, _) | (_, Visibility::Private) => Visibility::Private,
+        (Visibility::Members(ours), Visibility::Members(theirs)) => {
+            let mut both: Vec<Uuid> = ours.iter().copied().filter(|member| theirs.contains(member)).collect();
+            both.sort_unstable();
+            both.dedup();
+            Visibility::Members(both)
+        }
+        (Visibility::Members(list), _) | (_, Visibility::Members(list)) => Visibility::Members(list.clone()),
+        (Visibility::Board, _) | (_, Visibility::Board) => Visibility::Board,
+        (Visibility::Public, Visibility::Public) => Visibility::Public,
+    }
 }
 
 /// What came of saving a page over the version it started from.
@@ -95,6 +207,8 @@ pub struct TrashedPage {
     pub id: Uuid,
     pub space_id: Uuid,
     pub title: String,
+    #[serde(default)]
+    pub emoji: Option<String>,
     pub trashed_at: DateTime<Utc>,
     /// `None` if they've since deleted their account.
     pub trashed_by: Option<PublicUser>,
@@ -105,6 +219,62 @@ pub struct TrashedPage {
 impl TrashedPage {
     pub fn display_title(&self) -> &str {
         display_title(&self.title)
+    }
+}
+
+/// What a template's placeholders become in a page made from it: `{{date}}`
+/// (`2026-11-01`), `{{time}}` (`14:05`), both the maker's own where the app
+/// knows it (the server's, in UTC, otherwise), and `{{me}}` (their name).
+/// Anything else in braces is left as it is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TemplateFill {
+    pub date: String,
+    pub time: String,
+    pub me: String,
+}
+
+impl TemplateFill {
+    /// For `at`, local or not, by `me`.
+    pub fn at(at: chrono::NaiveDateTime, me: &str) -> Self {
+        TemplateFill { date: at.format("%Y-%m-%d").to_string(), time: at.format("%H:%M").to_string(), me: me.to_owned() }
+    }
+
+    /// `text` with its placeholders filled in (spaces inside the braces
+    /// allowed, any case: `{{ Date }}`).
+    pub fn fill(&self, text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(open) = rest.find("{{") {
+            out.push_str(&rest[..open]);
+            let after = &rest[open + 2..];
+            let value = after.find("}}").and_then(|close| {
+                let name = after[..close].trim().to_ascii_lowercase();
+                let value = match name.as_str() {
+                    "date" => &self.date,
+                    "time" => &self.time,
+                    "me" => &self.me,
+                    _ => return None,
+                };
+                Some((value, close))
+            });
+            match value {
+                Some((value, close)) => {
+                    out.push_str(value);
+                    rest = &after[close + 2..];
+                }
+                None => {
+                    out.push_str("{{");
+                    rest = after;
+                }
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+
+    /// A title made from a template's, filled in and cut to fit.
+    pub fn title(&self, title: &str) -> String {
+        self.fill(title).trim().chars().take(Page::MAX_TITLE).collect::<String>().trim_end().to_owned()
     }
 }
 
@@ -212,6 +382,30 @@ pub fn line_diff(old: &str, new: &str) -> Vec<DiffLine> {
 mod tests {
     use super::*;
 
+    fn fill() -> TemplateFill {
+        let at = chrono::NaiveDate::from_ymd_opt(2026, 11, 1).unwrap().and_hms_opt(9, 5, 0).unwrap();
+        TemplateFill::at(at, "ada")
+    }
+
+    #[test]
+    fn templates_placeholders_fill_in() {
+        let fill = fill();
+        assert_eq!(fill.fill("Notes {{date}} at {{time}} by {{me}}"), "Notes 2026-11-01 at 09:05 by ada");
+        assert_eq!(fill.fill("{{ Date }}/{{ME}}"), "2026-11-01/ada");
+        // Anything else in braces stays as written.
+        assert_eq!(fill.fill("{{name}} {{date"), "{{name}} {{date");
+        assert_eq!(fill.fill("{{{{date}}}}"), "{{2026-11-01}}");
+        assert_eq!(fill.fill("no placeholders, ünïcode"), "no placeholders, ünïcode");
+    }
+
+    #[test]
+    fn template_titles_fit() {
+        let fill = fill();
+        assert_eq!(fill.title("  Standup {{date}} "), "Standup 2026-11-01");
+        let long = "x".repeat(Page::MAX_TITLE) + "{{date}}";
+        assert_eq!(fill.title(&long).chars().count(), Page::MAX_TITLE);
+    }
+
     #[test]
     fn untitled_pages_say_so() {
         assert_eq!(display_title(""), "Untitled");
@@ -250,5 +444,23 @@ mod tests {
         assert_eq!(long.chars().count(), Page::MAX_TITLE);
         assert!(long.ends_with(" (copy)"));
         assert!(Page::validate(&long, "").is_ok());
+    }
+
+    #[test]
+    fn page_limits_are_the_levels_below_whats_above() {
+        let (ada, bo, cy) = (Uuid::from_u128(10), Uuid::from_u128(11), Uuid::from_u128(12));
+        assert_eq!(limits_below(&Visibility::Public).len(), 3);
+        assert!(!limits_below(&Visibility::Board).contains(&Visibility::Board));
+        assert_eq!(limits_below(&Visibility::Members(vec![ada])).len(), 2);
+        // Nothing below only one person.
+        assert!(limits_below(&Visibility::Private).is_empty());
+        assert_eq!(narrowed(&Visibility::Public, &Visibility::Board), Visibility::Board);
+        assert_eq!(narrowed(&Visibility::Board, &Visibility::Members(vec![bo, ada])), Visibility::Members(vec![bo, ada]));
+        assert_eq!(
+            narrowed(&Visibility::Members(vec![ada, bo]), &Visibility::Members(vec![cy, bo])),
+            Visibility::Members(vec![bo])
+        );
+        assert_eq!(narrowed(&Visibility::Members(vec![ada]), &Visibility::Private), Visibility::Private);
+        assert_eq!(narrowed(&Visibility::Private, &Visibility::Board), Visibility::Private);
     }
 }

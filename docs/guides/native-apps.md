@@ -228,41 +228,83 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   first launch opens at 1280×840.
 - **Links out of the app** (`http(s)`, `mailto:`) open in the system's
   browser: Dioxus does that itself.
+- **No menu in the window** (Windows, Linux): Dioxus's default Window and
+  Edit menu is turned off (`window::config`); the web view handles copy,
+  paste and undo itself. The Mac keeps it, as the system's menu bar (Quit,
+  Copy, Paste).
+- **No title bar on Linux** (`chrome`): on Wayland tao would add a GTK
+  header bar above the app, so the window has no decorations and the
+  app's top bar stands in. Dragging it (anywhere but its buttons and
+  links) or the rail's corner moves the window, and so does the empty
+  page on screens with no bar (sign-in, the gate's); double-clicking
+  maximizes. The window buttons sit in the top right corner, the ones
+  GTK's `gtk-decoration-layout` names (GNOME: just close), and the bars
+  at the window's top leave room for them (`--window-controls-w` in
+  `native.css`). A new bar that can sit at the very top of the window
+  needs adding to both: the drag selectors in `chrome.rs` and the padding
+  rule in `native.css`. tao resizes the window from its edges.
 
 ## Google and Apple sign-in
 
-Not built yet. The plan:
+All end the same way as password sign-in: the server makes a normal
+session and the app keeps its token in the credential store (see above).
+What differs is how the app proves who the person is.
 
-Both end the same way as password sign-in: the server makes a normal
-session and the app keeps its token in the Keychain (see above). What's
-new is how the app proves who the person is. Both use Apple's
-AuthenticationServices framework, called from Rust through the
-`objc2-authentication-services` crate, so no Swift is needed.
+### Google on the desktop: the system's browser
 
-### Google: the system sign-in sheet
+Built (`ui::native::google`, `backend::auth::app_sign_in`, whose module
+comment has the whole flow). Google refuses sign-in in a web view, so
+"Continue with Google" opens the system's browser, RFC 8252 style:
+
+1. The app listens on a free port on 127.0.0.1, makes a PKCE verifier and
+   a state, and opens `/api/auth/google/app?port=…&state=…&challenge=…`.
+   That starts the usual Google flow; the flow cookie also carries the
+   port, state and challenge.
+2. Back at `/api/auth/google/callback`, the browser isn't signed in.
+   It's redirected to `http://127.0.0.1:<port>/?state=…&code=…`, where
+   the app answers with a "you can close this tab" page. Cancelling on
+   Google's page, or a suspended account, sends `error=…` instead, so the
+   app stops waiting.
+3. The app posts the code and its verifier to
+   `/api/auth/google/app/finish`, a form like the others (`PostForm`'s
+   path), which sets the session cookie and redirects.
+
+The code isn't stored: it's sealed with the cookie key (`COOKIE_KEY`):
+who, the challenge, and two minutes. So it could be traded twice in that
+time, but only with the verifier, which never leaves the app. Google sees
+the server's existing web client, so nothing changes in Google's console.
+
+The app waits ten minutes; clicking again starts over. Leaving the sign-in
+page stops it.
+
+### Apple platforms
+
+Not built yet. The plan: both use Apple's AuthenticationServices
+framework, called from Rust through the `objc2-authentication-services`
+crate, so no Swift is needed. The Mac app could use the desktop's flow
+above as it is; the sheet is nicer.
+
+### Google on iOS: the system sign-in sheet
 
 Google refuses sign-in inside an app's web view, so the app opens
 Google's page in `ASWebAuthenticationSession`, the system sheet that
 shares Safari's cookies and that Google allows.
 
-1. The app makes a random secret (a PKCE verifier) and opens
-   `/api/auth/google/login?app=<challenge>` in the sheet. The existing
-   route runs as now; the flow cookie also records `app` and the
-   challenge.
-2. Google redirects back to `/api/auth/google/callback` as now. For an app
-   sign-in, the server doesn't set a cookie. It stores a one-time code
-   (good for a minute, tied to the user and the challenge) and redirects
-   to `https://sandhouse.app/app/signed-in?code=…`.
+The desktop's flow, with a different way back:
+
+1. The app opens `/api/auth/google/app` in the sheet, as the desktop
+   does, but with no port.
+2. The callback redirects to `https://sandhouse.app/app/signed-in?code=…`
+   instead of the loopback address.
 3. That URL is an Associated Domain (an https callback, iOS 17.4+), so
    iOS hands it straight back to our app and not to a web page or another
    app.
-4. The app posts the code and its verifier to a new
-   `/api/auth/app/exchange` and gets the session token back. A stolen
-   code is useless without the verifier, which never left the app.
+4. The app posts the code and its verifier to
+   `/api/auth/google/app/finish`, as the desktop does.
 
-Server work: the `app` flag in the flow cookie, a short-lived codes table
-(a migration), the exchange route, and the `apple-app-site-association`
-file at `/.well-known/` (nginx already passes that path through).
+Server work: an `AppFlow` without a port that hands back to that URL, and
+the `apple-app-site-association` file at `/.well-known/` (nginx already
+passes that path through).
 
 ### Apple: the native Sign in with Apple sheet
 
@@ -300,7 +342,7 @@ side, the existing web client works for the system-sheet flow.
 Everything App Review needs, ticked off as it lands, is in the
 [App Store checklist](app-store.md). On the app's own side:
 
-- Google and Apple sign-in (above).
+- Google sign-in on iOS, and Apple sign-in (above).
 - **Notifications.** Messages and mentions as the OS's notifications,
   and an unread count on the dock / taskbar icon; push notifications on
   the phone (which need the server to keep device tokens and send them).

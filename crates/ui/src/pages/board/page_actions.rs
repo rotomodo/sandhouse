@@ -1,6 +1,8 @@
 //! What you can do to a page from a list of them, Notion style: a + for a
-//! page inside it and a ⋯ menu (rename, duplicate, copy link, making a
-//! wiki's page its home, move to the trash), shown on hovering its row, and
+//! page inside it and a ⋯ menu (rename, duplicate, copy link, a new page
+//! inside it from a template, making it a template, who sees it
+//! (`visibility::open_page`), making a wiki's page its home, move to the
+//! trash), shown on hovering its row, and
 //! on right-clicking it (`menu_id`). Used by the side panel's trees and
 //! by the pages list (`pages_space.rs`). Only for members who can edit;
 //! Move to trash only for editors and up.
@@ -8,7 +10,7 @@
 use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
 
-use super::{BoardCtx, dnd::is_ancestor, new_page, space::space_route, use_board};
+use super::{BoardCtx, dnd::is_ancestor, new_page, space::space_route, templates, use_board, visibility};
 use models::{
     board::Permission,
     page::{Page, PageSummary},
@@ -49,6 +51,8 @@ pub(super) fn PageActions(
     let can_be_home = ctx.space(page.space_id).is_some_and(|space| {
         space.kind.reads_as_wiki() && space.home_page != Some(page.id) && ctx.can_in(space.id, Permission::Spaces)
     });
+    // Who sees it: only where there's someone fewer to limit it to.
+    let can_limit = visibility::can_limit(ctx, &page);
     let id = page.id;
     let space = page.space_id;
     let title = page.display_title().to_owned();
@@ -87,6 +91,14 @@ pub(super) fn PageActions(
             }
         });
     };
+    let is_template = page.is_template;
+    let on_template = move |_| {
+        spawn(async move {
+            if let Err(err) = set_template(ctx, id, !is_template).await {
+                onerror.call(format!("Couldn't change that: {err}"));
+            }
+        });
+    };
     let on_trash = move |_| {
         spawn(async move {
             if let Err(err) = trash(ctx, id, open).await {
@@ -115,6 +127,23 @@ pub(super) fn PageActions(
                 DropdownAction { onclick: on_copy,
                     Icon { paths: icon::LINK, size: 16 }
                     span { class: "dropdown-item-text", "Copy link" }
+                }
+                DropdownSeparator {}
+                DropdownAction { onclick: move |_| templates::open(ctx, space, Some(id)),
+                    Icon { paths: icon::PLUS, size: 16 }
+                    span { class: "dropdown-item-text", "New page from template…" }
+                }
+                DropdownAction { onclick: on_template,
+                    Icon { paths: icon::TEMPLATE, size: 16 }
+                    span { class: "dropdown-item-text",
+                        if is_template { "Stop using as template" } else { "Use as template" }
+                    }
+                }
+                if can_limit {
+                    DropdownAction { onclick: move |_| visibility::open_page(ctx, page.clone()),
+                        Icon { paths: icon::LOCK, size: 16 }
+                        span { class: "dropdown-item-text", "Visibility…" }
+                    }
                 }
                 if can_be_home {
                     DropdownAction { onclick: on_home,
@@ -212,6 +241,20 @@ fn rename(ctx: BoardCtx, id: Uuid, title: String) {
         // the old title back if it failed.
         ctx.fetch_nav().await;
     });
+}
+
+/// Makes the page a template or not, showing it in the tree straight away
+/// (and back as it was if that fails).
+async fn set_template(ctx: BoardCtx, id: Uuid, template: bool) -> Result<(), String> {
+    let mut nav = ctx.nav;
+    if let Some(page) = nav.write().pages.iter_mut().find(|page| page.id == id) {
+        page.is_template = template;
+    }
+    let done = api::pages::set_page_template(ctx.id(), id, template).await.map_err(|err| error_text(&err));
+    if done.is_err() {
+        ctx.fetch_nav().await;
+    }
+    done
 }
 
 /// Copies the page, with the pages under it, and opens the copy.

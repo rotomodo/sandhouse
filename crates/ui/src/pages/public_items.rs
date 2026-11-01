@@ -20,7 +20,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, Markdown, Missing, PageMeta, TopBar,
+        DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, Markdown, Missing, PageIcon, PageMeta, TopBar,
         embed::kind_icon,
         icon::{self, Icon},
         item_links::{use_deck_links, use_slides_links},
@@ -293,7 +293,7 @@ pub(crate) fn PublicSpaceIndex(space: Space) -> Element {
                     for page in space.pages.iter().cloned() {
                         li { key: "{page.id}",
                             Link { class: "pi-entry", to: Route::PublicWikiPage { space: id, page: page.id },
-                                Icon { paths: icon::PAGE, size: 16 }
+                                PageIcon { emoji: page.emoji.clone() }
                                 span { "{page.display_title()}" }
                             }
                         }

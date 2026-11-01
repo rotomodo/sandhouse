@@ -217,12 +217,18 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
                     }
                     span { class: "wk-sep", "aria-hidden": "true", "›" }
                     Link { class: "wk-crumb", to: Route::WikiReader { id: board, page: ancestor.id },
+                        if let Some(emoji) = &ancestor.emoji {
+                            span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
+                        }
                         span { class: "wk-crumb-label", "{ancestor.display_title()}" }
                     }
                 }
             }
             span { class: "wk-sep", "aria-hidden": "true", "›" }
             span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
+                if let Some(emoji) = &page.emoji {
+                    span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
+                }
                 span { class: "wk-crumb-label", "{title}" }
             }
         }

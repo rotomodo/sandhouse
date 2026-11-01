@@ -107,8 +107,8 @@ async fn what_goes_in_a_space_stays_on_its_board_and_kind(pool: PgPool) {
     // A page goes under pages of its own space only.
     let design = pages::create(&pool, puzzle, notes.id, None, maya.id, "Design").await.unwrap().unwrap();
     assert!(pages::create(&pool, puzzle, other.id, Some(design), maya.id, "Across").await.unwrap().is_none());
-    assert_eq!(pages::in_space(&pool, other.id).await.unwrap().len(), 0);
-    assert_eq!(pages::in_space(&pool, notes.id).await.unwrap().len(), 1);
+    assert_eq!(pages::in_space(&pool, other.id, None).await.unwrap().len(), 0);
+    assert_eq!(pages::in_space(&pool, notes.id, None).await.unwrap().len(), 1);
 
     // Each todo board has its own items; numbers are the board's.
     let second = spaces::create(&pool, puzzle, SpaceKind::Todo, "Later", None, maya.id, false).await.unwrap();

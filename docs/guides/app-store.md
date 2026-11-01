@@ -19,7 +19,8 @@ year. Last checked October 2026.
   in with Apple is the one Apple accepts. Plan in
   [native-apps.md](native-apps.md#google-and-apple-sign-in).
 - [ ] **Google sign-in in the app**, through the system's sign-in sheet
-  (Google blocks embedded web views). Same plan.
+  (Google blocks embedded web views). Same plan. The desktop apps have it
+  already, through the system's browser.
 - [x] **Delete your account from inside the app (5.1.1(v)).** Settings →
   Account → Delete account (`api::account::delete_account`).
   - [ ] Check it works in the app for accounts with no password (Google,

@@ -37,7 +37,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        ConfirmAction, EmptyState, ErrorLine, LoadError, Loading, Markdown, Mutation, TrashedBanner, ago,
+        ConfirmAction, EmptyState, ErrorLine, LoadError, Loading, Markdown, Mutation, PageIcon, TrashedBanner, ago,
         icon::{self, Icon},
         use_mutation,
     },
@@ -275,7 +275,7 @@ impl TrashEntry {
     fn page(page: &TrashedPage, ctx: BoardCtx) -> Self {
         Self {
             target: TrashTarget::Page(page.id),
-            leading: rsx! { Icon { paths: icon::PAGE, size: 16 } },
+            leading: rsx! { PageIcon { emoji: page.emoji.clone() } },
             title: page.display_title().to_owned(),
             untitled: page.title.is_empty(),
             badge: None,

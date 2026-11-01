@@ -20,6 +20,10 @@
 //! Equations (`$…$`, `$$…$$`) render as MathML (`math`). A table cell
 //! that's just `[ ]` or `[x]` is a checkbox (`editor::table::Check`),
 //! read only here (the editor's grid has its own, to tick).
+//!
+//! Code blocks come out as `<pre><code class="language-…">`; in the
+//! browser, `watch_code_blocks` then highlights them and draws Mermaid
+//! diagrams (`crates/ui/js/src/markdown/reader.js`), as the editor does.
 
 mod math;
 
@@ -59,6 +63,16 @@ pub fn Markdown(source: String, #[props(default)] empty: String) -> Element {
     rsx! {
         MarkdownHtml { html, class: "markdown" }
     }
+}
+
+/// From now on, has the browser highlight code blocks in rendered Markdown
+/// and draw its Mermaid diagrams, wherever they show (`reader.js`, which
+/// only fetches a language, or the diagram drawer, once a page has one).
+/// The app's root calls it once.
+pub fn watch_code_blocks() {
+    // An asset path: plain ASCII, quoted alike in Rust and JavaScript.
+    let base = super::editor::code::MODULES.to_string();
+    document::eval(&format!("try {{ (await import({base:?} + '/reader.js')).watchCode(); }} catch (e) {{}}"));
 }
 
 /// How links to other things show here: as the page's `LinkSource` has

@@ -157,7 +157,8 @@ const TOOLS: &[Tool] = &[
         name: "list_pages",
         run: handler!(list_pages),
         title: "List pages",
-        description: "The pages on a board, or in one space: id, title and parent_id (pages nest), not their text. Use read_page for that.",
+        description: "The pages on a board, or in one space: id, title and parent_id (pages nest), not their text. Use read_page for that. \
+Pages with is_template true are templates: create_page makes new pages from them with `template`.",
         writes: false,
         destructive: false,
         schema: || object(json!({ "board_id": board_id(), "space_id": space_id("Only pages in this space (a pages space, wiki or study space).") }), &["board_id"]),
@@ -177,7 +178,9 @@ const TOOLS: &[Tool] = &[
         title: "Write a new page",
         description: "Adds a page to a pages space, wiki or study space (as a note), optionally under another page. The body is Markdown; wiki pages link to each other with [[Page title]]. \
 Link to anything on the board by id with [](item:<kind>/<id>), kind one of page, work-item, diagram, slides or deck: it shows that thing's title as it is now, to whoever may see it (put words in the brackets to show those instead). \
-To show it in place instead (a diagram's drawing, a presentation's first slide), embed it: ![](item:<kind>/<id>) on a line of its own.",
+To show it in place instead (a diagram's drawing, a presentation's first slide), embed it: ![](item:<kind>/<id>) on a line of its own. \
+With `template` (a page's id, usually one list_pages marks is_template), the page is made from that page instead: a copy of it and the pages under it, \
+{{date}}, {{time}} (UTC) and {{me}} in them filled in; a title or body given replaces the template's, and emoji and parent_id still apply.",
         writes: true,
         destructive: false,
         schema: || {
@@ -185,11 +188,13 @@ To show it in place instead (a diagram's drawing, a presentation's first slide),
                 json!({
                     "board_id": board_id(),
                     "space_id": space_id("The space to add it to."),
-                    "title": { "type": "string", "maxLength": Page::MAX_TITLE },
+                    "title": { "type": "string", "maxLength": Page::MAX_TITLE, "description": "Required unless there's a template." },
+                    "template": uuid("A page to make this one from (see list_pages' is_template), on the same board."),
                     "body": { "type": "string", "maxLength": Page::MAX_BODY, "description": "Markdown." },
+                    "emoji": { "type": "string", "description": "One emoji, shown as the page's icon in place of the page icon." },
                     "parent_id": uuid("A page in the same space to put it under."),
                 }),
-                &["board_id", "space_id", "title"],
+                &["board_id", "space_id"],
             )
         },
     },
@@ -197,7 +202,7 @@ To show it in place instead (a diagram's drawing, a presentation's first slide),
         name: "update_page",
         run: handler!(update_page),
         title: "Edit a page",
-        description: "Changes a page's title, or its body: replaced, or added to the end with mode \"append\". Each edit is kept in the page's history. \
+        description: "Changes a page's title, its icon, whether it's a template, or its body: replaced, or added to the end with mode \"append\". Each edit to the title or body is kept in the page's history. \
 A title change or an append goes onto the page as it is when saved, so it never undoes anyone's typing. With `version` from read_page, it's refused if someone has saved since: read it again and retry.",
         writes: true,
         destructive: false,
@@ -209,6 +214,8 @@ A title change or an append goes onto the page as it is when saved, so it never 
                     "title": { "type": "string", "maxLength": Page::MAX_TITLE },
                     "body": { "type": "string", "maxLength": Page::MAX_BODY, "description": "Markdown." },
                     "mode": { "type": "string", "enum": ["replace", "append"], "default": "replace", "description": "Whether body replaces the page's text or is added after it." },
+                    "emoji": { "type": "string", "description": "One emoji for the page's icon, or \"\" for the usual page icon." },
+                    "is_template": { "type": "boolean", "description": "Make it a template (new pages can be made from it), or stop it being one." },
                     "version": { "type": "integer", "description": "The version read_page gave; leave out to edit whatever's there." },
                 }),
                 &["board_id", "page_id"],
@@ -824,6 +831,8 @@ async fn list_pages(ctx: &Ctx<'_>, args: ListPages) -> ToolResult {
                 "space_id": page.space_id,
                 "parent_id": page.parent_id,
                 "title": page.display_title(),
+                "emoji": page.emoji,
+                "is_template": page.is_template,
                 "updated_at": page.updated_at,
             })
         })
@@ -851,6 +860,15 @@ fn page_json(ctx: &Ctx<'_>, page: &Page) -> Value {
         "space_id": page.space_id,
         "parent_id": page.parent_id,
         "title": page.title,
+        "emoji": page.emoji,
+        "is_template": page.is_template,
+        // Its own limit on who sees it (`set_page_visibility`): none,
+        // private, members or board.
+        "limit": page.limit.map_or("none", |limit| match limit {
+            models::page::PageLimit::Private => "private",
+            models::page::PageLimit::Members => "members",
+            models::page::PageLimit::Board => "board",
+        }),
         "body": page.body,
         "updated_at": page.updated_at,
         "updated_by": page.updated_by.as_ref().and_then(|user| user.username.clone()),
@@ -864,16 +882,42 @@ fn page_json(ctx: &Ctx<'_>, page: &Page) -> Value {
 struct CreatePage {
     board_id: Uuid,
     space_id: Uuid,
-    title: String,
-    #[serde(default)]
-    body: String,
+    title: Option<String>,
+    body: Option<String>,
+    emoji: Option<String>,
     parent_id: Option<Uuid>,
+    template: Option<Uuid>,
 }
 
 async fn create_page(ctx: &Ctx<'_>, args: CreatePage) -> ToolResult {
     ctx.within(args.board_id, Holder::Space(args.space_id), Need::Write(Permission::Edit)).await?;
     live_space(ctx, args.board_id, args.space_id, &[SpaceKind::Pages, SpaceKind::Wiki, SpaceKind::Study]).await?;
-    let id = actions::pages::create(&ctx.actor, args.board_id, args.space_id, args.parent_id, &args.title, &args.body).await?;
+    let id = match args.template {
+        Some(template) => {
+            let id = actions::pages::create_from_template(&ctx.actor, args.board_id, template, args.space_id, args.parent_id, None)
+                .await?;
+            // What was given goes over the template's.
+            if args.title.is_some() || args.body.is_some() {
+                let Some(page) = db::pages::find(&ctx.state.db, args.board_id, id).await? else {
+                    return refused("the page vanished as it was made");
+                };
+                let title = args.title.as_deref().unwrap_or(&page.title);
+                let body = args.body.as_deref().unwrap_or(&page.body);
+                actions::pages::save(&ctx.actor, args.board_id, id, None, title, body).await?;
+            }
+            id
+        }
+        None => {
+            let Some(title) = args.title.as_deref() else {
+                return refused("give the page a title, or a template to make it from");
+            };
+            let body = args.body.as_deref().unwrap_or_default();
+            actions::pages::create(&ctx.actor, args.board_id, args.space_id, args.parent_id, title, body).await?
+        }
+    };
+    if args.emoji.as_deref().is_some_and(|emoji| !emoji.trim().is_empty()) {
+        actions::pages::set_emoji(&ctx.actor, args.board_id, id, args.emoji.as_deref()).await?;
+    }
     let Some(page) = db::pages::find(&ctx.state.db, args.board_id, id).await? else {
         return refused("the page vanished as it was made");
     };
@@ -889,6 +933,9 @@ struct UpdatePage {
     #[serde(default)]
     mode: BodyMode,
     version: Option<i32>,
+    /// `""` for the usual page icon.
+    emoji: Option<String>,
+    is_template: Option<bool>,
 }
 
 #[derive(Deserialize, Default, PartialEq)]
@@ -906,8 +953,22 @@ async fn update_page(ctx: &Ctx<'_>, args: UpdatePage) -> ToolResult {
     /// How many times someone else's save gets in first before giving up.
     const TRIES: usize = 3;
     ctx.within(args.board_id, Holder::Page(args.page_id), Need::Write(Permission::Edit)).await?;
+    if args.title.is_none() && args.body.is_none() && args.emoji.is_none() && args.is_template.is_none() {
+        return refused("give a new title, an emoji, is_template, a body, or any of them");
+    }
+    // The icon and being a template aren't part of the page's text: set on
+    // their own, first, so a bad icon changes nothing.
+    if let Some(emoji) = &args.emoji {
+        actions::pages::set_emoji(&ctx.actor, args.board_id, args.page_id, Some(emoji)).await?;
+    }
+    if let Some(template) = args.is_template {
+        actions::pages::set_template(&ctx.actor, args.board_id, args.page_id, template).await?;
+    }
     if args.title.is_none() && args.body.is_none() {
-        return refused("give a new title, a body, or both");
+        let Some(page) = db::pages::find(&ctx.state.db, args.board_id, args.page_id).await? else {
+            return refused("no such page on this board");
+        };
+        return Ok(page_json(ctx, &page));
     }
     let changed_since = |version: i32| format!("someone has saved this page since version {version}; read it again and retry");
     for _ in 0..TRIES {

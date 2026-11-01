@@ -74,6 +74,7 @@ mod slides;
 mod space;
 mod space_dialog;
 mod study;
+mod templates;
 mod trash;
 mod visibility;
 mod voice;
@@ -106,7 +107,8 @@ use bar::BoardTopBar;
 use overview::BoardView;
 use sidebar::BoardSidebar;
 use space_dialog::{IconDialog, SpaceDialog};
-use visibility::VisibilityDialog;
+use templates::TemplateDialog;
+use visibility::{PageVisibilityDialog, VisibilityDialog};
 use channel_dialog::ChannelDialog;
 
 use models::{
@@ -217,7 +219,22 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
     let icon = use_signal(|| (0, None));
     let mut full = use_signal(|| false);
     let people = use_signal(|| (0, None));
-    let ctx = use_context_provider(|| BoardCtx { board, nav, drag, target, trashed, dialog, visibility, icon, full, people });
+    let template = use_signal(|| (0, None));
+    let page_visibility = use_signal(|| (0, None));
+    let ctx = use_context_provider(|| BoardCtx {
+        board,
+        nav,
+        drag,
+        target,
+        trashed,
+        dialog,
+        visibility,
+        icon,
+        full,
+        people,
+        template,
+        page_visibility,
+    });
     let my_boards = use_my_boards();
     let voice = use_voice();
 
@@ -274,7 +291,9 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
             BoardSidebar {}
             SpaceDialog {}
             IconDialog {}
+            TemplateDialog {}
             VisibilityDialog {}
+            PageVisibilityDialog {}
             ChannelDialog {}
             main { class: "bw-main", "data-board-bg": look.background.slug(), style: "{backdrop}",
                 // Panes load their own data; while one does, only the pane

@@ -172,7 +172,7 @@ async fn a_new_wiki_starts_on_its_home_page(pool: PgPool) {
     // Other kinds start empty.
     let notes = actions::spaces::create(&actor, board, SpaceKind::Pages, "Notes", None, false).await.unwrap();
     assert_eq!(notes.home_page, None);
-    assert!(db::pages::in_space(&pool, notes.id).await.unwrap().is_empty());
+    assert!(db::pages::in_space(&pool, notes.id, None).await.unwrap().is_empty());
 
     // Changing it is a setting of the wiki's: not for viewers.
     let other = actions::pages::create(&actor, board, wiki.id, None, "Rules", "").await.unwrap();
@@ -216,7 +216,7 @@ async fn things_in_someone_elses_private_space_are_not_there(pool: PgPool) {
         let result = actions::pages::create(&actor, board, hers.id, None, "Peek", "").await;
         assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
     }
-    assert!(db::pages::in_space(&pool, hers.id).await.unwrap().is_empty());
+    assert!(db::pages::in_space(&pool, hers.id, None).await.unwrap().is_empty());
 }
 
 #[sqlx::test]

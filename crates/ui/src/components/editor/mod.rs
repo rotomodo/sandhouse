@@ -18,6 +18,8 @@
 //!   row's handle drags it, and each heading's ▾ (or right-click on a cell)
 //!   has the rest: sorting, rows and columns added, moved or deleted, a
 //!   checkbox column, or "Edit as Markdown".
+//! - **`/template`** (where there's a `templates::TemplateSource`: board
+//!   pages) puts a template page's text in, its placeholders filled in.
 //!
 //! What's typed goes to `on_change` as the whole text, a moment after
 //! typing pauses; the page decides when to save. `on_leave` says focus
@@ -28,6 +30,7 @@ pub mod commands;
 pub mod emoji;
 pub mod format;
 pub mod table;
+pub mod templates;
 
 use dioxus::prelude::*;
 

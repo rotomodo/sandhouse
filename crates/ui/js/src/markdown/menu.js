@@ -3,7 +3,8 @@
 //         a table, an equation, a picture…)
 //   `:`   and two letters (`:ta`): emoji; a whole shortcode closed with
 //         `:` (`:tada:`) becomes its emoji straight away
-//   `@`   put in by /link or /embed: things on the board to link to
+//   `@`   put in by /link or /embed: things on the board to link to; by
+//         /template: templates, whose text goes in
 //   right-click on selected text: formatting
 // What each lists and what choosing does come from the app (`store.ask`,
 // answered by components/editor/code/menus.rs, from the lists in
@@ -15,8 +16,8 @@
 
 import { syntaxTree } from "@codemirror/language";
 
-const TRIGGER = { slash: "/", emoji: ":", link: "@", embed: "@" };
-const TITLE = { slash: "Commands", emoji: "Emoji", link: "Link to", embed: "Embed", format: "Format" };
+const TRIGGER = { slash: "/", emoji: ":", link: "@", embed: "@", template: "@" };
+const TITLE = { slash: "Commands", emoji: "Emoji", link: "Link to", embed: "Embed", template: "Templates", format: "Format" };
 // Where `/` and `:` aren't commands: code, equations, addresses.
 const LITERAL = new Set(["InlineCode", "FencedCode", "CodeBlock", "CodeText", "InlineMath", "DisplayMath", "URL", "Autolink"]);
 const EMOJI_QUERY = /^[a-z0-9_+-]*$/i;
@@ -102,7 +103,7 @@ export function createMenus(store) {
     const then = edit.then;
     if (!then) return;
     const pos = at.base + (then.at ?? 0);
-    if (then.kind === "emoji" || then.kind === "link" || then.kind === "embed") open(then.kind, target, pos);
+    if (["emoji", "link", "embed", "template"].includes(then.kind)) open(then.kind, target, pos);
     else if (then.kind === "picture") store.pickPicture(target.caret());
     else if (then.kind === "grid") store.openGrid(pos);
   }

@@ -186,7 +186,7 @@ async fn linked_from_finds_links_in_the_same_space_outside_code(pool: PgPool) {
     let other = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Notes").await.unwrap().unwrap();
     assert!(pages::save(&pool, board, other, maya.id, "Notes", "[[Setup]]").await.unwrap());
 
-    let mut found: Vec<Uuid> = pages::linked_from(&pool, board, setup).await.unwrap().iter().map(|p| p.id).collect();
+    let mut found: Vec<Uuid> = pages::linked_from(&pool, board, setup, None).await.unwrap().iter().map(|p| p.id).collect();
     found.sort();
     let mut expected = vec![intro, deeper];
     expected.sort();
@@ -195,9 +195,9 @@ async fn linked_from_finds_links_in_the_same_space_outside_code(pool: PgPool) {
     // Nothing links to an untitled page, and nothing's found through
     // another board.
     let untitled = pages::create(&pool, board, wiki, None, maya.id, "").await.unwrap().unwrap();
-    assert!(pages::linked_from(&pool, board, untitled).await.unwrap().is_empty());
+    assert!(pages::linked_from(&pool, board, untitled, None).await.unwrap().is_empty());
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    assert!(pages::linked_from(&pool, zine, setup).await.unwrap().is_empty());
+    assert!(pages::linked_from(&pool, zine, setup, None).await.unwrap().is_empty());
 }
 
 #[sqlx::test]

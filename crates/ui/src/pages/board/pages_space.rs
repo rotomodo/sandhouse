@@ -19,6 +19,7 @@ use crate::{
     Route,
     components::{
         EmptyState, ErrorLine, ago,
+        PageIcon,
         icon::{self, Icon},
         open_menu,
     },
@@ -116,7 +117,7 @@ fn WikiRow(page: PageSummary, depth: usize, error: Signal<Option<String>>) -> El
             },
             if renaming() {
                 div { class: "wk-row-link", style: "padding-left: {indent}px;",
-                    Icon { paths: icon::PAGE, size: 16 }
+                    PageIcon { emoji: page.emoji.clone() }
                     RenameField { page: page.clone(), class: "wk-rename", on_done: move |_| renaming.set(false) }
                 }
             } else {
@@ -124,7 +125,7 @@ fn WikiRow(page: PageSummary, depth: usize, error: Signal<Option<String>>) -> El
                     class: "wk-row-link",
                     to: Route::PageView { id, page: page.id },
                     style: "padding-left: {indent}px;",
-                    Icon { paths: icon::PAGE, size: 16 }
+                    PageIcon { emoji: page.emoji.clone() }
                     span { class: if page.title.is_empty() { "wk-row-title wk-untitled" } else { "wk-row-title" },
                         "{page.display_title()}"
                     }
@@ -201,6 +202,9 @@ mod tests {
             space_id: Uuid::nil(),
             parent_id: parent.map(Uuid::from_u128),
             title: String::new(),
+            emoji: None,
+            is_template: false,
+            limit: None,
             updated_at: Utc::now(),
         }
     }

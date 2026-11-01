@@ -38,7 +38,7 @@ When you connect an assistant, you choose **Read only** or **Read and write**, a
 | In | Read | Write |
 |---|---|---|
 | Boards | List your boards, see a board's spaces and members, see what's in the trash | Add a space, shared or private; rename, reorder, trash or restore one; change who sees one, as you could; put things back from the trash |
-| Pages and wikis | List, search and read pages, see a page's history and old versions | Write a page, edit or add to one, copy or move one, put back an old version, add pictures, move one to the trash and back |
+| Pages and wikis | List, search and read pages, see a page's history and old versions | Write a page, edit or add to one, give one an icon, copy or move one, put back an old version, add pictures, move one to the trash and back |
 | Todo boards | List, search and read work items | Add, change and move work items, add pictures to them, move one to the trash and back |
 | Study | List decks and read their cards | Make a deck, rename or describe one, add and change cards, add pictures to them, delete a card, move a deck to the trash and back |
 | Diagrams | List diagrams and read their shapes and arrows | Draw a diagram, redraw, rename or copy one, move one to the trash and back |

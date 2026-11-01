@@ -174,6 +174,23 @@
   font-size: 13px;
   color: var(--muted);
 }
+/* A template page's note (pages/board/templates.rs). */
+.wk-template-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--layer-hover);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+/* A page's limit on who sees it (pages/board/visibility.rs): a button,
+   for those who may change it. */
+.wk-limit-badge { border: none; font: inherit; font-size: 12px; cursor: pointer; }
+.wk-limit-badge:disabled { cursor: default; }
+.wk-limit-badge:not(:disabled):hover { background: var(--layer); color: var(--text); }
 .wk-status { color: var(--placeholder); }
 .wk-status-failed { color: var(--down); }
 .wk-meta .wk-text-button { margin-left: auto; }
@@ -233,3 +250,27 @@
   .wk-row-when { display: none; }
   .wk-crumb-label { max-width: 96px; }
 }
+
+/* ---- A page's icon (page.rs, and the wiki reader's title) ---- */
+
+/* Big, above the title, Notion style; a button to change it for editors. */
+.wk-emoji {
+  display: block;
+  margin: 0 0 8px -6px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 56px;
+  line-height: 1.1;
+}
+button.wk-emoji { cursor: pointer; }
+button.wk-emoji:hover { background: var(--layer-hover); }
+button.wk-emoji:focus-visible { outline: 2px solid var(--accent); }
+.wk-emoji-static { margin-left: 0; padding: 0; }
+/* Without one: "Add icon", shown while the page is hovered or focused. */
+.wk-icon-row { display: flex; min-height: 26px; margin: -8px 0 6px; }
+.wk-add-icon { opacity: 0; transition: opacity 0.12s; }
+.wk-doc:hover .wk-add-icon, .wk-add-icon:focus-visible { opacity: 1; }
+@media (hover: none) { .wk-add-icon { opacity: 1; } }

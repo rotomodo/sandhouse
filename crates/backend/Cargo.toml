@@ -17,6 +17,7 @@ anyhow.workspace = true
 argon2.workspace = true
 axum.workspace = true
 axum-extra.workspace = true
+cookie.workspace = true
 base64.workspace = true
 biblatex.workspace = true
 chrono.workspace = true

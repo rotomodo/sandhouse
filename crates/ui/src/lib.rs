@@ -476,6 +476,9 @@ const MATH_FONT: Asset = asset!("/assets/fonts/latinmodern-math.woff2");
 #[component]
 pub fn App() -> Element {
     components::use_site_url_provider();
+    // Code blocks highlighted and diagrams drawn, on every page that has
+    // rendered Markdown. Effects only run in the browser and the apps.
+    use_effect(components::markdown::watch_code_blocks);
     rsx! {
         // Pages give their own description (`components::PageMeta`); one
         // here would be a second.
@@ -519,12 +522,23 @@ fn Session() -> Element {
             native::Gate {
                 {keyed(rsx! { Themed { key: "{epoch}", Router::<Route> {} } })}
             }
+            // Over every screen, the gate's too.
+            {window_controls()}
         }
     }
     #[cfg(not(feature = "native"))]
     rsx! {
         Themed { Router::<Route> {} }
     }
+}
+
+/// The Linux app's window buttons (`native::chrome`); nothing elsewhere.
+#[cfg(feature = "native")]
+fn window_controls() -> Element {
+    #[cfg(all(feature = "desktop", target_os = "linux"))]
+    return rsx! { native::chrome::WindowControls {} };
+    #[cfg(not(all(feature = "desktop", target_os = "linux")))]
+    rsx! {}
 }
 
 /// Wraps the app in the signed-in user's theme (see `assets/styles/base.css`).

@@ -16,6 +16,7 @@ use super::super::{
     commands::{self, Action, Applied, Command},
     emoji,
     format::{Format, byte_to_utf16, format_edit, utf16_to_byte},
+    templates::TemplateChoice,
 };
 
 /// The formatting a right-click on selected text offers.
@@ -55,6 +56,8 @@ pub enum Kind {
     Link,
     /// The same, to show in place.
     Embed,
+    /// Templates, found by what's typed after an `@`.
+    Template,
     Format,
 }
 
@@ -72,20 +75,24 @@ pub struct Item {
     pub label: String,
     pub hint: Option<String>,
     /// An emoji, shown big before its name.
-    pub emoji: Option<&'static str>,
+    pub emoji: Option<String>,
 }
 
 /// What this editor can offer: links under a `LinkSource` that can write
-/// them, pictures under a `PictureTarget`.
+/// them, pictures under a `PictureTarget`, templates under a
+/// `TemplateSource`.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Offers {
     pub links: bool,
     pub pictures: bool,
+    pub templates: bool,
 }
 
 impl Offers {
     fn offers(self, command: &Command) -> bool {
-        (self.links || !command.action.links()) && (self.pictures || command.action != Action::Image)
+        (self.links || !command.action.links())
+            && (self.pictures || command.action != Action::Image)
+            && (self.templates || command.action != Action::Template)
     }
 }
 
@@ -142,6 +149,10 @@ pub enum Then {
     Embed {
         at: usize,
     },
+    /// The template picker, from the `@` at `at`.
+    Template {
+        at: usize,
+    },
     /// The file box for a picture, which goes in where the cursor is.
     Picture,
     /// The table starting at `at`, opened at its first cell.
@@ -182,7 +193,7 @@ pub fn emoji_menu(query: &str) -> Menu {
             .map(|found| Item {
                 label: found.name().to_owned(),
                 hint: found.shortcode().map(|code| format!(":{code}:")),
-                emoji: Some(found.as_str()),
+                emoji: Some(found.as_str().to_owned()),
             })
             .collect(),
         false => Vec::new(),
@@ -225,6 +236,39 @@ pub fn link_menu(targets: &[LinkTarget], embed: bool, answered: bool) -> Menu {
     Menu { title: if embed { "Embed" } else { "Link to" }, items, empty }
 }
 
+/// The templates found, by what's typed after the `@`.
+pub fn template_menu(found: &[TemplateChoice]) -> Menu {
+    let items = found
+        .iter()
+        .map(|choice| Item {
+            label: models::page::display_title(&choice.title).to_owned(),
+            hint: Some(choice.space.clone()),
+            emoji: choice.emoji.clone(),
+        })
+        .collect();
+    Menu {
+        title: "Templates",
+        items,
+        empty: Some("No templates by that name. Mark any page as a template from its ⋯ menu."),
+    }
+}
+
+/// A template's text (`body`, filled in) in place of the `@` and what was
+/// typed after it: in blocks of their own after what else was in the
+/// paragraph, the cursor at their end.
+pub fn template_edit(place: &Place, body: &str) -> Edit {
+    let (at, caret) = place.bytes();
+    let text = &place.text;
+    let rest = format!("{}{}", &text[..at], &text[caret..]);
+    let body = body.trim_end().to_owned();
+    let end = body.len();
+    let applied = match rest.trim().is_empty() {
+        true => Applied { text: body, after: Vec::new(), focus: 0, select: (end, end), grid: false },
+        false => Applied { text: rest.trim_end().to_owned(), after: vec![body], focus: 1, select: (end, end), grid: false },
+    };
+    whole(&place.text, applied, None)
+}
+
 /// The `/` command `command` chosen, with `/` and what was typed after it
 /// at `place`.
 pub fn command_edit(place: &Place, command: &Command) -> Edit {
@@ -234,6 +278,7 @@ pub fn command_edit(place: &Place, command: &Command) -> Edit {
         Action::Emoji => Some(After::Emoji),
         Action::ItemLink => Some(After::Link),
         Action::ItemEmbed => Some(After::Embed),
+        Action::Template => Some(After::Template),
         Action::Image => Some(After::Picture),
         _ => None,
     };
@@ -288,6 +333,7 @@ enum After {
     Emoji,
     Link,
     Embed,
+    Template,
     Picture,
 }
 
@@ -310,6 +356,7 @@ fn whole(text: &str, applied: Applied, after: Option<After>) -> Edit {
         (_, Some(After::Emoji)) => Some(ThenAt::Emoji(mark)),
         (_, Some(After::Link)) => Some(ThenAt::Link(mark)),
         (_, Some(After::Embed)) => Some(ThenAt::Embed(mark)),
+        (_, Some(After::Template)) => Some(ThenAt::Template(mark)),
         (_, Some(After::Picture)) => Some(ThenAt::Picture),
         (_, None) => None,
     };
@@ -322,6 +369,7 @@ enum ThenAt {
     Emoji(usize),
     Link(usize),
     Embed(usize),
+    Template(usize),
     Picture,
     Grid(usize),
 }
@@ -339,6 +387,7 @@ fn edit(text: &str, start: usize, end: usize, insert: String, select: (usize, us
             ThenAt::Emoji(at) => Then::Emoji { at: units(at) },
             ThenAt::Link(at) => Then::Link { at: units(at) },
             ThenAt::Embed(at) => Then::Embed { at: units(at) },
+            ThenAt::Template(at) => Then::Template { at: units(at) },
             ThenAt::Picture => Then::Picture,
             ThenAt::Grid(at) => Then::Grid { at: units(at) },
         }),
@@ -352,7 +401,7 @@ mod tests {
     use models::item::{ItemKind, ItemRef};
     use uuid::Uuid;
 
-    const ALL: Offers = Offers { links: true, pictures: true };
+    const ALL: Offers = Offers { links: true, pictures: true, templates: true };
 
     fn place(text: &str, from: usize, to: usize) -> Place {
         Place { text: text.to_owned(), from, to, cell: false }
@@ -376,8 +425,10 @@ mod tests {
         assert_eq!(found.iter().map(|c| c.label).collect::<Vec<_>>(), ["Heading 1", "Heading 2", "Heading 3"]);
         // No pictures without somewhere to keep them, no links without a
         // source; in a cell, only what fits there.
-        let none = Offers { links: false, pictures: false };
-        assert!(!commands_at(&place("/", 0, 1), none).iter().any(|c| c.action == Action::Image || c.action.links()));
+        let none = Offers { links: false, pictures: false, templates: false };
+        assert!(!commands_at(&place("/", 0, 1), none)
+            .iter()
+            .any(|c| c.action == Action::Image || c.action == Action::Template || c.action.links()));
         let cell = Place { cell: true, ..place("/che", 0, 4) };
         assert_eq!(commands_at(&cell, ALL).iter().map(|c| c.label).collect::<Vec<_>>(), ["Checkbox"]);
         let busy = Place { cell: true, ..place("Dune /che", 5, 9) };
@@ -440,6 +491,21 @@ mod tests {
         assert_eq!(apply(text, &embed), format!("See  here\n\n{}\n\n", target.item.embed_markdown()));
         assert_eq!(link_menu(&[], true, true).empty, Some("Nothing by that name you can embed here"));
         assert_eq!(link_menu(&[], false, false).empty, None, "still looking");
+    }
+
+    #[test]
+    fn templates_open_their_picker_and_go_in_after_the_paragraph() {
+        let edit = command_edit(&place("Notes /templ", 6, 12), command("Template"));
+        assert_eq!(apply("Notes /templ", &edit), "Notes @");
+        assert_eq!(edit.then, Some(Then::Template { at: 6 }));
+        let body = "## Agenda\n\n- one\n";
+        let text = "Notes @age";
+        let edit = template_edit(&place(text, 6, 10), body);
+        assert_eq!(apply(text, &edit), "Notes\n\n## Agenda\n\n- one");
+        assert_eq!(edit.select, (23, 23), "at the end of the template");
+        let alone = template_edit(&place("@", 0, 1), body);
+        assert_eq!(apply("@", &alone), "## Agenda\n\n- one");
+        assert!(template_menu(&[]).empty.is_some());
     }
 
     #[test]

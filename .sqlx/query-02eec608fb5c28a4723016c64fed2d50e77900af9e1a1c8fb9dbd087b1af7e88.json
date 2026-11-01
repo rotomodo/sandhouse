@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, space_id, parent_id, title, emoji, is_template, limit_level AS \"limit: PageLimit\", updated_at, body\n         FROM board_pages\n         WHERE space_id = $1 AND id <> $2 AND trashed_at IS NULL AND body LIKE '%[[%'\n           AND CASE WHEN $3::uuid IS NULL THEN NOT page_limited(id) ELSE page_visible(id, $3) END\n         ORDER BY position, created_at, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "parent_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "emoji",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "is_template",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "limit: PageLimit",
+        "type_info": {
+          "Custom": {
+            "name": "page_limit",
+            "kind": {
+              "Enum": [
+                "private",
+                "members",
+                "board"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "body",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "02eec608fb5c28a4723016c64fed2d50e77900af9e1a1c8fb9dbd087b1af7e88"
+}

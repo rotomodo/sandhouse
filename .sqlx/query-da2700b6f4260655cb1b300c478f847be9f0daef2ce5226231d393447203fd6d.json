@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.limit_level AS \"limit!: PageLimit\",\n                  ARRAY(SELECT m.user_id FROM page_members m WHERE m.page_id = l.id ORDER BY m.user_id) AS \"members!\"\n           FROM page_limits((SELECT parent_id FROM board_pages WHERE id = $1)) l",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "limit!: PageLimit",
+        "type_info": {
+          "Custom": {
+            "name": "page_limit",
+            "kind": {
+              "Enum": [
+                "private",
+                "members",
+                "board"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "members!",
+        "type_info": "UuidArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "da2700b6f4260655cb1b300c478f847be9f0daef2ce5226231d393447203fd6d"
+}

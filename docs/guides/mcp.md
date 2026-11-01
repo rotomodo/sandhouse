@@ -104,17 +104,20 @@ Every change is logged with the tool, user and token.
 
 Read: `list_boards` (what the token can do on each board), `get_board`
 (spaces with their ids, members, your permissions), `search` (pages and
-work items), `list_pages`, `read_page`, `page_history`, `read_revision`
+work items), `list_pages` (with each page's `is_template`), `read_page`, `page_history`, `read_revision`
 (a revision's text and what it changed), `list_trash` (everything in the
 board's trash you can see, with the tool that restores each),
 `list_work_items`, `get_work_item`, `list_decks`, `get_deck`,
 `list_meetings`, `list_diagrams`, `get_diagram`, `list_presentations`,
 `get_presentation`, `get_app` (a custom app's HTML), `get_app_data`.
 
-Write: `create_space`, `create_page`, `update_page` (replace or append;
+Write: `create_space`, `create_page` (with `template`, a copy of that
+page and the pages under it, placeholders filled in at UTC, through
+`actions::pages::create_from_template`), `update_page` (replace or append;
 each save is a revision, over the version it read, so a rename or an
 append never undoes someone's typing; with `version` it's refused if
-someone saved since), `trash_page`, `create_work_item` (notifies the
+someone saved since; `emoji` sets the page's icon and `is_template`
+makes it a template, neither of which is a revision), `trash_page`, `create_work_item` (notifies the
 board, like the app), `update_work_item` (assign by username),
 `trash_work_item`, `create_deck` (with cards), `add_cards`,
 `update_card`, `delete_card`, `create_diagram` and `update_diagram`
@@ -131,7 +134,11 @@ More writes, each the same action as the app's (one file per area in
 - Pages (`tools/pages.rs`): `duplicate_page` (with the pages under it),
   `move_page` (within its space: under another page or to the top, before
   a sibling or last), `restore_page`, `restore_revision` (saved as a new
-  revision, so later history is kept).
+  revision, so later history is kept), `set_page_visibility` (limit a page
+  and those under it to fewer than its space: `private`, chosen `members`
+  by username, `board` to keep it off a public wiki, or `none`; see
+  [Board spaces and roles](spaces-and-roles.md); `read_page` shows its
+  `limit`).
 - Diagrams, slides, decks (`tools/docs.rs`): `rename_diagram`,
   `duplicate_diagram`, `rename_presentation`, `duplicate_presentation`,
   `update_deck` (title and description; what's left out stays), and

@@ -27,8 +27,8 @@ use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
 
 use super::{
-    PaneHeader, new_page, page_actions::trash, pages_space::when_edited, space::{SpaceIcon, space_route}, trash::TrashedView,
-    use_board,
+    PaneHeader, new_page, page_actions::trash, pages_space::when_edited, space::{SpaceIcon, space_route},
+    templates::template_source, trash::TrashedView, use_board,
 };
 use super::page_sync::DocSync;
 use models::{
@@ -42,11 +42,13 @@ use models::{
 use crate::{
     Route,
     components::{
-        ErrorLine, LoadError, Loading, NotHere, PdfButton, ago, board_page_pdf, not_found,
+        EmojiPicker, ErrorLine, LoadError, Loading, NotHere, PageIcon, PdfButton, PopoverDialog, ago, board_page_pdf,
+        not_found,
         editor::LiveEditor,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
         pictures::{PictureTarget, use_pictures},
+        popover,
     },
     error_text,
     gateway::use_topic,
@@ -71,6 +73,8 @@ const RETRY_MS: u32 = 5_000;
 /// The title's input, and the body's editor.
 const TITLE_ID: &str = "wk-title";
 const BODY_ID: &str = "wk-body";
+/// Where the page's icon is picked.
+const ICON_DIALOG: &str = "page-icon-dialog";
 
 #[component]
 pub fn PageView(id: Uuid, page: Uuid) -> Element {
@@ -570,6 +574,17 @@ fn patch_nav(nav: Signal<BoardNav>, page: Uuid, title: Option<&str>, at: DateTim
     }
 }
 
+/// Shows a page's new icon in the side panel's tree, without refetching it.
+fn patch_nav_emoji(nav: Signal<BoardNav>, page: Uuid, emoji: Option<String>) {
+    let mut nav = nav;
+    let Ok(mut nav) = nav.try_write() else {
+        return;
+    };
+    if let Some(summary) = nav.pages.iter_mut().find(|summary| summary.id == page) {
+        summary.emoji = emoji;
+    }
+}
+
 #[component]
 fn PageEditor(page: Page) -> Element {
     let ctx = use_board();
@@ -617,12 +632,53 @@ fn PageEditor(page: Page) -> Element {
     use_links_in(item_links, draft.shown.read().clone());
     // Where `/image` keeps its pictures.
     use_pictures(PictureTarget::Page { board, page: page_id });
+    // What `/template` offers: the board's templates.
+    let templates = template_source(ctx, space_id, page_id);
+    use_context_provider(|| templates);
+    // Marked as a template (from the ⋯ menu, here or elsewhere).
+    let is_template =
+        ctx.nav.read().pages.iter().find(|p| p.id == page_id).map_or(page.is_template, |p| p.is_template);
+    // Its limit on who sees it (from the ⋯ menu's Visibility), as the side
+    // panel has it: a badge that opens it again.
+    let summary = ctx.nav.read().pages.iter().find(|p| p.id == page_id).cloned();
+    let limit = summary.as_ref().map_or(page.limit, |p| p.limit);
+    let can_limit = summary.as_ref().is_some_and(|summary| super::visibility::can_limit(ctx, summary));
     // Bumped by Enter in the title, to go on to the body.
     let mut to_body = use_signal(|| 0u64);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
+    let mut emoji = use_signal(|| page.emoji.clone());
 
     use_drop(move || draft.save_on_leave());
+
+    // Someone else's icon, seen in the side panel's next fetch.
+    use_effect(move || {
+        let theirs = ctx.nav.read().pages.iter().find(|p| p.id == page_id).map(|p| p.emoji.clone());
+        if let Some(theirs) = theirs
+            && *emoji.peek() != theirs
+        {
+            emoji.set(theirs);
+        }
+    });
+
+    // A new icon (or none) shows at once, here and in the side panel, and
+    // goes back if it can't be saved.
+    let pick_emoji = move |picked: Option<String>| {
+        popover::hide(ICON_DIALOG);
+        if picked == *emoji.peek() {
+            return;
+        }
+        let before = emoji.replace(picked.clone());
+        patch_nav_emoji(ctx.nav, page_id, picked.clone());
+        error.set(None);
+        spawn(async move {
+            if let Err(err) = api::pages::set_page_emoji(board, page_id, picked).await {
+                emoji.set(before.clone());
+                patch_nav_emoji(ctx.nav, page_id, before);
+                error.set(Some(format!("Couldn't change the icon: {}", error_text(&err))));
+            }
+        });
+    };
 
     // The page's document, once it's on screen (it reads what's kept on
     // the device, which only the browser and the apps have).
@@ -795,18 +851,57 @@ fn PageEditor(page: Page) -> Element {
                     }
                     span { class: "wk-sep", "aria-hidden": "true", "›" }
                     Link { class: "wk-crumb", to: Route::PageView { id: board, page: ancestor.id },
+                        if let Some(emoji) = &ancestor.emoji {
+                            span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
+                        }
                         span { class: "wk-crumb-label", "{ancestor.display_title()}" }
                     }
                 }
             }
             span { class: "wk-sep", "aria-hidden": "true", "›" }
             span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
+                if let Some(emoji) = emoji() {
+                    span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
+                }
                 span { class: "wk-crumb-label", "{shown_title}" }
             }
         }
 
         div { class: "bw-scroll",
             article { class: "wk-doc", onkeydown: shortcuts,
+                // Its icon, Notion style: big above the title, to click and
+                // change; without one, "Add icon" shows on hover.
+                match (emoji(), can_edit) {
+                    (Some(emoji), true) => rsx! {
+                        button {
+                            class: "wk-emoji",
+                            r#type: "button",
+                            title: "Change icon",
+                            "aria-label": "Change icon",
+                            "popovertarget": ICON_DIALOG,
+                            "{emoji}"
+                        }
+                    },
+                    (Some(emoji), false) => rsx! {
+                        div { class: "wk-emoji wk-emoji-static", "aria-hidden": "true", "{emoji}" }
+                    },
+                    (None, true) => rsx! {
+                        div { class: "wk-icon-row",
+                            button { class: "wk-text-button wk-add-icon", r#type: "button", "popovertarget": ICON_DIALOG,
+                                Icon { paths: icon::SMILE, size: 14 }
+                                "Add icon"
+                            }
+                        }
+                    },
+                    (None, false) => rsx! {},
+                }
+                if can_edit {
+                    PopoverDialog { id: ICON_DIALOG, class: "space-dialog", title: "Page icon",
+                        div { class: "form space-form",
+                            EmojiPicker { current: emoji(), reset: "Remove icon", onpick: pick_emoji }
+                        }
+                    }
+                }
                 input {
                     id: TITLE_ID,
                     class: "wk-title",
@@ -826,6 +921,28 @@ fn PageEditor(page: Page) -> Element {
                     },
                 }
                 div { class: "wk-meta",
+                    if is_template {
+                        span { class: "wk-template-badge",
+                            title: "New pages can be made from this one: its space's or a page's ⋯ menu, New page from template",
+                            Icon { paths: icon::TEMPLATE, size: 12 }
+                            "Template"
+                        }
+                    }
+                    if let Some(limit) = limit {
+                        button {
+                            class: "wk-template-badge wk-limit-badge",
+                            r#type: "button",
+                            title: "Fewer people see this page than what it's in: change who",
+                            disabled: !can_limit,
+                            onclick: move |_| {
+                                if let Some(summary) = summary.clone() {
+                                    super::visibility::open_page(ctx, summary);
+                                }
+                            },
+                            Icon { paths: icon::LOCK, size: 12 }
+                            "{limit.label()}"
+                        }
+                    }
                     span { class: "wk-byline", "{byline}" }
                     span { class: if failed { "wk-status wk-status-failed" } else { "wk-status" }, role: "status", "{status}" }
                 }
@@ -856,7 +973,7 @@ fn PageEditor(page: Page) -> Element {
                             for child in children {
                                 li { key: "{child.id}",
                                     Link { class: "wk-child", to: Route::PageView { id: board, page: child.id },
-                                        Icon { paths: icon::PAGE, size: 16 }
+                                        PageIcon { emoji: child.emoji.clone() }
                                         span { class: if child.title.is_empty() { "wk-child-title wk-untitled" } else { "wk-child-title" },
                                             "{child.display_title()}"
                                         }
@@ -937,6 +1054,9 @@ mod tests {
             space_id: Uuid::nil(),
             parent_id: parent.map(Uuid::from_u128),
             title: format!("p{id}"),
+            emoji: None,
+            is_template: false,
+            limit: None,
             updated_at: Utc::now(),
         }
     }
