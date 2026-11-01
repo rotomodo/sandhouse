@@ -31,6 +31,12 @@ binaries ┴▶ image
 | `image` | Packages both with `build/prod/Dockerfile`, runs `build/prod/smoke-test.sh` on it, pushes it as `candidate-<commit>` | The image doesn't come up healthy against an empty database and serve its pages, CSS and wasm; the worker doesn't take the jobs; the PDF service doesn't make a PDF; the LaTeX service doesn't run, or the image can't fill its TeX volume |
 | `release` | Once all of the above pass: tags the candidate `latest` and `sha-<short commit>` (copying its manifest, so seconds) | |
 
+The `test` job builds twice (unit tests, then database tests), which with
+full debug info ran the runner out of disk. So it builds with
+`CARGO_PROFILE_DEV_DEBUG=line-tables-only` (panics still give file and line)
+and first deletes SDKs the runner ships with but the tests don't use. If a
+job runs out of disk again, give it the same two.
+
 Each job keeps its own Rust cache (rust-cache keys them by job). They share
 the repository's 10 GB of Actions cache with the image's Docker layers; if
 it fills, the oldest are dropped and the next run of that job builds cold.

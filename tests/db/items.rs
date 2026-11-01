@@ -1,13 +1,14 @@
 //! `db::items`: what links point at, who sees them from where, finding
 //! things to link to, and `item_links` kept by its triggers.
 
-use backend::db::{boards, diagrams, items, pages, presentations, spaces, study};
+use backend::db::{boards, diagrams, items, pages, presentations, spaces, study, work_items};
 use models::{
     diagram::{DiagramDoc, Shape, ShapeKind},
     item::{Audience, HiddenLinks, ItemKind, ItemRef, Preview},
     slides::{Slide, SlideDoc, SlideLayout},
     space::SpaceKind,
     study::CardInput,
+    work_item::{Priority, WorkItemInput, WorkItemState},
 };
 use sqlx::{PgPool, types::Uuid};
 
@@ -190,6 +191,38 @@ async fn embeds_come_with_what_they_show(pool: PgPool) {
     // Only embeds get previews.
     let linked = items::resolve(&pool, &source, &all, &[]).await.unwrap();
     assert!(linked.iter().all(|linked| linked.preview.is_none()));
+}
+
+async fn new_work_item(pool: &PgPool, board: Uuid, space: Uuid, by: Uuid, input: &WorkItemInput) -> ItemRef {
+    let number = work_items::create(pool, board, space, by, input).await.unwrap().unwrap();
+    ItemRef::new(ItemKind::WorkItem, work_items::find(pool, board, number).await.unwrap().unwrap().id)
+}
+
+#[sqlx::test]
+async fn work_items_embed_with_their_state_and_whos_on_them(pool: PgPool) {
+    let fred = user(&pool, "fred").await;
+    let board = boards::create(&pool, fred.id, "SandHouse").await.unwrap();
+    let plan = new_page(&pool, board, new_space(&pool, board, SpaceKind::Pages, fred.id, false).await, fred.id, "Plan").await;
+    let todo = new_space(&pool, board, SpaceKind::Todo, fred.id, false).await;
+    let taken = WorkItemInput {
+        priority: Priority::High,
+        assignee_id: Some(fred.id),
+        ..WorkItemInput::new("Title screen".into(), WorkItemState::InProgress)
+    };
+    let taken = new_work_item(&pool, board, todo, fred.id, &taken).await;
+    let open = new_work_item(&pool, board, todo, fred.id, &WorkItemInput::new("Level 1".into(), WorkItemState::Todo)).await;
+
+    let source = items::find(&pool, page(plan)).await.unwrap().unwrap();
+    let all = [taken, open];
+    let linked = items::resolve(&pool, &source, &all, &all).await.unwrap();
+    let previews: Vec<Option<Preview>> = linked.into_iter().map(|linked| linked.preview).collect();
+    assert_eq!(
+        previews,
+        [
+            Some(Preview::WorkItem { state: WorkItemState::InProgress, priority: Priority::High, assignee: Some("fred".into()) }),
+            Some(Preview::WorkItem { state: WorkItemState::Todo, priority: Priority::None, assignee: None }),
+        ]
+    );
 }
 
 #[sqlx::test]

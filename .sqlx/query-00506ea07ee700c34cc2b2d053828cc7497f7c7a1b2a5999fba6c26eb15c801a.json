@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT w.id AS \"id!\", w.state AS \"state!: WorkItemState\", w.priority AS \"priority!: Priority\", u.username AS \"username?\"\n               FROM work_items w LEFT JOIN users u ON u.id = w.assignee_id\n               WHERE w.id = ANY($1)",
+  "query": "SELECT w.id, w.state AS \"state: WorkItemState\", w.priority AS \"priority: Priority\",\n                      (SELECT u.username FROM users u WHERE u.id = w.assignee_id) AS \"username?\"\n               FROM work_items w\n               WHERE w.id = ANY($1)",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id!",
+        "name": "id",
         "type_info": "Uuid"
       },
       {
         "ordinal": 1,
-        "name": "state!: WorkItemState",
+        "name": "state: WorkItemState",
         "type_info": {
           "Custom": {
             "name": "work_item_state",
@@ -28,7 +28,7 @@
       },
       {
         "ordinal": 2,
-        "name": "priority!: Priority",
+        "name": "priority: Priority",
         "type_info": {
           "Custom": {
             "name": "work_item_priority",
@@ -56,11 +56,11 @@
       ]
     },
     "nullable": [
-      true,
-      true,
-      true,
-      true
+      false,
+      false,
+      false,
+      null
     ]
   },
-  "hash": "2e6bda7dea37ec8b59a8a2b73a33c4c644a1f1e60ec69c1c86101b9b3c569ca9"
+  "hash": "00506ea07ee700c34cc2b2d053828cc7497f7c7a1b2a5999fba6c26eb15c801a"
 }

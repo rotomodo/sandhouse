@@ -142,7 +142,19 @@ jobs:
           --health-retries 12
     env:
       DATABASE_URL: postgres://ant:ant@localhost:5432/ant
+      # Two test builds (the unit tests, then the database tests) with full
+      # debug info filled the runner's disk. Line tables still give panics
+      # their file and line, as the server-dev profile does.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
+      # The runner comes with SDKs these tests never use (.NET, Android,
+      # Haskell, CodeQL), many GB of them: room for the builds.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - uses: actions/checkout@v6
 
       - name: Rust toolchain

@@ -146,8 +146,13 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
     let work_items = of(ItemKind::WorkItem);
     if !work_items.is_empty() {
         let rows = sqlx::query!(
-            r#"SELECT w.id AS "id!", w.state AS "state!: WorkItemState", w.priority AS "priority!: Priority", u.username AS "username?"
-               FROM work_items w LEFT JOIN users u ON u.id = w.assignee_id
+            // The assignee's name by a subquery, not a LEFT JOIN: sqlx
+            // guesses a join's nullable columns from the query plan, which
+            // changes with what's in the tables, so `.sqlx/` came out
+            // differently from a dev database and CI's empty one.
+            r#"SELECT w.id, w.state AS "state: WorkItemState", w.priority AS "priority: Priority",
+                      (SELECT u.username FROM users u WHERE u.id = w.assignee_id) AS "username?"
+               FROM work_items w
                WHERE w.id = ANY($1)"#,
             &work_items,
         )
