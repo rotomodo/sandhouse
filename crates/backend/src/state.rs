@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use models::{item::LinkTarget, voice::IceServer};
 use crate::{
-    auth::{admin_domain::AdminDomain, google::Google},
+    auth::{admin_domain::AdminDomain, apple::Apple, google::Google},
     bus::Bus,
     embed::Embedder,
     link_icons::IconClient,
@@ -49,6 +49,8 @@ pub struct AppState {
     pub public_url: String,
     /// `None` when Google sign-in isn't configured.
     pub google: Option<Arc<Google>>,
+    /// `None` when Sign in with Apple isn't configured.
+    pub apple: Option<Arc<Apple>>,
     /// `None` unless ADMIN_EMAIL_DOMAIN is set; see `auth::admin_domain`.
     pub admin_domain: Option<AdminDomain>,
     /// `None` when SMTP isn't configured; emails are logged instead.

@@ -308,21 +308,31 @@ passes that path through).
 
 ### Apple: the native Sign in with Apple sheet
 
-1. The app shows `ASAuthorizationAppleIDProvider`'s sheet (Face ID, no
-   web page), with a nonce. Apple returns an identity token (a signed
-   JWT) and a one-time authorization code; the name and email come only
-   the first time.
-2. The app posts both, plus the name if any, to a new
+The server side is built (`backend::auth::apple`, `routes::apple`); the
+app's button and sheet aren't yet.
+
+1. The app makes a random nonce and shows
+   `ASAuthorizationAppleIDProvider`'s sheet (Face ID, no web page),
+   asking for the `email` scope and passing the nonce's SHA-256 in hex.
+   Apple returns an identity token (a signed JWT) and a one-time
+   authorization code. We don't keep the name Apple offers.
+2. The app posts `identity_token`, `authorization_code` and the raw
+   `nonce` as a form (`PostForm`, like password sign-in) to
    `/api/auth/apple/native`. The server checks the token's signature
    against Apple's keys, the issuer (`https://appleid.apple.com`), the
-   audience (`app.sandhouse`) and the nonce. It then reuses
+   audience (APPLE_CLIENT_ID, `app.sandhouse`) and the nonce, then reuses
    `db::users::find_or_create_from_identity` with provider `"apple"`,
-   exactly as Google does.
+   exactly as Google does. Success redirects like any sign-in; failures go
+   to `/signin?error=apple` (or `apple-email`).
 3. The server trades the authorization code for Apple's refresh token and
-   stores it, because deleting the account must revoke it (see the
-   [App Store checklist](app-store.md)). That trade needs a client secret:
-   a JWT the server signs with a key from the developer portal (a `.p8`
-   file, a new production secret).
+   keeps it (`user_identities.refresh_token`); deleting the account
+   revokes it (see the [App Store checklist](app-store.md)). Both calls
+   authenticate with a client secret the server signs with the `.p8` key
+   (APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY).
+
+Apple's server-to-server notifications (a person deleting their Apple
+account, or stopping their relay email) aren't handled yet; the App ID's
+endpoint is left blank until they are.
 
 Apple's emails may be private relay addresses, and Apple vouches for
 them, so they count as verified, like Google's.
@@ -333,9 +343,11 @@ until someone asks.
 
 ### Before any of it
 
-An Apple Developer Program membership, the App ID with the Sign in with
-Apple and Associated Domains capabilities, and the `.p8` key. On Google's
-side, the existing web client works for the system-sheet flow.
+Done: the Apple Developer Program membership (team `BS8KWZH3T8`), the App
+ID `app.sandhouse` with Sign in with Apple, Associated Domains and Push
+Notifications, the `.p8` key, and `mail.sandhouse.app` registered for
+private relay email. On Google's side, the existing web client works for
+the system-sheet flow.
 
 ## Not done yet
 

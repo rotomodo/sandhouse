@@ -1,8 +1,8 @@
 //! `/api/auth`: Google sign-in (in the browser, or for a desktop app through
-//! the system's browser: `auth::app_sign_in`), email + password sign-up and
-//! sign-in, sign-out, and email verification links. Browser-redirect and plain-form
-//! flows, so plain axum routes; "who's signed in" is the `current_user`
-//! server function.
+//! the system's browser: `auth::app_sign_in`), Apple sign-in from the apps
+//! (`apple`), email + password sign-up and sign-in, sign-out, and email
+//! verification links. Browser-redirect and plain-form flows, so plain axum
+//! routes; "who's signed in" is the `current_user` server function.
 
 use axum::{
     Form, Router,
@@ -50,6 +50,7 @@ pub fn router() -> Router<AppState> {
         .route("/google/callback", get(google_callback))
         .route("/google/app", get(google_app_login))
         .route("/google/app/finish", post(google_app_finish))
+        .route("/apple/native", post(super::apple::native))
         .route("/register", post(register))
         .route("/login", post(login))
         .route("/logout", post(logout))
@@ -276,7 +277,7 @@ async fn google_app_finish(
 /// planted before sign-in never becomes a signed-in one; logs `event` ("signed
 /// in with Google"); then goes back to the app being connected if sign-in
 /// started at `/oauth/authorize` (`oauth::take_return`), else to `landing`.
-async fn finish_sign_in(
+pub(super) async fn finish_sign_in(
     state: &AppState,
     jar: CookieJar,
     user: &User,
@@ -405,7 +406,7 @@ struct PasswordForm {
 }
 
 /// Back to the sign-in page with one of the fixed error messages.
-fn back_to_signin(err: AuthError) -> Redirect {
+pub(super) fn back_to_signin(err: AuthError) -> Redirect {
     Redirect::to(&format!("/signin?error={}", err.slug()))
 }
 

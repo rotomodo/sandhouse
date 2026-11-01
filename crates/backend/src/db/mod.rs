@@ -18,6 +18,7 @@ pub mod embeddings;
 pub mod events;
 pub mod friends;
 pub mod guests;
+pub mod identities;
 pub mod inbox;
 pub mod interests;
 pub mod items;

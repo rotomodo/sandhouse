@@ -26,6 +26,10 @@ slug_enum! {
         /// A desktop app's Google sign-in didn't come back in time, or its
         /// code was refused (`backend::auth::app_sign_in`).
         GoogleFailed = "google",
+        /// Sign in with Apple (in the apps) didn't go through.
+        Apple = "apple",
+        /// Apple signed someone in without an email it vouches for.
+        AppleNoEmail = "apple-email",
     }
 }
 
@@ -38,6 +42,8 @@ impl AuthError {
             Self::BadPassword => "Passwords need 8 to 128 characters.",
             Self::Suspended => "This account has been suspended. If you think that's a mistake, reply to any email from us.",
             Self::GoogleFailed => "Signing in with Google didn't finish. Try again.",
+            Self::Apple => "Sign in with Apple didn't work. Please try again.",
+            Self::AppleNoEmail => "Apple didn't share an email with us. Sign in with your email instead.",
         }
     }
 }

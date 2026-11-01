@@ -25,6 +25,7 @@ dioxus = { workspace = true, features = ["fullstack", "server"] }
 futures-util.workspace = true
 image.workspace = true
 lettre.workspace = true
+jsonwebtoken.workspace = true
 openidconnect.workspace = true
 ort.workspace = true
 pgvector.workspace = true
