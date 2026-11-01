@@ -28,7 +28,7 @@ models = { package = "ant-models", path = "../models" }
 backend = { package = "ant-backend", path = "../backend", optional = true }
 
 chrono.workspace = true
-dioxus.workspace = true
+dioxus = { workspace = true, features = ["fullstack"] }
 futures-util.workspace = true
 serde.workspace = true
 url.workspace = true

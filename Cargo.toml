@@ -26,7 +26,7 @@ rust-version = "1.90"
 
 [features]
 default = ["web", "server"]
-web = ["dioxus/web", "ui/web"]
+web = ["dioxus/web", "dioxus/fullstack", "ui/web"]
 # The native apps (iOS; macOS, Windows, Linux): the same UI in a native
 # window, calling the server functions on a remote server (see
 # crates/ui/src/native/).
@@ -97,7 +97,12 @@ version = "0.2.0"
 [workspace.dependencies]
 # Shared by both builds.
 chrono = { version = "0.4.45", features = ["serde"] }
-dioxus = { version = "0.7.10", features = ["fullstack", "router"] }
+# Without `fullstack`: the crates turn it on themselves. dx builds a server
+# alongside any build whose root `dioxus` dependency has it, or one of whose
+# features turns on `dioxus/fullstack` (`--fullstack=false` doesn't stop
+# that), so only `web` says it here: the native apps call a remote server,
+# and the Linux one can't link the server on its old build machine.
+dioxus = { version = "0.7.10", features = ["router"] }
 # Markdown in board pages and work items, rendered on both sides (see
 # ui::components::markdown).
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }

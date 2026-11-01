@@ -91,6 +91,13 @@ the one that turns on `dioxus/web`, `dioxus/server`, `dioxus/mobile` or
 `dioxus/desktop`. So those stay on the root's features, alongside the
 forwarding to `ui`. Run `dx serve` and `dx bundle` from the repo root.
 
+It also builds a server alongside the client when the root's `dioxus`
+dependency has the `fullstack` feature, or an enabled root feature turns on
+`dioxus/fullstack`. So `fullstack` isn't in `[workspace.dependencies]`:
+`ui`, `api` and `backend` turn it on for themselves, and of the root's
+features only `web` names it. That way web builds get their server and the
+native apps (`mobile`, `desktop`) don't.
+
 ## Checking it on the host
 
 ```sh

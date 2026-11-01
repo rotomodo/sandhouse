@@ -33,7 +33,7 @@ models = { package = "ant-models", path = "../models" }
 api = { package = "ant-api", path = "../api" }
 
 chrono.workspace = true
-dioxus.workspace = true
+dioxus = { workspace = true, features = ["fullstack"] }
 emojis.workspace = true
 futures-channel.workspace = true
 futures-util.workspace = true

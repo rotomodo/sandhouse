@@ -22,8 +22,13 @@ from the browser.
 ## Building and running
 
 `dx` turns the default features off and picks `mobile` or `desktop` by
-platform. `--fullstack=false` skips building a server we don't run; leave
-it off and dx builds one anyway, harmlessly.
+platform. It builds a server alongside only for `web`, the one root
+feature that turns on `dioxus/fullstack` (see `docs/guides/workspace.md`),
+so native builds don't make a server they'd never run. `--fullstack=false`
+below changes nothing by itself: in dx 0.7 it doesn't stop that server
+build, so a native build would make one again if `fullstack` came back on
+the root's `dioxus` dependency (and on Ubuntu 22.04, where the Linux
+release is built, the server doesn't link: onnxruntime needs glibc 2.38).
 
 | What | Command |
 |---|---|
