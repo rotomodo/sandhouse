@@ -279,10 +279,9 @@ page stops it.
 
 ### Apple platforms
 
-Not built yet. The plan: both use Apple's AuthenticationServices
-framework, called from Rust through the `objc2-authentication-services`
-crate, so no Swift is needed. The Mac app could use the desktop's flow
-above as it is; the sheet is nicer.
+Apple's AuthenticationServices framework, called from Rust through the
+`objc2-authentication-services` crate, so no Swift is needed. Sign in
+with Apple is built (below); Google on iOS isn't yet.
 
 ### Google on iOS: the system sign-in sheet
 
@@ -308,8 +307,9 @@ passes that path through).
 
 ### Apple: the native Sign in with Apple sheet
 
-The server side is built (`backend::auth::apple`, `routes::apple`); the
-app's button and sheet aren't yet.
+Built on both sides: the app's button and sheet (`ui::native::apple`,
+"Continue with Apple" on `/signin` and `/signup` in the iOS and macOS
+apps only), and the server (`backend::auth::apple`, `routes::apple`).
 
 1. The app makes a random nonce and shows
    `ASAuthorizationAppleIDProvider`'s sheet (Face ID, no web page),
@@ -337,6 +337,49 @@ endpoint is left blank until they are.
 Apple's emails may be private relay addresses, and Apple vouches for
 them, so they count as verified, like Google's.
 
+Closing the sheet does nothing; any other failure (including a build
+without the entitlement, where Apple answers at once with error 1000)
+goes to `/signin?error=apple`, and the app logs Apple's reason to stderr.
+
+#### Signing the Mac app
+
+Sign in with Apple is a restricted entitlement: Apple only shows the
+sheet to an app signed by our team with
+`com.apple.developer.applesignin`, and macOS only accepts that
+entitlement with a provisioning profile embedded in the app. dx signs Mac
+apps without a profile, so `build/macos/sign.sh` signs the built `.app`
+instead, with `build/macos/sandhouse.entitlements`. A plain unsigned
+`dx serve --desktop` still runs; only the Apple button fails in it.
+
+Once per Mac:
+
+1. An **Apple Development certificate** in the login keychain: Xcode →
+   Settings → Accounts, add the Apple ID on team `BS8KWZH3T8`, Manage
+   Certificates → + → Apple Development. `security find-identity -v -p
+   codesigning` should then list it.
+2. The Mac's **Provisioning UDID** registered under Devices in the
+   developer portal (System Information → Hardware shows it).
+3. A **macOS App Development profile** for `app.sandhouse` with that
+   certificate and Mac, downloaded to `build/macos/dev.provisionprofile`
+   (gitignored), or anywhere with `SANDHOUSE_PROFILE` pointing at it.
+4. The server's **APPLE_\* variables** (see `build/dev/env/.env.example`)
+   in `build/dev/env/.env.local`, and the stack restarted, or the server
+   answers 503.
+
+Then, each build:
+
+```sh
+dx build --desktop --fullstack=false
+build/macos/sign.sh target/dx/sandhouse/debug/macos/Sandhouse.app
+open target/dx/sandhouse/debug/macos/Sandhouse.app
+```
+
+The app talks to the dev stack (`server_url`), which checks the token
+against Apple over the internet, so localhost is fine. Re-signing changes
+the app's signature, so macOS asks once to let it read its Keychain
+session again. The iOS app needs the same entitlement in its own profile;
+dx embeds iOS profiles itself (`--apple-entitlements`), untried so far.
+
 Sign in with Apple on the *website* is optional (Apple only requires it in
 the app). It would need a Services ID and the web redirect flow; leave it
 until someone asks.
@@ -354,7 +397,8 @@ the system-sheet flow.
 Everything App Review needs, ticked off as it lands, is in the
 [App Store checklist](app-store.md). On the app's own side:
 
-- Google sign-in on iOS, and Apple sign-in (above).
+- Google sign-in on iOS (above). Sign in with Apple in the iOS app,
+  tried on a device or simulator.
 - **Notifications.** Messages and mentions as the OS's notifications,
   and an unread count on the dock / taskbar icon; push notifications on
   the phone (which need the server to keep device tokens and send them).

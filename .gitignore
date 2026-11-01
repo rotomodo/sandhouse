@@ -46,3 +46,8 @@ crates/ui/js/node_modules/
 
 # Playwright MCP snapshots and screenshots, from testing in the browser.
 .playwright-mcp/
+
+# The Mac app's provisioning profile for build/macos/sign.sh (and the .p8
+# key, should one land here): from the developer portal, never committed.
+*.provisionprofile
+*.p8

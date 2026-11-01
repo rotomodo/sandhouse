@@ -146,6 +146,25 @@ dirs = "6"
 # browser (already in the tree through dioxus-desktop), and its PKCE secret,
 # made and hashed with the server's rand, sha2 and base64 below.
 webbrowser = "1.2.5"
+# The iOS and macOS apps' Sign in with Apple (ui::native::apple): Apple's
+# sheet, through AuthenticationServices. objc2 is already in the tree
+# through tao and wry.
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSError", "NSObject", "NSString"] }
+objc2-authentication-services = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "ASAuthorization",
+    "ASAuthorizationAppleIDCredential",
+    "ASAuthorizationAppleIDProvider",
+    "ASAuthorizationAppleIDRequest",
+    "ASAuthorizationController",
+    "ASAuthorizationCredential",
+    "ASAuthorizationError",
+    "ASAuthorizationOpenIDRequest",
+    "ASAuthorizationProvider",
+    "ASAuthorizationRequest",
+    "ASFoundation",
+] }
 # The Linux app's own title bar (ui::native::chrome): which window buttons
 # the desktop wants, from GTK's settings. tao's GTK, so nothing new is built.
 gtk = "0.18.2"

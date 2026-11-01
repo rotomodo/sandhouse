@@ -4,6 +4,12 @@
 .auth .brand { align-self: center; }
 .auth-title { margin: 8px 0; font-size: 26px; text-align: center; }
 .auth-google { width: 100%; padding-block: 10px; }
+/* The iOS and macOS apps (ui::native::apple), in Apple's style: black on
+   light, white on dark (the app's theme, through light-dark()), its logo
+   before the words. */
+.auth-apple { width: 100%; padding-block: 10px; gap: 8px; border: none; background: light-dark(#000, #fff); color: light-dark(#fff, #000); }
+.auth-apple:hover:not(:disabled) { background: light-dark(#1d1d1f, #e8e8ed); }
+.auth-apple svg { fill: currentColor; flex: none; }
 /* The desktop apps, while the browser has Google's page (ui::native::google). */
 .auth-google-hint { margin: -4px 0 0; text-align: center; }
 .auth-or { margin: 0; text-align: center; font-size: 13px; color: var(--muted); }

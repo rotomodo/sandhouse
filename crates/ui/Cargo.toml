@@ -15,11 +15,19 @@ web = ["dioxus/web", "dep:gloo-timers"]
 # Server-side rendering: data loaded on the server and handed to the
 # browser, real status codes for missing pages.
 server = ["dioxus/server", "api/server", "dep:serde_json"]
-# The native apps: timers, and the session token in the OS's credential
-# store (each platform only gets its own; see the target tables below).
+# The native apps: timers, the session token in the OS's credential store
+# (each platform only gets its own; see the target tables below), and Sign
+# in with Apple on iOS and macOS (native::apple), whose nonce is made and
+# hashed like Google's PKCE secret.
 native = [
     "dep:tokio",
+    "dep:rand",
+    "dep:sha2",
+    "dep:base64",
     "dep:security-framework",
+    "dep:objc2",
+    "dep:objc2-foundation",
+    "dep:objc2-authentication-services",
     "dep:keyring-core",
     "dep:windows-native-keyring-store",
     "dep:zbus-secret-service-keyring-store",
@@ -34,9 +42,6 @@ desktop = [
     "dep:dirs",
     "dep:serde_json",
     "dep:webbrowser",
-    "dep:rand",
-    "dep:sha2",
-    "dep:base64",
     "dep:gtk",
 ]
 
@@ -68,6 +73,9 @@ base64 = { workspace = true, optional = true }
 # The session token's store, per platform (see native::credentials).
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 security-framework = { workspace = true, optional = true }
+objc2 = { workspace = true, optional = true }
+objc2-foundation = { workspace = true, optional = true }
+objc2-authentication-services = { workspace = true, optional = true }
 
 [target.'cfg(not(any(target_os = "macos", target_os = "ios")))'.dependencies]
 keyring-core = { workspace = true, optional = true }

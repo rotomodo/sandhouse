@@ -16,8 +16,10 @@ year. Last checked October 2026.
 - [ ] **Sign in with Apple (4.8).** Required because we offer Google: any
   app with a third-party login must also offer one that limits data to
   name and email, lets people hide their email, and doesn't track. Sign
-  in with Apple is the one Apple accepts. Plan in
-  [native-apps.md](native-apps.md#google-and-apple-sign-in).
+  in with Apple is the one Apple accepts. Built, app and server
+  ([native-apps.md](native-apps.md#google-and-apple-sign-in)); still to
+  try in the iOS app, and the release build needs the entitlement in its
+  distribution profile.
 - [ ] **Google sign-in in the app**, through the system's sign-in sheet
   (Google blocks embedded web views). Same plan. The desktop apps have it
   already, through the system's browser.

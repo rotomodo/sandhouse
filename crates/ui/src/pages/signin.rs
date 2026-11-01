@@ -1,6 +1,7 @@
-//! `/signin` and `/signup`: continue with Google, or sign in / sign up with
-//! an email and password. Two short pages that link to each other, so each
-//! shows one choice: Google or the form.
+//! `/signin` and `/signup`: continue with Google (or Apple, in the iOS and
+//! macOS apps), or sign in / sign up with an email and password. Two short
+//! pages that link to each other, so each shows one choice: a button or the
+//! form.
 //!
 //! Plain forms posting to `/api/auth/*`, like sign-out: they work before the
 //! wasm loads, and the server's redirect (home, `/welcome` for a new
@@ -78,8 +79,8 @@ pub fn SignUp(error: String) -> Element {
     }
 }
 
-/// What both pages share: the brand, a heading, any error, Google, and an
-/// "or" before the page's own form (`children`).
+/// What both pages share: the brand, a heading, any error, Apple and Google,
+/// and an "or" before the page's own form (`children`).
 #[component]
 fn AuthPage(title: &'static str, error: String, children: Element) -> Element {
     // Unknown slugs show nothing: the page never echoes the query string.
@@ -92,11 +93,18 @@ fn AuthPage(title: &'static str, error: String, children: Element) -> Element {
             if let Some(error) = error {
                 p { class: "form-error", role: "alert", "{error.message()}" }
             }
-            // Signs up as well as in. Not in the iOS app yet: Google refuses
+            // Both sign up as well as in. Apple only in the iOS and macOS
+            // apps: the App Store requires it there, and the website would
+            // need Apple's web flow. Google not in the iOS app yet: it refuses
             // sign-in inside an app's web view, so it'll need the system's
             // sign-in sheet (docs/guides/native-apps.md).
+            if cfg!(all(feature = "native", any(target_os = "macos", target_os = "ios"))) {
+                AppleButton {}
+            }
             if cfg!(any(not(feature = "native"), feature = "desktop")) {
                 GoogleButton {}
+            }
+            if cfg!(any(not(feature = "native"), feature = "desktop", target_os = "ios")) {
                 p { class: "auth-or", "or" }
             }
             {children}
@@ -139,6 +147,34 @@ fn GoogleButton() -> Element {
 #[cfg(all(feature = "native", not(feature = "desktop")))]
 #[component]
 fn GoogleButton() -> Element {
+    rsx! {}
+}
+
+/// Apple's sheet, in the iOS and macOS apps (`native::apple`). Apple's
+/// style: its logo and "Continue with Apple", black on light, white on
+/// dark, as big as the other buttons.
+#[cfg(all(feature = "native", any(target_os = "macos", target_os = "ios")))]
+#[component]
+fn AppleButton() -> Element {
+    let apple = crate::native::apple::use_apple_sign_in();
+    let waiting = apple.waiting;
+    rsx! {
+        button {
+            class: "button auth-apple",
+            r#type: "button",
+            disabled: waiting(),
+            onclick: move |_| apple.start(),
+            svg { width: "17", height: "17", view_box: "0 0 24 24", "aria-hidden": "true",
+                path { d: super::download::logos::APPLE }
+            }
+            "Continue with Apple"
+        }
+    }
+}
+
+#[cfg(not(all(feature = "native", any(target_os = "macos", target_os = "ios"))))]
+#[component]
+fn AppleButton() -> Element {
     rsx! {}
 }
 

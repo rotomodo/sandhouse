@@ -14,7 +14,7 @@
 //! which the workflow's `dist/` step also uses (a test checks they agree).
 //! The Nix flake (`Rotomodo/sandhouse-nix-flake`) pins its own release.
 
-mod logos;
+pub(super) mod logos;
 
 use dioxus::prelude::*;
 use logos::{Logo, OsLogo};
