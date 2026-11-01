@@ -7,11 +7,16 @@
   font: inherit;
   font-size: 14px;
   padding: 8px 12px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--input-border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
   margin-bottom: 8px;
+}
+/* 16px on phones: iOS zooms into any field smaller than that. */
+@media (max-width: 640px) {
+  input, textarea, select,
+  .form input, .form textarea, .form select { font-size: 16px; }
 }
 .form textarea { resize: vertical; line-height: 1.5; }
 .form input:focus,

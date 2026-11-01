@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id, u.email, u.username FROM match_alerts a JOIN users u ON u.id = a.user_id\n         WHERE a.notified_at IS NULL AND u.email_verified AND u.suspended_at IS NULL\n           AND (a.checked_at IS NULL\n                OR EXISTS (SELECT 1 FROM user_match_profiles m WHERE m.updated_at > a.checked_at))\n         ORDER BY a.checked_at NULLS FIRST, a.created_at\n         LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "email",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "username",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "33ef32135338ccefa8720fcbf5487368202c19069c6a3275b22a8125ac20005d"
+}

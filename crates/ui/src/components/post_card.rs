@@ -22,7 +22,7 @@ use crate::{
 pub fn PostCard(post: Post, surface: Option<Surface>, position: Option<usize>) -> Element {
     let author = post.author.display_name().to_owned();
     let profile = Route::Profile { handle: post.author.handle() };
-    let message = Route::NewMessage { handle: post.author.handle() };
+    let message = Route::NewMessage { handle: post.author.handle(), about: String::new() };
     let id = post.id;
     let report_open = move |_| {
         let Some(surface) = surface else {
@@ -100,7 +100,10 @@ pub fn PostCard(post: Post, surface: Option<Surface>, position: Option<usize>) -
                     }
                 }
                 div { class: "post-counts",
-                    span { class: "count", "💬 {post.comment_count}" }
+                    span { class: "count", title: "Comments",
+                        Icon { paths: icon::CHAT, size: 14 }
+                        "{post.comment_count}"
+                    }
                     if post.board.is_none() && !post.mine {
                         MessageLink { to: message, name: author.clone() }
                     }

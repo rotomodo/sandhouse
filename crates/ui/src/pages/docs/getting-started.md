@@ -4,7 +4,27 @@ SandHouse is a collaborative platform where users cooperative through **boards**
 
 Click **Sign in**, then **New here? Create an account**. Sign up with your email and a password of at least 8 characters, or click **Continue with Google**.
 
-You land on **Welcome to SandHouse**. Pick a **Username**, the kinds of projects you like, and a few **Interests**, so Discover can show you posts and people that fit. All of it is optional, so **Skip for now** works too.
+You land on **Welcome to SandHouse**: your match card, five quick screens.
+
+1. A **Username**, and who you are: **Student** (with your school, graduation year and major), **Founder**, **Builder or maker**, **Working professional** or **Between things**.
+2. What you're here to do: find a cofounder, join a project, find people for yours, or meet people in your field.
+3. What you **bring**, and what you're **looking for**: up to 3 roles each, like Design or Marketing. This is what matches you with people. If yours isn't listed, pick **Other** and type it in, like "Video editing" or "Hardware". You'll be matched with people who typed the same thing.
+4. The time you can give, the stage you want to work on, and what you want it to become.
+5. The kinds of projects and **Interests** you're into, and a few lines about you.
+
+Each screen saves as you go. **Skip for now** keeps what you've answered, but your profile shows as incomplete, and you're not in anyone's matches until the first four screens are done. To finish later, click **Finish match signup** on Discover or on your profile.
+
+### Your matches
+
+On **Discover**, the third button on the **Show** switch opens **Your matches**: people who need what you bring and bring what you need, each with why they're there. When there aren't many exact matches yet, you also see people a little further out (different hours or time zone), roles close to the one you need, people who bring it but are looking for something else, students of the same subject at other schools, and people into similar things. Each match has **Ask to partner**, which starts a message with what you bring and what you're looking for, ready to edit before you send it.
+
+With no exact matches, **Post that you're looking for…** starts a post already looking for those roles, and **Tell me when one joins** sends you one email the first time someone fits.
+
+Under **Settings → Matching** you can narrow your matches: only verified students, only people at your school, how far away their time zone can be, and how much time they give. People outside your time zone and hours still show further down, so you're never left with an empty page. To stay out of other people's matches, turn off **Open to partner** there.
+
+### Verified student
+
+If you're a student and your account's email is your school's **.edu** address, once you confirm it your matches see a **✓ Verified student** badge.
 
 ### Confirm your email
 

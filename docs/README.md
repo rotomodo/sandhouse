@@ -50,6 +50,9 @@ second doc of a new kind shows up.
     servers, who may hear what), and how to make something live.
   - [Voice channels](guides/voice.md): how calls go browser to browser,
     what the server passes between them, relays, and trying it locally.
+  - [Matching](guides/matching.md): the match card new accounts fill
+    in, profile strength, and how **Your matches** pairs people, with its
+    looser sections when exact matches are few.
   - [Admins and moderation](guides/admin.md): making someone an admin,
     reviewing reports, suspending accounts, and what blocking covers.
   - [CI and deploying](guides/ci-and-deploy.md): what CI checks, the

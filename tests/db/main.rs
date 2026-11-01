@@ -36,6 +36,8 @@ mod items;
 mod latex;
 mod jobs;
 mod link_sites;
+mod match_mail;
+mod match_profiles;
 mod meetings;
 mod oauth;
 mod page_docs;

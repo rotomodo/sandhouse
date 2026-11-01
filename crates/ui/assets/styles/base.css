@@ -41,6 +41,14 @@
   --accent-soft:  light-dark(oklch(0.9715 0.0167 230.9), oklch(0.2513 0.0418 234.6));  /* brand-200 */
   /* Text and icons on an --accent background (txt-on-color). */
   --on-accent:    light-dark(oklch(1 0 0), oklch(0.9851 0 0));
+  /* Filled controls (primary buttons, your own messages) under
+     --on-accent text. Darker than --accent in dark mode, where the link
+     blue under white text is only 3.3:1; this is 4.5:1 or more. */
+  --accent-fill:       light-dark(oklch(0.4799 0.1158 242.91), oklch(0.5 0.115 241));
+  --accent-fill-hover: light-dark(oklch(0.4347 0.1041 242.48), oklch(0.46 0.105 241));
+  /* Input outlines: 3:1 against --surface, so the box itself can be seen
+     (--border-strong is decoration, about 1.4:1). */
+  --input-border: light-dark(oklch(0.62 0.006 247), oklch(0.54 0.006 231));
   --ok:           light-dark(oklch(0.4965 0.1172 149.18), oklch(0.7785 0.1398 151.07));
   --down:         light-dark(oklch(0.4754 0.1647 28.98), oklch(0.791 0.0874 23.59));
   /* Code blocks' highlighting (GitHub's colours), in the editor and on

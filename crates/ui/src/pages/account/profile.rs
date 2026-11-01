@@ -16,9 +16,9 @@ use models::{
 use crate::{
     Route,
     components::{
-        Avatar, Dropdown, FormStatus, LinkIcon, PostForm, ProfileCard, StatusLine,
+        Avatar, Dropdown, ErrorLine, FormStatus, LinkIcon, PostForm, ProfileCard, StatusLine, StrengthBar,
         icon::{self, Icon},
-        joined,
+        joined, use_mutation,
     },
     error_text,
 };
@@ -32,7 +32,51 @@ pub fn Account(notice: String) -> Element {
             h1 { "Profile" }
             p { "This is how others see you. Click your photo, name, bio or links to change them." }
         }
+        MatchCardPanel {}
         ProfileEditor { user, notice: AvatarNotice::from_slug(&notice) }
+    }
+}
+
+/// Your match card, like LinkedIn's profile strength: how far along it is,
+/// what to add next, the way back to `/welcome` at the first screen left,
+/// and whether you're open to partners. Only you see it; others just don't
+/// find an incomplete profile in their matches.
+#[component]
+fn MatchCardPanel() -> Element {
+    let mut card = use_resource(|| async { api::matching::my_match_card().await.ok().flatten() });
+    let save = use_mutation();
+    let Some(Some((saved, strength))) = card.read().clone() else {
+        return rsx! {};
+    };
+    let incomplete = !strength.is_match_ready();
+    let open = saved.open_to_partner;
+    let toggle_open = move |_| {
+        let mut changed = saved.clone();
+        changed.open_to_partner = !open;
+        save.run(api::matching::save_match_card(changed), move |_| card.restart());
+    };
+
+    rsx! {
+        section { class: if incomplete { "match-panel card match-panel-incomplete" } else { "match-panel card" },
+            div { class: "match-panel-head",
+                h2 { if incomplete { "Your profile is incomplete" } else { "Your match card" } }
+                Link { class: if incomplete { "button button-primary" } else { "button button-ghost" }, to: Route::Welcome { notice: String::new() },
+                    if strength.next.is_some() { "Finish match signup" } else { "Edit match card" }
+                }
+            }
+            StrengthBar { strength: strength.clone() }
+            if let Some(next) = strength.next {
+                p { class: "match-panel-next", "{next.nudge()}" }
+            }
+            if incomplete {
+                p { class: "form-hint", "Until the first four questions are answered, you're not in anyone's matches." }
+            }
+            label { class: "match-panel-open",
+                input { r#type: "checkbox", checked: open, disabled: save.busy(), onchange: toggle_open }
+                span { "Open to partner: show me in other people's matches" }
+            }
+            ErrorLine { error: save.error() }
+        }
     }
 }
 

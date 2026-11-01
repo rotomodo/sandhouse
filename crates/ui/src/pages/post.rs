@@ -134,7 +134,7 @@ fn PostDetail(loaded: Loaded) -> Element {
                 if !post.mine {
                     Link {
                         class: "button button-ghost button-small",
-                        to: Route::NewMessage { handle: post.author.handle() },
+                        to: Route::NewMessage { handle: post.author.handle(), about: String::new() },
                         Icon { paths: icon::CHAT, size: 16 }
                         "Message {author}"
                     }

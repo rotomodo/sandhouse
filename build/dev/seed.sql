@@ -54,6 +54,27 @@ INSERT INTO link_sites (domain) VALUES
     ('github.com'), ('maya-makes.itch.io'), ('linkedin.com'), ('priya.example'), ('soundcloud.com')
 ON CONFLICT DO NOTHING;
 
+-- Match cards (models::matching), so the Matches view has people in it.
+-- Sam has none: an incomplete profile, out of everyone's matches. Leo is
+-- a business student who brings marketing, so a designer looking for
+-- marketing gets an exact match from him only if their hours line up.
+INSERT INTO user_match_profiles
+    (user_id, member, school, major, grad_year, goals, brings, seeks, hours, stage, ambition, utc_offset) VALUES
+    ('5eed0000-0000-4000-8000-000000000001', 'builder', '', 'Game design', NULL,
+     '{find_cofounder,find_people}', '{frontend,design}', '{marketing,community}', '10_20', 'building', 'passion', -300),
+    ('5eed0000-0000-4000-8000-000000000002', 'student', 'University of Michigan', 'Civil engineering', 2027,
+     '{join_project,find_cofounder}', '{research,domain}', '{backend,frontend}', '5_10', 'idea', 'venture', -300),
+    ('5eed0000-0000-4000-8000-000000000003', 'founder', '', '', NULL,
+     '{find_cofounder}', '{backend,mobile}', '{design,marketing}', 'full_time', 'building', 'venture', -480),
+    ('5eed0000-0000-4000-8000-000000000004', 'student', 'UCLA', 'Business', 2028,
+     '{join_project}', '{marketing,content}', '{frontend,design}', 'under_5', 'any', 'side_income', -480)
+ON CONFLICT DO NOTHING;
+
+-- Priya also brings a role that isn't listed ("Other"), to show write-ins
+-- matching.
+UPDATE user_match_profiles SET brings_other = 'Video editor'
+WHERE user_id = '5eed0000-0000-4000-8000-000000000003' AND brings_other = '';
+
 INSERT INTO posts (id, author_id, kind, status, title, body, looking_for, image_url, created_at, updated_at) VALUES
     ('5eed0001-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001', 'game', 'open',
      'Co-op puzzle game for two',

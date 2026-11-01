@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.bio,\n                  COALESCE(i.kinds, '{}') AS \"kinds!: Vec<PostKind>\", COALESCE(i.tags, '{}') AS \"tags!\",\n                  v.version AS \"version!\", e.content_hash AS \"content_hash?\"\n           FROM users u\n           LEFT JOIN user_interests i ON i.user_id = u.id\n           CROSS JOIN LATERAL (\n               SELECT GREATEST(u.updated_at, i.updated_at,\n                               (SELECT max(p.updated_at) FROM posts p WHERE p.author_id = u.id)) AS version\n           ) v\n           LEFT JOIN user_embeddings e ON e.user_id = u.id AND e.model = $1\n           WHERE u.id = ANY($2)",
+  "query": "SELECT u.id, u.bio,\n                  COALESCE(i.kinds, '{}') AS \"kinds!: Vec<PostKind>\", COALESCE(i.tags, '{}') AS \"tags!\",\n                  COALESCE(m.brings, '{}') AS \"brings!\", COALESCE(m.brings_other, '') AS \"brings_other!\",\n                  COALESCE(m.major, '') AS \"major!\",\n                  v.version AS \"version!\", e.content_hash AS \"content_hash?\"\n           FROM users u\n           LEFT JOIN user_interests i ON i.user_id = u.id\n           LEFT JOIN user_match_profiles m ON m.user_id = u.id\n           CROSS JOIN LATERAL (\n               SELECT GREATEST(u.updated_at, i.updated_at, m.updated_at,\n                               (SELECT max(p.updated_at) FROM posts p WHERE p.author_id = u.id)) AS version\n           ) v\n           LEFT JOIN user_embeddings e ON e.user_id = u.id AND e.model = $1\n           WHERE u.id = ANY($2)",
   "describe": {
     "columns": [
       {
@@ -53,11 +53,26 @@
       },
       {
         "ordinal": 4,
+        "name": "brings!",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "brings_other!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "major!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
         "name": "version!",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 5,
+        "ordinal": 8,
         "name": "content_hash?",
         "type_info": "Bytea"
       }
@@ -74,8 +89,11 @@
       null,
       null,
       null,
+      null,
+      null,
+      null,
       true
     ]
   },
-  "hash": "9cddf0fa2d4763c253ea4e95a19fd617f2984bbb564bd17ea52967d76675a2b7"
+  "hash": "bdeff4d4222857bb6baefe0201eccb2759caa7381f65d02fcad832cca694548f"
 }

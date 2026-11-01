@@ -16,6 +16,7 @@ pub mod error;
 pub mod gateway;
 pub mod link_icons;
 pub mod mail;
+pub mod match_mail;
 pub mod mcp;
 pub mod oauth;
 pub mod pdf;

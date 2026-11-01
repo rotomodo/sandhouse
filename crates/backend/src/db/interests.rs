@@ -27,6 +27,26 @@ pub async fn kinds(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<PostKind>> {
     Ok(kinds.unwrap_or_default())
 }
 
+/// Their kinds and tags; empty if none, or no row.
+pub async fn get(db: &PgPool, user: Uuid) -> sqlx::Result<(Vec<PostKind>, Vec<String>)> {
+    let row = sqlx::query!(
+        r#"SELECT kinds AS "kinds: Vec<PostKind>", tags FROM user_interests WHERE user_id = $1"#,
+        user,
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|row| (row.kinds, row.tags)).unwrap_or_default())
+}
+
+/// Marks onboarding done without touching what they've picked, for "Skip
+/// for now" (which may come after some screens were saved).
+pub async fn skip_onboarding(db: &PgPool, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query!("INSERT INTO user_interests (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", user)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Saves the welcome form, all or nothing: the username and bio if given,
 /// and the interests, replacing any from before. Returns the updated user,
 /// or `None` if the username is taken. `input` must be normalized and

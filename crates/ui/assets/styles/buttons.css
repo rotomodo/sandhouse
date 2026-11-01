@@ -12,8 +12,8 @@
   border: 1px solid transparent;
   transition: background 0.12s ease, border-color 0.12s ease;
 }
-.button-primary { background: var(--accent); color: var(--on-accent); }
-.button-primary:hover { background: var(--accent-hover); }
+.button-primary { background: var(--accent-fill); color: var(--on-accent); }
+.button-primary:hover { background: var(--accent-fill-hover); }
 .button-ghost { border-color: var(--border-strong); color: var(--text-2); background: var(--surface); }
 .button-ghost:hover { background: var(--layer-hover); color: var(--text); }
 button.button { font-family: inherit; cursor: pointer; }
@@ -23,6 +23,11 @@ button.button { font-family: inherit; cursor: pointer; }
 .button-danger { border-color: var(--down); color: var(--down); background: var(--surface); }
 .button-danger:hover:not(:disabled) { background: var(--down); color: var(--on-accent); }
 .button-small { padding: 5px 10px; font-size: 13px; }
+/* Touch screens: every button at least 44px tall, the size a finger can
+   hit (WCAG 2.5.5). */
+@media (pointer: coarse) {
+  .button { min-height: 44px; }
+}
 /* "Soon" on a control for something not built yet. */
 .soon {
   margin-left: 2px;

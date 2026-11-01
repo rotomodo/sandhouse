@@ -7,12 +7,13 @@ use std::fmt;
 
 use models::post::PostKind;
 
-/// Posts, or people (`api::people`).
+/// Posts, people (`api::people`), or your matches (`api::matching`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum FeedView {
     #[default]
     Posts,
     People,
+    Matches,
 }
 
 /// What the feed shows, as read from and written to the query string.
@@ -53,6 +54,7 @@ impl From<&str> for FeedQuery {
                 }
                 Some(("kind", kind)) => feed.kind = PostKind::from_slug(kind),
                 Some(("view", "people")) => feed.view = FeedView::People,
+                Some(("view", "matches")) => feed.view = FeedView::Matches,
                 // The router percent-decodes the whole query before we see
                 // it, so an `&` typed into the search box splits the text;
                 // glue the pieces back on.
@@ -72,8 +74,10 @@ impl From<&str> for FeedQuery {
 impl fmt::Display for FeedQuery {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut pairs = Vec::new();
-        if self.view == FeedView::People {
-            pairs.push("view=people".to_owned());
+        match self.view {
+            FeedView::Posts => {}
+            FeedView::People => pairs.push("view=people".to_owned()),
+            FeedView::Matches => pairs.push("view=matches".to_owned()),
         }
         if let Some(kind) = self.kind {
             pairs.push(format!("kind={}", kind.slug()));
@@ -106,6 +110,10 @@ mod tests {
         assert_eq!(people.to_string(), "view=people&kind=game&q=rust audio");
         assert_eq!(FeedQuery::from(people.to_string().as_str()), people);
         assert!(!FeedQuery::default().with_view(FeedView::People).is_filtered());
+
+        let matches = FeedQuery::default().with_view(FeedView::Matches);
+        assert_eq!(matches.to_string(), "view=matches");
+        assert_eq!(FeedQuery::from("view=matches"), matches);
     }
 
     #[test]

@@ -90,8 +90,9 @@ impl AvatarNotice {
 
 slug_enum! {
     /// How opening an email verification link went. The server redirects to
-    /// `/account/info?notice=<slug>`; as with `AvatarNotice`, only these fixed
-    /// messages are shown.
+    /// `/welcome?notice=<slug>` when it worked and `/account/info?notice=<slug>`
+    /// when it didn't; as with `AvatarNotice`, only these fixed messages are
+    /// shown.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum EmailNotice {
         Verified = "email-verified",

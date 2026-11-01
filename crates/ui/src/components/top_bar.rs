@@ -1,6 +1,6 @@
 //! The sticky bar on top of every page: the brand, Post, Messages, the
 //! inbox, and who's signed in, whose avatar opens a menu of their settings
-//! pages and Log out. Search is Discover's own (`pages::feed`); friends are
+//! pages and Log out. Signed out, Sign in and Join free instead. Search is Discover's own (`pages::feed`); friends are
 //! in Messages. The rail's corner button sits at this bar's left end (see
 //! `ui::shell`).
 //!
@@ -93,13 +93,15 @@ pub fn BoardBar(children: Element) -> Element {
 fn AccountMenu() -> Element {
     rsx! {
         nav { class: "nav-account",
-            NewBoardLink { class: "button button-primary", "Create board" }
+            if use_me().is_some() {
+                NewBoardLink { class: "button button-primary", "Create board" }
+            }
             AccountLinks {}
         }
     }
 }
 
-/// Messages and your avatar, or Sign in.
+/// Messages and your avatar, or Sign in and Join free.
 #[component]
 fn AccountLinks() -> Element {
     // The shell's, loaded during server rendering (the session cookie comes
@@ -111,6 +113,7 @@ fn AccountLinks() -> Element {
         },
         None => rsx! {
             Link { class: "button button-ghost", to: Route::sign_in(), "Sign in" }
+            Link { class: "button button-primary", to: Route::sign_up(), "Join free" }
         },
     }
 }

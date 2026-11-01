@@ -8,6 +8,7 @@ use super::FeedQuery;
 use models::{
     friend::Friendship,
     inbox::Invited,
+    matching::fit::Reason,
     person::{People, Person},
 };
 use crate::{
@@ -69,9 +70,16 @@ pub(super) fn PeopleList(query: FeedQuery) -> Element {
 }
 
 /// Someone to meet: who they are and what they're into, opening their
-/// profile, with the ⋯ menu.
+/// profile, with the ⋯ menu. On the Matches view, with why they're there
+/// (`reasons`, what doesn't line up marked apart) and Ask to partner.
 #[component]
-fn PersonCard(person: Person, signed_in: bool) -> Element {
+pub(super) fn PersonCard(
+    person: Person,
+    signed_in: bool,
+    #[props(default)] reasons: Vec<Reason>,
+    #[props(default)] verified: bool,
+    #[props(default)] partner: bool,
+) -> Element {
     let user = person.user.clone();
     let name = user.display_name().to_owned();
     let mut friendship = use_signal(|| person.friendship);
@@ -151,7 +159,7 @@ fn PersonCard(person: Person, signed_in: bool) -> Element {
                 align_end: true,
                 trigger: rsx! { Icon { paths: icon::DOTS, size: 18 } },
                 if signed_in {
-                    DropdownLink { to: Route::NewMessage { handle: user.handle() },
+                    DropdownLink { to: Route::NewMessage { handle: user.handle(), about: String::new() },
                         Icon { paths: icon::CHAT, size: 16 }
                         span { class: "dropdown-item-text", "Message" }
                     }
@@ -199,6 +207,16 @@ fn PersonCard(person: Person, signed_in: bool) -> Element {
                     }
                 }
             }
+            if verified {
+                p { class: "person-verified", "✓ Verified student" }
+            }
+            if !reasons.is_empty() {
+                ul { class: "person-reasons",
+                    for reason in reasons {
+                        li { key: "{reason.text}", class: if reason.fits { "person-reason-fits" } else { "person-reason-off" }, "{reason.text}" }
+                    }
+                }
+            }
             if let Some(bio) = &person.bio {
                 p { class: "person-bio", "{bio}" }
             }
@@ -207,6 +225,16 @@ fn PersonCard(person: Person, signed_in: bool) -> Element {
                     for tag in tags {
                         li { key: "{tag}", "{tag}" }
                     }
+                }
+            }
+            if partner && signed_in {
+                div { class: "person-partner",
+                    Link {
+                        class: "button button-primary button-small",
+                        to: Route::NewMessage { handle: user.handle(), about: "partner".to_owned() },
+                        "Ask to partner"
+                    }
+                    span { class: "person-partner-hint", "Starts a message with what you bring and need. You can edit it first." }
                 }
             }
             if let Some(said) = status() {

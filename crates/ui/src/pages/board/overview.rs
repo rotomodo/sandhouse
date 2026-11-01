@@ -134,7 +134,7 @@ pub(super) fn BoardView(board: Board) -> Element {
                 div { class: "board-head-actions",
                     Link {
                         class: "button button-ghost button-small",
-                        to: Route::NewPost { board: board.id.to_string() },
+                        to: Route::NewPost { board: board.id.to_string(), looking: String::new() },
                         title: "Write a post about the board on Discover, so people can find it and ask to join",
                         Icon { paths: icon::POSTS, size: 14 }
                         "Post on Discover"

@@ -32,6 +32,7 @@ use crate::{
     },
     space_order,
 };
+use models::matching::{MatchProfile, from_slugs};
 
 /// Jobs per claim, and so texts per model call: small, so a burst can't
 /// hold the model for long.
@@ -182,7 +183,13 @@ async fn people(db: &PgPool, embedder: &Arc<Embedder>, ids: &[Uuid]) -> anyhow::
     let mut changed = Vec::new();
     for user in &sources {
         let posts = db::embeddings::open_posts_of(db, user.id, PERSON_POSTS).await?;
-        let Some(doc) = text::person(user.bio.as_deref(), &user.kinds, &user.tags, &posts) else {
+        let card = MatchProfile {
+            brings: from_slugs(&user.brings),
+            brings_other: user.brings_other.clone(),
+            ..Default::default()
+        };
+        let card = text::card(&card.brings_labels(), &user.major);
+        let Some(doc) = text::person(user.bio.as_deref(), &user.kinds, &user.tags, &card, &posts) else {
             db::embeddings::delete_user(db, user.id, MODEL_ID).await?;
             continue;
         };

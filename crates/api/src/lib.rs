@@ -29,6 +29,7 @@ pub mod friends;
 pub mod gateway;
 pub mod images;
 pub mod inbox;
+pub mod matching;
 pub mod items;
 pub mod latex;
 pub mod meetings;

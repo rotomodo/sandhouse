@@ -1,5 +1,6 @@
 //! `ant-worker`: runs the background jobs (`backend::jobs`: embeddings,
-//! meeting reminders, the new space menu's clusters, pruning) and nothing
+//! meeting reminders, the new space menu's clusters, match emails,
+//! pruning) and nothing
 //! else. Several can run side by side: they all embed, from the queue, and
 //! one at a time runs the rest. `EMBED_SESSIONS` copies of the model each
 //! embed at once (each a few hundred MB, with `EMBED_THREADS` threads).
@@ -11,7 +12,8 @@
 //! answer requests.
 //!
 //! Needs `DATABASE_URL`, and `EMBED_MODEL_DIR` for the embeddings (without
-//! it, everything but those). It doesn't apply migrations: the app does,
+//! it, everything but those). The match emails need the app's email
+//! settings (`SMTP_*`) and `PUBLIC_URL` too; without them, they're skipped. It doesn't apply migrations: the app does,
 //! and until it has, the jobs log errors and retry.
 
 fn main() -> anyhow::Result<()> {

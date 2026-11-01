@@ -14,7 +14,7 @@ Each board decides who can see it. A **public** board shows anyone its name, des
 
 ## MCP Support
 
-For people who like to work with AI, you can connect Claude, ChatGPT, Codex, Cursor or OpenCode to your boards, and have it write pages, flash cards and work items, or explain a diagram. This is completely optional, and there is no forced LLM functionality on the SandHouse the platform. See [Connect an AI assistant](/docs/connect-an-assistant)..
+For people who like to work with AI, you can connect Claude, ChatGPT, Codex, Cursor or OpenCode to your boards, and have it write pages, flash cards and work items, or explain a diagram. This is completely optional, and there is no forced LLM functionality on SandHouse. See [Connect an AI assistant](/docs/connect-an-assistant).
 
 ## Info
 

@@ -69,3 +69,45 @@
 }
 .person-status { margin: 0; font-size: 12px; color: var(--accent); }
 .dropdown-item .board-tile { flex: none; border-radius: 5px; }
+/* Why someone is on the Matches view (ui::pages::feed::matches). */
+.person-reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--text-2); }
+.person-reasons .person-reason-fits::before { content: "✓ "; color: var(--ok); }
+.person-reasons .person-reason-off { color: var(--muted); }
+.person-reasons .person-reason-off::before { content: "– "; }
+
+/* The Matches view: the gate, "No exact matches…", and the looser
+   sections under it. */
+.match-gate { max-width: 560px; margin: 24px auto; }
+.match-gate p { margin: 0 0 14px; color: var(--text-2); font-size: 14px; }
+.match-none { margin: 0 0 20px; }
+.match-none p { margin: 0; color: var(--muted); font-size: 14px; }
+.match-none a { color: var(--accent); font-weight: 500; }
+.match-none .match-none-title { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+.match-section { margin-top: 24px; }
+.match-section-title { font-size: 15px; margin: 0 0 10px; }
+
+/* Over Posts and People until the match card is done. */
+.match-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+.match-banner-text { flex: 1 1 260px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--text-2); }
+.match-banner-text strong { font-size: 14px; color: var(--text); }
+
+/* On match cards: the badge, and "Ask to partner" (above the card's
+   whole-card link, like the ⋯ menu). */
+.person-verified { margin: 0; font-size: 12px; font-weight: 600; color: var(--ok); }
+.person-partner { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.person-partner-hint { font-size: 12px; color: var(--muted); }
+.match-teaser { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.match-teaser span { color: var(--muted); }
+.match-teaser-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.match-alert { margin-top: 10px; }
+.match-alert-set { margin: 10px 0 0; font-size: 13px; color: var(--ok); }

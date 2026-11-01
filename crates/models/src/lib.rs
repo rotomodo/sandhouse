@@ -16,6 +16,7 @@ pub mod friend;
 pub mod gateway;
 pub mod health;
 pub mod inbox;
+pub mod matching;
 pub mod item;
 pub mod latex;
 pub mod meeting;

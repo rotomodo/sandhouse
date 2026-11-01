@@ -25,7 +25,16 @@ pub async fn onboarding_status() -> Result<Option<OnboardingStatus>, HttpError> 
         return Ok(None);
     };
     let done = db::interests::onboarded(&state.db, user.id).await.or_internal()?;
-    Ok(Some(OnboardingStatus { user, done }))
+    let (card, strength) = db::match_profiles::strength(&state.db, user.id).await.or_internal()?;
+    let (kinds, tags) = db::interests::get(&state.db, user.id).await.or_internal()?;
+    Ok(Some(OnboardingStatus { user, done, card, strength, kinds, tags }))
+}
+
+/// "Skip for now": done with `/welcome`, keeping whatever screens were
+/// saved before it.
+#[post("/api/onboarding/skip", user: CurrentUser, state: Extension<AppState>)]
+pub async fn skip_onboarding() -> Result<(), HttpError> {
+    db::interests::skip_onboarding(&state.db, user.0.id).await.or_internal()
 }
 
 /// Saves the welcome form (or an empty one, to skip it). Returns the

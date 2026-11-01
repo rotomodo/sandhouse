@@ -92,7 +92,7 @@ fn PublicProfile(profile: ProfileData, mine: bool, signed_in: bool) -> Element {
                     BlockButton { user_id, name: name.clone(), blocked, on_change: move |now| changed.set(Some(now)) }
                 } else {
                     if signed_in {
-                        Link { class: "button button-primary button-small", to: Route::NewMessage { handle: profile.user.handle() }, "Message" }
+                        Link { class: "button button-primary button-small", to: Route::NewMessage { handle: profile.user.handle(), about: String::new() }, "Message" }
                     } else {
                         Link { class: "button button-primary button-small", to: Route::sign_in(), "Message" }
                     }

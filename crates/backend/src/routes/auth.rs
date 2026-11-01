@@ -445,8 +445,9 @@ struct VerifyParams {
 }
 
 /// The link in a verification email. Works signed in or out (it may be
-/// opened on another device); either way it lands on the account page with
-/// how it went.
+/// opened on another device). When it worked, it lands on `/welcome`, which
+/// says so and carries on with the match card (or signs them in first);
+/// a dead link lands on the account page, where a new one can be sent.
 async fn verify(State(state): State<AppState>, Query(params): Query<VerifyParams>) -> Result<Redirect, ApiError> {
     let token = params.token.unwrap_or_default();
     let notice = match db::email_verifications::consume(&state.db, &session::hash_token(&token)).await? {
@@ -456,7 +457,10 @@ async fn verify(State(state): State<AppState>, Query(params): Query<VerifyParams
         }
         None => EmailNotice::LinkDead,
     };
-    Ok(Redirect::to(&format!("/account/info?notice={}", notice.slug())))
+    Ok(Redirect::to(&match notice {
+        EmailNotice::Verified => format!("/welcome?notice={}", notice.slug()),
+        _ => format!("/account/info?notice={}", notice.slug()),
+    }))
 }
 
 #[derive(Deserialize)]

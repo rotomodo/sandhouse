@@ -1,6 +1,7 @@
 //! Background work: keeping embeddings up to date, meeting reminders,
 //! folding pages' edits into their snapshots, the new space menu's
-//! clusters, and pruning what's past its time.
+//! clusters, the match emails (with email set up),
+//! and pruning what's past its time.
 //!
 //! Embedding runs in every process that takes part, side by side: its
 //! queue keeps the workers apart (see `embed::worker`), so more processes
@@ -21,7 +22,7 @@ use std::{env, sync::Arc, time::Duration};
 use sqlx::{Connection, PgConnection, PgPool};
 use tokio::task::JoinHandle;
 
-use crate::{db, embed::{self, Embedder}, space_order};
+use crate::{db, embed::{self, Embedder}, mail::Mailer, match_mail, space_order};
 
 /// The advisory lock's key: any number no other lock uses ("antjobs!").
 const LOCK: i64 = 0x616e_746a_6f62_7321;
@@ -115,7 +116,11 @@ impl Lock {
 }
 
 fn start(db: &PgPool) -> Vec<JoinHandle<()>> {
-    vec![tokio::spawn(every_minute(db.clone())), tokio::spawn(every_day(db.clone()))]
+    let mut jobs = vec![tokio::spawn(every_minute(db.clone())), tokio::spawn(every_day(db.clone()))];
+    if let Some(mailer) = Mailer::from_env() {
+        jobs.push(match_mail::spawn(db.clone(), mailer, crate::public_url()));
+    }
+    jobs
 }
 
 /// Meetings' "starting soon" notices and folding pages' and LaTeX files'

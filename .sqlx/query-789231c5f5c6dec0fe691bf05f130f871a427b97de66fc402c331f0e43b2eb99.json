@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT member, school, major, grad_year, goals, brings, brings_other, seeks, seeks_other,\n                hours, stage, ambition, utc_offset, open_to_partner\n         FROM user_match_profiles WHERE user_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "member",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "school",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "major",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "grad_year",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 4,
+        "name": "goals",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "brings",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 6,
+        "name": "brings_other",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "seeks",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 8,
+        "name": "seeks_other",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "hours",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "stage",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "ambition",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "utc_offset",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 13,
+        "name": "open_to_partner",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "789231c5f5c6dec0fe691bf05f130f871a427b97de66fc402c331f0e43b2eb99"
+}

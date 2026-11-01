@@ -20,9 +20,7 @@ use models::{
 };
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
-    DocsArticle, Download, Feed,
-    FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MeetingsPage, MessagesLayout, NewBoard,
-    NewMessage, NewPost, NotFound, OAuthConsent, PageView, PresentPage, PresentationPage, PostPage, Preferences, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
+    DocsArticle, Download, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
     ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
@@ -93,9 +91,11 @@ enum Route {
         Home {},
         #[route("/discover?:..query")]
         Feed { query: FeedQuery },
-        // Write a post; `board` (an id) starts it about that board.
-        #[route("/post?:board")]
-        NewPost { board: String },
+        // Write a post; `board` (an id) starts it about that board, and
+        // `looking` (roles, comma-separated) as looking for them (from
+        // "Post that you're looking for…" on Your matches).
+        #[route("/post?:board&:looking")]
+        NewPost { board: String, looking: String },
         #[route("/p/:id")]
         PostPage { id: Uuid },
         #[route("/u/:handle")]
@@ -109,6 +109,8 @@ enum Route {
             Preferences {},
             #[route("/account/tokens")]
             AccessTokens {},
+            #[route("/account/matching")]
+            MatchSettings {},
         #[end_layout]
         // Static segments before `:id`, so they aren't read as an id.
         #[layout(MessagesLayout)]
@@ -116,8 +118,10 @@ enum Route {
             Inbox {},
             #[route("/messages/requests")]
             Requests {},
-            #[route("/messages/new/:handle")]
-            NewMessage { handle: String },
+            #[route("/messages/new/:handle?:about")]
+            // `about=partner` starts it with a partner request written
+            // from your match card (from "Ask to partner" on Your matches).
+            NewMessage { handle: String, about: String },
             #[route("/messages/:id")]
             Thread { id: Uuid },
         #[end_layout]
@@ -233,8 +237,8 @@ enum Route {
         #[route("/signup?:error")]
         SignUp { error: String },
         // Where a new account lands; outside the shell, like signing up.
-        #[route("/welcome")]
-        Welcome {},
+        #[route("/welcome?:notice")]
+        Welcome { notice: String },
         #[route("/forgot?:sent")]
         ForgotPassword { sent: String },
         #[route("/reset?:token&:error")]
@@ -251,6 +255,11 @@ impl Route {
     /// Sign in, with no error to show.
     fn sign_in() -> Self {
         Route::SignIn { error: String::new() }
+    }
+
+    /// Sign up, with no error to show.
+    fn sign_up() -> Self {
+        Route::SignUp { error: String::new() }
     }
 
     /// Discover, unfiltered.
@@ -479,6 +488,7 @@ pub fn App() -> Element {
     // Code blocks highlighted and diagrams drawn, on every page that has
     // rendered Markdown. Effects only run in the browser and the apps.
     use_effect(components::markdown::watch_code_blocks);
+    use_page_lang();
     rsx! {
         // Pages give their own description (`components::PageMeta`); one
         // here would be a second.
@@ -504,6 +514,14 @@ pub fn App() -> Element {
         }
         Session {}
     }
+}
+
+/// `<html lang="en">`, which dx's page template leaves out: screen readers
+/// pick their voice by it. Set once the page is live.
+fn use_page_lang() {
+    use_effect(|| {
+        document::eval("document.documentElement.lang = 'en';");
+    });
 }
 
 /// The router in the user's theme. In the native apps, everything under

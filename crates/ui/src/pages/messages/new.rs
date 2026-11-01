@@ -8,7 +8,12 @@ use super::{
     thread::{Composer, ThreadHead},
     use_inbox,
 };
-use models::{conversation::Message, friend::Friendship, user::PublicUser};
+use models::{
+    conversation::Message,
+    friend::Friendship,
+    matching::{Hours, MatchProfile, lower},
+    user::PublicUser,
+};
 use crate::{
     Route,
     components::{ErrorLine, Loading, Redirect, use_mutation},
@@ -16,7 +21,7 @@ use crate::{
 };
 
 #[component]
-pub fn NewMessage(handle: String) -> Element {
+pub fn NewMessage(handle: String, about: String) -> Element {
     let loaded = use_server_future(use_reactive!(|handle| async move {
         let Some(profile) = api::profiles::profile(handle).await.map_err(|err| error_text(&err))? else {
             return Ok(None);
@@ -42,15 +47,30 @@ pub fn NewMessage(handle: String) -> Element {
             }
         },
         Some(Ok(Some((user, None, friendship)))) => keyed(rsx! {
-            FirstMessage { key: "{user.id}", to: user.clone(), friendship: *friendship }
+            FirstMessage { key: "{user.id}", to: user.clone(), friendship: *friendship, partner: about == "partner" }
         }),
     }
 }
 
 #[component]
-fn FirstMessage(to: PublicUser, friendship: Friendship) -> Element {
+fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Element {
     let inbox = use_inbox();
-    let draft = use_signal(String::new);
+    let mut draft = use_signal(String::new);
+    // "Ask to partner": a first draft from your match card, to edit.
+    let their_name = to.display_name().to_owned();
+    use_future(move || {
+        let their_name = their_name.clone();
+        async move {
+            if !partner {
+                return;
+            }
+            if let Ok(Some((card, _))) = api::matching::my_match_card().await
+                && draft.peek().is_empty()
+            {
+                draft.set(partner_request(&their_name, &card));
+            }
+        }
+    });
     let sending = use_mutation();
     let name = to.display_name().to_owned();
     let friends = friendship == Friendship::Friends;
@@ -92,5 +112,55 @@ fn FirstMessage(to: PublicUser, friendship: Friendship) -> Element {
             placeholder: format!("Message {name}"),
             onsend: send,
         }
+    }
+}
+
+/// The partner request "Ask to partner" starts with: what you bring and
+/// need, your time and what you want it to become, from your match card.
+fn partner_request(name: &str, card: &MatchProfile) -> String {
+    let list = |labels: Vec<String>| labels.iter().map(|label| lower(label)).collect::<Vec<_>>().join(", ");
+    let mut lines = vec![format!("Hi {name}! SandHouse matched us, so I wanted to reach out.")];
+    if card.brings_count() > 0 {
+        lines.push(format!("I bring {}.", list(card.brings_labels())));
+    }
+    if card.seeks_count() > 0 {
+        lines.push(format!("I'm looking for {}.", list(card.seeks_labels())));
+    }
+    match card.hours {
+        Some(Hours::FullTime) => lines.push("I can work on it full time.".to_owned()),
+        Some(hours) => lines.push(format!("I can give {}.", lower(hours.label()))),
+        None => {}
+    }
+    if let Some(ambition) = card.ambition {
+        lines.push(format!("I'd like it to become {}.", lower(ambition.label())));
+    }
+    lines.push("Want to talk about teaming up?".to_owned());
+    lines.join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use models::matching::{Ambition, Skill};
+
+    #[test]
+    fn the_partner_request_says_what_you_bring_and_need() {
+        let card = MatchProfile {
+            brings: vec![Skill::Design],
+            seeks: vec![Skill::Marketing],
+            seeks_other: "Video editing".into(),
+            hours: Some(Hours::From10To20),
+            ambition: Some(Ambition::Venture),
+            ..Default::default()
+        };
+        assert_eq!(
+            partner_request("leo", &card),
+            "Hi leo! SandHouse matched us, so I wanted to reach out. I bring design. I'm looking for marketing, video editing. \
+             I can give 10–20 hours a week. I'd like it to become a venture-scale startup. Want to talk about teaming up?"
+        );
+        assert_eq!(
+            partner_request("leo", &MatchProfile::default()),
+            "Hi leo! SandHouse matched us, so I wanted to reach out. Want to talk about teaming up?"
+        );
     }
 }
