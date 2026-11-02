@@ -260,7 +260,7 @@ async fn cards_keep_their_drawings_and_pictures_stay_on_the_board(pool: PgPool) 
     assert!(study::update_card(&pool, board, ids[0], &CardInput::text("", "back")).await.is_err());
 
     // Pictures: only the board's members see them.
-    let image = Encoded { content_type: "image/png", data: vec![1, 2, 3] };
+    let image = Encoded { content_type: "image/png", data: vec![1, 2, 3], width: 1, height: 1 };
     let picture = study::save_card_image(&pool, board, maya.id, &image).await.unwrap();
     assert_eq!(study::card_images_last_hour(&pool, maya.id).await.unwrap(), 1);
     assert_eq!(study::card_image(&pool, picture, Some(maya.id)).await.unwrap(), Some(("image/png".into(), vec![1, 2, 3])));

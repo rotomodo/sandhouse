@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM channel_files WHERE message_id IS NULL AND created_at < now() - interval '1 day'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "94ea7f3c436f4bb2511b84c84453a6504c1d70db7a994b080e20b9073d12914b"
+}

@@ -38,6 +38,9 @@ pub struct Encoded {
     /// `image/jpeg` or `image/png`.
     pub content_type: &'static str,
     pub data: Vec<u8>,
+    /// Its size in pixels, as redrawn.
+    pub width: u32,
+    pub height: u32,
 }
 
 pub enum ImageError {
@@ -75,7 +78,7 @@ pub async fn read_upload(mut file: FileStream, max: usize) -> Result<Vec<u8>, Ht
 
     let too_big = || {
         let mb = max / (1024 * 1024);
-        HttpError::new(StatusCode::PAYLOAD_TOO_LARGE, format!("pictures can be up to {mb} MB"))
+        HttpError::new(StatusCode::PAYLOAD_TOO_LARGE, format!("that file is too big; files can be up to {mb} MB"))
     };
     // The browser says how big it is up front; no point reading a file
     // that's too big.
@@ -128,7 +131,7 @@ fn process_now(upload: &[u8], fit: Fit) -> Result<Encoded, ImageError> {
         ImageError::Internal
     })?;
 
-    Ok(Encoded { content_type, data })
+    Ok(Encoded { content_type, data, width: image.width(), height: image.height() })
 }
 
 /// The format comes from the bytes, never the file name or the browser's

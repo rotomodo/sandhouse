@@ -1,13 +1,15 @@
 //! Background work: keeping embeddings up to date, meeting reminders,
 //! folding pages' edits into their snapshots, the new space menu's
-//! clusters, the match emails (with email set up),
-//! and pruning what's past its time.
+//! clusters, the match emails (with email set up), clearing out channel
+//! files (and their R2 objects), and pruning what's past its time.
 //!
 //! Embedding runs in every process that takes part, side by side: its
 //! queue keeps the workers apart (see `embed::worker`), so more processes
 //! embed faster. The rest must run once: however many processes start it
 //! (every app instance, and `worker`), only one runs those at a time:
-//! whichever holds a postgres advisory lock on a connection of its own. The rest wait and try again, so if the one
+//! whichever holds a postgres advisory lock on a connection of its own
+//! (from `Pools::direct`: through PgBouncer, a lock would stay on a server
+//! connection others then get). The rest wait and try again, so if the one
 //! running it stops (or loses its connection, which frees the lock), another
 //! takes over within `RETRY`. Each job is also safe to run twice (a
 //! reminder is claimed before it's sent; pruning just deletes), so a brief
@@ -22,7 +24,7 @@ use std::{env, sync::Arc, time::Duration};
 use sqlx::{Connection, PgConnection, PgPool};
 use tokio::task::JoinHandle;
 
-use crate::{db, embed::{self, Embedder}, mail::Mailer, match_mail, space_order};
+use crate::{Pools, db, embed::{self, Embedder}, files::FileStore, mail::Mailer, match_mail, space_order};
 
 /// The advisory lock's key: any number no other lock uses ("antjobs!").
 const LOCK: i64 = 0x616e_746a_6f62_7321;
@@ -38,26 +40,27 @@ pub fn enabled() -> bool {
 }
 
 /// Takes part in running the jobs, in the background, for good.
-pub fn spawn(db: PgPool, embedder: Option<Arc<Embedder>>) -> JoinHandle<()> {
-    tokio::spawn(run(db, embedder))
+pub fn spawn(pools: Pools, embedder: Option<Arc<Embedder>>) -> JoinHandle<()> {
+    tokio::spawn(run(pools, embedder))
 }
 
 /// Takes part in running the jobs, for good: embeds from the queue, if it
 /// has the model, and meanwhile waits for the lock, runs the other jobs
 /// while it's held, and goes back to waiting if it's lost.
-pub async fn run(db: PgPool, embedder: Option<Arc<Embedder>>) {
+pub async fn run(Pools { db, direct }: Pools, embedder: Option<Arc<Embedder>>) {
     let embedding = async {
         if let Some(embedder) = embedder {
             embed::worker::run(db.clone(), embedder).await;
         }
     };
-    tokio::join!(embedding, run_once(db.clone()));
+    tokio::join!(embedding, run_once(db.clone(), direct));
 }
 
-/// The jobs that must run in one process at a time, under the lock.
-async fn run_once(db: PgPool) {
+/// The jobs that must run in one process at a time, under the lock (taken
+/// on `direct`); the jobs themselves use `db`.
+async fn run_once(db: PgPool, direct: PgPool) {
     loop {
-        match Lock::try_take(&db).await {
+        match Lock::try_take(&direct).await {
             Ok(Some(lock)) => {
                 tracing::info!("running the background jobs");
                 let jobs = start(&db);
@@ -120,7 +123,47 @@ fn start(db: &PgPool) -> Vec<JoinHandle<()>> {
     if let Some(mailer) = Mailer::from_env() {
         jobs.push(match_mail::spawn(db.clone(), mailer, crate::public_url()));
     }
+    match FileStore::from_env() {
+        Ok(files) => jobs.push(tokio::spawn(channel_files(db.clone(), files))),
+        Err(err) => tracing::warn!("not clearing out channel files: {err:#}"),
+    }
     jobs
+}
+
+/// Files sent in channels, every ten minutes: deletes those uploaded but
+/// never sent within a day, then deletes from R2 the objects of files that
+/// are gone (`stored_files_gone`). One that won't delete stays on the list
+/// for next time.
+async fn channel_files(db: PgPool, files: FileStore) {
+    const BATCH: i64 = 200;
+    loop {
+        match db::channel_files::prune_unsent(&db).await {
+            Ok(0) => {}
+            Ok(count) => tracing::info!(count, "deleted channel files never sent"),
+            Err(err) => tracing::warn!("deleting channel files never sent: {err}"),
+        }
+        if let FileStore::R2(r2) = &files {
+            let mut deleted = 0;
+            match db::channel_files::gone(&db, BATCH).await {
+                Ok(keys) => {
+                    for key in keys {
+                        match r2.delete(&key).await {
+                            Ok(()) => match db::channel_files::gone_done(&db, &key).await {
+                                Ok(()) => deleted += 1,
+                                Err(err) => tracing::warn!("noting {key} deleted from R2: {err}"),
+                            },
+                            Err(err) => tracing::warn!("deleting {key} from R2: {err:#}"),
+                        }
+                    }
+                }
+                Err(err) => tracing::warn!("listing channel files to delete from R2: {err}"),
+            }
+            if deleted > 0 {
+                tracing::info!(count = deleted, "deleted channel files from R2");
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(10 * 60)).await;
+    }
 }
 
 /// Meetings' "starting soon" notices and folding pages' and LaTeX files'

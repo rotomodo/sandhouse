@@ -9,12 +9,13 @@ locally before merging (docs/guides/testing.md).
 ## What CI runs
 
 Every job runs on its own runner, side by side: the image is built while the
-checks run, and only tagged for deploying once they've all passed.
+checks run, only tagged for deploying once they've all passed, and then
+deployed.
 
 ```
 lint ───────┐
 lint-web ───┤
-test ───────┼──▶ release
+test ───────┼──▶ release ──▶ deploy
 audit ──────┤
 app ──┐     │
 binaries ┴▶ image
@@ -30,6 +31,7 @@ binaries ┴▶ image
 | `binaries` | Main only: `ant-worker`, `ant-pdf` and `ant-latex`, kept as an artifact. Apart from `app`, as cargo's `release` profile shares nothing with dx's | They don't build |
 | `image` | Packages both with `build/prod/Dockerfile`, runs `build/prod/smoke-test.sh` on it, pushes it as `candidate-<commit>` | The image doesn't come up healthy against an empty database and serve its pages, CSS and wasm; the worker doesn't take the jobs; the PDF service doesn't make a PDF; the LaTeX service doesn't run, or the image can't fill its TeX volume |
 | `release` | Once all of the above pass: tags the candidate `latest` and `sha-<short commit>` (copying its manifest, so seconds) | |
+| `deploy` | Main only, once the repository has the `DEPLOY_HOST` variable: SSHes to the droplet and deploys that `sha-` tag ([below](#deploying-from-ci)) | The deploy stops on a copy that doesn't come up healthy (the other keeps serving the old image) |
 
 The `test` job builds twice (unit tests, then database tests), which with
 full debug info ran the runner out of disk. So it builds with
@@ -128,7 +130,8 @@ share the work:
   only the jobs; prod starts the apps with `JOBS=off` so the embedding
   model's batches stay off the copies answering requests. Scale embedding
   with more worker containers, or `EMBED_SESSIONS` per container. The
-  worker needs only `DATABASE_URL` (and the model), and serves nothing, so
+  worker needs only `DATABASE_URL` and `DATABASE_DIRECT_URL` (and the
+  model), and serves nothing, so
   its container turns the image's healthcheck off.
 - **PDF export** goes through one `ant-pdf` container (command
   `/app/ant-pdf`), which every copy reaches at `PDF_URL`. It keeps
@@ -150,6 +153,15 @@ share the work:
 - **Live updates** go through postgres (`LISTEN/NOTIFY`, see
   [the gateway](gateway.md)), so a change made through one copy reaches
   pages connected to the other.
+- **Database connections**: PlanetScale caps them (`max_connections`, by
+  cluster size; ours was 25), across every database on the cluster. So
+  `DATABASE_URL` goes through PgBouncer (port 6432), which shares a few
+  server connections among however many the apps open, and
+  `DATABASE_DIRECT_URL` reaches postgres itself (5432) for what needs one
+  connection throughout: each app's change listener, the jobs' lock, and
+  migrations (`backend::Pools`). That's 3 or 4 direct connections in all.
+  Without PgBouncer, keep every process's `DB_MAX_CONNECTIONS` added up
+  under the cap, or the last to grow gets "pool timed out" 500s.
 - **Migrations** run when each copy starts; sqlx takes a lock, so two
   starting at once take turns. During a deploy the old copy keeps running
   against the new schema for a minute, so a migration must not break the
@@ -172,17 +184,46 @@ A new server function that calls `state.voice` or `state.presenting` must
 sit under one of these, or the proxy's list must grow.
 
 To deploy a new image, `deploy-sandhouse.sh` in the `containers` repo pulls
-it and replaces one copy at a time, waiting for each to report healthy.
+it and replaces one copy at a time, waiting for each to report healthy. CI
+runs it after every passing push to main, through `deploy-from-ci.sh`
+([below](#deploying-from-ci)); to deploy or roll back by hand, run that on
+the droplet with the tag: `./deploy-from-ci.sh sha-1a2b3c4`.
+
+### Deploying from CI
+
+The `deploy` job SSHes to the droplet as the user that runs the
+containers (it has the GHCR login), with a key that may only run
+`deploy-from-ci.sh`, which takes nothing but a `sha-` tag. That script
+deploys one build at a time (a later one waits), in a session of its own,
+so a cancelled job or dropped connection doesn't stop a deploy halfway; it
+logs to `deploy.log` next to it, and once the deploy succeeds writes the tag
+into `.env` as `SANDHOUSE_IMAGE`. To set it up, once:
+
+1. Make a key for CI only (on your machine): `ssh-keygen -t ed25519 -N '' -C sandhouse-ci -f deploy`.
+2. On the droplet, add `deploy.pub` to that user's `~/.ssh/authorized_keys`,
+   restricted to the script:
+   `restrict,command="/home/<user>/rotomodo/containers/deploy-from-ci.sh" ssh-ed25519 AAAA… sandhouse-ci`
+3. Get the droplet's host key from the droplet itself (not over the
+   network): `echo "<droplet ip> $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"`.
+4. In the repository's settings (Secrets and variables → Actions): secrets
+   `DEPLOY_SSH_KEY` (the private key, `deploy`) and `DEPLOY_KNOWN_HOSTS`
+   (step 3's line); variables `DEPLOY_USER` and `DEPLOY_HOST` (the IP).
+   The job is skipped until `DEPLOY_HOST` is set.
+5. Check it from your machine: `ssh -i deploy <user>@<droplet ip> sha-<a released tag>`
+   deploys that tag; anything else is refused.
 
 Environment (`build/dev/env/.env.example` explains each one):
 
 | Variable | Needed | Notes |
 |---|---|---|
-| `DATABASE_URL` | Yes | `postgres://user:pass@db:5432/ant` |
+| `DATABASE_URL` | Yes | `postgres://user:pass@db:5432/ant`. On prod, PlanetScale's PgBouncer (port 6432) |
+| `DATABASE_DIRECT_URL` | With PgBouncer | Postgres itself (port 5432), for the change listener, the jobs' lock and migrations, which can't go through PgBouncer. Without it, they use `DATABASE_URL` |
+| `DB_MAX_CONNECTIONS`, `DB_ACQUIRE_TIMEOUT`, `DB_IDLE_TIMEOUT` | No | The `DATABASE_URL` pool: connections at once (default 10), seconds a request waits for one before a 500 (5), seconds an unused one is kept (60) |
 | `COOKIE_KEY` | Yes | At least 32 random bytes (`openssl rand -base64 48`), the same on every copy and kept across deploys: it encrypts the cookie that carries a Google sign-in across the round trip. Without it each process makes its own and logs a warning, which only works with a single copy and interrupts sign-ins in flight on a restart |
 | `EMBED_SESSIONS` | No | Copies of the embedding model a process loads, each embedding one batch at a time (default 1; each a few hundred MB). Keep it times `EMBED_THREADS` (default 2) within the cores |
 | `JOBS` | No | `off` keeps this process from running the background jobs (another copy, or `ant-worker`, must). On by default; prod turns it off on the apps |
 | `PDF_URL` | For PDF export | Where the apps reach the PDF service, e.g. `http://pdf:8090`. Without it, exporting answers that it isn't set up. The service itself takes `PDF_ADDR` (default `0.0.0.0:8090`) and `PDF_JOBS` (pages laid out at a time, default 2) |
+| `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | For files sent in channels | Where they're kept, on every app copy and the worker; see [Files in channels, and R2](file-storage.md#setting-up-r2). Without them, files are kept in Postgres (fine for dev) and the app logs a warning; some but not all of them is an error. `R2_ENDPOINT` replaces `R2_ACCOUNT_ID` for another S3-compatible store |
 | `PUBLIC_URL` | Yes | Where browsers reach the site, `https://…`. It sets `Secure` cookies, the links in emails, and the OAuth issuer and MCP address clients are told (no trailing path; a trailing `/` is dropped) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | For email | Without `SMTP_HOST`, emails are only logged. On DigitalOcean use `SMTP_PORT=2465`: 465 and 587 are blocked |
 | `OPENAI_APPS_CHALLENGE` | No | The token ChatGPT's plugin directory gives to check the domain; served at `/.well-known/openai-apps-challenge`. See [MCP](mcp.md#assistants-and-the-plugin) |

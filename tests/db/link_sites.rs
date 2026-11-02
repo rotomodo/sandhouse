@@ -17,7 +17,7 @@ async fn only_listed_sites_are_known(pool: PgPool) {
 
 #[sqlx::test]
 async fn listing_a_site_again_keeps_its_icon(pool: PgPool) {
-    let icon = Encoded { content_type: "image/png", data: vec![1, 2, 3] };
+    let icon = Encoded { content_type: "image/png", data: vec![1, 2, 3], width: 1, height: 1 };
     link_sites::add(&pool, &domains(&["github.com"])).await.unwrap();
     link_sites::set_icon(&pool, "github.com", Some(&icon)).await.unwrap();
 

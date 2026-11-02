@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_channels SET members_only = true\n         WHERE board_id = $1 AND id = $2 AND kind = 'text' AND NOT members_only",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0f2564678465166c0f4498dd2849fb3f23da55d606544b847f0dc28a4a88dbca"
+}

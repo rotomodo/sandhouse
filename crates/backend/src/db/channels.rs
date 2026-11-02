@@ -194,6 +194,54 @@ pub async fn set_members(db: &PgPool, board: Uuid, channel: Uuid, by: Uuid, memb
     Ok(true)
 }
 
+/// Makes a text channel the whole board's into one only `members` (and
+/// `by`, first) see. False if it isn't a whole-board text channel on
+/// `board`.
+pub async fn make_members_only(db: &PgPool, board: Uuid, channel: Uuid, by: Uuid, members: &[Uuid]) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let changed = sqlx::query!(
+        "UPDATE board_channels SET members_only = true
+         WHERE board_id = $1 AND id = $2 AND kind = 'text' AND NOT members_only",
+        board,
+        channel,
+    )
+    .one(&mut *tx)
+    .await?;
+    if !changed {
+        return Ok(false);
+    }
+    sqlx::query!(
+        "INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        channel,
+        by,
+    )
+    .execute(&mut *tx)
+    .await?;
+    add_in(&mut tx, board, channel, members).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Opens a members-only channel (not a chat) to the whole board. False if
+/// it isn't one on `board`.
+pub async fn make_whole_board(db: &PgPool, board: Uuid, channel: Uuid) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let changed = sqlx::query!(
+        "UPDATE board_channels SET members_only = false
+         WHERE board_id = $1 AND id = $2 AND members_only AND NOT is_chat",
+        board,
+        channel,
+    )
+    .one(&mut *tx)
+    .await?;
+    if !changed {
+        return Ok(false);
+    }
+    sqlx::query!("DELETE FROM channel_members WHERE channel_id = $1", channel).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
 /// Adds `members` to a chat. False if it isn't a chat on `board`.
 pub async fn add_to_chat(db: &PgPool, board: Uuid, channel: Uuid, members: &[Uuid]) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
@@ -265,6 +313,8 @@ pub async fn messages(
     )
     .fetch_all(db)
     .await?;
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let mut files = super::channel_files::of_messages(db, &ids).await?;
     Ok(rows
         .into_iter()
         .map(|row| ChannelMessage {
@@ -273,11 +323,22 @@ pub async fn messages(
             author: PublicUser::new(row.user_id, row.username, row.avatar_url),
             body: row.body,
             created_at: row.created_at,
+            files: files.remove(&row.id).unwrap_or_default(),
         })
         .collect())
 }
 
-pub async fn send(db: &PgPool, channel: Uuid, author: Uuid, body: &str) -> sqlx::Result<ChannelMessage> {
+/// Sends a message, with `files` (`author`'s, uploaded to `channel` and
+/// not yet sent) on it in that order. `None`, and nothing sent, unless all
+/// of them are.
+pub async fn send(
+    db: &PgPool,
+    channel: Uuid,
+    author: Uuid,
+    body: &str,
+    files: &[Uuid],
+) -> sqlx::Result<Option<ChannelMessage>> {
+    let mut tx = db.begin().await?;
     let row = sqlx::query!(
         r#"WITH m AS (
                INSERT INTO channel_messages (channel_id, author_id, body) VALUES ($1, $2, $3)
@@ -289,15 +350,24 @@ pub async fn send(db: &PgPool, channel: Uuid, author: Uuid, body: &str) -> sqlx:
         author,
         body,
     )
-    .fetch_one(db)
+    .fetch_one(&mut *tx)
     .await?;
-    Ok(ChannelMessage {
+    if !files.is_empty() {
+        let attached = super::channel_files::attach(&mut tx, channel, row.id, author, files).await?;
+        if attached != files.len() as u64 {
+            return Ok(None);
+        }
+    }
+    tx.commit().await?;
+    let mut sent = super::channel_files::of_messages(db, &[row.id]).await?;
+    Ok(Some(ChannelMessage {
         id: row.id,
         channel_id: row.channel_id,
         author: PublicUser::new(row.user_id, row.username, row.avatar_url),
         body: row.body,
         created_at: row.created_at,
-    })
+        files: sent.remove(&row.id).unwrap_or_default(),
+    }))
 }
 
 /// Deletes a message of `author`'s in `channel`. False if there's no such

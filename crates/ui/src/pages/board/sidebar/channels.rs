@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 
 use super::super::{
     channel_dialog::{self, PeopleFor, channel_route, channel_title},
+    channel_menu::{ChannelMenu, has_menu, menu_id},
     ctx::use_board,
 };
 use models::{
@@ -11,7 +12,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        Avatar, ErrorLine,
+        Avatar, ErrorLine, open_menu,
         icon::{self, Icon},
         use_mutation,
     },
@@ -22,7 +23,8 @@ use crate::{
 /// Text or voice channels (not chats: `ChatSection`), with a + for the
 /// owner to add one: a voice channel by name, right here; a text channel
 /// in the channel dialog, which can make it chosen members' only. Voice
-/// channels list who's in them underneath, Discord style.
+/// channels list who's in them underneath, Discord style. Each has its ⋯
+/// menu (`channel_menu`) on hover, and on right-click.
 #[component]
 pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
     let ctx = use_board();
@@ -31,6 +33,7 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
     let mut adding = use_signal(|| false);
     let mut draft = use_signal(String::new);
     let create = use_mutation();
+    let mut error = use_signal(|| None::<String>);
 
     let id = ctx.id();
     let owner = ctx.can(Permission::Channels);
@@ -115,10 +118,7 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
             ul { class: "bw-list",
                 for channel in channels {
                     li { key: "{channel.id}",
-                        Link {
-                            class: if open == Some(channel.id) { "bw-link bw-link-on" } else { "bw-link" },
-                            to: channel_route(&channel),
-                            "aria-current": if open == Some(channel.id) { "page" },
+                        ChannelRow { channel: channel.clone(), on: open == Some(channel.id), onerror: move |err| error.set(Some(err)),
                             Icon { paths: if kind == ChannelKind::Text { icon::HASH } else { icon::SPEAKER }, size: 16 }
                             span { class: "bw-link-label", "{channel.name}" }
                             if channel.members.is_some() {
@@ -150,18 +150,51 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
                     }
                 }
             }
+            ErrorLine { error: error(), class: "bw-add-error" }
+        }
+    }
+}
+
+/// A channel's or chat's row: its link (`children` inside), and its ⋯
+/// menu, which right-clicking the row opens too, if it has one for you.
+#[component]
+fn ChannelRow(channel: Channel, on: bool, onerror: EventHandler<String>, children: Element) -> Element {
+    let ctx = use_board();
+    let id = channel.id;
+    let menu = has_menu(ctx, &channel);
+    rsx! {
+        div {
+            class: "bw-tree-row",
+            oncontextmenu: move |event| {
+                if menu {
+                    event.prevent_default();
+                    open_menu(&menu_id("side", id));
+                }
+            },
+            Link {
+                class: if on { "bw-link bw-link-on" } else { "bw-link" },
+                to: channel_route(&channel),
+                "aria-current": if on { "page" },
+                {children}
+            }
+            if menu {
+                span { class: "page-actions",
+                    ChannelMenu { channel: channel.clone(), place: "side", onerror }
+                }
+            }
         }
     }
 }
 
 /// Chats with some of the board's members, with a + for anyone to start
-/// one. Each goes by who else is in it.
+/// one. Each goes by who else is in it, and has its ⋯ menu.
 #[component]
 pub(super) fn ChatSection() -> Element {
     let ctx = use_board();
     let route = use_route::<Route>();
     let me = use_me().map(|me| me.id);
     let chats: Vec<Channel> = ctx.nav.read().channels.iter().filter(|channel| channel.is_chat).cloned().collect();
+    let mut error = use_signal(|| None::<String>);
     let open = match route {
         Route::TextChannel { channel, .. } => Some(channel),
         _ => None,
@@ -182,16 +215,14 @@ pub(super) fn ChatSection() -> Element {
             ul { class: "bw-list",
                 for chat in chats {
                     li { key: "{chat.id}",
-                        Link {
-                            class: if open == Some(chat.id) { "bw-link bw-link-on" } else { "bw-link" },
-                            to: channel_route(&chat),
-                            "aria-current": if open == Some(chat.id) { "page" },
+                        ChannelRow { channel: chat.clone(), on: open == Some(chat.id), onerror: move |err| error.set(Some(err)),
                             Icon { paths: icon::PEOPLE, size: 16 }
                             span { class: "bw-link-label", "{channel_title(ctx, me, &chat)}" }
                         }
                     }
                 }
             }
+            ErrorLine { error: error(), class: "bw-add-error" }
         }
     }
 }

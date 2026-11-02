@@ -1,7 +1,7 @@
 //! Plain axum routes, for the endpoints that aren't server functions: the
 //! container healthcheck (needs a real 503), the sign-in redirects and forms,
-//! avatar uploads, and serving uploaded images (post and board pictures) and
-//! link icons, and the MCP endpoint (`backend::mcp`) and OAuth for its
+//! avatar uploads, and serving uploaded images (post and board pictures),
+//! files sent in channels (`channel_files`) and link icons, and the MCP endpoint (`backend::mcp`) and OAuth for its
 //! clients (`backend::oauth`), the logo mail apps show next to our
 //! emails (`/bimi.svg`), pages exported to PDF (`pdf`), and LaTeX
 //! documents' compiled PDFs and files (`latex`).
@@ -22,6 +22,7 @@ pub mod apple;
 pub mod auth;
 pub mod board_images;
 pub mod card_images;
+pub mod channel_files;
 pub mod health;
 pub mod latex;
 pub mod link_icons;
@@ -37,6 +38,7 @@ pub fn router() -> Router<AppState> {
         .merge(post_images::router())
         .merge(board_images::router())
         .merge(card_images::router())
+        .merge(channel_files::router())
         .merge(link_icons::router())
         .merge(pdf::router())
         .merge(latex::router())

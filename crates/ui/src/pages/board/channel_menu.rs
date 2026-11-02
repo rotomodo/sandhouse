@@ -1,0 +1,120 @@
+//! A channel's ⋯ menu, in its header and on its row in the side panel,
+//! where right-clicking the row opens it too. What's in it depends on the
+//! channel and your role: Edit members for a text channel (with the
+//! permission adding channels takes), Add people for a chat, Leave for a
+//! members-only channel or chat, and Delete channel (same permission). A
+//! channel with none of those for you has no menu (`has_menu`).
+
+use dioxus::prelude::*;
+use uuid::Uuid;
+
+use super::{
+    BoardCtx,
+    channel_dialog::{self, PeopleFor},
+    use_board,
+};
+use crate::{
+    Route,
+    components::{
+        Dropdown, DropdownAction, DropdownSeparator,
+        icon::{self, Icon},
+    },
+    error_text,
+};
+use models::{
+    board::Permission,
+    channel::{Channel, ChannelKind},
+};
+
+/// The menu's id, for `open_menu`: one per channel and `place`.
+pub(super) fn menu_id(place: &str, channel: Uuid) -> String {
+    format!("channel-menu-{place}-{channel}")
+}
+
+/// Whether there's anything in `channel`'s menu for you.
+pub(super) fn has_menu(ctx: BoardCtx, channel: &Channel) -> bool {
+    channel.is_chat || channel.members.is_some() || ctx.can(Permission::Channels)
+}
+
+#[component]
+pub(super) fn ChannelMenu(
+    channel: Channel,
+    /// Where it is ("head", "side"), for its id.
+    place: &'static str,
+    /// Lines the menu up with the button's right edge.
+    #[props(default)]
+    align_end: bool,
+    onerror: EventHandler<String>,
+) -> Element {
+    let ctx = use_board();
+    let route = use_route::<Route>();
+    let can_manage = ctx.can(Permission::Channels);
+    let (board, id) = (channel.board_id, channel.id);
+    let text = channel.kind == ChannelKind::Text;
+    let can_leave = channel.is_chat || channel.members.is_some();
+    let name = if channel.is_chat { "this chat".to_owned() } else { channel.name.clone() };
+    let open_here = matches!(route, Route::TextChannel { channel, .. } if channel == id);
+
+    let leave = move |_| {
+        spawn(async move {
+            match api::channels::leave_channel(board, id).await {
+                Ok(()) => {
+                    ctx.fetch_nav().await;
+                    if open_here {
+                        navigator().push(Route::BoardPage { id: board });
+                    }
+                }
+                Err(err) => onerror.call(format!("Couldn't leave: {}", error_text(&err))),
+            }
+        });
+    };
+
+    rsx! {
+        Dropdown {
+            id: menu_id(place, id),
+            class: "page-action",
+            label: format!("More: {name}"),
+            align_end,
+            trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+            if channel.is_chat {
+                DropdownAction {
+                    onclick: {
+                        let channel = channel.clone();
+                        move |_| channel_dialog::open(ctx, PeopleFor::AddToChat(channel.clone()))
+                    },
+                    Icon { paths: icon::PLUS, size: 16 }
+                    span { class: "dropdown-item-text", "Add people…" }
+                }
+            } else if text && can_manage {
+                DropdownAction {
+                    onclick: {
+                        let channel = channel.clone();
+                        move |_| channel_dialog::open(ctx, PeopleFor::Members(channel.clone()))
+                    },
+                    Icon { paths: icon::PEOPLE, size: 16 }
+                    span { class: "dropdown-item-text", "Edit members…" }
+                }
+            }
+            if can_leave {
+                DropdownAction { onclick: leave,
+                    Icon { paths: icon::LOG_OUT, size: 16 }
+                    span { class: "dropdown-item-text", if channel.is_chat { "Leave chat" } else { "Leave channel" } }
+                }
+            }
+            if can_manage && !channel.is_chat {
+                if text {
+                    DropdownSeparator {}
+                }
+                DropdownAction {
+                    danger: true,
+                    onclick: {
+                        let channel = channel.clone();
+                        move |_| channel_dialog::open(ctx, PeopleFor::Delete(channel.clone()))
+                    },
+                    Icon { paths: icon::TRASH, size: 16 }
+                    span { class: "dropdown-item-text", "Delete channel" }
+                }
+            }
+        }
+    }
+}

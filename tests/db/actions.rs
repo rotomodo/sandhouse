@@ -26,7 +26,8 @@ use sqlx::{PgPool, types::Uuid};
 use crate::{notes, space_of, todo, user};
 
 /// The server's state around `pool`, with nothing optional configured: no
-/// mail (it's logged), no Google, no embedding model, no PDF service.
+/// mail (it's logged), no Google, no embedding model, no PDF service, and
+/// files kept in Postgres (no R2).
 pub(crate) fn state(pool: &PgPool) -> AppState {
     AppState {
         db: pool.clone(),
@@ -51,6 +52,7 @@ pub(crate) fn state(pool: &PgPool) -> AppState {
         embedder: None,
         voice: Default::default(),
         presenting: Default::default(),
+        files: std::sync::Arc::new(backend::files::FileStore::Database),
         ice_servers: Default::default(),
     }
 }

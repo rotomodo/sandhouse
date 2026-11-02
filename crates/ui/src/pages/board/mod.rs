@@ -59,6 +59,7 @@ mod app;
 mod bar;
 mod channel;
 mod channel_dialog;
+mod channel_menu;
 mod ctx;
 mod diagram;
 mod dnd;

@@ -33,7 +33,7 @@ use std::sync::{LazyLock, Mutex};
 
 use dioxus::fullstack::{
     HeaderMap, HeaderValue,
-    http::header::{CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE},
+    http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE},
     reqwest::{self, multipart, redirect},
 };
 use dioxus::prelude::*;
@@ -252,13 +252,19 @@ async fn fetch(path: &str) -> ProxyResponse {
         return status(502);
     };
     let code = response.status().as_u16();
-    let content_type = response.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let header = |name| response.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let content_type = header(CONTENT_TYPE);
+    // A file sent in a channel downloads under its name.
+    let disposition = header(CONTENT_DISPOSITION);
     let Ok(body) = response.bytes().await else {
         return status(502);
     };
     let mut builder = platform::wry::http::Response::builder().status(code);
     if let Some(content_type) = content_type {
         builder = builder.header("Content-Type", content_type);
+    }
+    if let Some(disposition) = disposition {
+        builder = builder.header("Content-Disposition", disposition);
     }
     builder.body(body.to_vec()).unwrap_or_else(|_| status(502))
 }

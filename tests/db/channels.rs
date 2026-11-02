@@ -41,9 +41,9 @@ async fn messages_page_back_newest_first_and_only_their_author_deletes_them(pool
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let general = channels::list(&pool, board).await.unwrap()[0].id;
 
-    let first = channels::send(&pool, general, maya.id, "first").await.unwrap();
+    let first = channels::send(&pool, general, maya.id, "first", &[]).await.unwrap().unwrap();
     assert_eq!(first.author.id, maya.id);
-    let second = channels::send(&pool, general, jonah.id, "second").await.unwrap();
+    let second = channels::send(&pool, general, jonah.id, "second", &[]).await.unwrap().unwrap();
 
     let page = channels::messages(&pool, general, None, 50).await.unwrap();
     assert_eq!(page.iter().map(|m| m.body.as_str()).collect::<Vec<_>>(), ["second", "first"]);

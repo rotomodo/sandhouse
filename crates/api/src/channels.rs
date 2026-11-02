@@ -5,6 +5,11 @@
 //! members-only channel without a name; nobody else on the board finds,
 //! reads or hears about either.
 //!
+//! Files go up one at a time (`upload_channel_file`), to R2 or Postgres
+//! (`backend::files`), and wait for the message that takes them
+//! (`send_channel_message_with_files`); they're served at
+//! `ChannelFile::url`, to those who see the channel.
+//!
 //! New text messages reach the browser through the gateway
 //! (`api::gateway`), which tells it to fetch again; it still asks every so
 //! often in case a notice goes missing. Being in a voice channel is
@@ -19,10 +24,10 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::{
-    channel::{Channel, ChannelKind, ChannelMessage},
+    channel::{Channel, ChannelFile, ChannelKind, ChannelMessage},
     voice::{ToBrowser, ToServer},
 };
-use dioxus::fullstack::{WebSocketOptions, Websocket};
+use dioxus::fullstack::{FileStream, WebSocketOptions, Websocket};
 
 #[cfg(feature = "server")]
 use crate::boards::{ensure_can, ensure_member};
@@ -93,15 +98,31 @@ pub async fn start_chat(board: Uuid, members: Vec<Uuid>) -> Result<Channel, Http
     Ok(chat)
 }
 
-/// Who's on a members-only channel: `members` and you. Takes the
-/// permission adding channels does, and being on it.
+/// Who's on a text channel: `members` and you. A channel the whole board
+/// saw becomes theirs only. Takes the permission adding channels does, and
+/// being on it.
 #[post("/api/boards/{board}/channels/{channel}/members", user: BoardUser, state: Extension<AppState>)]
 pub async fn set_channel_members(board: Uuid, channel: Uuid, members: Vec<Uuid>) -> Result<Channel, HttpError> {
     ensure_can(&state, board, user.0.id, Permission::Channels).await?;
     let found = ensure_on(&state, board, channel, user.0.id).await?;
-    (found.members.is_some() && !found.is_chat).or_bad_request("only a private channel has members to choose")?;
+    (found.kind == ChannelKind::Text && !found.is_chat).or_bad_request("only a text channel has members to choose")?;
     (members.len() <= Channel::MAX_MEMBERS).or_bad_request("that's too many members for one channel")?;
-    db::channels::set_members(&state.db, board, channel, user.0.id, &members).await.or_internal()?;
+    if found.members.is_some() {
+        db::channels::set_members(&state.db, board, channel, user.0.id, &members).await.or_internal()?;
+    } else {
+        db::channels::make_members_only(&state.db, board, channel, user.0.id, &members).await.or_internal()?;
+    }
+    db::channels::find(&state.db, board, channel).await.found_or("no such channel")
+}
+
+/// Opens a members-only channel to the whole board, earlier messages
+/// and all. Takes the permission adding channels does, and being on it.
+#[post("/api/boards/{board}/channels/{channel}/open", user: BoardUser, state: Extension<AppState>)]
+pub async fn open_channel_to_board(board: Uuid, channel: Uuid) -> Result<Channel, HttpError> {
+    ensure_can(&state, board, user.0.id, Permission::Channels).await?;
+    let found = ensure_on(&state, board, channel, user.0.id).await?;
+    (!found.is_chat).or_bad_request("a chat is only for the people in it")?;
+    db::channels::make_whole_board(&state.db, board, channel).await.or_internal()?;
     db::channels::find(&state.db, board, channel).await.found_or("no such channel")
 }
 
@@ -156,14 +177,96 @@ pub async fn list_channel_messages(
     db::channels::messages(&state.db, channel, before, PAGE_SIZE).await.or_internal()
 }
 
+/// A message of text alone. Apps from before files could be sent use this;
+/// `send_channel_message_with_files` is the same with files.
 #[post("/api/boards/{board}/channels/{channel}/messages", user: BoardUser, state: Extension<AppState>)]
 pub async fn send_channel_message(board: Uuid, channel: Uuid, body: String) -> Result<ChannelMessage, HttpError> {
+    send_message(&state, &user, board, channel, &body, &[]).await
+}
+
+/// A message with `files` on it, in that order: yours, uploaded to this
+/// channel (`upload_channel_file`) and not sent yet. Its text may be empty
+/// when there are files.
+#[post("/api/boards/{board}/channels/{channel}/messages/with-files", user: BoardUser, state: Extension<AppState>)]
+pub async fn send_channel_message_with_files(
+    board: Uuid,
+    channel: Uuid,
+    body: String,
+    files: Vec<Uuid>,
+) -> Result<ChannelMessage, HttpError> {
+    send_message(&state, &user, board, channel, &body, &files).await
+}
+
+#[cfg(feature = "server")]
+async fn send_message(
+    state: &AppState,
+    user: &BoardUser,
+    board: Uuid,
+    channel: Uuid,
+    body: &str,
+    files: &[Uuid],
+) -> Result<ChannelMessage, HttpError> {
     user.require_verified()?;
     let body = body.trim();
-    ChannelMessage::validate_body(body).map_err(bad_request)?;
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
+    let mut files = files.to_vec();
+    let mut seen = std::collections::HashSet::new();
+    files.retain(|file| seen.insert(*file));
+    ChannelMessage::validate(body, files.len()).map_err(bad_request)?;
+    ensure_text_channel(state, board, channel, user.0.id).await?;
     db::channels::mark_read(&state.db, channel, user.0.id).await.or_internal()?;
-    db::channels::send(&state.db, channel, user.0.id, body).await.or_internal()
+    db::channels::send(&state.db, channel, user.0.id, body, &files)
+        .await
+        .or_internal()?
+        .or_bad_request("a file is gone or was already sent; attach it again")
+}
+
+/// Uploads a file (a picture or anything else, up to
+/// `ChannelFile::MAX_BYTES`) to send in this channel: the body is the file
+/// itself, `name` what it's called. It waits, seen only by you, until a
+/// message takes it (`send_channel_message_with_files`); one that isn't
+/// sent within a day goes. Pictures are redrawn (see `backend::files`).
+#[post("/api/boards/{board}/channels/{channel}/files?name", user: BoardUser, state: Extension<AppState>)]
+pub async fn upload_channel_file(board: Uuid, channel: Uuid, name: String, file: FileStream) -> Result<ChannelFile, HttpError> {
+    use backend::{files, images};
+
+    user.require_verified()?;
+    ensure_text_channel(&state, board, channel, user.0.id).await?;
+    let recent = db::channel_files::uploaded_last_hour(&state.db, user.0.id).await.or_internal()?;
+    if recent >= ChannelFile::HOURLY_LIMIT {
+        return Err(HttpError::new(
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            "that's a lot of files for one hour; try again later",
+        ));
+    }
+    let upload = images::read_upload(file, ChannelFile::MAX_BYTES).await?;
+    (!upload.is_empty()).or_bad_request("that file is empty")?;
+    let prepared = files::prepare(&name, upload).await?;
+
+    let id = Uuid::new_v4();
+    match &*state.files {
+        files::FileStore::R2(r2) => {
+            let key = files::object_key(id);
+            if let Err(err) = r2.put(&key, &prepared.content_type, prepared.data.clone()).await {
+                tracing::error!("storing a channel file in R2: {err:#}");
+                return Err(HttpError::new(axum::http::StatusCode::BAD_GATEWAY, "couldn't store the file; try again"));
+            }
+            let made = db::channel_files::create(&state.db, id, channel, user.0.id, &prepared, Some(&key)).await;
+            if made.is_err() {
+                let _ = r2.delete(&key).await;
+            }
+            made.or_internal()
+        }
+        files::FileStore::Database => {
+            db::channel_files::create(&state.db, id, channel, user.0.id, &prepared, None).await.or_internal()
+        }
+    }
+}
+
+/// Takes back a file you uploaded here and haven't sent.
+#[post("/api/boards/{board}/channels/{channel}/files/{file}/discard", user: BoardUser, state: Extension<AppState>)]
+pub async fn discard_channel_file(board: Uuid, channel: Uuid, file: Uuid) -> Result<(), HttpError> {
+    ensure_text_channel(&state, board, channel, user.0.id).await?;
+    db::channel_files::discard(&state.db, channel, file, user.0.id).await.found_or("no such file waiting to be sent")
 }
 
 /// Deletes one of your own messages.

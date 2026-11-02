@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE channel_files f SET message_id = $1, position = list.n - 1\n         FROM unnest($4::uuid[]) WITH ORDINALITY AS list (id, n)\n         WHERE f.id = list.id AND f.channel_id = $2 AND f.uploader_id = $3 AND f.message_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "28d7248eeebe8af7c3d55fd27a45a442241e4b2248b2cf9cb5a849615972a2f1"
+}

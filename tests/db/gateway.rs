@@ -43,7 +43,7 @@ async fn a_channel_message_reaches_the_channel_and_its_boards_nav(pool: PgPool) 
     let general = channels::list(&pool, board).await.unwrap()[0].id;
     let mut listener = listen(&pool).await;
 
-    let message = channels::send(&pool, general, maya.id, "Level 3 is done").await.unwrap();
+    let message = channels::send(&pool, general, maya.id, "Level 3 is done", &[]).await.unwrap().unwrap();
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Channel(general), Topic::BoardNav(board)]));
 
     assert!(channels::delete_message(&pool, general, message.id, maya.id).await.unwrap());
@@ -113,7 +113,7 @@ async fn the_bus_passes_notices_from_postgres_to_this_servers_connections(pool: 
     let first = tokio::time::timeout(Duration::from_secs(5), notices.recv()).await.unwrap().unwrap();
     assert_eq!(first, Notice::Resync);
 
-    channels::send(&pool, general, maya.id, "Hello").await.unwrap();
+    channels::send(&pool, general, maya.id, "Hello", &[]).await.unwrap().unwrap();
     let mut heard = HashSet::new();
     while heard.len() < 2 {
         match tokio::time::timeout(Duration::from_secs(5), notices.recv()).await.unwrap().unwrap() {

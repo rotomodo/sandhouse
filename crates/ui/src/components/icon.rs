@@ -367,6 +367,13 @@ pub const FIT: &[&str] = &["M3.5 7.5v-4h4", "M12.5 3.5h4v4", "M16.5 12.5v4h-4", 
 /// An arrow down onto a tray: download.
 pub const DOWNLOAD: &[&str] = &["M10 3.5v9", "M6 8.5l4 4 4-4", "M3.5 13.5v2a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-2"];
 
+/// A paper clip: attach a file.
+pub const PAPERCLIP: &[&str] =
+    &["m15.5 9.5-5.8 5.8a3.5 3.5 0 0 1-5-5l6.2-6.2a2.3 2.3 0 0 1 3.3 3.3l-6.2 6.2a1.2 1.2 0 0 1-1.7-1.7l5.6-5.6"];
+
+/// A page with its corner folded: a file.
+pub const FILE: &[&str] = &["M11.5 2.5h-6A1.5 1.5 0 0 0 4 4v12a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 16 16V7Z", "M11.5 2.5V7H16"];
+
 /// A page with a square root sign on it: LaTeX spaces and documents.
 pub const LATEX: &[&str] = &[
     "M5.5 2.5h6l3.5 3.5v10a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 16V4a1.5 1.5 0 0 1 1.5-1.5Z",

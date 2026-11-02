@@ -42,6 +42,8 @@ pub struct Bus {
 
 impl Bus {
     /// Starts listening on `db`'s postgres, in the background, for good.
+    /// Holds one of `db`'s connections for as long as it listens, so `db`
+    /// must reach postgres itself, not PgBouncer (`Pools::direct`).
     pub fn start(db: PgPool) -> Bus {
         let bus = Bus::default();
         tokio::spawn(listen(db, bus.tx.clone()));

@@ -11,7 +11,9 @@
 //! one of these keeps the embedding model's batches off the instances that
 //! answer requests.
 //!
-//! Needs `DATABASE_URL`, and `EMBED_MODEL_DIR` for the embeddings (without
+//! Needs `DATABASE_URL` (and `DATABASE_DIRECT_URL` when that's PgBouncer:
+//! the jobs' lock needs postgres itself; see `backend::Pools`), and
+//! `EMBED_MODEL_DIR` for the embeddings (without
 //! it, everything but those). The match emails need the app's email
 //! settings (`SMTP_*`) and `PUBLIC_URL` too; without them, they're skipped. It doesn't apply migrations: the app does,
 //! and until it has, the jobs log errors and retry.
@@ -27,9 +29,9 @@ fn main() -> anyhow::Result<()> {
     // runs on tokio's blocking threads.
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(async {
-        let db = backend::connect()?;
+        let pools = backend::connect()?;
         let embedder = backend::embed::Embedder::from_env().await;
-        backend::jobs::run(db, embedder).await;
+        backend::jobs::run(pools, embedder).await;
         Ok(())
     })
 }

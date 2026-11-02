@@ -126,10 +126,10 @@ async fn channels_are_busy_past_the_threshold_until_read(pool: PgPool) {
     let general = channels::list(&pool, board).await.unwrap().into_iter().find(|c| c.kind == ChannelKind::Text).unwrap();
 
     for i in 0..BUSY_CHANNEL {
-        channels::send(&pool, general.id, jonah.id, &format!("message {i}")).await.unwrap();
+        channels::send(&pool, general.id, jonah.id, &format!("message {i}"), &[]).await.unwrap().unwrap();
     }
     assert!(inbox::busy_channels(&pool, maya.id).await.unwrap().is_empty(), "not past it yet");
-    channels::send(&pool, general.id, jonah.id, "one more").await.unwrap();
+    channels::send(&pool, general.id, jonah.id, "one more", &[]).await.unwrap().unwrap();
     let busy = inbox::busy_channels(&pool, maya.id).await.unwrap();
     assert_eq!(busy.iter().map(|c| (c.channel_id, c.unread)).collect::<Vec<_>>(), [(general.id, BUSY_CHANNEL + 1)]);
     assert!(inbox::busy_channels(&pool, jonah.id).await.unwrap().is_empty(), "their own messages don't count");

@@ -267,7 +267,7 @@ async fn a_board_can_change_how_it_looks(pool: PgPool) {
 
     // A picture background needs a picture; uploading one makes it the background.
     assert!(!boards::set_look(&pool, board, None, BoardTheme::Forest, BoardBackground::Image).await.unwrap());
-    let image = Encoded { content_type: "image/png", data: vec![1, 2, 3] };
+    let image = Encoded { content_type: "image/png", data: vec![1, 2, 3], width: 1, height: 1 };
     let url = boards::save_image(&pool, board, BoardImageKind::Background, &image).await.unwrap();
     assert!(url.starts_with(&format!("/api/board-images/{board}/background?v=")));
     let shown = page(&pool, maya.id, board).await.look;

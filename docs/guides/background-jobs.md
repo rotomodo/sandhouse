@@ -17,12 +17,15 @@ both the app (jobs on) and a `worker` container, so either alone works.
 | Embedding posts, people and boards (`embed::worker`) | As jobs are queued | Every process taking part, side by side |
 | Meeting reminders; folding pages' and LaTeX files' edit logs | Every minute | One process at a time |
 | The embedding queue's sweep | Every 5 minutes | One process at a time |
+| Channel files never sent, and deleting gone ones from R2 ([Files in channels](file-storage.md#clearing-out)) | Every 10 minutes | One process at a time |
 | Old meetings, rate limit hits | Hourly | One process at a time |
 | The new space menu's clusters; old events, OAuth rows, guests, space activity | Daily, and at start | One process at a time |
 
 "One process at a time" is whoever holds the jobs' Postgres advisory lock
 (`jobs::Lock`); another takes over within 30 s if it goes. Those jobs must
-be safe to run twice during a handover.
+be safe to run twice during a handover. The lock lives on its connection,
+so it's taken on the direct pool (`Pools::direct`, `DATABASE_DIRECT_URL`),
+never through PgBouncer; the jobs themselves use the pooled one.
 
 ## The embedding queue
 

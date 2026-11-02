@@ -101,15 +101,107 @@ pub struct ChannelMessage {
     pub id: Uuid,
     pub channel_id: Uuid,
     pub author: PublicUser,
+    /// May be empty when it has `files`.
     pub body: String,
     pub created_at: DateTime<Utc>,
+    /// What was sent with it, in the order it was attached.
+    #[serde(default)]
+    pub files: Vec<ChannelFile>,
 }
 
 impl ChannelMessage {
     pub const MAX_BODY: usize = 4000;
+    /// The most files one message can carry.
+    pub const MAX_FILES: usize = 10;
 
     pub fn validate_body(body: &str) -> Result<(), String> {
         check_len(body, Self::MAX_BODY, "message")
+    }
+
+    /// A message to send: some text, some files, or both.
+    pub fn validate(body: &str, files: usize) -> Result<(), String> {
+        if files > Self::MAX_FILES {
+            return Err(format!("a message can carry at most {} files", Self::MAX_FILES));
+        }
+        if files > 0 && body.is_empty() {
+            return Ok(());
+        }
+        Self::validate_body(body)
+    }
+}
+
+/// A file or picture sent in a text channel. Uploaded on its own first
+/// (`api::channels::upload_channel_file`), then sent with a message.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChannelFile {
+    pub id: Uuid,
+    /// As it was called on the sender's computer (`clean_name`).
+    pub name: String,
+    pub content_type: String,
+    /// In bytes, as stored: a picture is redrawn, so it may differ from
+    /// what was sent.
+    pub size: i64,
+    /// Shown in the message, rather than offered as a download.
+    pub is_image: bool,
+    /// A picture's size in pixels, so the message has room for it before
+    /// it loads.
+    #[serde(default)]
+    pub width: Option<i32>,
+    #[serde(default)]
+    pub height: Option<i32>,
+}
+
+impl ChannelFile {
+    /// The biggest file that can be sent: 10 MB.
+    pub const MAX_BYTES: usize = 10 * 1024 * 1024;
+    pub const MAX_NAME: usize = 200;
+    /// Files one person may upload in an hour.
+    pub const HOURLY_LIMIT: i64 = 100;
+
+    /// Where it's served from, to those who see its channel.
+    pub fn url(&self) -> String {
+        Self::url_of(self.id)
+    }
+
+    pub fn url_of(id: Uuid) -> String {
+        format!("/api/channel-files/{id}")
+    }
+
+    /// A file's name made safe to keep and to offer back as a download:
+    /// no folders, no control characters, at most `MAX_NAME` characters
+    /// (its extension kept), and "file" if nothing's left.
+    pub fn clean_name(name: &str) -> String {
+        let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
+        let cleaned: String = base.chars().filter(|c| !c.is_control() && *c != '"').collect();
+        let cleaned = cleaned.trim().trim_start_matches('.').trim();
+        if cleaned.is_empty() {
+            return "file".to_owned();
+        }
+        if cleaned.chars().count() <= Self::MAX_NAME {
+            return cleaned.to_owned();
+        }
+        let ext = cleaned.rsplit_once('.').map(|(_, ext)| ext).filter(|ext| ext.chars().count() <= 16).unwrap_or("");
+        let keep = Self::MAX_NAME - if ext.is_empty() { 0 } else { ext.chars().count() + 1 };
+        let stem: String = cleaned.chars().take(keep).collect();
+        if ext.is_empty() { stem } else { format!("{stem}.{ext}") }
+    }
+
+    /// Its size for people: "812 bytes", "34 KB", "2.4 MB".
+    pub fn size_label(&self) -> String {
+        size_label(self.size)
+    }
+}
+
+/// `bytes` for people: "812 bytes", "34 KB", "2.4 MB".
+pub fn size_label(bytes: i64) -> String {
+    const KB: f64 = 1024.0;
+    let n = bytes.max(0) as f64;
+    if n < KB {
+        format!("{bytes} bytes")
+    } else if n < KB * KB {
+        format!("{:.0} KB", n / KB)
+    } else {
+        format!("{:.1} MB", n / (KB * KB))
     }
 }
 
@@ -142,5 +234,34 @@ mod tests {
         assert!(Channel::validate_name("general").is_ok());
         assert!(Channel::validate_name("").is_err());
         assert!(Channel::validate_name(&"x".repeat(Channel::MAX_NAME + 1)).is_err());
+    }
+
+    #[test]
+    fn messages_need_text_or_files() {
+        assert!(ChannelMessage::validate("hi", 0).is_ok());
+        assert!(ChannelMessage::validate("", 0).is_err());
+        assert!(ChannelMessage::validate("", 1).is_ok());
+        assert!(ChannelMessage::validate("", ChannelMessage::MAX_FILES + 1).is_err());
+        assert!(ChannelMessage::validate(&"x".repeat(ChannelMessage::MAX_BODY + 1), 1).is_err());
+    }
+
+    #[test]
+    fn file_names_lose_folders_and_stay_short() {
+        assert_eq!(ChannelFile::clean_name("C:\\Users\\me\\plan.pdf"), "plan.pdf");
+        assert_eq!(ChannelFile::clean_name("../../etc/passwd"), "passwd");
+        assert_eq!(ChannelFile::clean_name("  .hidden  "), "hidden");
+        assert_eq!(ChannelFile::clean_name("a\u{0}b\n\"c\".txt"), "abc.txt");
+        assert_eq!(ChannelFile::clean_name("///"), "file");
+        let long = format!("{}.png", "x".repeat(300));
+        let cleaned = ChannelFile::clean_name(&long);
+        assert_eq!(cleaned.chars().count(), ChannelFile::MAX_NAME);
+        assert!(cleaned.ends_with(".png"));
+    }
+
+    #[test]
+    fn sizes_read_for_people() {
+        assert_eq!(size_label(812), "812 bytes");
+        assert_eq!(size_label(34 * 1024), "34 KB");
+        assert_eq!(size_label(2_516_582), "2.4 MB");
     }
 }

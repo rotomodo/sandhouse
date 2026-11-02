@@ -36,7 +36,10 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
   broadcast channel. So a message sent through one server reaches clients
   connected to any other, with nothing but postgres in between. If the
   listening connection drops, or a slow connection falls behind, the
-  clients affected get `Resync`.
+  clients affected get `Resync`. `LISTEN` needs one server connection for
+  as long as it lasts, so the bus listens on the direct pool
+  (`Pools::direct`, `DATABASE_DIRECT_URL`), not through PgBouncer.
+  `NOTIFY` is sent at commit, so the triggers work through either.
 - **The websocket** is `api::gateway::connect`, one per signed-in client.
   The client sends `Subscribe { topics }` (the whole set, at most
   `MAX_TOPICS`) and pings every `PING_SECS`. Each topic is checked when

@@ -13,6 +13,7 @@ pub mod db;
 pub mod discovery;
 pub mod embed;
 pub mod error;
+pub mod files;
 pub mod gateway;
 pub mod link_icons;
 pub mod mail;
@@ -36,26 +37,62 @@ use tower_http::trace::TraceLayer;
 
 use crate::{auth::{admin_domain::AdminDomain, apple::Apple, google::Google}, bus::Bus, embed::Embedder, link_icons::IconClient, mail::Mailer, state::{AppState, Site}};
 
-/// A pool for `DATABASE_URL`. Lazy: the server comes up even if postgres is
-/// still starting, and /api/health reports the connection state instead of
-/// the process dying.
-pub fn connect() -> anyhow::Result<PgPool> {
-    let database_url = env::var("DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://ant:ant@localhost:5432/ant".to_string());
-    Ok(PgPoolOptions::new()
-        .max_connections(10)
-        .acquire_timeout(Duration::from_secs(3))
-        .connect_lazy(&database_url)?)
+/// A process's connections to postgres. Lazy: the server comes up even if
+/// postgres is still starting, and /api/health reports the connection state
+/// instead of the process dying.
+#[derive(Clone)]
+pub struct Pools {
+    /// Every query: `DATABASE_URL`, which in production is PgBouncer
+    /// (PlanetScale's, port 6432), so a transaction may run on a different
+    /// server connection than the one before it. `DB_MAX_CONNECTIONS` at
+    /// once (default 10).
+    pub db: PgPool,
+    /// What needs one server connection for as long as it lasts: the
+    /// change listener (`bus`), the background jobs' lock (`jobs`), and
+    /// migrations (which hold a lock while they run). `DATABASE_DIRECT_URL`,
+    /// postgres itself (port 5432); without it, the same pool as `db`.
+    pub direct: PgPool,
+}
+
+/// Opens the pools (`Pools`).
+pub fn connect() -> anyhow::Result<Pools> {
+    let database_url = env::var("DATABASE_URL").unwrap_or_else(|_| "postgres://ant:ant@localhost:5432/ant".to_string());
+    let db = PgPoolOptions::new()
+        .max_connections(env_number("DB_MAX_CONNECTIONS", 10))
+        .acquire_timeout(Duration::from_secs(env_number("DB_ACQUIRE_TIMEOUT", 5).into()))
+        // Hands idle connections back soon, so the other processes sharing
+        // postgres's `max_connections` can have them.
+        .idle_timeout(Duration::from_secs(env_number("DB_IDLE_TIMEOUT", 60).into()))
+        .connect_lazy(&database_url)?;
+    // Empty counts as unset, as compose passes a variable missing from .env.
+    let direct = match env::var("DATABASE_DIRECT_URL").ok().filter(|url| !url.trim().is_empty()) {
+        // The listener holds one for good and migrations borrow one at
+        // startup; the jobs' lock takes its own out of the pool.
+        Some(url) => PgPoolOptions::new()
+            .max_connections(2)
+            .acquire_timeout(Duration::from_secs(10))
+            .idle_timeout(Duration::from_secs(60))
+            .connect_lazy(url.trim())?,
+        None => db.clone(),
+    };
+    Ok(Pools { db, direct })
+}
+
+/// A positive number from the environment, or `default` when it's unset or
+/// isn't one.
+fn env_number(name: &str, default: u32) -> u32 {
+    env::var(name).ok().and_then(|n| n.trim().parse().ok()).filter(|&n| n > 0).unwrap_or(default)
 }
 
 /// Connects to postgres, applies migrations and assembles the app state,
 /// and takes part in running the background jobs (unless `JOBS=off`).
 pub async fn state(site: Site) -> anyhow::Result<AppState> {
-    let db = connect()?;
+    let Pools { db, direct } = connect()?;
 
     // Same SQL in every environment: extensions and schema live in the repo's
-    // migrations/. Safe from several instances at once: sqlx takes a lock.
-    sqlx::migrate!("../../migrations").run(&db).await?;
+    // migrations/. Safe from several instances at once: sqlx takes a lock,
+    // which is why it runs on the direct connection.
+    sqlx::migrate!("../../migrations").run(&direct).await?;
     tracing::info!("migrations applied");
 
     let public_url = public_url();
@@ -66,11 +103,17 @@ pub async fn state(site: Site) -> anyhow::Result<AppState> {
     // `worker` does the background embedding.
     let embedder = Embedder::from_env().await;
     if jobs::enabled() {
-        jobs::spawn(db.clone(), embedder.clone());
+        jobs::spawn(Pools { db: db.clone(), direct: direct.clone() }, embedder.clone());
+    }
+
+    let files = files::FileStore::from_env()?;
+    if !files.is_r2() {
+        tracing::warn!("R2 isn't set up (R2_BUCKET and the rest), so files sent in channels are kept in Postgres");
     }
 
     Ok(AppState {
-        bus: Bus::start(db.clone()),
+        files: Arc::new(files),
+        bus: Bus::start(direct),
         db,
         site,
         google: Google::from_env(&public_url).await,

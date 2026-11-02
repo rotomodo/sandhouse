@@ -10,23 +10,30 @@
 //! doesn't know it, so its render (and the first one in the browser, which
 //! must match) use UTC.
 //!
+//! Files go up as they're attached (the paper clip, or dropped on the box),
+//! each on its own, and the message takes the ones that made it. Pictures
+//! show in the message; other files are links to download.
+//!
 //! Also home to what the voice channel page (`voice.rs`) shares with it: the
-//! header with the owner's Delete channel, and the page for a channel that
-//! isn't there.
+//! header with the channel's ⋯ menu, and the page for a channel that isn't
+//! there.
 
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, Offset, TimeDelta, Utc};
-use dioxus::prelude::*;
+use dioxus::{
+    html::{FileData, HasFileData},
+    prelude::*,
+};
 use uuid::Uuid;
 
 use super::{
     PaneHeader,
-    channel_dialog::{self, PeopleFor, channel_title},
+    channel_dialog::channel_title,
+    channel_menu::{self, ChannelMenu},
     use_board,
 };
 use api::{self, channels::PAGE_SIZE};
 use models::{
-    board::Permission,
-    channel::{Channel, ChannelKind, ChannelMessage},
+    channel::{Channel, ChannelFile, ChannelKind, ChannelMessage},
     gateway::Topic,
 };
 use crate::{
@@ -39,7 +46,6 @@ use crate::{
     gateway::use_topic,
     keyed,
     shell::use_me,
-    voice::use_voice,
 };
 
 /// How often an open channel checks for new messages while the gateway
@@ -49,6 +55,9 @@ const POLL_MS: u32 = 3_000;
 /// Messages from one person at most this far apart run together under one
 /// name.
 const RUN_GAP: TimeDelta = TimeDelta::minutes(7);
+
+/// The most room a picture takes in a message, in pixels: wide, tall.
+const IMAGE_BOX: (f64, f64) = (360.0, 280.0);
 
 /// A paper plane: send.
 const SEND: &[&str] = &["M16.5 3.5 3.5 8.5l5.5 2.5 2.5 5.5Z", "M16.5 3.5 9 11"];
@@ -130,6 +139,23 @@ pub fn TextChannel(id: Uuid, channel: Uuid) -> Element {
     }
 }
 
+/// A file attached to the message being written: going up (`file` and
+/// `error` both `None`), up, or refused.
+#[derive(Clone, PartialEq)]
+struct Attached {
+    /// Tells it apart from the others while it goes up.
+    key: u64,
+    name: String,
+    file: Option<ChannelFile>,
+    error: Option<String>,
+}
+
+impl Attached {
+    fn uploading(&self) -> bool {
+        self.file.is_none() && self.error.is_none()
+    }
+}
+
 #[component]
 fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) -> Element {
     let ctx = use_board();
@@ -140,6 +166,8 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
     let mut has_older = use_signal(|| newest_first.len() as i64 == PAGE_SIZE);
     let mut loading_older = use_signal(|| false);
     let mut draft = use_signal(String::new);
+    let mut attached = use_signal(Vec::<Attached>::new);
+    let mut next_key = use_signal(|| 0u64);
     let sending = use_signal(|| false);
     let mut refocus = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
@@ -224,22 +252,82 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
     };
 
     let composing = Mutation { busy: sending, error };
+
+    // Each file goes up as it's attached; sending waits for them.
+    let mut attach = move |files: Vec<FileData>| {
+        for file in files {
+            let name = file.name();
+            let key = *next_key.peek();
+            next_key.set(key + 1);
+            let kept = attached.peek().iter().filter(|seen| seen.error.is_none()).count();
+            if kept >= ChannelMessage::MAX_FILES {
+                composing.fail(format!("A message can carry at most {} files", ChannelMessage::MAX_FILES));
+                break;
+            }
+            if file.size() > ChannelFile::MAX_BYTES as u64 {
+                let mb = ChannelFile::MAX_BYTES / (1024 * 1024);
+                attached.write().push(Attached { key, name, file: None, error: Some(format!("Too big: files can be up to {mb} MB")) });
+                continue;
+            }
+            attached.write().push(Attached { key, name: name.clone(), file: None, error: None });
+            spawn(async move {
+                let result = api::channels::upload_channel_file(board, id, name, file.into()).await;
+                let mut list = attached.write();
+                match (list.iter_mut().find(|seen| seen.key == key), result) {
+                    (Some(entry), Ok(file)) => entry.file = Some(file),
+                    (Some(entry), Err(err)) => entry.error = Some(capitalized(&error_text(&err))),
+                    // Taken off while it went up: take it back.
+                    (None, Ok(file)) => {
+                        spawn(async move {
+                            let _ = api::channels::discard_channel_file(board, id, file.id).await;
+                        });
+                    }
+                    (None, Err(_)) => {}
+                }
+            });
+        }
+    };
+    let remove = move |key: u64| {
+        let gone = {
+            let mut list = attached.write();
+            list.iter().position(|seen| seen.key == key).map(|at| list.remove(at))
+        };
+        if let Some(file) = gone.and_then(|gone| gone.file) {
+            spawn(async move {
+                let _ = api::channels::discard_channel_file(board, id, file.id).await;
+            });
+        }
+    };
+
     let mut send = move || {
         let body = draft.read().trim().to_owned();
-        if body.is_empty() || sending() {
+        let files: Vec<Uuid> = attached.read().iter().filter_map(|seen| seen.file.as_ref().map(|file| file.id)).collect();
+        if (body.is_empty() && files.is_empty()) || sending() {
             return;
         }
-        if let Err(err) = ChannelMessage::validate_body(&body) {
-            composing.fail(err);
+        if attached.read().iter().any(Attached::uploading) {
+            composing.fail("Wait for the files to finish uploading".to_owned());
+            return;
+        }
+        if let Err(err) = ChannelMessage::validate(&body, files.len()) {
+            composing.fail(capitalized(&err));
             return;
         }
         refocus.set(true);
-        composing.run(api::channels::send_channel_message(board, id, body), move |message| {
+        let call = async move {
+            if files.is_empty() {
+                api::channels::send_channel_message(board, id, body).await
+            } else {
+                api::channels::send_channel_message_with_files(board, id, body, files).await
+            }
+        };
+        composing.run(call, move |message| {
             // A check for new ones may have brought it in already.
             if !messages.peek().iter().any(|seen| seen.id == message.id) {
                 messages.write().push(message);
             }
             draft.set(String::new());
+            attached.set(Vec::new());
         });
     };
 
@@ -258,7 +346,9 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
         format!("#{}", channel.name)
     };
     let shown = messages.read();
-    let empty = draft.read().trim().is_empty();
+    let list = attached.read().clone();
+    let uploading = list.iter().any(Attached::uploading);
+    let empty = draft.read().trim().is_empty() && !list.iter().any(|seen| seen.file.is_some());
 
     rsx! {
         ChannelHead { channel: channel.clone() }
@@ -308,8 +398,47 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
                     evt.prevent_default();
                     send();
                 },
+                // Files dropped anywhere on the box are attached.
+                ondragover: move |evt: DragEvent| evt.prevent_default(),
+                ondrop: move |evt: DragEvent| {
+                    let files = evt.files();
+                    if !files.is_empty() {
+                        evt.prevent_default();
+                        attach(files);
+                    }
+                },
                 ErrorLine { error: error(), class: "form-error ch-error" }
+                if !list.is_empty() {
+                    ul { class: "ch-attached", "aria-label": "Attached files",
+                        for item in list {
+                            AttachedChip { key: "{item.key}", item: item.clone(), onremove: remove }
+                        }
+                    }
+                }
                 div { class: "ch-box",
+                    button {
+                        class: "ch-attach",
+                        r#type: "button",
+                        title: "Attach files",
+                        "aria-label": "Attach files",
+                        disabled: sending() || !hydrated(),
+                        onclick: move |_| {
+                            document::eval("document.getElementById('ch-file')?.click()");
+                        },
+                        Icon { paths: icon::PAPERCLIP, size: 18 }
+                    }
+                    input {
+                        id: "ch-file",
+                        r#type: "file",
+                        multiple: true,
+                        hidden: true,
+                        tabindex: "-1",
+                        onchange: move |evt: FormEvent| {
+                            attach(evt.files());
+                            // So picking the same file again still counts.
+                            document::eval("const el = document.getElementById('ch-file'); if (el) el.value = '';");
+                        },
+                    }
                     textarea {
                         id: "ch-input",
                         class: "ch-input",
@@ -332,7 +461,7 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
                         r#type: "submit",
                         title: "Send",
                         "aria-label": "Send",
-                        disabled: sending() || empty || !hydrated(),
+                        disabled: sending() || empty || uploading || !hydrated(),
                         Icon { paths: SEND, size: 18 }
                     }
                 }
@@ -392,12 +521,18 @@ fn MessageRow(
                         Link { class: "ch-msg-name", to: Route::Profile { handle: author.handle() }, "{name}" }
                         time { class: "ch-msg-time", datetime: "{stamp}", title: "{full}", "{time}" }
                     }
-                    p { class: "ch-msg-body", "{message.body}" }
+                    if !message.body.is_empty() {
+                        p { class: "ch-msg-body", "{message.body}" }
+                    }
+                    MessageFiles { files: message.files.clone() }
                 }
             } else {
                 time { class: "ch-msg-gutter", datetime: "{stamp}", title: "{full}", "{time}" }
                 div { class: "ch-msg-main",
-                    p { class: "ch-msg-body", "{message.body}" }
+                    if !message.body.is_empty() {
+                        p { class: "ch-msg-body", "{message.body}" }
+                    }
+                    MessageFiles { files: message.files.clone() }
                 }
             }
             if mine {
@@ -415,10 +550,111 @@ fn MessageRow(
     }
 }
 
-/// The bar on top of a channel: its name (a chat's people), and what you
-/// may do: for a private channel, choose its members (with the permission
-/// adding channels takes) or leave; for a chat, add people or leave; and
-/// for the board's owner, Delete channel. Also used by `VoiceChannel`.
+/// The files on a message: pictures shown (a click opens the full one),
+/// the rest as links to download.
+#[component]
+fn MessageFiles(files: Vec<ChannelFile>) -> Element {
+    if files.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "ch-files",
+            for file in files {
+                if file.is_image {
+                    a {
+                        key: "{file.id}",
+                        class: "ch-image",
+                        href: file.url(),
+                        target: "_blank",
+                        rel: "noopener",
+                        title: "{file.name}",
+                        img {
+                            src: file.url(),
+                            alt: "{file.name}",
+                            loading: "lazy",
+                            style: image_box(file.width, file.height),
+                        }
+                    }
+                } else {
+                    a { key: "{file.id}", class: "ch-file", href: file.url(), download: "{file.name}",
+                        span { class: "ch-file-icon", Icon { paths: icon::FILE, size: 22 } }
+                        span { class: "ch-file-text",
+                            span { class: "ch-file-name", "{file.name}" }
+                            span { class: "ch-file-size", "{file.size_label()}" }
+                        }
+                        span { class: "ch-file-get", Icon { paths: icon::DOWNLOAD, size: 16 } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The room a picture takes in a message: its own size, shrunk to fit
+/// `IMAGE_BOX`, so the list doesn't jump as it loads.
+fn image_box(width: Option<i32>, height: Option<i32>) -> String {
+    let (Some(width), Some(height)) = (width, height) else {
+        return String::new();
+    };
+    if width <= 0 || height <= 0 {
+        return String::new();
+    }
+    let (max_w, max_h) = IMAGE_BOX;
+    let scale = (max_w / width as f64).min(max_h / height as f64).min(1.0);
+    let shown = (width as f64 * scale).round().max(1.0);
+    format!("width: {shown}px; aspect-ratio: {width} / {height};")
+}
+
+/// A file attached to the message being written, above the box: its name,
+/// whether it's still going up (or why it couldn't), and × to take it off.
+#[component]
+fn AttachedChip(item: Attached, onremove: EventHandler<u64>) -> Element {
+    let state = match (&item.file, &item.error) {
+        (_, Some(err)) => err.clone(),
+        (Some(file), None) => file.size_label(),
+        (None, None) => "Uploading…".to_owned(),
+    };
+    let class = match (&item.file, &item.error) {
+        (_, Some(_)) => "ch-chip ch-chip-failed",
+        (None, None) => "ch-chip ch-chip-busy",
+        _ => "ch-chip",
+    };
+    let key = item.key;
+    rsx! {
+        li { class,
+            match &item.file {
+                Some(file) if file.is_image => rsx! { img { class: "ch-chip-thumb", src: file.url(), alt: "" } },
+                _ => rsx! { span { class: "ch-chip-icon", Icon { paths: icon::FILE, size: 18 } } },
+            }
+            span { class: "ch-chip-text",
+                span { class: "ch-chip-name", "{item.name}" }
+                span { class: "ch-chip-state", role: if item.error.is_some() { "alert" }, "{state}" }
+            }
+            button {
+                class: "ch-chip-remove",
+                r#type: "button",
+                title: "Remove",
+                "aria-label": "Remove {item.name}",
+                onclick: move |_| onremove.call(key),
+                Icon { paths: icon::CLOSE, size: 14 }
+            }
+        }
+    }
+}
+
+/// Errors read as lowercase phrases; on their own, they start with a
+/// capital.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// The bar on top of a channel: its name (a chat's people), how many are
+/// in a members-only channel or chat, and its ⋯ menu (`channel_menu`),
+/// if it has anything for you. Also used by `VoiceChannel`.
 #[component]
 pub(super) fn ChannelHead(channel: Channel) -> Element {
     let ctx = use_board();
@@ -430,57 +666,18 @@ pub(super) fn ChannelHead(channel: Channel) -> Element {
         ChannelKind::Text => (if channel.members.is_some() { icon::LOCK } else { icon::HASH }, format!("#{shown}")),
         ChannelKind::Voice => (icon::SPEAKER, shown.clone()),
     };
-    let can_manage = ctx.can(Permission::Channels);
     let count = channel.members.as_ref().map(Vec::len);
-    let (board_id, id) = (channel.board_id, channel.id);
     let mut error = use_signal(|| None::<String>);
-    let leave = move |_| {
-        spawn(async move {
-            match api::channels::leave_channel(board_id, id).await {
-                Ok(()) => {
-                    ctx.fetch_nav().await;
-                    navigator().push(Route::BoardPage { id: board_id });
-                }
-                Err(err) => error.set(Some(error_text(&err))),
-            }
-        });
-    };
     let actions = rsx! {
         ErrorLine { error: error(), class: "ch-delete-error", inline: true }
         if let Some(count) = count {
-            if channel.is_chat {
-                button {
-                    class: "button button-ghost button-small",
-                    r#type: "button",
-                    title: "Add people to this chat",
-                    onclick: {
-                        let channel = channel.clone();
-                        move |_| channel_dialog::open(ctx, PeopleFor::AddToChat(channel.clone()))
-                    },
-                    Icon { paths: icon::PLUS, size: 14 }
-                    span { class: "ch-delete-label", "Add people" }
-                }
-            } else if can_manage {
-                button {
-                    class: "button button-ghost button-small",
-                    r#type: "button",
-                    title: "Choose who's in this channel",
-                    onclick: {
-                        let channel = channel.clone();
-                        move |_| channel_dialog::open(ctx, PeopleFor::Members(channel.clone()))
-                    },
-                    Icon { paths: icon::PEOPLE, size: 14 }
-                    span { class: "ch-delete-label", if count == 1 { "1 member" } else { "{count} members" } }
-                }
-            } else {
-                span { class: "ch-members", Icon { paths: icon::PEOPLE, size: 14 } if count == 1 { "1 member" } else { "{count} members" } }
-            }
-            button { class: "button button-ghost button-small", r#type: "button", onclick: leave, title: "Leave",
-                span { class: "ch-delete-label", "Leave" }
+            span { class: "ch-members", title: "Only its members see it",
+                Icon { paths: icon::PEOPLE, size: 14 }
+                if count == 1 { "1 member" } else { "{count} members" }
             }
         }
-        if can_manage && !channel.is_chat {
-            DeleteChannel { channel: channel.clone() }
+        if channel_menu::has_menu(ctx, &channel) {
+            ChannelMenu { channel: channel.clone(), place: "head", align_end: true, onerror: move |err| error.set(Some(err)) }
         }
     };
 
@@ -489,90 +686,6 @@ pub(super) fn ChannelHead(channel: Channel) -> Element {
         PaneHeader { actions,
             Icon { paths, size: 16 }
             span { class: "ch-crumb", "{shown}" }
-        }
-    }
-}
-
-/// The owner's Delete channel. It asks first, in place, since it takes the
-/// channel's messages with it.
-#[component]
-fn DeleteChannel(channel: Channel) -> Element {
-    let ctx = use_board();
-    let voice = use_voice();
-    let mut confirming = use_signal(|| false);
-    let mut asked = use_signal(|| false);
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
-    let (board, id) = (channel.board_id, channel.id);
-    let label = match channel.kind {
-        ChannelKind::Text => format!("#{}", channel.name),
-        ChannelKind::Voice => channel.name.clone(),
-    };
-
-    let delete = move |_| {
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::channels::delete_channel(board, id).await {
-                Ok(()) => {
-                    if voice.is_in(id) {
-                        voice.leave();
-                    }
-                    // The side panel drops it, then we leave; both before
-                    // this page re-renders as "No such channel".
-                    ctx.fetch_nav().await;
-                    navigator().push(Route::BoardPage { id: board });
-                }
-                Err(err) => {
-                    error.set(Some(error_text(&err)));
-                    busy.set(false);
-                }
-            }
-        });
-    };
-
-    rsx! {
-        div { class: "ch-delete-wrap",
-            ErrorLine { error: error(), class: "ch-delete-error", inline: true }
-            if confirming() {
-                span { class: "ch-delete-ask", "Delete {label}?" }
-                button { class: "button button-danger button-small", r#type: "button", disabled: busy(), onclick: delete,
-                    if busy() { "Deleting…" } else { "Delete" }
-                }
-                button {
-                    class: "button button-ghost button-small",
-                    r#type: "button",
-                    disabled: busy(),
-                    // The button that was clicked has gone; pick the safe one.
-                    onmounted: move |event| async move {
-                        let _ = event.set_focus(true).await;
-                    },
-                    onclick: move |_| {
-                        confirming.set(false);
-                        error.set(None);
-                    },
-                    "Cancel"
-                }
-            } else {
-                button {
-                    class: "button button-ghost button-small ch-delete",
-                    r#type: "button",
-                    title: "Delete channel",
-                    "aria-label": "Delete channel",
-                    onclick: move |_| {
-                        confirming.set(true);
-                        asked.set(true);
-                    },
-                    // Back from Cancel: focus where it was.
-                    onmounted: move |event| async move {
-                        if *asked.peek() {
-                            let _ = event.set_focus(true).await;
-                        }
-                    },
-                    Icon { paths: icon::TRASH, size: 14 }
-                    span { class: "ch-delete-label", "Delete channel" }
-                }
-            }
         }
     }
 }
@@ -676,6 +789,7 @@ mod tests {
             author: PublicUser { id: Uuid::from_u128(author), username: None, avatar_url: None },
             body: String::new(),
             created_at: DateTime::from_timestamp(1_760_000_000 + minute * 60, 0).unwrap(),
+            files: Vec::new(),
         }
     }
 
@@ -694,6 +808,14 @@ mod tests {
         // 1_760_000_000 is 08:53 UTC; 16:00 later is the next day there.
         assert!(starts_day(Some(&first), &message(2, 1, 16 * 60), utc));
         assert!(!starts_day(Some(&first), &message(2, 1, 60), utc));
+    }
+
+    #[test]
+    fn pictures_shrink_to_fit_their_box() {
+        assert_eq!(image_box(Some(720), Some(280)), "width: 360px; aspect-ratio: 720 / 280;");
+        assert_eq!(image_box(Some(100), Some(560)), "width: 50px; aspect-ratio: 100 / 560;");
+        assert_eq!(image_box(Some(64), Some(64)), "width: 64px; aspect-ratio: 64 / 64;");
+        assert_eq!(image_box(None, Some(64)), "");
     }
 
     #[test]

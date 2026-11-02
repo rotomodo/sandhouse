@@ -11,11 +11,12 @@ name: CI
 # Everything runs side by side, each job on its own runner: the image is built
 # while the checks run, pushed as `candidate-<commit>`, and only tagged
 # `latest` and `sha-<commit>` (what gets deployed) once every check has
-# passed (`release`). See docs/guides/ci-and-deploy.md.
+# passed (`release`), then deployed to the droplet (`deploy`). See
+# docs/guides/ci-and-deploy.md.
 #
 #   lint ───────┐
 #   lint-web ───┤
-#   test ───────┼──▶ release
+#   test ───────┼──▶ release ──▶ deploy
 #   audit ──────┤
 #   app ──┐     │
 #   binaries ┴▶ image
@@ -360,3 +361,33 @@ jobs:
             --tag "$image:latest" \
             --tag "$image:sha-${GITHUB_SHA::7}" \
             "$image:candidate-$GITHUB_SHA"
+
+  # Deploys what `release` just tagged: over SSH to the droplet, whose key
+  # in authorized_keys may only run deploy-from-ci.sh in the containers
+  # repo (a forced command), given the tag. Skipped until the repository
+  # has the DEPLOY_HOST variable; see docs/guides/ci-and-deploy.md.
+  #
+  # The run's concurrency group cancels it when a newer push comes in, but
+  # a deploy that has started carries on on the droplet regardless (in a
+  # session of its own), and the next one waits for it there.
+  deploy:
+    name: Deploy
+    needs: release
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Deploy sha-<commit> to the droplet
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          # Pinned, so the key is only ever offered to the droplet.
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+            "$TARGET" "sha-${GITHUB_SHA::7}"

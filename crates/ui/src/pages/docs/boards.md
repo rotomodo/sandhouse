@@ -31,10 +31,12 @@ The board's front page shows who started it, its members, a **Chat** card, and a
 
 ## Channels
 
-The side panel lists **Text channels**, **Chats** and **Voice channels**. Adding or deleting channels needs the **Manage channels** permission.
+The side panel lists **Text channels**, **Chats** and **Voice channels**. Adding, changing or deleting channels needs the **Manage channels** permission.
 
-- **Text channels**: Enter sends, and Shift+Enter starts a new line. When you add one, choose **Whole board** or **Chosen members**. A channel for chosen members has a lock beside its name, and only they see it. Its header shows how many are in it: click that to change who (with **Manage channels**), or **Leave** to step out.
-- **Chats**: any member can start one with the **+** beside **Chats**. Tick who to chat with; a chat with the same people opens the one you already have. Only the people in a chat see it. Anyone in it can **Add people**, and **Leave**; a chat goes once everyone's left.
+- **Text channels**: Enter sends, and Shift+Enter starts a new line. When you add one, choose **Whole board** or **Chosen members**. A channel for chosen members has a lock beside its name, and only they see it, and its header shows how many are in it.
+- **The ⋯ menu**: a channel's header has one, and so does its row in the side panel, where right-clicking opens it too. With **Manage channels**, **Edit members…** chooses who sees a text channel (switching it between **Whole board** and **Chosen members**), and **Delete channel** deletes it, messages, files and all. **Leave channel** steps out of one for chosen members.
+- **Files and pictures**: click the paper clip beside the message box, or drop files on it, to attach up to 10 to a message, each up to 10 MB. Each uploads as you add it; the **×** takes it off. Pictures show in the message (click one to see it full size), and other files are links to download. Only the people who see the channel can open them. Photos lose their location and camera details when they're uploaded. Deleting the message deletes its files.
+- **Chats**: any member can start one with the **+** beside **Chats**. Tick who to chat with; a chat with the same people opens the one you already have. Only the people in a chat see it. Anyone in it can **Add people…** or **Leave chat** from its ⋯ menu; a chat goes once everyone's left.
 - **Voice channels**: click **Join voice**, then use **Mute**, **Deafen** or **Share screen**. You stay in the call while you move around the site, until you click **Leave**. Calls go straight between the browsers in them, so the people in a call can see your IP address. Nothing is recorded.
 
 ## Meetings
