@@ -27,7 +27,6 @@
 
 pub mod code;
 pub mod commands;
-pub mod emoji;
 pub mod format;
 pub mod table;
 pub mod templates;

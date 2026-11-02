@@ -167,6 +167,30 @@
   border-radius: var(--radius);
   background: var(--layer);
 }
+.emoji-search { width: 100%; }
+/* The groups, as a phone's emoji keyboard has them along its edge. */
+.emoji-tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.emoji-tab {
+  flex: 1 0 32px;
+  display: grid;
+  place-items: center;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  font-size: 17px;
+  line-height: 1;
+  opacity: 0.6;
+  filter: grayscale(0.6);
+  cursor: pointer;
+}
+.emoji-tab:hover { background: var(--layer-hover); opacity: 1; filter: none; }
+.emoji-tab:focus-visible { outline: 2px solid var(--accent); }
+.emoji-tab[aria-selected="true"] { background: var(--accent-soft); opacity: 1; filter: none; }
+/* A fixed height, so moving between groups and typing don't resize the dialog. */
+.emoji-scroll { height: 264px; overflow-y: auto; overscroll-behavior: contain; }
+.emoji-none { margin: 12px 4px; color: var(--muted); font-size: 13px; }
 .emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 2px; }
 .emoji-choice {
   display: grid;
@@ -176,16 +200,16 @@
   border: none;
   border-radius: var(--radius-sm);
   background: none;
-  font-size: 20px;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 22px;
   line-height: 1;
   cursor: pointer;
 }
 .emoji-choice:hover { background: var(--layer-hover); }
 .emoji-choice:focus-visible { outline: 2px solid var(--accent); }
 .emoji-choice-on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
-.emoji-other { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.emoji-other input { flex: 1 1 140px; min-width: 0; }
-.emoji-other .button { margin-top: 0; }
+.emoji-foot { display: flex; justify-content: flex-end; }
+.emoji-foot .button { margin-top: 0; }
 
 .space-public { display: flex; align-items: flex-start; gap: 8px; margin-top: 4px; font-weight: 400 !important; line-height: 1.45; }
 .space-public input { width: auto; margin-top: 3px; }

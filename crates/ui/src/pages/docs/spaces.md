@@ -17,7 +17,7 @@ A board's work lives in its project spaces. A board starts with none: add the ki
 
 Click **New project space** on the board's overview, or the **+** beside **Spaces** in the side panel. Pick **What's it for?**, give it a **Title**, and click **Create**. Leave the title empty and it's named after its kind ("Wiki", then "Wiki 2").
 
-**Choose an emoji** to show in place of the kind's icon. Pick one of the suggestions, or paste any emoji.
+**Choose an emoji** to show in place of the kind's icon. Pick one of the suggestions, browse every emoji by group, or search them by name.
 
 Adding a space needs the **Manage spaces** permission (collaborators and up, by default).
 

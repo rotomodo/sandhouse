@@ -121,7 +121,8 @@
 
 /* ---- One page ---- */
 
-.wk-doc { max-width: 964px; margin: 0 auto; padding: 40px 32px 96px; }
+/* Up to --doc-width of text (base.css), plus its padding. */
+.wk-doc { max-width: calc(var(--doc-width) + 64px); margin: 0 auto; padding: 40px 32px 96px; }
 
 .wk-title {
   display: block;
@@ -269,8 +270,11 @@ button.wk-emoji { cursor: pointer; }
 button.wk-emoji:hover { background: var(--layer-hover); }
 button.wk-emoji:focus-visible { outline: 2px solid var(--accent); }
 .wk-emoji-static { margin-left: 0; padding: 0; }
-/* Without one: "Add icon", shown while the page is hovered or focused. */
-.wk-icon-row { display: flex; min-height: 26px; margin: -8px 0 6px; }
+/* Without one: "Add icon", shown while the pointer is near it (the row
+   only reaches a little past the button) or on the title, or it's focused. */
+.wk-icon-row { display: flex; width: fit-content; min-height: 26px; margin: -14px 0 0 -6px; padding: 6px 32px 6px 6px; }
 .wk-add-icon { opacity: 0; transition: opacity 0.12s; }
-.wk-doc:hover .wk-add-icon, .wk-add-icon:focus-visible { opacity: 1; }
+.wk-icon-row:hover .wk-add-icon,
+.wk-doc:has(.wk-title:hover) .wk-add-icon,
+.wk-add-icon:focus-visible { opacity: 1; }
 @media (hover: none) { .wk-add-icon { opacity: 1; } }

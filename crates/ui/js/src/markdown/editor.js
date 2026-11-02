@@ -667,6 +667,44 @@ function outerItem(state, line, width) {
   return null;
 }
 
+// ------------------------------------------------------------------ quotes
+
+// A line's quote mark, one level of it (`> `, or `>` alone).
+const QUOTE_MARK = /^ {0,3}> ?/;
+
+// Backspace just after a line's quote mark, under more of the quote: the
+// line steps out of it, after a blank line. Just taking the mark off
+// leaves it a lazy continuation (Markdown's rule that a plain line right
+// under a quote is more of it), so it would stay quoted, here and on the
+// page, and Enter would put the mark back. Elsewhere, the Markdown
+// keymap's (taking one level of marks off).
+export function quoteBackspace(view) {
+  const { state } = view;
+  const range = state.selection.main;
+  if (!range.empty || state.readOnly) return false;
+  const line = state.doc.lineAt(range.head);
+  const found = QUOTE_MARK.exec(line.text);
+  if (!found || range.head !== line.from + found[0].length || line.number === 1) return false;
+  // Nested (`> > `): taking one level off leaves it quoted anyway.
+  if (line.text.slice(found[0].length).startsWith(">")) return false;
+  const prev = state.doc.line(line.number - 1);
+  if (!prev.text.trim() || !inQuote(state, prev.to) || isLiteralAt(state, line.from)) return false;
+  view.dispatch({
+    changes: { from: line.from, to: range.head, insert: "\n" },
+    selection: { anchor: line.from + 1 },
+    scrollIntoView: true,
+    userEvent: "delete.backward",
+  });
+  return true;
+}
+
+function inQuote(state, pos) {
+  for (let node = syntaxTree(state).resolveInner(pos, -1); node; node = node.parent) {
+    if (node.name === "Blockquote") return true;
+  }
+  return false;
+}
+
 // ------------------------------------------------------------------- theme
 
 const theme = EditorView.theme({
@@ -883,6 +921,7 @@ export function mountMarkdown(parent, options = {}) {
           { key: "Mod-k", run: shortcut("k") },
           { key: "Mod-e", run: shortcut("e") },
           { key: "Enter", run: listEnter },
+          { key: "Backspace", run: quoteBackspace },
           // Left to what's around it (a flash card's Ctrl+Enter saves),
           // with what's just been typed sent first.
           { key: "Mod-Enter", run: () => (flush(), true) },

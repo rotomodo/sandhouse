@@ -331,7 +331,8 @@ pub struct PublicWiki {
     pub items: Vec<super::item::LinkTarget>,
 }
 
-/// The emoji the picker offers first; any other can be typed or pasted.
+/// The emoji the picker suggests for icons, on its first tab; any other
+/// can be searched for or pasted.
 pub const EMOJI_CHOICES: &[&str] = &[
     "📄", "📝", "📚", "📖", "📓", "🗂️", "📌", "📎", "✅", "☑️", "🎯", "🚀", "🧭", "🗺️", "🏁", "⏱️",
     "🧠", "🎓", "🔬", "🧪", "🧮", "📐", "💡", "🔍", "🎮", "🎨", "🎵", "🎬", "📷", "💻", "🛠️", "⚙️",
@@ -340,14 +341,18 @@ pub const EMOJI_CHOICES: &[&str] = &[
 
 /// The emoji, trimmed, or why it won't do. Only a rough check (emoji
 /// sequences can be several characters long): something short, with no
-/// spaces or letters in it.
+/// spaces or letters in it, but for letters drawn as emoji (🅰️, ℹ️, Ⓜ️:
+/// a letter with U+FE0F, emoji presentation, right after it).
 pub fn clean_emoji(emoji: &str) -> Result<String, String> {
+    const EMOJI_STYLE: char = '\u{FE0F}';
     let emoji = emoji.trim();
-    let chars = emoji.chars().count();
-    let plain = |c: char| c.is_whitespace() || c.is_control() || c.is_alphabetic();
+    let chars: Vec<char> = emoji.chars().collect();
+    let plain = |(i, c): (usize, &char)| {
+        c.is_whitespace() || c.is_control() || (c.is_alphabetic() && chars.get(i + 1) != Some(&EMOJI_STYLE))
+    };
     // Keycaps (1️⃣, #️⃣) start with a plain digit or symbol.
-    let symbolic = emoji.chars().any(|c| c as u32 >= 0xA9);
-    if chars == 0 || chars > 16 || emoji.chars().any(plain) || !symbolic {
+    let symbolic = chars.iter().any(|&c| c as u32 >= 0xA9);
+    if chars.is_empty() || chars.len() > 16 || chars.iter().enumerate().any(plain) || !symbolic {
         return Err("pick a single emoji".into());
     }
     Ok(emoji.to_owned())
@@ -428,6 +433,8 @@ mod tests {
         assert!(clean_emoji("🗂️").is_ok());
         assert!(clean_emoji("👩‍💻").is_ok());
         assert!(clean_emoji("1️⃣").is_ok());
+        assert!(clean_emoji("🅰️").is_ok() && clean_emoji("ℹ️").is_ok() && clean_emoji("Ⓜ️").is_ok());
+        assert!(clean_emoji("🅰").is_err());
         assert!(clean_emoji("").is_err());
         assert!(clean_emoji("a").is_err());
         assert!(clean_emoji("hi 📚").is_err());

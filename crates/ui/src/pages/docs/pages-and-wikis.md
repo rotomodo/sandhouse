@@ -4,7 +4,7 @@ Pages are for what should outlast the chat: notes, plans, meeting minutes, docs.
 
 Click **New page**. Use **Add subpage** (or **Add a page inside**) to put one page inside another. Drag pages in the side list to reorder or nest them.
 
-To give a page an icon, point at it and click **Add icon** above the title, then pick an emoji (or paste any other). It shows by the page's title in the side list, in the page's path and in the wiki. Click the emoji to change it, or **Remove icon** to go back to the plain page icon. Changing the icon isn't an edit: it doesn't show in the page's history.
+To give a page an icon, point at the title and click **Add icon** above it, then pick an emoji: browse them by group, or search by name. It shows by the page's title in the side list, in the page's path and in the wiki. Click the emoji to change it, or **Remove icon** to go back to the plain page icon. Changing the icon isn't an edit: it doesn't show in the page's history.
 
 Pages are written in Markdown, but you don't need to know it. What you type shows formatted as you type it: `## ` makes a heading, `**bold**` turns bold, and the marks stay hidden except where your cursor is, so you can still change them. Your changes save as you type: the page says **Saving…**, then **Saved**.
 

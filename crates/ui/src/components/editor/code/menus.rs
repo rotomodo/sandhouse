@@ -12,9 +12,10 @@ use serde::{Deserialize, Serialize};
 
 use models::item::LinkTarget;
 
+use crate::components::emoji;
+
 use super::super::{
     commands::{self, Action, Applied, Command},
-    emoji,
     format::{Format, byte_to_utf16, format_edit, utf16_to_byte},
     templates::TemplateChoice,
 };
@@ -188,7 +189,7 @@ pub fn command_menu(place: &Place, offers: Offers) -> Menu {
 
 pub fn emoji_menu(query: &str) -> Menu {
     let items = match emoji::is_query(query) {
-        true => emoji::find(query)
+        true => emoji::find(query, emoji::MENU_LIMIT)
             .into_iter()
             .map(|found| Item {
                 label: found.name().to_owned(),

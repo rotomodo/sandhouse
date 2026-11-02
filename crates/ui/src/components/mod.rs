@@ -8,6 +8,7 @@ mod brand;
 mod confirm;
 mod contact;
 mod dropdown;
+pub mod emoji;
 mod emoji_icon;
 pub mod embed;
 mod footer;

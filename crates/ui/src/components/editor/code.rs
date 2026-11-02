@@ -28,13 +28,14 @@ use serde::{Deserialize, Serialize};
 
 use self::menus::{Edit, Kind, Menu, Offers, Place};
 use super::{
-    PLACEHOLDER, emoji,
+    PLACEHOLDER,
     format::Format,
     table::{TABLE_OPS, Table, TableOp},
     templates::TemplateSource,
 };
 use crate::{
     components::{
+        emoji,
         item_links::LinkSource,
         markdown::{ItemLinks, Markdown, WikiMarkdown, to_html, use_item_links},
         pictures::{PictureTarget, picture_markdown},
@@ -298,7 +299,7 @@ pub(super) fn CodeEditor(
                                     .map(|c| menus::command_edit(&place, c)),
                                 Kind::Emoji if place.query().ends_with(':') => menus::shortcode_edit(&place),
                                 Kind::Emoji => {
-                                    emoji::find(place.query()).get(index).map(|found| menus::emoji_edit(&place, found))
+                                    emoji::find(place.query(), emoji::MENU_LIMIT).get(index).map(|found| menus::emoji_edit(&place, found))
                                 }
                                 Kind::Format => {
                                     menus::formats(place.cell).get(index).map(|f| menus::format_edit_at(&place, *f))

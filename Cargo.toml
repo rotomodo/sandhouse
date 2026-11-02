@@ -244,7 +244,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Profiles apply to the whole workspace, so they live here.
 [profile.wasm-dev]
 inherits = "dev"
-debug = "line-tables-only"
+# No debug info: with it, wasm-bindgen needs more memory than the dev
+# container has (it was OOM-killed at a 126 MB .wasm). Browser panics lose
+# file and line numbers.
+debug = false
 
 [profile.server-dev]
 inherits = "dev"
