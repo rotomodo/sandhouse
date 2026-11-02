@@ -162,11 +162,9 @@ define_class!(
         }
     }
 
-    // The anchor method is declared here rather than through the protocol's
-    // trait, whose binding only has it on macOS.
-    unsafe impl ASAuthorizationControllerPresentationContextProviding for Delegate {}
-
-    impl Delegate {
+    // The anchor method has to be in this block: objc2 checks at runtime
+    // that each protocol's required methods are in its own impl.
+    unsafe impl ASAuthorizationControllerPresentationContextProviding for Delegate {
         #[unsafe(method_id(presentationAnchorForAuthorizationController:))]
         fn anchor(&self, _controller: &ASAuthorizationController) -> Retained<ASPresentationAnchor> {
             window()

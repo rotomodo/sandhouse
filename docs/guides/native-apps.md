@@ -107,6 +107,16 @@ its newer `[linux]` / `[windows]` sections yet):
   the same list in the `.rpm`, where they'd mean nothing, so the release
   workflow swaps in library names (`libgtk-3.so.0()(64bit)` and so on)
   before building that one. A new system library goes in both lists.
+- **WebView2** (`[bundle.windows] webview_install_mode`): the NSIS
+  installer runs Microsoft's bootstrapper on every install without
+  checking first, so it's silent; otherwise it shows "already installed"
+  as an error on nearly every machine. The `.msi` doesn't install
+  WebView2 at all.
+- **Signing**: the Windows installers aren't signed yet, so Windows says
+  "Unknown publisher" and SmartScreen warns. dx signs both installers
+  (not the app's `.exe` inside) once `[bundle.windows]` has a
+  `certificate_thumbprint` (signtool, on the Windows runner) or a
+  `sign_command` (any tool, `%1` for the file).
 
 ### Releasing
 

@@ -23,7 +23,7 @@ import {
   StateField,
   Transaction,
 } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType, drawSelection, keymap, placeholder } from "@codemirror/view";
+import { Decoration, EditorView, WidgetType, drawSelection, keymap, placeholder, showTooltip } from "@codemirror/view";
 import { Language, ParseContext, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { parseCode } from "@lezer/markdown";
 import { classHighlighter } from "@lezer/highlight";
@@ -209,7 +209,9 @@ class RenderedWidget extends WidgetType {
     el.addEventListener("mousedown", (event) => {
       event.preventDefault();
       const link = event.target.closest?.("a");
-      if (link && (event.ctrlKey || event.metaKey)) {
+      // A plain click follows it, as a link showing as one does; on a touch
+      // screen it puts the cursor in, and the link's card shows.
+      if (link && (event.ctrlKey || event.metaKey || !coarse())) {
         this.store.open(link.getAttribute("href") || "");
         return;
       }
@@ -304,6 +306,8 @@ const INLINE = {
 };
 const MARKS = new Set(["EmphasisMark", "StrikethroughMark", "CodeMark"]);
 const LINK = mark("cm-md-link");
+// A link showing as one (the cursor not in it): a click follows it.
+const LIVE_LINK = mark("cm-md-link cm-md-live");
 const MISSING = mark("cm-md-missing");
 const URL_TEXT = mark("cm-md-url");
 const DIM = mark("cm-md-mark");
@@ -418,7 +422,7 @@ function decorate(state, store) {
         return false;
       }
       if (name === "URL" || name === "Autolink") {
-        ranges.push(LINK.range(node.from, node.to));
+        ranges.push((at.touches(node.from, node.to) ? LINK : LIVE_LINK).range(node.from, node.to));
         return false;
       }
       if (name === "Blockquote") {
@@ -528,8 +532,9 @@ function linkPreview(link, at, ranges, replace) {
   if (marks.length < 2 || !url) return;
   const open = marks[0];
   const close = marks[1];
-  if (close.from > open.to) ranges.push(LINK.range(open.to, close.from));
-  if (at.touches(link.from, link.to)) {
+  const touched = at.touches(link.from, link.to);
+  if (close.from > open.to) ranges.push((touched ? LINK : LIVE_LINK).range(open.to, close.from));
+  if (touched) {
     ranges.push(DIM.range(open.from, open.to));
     ranges.push(DIM.range(close.from, link.to));
     if (url) ranges.push(URL_TEXT.range(url.from, url.to));
@@ -550,8 +555,10 @@ function wikiPreview(link, doc, at, ranges, replace, store) {
   const target = pipe < 0 ? inner : inner.slice(0, pipe);
   const labelFrom = pipe < 0 ? link.from + 2 : link.from + 2 + pipe + 1;
   const found = pages.has(titleKey(target));
-  if (link.to - 2 > labelFrom) ranges.push((found ? LINK : MISSING).range(labelFrom, link.to - 2));
-  if (at.touches(link.from, link.to)) {
+  const touched = at.touches(link.from, link.to);
+  const look = !found ? MISSING : touched ? LINK : LIVE_LINK;
+  if (link.to - 2 > labelFrom) ranges.push(look.range(labelFrom, link.to - 2));
+  if (touched) {
     ranges.push(DIM.range(link.from, labelFrom));
     ranges.push(DIM.range(link.to - 2, link.to));
   } else {
@@ -575,33 +582,138 @@ function previewField(store) {
   });
 }
 
-// Ctrl+click (Cmd on a Mac) on a link follows it: in a new tab for one to
-// elsewhere, in the app for a wiki page.
+// A touch screen (the iOS app, a phone's browser): there a tap on a link
+// puts the cursor in it, and a card offers to open it (`linkCard`).
+const coarse = () => !!window.matchMedia?.("(pointer: coarse)").matches;
+
+// The link at `pos`, if there's one that goes somewhere: its range, where
+// it goes, and what to call it. `[text](url)`, a bare or `<…>` address, a
+// wiki's `[[Page]]` (not one to a page nobody's written), and a link to
+// something on the board (`[](item:…)`), which goes where the app's
+// rendering of it does.
+export function linkAt(state, pos, store) {
+  const doc = state.doc;
+  for (const side of [1, -1]) {
+    for (let node = syntaxTree(state).resolveInner(pos, side); node; node = node.parent) {
+      const name = node.name;
+      if (name === "Image") break;
+      if (name === "Link") return markdownLink(node, doc, store);
+      if (name === "WikiLink") {
+        if (!store.wiki) break;
+        const inner = doc.sliceString(node.from + 2, node.to - 2);
+        const pipe = inner.indexOf("|");
+        const title = (pipe < 0 ? inner : inner.slice(0, pipe)).trim();
+        const href = store.wiki.get(titleKey(title));
+        if (!href) break;
+        const label = (pipe < 0 ? "" : inner.slice(pipe + 1).trim()) || title;
+        return { from: node.from, to: node.to, href, label, web: false };
+      }
+      if (name === "Autolink" || (name === "URL" && node.parent?.name !== "Link" && node.parent?.name !== "Image")) {
+        const url = name === "URL" ? node : node.getChild("URL");
+        if (!url) break;
+        const text = doc.sliceString(url.from, url.to);
+        const href = /^www\./i.test(text) ? `https://${text}` : text;
+        return { from: node.from, to: node.to, href, label: text, web: true };
+      }
+    }
+  }
+  return null;
+}
+
+function markdownLink(link, doc, store) {
+  const marks = [];
+  let url = null;
+  for (let child = link.firstChild; child; child = child.nextSibling) {
+    if (child.name === "LinkMark") marks.push(child);
+    if (child.name === "URL") url = child;
+  }
+  // As `linkPreview`: only a whole `[text](url)` is a link.
+  if (marks.length < 2 || !url) return null;
+  let href = doc.sliceString(url.from, url.to).replace(/^<|>$/g, "");
+  let label = doc.sliceString(marks[0].to, marks[1].from).trim();
+  let web = true;
+  if (href.startsWith("item:")) {
+    const html = store.rendered(doc.sliceString(link.from, link.to));
+    if (html == null) return null;
+    const box = document.createElement("template");
+    box.innerHTML = html;
+    const a = box.content.querySelector("a");
+    href = a?.getAttribute("href") || "";
+    label = label || a?.textContent.trim() || "";
+    web = false;
+  }
+  return href ? { from: link.from, to: link.to, href, label: label || href, web } : null;
+}
+
+// A click on a link showing as one (the cursor not in it) follows it: in
+// a new tab for one to elsewhere, in the app for the rest. Clicking into
+// one being edited just moves the cursor, and Ctrl+click (Cmd on a Mac)
+// follows any link. Not on a touch screen: there the card does.
 function openLinks(store) {
   return EditorView.domEventHandlers({
     mousedown(event, view) {
-      if (!(event.ctrlKey || event.metaKey) || event.button !== 0) return false;
+      if (event.button !== 0 || event.shiftKey || event.altKey) return false;
+      const follow = event.ctrlKey || event.metaKey;
+      // The link's own text, not the space beside it at the line's end.
+      if (!follow && (coarse() || !event.target.closest?.(".cm-md-live"))) return false;
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
       if (pos == null) return false;
-      for (let node = syntaxTree(view.state).resolveInner(pos, 1); node; node = node.parent) {
-        let href = null;
-        if (node.name === "WikiLink" && store.wiki) {
-          const inner = view.state.doc.sliceString(node.from + 2, node.to - 2);
-          href = store.wiki.get(titleKey(inner.split("|")[0])) || null;
-          if (!href) return false;
-        } else {
-          const url = node.name === "Link" ? node.getChild("URL") : node.name === "URL" || node.name === "Autolink" ? node : null;
-          if (url) href = view.state.doc.sliceString(url.from, url.to).replace(/^<|>$/g, "");
-        }
-        if (href) {
-          store.open(href);
-          event.preventDefault();
-          return true;
-        }
-      }
-      return false;
+      const link = linkAt(view.state, pos, store);
+      if (!link) return false;
+      event.preventDefault();
+      store.open(link.href);
+      return true;
     },
   });
+}
+
+// On a touch screen, the cursor in a link (a tap on it): a card under it
+// with where it goes and an Open button, as Google Docs has. Typing, or
+// the cursor leaving the link, puts it away.
+function linkCard(store) {
+  return StateField.define({
+    create: () => null,
+    update(card, tr) {
+      if (tr.docChanged) return null;
+      if (!tr.selection && !tr.effects.some((e) => e.is(setFocus))) return card;
+      const { state } = tr;
+      const range = state.selection.main;
+      if (!range.empty || !state.field(focused) || !coarse()) return null;
+      const link = linkAt(state, range.head, store);
+      if (!link) return null;
+      return { pos: link.from, end: link.to, above: false, create: () => cardDom(link, store) };
+    },
+    provide: (field) => showTooltip.from(field),
+  });
+}
+
+function cardDom(link, store) {
+  const dom = document.createElement("div");
+  dom.className = "cm-md-card";
+  const text = document.createElement("span");
+  text.className = "cm-md-card-text";
+  // Where a web link goes; a page's or a board item's name.
+  text.textContent = link.web ? link.href : link.label;
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "cm-md-card-open";
+  open.textContent = "Open";
+  // Opened as the finger lifts, before the tap's mousedown would take focus
+  // from the text (and so put the card away first). `click` is for
+  // VoiceOver and keyboards.
+  let opened = false;
+  const go = () => {
+    if (opened) return;
+    // Once per tap: pointerup and click both come.
+    opened = true;
+    setTimeout(() => (opened = false), 500);
+    store.open(link.href);
+  };
+  open.addEventListener("pointerup", go);
+  open.addEventListener("click", go);
+  open.addEventListener("mousedown", (event) => event.preventDefault());
+  dom.append(text, open);
+  return { dom };
 }
 
 // ------------------------------------------------------------------- lists
@@ -983,6 +1095,7 @@ export function mountMarkdown(parent, options = {}) {
       EditorView.focusChangeEffect.of((_, focusing) => setFocus.of(focusing)),
       previewField(store),
       openLinks(store),
+      linkCard(store),
       placeholder(options.placeholder || ""),
       readOnly.of([EditorState.readOnly.of(!!options.readOnly), EditorView.editable.of(!options.readOnly)]),
       // An open menu has the keys it needs first.

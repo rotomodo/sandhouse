@@ -57,6 +57,13 @@ desktop_template = "build/linux/sandhouse.desktop"
 
 [bundle.windows]
 icon_path = "build/icons/icon.ico"
+# The NSIS installer runs this on every install, without checking for
+# WebView2 first (dx 0.7.10), so it has to be silent: the default (the
+# offline installer, not silent) shows "already installed" as an error on
+# every machine that has it, which is nearly all (Windows 11, updated
+# Windows 10). The bootstrapper keeps the setup .exe small, downloading
+# the runtime only where it's missing.
+webview_install_mode = { EmbedBootstrapper = { silent = true } }
 
 [bundle.windows.nsis]
 installer_icon = "build/icons/icon.ico"

@@ -42,6 +42,38 @@
 .le-code .cm-md-render { cursor: text; }
 .le-code .cm-md-render img { max-width: 100%; height: auto; vertical-align: middle; border-radius: var(--radius-sm); }
 .le-code .cm-md-render a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: text; }
+/* A link showing as one follows on a click (with a mouse; a touch screen
+   gets its card instead). */
+@media (pointer: fine) {
+  .le-code .cm-md-live, .le-code .cm-md-render a { cursor: pointer; }
+}
+/* A touch screen's card for the link the cursor's in: where it goes, and
+   Open. Over CodeMirror's own tooltip look. */
+.le-code .cm-tooltip.cm-md-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(340px, calc(100vw - 32px));
+  margin-top: 4px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+  font-size: 14px;
+}
+.le-code .cm-md-card-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.le-code .cm-md-card-open {
+  flex: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 600;
+}
 .le-code .cm-md-render-block { padding: 6px 0; text-align: center; overflow-x: auto; }
 /* An equation's Markdown, while the cursor's in it. */
 .le-code .cm-md-math { font: 0.9em "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-2); }

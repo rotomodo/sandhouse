@@ -18,6 +18,10 @@
 //!   row's handle drags it, and each heading's ▾ (or right-click on a cell)
 //!   has the rest: sorting, rows and columns added, moved or deleted, a
 //!   checkbox column, or "Edit as Markdown".
+//! - **Links** (`[text](url)`, `[[Page]]` in a wiki, links to things on
+//!   the board) follow on a click while they show as links; a click on
+//!   one the cursor's in edits it. On a touch screen a tap puts the cursor
+//!   in and a card under it has Open, as in Google Docs.
 //! - **Code blocks**: Enter after an opening fence (```` ```python ````)
 //!   puts the closing one in below; Down at the end of the text from a
 //!   code block's last line steps out of it onto a new line.
