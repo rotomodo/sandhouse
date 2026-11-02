@@ -705,6 +705,81 @@ function inQuote(state, pos) {
   return false;
 }
 
+// ------------------------------------------------------------- code blocks
+
+// A fence line: its indent, its fence (``` or ~~~, three or more), and the
+// rest (a language, say).
+const FENCE = /^( {0,3})(`{3,}|~{3,})(.*)$/;
+
+// The fenced code block `pos` is in, if any.
+function fencedCodeAt(state, pos, side) {
+  for (let node = syntaxTree(state).resolveInner(pos, side); node; node = node.parent) {
+    if (node.name === "FencedCode") return node;
+  }
+  return null;
+}
+
+// Whether a code block has its closing fence (its opening one is a
+// CodeMark too).
+const isClosed = (block) => block.getChildren("CodeMark").length > 1;
+
+// Enter at the end of a block's opening fence (```python) with no closing
+// one yet: the closing fence goes in below, the cursor on the empty line
+// between. Left open, everything after it would be code.
+export function fenceEnter(view) {
+  const { state } = view;
+  const range = state.selection.main;
+  if (!range.empty || state.readOnly) return false;
+  const line = state.doc.lineAt(range.head);
+  if (range.head !== line.to) return false;
+  const found = FENCE.exec(line.text);
+  // A backtick fence's language can't have a backtick in it.
+  if (!found || (found[2][0] === "`" && found[3].includes("`"))) return false;
+  const block = fencedCodeAt(state, line.from, 1);
+  if (!block || block.from !== line.from || isClosed(block)) return false;
+  const [, indent, fence] = found;
+  const inside = `\n${indent}`;
+  view.dispatch({
+    changes: { from: range.head, insert: `${inside}${inside}${fence}` },
+    selection: { anchor: range.head + inside.length },
+    scrollIntoView: true,
+    userEvent: "input",
+  });
+  return true;
+}
+
+// Down on a code block's last row with nothing after it (the end of the
+// text): a new line below the block, the cursor on it, closing the block
+// first if it's still open. Otherwise there'd be no way out of it but
+// typing past its fence.
+export function codeExit(view) {
+  const { state } = view;
+  const range = state.selection.main;
+  if (!range.empty) return false;
+  const line = state.doc.lineAt(range.head);
+  if (line.number !== state.doc.lines) return false;
+  const block = fencedCodeAt(state, range.head, -1) || fencedCodeAt(state, line.from, 1);
+  if (!block) return false;
+  // A long line wraps: down goes to its next row first.
+  const here = view.coordsAtPos(range.head);
+  const end = view.coordsAtPos(line.to);
+  if (here && end && end.top >= here.bottom) return false;
+  if (state.readOnly) return false;
+  let insert = "\n";
+  if (!isClosed(block)) {
+    const found = FENCE.exec(state.doc.lineAt(block.from).text);
+    const fence = found ? `${found[1]}${found[2]}` : "```";
+    insert = `${line.text.trim() ? "\n" : ""}${fence}\n`;
+  }
+  view.dispatch({
+    changes: { from: line.to, insert },
+    selection: { anchor: line.to + insert.length },
+    scrollIntoView: true,
+    userEvent: "input",
+  });
+  return true;
+}
+
 // ------------------------------------------------------------------- theme
 
 const theme = EditorView.theme({
@@ -921,11 +996,13 @@ export function mountMarkdown(parent, options = {}) {
           { key: "Mod-k", run: shortcut("k") },
           { key: "Mod-e", run: shortcut("e") },
           { key: "Enter", run: listEnter },
+          { key: "Enter", run: fenceEnter },
           { key: "Backspace", run: quoteBackspace },
           // Left to what's around it (a flash card's Ctrl+Enter saves),
           // with what's just been typed sent first.
           { key: "Mod-Enter", run: () => (flush(), true) },
           { key: "ArrowDown", run: intoGrid(true) },
+          { key: "ArrowDown", run: codeExit },
           { key: "ArrowUp", run: intoGrid(false) },
           {
             key: "Escape",

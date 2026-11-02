@@ -18,6 +18,9 @@
 //!   row's handle drags it, and each heading's ▾ (or right-click on a cell)
 //!   has the rest: sorting, rows and columns added, moved or deleted, a
 //!   checkbox column, or "Edit as Markdown".
+//! - **Code blocks**: Enter after an opening fence (```` ```python ````)
+//!   puts the closing one in below; Down at the end of the text from a
+//!   code block's last line steps out of it onto a new line.
 //! - **`/template`** (where there's a `templates::TemplateSource`: board
 //!   pages) puts a template page's text in, its placeholders filled in.
 //!
