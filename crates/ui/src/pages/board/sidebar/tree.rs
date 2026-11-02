@@ -57,10 +57,10 @@ pub(super) fn PageTreeItem(
         });
         (children, holds_open, takes)
     };
-    // Open on the way down to the open page until toggled by hand.
-    let mut expanded = use_signal(|| None::<bool>);
+    // Open on the way down to the open page until toggled by hand (kept on
+    // the device: `BoardCtx::set_expanded`).
     let mut renaming = use_signal(|| false);
-    let shown = expanded().unwrap_or(holds_open);
+    let shown = ctx.expanded(page.id).unwrap_or(holds_open);
     let indent = depth * 16;
     let on = open_page == Some(page.id);
     let id = page.id;
@@ -113,7 +113,7 @@ pub(super) fn PageTreeItem(
                         r#type: "button",
                         "aria-label": if shown { "Hide pages under this one" } else { "Show pages under this one" },
                         "aria-expanded": shown,
-                        onclick: move |_| expanded.set(Some(!shown)),
+                        onclick: move |_| ctx.set_expanded(id, !shown),
                         Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
                     }
                 }
@@ -177,7 +177,7 @@ pub(super) fn PageTreeItem(
                                 ctx.end_drag();
                                 if let Some(Drag::Page(dragged)) = dragged {
                                     if zone == Zone::Inside {
-                                        expanded.set(Some(true));
+                                        ctx.set_expanded(id, true);
                                     }
                                     drop_page(ctx, dragged, id, zone, error);
                                 }

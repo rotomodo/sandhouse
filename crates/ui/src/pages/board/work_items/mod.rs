@@ -45,7 +45,8 @@ use models::{
     gateway::Topic,
     order::insert_before,
     space::Space,
-    work_item::{WorkItem, WorkItemInput, WorkItemState},
+    user::PublicUser,
+    work_item::{WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
 };
 use crate::{
     Route,
@@ -232,23 +233,23 @@ impl ItemsCtx {
         self.change(items, api::work_items::trash_work_item(board, number));
     }
 
-    /// Changes an item and saves the whole of it, straight away, putting it
-    /// back if the save fails.
-    fn edit(self, number: i32, change: impl FnOnce(&mut WorkItem)) {
+    /// Changes one field of an item and saves just that, straight away,
+    /// putting it back if the save fails. `assignee` is who a
+    /// `WorkItemChange::Assignee` names, to show.
+    fn edit(self, number: i32, change: WorkItemChange, assignee: Option<PublicUser>) {
         let Some(before) = self.item(number) else {
             return;
         };
         let mut after = before.clone();
-        change(&mut after);
+        change.apply_to(&mut after, assignee);
         if after == before {
             return;
         }
-        let input = WorkItemInput::from_item(&after);
         self.replace(after.clone());
         let guard = self.begin_save();
         self.spawn_here(async move {
             let _guard = guard;
-            let saved = api::work_items::update_work_item(self.board, number, input).await;
+            let saved = api::work_items::change_work_item(self.board, number, change).await;
             // Either way, only if nothing's changed it again since.
             let untouched = self.item(number).as_ref() == Some(&after);
             match saved {

@@ -1,12 +1,17 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE board_pages SET body = $2, updated_by = $3 WHERE id = $1 RETURNING version",
+  "query": "UPDATE latex_files SET body = $2, updated_by = $3 WHERE id = $1 RETURNING version, updated_at",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
         "name": "version",
         "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
       }
     ],
     "parameters": {
@@ -17,8 +22,9 @@
       ]
     },
     "nullable": [
+      false,
       false
     ]
   },
-  "hash": "6afbccfaec2a5d5d0d0f78d41ff2423ae54ae5b303c37a907823ee068490b1d3"
+  "hash": "d2dba46df75744032177a92b3e51b4c8fa743571156adb5fd04f28252da55583"
 }

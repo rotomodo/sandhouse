@@ -1,12 +1,12 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT snapshot, folded, head, version FROM latex_file_docs WHERE file_id = $1 FOR UPDATE",
+  "query": "SELECT head, folded, version FROM docs WHERE owner = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "snapshot",
-        "type_info": "Bytea"
+        "name": "head",
+        "type_info": "Int8"
       },
       {
         "ordinal": 1,
@@ -15,11 +15,6 @@
       },
       {
         "ordinal": 2,
-        "name": "head",
-        "type_info": "Int8"
-      },
-      {
-        "ordinal": 3,
         "name": "version",
         "type_info": "Int4"
       }
@@ -32,9 +27,8 @@
     "nullable": [
       false,
       false,
-      false,
       false
     ]
   },
-  "hash": "4df429246f320a9e9b7cda8f8a78b8614631698823676e99a6dd5856875fc6f0"
+  "hash": "c7df318586f6fd57d336930779efdf05e7e27653b9ecba1ba72516b152454fce"
 }

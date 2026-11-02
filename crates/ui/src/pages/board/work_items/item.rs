@@ -13,7 +13,10 @@ use super::{
     fields::{AssigneeSelect, DuePill, PrioritySelect, StateIcon, StateSelect, is_overdue},
     use_items,
 };
-use models::work_item::{WorkItem, WorkItemInput, WorkItemState};
+use models::{
+    user::PublicUser,
+    work_item::{WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
+};
 use crate::{
     Route,
     components::{
@@ -130,13 +133,13 @@ pub(super) fn ItemTile(item: WorkItem, next: Option<i32>, today: NaiveDate, card
         div { class: "wi-props", "inert": if !ctx.can_edit { "true" },
             StateSelect { value: item.state, number, onchange: move |to| ctx.move_to(number, to) }
             PrioritySelect { value: item.priority, number, compact: card,
-                onchange: move |to| ctx.edit(number, |item| item.priority = to),
+                onchange: move |to| ctx.edit(number, WorkItemChange::Priority(to), None),
             }
             if let Some(due) = item.due_on {
                 DuePill { due, overdue, today }
             }
             AssigneeSelect { value: item.assignee.clone(), members, number, compact: true,
-                onchange: move |to| ctx.edit(number, |item| item.assignee = to),
+                onchange: move |to: Option<PublicUser>| ctx.edit(number, WorkItemChange::Assignee(to.as_ref().map(|user| user.id)), to),
             }
         }
         DropHalves { number, state, next }

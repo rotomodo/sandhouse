@@ -6,7 +6,7 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::work_item::{TrashedWorkItem, WorkItem, WorkItemInput, WorkItemState};
+use models::work_item::{TrashedWorkItem, WorkItem, WorkItemChange, WorkItemInput, WorkItemState};
 
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
@@ -45,7 +45,17 @@ pub async fn create_work_item(board: Uuid, space: Uuid, input: WorkItemInput) ->
     Ok(actions::work_items::create(&Actor::app(&state, &user), board, space, input).await?)
 }
 
-/// Saves the whole item as changed, and returns it as saved.
+/// Changes one field of an item, leaving the rest (and others' changes to
+/// them) as they are, and returns it as it is now. Its description is
+/// edited together instead (`api::docs`, `DocOf::WorkItem`).
+#[post("/api/boards/{board}/items/{number}/change", user: BoardUser, state: Extension<AppState>)]
+pub async fn change_work_item(board: Uuid, number: i32, change: WorkItemChange) -> Result<WorkItem, HttpError> {
+    Ok(actions::work_items::change(&Actor::app(&state, &user), board, number, change).await?)
+}
+
+/// Saves the whole item as changed, and returns it as saved: for apps
+/// released before `change_work_item` and the description edited
+/// together. Its description, if changed, merges into the shared one.
 #[post("/api/boards/{board}/items/{number}", user: BoardUser, state: Extension<AppState>)]
 pub async fn update_work_item(board: Uuid, number: i32, input: WorkItemInput) -> Result<WorkItem, HttpError> {
     Ok(actions::work_items::update(&Actor::app(&state, &user), board, number, input).await?)

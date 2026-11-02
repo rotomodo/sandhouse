@@ -1,7 +1,7 @@
 //! LaTeX spaces: documents and their files, compiling, and each space's
 //! library of references. All through `actions::latex`, as the app does.
 //! Writing a file replaces it whole; people editing it at the time see the
-//! change merge into what they're typing (`db::latex_docs`).
+//! change merge into what they're typing (`db::docs`).
 
 use serde::Deserialize;
 use serde_json::{Value, json};

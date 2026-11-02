@@ -5,20 +5,23 @@
 //! properties down the right: state, priority, who's on it, when it's due,
 //! and who added it when. On phones the properties go underneath.
 //!
-//! Every change saves the whole item straight away (`update_work_item`),
-//! or for the description, a moment after you stop typing and when you
-//! click away, and says so quietly in the header; a failed save puts things back as
-//! they were last saved and says why. "Move to trash" sends it to the
+//! Each field saves on its own as it's changed (`change_work_item`), so it
+//! never touches the others, and a failed save puts just that one back and
+//! says why. The description is edited together, as pages are
+//! (`SharedText`): typing goes out a moment after each pause and merges
+//! with anyone else's. Others' changes come in as they're made (the
+//! gateway's `Topic::WorkItem`, or every few seconds without it). "Move to trash" sends it to the
 //! board's trash; opened from there, it says so, with Restore and Delete
 //! for good, and can't be changed until it's put back. Viewers read it
 //! only; the trash is for editors and up.
 
 use chrono::NaiveDate;
-use dioxus::{core::spawn_forever, prelude::*};
+use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
     PaneHeader,
+    shared_text::{CHECK_MS, Hooks, SharedText, SyncState, use_shared_text},
     pages_space::when_edited,
     space::{SpaceIcon, space_route},
     use_board,
@@ -27,7 +30,10 @@ use super::{
 use models::{
     board::Permission,
     item::{ItemKind, ItemRef},
-    work_item::{WorkItem, WorkItemInput},
+    collab::DocOf,
+    gateway::Topic,
+    user::PublicUser,
+    work_item::{WorkItem, WorkItemChange, WorkItemInput},
 };
 use crate::{
     Route,
@@ -39,12 +45,10 @@ use crate::{
         pictures::{PictureTarget, use_pictures},
         use_mutation,
     },
-    error_text, keyed, sleep,
+    error_text,
+    gateway::use_topic,
+    keyed,
 };
-
-/// How long after the last keystroke the description saves, in
-/// milliseconds.
-const AUTOSAVE_MS: u32 = 1_200;
 
 /// A clock face: when it was added and changed.
 const CLOCK: &[&str] = &["M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z", "M10 6.5V10l2.5 1.5"];
@@ -121,69 +125,95 @@ enum SaveStatus {
     Failed(String),
 }
 
-/// The open item, as shown and as last saved, and the saving of changes to
-/// it.
+/// The open item as shown, and the saving of changes to its fields, each
+/// on its own. `Copy`, so every handler can hold it.
 #[derive(Clone, Copy, PartialEq)]
 struct Editor {
     board: Uuid,
     number: i32,
     /// Whether you may change it (`Permission::Edit`); viewers read only.
     can_edit: bool,
-    /// As shown: changes land here first.
+    /// As shown: changes land here first. Its description isn't read from
+    /// here: that's `text`'s.
     item: Signal<WorkItem>,
-    /// As last saved, to go back to if a save fails.
-    saved: Signal<WorkItem>,
-    /// Bumped by every save, so only the latest one's answer is shown.
-    seq: Signal<u64>,
+    /// Field changes on their way, so a fetch of the item doesn't put back
+    /// what one's about to change.
+    saving: Signal<u32>,
     status: Signal<SaveStatus>,
 }
 
 impl Editor {
-    /// Changes the item and saves the whole of it. Returns whether it was
-    /// sent: not if nothing changed, or the change doesn't pass the checks.
-    fn save(mut self, change: impl FnOnce(&mut WorkItem)) -> bool {
+    /// Changes one field, shown at once, and saves just that one, so it
+    /// never touches the others or the description (or anyone else's
+    /// changes to them). A failed save puts that field back. `assignee` is
+    /// who a `WorkItemChange::Assignee` names, to show.
+    fn change(self, change: WorkItemChange, assignee: Option<PublicUser>) {
+        let (mut item, mut saving, mut status) = (self.item, self.saving, self.status);
         if !self.can_edit {
-            return false;
+            return;
         }
-        if self.item.peek().trashed_at.is_some() {
-            self.status.set(SaveStatus::Failed("it's in the trash; restore it to change it".into()));
-            return false;
+        if item.peek().trashed_at.is_some() {
+            return status.set(SaveStatus::Failed("it's in the trash; restore it to change it".into()));
         }
-        let mut next = self.item.peek().clone();
-        change(&mut next);
-        if next == *self.item.peek() {
-            return false;
+        let change = change.trimmed();
+        if let Err(err) = change.validate() {
+            return status.set(SaveStatus::Failed(err));
         }
-        let input = WorkItemInput::from_item(&next).trimmed();
-        if let Err(err) = input.validate() {
-            self.status.set(SaveStatus::Failed(err));
-            return false;
+        let before = item.peek().clone();
+        let mut next = before.clone();
+        change.apply_to(&mut next, assignee);
+        if next == before {
+            return;
         }
-        self.item.set(next);
-        let mine = *self.seq.peek() + 1;
-        self.seq.set(mine);
-        self.status.set(SaveStatus::Saving);
+        item.set(next);
+        saving += 1;
+        status.set(SaveStatus::Saving);
         spawn(async move {
-            let result = api::work_items::update_work_item(self.board, self.number, input).await;
-            let latest = *self.seq.peek() == mine;
+            let result = api::work_items::change_work_item(self.board, self.number, change.clone()).await;
+            saving -= 1;
             match result {
-                Ok(item) => {
-                    self.saved.set(item.clone());
-                    if latest {
-                        self.item.set(item);
-                        self.status.set(SaveStatus::Saved);
+                Ok(saved) => {
+                    // Its other fields as the server has them now, which
+                    // may be someone else's; but not over another change
+                    // still on its way.
+                    if *saving.peek() == 0 {
+                        self.took(saved);
+                        status.set(SaveStatus::Saved);
                     }
                 }
                 Err(err) => {
-                    if latest {
-                        let saved = self.saved.peek().clone();
-                        self.item.set(saved);
-                        self.status.set(SaveStatus::Failed(error_text(&err)));
-                    }
+                    put_back(&mut item.write(), &before, &change);
+                    status.set(SaveStatus::Failed(error_text(&err)));
                 }
             }
         });
-        true
+    }
+
+    /// The item as fetched (someone else's changes, or our own coming
+    /// back): its fields, unless a change of ours is still on its way.
+    fn took(self, latest: WorkItem) {
+        let mut item = self.item;
+        if *self.saving.peek() == 0 && *item.peek() != latest {
+            item.set(latest);
+        }
+    }
+
+    /// The item fetched again, after news of it.
+    async fn fetch(self) {
+        if let Ok(latest) = api::work_items::get_work_item(self.board, self.number).await {
+            self.took(latest);
+        }
+    }
+}
+
+/// `item`'s field that `change` changed, as it was in `before`.
+fn put_back(item: &mut WorkItem, before: &WorkItem, change: &WorkItemChange) {
+    match change {
+        WorkItemChange::Title(_) => item.title = before.title.clone(),
+        WorkItemChange::State(_) => item.state = before.state,
+        WorkItemChange::Priority(_) => item.priority = before.priority,
+        WorkItemChange::Assignee(_) => item.assignee = before.assignee.clone(),
+        WorkItemChange::Due(_) => item.due_on = before.due_on,
     }
 }
 
@@ -197,10 +227,31 @@ fn ItemView(item: WorkItem) -> Element {
         number,
         can_edit: ctx.can_in(item.space_id, Permission::Edit),
         item: use_signal(|| item.clone()),
-        saved: use_signal(|| item.clone()),
-        seq: use_signal(|| 0),
+        saving: use_signal(|| 0),
         status: use_signal(|| SaveStatus::Idle),
     };
+    // The description, edited together.
+    let saved = use_callback(move |at| {
+        let mut item = editor.item;
+        item.write().updated_at = at;
+    });
+    let text = use_shared_text(board, Some(DocOf::WorkItem(number)), &item.description, Hooks {
+        saved: Some(saved),
+        ..Hooks::default()
+    });
+    use_effect(move || text.start());
+    use_drop(move || text.leave());
+    // Others' changes: as the gateway says there are some, or every few
+    // seconds without it.
+    let news = use_topic(Topic::WorkItem(item.id));
+    use_future(move || async move {
+        loop {
+            news.changed(CHECK_MS).await;
+            text.pull().await;
+            editor.fetch().await;
+        }
+    });
+
     let mut status = editor.status;
     // Trashing, restoring, deleting: their errors show where saves' do.
     let action = use_mutation();
@@ -222,10 +273,13 @@ fn ItemView(item: WorkItem) -> Element {
     };
 
     let current = editor.item.read().clone();
-    let note = match status() {
-        SaveStatus::Idle | SaveStatus::Failed(_) => "",
-        SaveStatus::Saving => "Saving…",
-        SaveStatus::Saved => "Saved",
+    let saving = status() == SaveStatus::Saving || *text.state.read() == SyncState::Saving;
+    let note = match (status(), text.state.read().clone()) {
+        _ if saving => "Saving…",
+        (_, SyncState::Offline) => "Not connected: saved on this device",
+        (_, SyncState::Updated) => "Updated with others' changes",
+        (SaveStatus::Saved, _) | (_, SyncState::Saved) => "Saved",
+        _ => "",
     };
     let actions = match current.trashed_at {
         None => rsx! {
@@ -244,6 +298,11 @@ fn ItemView(item: WorkItem) -> Element {
         Some(_) => rsx! {},
     };
     let title = if current.title.is_empty() { format!("#{number}") } else { format!("#{number} {}", current.title) };
+    let error = match (status(), text.state.read().clone()) {
+        (SaveStatus::Failed(err), _) | (_, SyncState::Failed(err)) => Some(err),
+        (_, SyncState::Opening(Some(err))) => Some(format!("{err}. Trying again…")),
+        _ => None,
+    };
 
     rsx! {
         document::Title { "{title} · Work items · SandHouse" }
@@ -259,9 +318,8 @@ fn ItemView(item: WorkItem) -> Element {
                     action.run_with(
                         api::work_items::restore_work_item(board, number),
                         move |()| {
-                            let (mut item, mut saved) = (editor.item, editor.saved);
+                            let mut item = editor.item;
                             item.write().trashed_at = None;
-                            saved.write().trashed_at = None;
                             status.set(SaveStatus::Idle);
                         },
                         failed,
@@ -281,7 +339,7 @@ fn ItemView(item: WorkItem) -> Element {
         div { class: "bw-scroll wi-detail",
             div { class: "wi-detail-main",
                 span { class: "wi-detail-id", "#{number}" }
-                if let SaveStatus::Failed(err) = status() {
+                if let Some(err) = error {
                     p { class: "wi-error wi-detail-error", role: "alert",
                         span { "Couldn't save that: {err}" }
                         button { class: "wi-icon-button", r#type: "button", title: "Dismiss", "aria-label": "Dismiss",
@@ -291,7 +349,7 @@ fn ItemView(item: WorkItem) -> Element {
                     }
                 }
                 TitleField { editor, saved_title: current.title.clone() }
-                Description { editor, source: current.description.clone(), editable: editor.can_edit && current.trashed_at.is_none() }
+                Description { editor, text, editable: editor.can_edit && current.trashed_at.is_none() }
             }
             Properties { editor, item: current }
         }
@@ -331,7 +389,7 @@ fn TitleField(editor: Editor, saved_title: String) -> Element {
             return;
         }
         draft.set(title.clone());
-        editor.save(|item| item.title = title);
+        editor.change(WorkItemChange::Title(title), None);
     };
 
     rsx! {
@@ -373,52 +431,18 @@ fn TitleField(editor: Editor, saved_title: String) -> Element {
 }
 
 /// The description: rendered Markdown that becomes its text where you
-/// click it. Saved a moment after you stop typing, when you click away, and
-/// on leaving the page.
+/// click it. Edited together, as pages are (`SharedText`): typing goes out
+/// a moment after each pause, and others' edits come in as they're made.
 #[component]
-fn Description(editor: Editor, source: String, editable: bool) -> Element {
-    // Typed and not yet sent.
-    let mut draft = use_signal(|| None::<String>);
-    let mut edits = use_signal(|| 0u64);
+fn Description(editor: Editor, text: SharedText, editable: bool) -> Element {
     // Its links to other things, as its readers see them, made with `/link`.
     let id = editor.item.peek().id;
     let item_links = use_link_source(editor.board, ItemRef::new(ItemKind::WorkItem, id), false);
-    use_links_in(item_links, draft.read().clone().unwrap_or_else(|| source.clone()));
+    use_links_in(item_links, text.shown.read().clone());
     // Where `/image` keeps its pictures.
     use_pictures(PictureTarget::WorkItem { board: editor.board, number: editor.number });
-
-    let mut save = move || {
-        let Some(text) = draft.take() else {
-            return;
-        };
-        // Refused (too long, say): kept, to try again with the next change.
-        if text != editor.item.peek().description && !editor.save(|item| item.description = text.clone()) {
-            draft.set(Some(text));
-        }
-    };
-
-    // Leaving the page with a change not yet saved, or still on its way:
-    // sent from the app's root, as this page's own tasks go with it.
-    use_drop(move || {
-        let typed = draft.try_peek().ok().and_then(|draft| draft.clone());
-        let (Ok(item), Ok(saved)) = (editor.item.try_peek(), editor.saved.try_peek()) else {
-            return;
-        };
-        let description = typed.unwrap_or_else(|| item.description.clone());
-        if description == saved.description || item.trashed_at.is_some() {
-            return;
-        }
-        let mut next = item.clone();
-        next.description = description;
-        let input = WorkItemInput::from_item(&next).trimmed();
-        if input.validate().is_err() {
-            return;
-        }
-        let (board, number) = (editor.board, editor.number);
-        spawn_forever(async move {
-            let _ = api::work_items::update_work_item(board, number, input).await;
-        });
-    });
+    // Read only until its document's in.
+    let ready = (text.ready)();
 
     rsx! {
         div { class: "wi-desc",
@@ -427,21 +451,12 @@ fn Description(editor: Editor, source: String, editable: bool) -> Element {
             }
             LiveEditor {
                 id: "wi-desc",
-                source,
-                editable,
+                source: text.shown.read().clone(),
+                editable: editable && ready,
                 empty: "No description.",
-                on_change: move |text: String| {
-                    draft.set(Some(text));
-                    edits += 1;
-                    let seen = *edits.peek();
-                    spawn(async move {
-                        sleep(AUTOSAVE_MS).await;
-                        if *edits.peek() == seen {
-                            save();
-                        }
-                    });
-                },
-                on_leave: move |_| save(),
+                on_change: move |typed: String| text.typed(typed),
+                on_leave: move |_| text.push(),
+                on_shown: move |shown: String| text.took(shown),
             }
         }
     }
@@ -462,14 +477,14 @@ fn Properties(editor: Editor, item: WorkItem) -> Element {
             // Viewers see them, but can't open them.
             dl { class: "wi-prop-list", "inert": if !editor.can_edit { "true" },
                 PropRow { icon: icon::WORK_ITEMS, label: "State",
-                    StateSelect { value: item.state, onchange: move |to| { editor.save(|item| item.state = to); } }
+                    StateSelect { value: item.state, onchange: move |to| editor.change(WorkItemChange::State(to), None) }
                 }
                 PropRow { icon: BARS, label: "Priority",
-                    PrioritySelect { value: item.priority, onchange: move |to| { editor.save(|item| item.priority = to); } }
+                    PrioritySelect { value: item.priority, onchange: move |to| editor.change(WorkItemChange::Priority(to), None) }
                 }
                 PropRow { icon: icon::PERSON, label: "Assignee",
                     AssigneeSelect { value: item.assignee.clone(), members,
-                        onchange: move |to| { editor.save(|item| item.assignee = to); },
+                        onchange: move |to: Option<PublicUser>| editor.change(WorkItemChange::Assignee(to.as_ref().map(|user| user.id)), to),
                     }
                 }
                 PropRow { icon: icon::CALENDAR, label: "Due date",
@@ -480,8 +495,7 @@ fn Properties(editor: Editor, item: WorkItem) -> Element {
                             value: "{due_value}",
                             "aria-label": "Due date",
                             onchange: move |event| {
-                                let due = parse_date(&event.value());
-                                editor.save(|item| item.due_on = due);
+                                editor.change(WorkItemChange::Due(parse_date(&event.value())), None);
                             },
                         }
                         if item.due_on.is_some() {
@@ -490,7 +504,7 @@ fn Properties(editor: Editor, item: WorkItem) -> Element {
                                 r#type: "button",
                                 title: "Clear the due date",
                                 "aria-label": "Clear the due date",
-                                onclick: move |_| { editor.save(|item| item.due_on = None); },
+                                onclick: move |_| editor.change(WorkItemChange::Due(None), None),
                                 Icon { paths: icon::CLOSE, size: 14 }
                             }
                         }

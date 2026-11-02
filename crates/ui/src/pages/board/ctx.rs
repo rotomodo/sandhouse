@@ -1,6 +1,8 @@
 //! What everything inside a board shares (`BoardCtx`), and what's being
 //! dragged around it and where to.
 
+use std::collections::HashMap;
+
 use dioxus::prelude::*;
 use uuid::Uuid;
 
@@ -12,7 +14,7 @@ use models::{
     space::{Space, Visibility},
     work_item::WorkItemState,
 };
-use crate::{Route, error_text};
+use crate::{Route, error_text, stored};
 
 /// The open board and its side panel's contents, for everything inside it.
 /// Only exists for members.
@@ -49,6 +51,10 @@ pub(crate) struct BoardCtx {
     /// The page the page visibility dialog is about, and how many times
     /// it's been opened (`visibility::open_page`).
     pub page_visibility: Signal<(u64, Option<PageSummary>)>,
+    /// The side panel's rows (spaces and pages, by id) opened or closed by
+    /// hand, kept on this device (`load_expanded`, `set_expanded`). The
+    /// rest go by their defaults.
+    pub expanded: Signal<HashMap<Uuid, bool>>,
 }
 
 /// Something being dragged around the board.
@@ -116,6 +122,35 @@ impl BoardCtx {
         self.nav.read().spaces.iter().find(|space| space.id == id).cloned()
     }
 
+    /// Whether a side panel row was opened (`true`) or closed by hand.
+    pub fn expanded(self, id: Uuid) -> Option<bool> {
+        self.expanded.read().get(&id).copied()
+    }
+
+    /// Opens or closes a side panel row, and keeps that on this device.
+    /// What's kept is only rows still on the board, so it doesn't grow.
+    pub fn set_expanded(self, id: Uuid, open: bool) {
+        let mut rows = self.expanded;
+        {
+            let nav = self.nav.peek();
+            let mut rows = rows.write();
+            rows.insert(id, open);
+            rows.retain(|id, _| nav.spaces.iter().any(|s| s.id == *id) || nav.pages.iter().any(|p| p.id == *id));
+        }
+        stored::save(&expanded_key(self.id()), Some(&write_rows(&rows.peek())));
+    }
+
+    /// The rows kept on this device from last time, for a board just
+    /// opened. Rows toggled while loading keep how they were toggled.
+    pub async fn load_expanded(self) {
+        let Some(text) = stored::load(&expanded_key(self.id())).await else { return };
+        let mut rows = self.expanded;
+        let mut rows = rows.write();
+        for (id, open) in read_rows(&text) {
+            rows.entry(id).or_insert(open);
+        }
+    }
+
     /// Refetches the side panel's contents, after something that changes
     /// them: a channel or page added, renamed or removed.
     pub fn refresh_nav(self) {
@@ -171,4 +206,41 @@ pub(crate) async fn new_page(ctx: BoardCtx, space: Uuid, parent: Option<Uuid>) -
     ctx.fetch_nav().await;
     navigator().push(Route::PageView { id: board, page });
     Ok(())
+}
+
+fn expanded_key(board: Uuid) -> String {
+    format!("sidebar-open-{board}")
+}
+
+/// Rows as kept: `id:1` (open) or `id:0` (closed), by commas.
+fn write_rows(rows: &HashMap<Uuid, bool>) -> String {
+    rows.iter().map(|(id, open)| format!("{id}:{}", u8::from(*open))).collect::<Vec<_>>().join(",")
+}
+
+/// What `write_rows` wrote, skipping anything it can't read.
+fn read_rows(text: &str) -> impl Iterator<Item = (Uuid, bool)> + '_ {
+    text.split(',').filter_map(|row| {
+        let (id, open) = row.split_once(':')?;
+        let open = match open {
+            "1" => true,
+            "0" => false,
+            _ => return None,
+        };
+        Some((id.parse().ok()?, open))
+    })
+}
+
+#[cfg(test)]
+mod expanded_tests {
+    use super::*;
+
+    #[test]
+    fn rows_read_back_as_written() {
+        let rows = HashMap::from([(Uuid::from_u128(1), true), (Uuid::from_u128(2), false)]);
+        assert_eq!(read_rows(&write_rows(&rows)).collect::<HashMap<_, _>>(), rows);
+        assert_eq!(read_rows("").count(), 0);
+        // A broken row is skipped, not the lot.
+        let mixed = format!("nonsense,{}:1,{}:7", Uuid::from_u128(3), Uuid::from_u128(4));
+        assert_eq!(read_rows(&mixed).collect::<Vec<_>>(), [(Uuid::from_u128(3), true)]);
+    }
 }

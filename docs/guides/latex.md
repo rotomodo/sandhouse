@@ -11,9 +11,9 @@ service, `crates/latex` (`ant-latex`).
 
 | Piece | Where |
 |---|---|
-| Tables | `migrations/20261111000002_latex.sql`: `latex_docs` (a document: title, main file, position, trash), `latex_files` (path, `body` text or `data` bytes, `version`), `latex_file_docs` and `latex_file_edits` (text files' shared documents, as `page_docs`), `latex_builds` (each document's last compile: PDF and `BuildResult`), `latex_refs` (each space's library). Documents are in the `items` view as `latex`. |
+| Tables | `migrations/20261111000002_latex.sql`: `latex_docs` (a document: title, main file, position, trash), `latex_files` (path, `body` text or `data` bytes, `version`), text files' shared documents are in `docs` and `doc_edits` (`migrations/20261122000001_shared_docs.sql`, kind `latex_file`), `latex_builds` (each document's last compile: PDF and `BuildResult`), `latex_refs` (each space's library). Documents are in the `items` view as `latex`. |
 | Wire types | `models::latex`: `LatexDoc`, `LatexFile`, `Build`, `LatexRef`, `FoundRef`, the limits (`MAX_FILES`, `MAX_UPLOAD`, `MAX_TEXT_FILE`, `MAX_PROJECT_BYTES`, `MAX_REFS`), `check_path` (shared with the service), `STARTER` (a new document's `main.tex`) and `excerpt` (what an embed shows). |
-| Queries | `db::latex` (documents, files, builds, the library, the trash) and `db::latex_docs` (editing text files together). |
+| Queries | `db::latex` (documents, files, builds, the library, the trash) and `db::docs` (editing text files together, as pages are; `Owner::LatexFile`). |
 | Rules | `actions::latex`: who may do what (seeing the space reads; `Edit` writes files, compiles and changes the library; `Delete` trashes), the path and size checks, the rate limits on compiles and lookups, and compiling. |
 | Compiling | `backend::latex::LatexClient` posts to `LATEX_URL`; `actions::latex::compile` sends every file, plus the space's library as `references.bib` unless the document has its own, and keeps the outcome as the document's last build. |
 | References | `backend::citations`: DOIs from Crossref, arXiv ids from arXiv's API, anything else searched on OpenAlex, all made into BibTeX; pasted BibTeX is read with the `biblatex` crate. Keys come from author, year and title (`vaswani2017attention`). |

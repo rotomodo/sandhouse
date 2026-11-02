@@ -30,10 +30,10 @@ use super::{
     PaneHeader, new_page, page_actions::trash, pages_space::when_edited, space::{SpaceIcon, space_route},
     templates::template_source, trash::TrashedView, use_board,
 };
-use super::page_sync::DocSync;
+use super::shared_text::{CHECK_MS, Hooks, SharedText, SyncState, use_shared_text};
 use models::{
     board::{BoardNav, Permission},
-    collab::{Bytes, Pulled},
+    collab::DocOf,
     gateway::Topic,
     item::{ItemKind, ItemRef},
     page::{Page, PageSummary},
@@ -57,18 +57,12 @@ use crate::{
     sleep,
 };
 
-/// How long after the last keystroke typing goes out, in milliseconds.
-const PUSH_MS: u32 = 300;
-/// And the title, which isn't merged, so waits for a pause.
+/// How long after the last keystroke in the title it saves: it isn't
+/// merged, so it waits for a pause.
 const TITLE_MS: u32 = 800;
-/// How often an open page asks for others' edits when the gateway isn't
-/// telling it, in milliseconds.
-const CHECK_MS: u32 = 4_000;
 /// How long others' edits gather before the page is fetched for who made
 /// them.
 const REFRESH_MS: u32 = 2_000;
-/// How long before trying again when the server can't be reached.
-const RETRY_MS: u32 = 5_000;
 
 /// The title's input, and the body's editor.
 const TITLE_ID: &str = "wk-title";
@@ -131,300 +125,42 @@ pub(super) fn SpaceCrumb(space: Uuid) -> Element {
     }
 }
 
-/// Where saving is at, for the quiet note under the title.
-#[derive(Clone, PartialEq)]
-enum SaveState {
-    Idle,
-    /// The page's document is loading, or couldn't be (why), and is being
-    /// tried again; it's read only until then.
-    Opening(Option<String>),
-    Saving,
-    Saved,
-    /// Others' edits came in.
-    Updated,
-    /// The server can't be reached: what's typed is kept on the device,
-    /// and goes when it can be.
-    Offline,
-    Failed(String),
-}
-
-/// Where the page's unsent edits are kept on the device.
-fn kept_key(page: Uuid) -> String {
-    format!("sandhouse.page-edits.{page}")
-}
-
-/// Edits kept on this device that may not have reached the server.
-async fn kept(page: Uuid) -> Option<Vec<u8>> {
-    let js = format!("try {{ return localStorage.getItem('{}'); }} catch (e) {{ return null; }}", kept_key(page));
-    let text = document::eval(&js).join::<Option<String>>().await.ok().flatten()?;
-    Bytes::from_base64(&text).map(|bytes| bytes.0)
-}
-
-/// Keeps `unsent` on the device (or, with nothing unsent, forgets it).
-fn keep(page: Uuid, unsent: Option<Vec<u8>>) {
-    let key = kept_key(page);
-    // Base64 and a page id: nothing that needs escaping.
-    let js = match unsent {
-        Some(edit) => format!("try {{ localStorage.setItem('{key}', '{}'); }} catch (e) {{}}", Bytes(edit).to_base64()),
-        None => format!("try {{ localStorage.removeItem('{key}'); }} catch (e) {{}}"),
-    };
-    document::eval(&js);
-}
-
-/// The page as you're editing it, and how it stands with the server's.
-/// `Copy`, so every handler can hold it.
+/// The page as you're editing it: its body, edited together
+/// (`SharedText`), and its title, which saves on its own. `Copy`, so every
+/// handler can hold it.
 #[derive(Clone, Copy)]
 struct Draft {
     board: Uuid,
     page: Uuid,
+    text: SharedText,
     title: Signal<String>,
     /// The title as the server has it (or will, once a rename lands).
     saved_title: Signal<String>,
-    /// What the editor's given to show: everything known, which it takes
-    /// in once you stop typing in a block.
-    shown: Signal<String>,
-    /// The page's document: `None` until it's loaded.
-    sync: Signal<Option<DocSync>>,
-    /// Whether it's loaded, read on its own so typing doesn't re-render
-    /// the page.
-    ready: Signal<bool>,
-    state: Signal<SaveState>,
-    /// Counts keystrokes in the body, and in the title, so a delayed send
-    /// can tell it's been overtaken.
-    edits: Signal<u64>,
+    /// Counts keystrokes in the title, so a delayed save can tell it's
+    /// been overtaken.
     title_edits: Signal<u64>,
-    /// A pull is on its way; and a send is waiting to try again.
-    pulling: Signal<bool>,
-    retrying: Signal<bool>,
     /// A fetch of the page (for its byline and title) is coming.
     refreshing: Signal<bool>,
     /// When it was last edited, and by whom.
     edited: Signal<(DateTime<Utc>, Option<PublicUser>)>,
-    /// Set once it's deleted, so nothing tries to save it again.
-    deleted: Signal<bool>,
     nav: Signal<BoardNav>,
     /// Who's typing here, for the byline after a save.
     me: Signal<Option<PublicUser>>,
 }
 
 impl Draft {
-    fn set_state(self, next: SaveState) {
-        let mut state = self.state;
+    fn set_state(self, next: SyncState) {
+        let mut state = self.text.state;
         if *state.peek() != next {
             state.set(next);
         }
     }
 
-    /// Shows what the document reads now.
-    fn show(self) {
-        let mut shown = self.shown;
-        let Some(text) = self.sync.peek().as_ref().map(DocSync::text) else {
-            return;
-        };
-        if *shown.peek() != text {
-            shown.set(text);
-        }
-    }
-
-    /// Opens the page's document: the server's, with anything kept on
-    /// this device that may not have reached it, which goes out again.
-    /// Tries until it can.
-    async fn load(self) {
-        let (mut sync, mut ready) = (self.sync, self.ready);
-        let unsent = kept(self.page).await;
-        loop {
-            let opened = match api::page_docs::open_page_doc(self.board, self.page).await {
-                Ok(doc) => DocSync::open(&doc.state.0, doc.head, unsent.as_deref()).map_err(|err| err.to_string()),
-                Err(err) if err.status.is_client_error() => {
-                    return self.set_state(SaveState::Failed(error_text(&err)));
-                }
-                Err(err) => Err(error_text(&err)),
-            };
-            match opened {
-                Ok(opened) => {
-                    let unsaved = opened.unsaved();
-                    sync.set(Some(opened));
-                    ready.set(true);
-                    self.set_state(SaveState::Idle);
-                    self.show();
-                    if unsaved {
-                        self.push();
-                    } else {
-                        keep(self.page, None);
-                    }
-                    return;
-                }
-                Err(err) => self.set_state(SaveState::Opening(Some(err))),
-            }
-            sleep(RETRY_MS).await;
-            if *self.deleted.peek() {
-                return;
-            }
-        }
-    }
-
-    /// Starts over from the server's document, dropping what it wouldn't
-    /// take.
-    fn reopen(self) {
-        let (mut sync, mut ready) = (self.sync, self.ready);
-        sync.set(None);
-        ready.set(false);
-        keep(self.page, None);
-        spawn(async move { self.load().await });
-    }
-
-    /// The editor sent what it has now: made into edits, which go out once
-    /// typing pauses.
-    fn typed_body(self, text: String) {
-        let mut sync = self.sync;
-        let changed = sync.write().as_mut().is_some_and(|sync| sync.typed(&text));
-        if !changed {
-            return;
-        }
-        self.show();
-        keep(self.page, sync.peek().as_ref().and_then(DocSync::unsent));
-        let mut edits = self.edits;
-        edits += 1;
-        let seen = *edits.peek();
-        spawn(async move {
-            sleep(PUSH_MS).await;
-            if *edits.peek() == seen {
-                self.push();
-            }
-        });
-    }
-
-    /// The editor took in what it was given.
-    fn took(self, text: String) {
-        let mut sync = self.sync;
-        let unsaved = sync.write().as_mut().is_some_and(|sync| {
-            sync.shown(&text);
-            sync.unsaved()
-        });
-        if unsaved {
-            self.push();
-        }
-    }
-
-    /// Sends what hasn't gone yet, unless something's on its way already
-    /// (it goes once that's back).
-    fn push(self) {
-        let (mut sync, mut retrying) = (self.sync, self.retrying);
-        if *self.deleted.peek() {
-            return;
-        }
-        // Too long to keep: held here until it's cut, rather than refused.
-        let too_long = sync.peek().as_ref().is_some_and(|sync| sync.text().chars().count() > Page::MAX_BODY);
-        if too_long {
-            return self.set_state(SaveState::Failed(format!("pages are at most {} characters", Page::MAX_BODY)));
-        }
-        let Some(edit) = sync.write().as_mut().and_then(DocSync::next_send) else {
-            return;
-        };
-        self.set_state(SaveState::Saving);
-        spawn(async move {
-            let result = api::page_docs::push_page_doc(self.board, self.page, Bytes(edit)).await;
-            // Started over meanwhile: this was the old document's.
-            if sync.peek().is_none() {
-                return;
-            }
-            match result {
-                Ok(pushed) => {
-                    let unsaved = sync.write().as_mut().is_some_and(|sync| {
-                        sync.sent();
-                        sync.unsaved()
-                    });
-                    keep(self.page, sync.peek().as_ref().and_then(DocSync::unsent));
-                    let mut edited = self.edited;
-                    edited.set((pushed.updated_at, self.me.peek().clone()));
-                    patch_nav(self.nav, self.page, None, pushed.updated_at);
-                    if unsaved {
-                        self.push();
-                    } else {
-                        self.set_state(SaveState::Saved);
-                    }
-                }
-                // Not an edit it'll take: start over from the server's.
-                Err(err) if err.status == StatusCode::BAD_REQUEST => {
-                    if let Some(sync) = sync.write().as_mut() {
-                        sync.refused();
-                    }
-                    self.set_state(SaveState::Failed(format!(
-                        "{}. This is the page as it's saved now",
-                        error_text(&err)
-                    )));
-                    self.reopen();
-                }
-                // Gone, or no longer yours to edit.
-                Err(err) if err.status.is_client_error() => {
-                    if let Some(sync) = sync.write().as_mut() {
-                        sync.not_sent();
-                    }
-                    self.set_state(SaveState::Failed(error_text(&err)));
-                }
-                // Can't reach the server: kept, and tried again.
-                Err(_) => {
-                    if let Some(sync) = sync.write().as_mut() {
-                        sync.not_sent();
-                    }
-                    self.set_state(SaveState::Offline);
-                    if !*retrying.peek() {
-                        retrying.set(true);
-                        spawn(async move {
-                            sleep(RETRY_MS).await;
-                            retrying.set(false);
-                            self.push();
-                        });
-                    }
-                }
-            }
-        });
-    }
-
-    /// Takes in what's new on the server.
-    async fn pull(self) {
-        let (sync, mut pulling) = (self.sync, self.pulling);
-        if *self.deleted.peek() || *pulling.peek() {
-            return;
-        }
-        let Some(since) = sync.peek().as_ref().map(DocSync::head) else {
-            return;
-        };
-        pulling.set(true);
-        let pulled = api::page_docs::pull_page_doc(self.board, self.page, since).await;
-        pulling.set(false);
-        if let Ok(pulled) = pulled {
-            self.heard(pulled);
-        }
-    }
-
-    /// Others' edits (or our own, coming back).
-    fn heard(self, pulled: Pulled) {
-        let mut sync = self.sync;
-        let Some(heard) = sync.write().as_mut().map(|sync| sync.heard(pulled)) else {
-            return;
-        };
-        match heard {
-            Ok(true) => {
-                self.show();
-                if !matches!(*self.state.peek(), SaveState::Saving | SaveState::Failed(_) | SaveState::Offline) {
-                    self.set_state(SaveState::Updated);
-                }
-                // Who it was, and any new title.
-                self.refresh();
-            }
-            Ok(false) => {}
-            // Edits that don't fit what's here, which shouldn't happen.
-            Err(_) => {
-                let unsent = sync.peek().as_ref().and_then(DocSync::unsent);
-                // What's typed is kept, to go with the server's document.
-                keep(self.page, unsent);
-                let (mut sync, mut ready) = (self.sync, self.ready);
-                sync.set(None);
-                ready.set(false);
-                spawn(async move { self.load().await });
-            }
-        }
+    /// An edit landed: the byline's yours, and the side panel's time.
+    fn saved(self, at: DateTime<Utc>) {
+        let mut edited = self.edited;
+        edited.set((at, self.me.peek().clone()));
+        patch_nav(self.nav, self.page, None, at);
     }
 
     /// The page as the server has it, for its byline and title: once
@@ -477,26 +213,26 @@ impl Draft {
         let Ok(title) = self.title.try_peek().map(|title| title.trim().to_owned()) else {
             return;
         };
-        if *self.deleted.peek() || title == *saved_title.peek() {
+        if title == *saved_title.peek() {
             return;
         }
         if let Err(err) = Page::validate(&title, "") {
-            return self.set_state(SaveState::Failed(err));
+            return self.set_state(SyncState::Failed(err));
         }
         let before = saved_title.replace(title.clone());
         spawn(async move {
             match api::pages::rename_page(self.board, self.page, title.clone()).await {
                 Ok(()) => {
                     patch_nav(self.nav, self.page, Some(&title), Utc::now());
-                    if !matches!(*self.state.peek(), SaveState::Saving | SaveState::Failed(_)) {
-                        self.set_state(SaveState::Saved);
+                    if !matches!(*self.text.state.peek(), SyncState::Saving | SyncState::Failed(_)) {
+                        self.set_state(SyncState::Saved);
                     }
                 }
                 Err(err) => {
                     if *saved_title.peek() == title {
                         saved_title.set(before);
                     }
-                    self.set_state(SaveState::Failed(error_text(&err)));
+                    self.set_state(SyncState::Failed(error_text(&err)));
                 }
             }
         });
@@ -504,7 +240,7 @@ impl Draft {
 
     /// Ctrl/Cmd+S: everything, now.
     fn save(self) {
-        self.push();
+        self.text.push();
         self.save_title();
     }
 
@@ -517,41 +253,31 @@ impl Draft {
         self.save();
         // Sends take well under a second; don't hold the export forever.
         for _ in 0..200 {
-            if !self.sync.try_peek().is_ok_and(|sync| sync.as_ref().is_some_and(DocSync::unsaved)) {
+            if !self.text.unsaved() {
                 break;
             }
             sleep(50).await;
         }
     }
 
-    /// On the way out (to another page, or off the board): sends what
-    /// hasn't been confirmed yet, and the title. On the app's root, since
-    /// this page's own tasks are cancelled as it goes, a send in flight
-    /// with them. Sending one again that did land changes nothing; and
-    /// what doesn't land is still kept on the device.
+    /// On the way out (to another page, or off the board): sends what of
+    /// the body hasn't been confirmed yet (`SharedText::leave`), and the
+    /// title, on the app's root, since this page's own tasks go with it.
     fn save_on_leave(self) {
-        match self.deleted.try_peek() {
-            Ok(deleted) if !*deleted => {}
-            _ => return,
-        }
-        let unsent = self.sync.try_peek().ok().and_then(|sync| sync.as_ref().and_then(DocSync::unsent));
+        let (page, nav) = (self.page, self.nav);
+        self.text.leave_then(move |at| patch_nav(nav, page, None, at));
         let title = match (self.title.try_peek(), self.saved_title.try_peek()) {
             (Ok(title), Ok(saved)) if title.trim() != saved.as_str() && Page::validate(title.trim(), "").is_ok() => {
                 Some(title.trim().to_owned())
             }
             _ => None,
         };
-        let (board, page, nav) = (self.board, self.page, self.nav);
+        let Some(title) = title else {
+            return;
+        };
+        let board = self.board;
         spawn_forever(async move {
-            if let Some(edit) = unsent
-                && let Ok(pushed) = api::page_docs::push_page_doc(board, page, Bytes(edit)).await
-            {
-                keep(page, None);
-                patch_nav(nav, page, None, pushed.updated_at);
-            }
-            if let Some(title) = title
-                && api::pages::rename_page(board, page, title.clone()).await.is_ok()
-            {
+            if api::pages::rename_page(board, page, title.clone()).await.is_ok() {
                 patch_nav(nav, page, Some(&title), Utc::now());
             }
         });
@@ -606,30 +332,42 @@ fn PageEditor(page: Page) -> Element {
         Vec::new()
     };
     let me = use_me().map(PublicUser::from);
+    // The body's hooks reach the draft that holds it through here.
+    let mut built = use_signal(|| None::<Draft>);
+    let hooks = Hooks {
+        saved: Some(use_callback(move |at| {
+            if let Some(draft) = *built.peek() {
+                draft.saved(at);
+            }
+        })),
+        // Who it was, and any new title.
+        heard: Some(use_callback(move |()| {
+            if let Some(draft) = *built.peek() {
+                draft.refresh();
+            }
+        })),
+        ..Hooks::default()
+    };
     let draft = Draft {
         board,
         page: page_id,
+        text: use_shared_text(board, Some(DocOf::Page(page_id)), &page.body, hooks),
         title: use_signal(|| page.title.clone()),
         saved_title: use_signal(|| page.title.clone()),
-        shown: use_signal(|| page.body.clone()),
-        sync: use_signal(|| None),
-        ready: use_signal(|| false),
-        state: use_signal(|| SaveState::Opening(None)),
-        edits: use_signal(|| 0),
         title_edits: use_signal(|| 0),
-        pulling: use_signal(|| false),
-        retrying: use_signal(|| false),
         refreshing: use_signal(|| false),
         edited: use_signal(|| (page.updated_at, page.updated_by.clone())),
-        deleted: use_signal(|| false),
         nav: ctx.nav,
         me: use_signal(|| me),
     };
+    if built.peek().is_none() {
+        built.set(Some(draft));
+    }
     let title = draft.title;
     // Its links to other things, looked up as its readers see them, and
     // made with `/link`.
     let item_links = use_link_source(board, ItemRef::new(ItemKind::Page, page_id), false);
-    use_links_in(item_links, draft.shown.read().clone());
+    use_links_in(item_links, draft.text.shown.read().clone());
     // Where `/image` keeps its pictures.
     use_pictures(PictureTarget::Page { board, page: page_id });
     // What `/template` offers: the board's templates.
@@ -682,9 +420,7 @@ fn PageEditor(page: Page) -> Element {
 
     // The page's document, once it's on screen (it reads what's kept on
     // the device, which only the browser and the apps have).
-    use_effect(move || {
-        spawn(async move { draft.load().await });
-    });
+    use_effect(move || draft.text.start());
 
     // Others' edits: as the gateway says there are some, or every few
     // seconds without it.
@@ -692,7 +428,7 @@ fn PageEditor(page: Page) -> Element {
     use_future(move || async move {
         loop {
             news.changed(CHECK_MS).await;
-            draft.pull().await;
+            draft.text.pull().await;
         }
     });
 
@@ -708,7 +444,7 @@ fn PageEditor(page: Page) -> Element {
 
     // A new, empty page: straight to its title.
     use_effect(move || {
-        if can_edit && title.peek().is_empty() && draft.shown.peek().is_empty() {
+        if can_edit && title.peek().is_empty() && draft.text.shown.peek().is_empty() {
             document::eval(&format!("document.getElementById('{TITLE_ID}')?.focus();"));
         }
     });
@@ -743,11 +479,10 @@ fn PageEditor(page: Page) -> Element {
             return;
         }
         busy.set(true);
-        let mut deleted = draft.deleted;
-        deleted.set(true);
+        draft.text.set_closed(true);
         spawn(async move {
             if let Err(err) = trash(ctx, page_id, Some(page_id)).await {
-                deleted.set(false);
+                draft.text.set_closed(false);
                 error.set(Some(format!("Couldn't move this page to the trash: {err}")));
             }
             busy.set(false);
@@ -771,19 +506,19 @@ fn PageEditor(page: Page) -> Element {
         Some(user) => format!("Edited {} by {}", when_edited(&ago(edited_at)), user.display_name()),
         None => format!("Edited {}", when_edited(&ago(edited_at))),
     };
-    let status = match &*draft.state.read() {
+    let status = match &*draft.text.state.read() {
         _ if !can_edit => String::new(),
-        SaveState::Idle | SaveState::Opening(None) => String::new(),
-        SaveState::Opening(Some(err)) => format!("Couldn't open this page for editing: {err}. Trying again…"),
-        SaveState::Saving => "Saving…".to_owned(),
-        SaveState::Saved => "Saved".to_owned(),
-        SaveState::Updated => "Updated with others' changes".to_owned(),
-        SaveState::Offline => "Not connected: your changes are saved on this device, and go when it's back".to_owned(),
-        SaveState::Failed(err) => format!("Couldn't save: {err}"),
+        SyncState::Idle | SyncState::Opening(None) => String::new(),
+        SyncState::Opening(Some(err)) => format!("Couldn't open this page for editing: {err}. Trying again…"),
+        SyncState::Saving => "Saving…".to_owned(),
+        SyncState::Saved => "Saved".to_owned(),
+        SyncState::Updated => "Updated with others' changes".to_owned(),
+        SyncState::Offline => "Not connected: your changes are saved on this device, and go when it's back".to_owned(),
+        SyncState::Failed(err) => format!("Couldn't save: {err}"),
     };
-    let failed = matches!(*draft.state.read(), SaveState::Failed(_) | SaveState::Opening(Some(_)) | SaveState::Offline);
-    let ready = (draft.ready)();
-    let source = draft.shown.read().clone();
+    let failed = matches!(*draft.text.state.read(), SyncState::Failed(_) | SyncState::Opening(Some(_)) | SyncState::Offline);
+    let ready = (draft.text.ready)();
+    let source = draft.text.shown.read().clone();
     let mid = trail.len().saturating_sub(1);
 
     rsx! {
@@ -956,9 +691,9 @@ fn PageEditor(page: Page) -> Element {
                         wiki_links: is_wiki.then(|| links.clone()),
                         empty: "Nothing's been written here yet.",
                         start: to_body,
-                        on_change: move |text: String| draft.typed_body(text),
-                        on_leave: move |_| draft.push(),
-                        on_shown: move |text: String| draft.took(text),
+                        on_change: move |text: String| draft.text.typed(text),
+                        on_leave: move |_| draft.text.push(),
+                        on_shown: move |text: String| draft.text.took(text),
                     }
                 }
 

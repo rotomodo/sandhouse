@@ -8,7 +8,7 @@ use super::{ActionError, Actor, ActionResult, Found, Need, invalid};
 use models::{
     board::Permission,
     inbox::NoticeKind,
-    work_item::{WorkItem, WorkItemInput, WorkItemState},
+    work_item::{WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
 };
 use crate::db::{self, spaces::Holder};
 
@@ -72,6 +72,30 @@ pub async fn restore(actor: &Actor<'_>, board: Uuid, number: i32) -> ActionResul
         .found(actor.say("no such work item in the trash", format!("no work item #{number} in the trash")))
 }
 
+/// Changes one field of an item (`WorkItemChange`), and returns it as it
+/// is now. Its description is edited together instead (`db::docs`).
+pub async fn change(actor: &Actor<'_>, board: Uuid, number: i32, change: WorkItemChange) -> ActionResult<WorkItem> {
+    actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
+    let change = change.trimmed();
+    change.validate().map_err(invalid)?;
+    if let WorkItemChange::Assignee(Some(assignee)) = change {
+        on_board(actor, board, assignee).await?;
+    }
+    let db = &actor.state.db;
+    let gone = || actor.say("no such work item, or it's in the trash", format!("no work item #{number}, or it's in the trash"));
+    db::work_items::change(db, board, number, &change).await?.found(gone())?;
+    db::work_items::find(db, board, number).await?.found(gone())
+}
+
+/// That `user` is on the board, to be an item's assignee.
+async fn on_board(actor: &Actor<'_>, board: Uuid, user: Uuid) -> ActionResult<()> {
+    let theirs = db::boards::membership(&actor.state.db, board, user).await?;
+    if !theirs.is_some_and(|m| m.is_member()) {
+        return Err(ActionError::BadRequest("they aren't on this board".into()));
+    }
+    Ok(())
+}
+
 /// Trims and validates an input from someone who may edit `thing` (a todo
 /// board, or an item on one), and checks its assignee is on the board too.
 async fn checked(actor: &Actor<'_>, board: Uuid, thing: Holder, input: WorkItemInput) -> ActionResult<WorkItemInput> {
@@ -79,10 +103,7 @@ async fn checked(actor: &Actor<'_>, board: Uuid, thing: Holder, input: WorkItemI
     let input = input.trimmed();
     input.validate().map_err(invalid)?;
     if let Some(assignee) = input.assignee_id {
-        let theirs = db::boards::membership(&actor.state.db, board, assignee).await?;
-        if !theirs.is_some_and(|m| m.is_member()) {
-            return Err(ActionError::BadRequest("they aren't on this board".into()));
-        }
+        on_board(actor, board, assignee).await?;
     }
     Ok(input)
 }

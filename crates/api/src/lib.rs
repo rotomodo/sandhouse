@@ -24,6 +24,7 @@ pub mod channels;
 pub mod contact;
 pub mod conversations;
 pub mod diagrams;
+pub mod docs;
 pub mod events;
 pub mod friends;
 pub mod gateway;

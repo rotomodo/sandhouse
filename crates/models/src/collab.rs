@@ -1,14 +1,15 @@
-//! Editing a page together: its body as a shared document (`PageDoc`), on
-//! yrs (the Rust Yjs). Everyone's changes are small edits ("insert `x` at
-//! this spot", "remove these characters") that merge in any order to the
+//! Editing text together: a page's body, a LaTeX file, a work item's
+//! description (which one: `DocOf`), each as a shared document (`PageDoc`),
+//! on yrs (the Rust Yjs). Everyone's changes are small edits ("insert `x`
+//! at this spot", "remove these characters") that merge in any order to the
 //! same text, so nobody's typing is ever saved over anyone else's.
 //!
 //! The same code runs in the browser, the apps and the server. The server
-//! keeps each page's edits in order (`backend::db::page_docs`) and writes
-//! the plain text back to `board_pages.body` as they come, for everything
-//! that reads pages. Editors send edits (`api::page_docs`); anything that
-//! writes a whole body instead (assistants, restoring a revision, older
-//! apps) has the difference made into edits on the server
+//! keeps each document's edits in order (`backend::db::docs`) and writes
+//! the plain text back to where it lives (`board_pages.body`, ...) as they
+//! come, for everything that reads it. Editors send edits (`api::docs`);
+//! anything that writes a whole text instead (assistants, restoring a
+//! revision, older apps) has the difference made into edits on the server
 //! (`PageDoc::edit_to`), so it merges the same way.
 //!
 //! See `docs/guides/co-editing.md`.
@@ -16,6 +17,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use uuid::Uuid;
 use yrs::{
     ClientID, Doc, GetString, OffsetKind, Options, ReadTxn, StateVector, Text, TextRef, Transact, Update,
     updates::{decoder::Decode, encoder::Encode},
@@ -235,7 +237,66 @@ impl<'de> Deserialize<'de> for Bytes {
     }
 }
 
-/// A page's document as the server has it: everything in it, and how far
+/// Which text on a board is being edited together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DocOf {
+    /// A page's body.
+    Page(Uuid),
+    /// A text file of LaTeX document `doc`.
+    LatexFile { doc: Uuid, file: Uuid },
+    /// A work item's description, by its number on the board.
+    WorkItem(i32),
+}
+
+impl DocOf {
+    pub fn kind(self) -> DocKind {
+        match self {
+            DocOf::Page(_) => DocKind::Page,
+            DocOf::LatexFile { .. } => DocKind::LatexFile,
+            DocOf::WorkItem(_) => DocKind::WorkItem,
+        }
+    }
+}
+
+/// The kinds of text edited together (`docs.kind` on the server).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "doc_kind", rename_all = "snake_case"))]
+pub enum DocKind {
+    Page,
+    LatexFile,
+    WorkItem,
+}
+
+impl DocKind {
+    /// What it is, in "the page as it's saved now".
+    pub fn noun(self) -> &'static str {
+        match self {
+            DocKind::Page => "page",
+            DocKind::LatexFile => "file",
+            DocKind::WorkItem => "description",
+        }
+    }
+
+    /// Whether `text` is short enough to keep, or why not. The server
+    /// refuses an edit that makes it longer; editors hold one back.
+    pub fn fits(self, text: &str) -> Result<(), String> {
+        use crate::{latex::MAX_TEXT_FILE, page::Page, work_item::WorkItemInput};
+        match self {
+            DocKind::Page if text.chars().count() > Page::MAX_BODY => {
+                Err(format!("pages are at most {} characters", Page::MAX_BODY))
+            }
+            DocKind::LatexFile if text.len() > MAX_TEXT_FILE => {
+                Err(format!("a file can be at most {} MB", MAX_TEXT_FILE / 1024 / 1024))
+            }
+            DocKind::WorkItem if text.chars().count() > WorkItemInput::MAX_DESCRIPTION => {
+                Err(format!("descriptions are at most {} characters", WorkItemInput::MAX_DESCRIPTION))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A document as the server has it: everything in it, and how far
 /// along its edits it is (`head`, the last edit's number).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DocState {
@@ -248,7 +309,7 @@ pub struct DocState {
 pub enum Pulled {
     /// The edits after the one it had, in order, up to `head`.
     Edits { edits: Vec<Bytes>, head: i64 },
-    /// Those have been folded away (`backend::db::page_docs::fold`): the
+    /// Those have been folded away (`backend::db::docs::fold`): the
     /// whole document instead, which takes in the same.
     Whole(DocState),
 }
@@ -256,13 +317,25 @@ pub enum Pulled {
 /// An edit the server has kept.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pushed {
-    /// When the page was last changed, and so by whom: for the byline.
+    /// When what holds the text (the page, ...) was last changed, and so
+    /// by whom: for a page's byline.
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_kind_has_its_limit() {
+        let item = DocOf::WorkItem(1).kind();
+        assert!(item.fits(&"x".repeat(20_000)).is_ok());
+        assert!(item.fits(&"x".repeat(20_001)).is_err());
+        // Pages count characters; files, bytes.
+        assert!(DocOf::Page(Uuid::nil()).kind().fits(&"é".repeat(100_000)).is_ok());
+        let file = DocOf::LatexFile { doc: Uuid::nil(), file: Uuid::nil() }.kind();
+        assert!(file.fits(&"x".repeat(crate::latex::MAX_TEXT_FILE + 1)).is_err());
+    }
 
     /// Two editors, starting from the server's document for `text`.
     fn pair(text: &str) -> (PageDoc, PageDoc) {

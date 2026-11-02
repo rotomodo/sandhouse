@@ -50,6 +50,8 @@
 //! - `sidebar/`: the side panel: channels, spaces and their page trees,
 //!   the Trash, the voice bar and the board switcher.
 
+use std::collections::HashMap;
+
 use dioxus::prelude::*;
 use uuid::Uuid;
 
@@ -68,6 +70,7 @@ mod page;
 mod page_actions;
 mod page_sync;
 mod pages_space;
+mod shared_text;
 mod settings;
 mod sidebar;
 mod slides;
@@ -221,6 +224,7 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
     let people = use_signal(|| (0, None));
     let template = use_signal(|| (0, None));
     let page_visibility = use_signal(|| (0, None));
+    let expanded = use_signal(HashMap::new);
     let ctx = use_context_provider(|| BoardCtx {
         board,
         nav,
@@ -234,6 +238,7 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
         people,
         template,
         page_visibility,
+        expanded,
     });
     let my_boards = use_my_boards();
     let voice = use_voice();
@@ -242,6 +247,11 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
     // opening a channel, space or page in it is where in it to come back to.
     let id = board.peek().id;
     use_effect(move || my_boards.visited(id));
+    // The side panel opened as you left it on this device. In an effect,
+    // so only in the browser or app, not while rendering on the server.
+    use_effect(move || {
+        spawn(ctx.load_expanded());
+    });
     let route = use_route::<Route>();
     use_effect(use_reactive!(|route| {
         if route.is_place() {

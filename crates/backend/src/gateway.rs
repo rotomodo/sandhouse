@@ -54,6 +54,14 @@ async fn may_hear(state: &AppState, me: Uuid, topic: Topic) -> bool {
             Ok(Some(found)) => actor.within(found.target.board_id, Holder::LatexDoc(id), Need::Read).await.is_ok(),
             _ => false,
         },
+        // A work item you may read.
+        Topic::WorkItem(id) => match db::items::find(&state.db, models::item::ItemRef::new(models::item::ItemKind::WorkItem, id)).await {
+            Ok(Some(found)) => match found.target.number {
+                Some(number) => actor.within(found.target.board_id, Holder::WorkItem(number), Need::Read).await.is_ok(),
+                None => false,
+            },
+            _ => false,
+        },
         // A page you may read.
         Topic::Page(id) => match db::items::find(&state.db, models::item::ItemRef::new(models::item::ItemKind::Page, id)).await {
             Ok(Some(found)) => actor.within(found.target.board_id, Holder::Page(id), Need::Read).await.is_ok(),

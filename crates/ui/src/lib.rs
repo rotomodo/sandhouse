@@ -11,6 +11,7 @@ pub mod native;
 mod pages;
 mod panels;
 mod shell;
+mod stored;
 mod swipes;
 mod voice;
 

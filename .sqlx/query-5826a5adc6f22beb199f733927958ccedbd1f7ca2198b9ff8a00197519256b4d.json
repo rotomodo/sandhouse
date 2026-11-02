@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT snapshot, folded, head, version FROM page_docs WHERE page_id = $1 FOR UPDATE",
+  "query": "SELECT snapshot, folded, head, version FROM docs WHERE owner = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       false
     ]
   },
-  "hash": "a3a5758771cc3b2733850c3c78cd1af194139d19f3e8c22449cd9000e1b66ddf"
+  "hash": "5826a5adc6f22beb199f733927958ccedbd1f7ca2198b9ff8a00197519256b4d"
 }

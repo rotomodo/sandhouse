@@ -135,17 +135,12 @@ async fn every_minute(db: PgPool) {
             Ok(count) => tracing::info!(count, "sent meeting reminders"),
             Err(err) => tracing::warn!("sending meeting reminders: {err}"),
         }
-        // Pages' edit logs, into their snapshots (db::page_docs).
-        match db::page_docs::fold(&db).await {
+        // Shared documents' edit logs (pages, LaTeX files, work items'
+        // descriptions), into their snapshots (db::docs).
+        match db::docs::fold(&db).await {
             Ok(0) => {}
-            Ok(count) => tracing::info!(count, "folded pages' edits"),
-            Err(err) => tracing::warn!("folding pages' edits: {err}"),
-        }
-        // LaTeX files' edit logs, the same way (db::latex_docs).
-        match db::latex_docs::fold(&db).await {
-            Ok(0) => {}
-            Ok(count) => tracing::info!(count, "folded LaTeX files' edits"),
-            Err(err) => tracing::warn!("folding LaTeX files' edits: {err}"),
+            Ok(count) => tracing::info!(count, "folded documents' edits"),
+            Err(err) => tracing::warn!("folding documents' edits: {err}"),
         }
         // Whatever the embedding queue's triggers missed (embed::worker).
         if minute % 5 == 0 {

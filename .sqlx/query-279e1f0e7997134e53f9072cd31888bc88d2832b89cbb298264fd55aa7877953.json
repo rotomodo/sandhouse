@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE work_items w SET due_on = $3\n             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL\n               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "279e1f0e7997134e53f9072cd31888bc88d2832b89cbb298264fd55aa7877953"
+}

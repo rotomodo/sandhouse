@@ -1,7 +1,7 @@
 //! `db::work_items`: numbering, changes, order, the trash (with the shared
 //! `trash` tests), and keeping each board's items to itself.
 
-use models::work_item::{Priority, WorkItemInput, WorkItemState};
+use models::work_item::{Priority, WorkItemChange, WorkItemInput, WorkItemState};
 use backend::db::{boards, work_items};
 use chrono::NaiveDate;
 use models::space::SpaceKind;
@@ -92,6 +92,39 @@ async fn changes_save_the_whole_item(pool: PgPool) {
     assert!(work_items::set_state(&pool, board, number, WorkItemState::Done).await.unwrap());
     let item = work_items::find(&pool, board, number).await.unwrap().unwrap();
     assert_eq!((item.state, item.priority), (WorkItemState::Done, Priority::High));
+}
+
+#[sqlx::test]
+async fn a_change_touches_only_its_own_field(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let space = todo(&pool, board).await;
+    let mut input = WorkItemInput::new("Title screen".into(), WorkItemState::Backlog);
+    input.description = "Pixel art".into();
+    let number = work_items::create(&pool, board, space, maya.id, &input).await.unwrap().unwrap();
+    let due = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
+
+    for change in [
+        WorkItemChange::Title("Draw the title screen".into()),
+        WorkItemChange::Priority(Priority::High),
+        WorkItemChange::Assignee(Some(maya.id)),
+        WorkItemChange::Due(Some(due)),
+        WorkItemChange::State(WorkItemState::InProgress),
+    ] {
+        assert!(work_items::change(&pool, board, number, &change).await.unwrap(), "{change:?}");
+    }
+    let item = work_items::find(&pool, board, number).await.unwrap().unwrap();
+    assert_eq!(
+        (item.title.as_str(), item.description.as_str(), item.priority, item.due_on, item.state),
+        ("Draw the title screen", "Pixel art", Priority::High, Some(due), WorkItemState::InProgress)
+    );
+    assert_eq!(item.assignee.map(|user| user.id), Some(maya.id));
+
+    // Not through another board, nor in the trash.
+    let elsewhere = boards::create(&pool, maya.id, "Zine").await.unwrap();
+    assert!(!work_items::change(&pool, elsewhere, number, &WorkItemChange::Priority(Priority::Low)).await.unwrap());
+    assert!(work_items::trash(&pool, board, number, maya.id).await.unwrap());
+    assert!(!work_items::change(&pool, board, number, &WorkItemChange::Priority(Priority::Low)).await.unwrap());
 }
 
 #[sqlx::test]

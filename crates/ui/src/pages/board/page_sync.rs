@@ -1,7 +1,7 @@
 //! The page editor's half of editing together (`models::collab`): what's
 //! typed, made into edits to send; others' edits, taken in and shown once
 //! the editor can show them; and what hasn't reached the server yet, kept
-//! to send (and saved on the device by `page.rs`, so it survives a closed
+//! to send (and saved on the device by `shared_text.rs`, so it survives a closed
 //! tab or a lost connection).
 //!
 //! Two documents. `main` has everything known: the server's edits and

@@ -16,7 +16,7 @@ use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
 use models::{
     order::insert_before,
     user::PublicUser,
-    work_item::{Priority, TrashedWorkItem, WorkItem, WorkItemInput, WorkItemState},
+    work_item::{Priority, TrashedWorkItem, WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
 };
 use super::{Affects, boards::lock_board, trash::trash_ops};
 
@@ -162,6 +162,64 @@ pub async fn update(db: &PgPool, board: Uuid, number: i32, input: &WorkItemInput
     )
     .one(db)
     .await
+}
+
+/// The item's id, in the trash or not.
+pub async fn id_of(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar!("SELECT id FROM work_items WHERE board_id = $1 AND number = $2", board, number)
+        .fetch_optional(db)
+        .await
+}
+
+/// Changes one field of an item, leaving the rest as they are; `change` is
+/// already validated. A new state puts it on top of its column
+/// (`set_state`). False if there's no such item, or it (or its todo board)
+/// is in the trash.
+pub async fn change(db: &PgPool, board: Uuid, number: i32, change: &WorkItemChange) -> sqlx::Result<bool> {
+    // Each: only an item out of the trash, on a todo board that is too.
+    match change {
+        WorkItemChange::State(state) => set_state(db, board, number, *state).await,
+        WorkItemChange::Title(title) => sqlx::query!(
+            "UPDATE work_items w SET title = $3
+             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
+               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)",
+            board,
+            number,
+            title,
+        )
+        .one(db)
+        .await,
+        WorkItemChange::Priority(priority) => sqlx::query!(
+            "UPDATE work_items w SET priority = $3
+             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
+               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)",
+            board,
+            number,
+            *priority as Priority,
+        )
+        .one(db)
+        .await,
+        WorkItemChange::Assignee(assignee) => sqlx::query!(
+            "UPDATE work_items w SET assignee_id = $3
+             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
+               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)",
+            board,
+            number,
+            *assignee,
+        )
+        .one(db)
+        .await,
+        WorkItemChange::Due(due) => sqlx::query!(
+            "UPDATE work_items w SET due_on = $3
+             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
+               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)",
+            board,
+            number,
+            *due,
+        )
+        .one(db)
+        .await,
+    }
 }
 
 /// Moves an item to the top of another state's, as its state menu does.

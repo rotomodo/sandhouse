@@ -2,7 +2,7 @@
 //! read them and their history; collaborators and up add, edit, duplicate
 //! and move them, and put back an old revision; editors and up trash them,
 //! put them back and delete them for good. The editor sends its typing as
-//! edits to the page's shared document (`page_docs`); the whole-body saves
+//! edits to the page's shared document (`api::docs`); the whole-body saves
 //! here (`save_page_over`, over the version they started from, and
 //! `save_page`) are for apps released before that, and the server merges
 //! them in as edits.
@@ -51,7 +51,7 @@ pub async fn create_page(board: Uuid, space: Uuid, parent: Option<Uuid>, title: 
 }
 
 /// A page's version, so an editor can tell when someone else saved. For
-/// apps released before pages were edited together (`page_docs`).
+/// apps released before pages were edited together (`api::docs`).
 #[get("/api/boards/{board}/pages/{page}/version", user: BoardUser, state: Extension<AppState>)]
 pub async fn page_version(board: Uuid, page: Uuid) -> Result<i32, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Page(page), None).await?;
@@ -68,7 +68,7 @@ pub async fn save_page_over(board: Uuid, page: Uuid, base: i32, title: String, b
 
 /// Saves the title and body over whatever's there, and returns the page as
 /// saved. Only for the apps released before pages had versions, which
-/// still call it; the app itself uses `page_docs`. Remove it once
+/// still call it; the app itself uses `api::docs`. Remove it once
 /// `MIN_APP_VERSION` is past them.
 #[post("/api/boards/{board}/pages/{page}", user: BoardUser, state: Extension<AppState>)]
 pub async fn save_page(board: Uuid, page: Uuid, title: String, body: String) -> Result<Page, HttpError> {

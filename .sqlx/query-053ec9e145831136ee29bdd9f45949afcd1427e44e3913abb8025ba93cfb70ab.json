@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "DELETE FROM latex_file_edits WHERE file_id = $1 AND seq <= $2",
+  "query": "DELETE FROM doc_edits WHERE owner = $1 AND seq <= $2",
   "describe": {
     "columns": [],
     "parameters": {
@@ -11,5 +11,5 @@
     },
     "nullable": []
   },
-  "hash": "e93bf558760047ad680b10f4d02c7075e3a4d8de58500aa5b2c9c655c5bb14a7"
+  "hash": "053ec9e145831136ee29bdd9f45949afcd1427e44e3913abb8025ba93cfb70ab"
 }

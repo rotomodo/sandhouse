@@ -3,8 +3,8 @@
 //! takes being able to see the space; changing anything (files, the main
 //! file, compiling, the library) takes `Edit`, and the trash `Delete`.
 //!
-//! Text files are edited live through `db::latex_docs` (`api::latex`'s
-//! doc functions); `write_file` here replaces a file whole, which the
+//! Text files are edited live through `db::docs` (`api::docs`, with
+//! `DocOf::LatexFile`); `write_file` here replaces a file whole, which the
 //! shared document then takes in as edits.
 
 use std::collections::BTreeSet;

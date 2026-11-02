@@ -95,8 +95,8 @@ pub struct TrashedWorkItem {
     pub trashed_by: Option<PublicUser>,
 }
 
-/// A work item as written: what adding one sends, and what saving a change
-/// sends (the whole thing, as changed).
+/// A work item as written: what adding one sends, and what saving the
+/// whole thing sends (assistants, and apps from before `WorkItemChange`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorkItemInput {
     pub title: String,
@@ -143,6 +143,49 @@ impl WorkItemInput {
             return Err(format!("descriptions are at most {} characters", Self::MAX_DESCRIPTION));
         }
         Ok(())
+    }
+}
+
+/// One field of an item changed, saved on its own so it never touches the
+/// rest: two people changing different fields both keep theirs. The
+/// description isn't one: it's edited together (`collab::DocOf::WorkItem`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum WorkItemChange {
+    Title(String),
+    /// Puts it on top of the new state's column.
+    State(WorkItemState),
+    Priority(Priority),
+    /// Must be on the board; the server checks.
+    Assignee(Option<Uuid>),
+    Due(Option<NaiveDate>),
+}
+
+impl WorkItemChange {
+    /// Trims a title.
+    pub fn trimmed(self) -> Self {
+        match self {
+            WorkItemChange::Title(title) => WorkItemChange::Title(title.trim().to_owned()),
+            other => other,
+        }
+    }
+
+    /// Checks a trimmed change. The browser and the server both run it.
+    pub fn validate(&self) -> Result<(), String> {
+        match self {
+            WorkItemChange::Title(title) => check_len(title, WorkItemInput::MAX_TITLE, "the title"),
+            _ => Ok(()),
+        }
+    }
+
+    /// `item` with the change made.
+    pub fn apply_to(&self, item: &mut WorkItem, assignee: Option<PublicUser>) {
+        match self {
+            WorkItemChange::Title(title) => item.title = title.clone(),
+            WorkItemChange::State(state) => item.state = *state,
+            WorkItemChange::Priority(priority) => item.priority = *priority,
+            WorkItemChange::Assignee(_) => item.assignee = assignee,
+            WorkItemChange::Due(due) => item.due_on = *due,
+        }
     }
 }
 

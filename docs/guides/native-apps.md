@@ -226,6 +226,13 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   `window.json` in the data folder (`~/.local/share/sandhouse` on Linux;
   on Wayland only the size, as windows can't see where they are). The
   first launch opens at 1280×840.
+- **Kept on the device** (`ui::stored`): small things remembered between
+  launches, like which side panel rows are open and edits that haven't
+  reached the server yet (see [Editing together](co-editing.md)), are files in the same
+  data folder's `stored/` (on iOS, the app's own `Application Support`),
+  not the web view's `localStorage`, which isn't sure to outlast the app.
+  The website keeps them in `localStorage`. New things like that should
+  go through `stored` too.
 - **Links out of the app** (`http(s)`, `mailto:`) open in the system's
   browser: Dioxus does that itself.
 - **No menu in the window** (Windows, Linux): Dioxus's default Window and

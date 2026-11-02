@@ -6,7 +6,7 @@
 //!
 //! A document in the trash (or whose space is) can't be changed; it can
 //! still be opened, put back or deleted for good. Text files are edited
-//! together through `db::latex_docs`; writing one whole here (`write_text`)
+//! together through `db::docs`; writing one whole here (`write_text`)
 //! bumps its `version`, and the shared document makes the difference into
 //! edits next time it's opened.
 

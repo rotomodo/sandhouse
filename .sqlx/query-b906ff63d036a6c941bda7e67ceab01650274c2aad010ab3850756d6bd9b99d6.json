@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE page_docs SET head = $2, version = $3 WHERE page_id = $1",
+  "query": "UPDATE docs SET head = $2, version = $3 WHERE owner = $1",
   "describe": {
     "columns": [],
     "parameters": {
@@ -12,5 +12,5 @@
     },
     "nullable": []
   },
-  "hash": "fb633705496fa945f61a5dd62a377bcdfe17eb187828361b2f7e50a20f6c0353"
+  "hash": "b906ff63d036a6c941bda7e67ceab01650274c2aad010ab3850756d6bd9b99d6"
 }

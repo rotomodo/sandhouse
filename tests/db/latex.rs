@@ -1,6 +1,6 @@
 //! LaTeX spaces: documents and their files through `actions::latex` (who
 //! may do what, the limits on paths), text files edited together
-//! (`db::latex_docs`), the space's library of references, the trash, and
+//! (`db::docs`), the space's library of references, the trash, and
 //! documents as linkable items.
 
 use backend::{
@@ -8,7 +8,7 @@ use backend::{
     db::{
         self, boards,
         latex::Contents,
-        latex_docs::{self, FOLD_AFTER, Push},
+        docs::{self, FOLD_AFTER, Owner, Push},
     },
 };
 use models::{
@@ -153,12 +153,12 @@ async fn documents_are_items_with_an_excerpt(pool: PgPool) {
 
 /// An editor, opened on a file as the server has it.
 async fn editor(pool: &PgPool, doc: Uuid, file: Uuid) -> (PageDoc, i64) {
-    let state = latex_docs::state(pool, doc, file).await.unwrap().unwrap();
+    let state = docs::state(pool, Owner::LatexFile { doc, file }).await.unwrap().unwrap();
     (PageDoc::from_state(&state.state.0).unwrap(), state.head)
 }
 
 async fn catch_up(pool: &PgPool, doc: Uuid, file: Uuid, editor: &mut PageDoc, head: i64) -> i64 {
-    match latex_docs::pull(pool, doc, file, head).await.unwrap().unwrap() {
+    match docs::pull(pool, Owner::LatexFile { doc, file }, head).await.unwrap().unwrap() {
         Pulled::Edits { edits, head } => {
             for edit in edits {
                 editor.apply(&edit.0).unwrap();
@@ -187,12 +187,12 @@ async fn text_files_are_edited_together(pool: PgPool) {
     let picture = files.iter().find(|it| it.path == "fig.png").unwrap().id;
     let push = |edit: Vec<u8>| {
         let pool = pool.clone();
-        async move { latex_docs::push(&pool, doc.id, file, maya.id, &edit).await.unwrap() }
+        async move { docs::push(&pool, Owner::LatexFile { doc: doc.id, file }, maya.id, &edit).await.unwrap() }
     };
 
     // Not a text file, or not this document's: nothing to edit.
-    assert!(latex_docs::state(&pool, doc.id, picture).await.unwrap().is_none());
-    assert!(latex_docs::state(&pool, Uuid::new_v4(), file).await.unwrap().is_none());
+    assert!(docs::state(&pool, Owner::LatexFile { doc: doc.id, file: picture }).await.unwrap().is_none());
+    assert!(docs::state(&pool, Owner::LatexFile { doc: Uuid::new_v4(), file }).await.unwrap().is_none());
 
     let (mut a, head_a) = editor(&pool, doc.id, file).await;
     let (mut b, _) = editor(&pool, doc.id, file).await;
@@ -225,10 +225,10 @@ async fn text_files_are_edited_together(pool: PgPool) {
         body.push_str(&format!("{i}\n"));
         assert!(matches!(push(c.edit_to(&body).unwrap()).await, Push::Kept(_)));
     }
-    assert_eq!(latex_docs::fold(&pool).await.unwrap(), 1);
+    assert_eq!(docs::fold(&pool).await.unwrap(), 1);
     assert_eq!(text(&pool, doc.id, "intro.tex").await, body);
     let mut late =
-        PageDoc::from_state(&latex_docs::state(&pool, doc.id, file).await.unwrap().unwrap().state.0).unwrap();
+        PageDoc::from_state(&docs::state(&pool, Owner::LatexFile { doc: doc.id, file }).await.unwrap().unwrap().state.0).unwrap();
     catch_up(&pool, doc.id, file, &mut late, behind).await;
     assert_eq!(late.text(), body);
 

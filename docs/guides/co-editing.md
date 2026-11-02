@@ -3,7 +3,7 @@
 How the app keeps two people (or a person and an assistant) editing the
 same thing from overwriting each other, and what to keep true when you
 add a way to change something. Read this before touching how pages,
-diagrams or slides save.
+LaTeX files, work items, diagrams or slides save.
 
 ## The rule
 
@@ -11,28 +11,34 @@ Nobody's change replaces changes it never saw.
 
 | What | How | Where |
 |---|---|---|
-| Pages (pages spaces, wikis, study notes) | a shared document per page: edits merge as they're made | `models::collab`, `backend::db::page_docs`, `api::page_docs`, `ui::pages::board::{page, page_sync}` |
+| Pages (pages spaces, wikis, study notes), LaTeX text files, work items' descriptions | a shared document each: edits merge as they're made | `models::collab`, `backend::db::docs`, `api::docs`, `ui::pages::board::{shared_text, page_sync}` |
+| Work items' other fields | each field saved on its own (`WorkItemChange`), so changing one never touches the rest | `db::work_items::change`, `api::work_items::change_work_item` |
 | Diagrams | saves over a version, merged by shape and arrow id (`DiagramDoc::merge`) | `board/diagram/editor/save.rs` |
 | Presentations | saves over a version, merged by slide id (`SlideDoc::merge`) | `board/slides/editor.rs` |
 
-Work item fields and flash cards don't check anything yet: the last save
-wins there. Diagrams and slides are next to move onto the shared
-documents.
+Flash cards don't check anything yet: the last save wins there. Diagrams
+and slides are next to move onto the shared documents.
 
-## Pages
+## Shared documents
+
+All text edited together runs on the same code, whatever holds it. Which
+text is a `DocOf` on the wire (`Page(id)`, `LatexFile { doc, file }`,
+`WorkItem(number)`) and an `Owner` on the server; its `DocKind` has its
+size limit and what it's called in messages (`DocKind::fits`, `noun`),
+the same on both sides.
 
 ### The document
 
-A page's body is a [yrs](https://docs.rs/yrs) document (the Rust Yjs)
-with one text in it, wrapped as `models::collab::PageDoc`. Each change
-is an *edit* (bytes: "insert this here", "remove those"), and edits merge
-in any order to the same text, the same one twice changing nothing. The
-same code runs in the browser, the apps and the server.
+Each is a [yrs](https://docs.rs/yrs) document (the Rust Yjs) with one text
+in it, wrapped as `models::collab::PageDoc`. Each change is an *edit*
+(bytes: "insert this here", "remove those"), and edits merge in any order
+to the same text, the same one twice changing nothing. The same code runs
+in the browser, the apps and the server.
 
 - **`PageDoc::edit_to(text)`** turns a whole new text into edits: lines
   that match (the LCS `merge_text` uses) are kept, and within the lines
   that don't, only the characters that changed. That's how the editor
-  (which reports whole texts) and any whole-body write become edits, and
+  (which reports whole texts) and any whole-text write become edits, and
   why two people changing one line both keep their words.
 - **Only the server makes a document from text** (`PageDoc::from_text`).
   Two made separately would each insert it, and merged they'd say it
@@ -44,49 +50,71 @@ same code runs in the browser, the apps and the server.
 
 ### The server
 
-- **Tables** (`migrations/20261109000001_page_docs.sql`): `page_docs`
-  holds a snapshot of each page's document up to edit `folded`, the
-  `head` (last edit's number) and the page `version` it last matched;
-  `page_edits` holds the edits after the snapshot, numbered per page. A
-  page gets its document the first time it's opened.
-- **`board_pages.body` stays the text** that everything else reads
-  (search, the wiki, PDFs, MCP, links, history). Each edit that lands
-  writes it in the same transaction, with a revision (`pages::record`).
-- **`open`** (inside every read and write) locks the page row, loads the
-  snapshot and the edits after it, and if the page's `version` has moved
-  past the one the document matched, the body was written some other way
-  (MCP's `update_page` via `save_over`, restoring a revision, an older
-  app's `save_page_over`/`save_page`). The difference becomes a server
-  edit appended to the log, so it merges with everyone's typing instead
-  of replacing it. So a new way of writing a page body needs nothing
-  extra, as long as it writes the row.
-- **`push`** takes an edit (Edit permission, page and space not trashed),
-  refuses what doesn't decode, builds on edits the server hasn't got, or
-  makes the body longer than `Page::MAX_BODY`, and skips one it already
-  has. "Already has" is the text unchanged *and* nothing new seen
+- **Tables** (`migrations/20261122000001_shared_docs.sql`, which moved
+  pages' and LaTeX files' over from their own tables): `docs` holds a
+  snapshot of each document up to edit `folded`, the `head` (last edit's
+  number), the owner's `version` it last matched, and its `kind` and
+  `scope` (the board, or the LaTeX document); `doc_edits` holds the edits
+  after the snapshot, numbered per document. Both are keyed by the
+  owner's id (`owner`), and a trigger on each owner's table
+  (`forget_doc`) deletes its document with it. A document is made the
+  first time it's opened.
+- **The owner's text stays the plain text** that everything else reads
+  (`board_pages.body`: search, the wiki, PDFs, MCP, links, history;
+  `latex_files.body`: compiles; `work_items.description`: lists, search,
+  MCP). Each edit that lands writes it in the same transaction
+  (`Owner::write`), with what goes with it: a page's revision
+  (`pages::record`), a LaTeX document's last change (`latex::touch`).
+- **`open`** (inside every read and write) locks the owner's row, loads
+  the snapshot and the edits after it, and if the owner's `version` has
+  moved past the one the document matched, the text was written some
+  other way (MCP's `update_page` and `update_work_item`, restoring a
+  revision, uploading over a LaTeX file, an older app's whole saves). The
+  difference becomes a server edit appended to the log, so it merges with
+  everyone's typing instead of replacing it. So a new way of writing the
+  text needs nothing extra, as long as it writes the row (each owner's
+  table bumps `version` when its text changes).
+- **`push`** takes an edit (Edit permission, owner and space not
+  trashed), refuses what doesn't decode, builds on edits the server hasn't
+  got, or makes the text longer than its kind allows, and skips one it
+  already has. "Already has" is the text unchanged *and* nothing new seen
   (`PageDoc::seen`, the state vector): an edit that only deletes
   (Backspace, undoing typing) doesn't move the state vector, so checking
-  that alone drops it while answering "kept". LaTeX files
-  (`latex_docs::push`) check the same way. **`pull(since)`** returns the edits after `since`, or the whole
-  document (`Pulled::Whole`) if those were folded away.
+  that alone drops it while answering "kept". **`pull(since)`** returns
+  the edits after `since`, or the whole document (`Pulled::Whole`) if
+  those were folded away.
 - **`fold`** (every minute in `backend::jobs`) puts a log longer than
-  `FOLD_AFTER` into the snapshot.
-- **Hearing about edits:** triggers notify `Topic::Page(id)` on each new
-  edit and on any other body write; `gateway::may_hear` lets anyone who
-  can read the page listen.
-- **The title isn't in the document.** It saves with `rename_page`
-  (last rename wins), and the editor takes someone else's only if its own
-  is untouched.
+  `FOLD_AFTER` into the snapshot, for every kind at once.
+- **API**: `api::docs::{open_doc, pull_doc, push_doc}`, by board and
+  `DocOf`, check reading (or `Edit`, to push) on the thing it names.
+  `api::page_docs` and `api::latex`'s `*_latex_file` functions are the
+  same for apps released before; remove them once `MIN_APP_VERSION`
+  passes those (see [Native apps](native-apps.md#versions-and-updates)).
+- **Hearing about edits:** each owner's own row says it changed, as every
+  edit writes it: `Topic::Page` (`board_pages_body_written`),
+  `Topic::Latex` (the file's document, `latex_files_changed`),
+  `Topic::WorkItem` (any change to the item, `work_items_heard`).
+  `gateway::may_hear` lets anyone who can read it listen.
+- **What isn't in the document** saves on its own: a page's title
+  (`rename_page`; the editor takes someone else's only if its own is
+  untouched), a work item's fields (`change_work_item`).
 
 ### The editor's side
 
-`page_sync::DocSync` holds two documents: **main**, with everything
-known, and **mirror**, what the editor shows. They differ between
-others' edits arriving and the editor showing them: main's text is
-*offered* (passed as `source`), and the editor (`components::editor::code`,
-its bridge `cm_bridge.js`) takes it in as the smallest change, so the
-cursor keeps its place, and says so (`on_shown`). If it has typing it
-hasn't sent yet, that goes first and the offer comes again. Typing is
+`shared_text::SharedText` does the same for every kind: an editor wires
+it to its screen with `Hooks` (new text to show, an edit landed, others'
+edits came in) and calls `typed`, `took` and `push` as the editor
+reports. A page's and a work item's editor pass its `shown` as the
+`LiveEditor`'s `source`; a LaTeX file's sends it to its own bridge, and
+`switch`es as files are opened.
+
+Under it, `page_sync::DocSync` holds two documents: **main**, with
+everything known, and **mirror**, what the editor shows. They differ
+between others' edits arriving and the editor showing them: main's text
+is *offered*, and the editor (`components::editor::code`, its bridge
+`cm_bridge.js`; LaTeX's `bridge.js`) takes it in as the smallest change,
+so the cursor keeps its place, and says so (`on_shown`). If it has typing
+it hasn't sent yet, that goes first and the offer comes again. Typing is
 turned into edits against mirror, the text it was typed into, so it never
 undoes something the typist hadn't seen, and those edits go into main as
 well, which merges them.
@@ -95,58 +123,43 @@ well, which merges them.
   everything unconfirmed merged into one (`next_send`). Sending one
   again is harmless, so a send that may or may not have landed just goes
   again.
-- Unconfirmed edits are kept in the device's `localStorage`
-  (`sandhouse.page-edits.<page>`) and sent the next time the page opens.
-  When the server can't be reached the page says so and tries again every
-  `RETRY_MS`.
+- Unconfirmed edits are kept on the device (`ui::stored`, under
+  `sandhouse.page-edits.<page>` and the like, `kept_key`) and sent the
+  next time it's open there. When the server can't be reached it says so
+  and tries again every `RETRY_MS`.
 - A send the server refuses (400) drops what was unconfirmed and reopens
-  from the server's document; the client holds back a body over
-  `MAX_BODY` instead, so a big paste isn't lost.
-- The page pulls when the gateway says `Topic::Page` changed, or every
-  `CHECK_MS` without it. Leaving the page sends what's left on the app's
-  root (`spawn_forever`); a PDF export waits for everything to land.
-- The tests in `page_sync.rs` (and `models::collab`, `tests/db/page_docs.rs`)
-  walk through these cases; add one when you change the rules.
+  from the server's document; the client holds back a text over its
+  kind's limit instead, so a big paste isn't lost.
+- It pulls when the gateway says its topic changed, or every `CHECK_MS`
+  without it. Leaving sends what's left on the app's root
+  (`spawn_forever`); a page's PDF export and a LaTeX compile wait for
+  everything to land.
+- The tests in `page_sync.rs` (and `models::collab`, `tests/db/docs.rs`,
+  `tests/db/latex.rs`) walk through these cases; add one when you change
+  the rules.
+
+### A new kind of text to edit together
+
+1. A migration: a `doc_kind` value, the owner's table's `version` (bumped
+   by a trigger when the text changes), a `forget_doc` trigger on it, and
+   a notice its editors hear (`notify_changed`).
+2. `models::collab`: a `DocOf` and a `DocKind` variant (its limit and
+   noun), and a `gateway::Topic` if there's none to reuse.
+3. `backend::db::docs`: an `Owner` variant and its arms (`lock`,
+   `version`, `write`, ...); the compiler lists them. `gateway::may_hear`
+   for the topic.
+4. `api::docs::owner`: who may, for the new `DocOf`.
+5. The editor: `use_shared_text` with the new `DocOf`, and its topic.
+6. Tests in `tests/db/docs.rs`, and regenerate `.sqlx/` (see
+   [Model changes](model-changes.md)).
 
 ### Older ways in
 
 `api::pages::save_page_over` and `page_version` (saves over a version,
 merged line by line with `models::merge::merge_text`, `Saved::Behind`)
 and `save_page` (last save wins) stay for apps released before pages were
-edited together; remove them once `MIN_APP_VERSION` passes them (see
-[Native apps](native-apps.md#versions-and-updates)). MCP's `update_page`
-still saves over the version it read, and the server merges its write in
-as above.
-
-## LaTeX files
-
-A LaTeX document's text files (`.tex`, `.bib`, `.sty`, …) work the same
-way as pages, one shared document per file:
-
-- **Server**: `db::latex_docs` is `db::page_docs` for `latex_files`:
-  `latex_file_docs` (snapshot, `folded`, `head`, `version`) and
-  `latex_file_edits`, the same `open` (locks the file, makes the document
-  from `body` the first time, takes in a body written some other way as an
-  edit), `state`, `pull`, `push` and `fold` (run by the same job). Writing a
-  file whole (`db::latex::write`: an upload, MCP's `write_latex_file`)
-  bumps its `version`, so it merges in.
-- **API**: `api::latex::{open,pull,push}_latex_file`, by document and
-  file id. The gateway's `Topic::Latex(doc)` fires on any change to the
-  document: an edit to any of its files, a file added, moved or deleted, a
-  compile.
-- **Editor**: `pages/board/latex/doc.rs` reuses `page_sync::DocSync` for
-  the open file. CodeMirror sends the file's whole text after each pause
-  (`bridge.js`), and `DocSync::typed` makes the difference into edits.
-  Others' edits are offered back as whole text, which the bridge applies
-  as a minimal change unless it has typing Rust hasn't heard yet; then it
-  sends that instead, and Rust offers again with both merged. Opening
-  another file sends whatever the last one hadn't (`Work::leave`).
-- Unlike pages, unsent edits aren't kept on the device yet.
-
-## Diagrams and slides
-
-Saves say which version they started from; if someone saved in between,
-the save comes back with theirs, the editor merges the two (by shape,
-arrow or slide id) and tries again. The plan is to move them onto shared
-documents like pages; the design is drawn in the SandHouse board's
-*System Design* diagrams ("Co-editing without overwrites" and the rest).
+edited together, and `update_work_item` (the whole item) for those before
+work items' descriptions were; remove them once `MIN_APP_VERSION` passes
+them. MCP's `update_page` still saves over the version it read, and
+`update_work_item` the whole item; the server merges their writes in as
+above.

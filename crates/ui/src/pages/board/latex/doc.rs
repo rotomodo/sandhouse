@@ -5,19 +5,24 @@
 //!
 //! The editor and the PDF viewer are JavaScript (CodeMirror and pdf.js,
 //! bundled in `assets/latex/`), driven through `bridge.js`. Text files are
-//! edited by everyone at once, as pages are: the editor says what the file
-//! reads after each pause in typing, `DocSync` makes that into edits that
-//! go to the server (`api::latex::push_latex_file`) and merges everyone
-//! else's in, which the editor shows unless there's typing it hasn't
-//! passed on yet. The gateway's `Topic::Latex` says when there's something
+//! edited by everyone at once, as pages are (`SharedText`): the editor says
+//! what the file reads after each pause in typing, which is made into edits
+//! that go to the server, and everyone else's are merged in, which the
+//! editor shows unless there's typing it hasn't passed on yet. The gateway's `Topic::Latex` says when there's something
 //! new: edits, files, a compile.
 
 use chrono::{DateTime, Utc};
-use dioxus::{core::spawn_forever, document::Eval, prelude::*};
+use dioxus::{document::Eval, prelude::*};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::super::{PaneHeader, page::SpaceCrumb, page_sync::DocSync, space::space_route, use_board};
+use super::super::{
+    PaneHeader,
+    page::SpaceCrumb,
+    shared_text::{CHECK_MS, Hooks, SharedText, SyncState, use_shared_text},
+    space::space_route,
+    use_board,
+};
 use super::refs::RefsDialog;
 use crate::{
     Route,
@@ -32,7 +37,7 @@ use crate::{
 };
 use models::{
     board::Permission,
-    collab::Bytes,
+    collab::DocOf,
     gateway::Topic,
     latex::{Build, CompileStatus, Diagnostic, LatexDoc, LatexFile, LatexRef, MAX_TITLE, MAX_UPLOAD, Severity},
 };
@@ -41,17 +46,9 @@ const BRIDGE: &str = include_str!("bridge.js");
 /// The editor's and the PDF viewer's modules, and pdf.js's worker.
 const MODULES: Asset = asset!("/assets/latex", AssetOptions::folder());
 
-/// How long after the last change typing goes out, in milliseconds (the
-/// editor waits 150 of its own first).
-const PUSH_MS: u32 = 250;
-/// How often an open document checks for news when the gateway isn't
-/// telling it.
-const CHECK_MS: u32 = 4_000;
 /// How long news gathers before the document's files and last compile
 /// are fetched again.
 const REFRESH_MS: u32 = 1_200;
-/// How long before trying again when the server can't be reached.
-const RETRY_MS: u32 = 5_000;
 
 const EDITOR_ID: &str = "lx-editor";
 const PDF_ID: &str = "lx-pdf";
@@ -123,17 +120,6 @@ enum FromJs {
     Failed { message: String },
 }
 
-/// How the open file stands with the server's.
-#[derive(Clone, PartialEq)]
-enum SaveState {
-    Idle,
-    Opening,
-    Sending,
-    Saved,
-    Offline,
-    Failed(String),
-}
-
 /// An address on the server, for the web view to fetch: the site's own
 /// in the browser, the server's in the apps.
 fn on_server(path: String) -> String {
@@ -196,18 +182,12 @@ struct Work {
     js: Signal<Option<Eval>>,
     /// The bridge has its modules in.
     ready: Signal<bool>,
-    /// The file open, by path, and its id while it's a text file being
-    /// edited.
+    /// The file open, by path.
     open: Signal<Option<String>>,
-    file: Signal<Option<Uuid>>,
-    sync: Signal<Option<DocSync>>,
-    /// What the editor shows, as far as this side knows.
-    shown: Signal<String>,
-    edits: Signal<u64>,
-    pulling: Signal<bool>,
-    retrying: Signal<bool>,
+    /// The open file's text while it's a text file, edited together: what
+    /// the editor shows, as far as this side knows, is its `shown`.
+    text: SharedText,
     refreshing: Signal<bool>,
-    saving: Signal<SaveState>,
     compiling: Signal<bool>,
     /// What went wrong with the last compile request (not the compile's
     /// own errors, which are in its `Build`).
@@ -228,13 +208,6 @@ impl Work {
         }
     }
 
-    fn set_saving(self, next: SaveState) {
-        let mut saving = self.saving;
-        if *saving.peek() != next {
-            saving.set(next);
-        }
-    }
-
     fn handle(self, msg: FromJs) {
         match msg {
             FromJs::Ready => {
@@ -247,8 +220,8 @@ impl Work {
                     self.start_file(&path);
                 }
             }
-            FromJs::Typed { text } => self.typed(text),
-            FromJs::Shown { text } => self.took(text),
+            FromJs::Typed { text } => self.text.typed(text),
+            FromJs::Shown { text } => self.text.took(text),
             FromJs::Save => self.compile(),
             FromJs::Failed { message } => {
                 let mut failed = self.failed;
@@ -270,206 +243,44 @@ impl Work {
         }
     }
 
-    /// Sends what hasn't gone of the file being left: the same edit again
-    /// is harmless if it's on its way already.
-    fn leave(self) {
-        let (mut sync, mut file) = (self.sync, self.file);
-        let unsent = sync.peek().as_ref().and_then(DocSync::unsent);
-        if let (Some(edit), Some(file_id)) = (unsent, *file.peek()) {
-            let (board, doc) = (self.board, self.doc);
-            // On the app's root, so it goes even as the page closes.
-            spawn_forever(async move {
-                let _ = api::latex::push_latex_file(board, doc, file_id, Bytes(edit)).await;
-            });
+    /// The file open, if it's a text file.
+    fn file(self) -> Option<Uuid> {
+        match self.text.of() {
+            Some(DocOf::LatexFile { file, .. }) => Some(file),
+            _ => None,
         }
-        sync.set(None);
-        file.set(None);
+    }
+
+    /// Lets go of the file being left: what's unsent of it goes first.
+    fn leave(self) {
+        self.text.switch(None);
     }
 
     fn start_file(self, path: &str) {
         let file = self.data.peek().as_ref().and_then(|doc| doc.files.iter().find(|file| file.path == path).cloned());
         match file {
-            Some(file) if file.text => {
-                let mut current = self.file;
-                current.set(Some(file.id));
-                self.set_saving(SaveState::Opening);
-                spawn(async move { self.load(file.id).await });
+            Some(file) if file.text => self.text.switch(Some(DocOf::LatexFile { doc: self.doc, file: file.id })),
+            _ => {
+                self.text.switch(None);
+                self.send(ToJs::Close);
             }
-            _ => self.send(ToJs::Close),
         }
     }
 
-    /// Opens a text file's shared document and puts it in the editor.
-    /// Tries until it can, unless another file's been opened meanwhile.
-    async fn load(self, file: Uuid) {
-        loop {
-            let opened = api::latex::open_latex_file(self.board, self.doc, file).await;
-            if *self.file.peek() != Some(file) {
-                return;
-            }
-            match opened.map(|state| DocSync::open(&state.state.0, state.head, None)) {
-                Ok(Ok(opened)) => {
-                    let text = opened.text();
-                    let (mut sync, mut shown) = (self.sync, self.shown);
-                    sync.set(Some(opened));
-                    shown.set(text.clone());
-                    let path = self.open.peek().clone().unwrap_or_default();
-                    self.send(ToJs::Open { path: &path, text: &text, read_only: !*self.can_edit.peek() });
-                    self.send_marks();
-                    self.send_completions();
-                    let mut goto = self.goto;
-                    if let Some(line) = goto.take() {
-                        self.send(ToJs::Goto { line });
-                    }
-                    self.set_saving(SaveState::Idle);
-                    return;
-                }
-                Ok(Err(err)) => self.set_saving(SaveState::Failed(err.to_string())),
-                Err(err) if err.status.is_client_error() => {
-                    return self.set_saving(SaveState::Failed(error_text(&err)));
-                }
-                Err(_) => self.set_saving(SaveState::Offline),
-            }
-            sleep(RETRY_MS).await;
+    /// A text file's document came in: into the editor.
+    fn opened(self, text: String) {
+        let path = self.open.peek().clone().unwrap_or_default();
+        self.send(ToJs::Open { path: &path, text: &text, read_only: !*self.can_edit.peek() });
+        self.send_marks();
+        self.send_completions();
+        let mut goto = self.goto;
+        if let Some(line) = goto.take() {
+            self.send(ToJs::Goto { line });
         }
     }
 
-    /// The editor's text now: made into edits, which go once typing pauses.
-    fn typed(self, text: String) {
-        let (mut sync, mut shown) = (self.sync, self.shown);
-        let changed = sync.write().as_mut().is_some_and(|sync| sync.typed(&text));
-        shown.set(text.clone());
-        if !changed {
-            return;
-        }
-        // Others' edits came in meanwhile: show them with this typing.
-        let merged = sync.peek().as_ref().map(DocSync::text);
-        if let Some(merged) = merged.filter(|merged| *merged != text) {
-            self.send(ToJs::Offer { text: &merged });
-        }
-        let mut edits = self.edits;
-        edits += 1;
-        let seen = *edits.peek();
-        spawn(async move {
-            sleep(PUSH_MS).await;
-            if *edits.peek() == seen {
-                self.push();
-            }
-        });
-    }
-
-    /// The editor took in what it was offered.
-    fn took(self, text: String) {
-        let (mut sync, mut shown) = (self.sync, self.shown);
-        let unsaved = sync.write().as_mut().is_some_and(|sync| {
-            sync.shown(&text);
-            sync.unsaved()
-        });
-        shown.set(text);
-        if unsaved {
-            self.push();
-        }
-    }
-
-    /// Sends what hasn't gone yet, unless something's on its way already.
-    fn push(self) {
-        let (mut sync, mut retrying) = (self.sync, self.retrying);
-        let Some(file) = *self.file.peek() else {
-            return;
-        };
-        let Some(edit) = sync.write().as_mut().and_then(DocSync::next_send) else {
-            return;
-        };
-        self.set_saving(SaveState::Sending);
-        spawn(async move {
-            let result = api::latex::push_latex_file(self.board, self.doc, file, Bytes(edit)).await;
-            // Another file's open now: this one's edits went with `leave`.
-            if *self.file.peek() != Some(file) {
-                return;
-            }
-            match result {
-                Ok(_) => {
-                    let unsaved = sync.write().as_mut().is_some_and(|sync| {
-                        sync.sent();
-                        sync.unsaved()
-                    });
-                    if unsaved {
-                        self.push();
-                    } else {
-                        self.set_saving(SaveState::Saved);
-                    }
-                }
-                // Not an edit it'll take: start over from the server's.
-                Err(err) if err.status.as_u16() == 400 => {
-                    if let Some(sync) = sync.write().as_mut() {
-                        sync.refused();
-                    }
-                    self.set_saving(SaveState::Failed(format!(
-                        "{}. This is the file as it's saved now",
-                        error_text(&err)
-                    )));
-                    self.reopen();
-                }
-                Err(err) if err.status.is_client_error() => {
-                    if let Some(sync) = sync.write().as_mut() {
-                        sync.not_sent();
-                    }
-                    self.set_saving(SaveState::Failed(error_text(&err)));
-                }
-                Err(_) => {
-                    if let Some(sync) = sync.write().as_mut() {
-                        sync.not_sent();
-                    }
-                    self.set_saving(SaveState::Offline);
-                    if !*retrying.peek() {
-                        retrying.set(true);
-                        spawn(async move {
-                            sleep(RETRY_MS).await;
-                            retrying.set(false);
-                            self.push();
-                        });
-                    }
-                }
-            }
-        });
-    }
-
-    /// The open file, from the server's document again.
-    fn reopen(self) {
-        let (mut sync, file) = (self.sync, self.file);
-        sync.set(None);
-        if let Some(file) = *file.peek() {
-            spawn(async move { self.load(file).await });
-        }
-    }
-
-    /// Takes in what's new in the open file.
     async fn pull(self) {
-        let (mut sync, mut pulling) = (self.sync, self.pulling);
-        if *pulling.peek() {
-            return;
-        }
-        let (Some(file), Some(since)) = (*self.file.peek(), sync.peek().as_ref().map(DocSync::head)) else {
-            return;
-        };
-        pulling.set(true);
-        let pulled = api::latex::pull_latex_file(self.board, self.doc, file, since).await;
-        pulling.set(false);
-        let Ok(pulled) = pulled else {
-            return;
-        };
-        if *self.file.peek() != Some(file) {
-            return;
-        }
-        let heard = sync.write().as_mut().map(|sync| sync.heard(pulled));
-        match heard {
-            Some(Ok(true)) => {
-                let text = sync.peek().as_ref().map(DocSync::text).unwrap_or_default();
-                self.send(ToJs::Offer { text: &text });
-            }
-            Some(Err(_)) => self.reopen(),
-            _ => {}
-        }
+        self.text.pull().await;
     }
 
     /// The document's files and last compile, fetched again once news has
@@ -507,7 +318,7 @@ impl Work {
         // The open file was renamed or deleted (here or by someone else).
         if !still_there {
             self.open_path(main);
-        } else if open_id.is_some() && open_id != *self.file.peek() && self.file.peek().is_some() {
+        } else if open_id.is_some() && open_id != self.file() && self.file().is_some() {
             // The same path, but a new file (deleted and made again).
             let mut current = self.open;
             current.set(None);
@@ -563,7 +374,7 @@ impl Work {
             .iter()
             .map(|it| Cite { key: &it.key, title: &it.title, authors: &it.authors, year: &it.year })
             .collect();
-        let labels = labels_in(&self.shown.peek());
+        let labels = labels_in(&self.text.shown.peek());
         self.send(ToJs::Complete { cites, labels });
     }
 
@@ -577,7 +388,7 @@ impl Work {
 
     /// Goes to a compile's message: its file, at its line.
     fn go_to(self, file: String, line: Option<u32>) {
-        if self.open.peek().as_deref() == Some(file.as_str()) && self.sync.peek().is_some() {
+        if self.open.peek().as_deref() == Some(file.as_str()) && self.text.sync.peek().is_some() {
             if let Some(line) = line {
                 self.send(ToJs::Goto { line });
             }
@@ -596,9 +407,9 @@ impl Work {
         }
         compiling.set(true);
         spawn(async move {
-            self.push();
+            self.text.push();
             for _ in 0..60 {
-                if !self.sync.peek().as_ref().is_some_and(DocSync::unsaved) {
+                if !self.text.unsaved() {
                     break;
                 }
                 sleep(100).await;
@@ -627,6 +438,21 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
     let ctx = use_board();
     let board_name = ctx.board.read().name.clone();
     let mut first = use_signal(|| None::<Result<(), String>>);
+    // The text's hooks reach the page's `Work` through here.
+    let mut built = use_signal(|| None::<Work>);
+    let hooks = Hooks {
+        opened: Some(use_callback(move |text: String| {
+            if let Some(work) = *built.peek() {
+                work.opened(text);
+            }
+        })),
+        show: Some(use_callback(move |text: String| {
+            if let Some(work) = *built.peek() {
+                work.send(ToJs::Offer { text: &text });
+            }
+        })),
+        ..Hooks::default()
+    };
     let work = Work {
         board: id,
         doc,
@@ -634,14 +460,8 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
         js: use_signal(|| None),
         ready: use_signal(|| false),
         open: use_signal(|| None),
-        file: use_signal(|| None),
-        sync: use_signal(|| None),
-        shown: use_signal(String::new),
-        edits: use_signal(|| 0),
-        pulling: use_signal(|| false),
-        retrying: use_signal(|| false),
+        text: use_shared_text(id, None, "", hooks),
         refreshing: use_signal(|| false),
-        saving: use_signal(|| SaveState::Idle),
         compiling: use_signal(|| false),
         compile_error: use_signal(|| None),
         pdf_at: use_signal(|| None),
@@ -650,6 +470,9 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
         can_edit: use_signal(|| false),
         failed: use_signal(|| None),
     };
+    if built.peek().is_none() {
+        built.set(Some(work));
+    }
 
     // The document, then its library.
     use_future(move || async move {
@@ -678,7 +501,7 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
     });
 
     use_drop(move || {
-        work.leave();
+        work.text.leave();
         work.send(ToJs::Destroy);
     });
 
@@ -767,13 +590,15 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
             }
         });
     };
-    let saving = match work.saving.read().clone() {
-        SaveState::Idle => String::new(),
-        SaveState::Opening => "Opening…".into(),
-        SaveState::Sending => "Saving…".into(),
-        SaveState::Saved => "Saved".into(),
-        SaveState::Offline => "Offline: will save when it can".into(),
-        SaveState::Failed(why) => why,
+    let saving = match work.text.state.read().clone() {
+        SyncState::Idle => String::new(),
+        SyncState::Opening(None) => "Opening…".into(),
+        SyncState::Opening(Some(why)) => format!("Couldn't open the file: {why}. Trying again…"),
+        SyncState::Saving => "Saving…".into(),
+        SyncState::Saved => "Saved".into(),
+        SyncState::Updated => "Updated with others' changes".into(),
+        SyncState::Offline => "Offline: saved on this device, and goes when it can".into(),
+        SyncState::Failed(why) => why,
     };
     let compiling = (work.compiling)();
     let download = on_server(format!("/api/boards/{board}/latex/{doc_id}/pdf?download"));

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO docs (owner, kind, scope, snapshot, version) VALUES ($1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "doc_kind",
+            "kind": {
+              "Enum": [
+                "page",
+                "latex_file",
+                "work_item"
+              ]
+            }
+          }
+        },
+        "Uuid",
+        "Bytea",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9b17d01b3821df7efc91a4254bcf6478a39f57d0ab62ffcafffcc0238f8e4d1e"
+}

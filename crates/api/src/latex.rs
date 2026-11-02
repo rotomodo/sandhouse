@@ -1,7 +1,7 @@
 //! LaTeX spaces: their documents and files, compiling, the shared editing
 //! of text files, and the space's library of references. All of it goes
 //! through `actions::latex` (which MCP uses too), but the editing, which is
-//! `db::latex_docs`'s as pages' is `db::page_docs`'s; see `page_docs`.
+//! `db::docs`, as pages' are; see `api::docs`.
 //!
 //! The compiled PDF and uploaded files are served by plain routes
 //! (`backend::routes::latex`), since they answer files.
@@ -22,13 +22,13 @@ use axum::Extension;
 use backend::{
     actions::{self, Actor},
     auth::session::BoardUser,
-    db::{self, latex::Contents, latex_docs::Push, spaces::Holder},
+    db::{self, latex::Contents, spaces::Holder},
     error::{Found, OrInternal, bad_request},
     images,
     state::AppState,
 };
 #[cfg(feature = "server")]
-use models::{board::Permission, latex::MAX_UPLOAD};
+use models::{board::Permission, collab::DocOf, latex::MAX_UPLOAD};
 
 /// The documents in a LaTeX space.
 #[get("/api/boards/{board}/spaces/{space}/latex", user: BoardUser, state: Extension<AppState>)]
@@ -124,29 +124,26 @@ pub async fn compile_latex_doc(board: Uuid, doc: Uuid) -> Result<Build, HttpErro
     Ok(actions::latex::compile(&Actor::app(&state, &user), board, doc).await?)
 }
 
+// A text file is edited together through `api::docs`
+// (`DocOf::LatexFile`). These three are the same, for apps released before
+// that; remove them once `MIN_APP_VERSION` passes those apps.
+
 /// A text file's whole shared document, to start editing from.
 #[post("/api/boards/{board}/latex/{doc}/files/{file}/doc", user: BoardUser, state: Extension<AppState>)]
 pub async fn open_latex_file(board: Uuid, doc: Uuid, file: Uuid) -> Result<DocState, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::LatexDoc(doc), None).await?;
-    db::latex_docs::state(&state.db, doc, file).await.found_or("no such text file")
+    crate::docs::open(&state, user.0.id, board, DocOf::LatexFile { doc, file }).await
 }
 
 /// What's come in after edit `since`.
 #[post("/api/boards/{board}/latex/{doc}/files/{file}/doc/pull", user: BoardUser, state: Extension<AppState>)]
 pub async fn pull_latex_file(board: Uuid, doc: Uuid, file: Uuid, since: i64) -> Result<Pulled, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::LatexDoc(doc), None).await?;
-    db::latex_docs::pull(&state.db, doc, file, since).await.found_or("no such text file")
+    crate::docs::pull(&state, user.0.id, board, DocOf::LatexFile { doc, file }, since).await
 }
 
 /// An edit to a text file. Safe to send again.
 #[post("/api/boards/{board}/latex/{doc}/files/{file}/doc/push", user: BoardUser, state: Extension<AppState>)]
 pub async fn push_latex_file(board: Uuid, doc: Uuid, file: Uuid, edit: Bytes) -> Result<Pushed, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::LatexDoc(doc), Some(Permission::Edit)).await?;
-    match db::latex_docs::push(&state.db, doc, file, user.0.id, &edit.0).await.or_internal()? {
-        Push::Kept(pushed) => Ok(pushed),
-        Push::Gone => None.or_not_found("no such file, or the document is in the trash"),
-        Push::Refused(why) => Err(bad_request(why)),
-    }
+    crate::docs::push(&state, user.0.id, board, DocOf::LatexFile { doc, file }, edit).await
 }
 
 /// A LaTeX space's library of references.

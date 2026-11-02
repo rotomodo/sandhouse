@@ -29,11 +29,14 @@ pub enum Topic {
     Space(Uuid),
     /// A user's badge counts (inbox, unread messages); only ever your own.
     Inbox(Uuid),
-    /// A page's body: someone's edits to pull (`api::page_docs`).
+    /// A page's body: someone's edits to pull (`api::docs`).
     Page(Uuid),
     /// A LaTeX document: its files (added, renamed, removed, edited) and
     /// its last compile (`api::latex`).
     Latex(Uuid),
+    /// A work item, by its id: its description's edits to pull
+    /// (`api::docs`), or its other fields changed.
+    WorkItem(Uuid),
 }
 
 /// What the client says.

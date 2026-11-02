@@ -1,16 +1,18 @@
-//! `db::page_docs`: pages edited together as shared documents. Edits from
-//! several editors all land, the body follows them, a body written some
+//! `db::docs`: text edited together as shared documents, here pages' bodies
+//! and work items' descriptions (LaTeX files' are in `latex.rs`). Edits
+//! from several editors all land, the text follows them, text written some
 //! other way merges in as edits, and folding loses nothing.
 
 use backend::db::{
     boards,
-    page_docs::{self, FOLD_AFTER, Push},
-    pages,
+    docs::{self, FOLD_AFTER, Owner, Push},
+    pages, work_items,
 };
 use models::{
     collab::{PageDoc, Pulled},
     page::Page,
     space::SpaceKind,
+    work_item::{WorkItemChange, WorkItemInput, WorkItemState},
 };
 use sqlx::{PgPool, types::Uuid};
 
@@ -20,6 +22,12 @@ struct Fixture {
     board: Uuid,
     page: Uuid,
     by: Uuid,
+}
+
+impl Fixture {
+    fn owner(&self) -> Owner {
+        Owner::Page { board: self.board, page: self.page }
+    }
 }
 
 async fn fixture(pool: &PgPool, body: &str) -> Fixture {
@@ -35,18 +43,18 @@ async fn fixture(pool: &PgPool, body: &str) -> Fixture {
 
 /// An editor, opened on the page as the server has it.
 async fn editor(pool: &PgPool, f: &Fixture) -> (PageDoc, i64) {
-    let state = page_docs::state(pool, f.board, f.page).await.unwrap().unwrap();
+    let state = docs::state(pool, f.owner()).await.unwrap().unwrap();
     (PageDoc::from_state(&state.state.0).unwrap(), state.head)
 }
 
 async fn push(pool: &PgPool, f: &Fixture, edit: &[u8]) {
-    let pushed = page_docs::push(pool, f.board, f.page, f.by, edit).await.unwrap();
+    let pushed = docs::push(pool, f.owner(), f.by, edit).await.unwrap();
     assert!(matches!(pushed, Push::Kept(_)), "{pushed:?}");
 }
 
 /// Takes in what's new since `head`; the new head.
 async fn catch_up(pool: &PgPool, f: &Fixture, doc: &mut PageDoc, head: i64) -> i64 {
-    match page_docs::pull(pool, f.board, f.page, head).await.unwrap().unwrap() {
+    match docs::pull(pool, f.owner(), head).await.unwrap().unwrap() {
         Pulled::Edits { edits, head } => {
             for edit in edits {
                 doc.apply(&edit.0).unwrap();
@@ -103,7 +111,7 @@ async fn deleting_alone_lands_and_others_hear_it(pool: PgPool) {
     assert_eq!((b.text().as_str(), head), ("One\nTwo\n", head_b + 1));
     // Sent again, it changes nothing.
     push(&pool, &f, &a.state()).await;
-    let state = page_docs::state(&pool, f.board, f.page).await.unwrap().unwrap();
+    let state = docs::state(&pool, f.owner()).await.unwrap().unwrap();
     assert_eq!(state.head, head);
 }
 
@@ -125,19 +133,19 @@ async fn edits_that_cant_be_taken_are_refused(pool: PgPool) {
     let f = fixture(&pool, "x").await;
     let (mut a, _) = editor(&pool, &f).await;
     let refused = |push: Push| matches!(push, Push::Refused(_));
-    assert!(refused(page_docs::push(&pool, f.board, f.page, f.by, b"not an edit").await.unwrap()));
+    assert!(refused(docs::push(&pool, f.owner(), f.by, b"not an edit").await.unwrap()));
     let long = "y".repeat(Page::MAX_BODY + 1);
-    assert!(refused(page_docs::push(&pool, f.board, f.page, f.by, &a.edit_to(&long).unwrap()).await.unwrap()));
+    assert!(refused(docs::push(&pool, f.owner(), f.by, &a.edit_to(&long).unwrap()).await.unwrap()));
     assert_eq!(body(&pool, &f).await, "x");
     // An edit of another page's document doesn't fit this one.
     let mut stranger = PageDoc::from_text("x");
-    assert!(refused(page_docs::push(&pool, f.board, f.page, f.by, &stranger.edit_to("xyz").unwrap()).await.unwrap()));
+    assert!(refused(docs::push(&pool, f.owner(), f.by, &stranger.edit_to("xyz").unwrap()).await.unwrap()));
     // In the trash, or on another board: gone.
     let (mut b, _) = editor(&pool, &f).await;
     let edit = b.edit_to("xb").unwrap();
-    assert!(matches!(page_docs::push(&pool, Uuid::new_v4(), f.page, f.by, &edit).await.unwrap(), Push::Gone));
+    assert!(matches!(docs::push(&pool, Owner::Page { board: Uuid::new_v4(), page: f.page }, f.by, &edit).await.unwrap(), Push::Gone));
     assert!(pages::trash(&pool, f.board, f.page, f.by).await.unwrap());
-    assert!(matches!(page_docs::push(&pool, f.board, f.page, f.by, &edit).await.unwrap(), Push::Gone));
+    assert!(matches!(docs::push(&pool, f.owner(), f.by, &edit).await.unwrap(), Push::Gone));
 }
 
 #[sqlx::test]
@@ -150,18 +158,86 @@ async fn folding_keeps_everything_and_sends_the_far_behind_the_whole(pool: PgPoo
         text.push_str(&format!("line {i}\n"));
         push(&pool, &f, &a.edit_to(&text).unwrap()).await;
     }
-    assert_eq!(page_docs::fold(&pool).await.unwrap(), 1);
-    assert_eq!(page_docs::fold(&pool).await.unwrap(), 0, "nothing more to fold");
+    assert_eq!(docs::fold(&pool).await.unwrap(), 1);
+    assert_eq!(docs::fold(&pool).await.unwrap(), 0, "nothing more to fold");
     assert_eq!(body(&pool, &f).await, text);
     // Far behind: the whole document, which brings it up to date.
-    assert!(matches!(page_docs::pull(&pool, f.board, f.page, behind_head).await.unwrap().unwrap(), Pulled::Whole(_)));
+    assert!(matches!(docs::pull(&pool, f.owner(), behind_head).await.unwrap().unwrap(), Pulled::Whole(_)));
     let head = catch_up(&pool, &f, &mut behind, behind_head).await;
     assert_eq!(behind.text(), text);
     // And editing on from there works as before.
     push(&pool, &f, &behind.edit_to(&format!("{text}last\n")).unwrap()).await;
-    match page_docs::pull(&pool, f.board, f.page, head).await.unwrap().unwrap() {
+    match docs::pull(&pool, f.owner(), head).await.unwrap().unwrap() {
         Pulled::Edits { edits, .. } => assert_eq!(edits.len(), 1),
         Pulled::Whole(_) => panic!("only one edit behind"),
     }
     assert!(body(&pool, &f).await.ends_with("last\n"));
+}
+
+/// A todo board's item with `description`, and its document's owner.
+async fn work_item(pool: &PgPool, description: &str) -> (Uuid, i32, Owner, Uuid) {
+    let maya = user(pool, "maya").await;
+    let board = boards::create(pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let space = crate::todo(pool, board).await;
+    let mut input = WorkItemInput::new("Title screen".into(), WorkItemState::Todo);
+    input.description = description.into();
+    let number = work_items::create(pool, board, space, maya.id, &input).await.unwrap().unwrap();
+    let item = work_items::id_of(pool, board, number).await.unwrap().unwrap();
+    (board, number, Owner::WorkItem { board, item }, maya.id)
+}
+
+async fn description(pool: &PgPool, board: Uuid, number: i32) -> String {
+    work_items::find(pool, board, number).await.unwrap().unwrap().description
+}
+
+async fn open(pool: &PgPool, owner: Owner) -> PageDoc {
+    PageDoc::from_state(&docs::state(pool, owner).await.unwrap().unwrap().state.0).unwrap()
+}
+
+#[sqlx::test]
+async fn work_items_descriptions_are_edited_together(pool: PgPool) {
+    let (board, number, owner, maya) = work_item(&pool, "Pixel art\nTwo players\n").await;
+    let mut a = open(&pool, owner).await;
+    let mut b = open(&pool, owner).await;
+    let kept = |push: Push| matches!(push, Push::Kept(_));
+    assert!(kept(docs::push(&pool, owner, maya, &a.edit_to("Pixel art, 16 colours\nTwo players\n").unwrap()).await.unwrap()));
+    assert!(kept(docs::push(&pool, owner, maya, &b.edit_to("Pixel art\nTwo players, co-op\n").unwrap()).await.unwrap()));
+    assert_eq!(description(&pool, board, number).await, "Pixel art, 16 colours\nTwo players, co-op\n");
+
+    // A space typed at the end stays: nothing trims it.
+    let mut c = open(&pool, owner).await;
+    assert!(kept(docs::push(&pool, owner, maya, &c.edit_to("Pixel art, 16 colours\nTwo players, co-op\n ").unwrap()).await.unwrap()));
+    assert!(description(&pool, board, number).await.ends_with("co-op\n "));
+
+    // Changing another field leaves it alone...
+    assert!(work_items::change(&pool, board, number, &WorkItemChange::Title("Draw the title screen".into())).await.unwrap());
+    assert!(description(&pool, board, number).await.ends_with("co-op\n "));
+    // ...and a whole item saved some other way (an assistant, an older
+    // app) merges in with what's being typed.
+    let mut whole = WorkItemInput::from_item(&work_items::find(&pool, board, number).await.unwrap().unwrap());
+    whole.description = "Intro\nPixel art, 16 colours\nTwo players, co-op\n ".into();
+    assert!(work_items::update(&pool, board, number, &whole).await.unwrap());
+    assert!(kept(docs::push(&pool, owner, maya, &c.edit_to("Pixel art, 16 colours\nTwo players, co-op\nOutro").unwrap()).await.unwrap()));
+    assert_eq!(description(&pool, board, number).await, "Intro\nPixel art, 16 colours\nTwo players, co-op\nOutro");
+}
+
+#[sqlx::test]
+async fn work_items_descriptions_keep_their_limits_and_boards(pool: PgPool) {
+    let (board, number, owner, maya) = work_item(&pool, "x").await;
+    let mut a = open(&pool, owner).await;
+    let long = "y".repeat(WorkItemInput::MAX_DESCRIPTION + 1);
+    assert!(matches!(docs::push(&pool, owner, maya, &a.edit_to(&long).unwrap()).await.unwrap(), Push::Refused(_)));
+    assert_eq!(description(&pool, board, number).await, "x");
+
+    // Not through another board.
+    let Owner::WorkItem { item, .. } = owner else { unreachable!() };
+    let elsewhere = Owner::WorkItem { board: Uuid::new_v4(), item };
+    assert!(docs::state(&pool, elsewhere).await.unwrap().is_none());
+    // In the trash: gone. Deleted: its document goes with it.
+    let mut b = open(&pool, owner).await;
+    assert!(work_items::trash(&pool, board, number, maya).await.unwrap());
+    assert!(matches!(docs::push(&pool, owner, maya, &b.edit_to("xb").unwrap()).await.unwrap(), Push::Gone));
+    assert!(work_items::delete(&pool, board, number).await.unwrap());
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM docs WHERE owner = $1").bind(item).fetch_one(&pool).await.unwrap();
+    assert_eq!(left, 0);
 }

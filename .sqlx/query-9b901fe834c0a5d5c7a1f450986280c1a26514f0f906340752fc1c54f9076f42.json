@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO page_edits (page_id, seq, edit, by_user) VALUES ($1, $2, $3, $4)",
+  "query": "INSERT INTO doc_edits (owner, seq, edit, by_user) VALUES ($1, $2, $3, $4)",
   "describe": {
     "columns": [],
     "parameters": {
@@ -13,5 +13,5 @@
     },
     "nullable": []
   },
-  "hash": "80ba79ef88bb25991e6846a8a4fedcf2d3433696d70265d6e309f9da7471e0ae"
+  "hash": "9b901fe834c0a5d5c7a1f450986280c1a26514f0f906340752fc1c54f9076f42"
 }

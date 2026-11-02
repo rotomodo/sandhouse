@@ -35,9 +35,11 @@ second doc of a new kind shows up.
   - [MCP](guides/mcp.md): the MCP server for AI assistants and other
     tools, signing in with OAuth, access tokens, who may do what through
     it, adding a tool, and setting up each assistant.
-  - [Editing together](guides/co-editing.md): pages and LaTeX files as
-    shared documents (yrs) edited live, their edit log, what writes a body some other way,
-    and how diagrams and slides merge versioned saves until they move over.
+  - [Editing together](guides/co-editing.md): pages, LaTeX files and work
+    items' descriptions as shared documents (yrs) edited live, on one set
+    of code (`db::docs`, `SharedText`), their edit log, what writes the
+    text some other way, adding a new kind, and how diagrams and slides
+    merge versioned saves until they move over.
   - [Links between things](guides/links.md): how pages, work items,
     diagrams, decks and slides link to and embed each other (`item:`
     links, `/link`, `/embed`), who sees what a link points at, across

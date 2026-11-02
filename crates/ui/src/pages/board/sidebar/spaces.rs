@@ -99,8 +99,9 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
     let tree = space.kind.has_page_tree();
     // Pages spaces start open, wikis closed (they have their own contents),
     // either open when one of their pages is.
-    let mut expanded = use_signal(|| None::<bool>);
-    let shown = tree && expanded().unwrap_or(space.kind.starts_expanded() || holds_open);
+    // Toggled by hand, it stays as left, on this device
+    // (`BoardCtx::set_expanded`).
+    let shown = tree && ctx.expanded(id).unwrap_or(space.kind.starts_expanded() || holds_open);
     let lifted = matches!(*ctx.drag.read(), Some(Drag::Space(dragged)) if dragged == id);
     let other_space = matches!(*ctx.drag.read(), Some(Drag::Space(dragged)) if dragged != id);
     let lit = *ctx.target.read() == Some(DropTarget::Space { before: Some(id) });
@@ -140,7 +141,7 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
                         r#type: "button",
                         "aria-label": if shown { "Hide its pages" } else { "Show its pages" },
                         "aria-expanded": shown,
-                        onclick: move |_| expanded.set(Some(!shown)),
+                        onclick: move |_| ctx.set_expanded(id, !shown),
                         Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
                     }
                 }
