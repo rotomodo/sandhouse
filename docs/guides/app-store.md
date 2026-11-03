@@ -152,6 +152,11 @@ The `.dmg` and the Mac App Store have separate requirements:
 - [ ] **Outside the store (the `.dmg`):** a Developer ID certificate,
   hardened runtime, and notarization (`xcrun notarytool`), or macOS
   blocks it on first open.
+- [ ] **The `.dmg` updating itself** (`ui::native::update`): a Mac job
+  in the release workflow that uploads a `.app.tar.gz` and adds it to
+  `latest.json` (see `native-apps.md`, "Updating itself").
+- [ ] **Mac App Store:** built without `SANDHOUSE_UPDATE_KEY`, so it
+  never updates itself (Apple's rule); the store does that.
 - [ ] **Mac App Store:** the app sandbox with entitlements for network
   (`network.client`), the microphone (`device.audio-input`) and files the
   user picks (`files.user-selected.read-only`, for avatars), plus its own

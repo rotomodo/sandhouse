@@ -150,6 +150,10 @@ dirs = "6"
 # browser (already in the tree through dioxus-desktop), and its PKCE secret,
 # made and hashed with the server's rand, sha2 and base64 below.
 webbrowser = "1.2.5"
+# The desktop app updating itself (ui::native::update): checks a release's
+# signature, then installs it over the running app. Most of what it needs
+# (reqwest, tokio, semver) is already in the tree.
+cargo-packager-updater = "0.2.3"
 # The iOS and macOS apps' Sign in with Apple (ui::native::apple): Apple's
 # sheet, through AuthenticationServices. objc2 is already in the tree
 # through tao and wry.
@@ -251,9 +255,14 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Profiles apply to the whole workspace, so they live here.
 [profile.wasm-dev]
 inherits = "dev"
-# No debug info: with it, wasm-bindgen needs more memory than the dev
-# container has (it was OOM-killed at a 126 MB .wasm). Browser panics lose
-# file and line numbers.
+# wasm-bindgen needs about 60x the .wasm's size in memory, and dx serve
+# holds the whole .wasm too, so the dev build has to stay small or the dev
+# container runs out (docs/guides/dev-builds.md). Unoptimized code is what
+# grows with every feature: opt-level 1 makes the .wasm 82 MB -> 31 MB and
+# wasm-bindgen 5.3 GB -> 2.3 GB, for ~12 s more per UI rebuild (Nov 2026).
+opt-level = 1
+# No debug info: it multiplies the size again (OOM-killed at a 126 MB
+# .wasm). Browser panics lose file and line numbers.
 debug = false
 
 [profile.server-dev]

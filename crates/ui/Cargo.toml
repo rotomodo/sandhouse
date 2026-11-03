@@ -36,13 +36,15 @@ native = [
 ]
 mobile = ["dioxus/mobile", "native"]
 # Plus where the window was, kept in a file (native::window); Google sign-in
-# through the system's browser (native::google); and on Linux, the window's
-# own title bar (native::chrome).
+# through the system's browser (native::google); updating itself
+# (native::update); and on Linux, the window's own title bar
+# (native::chrome).
 desktop = [
     "dioxus/desktop",
     "native",
     "dep:serde_json",
     "dep:webbrowser",
+    "dep:cargo-packager-updater",
     "dep:gtk",
 ]
 
@@ -67,6 +69,7 @@ serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["net", "io-util"] }
 dirs = { workspace = true, optional = true }
 webbrowser = { workspace = true, optional = true }
+cargo-packager-updater = { workspace = true, optional = true }
 rand = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }

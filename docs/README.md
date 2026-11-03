@@ -14,6 +14,9 @@ second doc of a new kind shows up.
     `backend`, `api`, `ui` and the root `ant`), which one new code goes
     in, what may depend on what, how features are forwarded, and the
     commands that check all of it.
+  - [Dev builds and the container's memory](guides/dev-builds.md): what
+    makes `dx serve` run out of memory, how to tell (a misleading "Failed
+    to write executable"), and the build settings that keep it down.
   - [Model changes](guides/model-changes.md): adding or changing a table,
     column, enum or wire type, end to end.
   - [Testing](guides/testing.md): unit tests, and database tests against

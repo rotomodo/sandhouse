@@ -9,7 +9,11 @@ name: Desktop apps
 # docs/guides/native-apps.md.
 #
 # Needs the SANDHOUSE_RELEASES_TOKEN secret: a fine-grained token with
-# "Contents: read and write" on Rotomodo/sandhouse-releases only.
+# "Contents: read and write" on Rotomodo/sandhouse-releases only. And for
+# the apps to update themselves (ui::native::update), the release key: its
+# public half in the SANDHOUSE_UPDATE_KEY variable (built into the apps),
+# its secret half in the SANDHOUSE_UPDATE_SECRET_KEY secret (signs
+# latest.json's files). A tagged release stops without them.
 on:
   push:
     tags: ["app-v*"]
@@ -23,6 +27,9 @@ env:
   # Release builds default to it anyway (ui::native::server_url); said here
   # so a stray variable can't point the apps elsewhere.
   SANDHOUSE_SERVER_URL: https://sandhouse.app
+  # The key the apps check updates against: the base64 of minisign's .pub
+  # file. Empty (no variable) builds apps that never update themselves.
+  SANDHOUSE_UPDATE_KEY: ${{ vars.SANDHOUSE_UPDATE_KEY }}
 
 jobs:
   version:
@@ -37,6 +44,10 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           if [[ "$GITHUB_REF" == refs/tags/app-v* && "${GITHUB_REF#refs/tags/app-v}" != "$version" ]]; then
             echo "::error::tag ${GITHUB_REF#refs/tags/} doesn't match Cargo.toml's version $version"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/app-v* && -z "$SANDHOUSE_UPDATE_KEY" ]]; then
+            echo "::error::the SANDHOUSE_UPDATE_KEY variable isn't set, so these apps couldn't update themselves"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -169,6 +180,51 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: sha256sum * > SHA256SUMS && cat SHA256SUMS
+
+      # What the apps update from (ui::native::update), read from
+      # releases/latest/download/latest.json: each file an app can replace
+      # itself with, and its minisign signature, base64 as the updater
+      # wants it. The keys say which install each is for, as the app works
+      # it out; keep them and the file names in step with update.rs.
+      - name: Sign the updates
+        working-directory: dist
+        env:
+          SECRET_KEY: ${{ secrets.SANDHOUSE_UPDATE_SECRET_KEY }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if [[ -z "$SECRET_KEY" ]]; then
+            echo "::error::the SANDHOUSE_UPDATE_SECRET_KEY secret isn't set"
+            exit 1
+          fi
+          sudo apt-get update && sudo apt-get install -y minisign
+          keys="$RUNNER_TEMP/update-key"
+          mkdir -p "$keys"
+          printf '%s\n' "$SECRET_KEY" > "$keys/secret.key"
+          printf '%s' "$SANDHOUSE_UPDATE_KEY" | base64 -d > "$keys/public.pub"
+
+          base="https://github.com/Rotomodo/sandhouse-releases/releases/download/v$VERSION"
+          platforms='{}'
+          add() { # key, file, format
+            # Checked against the public key too: a secret key from another
+            # pair would make updates every app refuses.
+            minisign -S -s "$keys/secret.key" -m "$2" -x "$keys/$2.sig" \
+              -t "SandHouse $VERSION $2" < /dev/null
+            minisign -V -p "$keys/public.pub" -m "$2" -x "$keys/$2.sig"
+            # On a line of its own, so a failure stops the step.
+            signature=$(base64 -w0 "$keys/$2.sig")
+            platforms=$(jq -c --arg key "$1" --arg url "$base/$2" --arg format "$3" \
+              --arg signature "$signature" \
+              '.[$key] = {url: $url, signature: $signature, format: $format}' <<< "$platforms")
+          }
+          add linux-x86_64-appimage SandHouse-linux-x86_64.AppImage appimage
+          add windows-x86_64-nsis SandHouse-windows-x64-setup.exe nsis
+          add windows-x86_64-msi SandHouse-windows-x64.msi wix
+
+          jq -n --arg version "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --argjson platforms "$platforms" \
+            '{version: $version, pub_date: $date, notes: "", platforms: $platforms}' > latest.json
+          cat latest.json
+          rm -rf "$keys"
 
       - name: Release
         env:

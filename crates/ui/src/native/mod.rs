@@ -21,6 +21,9 @@
 //!
 //! - **Checking first** (`gate`): that the server can be reached, and still
 //!   works with this version of the app; and telling people about updates.
+//! - **Updating itself** (`update`, desktop only): the gate's "Update"
+//!   installs the new version in place of this one, where the install
+//!   allows it.
 //! - **The window's place** (`window`, desktop only): its size and position
 //!   are kept between launches.
 //! - **Google sign-in** (`google`, desktop only): in the system's browser,
@@ -52,6 +55,8 @@ pub mod chrome;
 mod gate;
 #[cfg(feature = "desktop")]
 pub mod google;
+#[cfg(feature = "desktop")]
+mod update;
 #[cfg(feature = "desktop")]
 pub mod window;
 

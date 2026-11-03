@@ -51,3 +51,7 @@ crates/ui/js/node_modules/
 # key, should one land here): from the developer portal, never committed.
 *.provisionprofile
 *.p8
+
+# keys
+*.key
+*.pub

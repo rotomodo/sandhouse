@@ -3,7 +3,9 @@
 //! (`models::app_version`). Until both are known the app shows nothing; if
 //! the server can't be reached it says so and keeps trying; if the app is
 //! too old it asks for an update. A newer version that this one still
-//! works with gets a small banner instead.
+//! works with gets a small banner instead. Either one's button updates the
+//! app in place where it can (`native::update`), or links to the download
+//! page.
 
 use std::time::Duration;
 
@@ -88,7 +90,7 @@ pub fn Gate(children: Element) -> Element {
                     "This version of SandHouse ({VERSION}) doesn't work with the server any more. "
                     "Get the newest one ({versions.latest}) to carry on."
                 }
-                a { class: "button button-primary", href: update_url(), "Get the update" }
+                UpdateButton { class: "button button-primary", label: "Get the update" }
             }
         },
         Check::Known(None) => children,
@@ -100,7 +102,7 @@ pub fn Gate(children: Element) -> Element {
                 if newer {
                     div { class: "native-update", role: "status",
                         span { "SandHouse {versions.latest} is out." }
-                        a { class: "button button-primary button-small", href: update_url(), "Update" }
+                        UpdateButton { class: "button button-primary button-small", label: "Update" }
                         button {
                             class: "native-update-close",
                             "aria-label": "Not now",
@@ -117,6 +119,21 @@ pub fn Gate(children: Element) -> Element {
     rsx! {
         document::Stylesheet { href: NATIVE_CSS }
         {screen}
+    }
+}
+
+/// Gets the new version: in place where this copy can update itself
+/// (`native::update`, desktop only), or else from the download page.
+#[component]
+fn UpdateButton(class: &'static str, label: &'static str) -> Element {
+    #[cfg(feature = "desktop")]
+    if super::update::available() {
+        return rsx! {
+            super::update::InstallButton { class, label, fallback: update_url() }
+        };
+    }
+    rsx! {
+        a { class, href: update_url(), {label} }
     }
 }
 
@@ -159,10 +176,10 @@ fn answered_without_check(err: &ServerFnError) -> bool {
     status == Some(404)
 }
 
-/// Where to get a new version. A plain link out of the app, which the web
-/// view hands to the system's browser. The download page covers Windows,
-/// Linux and the Mac; once the iOS app is in the App Store, it should link
-/// to its listing there.
+/// Where to get a new version, when the app can't update itself. A plain
+/// link out of the app, which the web view hands to the system's browser.
+/// The download page covers Windows, Linux and the Mac; once the iOS app is
+/// in the App Store, it should link to its listing there.
 fn update_url() -> String {
     format!("{}/download", server_url())
 }

@@ -143,23 +143,25 @@ flake ([Rotomodo/sandhouse-nix-flake](https://github.com/Rotomodo/sandhouse-nix-
 picks up a new release on its own within a day.
 
 The workflow needs a `SANDHOUSE_RELEASES_TOKEN` secret: a fine-grained
-token with "Contents: read and write" on sandhouse-releases only.
+token with "Contents: read and write" on sandhouse-releases only, and the
+release key (see [Updating itself](#updating-itself)): a tagged release
+stops without it.
 
 Not done yet: code signing on Windows (SmartScreen warns until then; the
-page says how to get past it), Flathub, the AUR, and an ARM build.
+page says how to get past it), a Mac job (signed and notarized, which
+updating itself needs too), Flathub, the AUR, and an ARM build.
 
 ### Versions and updates
 
-The apps don't update themselves, so the server says which versions it
-works with: `api::app_version` returns the newest (the server's own
+The server says which versions it works with: `api::app_version` returns the newest (the server's own
 version) and the oldest it still works with
 (`models::app_version::MIN_APP_VERSION`). The app asks before showing
 anything, and every six hours after (`ui::native::gate`):
 
-- **Older than the minimum:** "Time to update", with a link to the
-  download page, in place of the app.
+- **Older than the minimum:** "Time to update", with an update button,
+  in place of the app.
 - **Older than the newest:** a small "SandHouse 0.2.0 is out" card in the
-  corner, until it's dismissed.
+  corner with an "Update" button, until it's dismissed.
 - **No answer:** "Can't reach SandHouse", trying again every few
   seconds, with a button to try now.
 - **A 404** (a server from before this check, like a dev stack that
@@ -177,6 +179,67 @@ To see each screen without a real release, point a debug build at a
 server that answers `/api/app/version` with the versions you want
 (`SANDHOUSE_SERVER_URL`, below), or at nothing at all for the offline
 screen.
+
+### Updating itself
+
+Where it can, the update button installs the new version in place of the
+running one and starts it (`ui::native::update`, through
+[cargo-packager-updater](https://docs.rs/cargo-packager-updater)); where
+it can't, or when that fails, it's a link to the download page. iOS
+always gets the link (later, the App Store). In place means:
+
+| Install | Found by | Replaced with |
+|---|---|---|
+| AppImage | `$APPIMAGE` is set | the new AppImage, then started |
+| Windows, NSIS | `uninstall.exe` next to the `.exe` | the setup run silently into the same folder, then the app started |
+| Windows, `.msi` | under `%ProgramFiles%` | msiexec with a progress bar, which starts the app after |
+| Mac `.app` | in a `.app`, not on the disk image or translocated | the new `.app`, then opened (no Mac release yet) |
+
+The `.deb` and `.rpm` belong to the package manager, and Nix updates on
+its own, so they get the link.
+
+The app reads `latest.json` from the newest release
+(`releases/latest/download/latest.json`), which the release workflow
+writes: each update file with its minisign signature, keyed
+`os-arch-kind` (`windows-x86_64-nsis`). So an app only finds a version
+that's really out, even when the server already says a newer one is.
+Adding a platform (the Mac job) means a `.app.tar.gz` of the bundle and
+an `add macos-aarch64-app …` line in the workflow's "Sign the updates"
+step.
+
+Every update is checked against the release key's public half, built
+into the app at release time. A build without it (any build but the
+release workflow's) never updates itself.
+
+**The release key.** Made once, with
+[minisign](https://jedisct1.github.io/minisign/), and without a password
+(`-W`), as the workflow can't type one:
+
+```sh
+minisign -G -W -p sandhouse-update.pub -s sandhouse-update.key
+base64 < sandhouse-update.pub | tr -d '\n'   # the variable's value
+```
+
+- **`SANDHOUSE_UPDATE_KEY`**, a repository *variable*: that base64 of the
+  `.pub` file. Not a secret; it's in every app.
+- **`SANDHOUSE_UPDATE_SECRET_KEY`**, a *secret*: the `.key` file as it
+  is.
+
+Keep a copy of the `.key` somewhere safe. If it's lost, apps already out
+there refuse anything signed with a new one, and everyone has to download
+the next version by hand once. Replacing it on purpose takes one release
+built with the new public key but signed with the old secret key, which
+the workflow's check that the two halves match would have to skip for
+that release; after it, switch the secret.
+
+To try an update without a release: a release build of the AppImage or
+Windows installer with `SANDHOUSE_UPDATE_KEY` set, and
+`SANDHOUSE_UPDATE_URL` pointing at a `latest.json` you serve yourself,
+signed with that key and naming a higher version.
+
+A Mac App Store build, when there is one, must be built without the key:
+Apple doesn't allow apps that update themselves, and the sandbox couldn't
+replace the app anyway.
 
 ### Which server
 
