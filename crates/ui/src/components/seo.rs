@@ -254,7 +254,7 @@ mod tests {
         let post = BlogPostInfo {
             slug: "how-to".into(),
             title: "How to \"quote\" </script>".into(),
-            author: "Ray Malgiolio".into(),
+            author: "Ray Malgioglio".into(),
             description: "Steps.".into(),
             published: NaiveDate::from_ymd_opt(2026, 11, 2).unwrap(),
             updated: NaiveDate::from_ymd_opt(2026, 12, 1),

@@ -20,7 +20,7 @@ struct Post {
     /// The main phrase people search for, in about 60 characters.
     title: &'static str,
     /// Who wrote it, by full name: Alfred Ricker, Ethan Schnittert or Ray
-    /// Malgiolio.
+    /// Malgioglio.
     author: &'static str,
     /// What the reader gets, in at most 155 characters (`DESCRIPTION_CHARS`).
     description: &'static str,

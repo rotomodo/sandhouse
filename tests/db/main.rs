@@ -56,6 +56,7 @@ mod space_members;
 mod space_order;
 mod spaces;
 mod study;
+mod subitems;
 mod trash;
 mod users;
 mod wiki;

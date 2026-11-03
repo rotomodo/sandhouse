@@ -41,9 +41,9 @@ mkdir -p "$work"
 decoded="$work/profile.plist"
 security cms -D -i "$profile" > "$decoded"
 read_profile() { /usr/libexec/PlistBuddy -c "Print :$1" "$decoded" 2>/dev/null; }
-app_id=$(read_profile Entitlements:application-identifier)
+app_id=$(read_profile Entitlements:application-identifier || true)
 if [[ "$app_id" != "BS8KWZH3T8.app.sandhouse" ]]; then
-    echo "release.sh: the profile is for $app_id, not BS8KWZH3T8.app.sandhouse" >&2
+    echo "release.sh: the profile is for ${app_id:-another platform}, not iOS BS8KWZH3T8.app.sandhouse" >&2
     exit 1
 fi
 if [[ "$(read_profile Entitlements:get-task-allow)" == true ]] || read_profile ProvisionedDevices > /dev/null; then
@@ -97,7 +97,7 @@ rm -rf "$app/_CodeSignature"
 # profile's wildcards (keychain groups) narrowed to this app.
 entitlements="$work/entitlements.plist"
 ent() { /usr/libexec/PlistBuddy -c "$1" "$entitlements" > /dev/null; }
-team=$(read_profile Entitlements:com.apple.developer.team-identifier)
+team=$(read_profile Entitlements:com.apple.developer.team-identifier || true)
 ent "Add :application-identifier string $app_id"
 ent "Add :com.apple.developer.team-identifier string $team"
 ent "Add :keychain-access-groups array"

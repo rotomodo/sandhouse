@@ -9,7 +9,10 @@
 //! list back as the server has it and says why. Others' changes come in
 //! with the item's (`SubItemsState::fetch`, called from `work_item.rs`).
 
-use dioxus::prelude::*;
+use dioxus::{
+    core::{Runtime, ScopeId, current_scope_id},
+    prelude::*,
+};
 use uuid::Uuid;
 
 use super::{use_board, work_items::StateIcon};
@@ -38,6 +41,10 @@ const MOVE_DIALOG: &str = "wi-move-subitem";
 pub(super) struct SubItemsState {
     board: Uuid,
     number: i32,
+    /// The item page's, which saves run in (`spawn_here`): a row's menu
+    /// starts them, and the row goes as the list changes, which would drop
+    /// a save spawned from it, unsent.
+    scope: ScopeId,
     /// `None` until they're in.
     list: Signal<Option<Vec<SubItem>>>,
     /// Saves on their way, so a fetch doesn't put back what one's about to
@@ -52,6 +59,7 @@ pub(super) fn use_subitems(board: Uuid, number: i32) -> SubItemsState {
     let state = SubItemsState {
         board,
         number,
+        scope: current_scope_id(),
         list: use_signal(|| None),
         saving: use_signal(|| 0),
         error: use_signal(|| None),
@@ -73,6 +81,12 @@ impl SubItemsState {
         }
     }
 
+    fn spawn_here(self, fut: impl Future<Output = ()> + 'static) {
+        Runtime::current().in_scope(self.scope, || {
+            spawn(fut);
+        });
+    }
+
     fn shown(self) -> Vec<SubItem> {
         self.list.peek().clone().unwrap_or_default()
     }
@@ -84,7 +98,7 @@ impl SubItemsState {
         list.set(Some(next));
         saving += 1;
         error.set(None);
-        spawn(async move {
+        self.spawn_here(async move {
             let result = save.await;
             saving -= 1;
             if let Err(err) = result {
@@ -145,7 +159,7 @@ impl SubItemsState {
         list.set(Some(self.without(id)));
         saving += 1;
         error.set(None);
-        spawn(async move {
+        self.spawn_here(async move {
             let result = api::work_items::promote_subitem(self.board, self.number, id).await;
             saving -= 1;
             match result {
