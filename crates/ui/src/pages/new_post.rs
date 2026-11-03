@@ -30,7 +30,7 @@ use crate::{
 #[component]
 pub fn NewPost(board: String, looking: String) -> Element {
     let start: Option<Uuid> = board.parse().ok();
-    // From "Post that you're looking for…" on Your matches.
+    // From `?looking=…`, comma-separated.
     let looking: Vec<String> =
         looking.split(',').map(str::trim).filter(|role| !role.is_empty()).map(str::to_owned).collect();
     rsx! {

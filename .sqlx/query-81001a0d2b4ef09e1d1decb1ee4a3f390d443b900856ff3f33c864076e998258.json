@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_interests (user_id, intent) VALUES ($1, $2)\n         ON CONFLICT (user_id) DO UPDATE SET intent = EXCLUDED.intent",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "81001a0d2b4ef09e1d1decb1ee4a3f390d443b900856ff3f33c864076e998258"
+}

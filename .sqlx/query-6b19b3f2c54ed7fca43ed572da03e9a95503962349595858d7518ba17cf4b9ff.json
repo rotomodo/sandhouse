@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT verified_only, same_school_only, max_gap_hours, min_hours\n         FROM user_match_profiles WHERE user_id = $1",
+  "query": "SELECT verified_only, same_school_only, max_gap_hours FROM user_match_profiles WHERE user_id = $1",
   "describe": {
     "columns": [
       {
@@ -17,11 +17,6 @@
         "ordinal": 2,
         "name": "max_gap_hours",
         "type_info": "Int2"
-      },
-      {
-        "ordinal": 3,
-        "name": "min_hours",
-        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -32,9 +27,8 @@
     "nullable": [
       false,
       false,
-      true,
       true
     ]
   },
-  "hash": "be80d84b7233e6d245fba9c146f728b94d0d3f15f4c44dc6806e532d34dca753"
+  "hash": "6b19b3f2c54ed7fca43ed572da03e9a95503962349595858d7518ba17cf4b9ff"
 }

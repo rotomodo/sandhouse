@@ -96,8 +96,7 @@ enum Route {
         #[route("/discover?:..query")]
         Feed { query: FeedQuery },
         // Write a post; `board` (an id) starts it about that board, and
-        // `looking` (roles, comma-separated) as looking for them (from
-        // "Post that you're looking for…" on Your matches).
+        // `looking` (comma-separated) as looking for those.
         #[route("/post?:board&:looking")]
         NewPost { board: String, looking: String },
         #[route("/p/:id")]
@@ -123,8 +122,8 @@ enum Route {
             #[route("/messages/requests")]
             Requests {},
             #[route("/messages/new/:handle?:about")]
-            // `about=partner` starts it with a partner request written
-            // from your match card (from "Ask to partner" on Your matches).
+            // `about=partner` starts it with a team-up request written
+            // from your profile (from "Ask to team up" on Find people).
             NewMessage { handle: String, about: String },
             #[route("/messages/:id")]
             Thread { id: Uuid },

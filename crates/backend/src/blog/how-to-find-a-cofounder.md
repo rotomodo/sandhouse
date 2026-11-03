@@ -25,7 +25,7 @@ There's no single best place. Most people find their cofounder through a mix of 
 | Startup and indie hacker communities | Builders who ship small products, often on the side | Show your work before you ask for a partner |
 | Hackathons | Seeing how someone works under a deadline | One weekend is a first look, not a full test |
 | Meetups and startup events | Local people in your field or city | Follow up within a few days or it fades |
-| [SandHouse](/discover) | Matching on what you bring and need, then a shared board to work in | Free; works best when your match card is complete |
+| [SandHouse](/discover) | Finding people by what they want to work on and are good at, then a shared board to work in | Free; works best when your profile says clearly what you want to build |
 
 ### Your own network and former coworkers
 
@@ -92,21 +92,21 @@ Some warning signs show up early. Take them seriously, even if you like the pers
 
 SandHouse is a free site, made by Rotomodo, where people find collaborators and then work together in a shared board. It covers both steps above: finding someone who fits, and trying a real project together.
 
-### Fill in your match card
+### Set up your profile
 
-When you [make an account](/signup), you fill in a short match card. Pick who you are (**Founder**, **Student**, **Builder or maker**, **Working professional** or **Between things**) and choose **Find a cofounder** as what you're here to do. Then choose up to three roles you **bring** and three you're **looking for**, such as Back-end engineering, Design, Product, Sales or Marketing. If yours isn't listed, pick **Other** and type it in. You also say how much time you can give, the stage you want to work on (from **Just an idea** to **Launched**), and what you want it to become.
+When you [make an account](/signup), choose **To find people to build with** when asked how you'll use SandHouse. Then pick who you are (**Founder**, **Student**, **Builder or maker**, **Working professional** or **Between things**), and answer two questions in your own words: **What do you want to work on?** and **What are you good at?** Be specific: "a budgeting app for students, looking for a technical cofounder" finds better people than "a startup".
 
-You show up in other people's matches once the first four screens are done. [Getting started](/docs/getting-started) walks through them.
+You show up in Find people once both are answered. [Getting started](/docs/getting-started) walks through it.
 
-### Check your matches
+### Look through Find people
 
-On [Discover](/discover), **Your matches** shows people who need what you bring and bring what you need, each with a note on why they're there. An exact match also lines up on hours, stage and time zone. When there aren't many exact matches, you also see people a little further out, people with close roles, and people into similar things.
+On [Discover](/discover), **Find people** lists everyone who's set up a profile, with what they want to work on and what they're good at. People whose answers are closest to yours come first, and you can search for a skill or an idea, like "back-end" or "fintech".
 
-**Ask to partner** starts a message with what you bring and what you're looking for, ready to edit before you send. Under **Settings → Matching** you can narrow matches by time zone and hours, or to verified students or people at your school. Students who sign up with a school .edu email and confirm it get a **✓ Verified student** badge.
+**Ask to team up** starts a message with what you want to work on and what you're good at, ready to edit before you send. Under **Settings → Find people** you can narrow the list by time zone, or to verified students or people at your school. Students who sign up with a school .edu email and confirm it get a **✓ Verified student** badge.
 
 ### Post that you're looking
 
-If nobody fits yet, **Post that you're looking for…** starts a post on Discover already asking for those roles. You can also click **Post**, pick the **Startup** kind, and describe your idea and who you're **Looking for**.
+If nobody fits yet, click **Post**, pick the **Startup** kind, and describe your idea and who you're **Looking for**. People browsing Discover will find it.
 
 ### Run your trial project in a board
 
@@ -128,4 +128,4 @@ There's no single right split. Base it on what each person brings, how much time
 
 ### Can students find a cofounder on SandHouse?
 
-Yes. Choose **Student** on your match card and add your school, graduation year and major. If your account uses your school's .edu email, your matches see a **✓ Verified student** badge, and you can filter your matches to verified students or people at your school.
+Yes. Choose **Student** on your profile and add your school, graduation year and major. If your account uses your school's .edu email, your card shows a **✓ Verified student** badge, and you can narrow Find people to verified students or people at your school.

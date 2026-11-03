@@ -15,7 +15,7 @@ The best place to find collaborators for a side project is wherever people pract
 | University clubs and labs | Research, student startups, people near you | Go to club meetings. Ask a lab's grad students or a professor which students might be interested. |
 | GitHub | Open source and developer tools | Make the repo easy to start on: a clear README, a few labelled starter issues, a way to reach you. |
 | Local meetups | People in your city who want to build things | Go more than once. People join projects from people they've met. |
-| SandHouse | Matching what you bring with what you need, then working in one place | Fill in your match card, check **Your matches**, and post your project on [Discover](/discover). |
+| SandHouse | Finding people by what they want to work on, then working in one place | Say what you want to work on and what you're good at, look through **Find people**, and post your project on [Discover](/discover). |
 
 Start where you already have some standing: a server you're active in takes your post more seriously than one you joined five minutes ago. With no standing anywhere, try a game jam or hackathon, where everyone is looking for a team.
 
@@ -89,13 +89,13 @@ Momentum in a new side project comes from small, visible wins and a steady rhyth
 
 SandHouse is a free site made by Rotomodo for finding people to work on projects with, then doing the work together. [Make an account](/signup) with your email or Google.
 
-### Fill in your match card
+### Set up your profile
 
-After you sign up, **Welcome to SandHouse** walks you through your match card: who you are (like **Student**, **Founder** or **Builder or maker**), what you're here to do, what you **bring** and what you're **looking for** (up to 3 roles each, like Design or Marketing), the time you can give, and the kinds of projects you're into. If your role isn't listed, pick **Other** and type it in. You show up in other people's matches once the first four screens are done.
+After you sign up, **Welcome to SandHouse** asks how you'll use it. Choose **To find people to build with**, say who you are (like **Student**, **Founder** or **Builder or maker**), then answer **What do you want to work on?** and **What are you good at?** in your own words. You show up in Find people once both are answered.
 
-### Look through your matches
+### Look through Find people
 
-On **Discover**, the **Show** switch opens **Your matches**: people who need what you bring and bring what you need, with why each one is there. Each match has **Ask to partner**, which starts a message with what you bring and what you're looking for, ready to edit, so it's a good place for the first-message template above. **Settings → Matching** narrows matches by time zone, time given, or only verified students (students whose account uses a confirmed **.edu** address show a **✓ Verified student** badge).
+On **Discover**, the **Show** switch opens **Find people**: everyone who's set up a profile, with what they want to work on and what they're good at, closest to your answers first. Each card has **Ask to team up**, which starts a message with what you want to work on and what you're good at, ready to edit, so it's a good place for the first-message template above. **Settings → Find people** narrows the list by time zone, your school, or only verified students (students whose account uses a confirmed **.edu** address show a **✓ Verified student** badge).
 
 ### Post your project
 

@@ -446,7 +446,7 @@ struct VerifyParams {
 
 /// The link in a verification email. Works signed in or out (it may be
 /// opened on another device). When it worked, it lands on `/welcome`, which
-/// says so and carries on with the match card (or signs them in first);
+/// says so and carries on with onboarding (or signs them in first);
 /// a dead link lands on the account page, where a new one can be sent.
 async fn verify(State(state): State<AppState>, Query(params): Query<VerifyParams>) -> Result<Redirect, ApiError> {
     let token = params.token.unwrap_or_default();

@@ -1,109 +1,84 @@
-# Matching
+# Find people
 
-How the match card, profile strength and Discover's **Your matches** view
-fit together, and what to touch to change them.
+How onboarding's first question, the Find people profile and Discover's
+**Find people** view fit together, and what to touch to change them.
 
 ## The pieces
 
 | What | Where |
 |---|---|
-| The card's values (roles, goals, hours, stage, ambition), related roles | `crates/models/src/matching/mod.rs` |
-| Profile strength: Incomplete → Basic → Match-ready → All-star, the next screen | `crates/models/src/matching/strength.rs` |
-| How two cards fit, and the "why you matched" lines | `crates/models/src/matching/fit.rs` |
-| Ranking: exact matches, then the looser sections | `crates/models/src/matching/ranking.rs` (tests in `ranking_tests.rs`) |
-| Table | `user_match_profiles` (`migrations/20261121000001_match_profiles.sql`) |
-| Queries: the card, strength, the pool, "N people are looking for…" (`seeking_you`, from the pool and `Fit::needs_mine`) | `crates/backend/src/db/match_profiles.rs` |
-| Server functions | `crates/api/src/matching.rs`, plus `skip_onboarding` in `crates/api/src/onboarding.rs` |
-| The five screens | `crates/ui/src/pages/welcome/` |
-| The Matches view, the gate and the Discover banner | `crates/ui/src/pages/feed/matches.rs` |
-| The Profile section's card and "Open to partner" | `crates/ui/src/pages/account/profile.rs` (`MatchCardPanel`) |
-| Filters (verified only, my school only, time zone, minimum hours) | `crates/models/src/matching/filters.rs`, Settings → Matching (`crates/ui/src/pages/account/matching.rs`) |
-| "Ask to partner" (a first message written from your card) | `crates/ui/src/pages/messages/new.rs` (`partner_request`, `?about=partner`) |
-| "Other" roles (typed in), "Did you mean…?" and how two write-ins match | `crates/models/src/matching/write_in.rs`, the screen in `crates/ui/src/pages/welcome/other_role.rs` |
-| "Post that you're looking for…" | `crates/ui/src/pages/new_post.rs` (`?looking=Marketing,Sales`) |
+| "How will you use SandHouse?" (`Intent`), the first screen's input | `crates/models/src/onboarding.rs` |
+| The profile (`MatchProfile`), its screens (`Step`), ready, the list's types | `crates/models/src/matching/mod.rs` |
+| Filters (verified only, my school only, time zone) | `crates/models/src/matching/filters.rs` |
+| Tables | `user_match_profiles`; the intent is `user_interests.intent` (migration `20261124000002`) |
+| Queries: the profile, filters, the badge, the list (`find_people`) | `crates/backend/src/db/match_profiles.rs` |
+| Queries: the intent, the first screen, the bio | `crates/backend/src/db/interests.rs` |
+| Server functions | `crates/api/src/onboarding.rs`, `crates/api/src/matching.rs`, `crates/api/src/people.rs` (the list) |
+| The welcome screens | `crates/ui/src/pages/welcome/` |
+| The Find people view and its cards | `crates/ui/src/pages/feed/people.rs` |
+| The "not in Find people yet" banner over posts | `crates/ui/src/pages/feed/banner.rs` |
+| The Profile section's panel | `crates/ui/src/pages/account/profile.rs` (`MatchCardPanel`) |
+| Settings → Find people (`/account/matching`) | `crates/ui/src/pages/account/matching.rs` |
+| "Ask to team up" (a first message written from your profile) | `crates/ui/src/pages/messages/new.rs` (`partner_request`, `?about=partner`) |
 
-## How a match is made
+The code still says "match" in places (`MatchProfile`, `user_match_profiles`,
+`/account/matching`): what people see says Find people and profile.
 
-1. **The pool** (`db::match_profiles::pool`): open to partners and
-   match-ready, minus the viewer, blocks either way, suspended accounts and
-   people without a username. Nearest to the viewer's profile vector first
-   (the same embeddings as Discover). Up to `POOL` people, ranked in memory,
-   which is fine while the site is small. Move the filters into SQL once
-   that stops being true.
-2. **Exact** (`Fit::mutual` and `Fit::in_range`): they bring a role I'm
-   looking for, I bring one they're looking for, and hours (within one
-   step, or at least my minimum), stage and time zone (within 4 hours, or
-   my own range) line up. Someone not looking
-   for a role (here to meet people in their field) is matched on what they
-   bring themselves, one way.
-   A role typed in under **Other** (`brings_other`, `seeks_other`)
-   counts the same way when it shares a word with the other person's
-   ("video editing" and "video editor", `write_in::overlaps`), but scores
-   half a listed role, so it ranks below them.
-3. **Fewer than `FEW` exact matches** adds labelled sections, in this
-   order, each person in only one: further out (fits both ways, hours,
-   stage or time zone don't), close roles (`Skill::related`), one way
-   (bring what I need, don't need me), same subject at other schools, and
-   similar (the rest, nearest first). Empty sections are left out, so the
-   page is only blank when nobody is in the pool at all.
+## Onboarding
 
-## Other
+The first `/welcome` screen asks for a username (when there's none) and
+how they'll use SandHouse. Saving it marks onboarding done, whatever the
+answer:
 
-Both role questions end with an **Other** chip. It opens a box that must
-be filled in before the screen can continue (an empty one is a
-"Type the role…" error, not a silent drop), takes one of the 3 slots, and
-holds up to 40 characters. Typing something that's really a listed role
-("UI/UX", "SEO", "iOS") offers **Use Design** and the like
-(`write_in::suggest`), which swaps it for the listed role so it matches
-exactly. What someone brings, write-in included, also goes into the
-profile's embedding, so people with related roles show under "Into
-similar things" even without a shared word.
+- **For my own work** and **With a group I already have** go to New board.
+- **Just looking around** goes to Discover.
+- **To find people to build with** goes on to the profile: who you are,
+  then "What do you want to work on?" and "What are you good at?" in their
+  own words, then an optional bio.
 
-To promote a common write-in to a listed role: add it to `Skill`, move
-the people over in a migration (`brings = brings || 'video'`, clear
-`brings_other`), and drop its words from `write_in::MEANS` if they're
-there.
+Only people who said they're here to find people are nudged to finish
+(`MyProfile::unfinished`): the banner over posts and the Profile panel.
+Anyone can still set up a profile from Find people.
 
-```sql
-SELECT lower(brings_other), count(*) FROM user_match_profiles
-WHERE brings_other <> '' GROUP BY 1 ORDER BY 2 DESC LIMIT 20;
-```
+## Who's listed
+
+Someone is in Find people when their profile is ready (`MatchProfile::is_ready`:
+who they are, and both answers) and **Show me in Find people** is on
+(`open_to_partner`). The database has the same rule as `match_card_ready`;
+`tests/db/match_profiles.rs` (`the_database_and_rust_agree_on_ready`) fails
+if they drift, so change both together, the SQL one in a new migration.
+
+The list (`db::match_profiles::find_people`) leaves out the viewer, blocks
+either way, suspended accounts and people without a username, then the
+viewer's filters, then the kind and search. It's ranked nearest to the
+viewer's profile vector (or the search's), the newest first when there's
+nothing to rank by. Signed-out visitors see it too.
+
+## Ranking by meaning
+
+There are no role lists to match on. Both answers and the major go into the
+person's profile vector (`embed::text::card`), next to their bio,
+interests and open posts, so ranking is by what people wrote. The same
+vector ranks a post's "people for this post". Changing that text changes
+people's vectors; see the note at the top of `embed/text.rs`. Saving a
+profile queues them for embedding (a trigger on `user_match_profiles`).
 
 ## Filters
 
-Two kinds (`MatchFilters`). **Only verified students** and **only my
-school** leave people out of every section. **Time zones** and **time
-they can give** only decide what's exact, so people outside them still
-show under "a little further out", with the reason ("Can give 5–10 hours
-a week"). That keeps a filter from emptying the page.
+`MatchFilters`, set under Settings → Find people. Each one leaves people
+out of the list: **only verified students**, **only my school** (needs the
+viewer's school), and **time zones** (within N hours of the viewer; people
+whose time zone isn't known yet stay in). The time zone comes from the
+browser on `/welcome`, never asked.
 
 **Verified student** means a confirmed email whose domain ends in `.edu`
-and a card that says Student. The check is SQL, in
-`db::match_profiles::verified_student` and the pool query.
+and a profile that says Student. The check is SQL, in
+`db::match_profiles::verified_student` and the list query.
 
 ## Email
 
-Matching sends no email: no alerts, reminders or nudges to finish a card.
-
-## Changing it
-
-- **A new role, goal or other value:** one line in its `slug_enum!` and
-  the matching `CHECK` in a new migration (they're `TEXT`, not Postgres
-  enums, so no `ALTER TYPE`). For a role, give it `related()` roles too.
-  A value dropped from an enum is skipped when read (`from_slugs`), not an
-  error.
-- **What counts as match-ready:** `MatchProfile::is_match_ready` (each
-  screen's rule is `Step::answered_by`) in Rust, and the database function
-  `match_card_ready` (migration `20261121000005`), which the pool uses. Change both together, in a new migration for the SQL
-  one; `tests/db/match_profiles.rs` (`the_pool_and_rust_agree_on_match_ready`)
-  fails if they drift. `/welcome`'s Continue needs each screen answered;
-  Skip is the way past one.
-- **Part of the card goes into the profile's embedding**
-  (`embed::text::card`): what they bring and study, not what they seek.
-  The same vector ranks Discover People and a post's "people for this
-  post", which look for who someone *is*; "Looking for: Marketing" would
-  make a person look like a marketer. Changing that text changes people's
-  vectors; see the note at the top of `embed/text.rs`.
+Find people sends no email: no alerts, reminders or nudges to finish a
+profile.
 
 ## Not built yet
 
@@ -112,6 +87,6 @@ Matching sends no email: no alerts, reminders or nudges to finish a card.
 - Picking the school from a list, or from the .edu domain, rather than
   typing it.
 - Partner requests as their own thing (accept or decline). For now "Ask to
-  partner" is a first message like any other, so it lands in Requests for
+  team up" is a first message like any other, so it lands in Requests for
   people who aren't friends.
-- Moving the ranking into SQL, once the pool outgrows `POOL`.
+- Paging past the first `PEOPLE_PAGE` people.

@@ -111,7 +111,7 @@
   .token-row { flex-direction: column; }
 }
 
-/* The match card panel on Profile (ui::pages::account::profile). */
+/* The Find people panel on Profile (ui::pages::account::profile). */
 .match-panel { margin: 0 0 20px; }
 .match-panel-incomplete { border-color: var(--accent); }
 .match-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
