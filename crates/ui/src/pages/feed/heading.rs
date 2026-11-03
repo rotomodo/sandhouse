@@ -112,19 +112,10 @@ pub(super) fn heading(query: &FeedQuery) -> Heading {
         (FeedView::People, None) => Heading {
             title: "Find people to collaborate with · SandHouse".to_owned(),
             h1: "Find people to collaborate with".to_owned(),
-            intro: "People on SandHouse and what they're into. Message them, ask them to be friends, or invite them to a board."
+            intro: "People on SandHouse looking for others to build with, and what they want to work on. Message them, or ask to team up."
                 .to_owned(),
             description: "People on SandHouse looking for others to build things with: passion projects, research, startups, games and apps."
                 .to_owned(),
-            share: None,
-        },
-        // Yours alone, so never indexed (see `Feed`); the kind and search
-        // don't narrow it.
-        (FeedView::Matches, _) => Heading {
-            title: "Your matches · SandHouse".to_owned(),
-            h1: "Your matches".to_owned(),
-            intro: "People who need what you bring, and bring what you need.".to_owned(),
-            description: DESCRIPTION.to_owned(),
             share: None,
         },
         (FeedView::People, Some(words)) => Heading {

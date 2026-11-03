@@ -1,181 +1,188 @@
-//! `db::match_profiles`: match cards, and who's in the Matches pool.
+//! `db::match_profiles`: Find people profiles, and who the Find people
+//! list shows, filtered, and where you stand with them.
 
-use backend::db;
-use models::{
-    matching::{Ambition, Goal, Hours, MatchProfile, Member, Skill, Stage, strength::Level},
-    onboarding::OnboardingInput,
+use backend::db::{
+    self, blocks, friends,
+    match_profiles::{self, FindFilter},
 };
-use sqlx::PgPool;
+use models::{
+    friend::Friendship,
+    matching::{Listed, MatchProfile, Member},
+    post::PostKind,
+};
+use sqlx::{PgPool, types::Uuid};
 
-use crate::user;
+use crate::{post, user, without_username};
 
-fn ready(brings: &[Skill], seeks: &[Skill]) -> MatchProfile {
+const MODEL: &str = "test-model";
+
+fn ready(works_on: &str, good_at: &str) -> MatchProfile {
     MatchProfile {
         member: Some(Member::Student),
         school: "UMich".into(),
         major: "Business".into(),
         grad_year: Some(2027),
-        goals: vec![Goal::FindCofounder],
-        brings: brings.to_vec(),
-        seeks: seeks.to_vec(),
-        hours: Some(Hours::From5To10),
-        stage: Some(Stage::Idea),
-        ambition: Some(Ambition::Venture),
+        works_on: works_on.into(),
+        good_at: good_at.into(),
         utc_offset: Some(-300),
         open_to_partner: true,
-        ..Default::default()
     }
 }
 
-#[sqlx::test]
-async fn a_card_round_trips_and_starts_empty(pool: PgPool) {
-    let maya = user(&pool, "maya").await;
-    assert_eq!(db::match_profiles::get(&pool, maya.id).await.unwrap(), MatchProfile::default());
+async fn listed_as(pool: &PgPool, viewer: Option<Uuid>, filter: &FindFilter<'_>) -> Vec<Listed> {
+    match_profiles::find_people(pool, MODEL, viewer, None, filter, 50).await.unwrap()
+}
 
-    let card = ready(&[Skill::Design], &[Skill::Marketing]);
-    db::match_profiles::save(&pool, maya.id, &card).await.unwrap();
-    assert_eq!(db::match_profiles::get(&pool, maya.id).await.unwrap(), card);
+fn names(listed: &[Listed]) -> Vec<&str> {
+    listed.iter().map(|l| l.person.user.display_name()).collect()
+}
+
+#[sqlx::test]
+async fn a_profile_round_trips_and_starts_empty(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    assert_eq!(match_profiles::get(&pool, maya.id).await.unwrap(), MatchProfile::default());
+
+    let card = ready("A climate app", "Design");
+    match_profiles::save(&pool, maya.id, &card).await.unwrap();
+    assert_eq!(match_profiles::get(&pool, maya.id).await.unwrap(), card);
 
     // Saving again replaces it whole.
-    let changed = MatchProfile { seeks: vec![Skill::Sales], open_to_partner: false, ..card };
-    db::match_profiles::save(&pool, maya.id, &changed).await.unwrap();
-    assert_eq!(db::match_profiles::get(&pool, maya.id).await.unwrap(), changed);
+    let changed = MatchProfile { good_at: "Sales".into(), open_to_partner: false, ..card };
+    match_profiles::save(&pool, maya.id, &changed).await.unwrap();
+    assert_eq!(match_profiles::get(&pool, maya.id).await.unwrap(), changed);
+
+    let long = MatchProfile { works_on: "x".repeat(MatchProfile::MAX_ANSWER + 1), ..changed };
+    assert!(match_profiles::save(&pool, maya.id, &long).await.is_err(), "the database has the limit too");
 }
 
 #[sqlx::test]
-async fn strength_counts_interests_and_links(pool: PgPool) {
-    let maya = user(&pool, "maya").await;
-    let (_, strength) = db::match_profiles::strength(&pool, maya.id).await.unwrap();
-    assert_eq!(strength.level, Level::Incomplete);
-
-    db::match_profiles::save(&pool, maya.id, &ready(&[Skill::Design], &[Skill::Marketing])).await.unwrap();
-    let (_, strength) = db::match_profiles::strength(&pool, maya.id).await.unwrap();
-    assert_eq!(strength.level, Level::MatchReady);
-
-    let input = OnboardingInput { tags: vec!["Climate".into()], ..Default::default() };
-    db::interests::finish_onboarding(&pool, maya.id, &input).await.unwrap();
-    let extras = db::match_profiles::extras(&pool, maya.id).await.unwrap();
-    assert!(extras.has_interests);
-    assert!(!extras.has_links);
-}
-
-#[sqlx::test]
-async fn the_pool_leaves_out_the_viewer_blocked_closed_and_unfinished(pool: PgPool) {
+async fn the_list_is_finished_profiles_only_with_where_you_stand(pool: PgPool) {
     let me = user(&pool, "me").await;
-    let fits = user(&pool, "fits").await;
-    let closed = user(&pool, "closed").await;
+    let jonah = user(&pool, "jonah").await;
+    let ines = user(&pool, "ines").await;
+    let hidden = user(&pool, "hidden").await;
     let unfinished = user(&pool, "unfinished").await;
     let blocked = user(&pool, "blocked").await;
-    let card = ready(&[Skill::Marketing], &[Skill::Design]);
-    for who in [&me, &fits, &blocked] {
-        db::match_profiles::save(&pool, who.id, &card).await.unwrap();
+    user(&pool, "no_profile").await;
+    let nameless = without_username(&pool, "nameless@test.invalid").await;
+    for who in [&me, &jonah, &ines, &blocked] {
+        match_profiles::save(&pool, who.id, &ready("A game", "Pixel art")).await.unwrap();
     }
-    db::match_profiles::save(&pool, closed.id, &MatchProfile { open_to_partner: false, ..card.clone() }).await.unwrap();
-    db::match_profiles::save(&pool, unfinished.id, &MatchProfile { hours: None, ..card.clone() }).await.unwrap();
-    db::blocks::block(&pool, me.id, blocked.id).await.unwrap();
+    match_profiles::save(&pool, nameless.id, &ready("A game", "Pixel art")).await.unwrap();
+    match_profiles::save(&pool, hidden.id, &MatchProfile { open_to_partner: false, ..ready("A game", "Art") }).await.unwrap();
+    match_profiles::save(&pool, unfinished.id, &ready("A game", "")).await.unwrap();
+    blocks::block(&pool, blocked.id, me.id).await.unwrap();
+    friends::request(&pool, me.id, jonah.id).await.unwrap();
+    friends::request(&pool, ines.id, me.id).await.unwrap();
 
-    let candidates = db::match_profiles::pool(&pool, "model", me.id, None, 50).await.unwrap();
-    let names: Vec<&str> = candidates.iter().map(|c| c.person.user.display_name()).collect();
-    assert_eq!(names, ["fits"]);
-    assert_eq!(candidates[0].card, card);
+    let shown = listed_as(&pool, Some(me.id), &FindFilter::default()).await;
+    let who: Vec<_> = shown.iter().map(|l| (l.person.user.display_name(), l.person.friendship)).collect();
+    assert_eq!(who, [("ines", Friendship::Incoming), ("jonah", Friendship::Requested)], "newest first");
+    assert_eq!(shown[0].card, ready("A game", "Pixel art"));
+
+    // Signed out: everyone listed, no standing.
+    let shown = listed_as(&pool, None, &FindFilter::default()).await;
+    assert_eq!(names(&shown), ["blocked", "ines", "jonah", "me"]);
+    assert!(shown.iter().all(|l| l.person.friendship == Friendship::None));
 }
 
 #[sqlx::test]
-async fn seeking_you_counts_who_needs_what_you_bring(pool: PgPool) {
+async fn search_and_kind_narrow_it(pool: PgPool) {
     let me = user(&pool, "me").await;
-    let wants_design = user(&pool, "wants").await;
-    let wants_sales = user(&pool, "other").await;
-    let wants_editor = user(&pool, "typed").await;
-    let blocker = user(&pool, "blocker").await;
-    db::match_profiles::save(&pool, wants_design.id, &ready(&[Skill::Marketing], &[Skill::Design])).await.unwrap();
-    db::match_profiles::save(&pool, wants_sales.id, &ready(&[Skill::Marketing], &[Skill::Sales])).await.unwrap();
-    let typed = MatchProfile { seeks: vec![], seeks_other: "a video editor".into(), ..ready(&[Skill::Marketing], &[]) };
-    db::match_profiles::save(&pool, wants_editor.id, &typed).await.unwrap();
-    db::match_profiles::save(&pool, blocker.id, &ready(&[Skill::Marketing], &[Skill::Design])).await.unwrap();
-    db::blocks::block(&pool, blocker.id, me.id).await.unwrap();
+    let jonah = user(&pool, "jonah").await;
+    let ines = user(&pool, "ines_rides").await;
+    match_profiles::save(&pool, jonah.id, &ready("Soil science", "Lab work")).await.unwrap();
+    match_profiles::save(&pool, ines.id, &ready("A night train map, 100% open data", "Cycling")).await.unwrap();
+    post(&pool, jonah.id, PostKind::Research, "Soil microbes").await;
+    sqlx::query("INSERT INTO user_interests (user_id, kinds, tags) VALUES ($1, '{travel}', '{Touring}')")
+        .bind(ines.id)
+        .execute(&pool)
+        .await
+        .unwrap();
 
-    let card = MatchProfile { brings: vec![Skill::Design, Skill::Product], brings_other: "Video editing".into(), ..Default::default() };
-    // Design, and the typed-in role; not Sales, and not someone who blocked me.
-    assert_eq!(db::match_profiles::seeking_you(&pool, me.id, &card).await.unwrap(), 2);
-    assert_eq!(db::match_profiles::seeking_you(&pool, me.id, &MatchProfile::default()).await.unwrap(), 0);
+    let find = |kind: Option<PostKind>, text: Option<&'static str>| {
+        let pool = pool.clone();
+        async move {
+            let filter = FindFilter { kind, text, ..Default::default() };
+            names(&listed_as(&pool, Some(me.id), &filter).await).into_iter().map(str::to_owned).collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(find(Some(PostKind::Research), None).await, ["jonah"]);
+    assert_eq!(find(Some(PostKind::Travel), None).await, ["ines_rides"]);
+    assert_eq!(find(None, Some("night train")).await, ["ines_rides"], "what they want to work on");
+    assert_eq!(find(None, Some("lab")).await, ["jonah"], "what they're good at");
+    assert_eq!(find(None, Some("touring")).await, ["ines_rides"], "a tag");
+    assert_eq!(find(None, Some("JON")).await, ["jonah"]);
+    // LIKE's wildcards are taken as they're typed.
+    assert_eq!(find(None, Some("100%")).await, ["ines_rides"]);
+    assert_eq!(find(None, Some("_")).await, ["ines_rides"]);
+
+    let shown = listed_as(&pool, Some(me.id), &FindFilter::default()).await;
+    assert_eq!(shown.iter().find(|l| l.person.user.id == jonah.id).unwrap().person.open_posts, 1);
 }
 
 #[sqlx::test]
-async fn the_most_sought_roles_count_people_open_to_partners(pool: PgPool) {
-    let cards = [
-        ("anna", ready(&[Skill::Marketing], &[Skill::Design])),
-        ("bram", ready(&[Skill::Sales], &[Skill::Design, Skill::Backend])),
-        ("cleo", ready(&[Skill::Design], &[Skill::Backend])),
-        ("closed", MatchProfile { open_to_partner: false, ..ready(&[Skill::Design], &[Skill::Sales]) }),
-    ];
-    for (name, card) in &cards {
-        let who = user(&pool, name).await;
-        db::match_profiles::save(&pool, who.id, card).await.unwrap();
-    }
-    let sought = db::match_profiles::most_sought(&pool, 3).await.unwrap();
-    assert_eq!(sought, [(Skill::Backend, 2), (Skill::Design, 2)], "ties by slug; nobody closed counted");
-    assert_eq!(db::match_profiles::most_sought(&pool, 1).await.unwrap().len(), 1);
-}
-
-/// The database's `match_card_ready` and Rust's `is_match_ready` are the
-/// same rule: the pool includes exactly the cards Rust calls match-ready.
-#[sqlx::test]
-async fn the_pool_and_rust_agree_on_match_ready(pool: PgPool) {
+async fn the_viewers_filters_leave_people_out(pool: PgPool) {
     let me = user(&pool, "me").await;
-    let base = ready(&[Skill::Design], &[Skill::Marketing]);
+    let near = user(&pool, "near").await;
+    let far = user(&pool, "far").await;
+    let elsewhere = user(&pool, "elsewhere").await;
+    let unknown = user(&pool, "unknown").await;
+    match_profiles::save(&pool, near.id, &ready("A game", "Art")).await.unwrap();
+    match_profiles::save(&pool, far.id, &MatchProfile { utc_offset: Some(480), ..ready("A game", "Art") }).await.unwrap();
+    let other_school = MatchProfile { school: "UCLA".into(), utc_offset: Some(-420), ..ready("A game", "Art") };
+    match_profiles::save(&pool, elsewhere.id, &other_school).await.unwrap();
+    match_profiles::save(&pool, unknown.id, &MatchProfile { utc_offset: None, ..ready("A game", "Art") }).await.unwrap();
+
+    let within = |hours| FindFilter {
+        mine: models::matching::filters::MatchFilters { max_gap_hours: Some(hours), ..Default::default() },
+        my_offset: Some(-300),
+        ..Default::default()
+    };
+    assert_eq!(names(&listed_as(&pool, Some(me.id), &within(0)).await), ["unknown", "near"], "an unknown zone isn't left out");
+    assert_eq!(names(&listed_as(&pool, Some(me.id), &within(2)).await), ["unknown", "elsewhere", "near"]);
+
+    let school = FindFilter {
+        mine: models::matching::filters::MatchFilters { same_school_only: true, ..Default::default() },
+        my_school: "umich",
+        ..Default::default()
+    };
+    assert_eq!(names(&listed_as(&pool, Some(me.id), &school).await), ["unknown", "far", "near"]);
+
+    // Nobody here has a confirmed .edu email.
+    let verified = FindFilter {
+        mine: models::matching::filters::MatchFilters { verified_only: true, ..Default::default() },
+        ..Default::default()
+    };
+    assert!(listed_as(&pool, Some(me.id), &verified).await.is_empty());
+}
+
+/// The database's `match_card_ready` and Rust's `is_ready` are the same
+/// rule: listed are exactly the profiles Rust calls ready.
+#[sqlx::test]
+async fn the_database_and_rust_agree_on_ready(pool: PgPool) {
+    let base = ready("A game", "Art");
     let cards = [
         base.clone(),
-        MatchProfile { brings: vec![], brings_other: "Hardware".into(), ..base.clone() },
-        MatchProfile { brings: vec![], ..base.clone() },
-        MatchProfile { seeks: vec![], ..base.clone() },
-        MatchProfile { seeks: vec![], goals: vec![Goal::MeetPeople], ..base.clone() },
-        MatchProfile { seeks: vec![], seeks_other: "Legal".into(), ..base.clone() },
-        MatchProfile { goals: vec![], ..base.clone() },
+        MatchProfile { member: Some(Member::Founder), school: String::new(), grad_year: None, ..base.clone() },
         MatchProfile { member: None, ..base.clone() },
-        MatchProfile { hours: None, ..base.clone() },
-        MatchProfile { stage: None, ..base.clone() },
-        MatchProfile { ambition: None, ..base.clone() },
+        MatchProfile { works_on: String::new(), ..base.clone() },
+        MatchProfile { good_at: String::new(), ..base.clone() },
     ];
-    let mut expected = Vec::new();
     for (i, card) in cards.iter().enumerate() {
         let who = user(&pool, &format!("p{i}")).await;
-        db::match_profiles::save(&pool, who.id, card).await.unwrap();
-        if card.is_match_ready() {
-            expected.push(who.id);
-        }
+        match_profiles::save(&pool, who.id, card).await.unwrap();
+        assert_eq!(match_profiles::listed(&pool, who.id).await.unwrap(), card.is_ready(), "{card:?}");
     }
-    let mut got: Vec<_> = db::match_profiles::pool(&pool, "", me.id, None, 100).await.unwrap().iter().map(|c| c.person.user.id).collect();
-    got.sort();
-    expected.sort();
-    assert_eq!(got, expected);
-    assert_eq!(expected.len(), 4, "the full card, typed-in brings, typed-in seeks, and meeting people without seeks");
+    assert_eq!(cards.iter().filter(|card| card.is_ready()).count(), 2);
 }
 
 #[sqlx::test]
-async fn skipping_keeps_what_was_picked(pool: PgPool) {
+async fn the_answers_reach_the_embedding_worker(pool: PgPool) {
     let maya = user(&pool, "maya").await;
-    let input = OnboardingInput { tags: vec!["Rust".into()], ..Default::default() };
-    db::interests::finish_onboarding(&pool, maya.id, &input).await.unwrap();
-    db::interests::skip_onboarding(&pool, maya.id).await.unwrap();
-    assert!(db::interests::onboarded(&pool, maya.id).await.unwrap());
-    assert_eq!(db::interests::get(&pool, maya.id).await.unwrap().1, ["Rust"]);
-}
-
-#[sqlx::test]
-async fn typed_in_roles_save_and_count_toward_the_limit(pool: PgPool) {
-    let maya = user(&pool, "maya").await;
-    let leo = user(&pool, "leo").await;
-    let card = MatchProfile { seeks_other: "Video editing".into(), ..ready(&[Skill::Design], &[]) };
-    db::match_profiles::save(&pool, maya.id, &card).await.unwrap();
-    assert_eq!(db::match_profiles::get(&pool, maya.id).await.unwrap(), card);
-
-    // Someone who only brings a typed-in role is still in the pool.
-    let editor = MatchProfile { brings_other: "Video editor".into(), ..ready(&[], &[Skill::Design]) };
-    db::match_profiles::save(&pool, leo.id, &editor).await.unwrap();
-    let matches = db::match_profiles::matches_for(&pool, "model", maya.id).await.unwrap().unwrap();
-    assert_eq!(matches.exact.len(), 1);
-    assert_eq!(matches.exact[0].card.brings_other, "Video editor");
-
-    let four = MatchProfile { brings_other: "Legal".into(), ..ready(&[Skill::Design, Skill::Ops, Skill::Sales], &[]) };
-    assert!(db::match_profiles::save(&pool, maya.id, &four).await.is_err(), "the database counts Other too");
+    match_profiles::save(&pool, maya.id, &ready("A climate app", "Design")).await.unwrap();
+    let ids = db::embeddings::stale_users(&pool, MODEL, 10).await.unwrap();
+    assert_eq!(ids, [maya.id]);
+    let stale = db::embeddings::user_sources(&pool, MODEL, &ids).await.unwrap();
+    assert_eq!((stale[0].works_on.as_str(), stale[0].good_at.as_str()), ("A climate app", "Design"));
 }

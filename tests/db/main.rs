@@ -44,7 +44,6 @@ mod meetings;
 mod oauth;
 mod page_visibility;
 mod pages;
-mod people;
 mod password_resets;
 mod posts;
 mod presentations;

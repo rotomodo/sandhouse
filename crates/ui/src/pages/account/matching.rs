@@ -1,46 +1,76 @@
-//! The Matching section (`/account/matching`): whether you're open to
-//! partners, who you want in your matches (`MatchFilters`), the Verified
-//! student badge, and the way back to your match card's answers.
+//! The Find people section (`/account/matching`): how you said you'd use
+//! SandHouse, whether you're shown in Find people, who you want to see
+//! there (`MatchFilters`), the Verified student badge, and the way back to
+//! your profile's answers.
 
 use dioxus::prelude::*;
 
-use models::matching::{Hours, MatchProfile, Member, filters::MatchFilters};
+use models::{
+    matching::{Member, MyProfile, filters::MatchFilters},
+    onboarding::Intent,
+};
 use crate::{
     Route,
-    components::{ErrorLine, LoadError, Loading, StrengthBar, use_mutation},
+    components::{ErrorLine, LoadError, Loading, use_mutation},
     error_text,
 };
 
 #[component]
 pub fn MatchSettings() -> Element {
     let loaded = use_resource(|| async {
-        let card = api::matching::my_match_card().await.map_err(|err| error_text(&err))?;
+        let mine = api::matching::my_match_card().await.map_err(|err| error_text(&err))?;
         let filters = api::matching::my_match_filters().await.map_err(|err| error_text(&err))?;
-        Ok::<_, String>((card, filters))
+        Ok::<_, String>((mine, filters))
     });
     let body = match &*loaded.read() {
         None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "load your match settings", err } },
+        Some(Err(err)) => rsx! { LoadError { what: "load your Find people settings", err } },
         Some(Ok((None, _))) => rsx! {},
-        Some(Ok((Some((card, strength)), (filters, verified)))) => rsx! {
-            StrengthBar { strength: strength.clone() }
+        Some(Ok((Some(mine), (filters, verified)))) => rsx! {
+            IntentForm { intent: mine.intent }
             Link { class: "button button-ghost", to: Route::Welcome { notice: String::new() },
-                if strength.next.is_some() { "Finish match signup" } else { "Change your answers" }
+                if mine.card.is_ready() { "Change your answers" } else { "Set up your profile" }
             }
-            MatchForm { card: card.clone(), filters: *filters, verified: *verified }
+            MatchForm { mine: mine.clone(), filters: *filters, verified: *verified }
         },
     };
     rsx! {
         header { class: "account-section-head",
-            h1 { "Matching" }
-            p { "Who you want in Your matches on Discover, and whether you're in other people's." }
+            h1 { "Find people" }
+            p { "Whether you're in Find people on Discover, and who you want to see there." }
         }
         section { class: "card match-settings", {body} }
     }
 }
 
+/// "How will you use SandHouse?", the welcome page's first question. Only
+/// people here to find others are reminded to finish their profile.
 #[component]
-fn MatchForm(card: MatchProfile, filters: MatchFilters, verified: bool) -> Element {
+fn IntentForm(intent: Option<Intent>) -> Element {
+    let mut picked = use_signal(|| intent);
+    let save = use_mutation();
+    rsx! {
+        label { r#for: "match-intent", "I use SandHouse…" }
+        select { id: "match-intent", disabled: save.busy(),
+            onchange: move |evt| {
+                if let Some(intent) = Intent::from_slug(&evt.value()) {
+                    save.run(api::matching::set_intent(intent), move |_| picked.set(Some(intent)));
+                }
+            },
+            if picked().is_none() {
+                option { value: "", selected: true, disabled: true, "Pick one" }
+            }
+            for value in Intent::ALL {
+                option { value: "{value.slug()}", selected: picked() == Some(value), {value.label()} }
+            }
+        }
+        ErrorLine { error: save.error() }
+    }
+}
+
+#[component]
+fn MatchForm(mine: MyProfile, filters: MatchFilters, verified: bool) -> Element {
+    let card = mine.card;
     let mut open = use_signal(|| card.open_to_partner);
     let mut draft = use_signal(|| filters);
     let mut saved = use_signal(|| false);
@@ -65,11 +95,16 @@ fn MatchForm(card: MatchProfile, filters: MatchFilters, verified: bool) -> Eleme
         form { class: "form match-settings-form", onsubmit: submit,
             label { class: "match-check",
                 input { r#type: "checkbox", checked: open(), onchange: move |evt| open.set(evt.checked()) }
-                span { strong { "Open to partner" } " Show me in other people's matches." }
+                span {
+                    strong { "Show me in Find people" }
+                    if !card.is_ready() {
+                        " (once your profile is set up)"
+                    }
+                }
             }
 
             h2 { "Who you want to see" }
-            p { class: "form-hint", "These narrow your exact matches. People outside your hours and time zone still show further down, under \"A good fit, a little further out\"." }
+            p { class: "form-hint", "These leave people out of your Find people list." }
             label { class: "match-check",
                 input { r#type: "checkbox", checked: current.verified_only,
                     onchange: move |evt| draft.write().verified_only = evt.checked(),
@@ -81,31 +116,23 @@ fn MatchForm(card: MatchProfile, filters: MatchFilters, verified: bool) -> Eleme
                     onchange: move |evt| draft.write().same_school_only = evt.checked(),
                 }
                 span {
-                    if has_school { "Only people at {school}" } else { "Only people at my school (add your school to your match card first)" }
+                    if has_school { "Only people at {school}" } else { "Only people at my school (add your school to your profile first)" }
                 }
             }
             label { r#for: "match-gap", "Time zones" }
             select { id: "match-gap",
                 onchange: move |evt| draft.write().max_gap_hours = evt.value().parse().ok(),
-                option { value: "", selected: current.max_gap_hours.is_none(), "Within 4 hours of me (the default)" }
+                option { value: "", selected: current.max_gap_hours.is_none(), "Any time zone" }
                 for gap in MatchFilters::GAPS {
                     option { value: "{gap}", selected: current.max_gap_hours == Some(gap),
                         if gap == 0 { "My time zone only" } else { "Within {gap} hours of me" }
                     }
                 }
             }
-            label { r#for: "match-hours", "Time they can give" }
-            select { id: "match-hours",
-                onchange: move |evt| draft.write().min_hours = Hours::from_slug(&evt.value()),
-                option { value: "", selected: current.min_hours.is_none(), "About what I can give (the default)" }
-                for hours in Hours::ALL {
-                    option { value: "{hours.slug()}", selected: current.min_hours == Some(hours), "At least {hours.label().to_lowercase()}" }
-                }
-            }
 
             h2 { "Verified student" }
             if verified {
-                p { class: "match-verified", "✓ You're a verified student. Your matches see the badge." }
+                p { class: "match-verified", "✓ You're a verified student. People see the badge on your card." }
             } else if student {
                 p { class: "form-hint", "Change your email to your school's .edu address under " Link { to: Route::AccountInfo { notice: String::new() }, "Account" } " and confirm it, and you'll get a Verified student badge." }
             } else {

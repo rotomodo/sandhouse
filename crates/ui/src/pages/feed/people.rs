@@ -1,6 +1,8 @@
-//! Discover's People view (`?view=people`): people nearest you, as cards,
-//! each with a ⋯ menu to message them, ask them to be friends, or invite
-//! them onto a board of yours (`api::people::discover_people`).
+//! Discover's Find people view (`?view=people`): everyone who's here to
+//! find people to build with and has said what they want to work on,
+//! nearest you first (`api::people::find_people`). Each card has a ⋯ menu
+//! to message them, ask them to be friends, or invite them onto a board of
+//! yours, and Ask to team up.
 
 use dioxus::prelude::*;
 
@@ -8,8 +10,7 @@ use super::FeedQuery;
 use models::{
     friend::Friendship,
     inbox::Invited,
-    matching::fit::Reason,
-    person::{People, Person},
+    matching::{FindPeople, Listed, You},
 };
 use crate::{
     Route,
@@ -29,57 +30,93 @@ pub(super) fn PeopleList(query: FeedQuery) -> Element {
             let query = query.clone();
             async move {
                 let text = Some(query.text.trim().to_owned()).filter(|text| !text.is_empty());
-                api::people::discover_people(query.kind, text).await.map_err(|err| error_text(&err))
+                api::people::find_people(query.kind, text).await.map_err(|err| error_text(&err))
             }
         })?
     };
     let signed_in = use_my_boards().boards.read().is_some();
 
-    let People { people, ranked } = match &*loaded.read() {
+    let FindPeople { people, ranked, filtered, you } = match &*loaded.read() {
         None => return rsx! { Loading {} },
         Some(Err(err)) => return rsx! { LoadError { what: "load people", err } },
-        Some(Ok(people)) => people.clone(),
+        Some(Ok(found)) => found.clone(),
     };
-    if people.is_empty() {
-        return rsx! {
+
+    rsx! {
+        YouNote { you }
+        if filtered {
+            p { class: "people-note",
+                "Your filters are on. "
+                Link { to: Route::MatchSettings {}, "Change them" }
+            }
+        }
+        if people.is_empty() {
             div { class: "feed-empty",
-                p { if query.is_filtered() { "No one matches that yet." } else { "No one here yet." } }
+                p {
+                    if query.is_filtered() || filtered {
+                        "No one matches that yet."
+                    } else {
+                        "No one has set up a profile yet."
+                    }
+                }
                 if query.is_filtered() {
                     Link { to: Route::Feed { query: FeedQuery { view: query.view, ..Default::default() } }, "Clear search and filters" }
                 }
             }
-        };
-    }
-
-    rsx! {
-        // Signed in with nothing to rank by: say how to get people like you
-        // first.
-        if signed_in && !ranked && !query.is_filtered() {
-            p { class: "people-note",
-                "The newest people first. "
-                Link { to: Route::Account { notice: String::new() }, "Add a bio" }
-                " or post what you're after to see people like you first."
+        } else {
+            // Listed, with nothing to rank by yet: say how to get people
+            // like you first.
+            if you == You::Listed && !ranked && !query.is_filtered() {
+                p { class: "people-note", "The newest people first, until your profile has been read." }
             }
-        }
-        ul { class: "people-grid",
-            for person in people {
-                PersonCard { key: "{person.user.id}", person, signed_in }
+            ul { class: "people-grid",
+                for listed in people {
+                    PersonCard { key: "{listed.person.user.id}", listed, signed_in }
+                }
             }
         }
     }
 }
 
-/// Someone to meet: who they are and what they're into, opening their
-/// profile, with the ⋯ menu. On the Matches view, with why they're there
-/// (`reasons`, what doesn't line up marked apart) and Ask to partner.
+/// Above the list: whether you're in it, and the way in when you aren't.
 #[component]
-pub(super) fn PersonCard(
-    person: Person,
-    signed_in: bool,
-    #[props(default)] reasons: Vec<Reason>,
-    #[props(default)] verified: bool,
-    #[props(default)] partner: bool,
-) -> Element {
+fn YouNote(you: You) -> Element {
+    let welcome = Route::Welcome { notice: String::new() };
+    match you {
+        You::Listed => rsx! {},
+        You::SignedOut => rsx! {
+            section { class: "people-you card",
+                p { "Looking for people to build with? Say what you want to work on and what you're good at, and they'll find you here too." }
+                div { class: "people-you-actions",
+                    Link { class: "button button-primary", to: Route::sign_up(), "Join free" }
+                    Link { class: "button button-ghost", to: Route::sign_in(), "Sign in" }
+                }
+            }
+        },
+        You::NotListed => rsx! {
+            section { class: "people-you card",
+                p { "You're not listed here. Say what you want to work on and what you're good at, and the people who fit will find you too. It takes a minute." }
+                div { class: "people-you-actions",
+                    Link { class: "button button-primary", to: welcome, "Set up your profile" }
+                }
+            }
+        },
+        You::Hidden => rsx! {
+            p { class: "people-note",
+                "You're hidden from Find people. "
+                Link { to: Route::MatchSettings {}, "Show me again" }
+            }
+        },
+    }
+}
+
+/// Someone to meet: who they are, what they want to work on and what
+/// they're good at, opening their profile, with the ⋯ menu and Ask to team
+/// up.
+#[component]
+fn PersonCard(listed: Listed, signed_in: bool) -> Element {
+    let Listed { person, card, verified_student } = listed;
+    let who = card.who_line();
     let user = person.user.clone();
     let name = user.display_name().to_owned();
     let mut friendship = use_signal(|| person.friendship);
@@ -207,15 +244,17 @@ pub(super) fn PersonCard(
                     }
                 }
             }
-            if verified {
+            if verified_student {
                 p { class: "person-verified", "✓ Verified student" }
             }
-            if !reasons.is_empty() {
-                ul { class: "person-reasons",
-                    for reason in reasons {
-                        li { key: "{reason.text}", class: if reason.fits { "person-reason-fits" } else { "person-reason-off" }, "{reason.text}" }
-                    }
-                }
+            if !who.is_empty() {
+                p { class: "person-who-line", "{who}" }
+            }
+            dl { class: "person-answers",
+                dt { "Wants to work on" }
+                dd { "{card.works_on}" }
+                dt { "Good at" }
+                dd { "{card.good_at}" }
             }
             if let Some(bio) = &person.bio {
                 p { class: "person-bio", "{bio}" }
@@ -227,14 +266,14 @@ pub(super) fn PersonCard(
                     }
                 }
             }
-            if partner && signed_in {
+            if signed_in {
                 div { class: "person-partner",
                     Link {
                         class: "button button-primary button-small",
                         to: Route::NewMessage { handle: user.handle(), about: "partner".to_owned() },
-                        "Ask to partner"
+                        "Ask to team up"
                     }
-                    span { class: "person-partner-hint", "Starts a message with what you bring and need. You can edit it first." }
+                    span { class: "person-partner-hint", "Starts a message with what you want to work on. You can edit it first." }
                 }
             }
             if let Some(said) = status() {

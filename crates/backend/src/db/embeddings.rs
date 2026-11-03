@@ -105,12 +105,11 @@ pub struct UserSource {
     /// Their interests (see `db::interests`); empty without any.
     pub kinds: Vec<PostKind>,
     pub tags: Vec<String>,
-    /// From their match card (`db::match_profiles`), as slugs. What they
-    /// seek isn't embedded (`embed::text::card`).
-    pub brings: Vec<String>,
-    pub brings_other: String,
+    /// From their Find people profile (`db::match_profiles`).
+    pub works_on: String,
+    pub good_at: String,
     pub major: String,
-    /// The newest of their own, their interests', their match card's and
+    /// The newest of their own, their interests', their profile's and
     /// their posts' `updated_at`.
     pub version: DateTime<Utc>,
     pub content_hash: Option<Vec<u8>>,
@@ -133,7 +132,7 @@ pub async fn stale_users(db: &PgPool, model: &str, limit: i64) -> sqlx::Result<V
            LEFT JOIN user_embeddings e ON e.user_id = u.id AND e.model = $1
            WHERE (e.user_id IS NULL AND (u.bio IS NOT NULL
                      OR cardinality(i.kinds) > 0 OR cardinality(i.tags) > 0
-                     OR cardinality(m.brings) > 0 OR m.brings_other <> '' OR m.major <> ''
+                     OR m.works_on <> '' OR m.good_at <> '' OR m.major <> ''
                      OR EXISTS (SELECT 1 FROM posts p WHERE p.author_id = u.id AND p.status = 'open')))
               OR e.source_version < v.version
               OR e.checked_at < now() - interval '1 day'
@@ -152,7 +151,7 @@ pub async fn user_sources(db: &PgPool, model: &str, ids: &[Uuid]) -> sqlx::Resul
         UserSource,
         r#"SELECT u.id, u.bio,
                   COALESCE(i.kinds, '{}') AS "kinds!: Vec<PostKind>", COALESCE(i.tags, '{}') AS "tags!",
-                  COALESCE(m.brings, '{}') AS "brings!", COALESCE(m.brings_other, '') AS "brings_other!",
+                  COALESCE(m.works_on, '') AS "works_on!", COALESCE(m.good_at, '') AS "good_at!",
                   COALESCE(m.major, '') AS "major!",
                   v.version AS "version!", e.content_hash AS "content_hash?"
            FROM users u

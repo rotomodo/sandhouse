@@ -1,19 +1,19 @@
-//! Discover's People view: people near you, to message, friend or invite
-//! onto a board (`models::person`).
+//! Discover's Find people view: everyone with a finished profile, nearest
+//! to you first (`models::matching`), to message, friend, invite onto a
+//! board or ask to team up.
 
 use dioxus::prelude::*;
 
-use models::{
-    person::People,
-    post::PostKind,
-};
+use models::{matching::FindPeople, post::PostKind};
 
+#[cfg(feature = "server")]
+use models::matching::{You, filters::MatchFilters};
 #[cfg(feature = "server")]
 use models::person::PEOPLE_PAGE;
 #[cfg(feature = "server")]
 use backend::{
     auth::session::MaybeUser,
-    db::{self, people::PeopleFilter},
+    db::{self, match_profiles::FindFilter},
     embed::{self, MODEL_ID},
     error::OrInternal,
     state::AppState,
@@ -21,13 +21,13 @@ use backend::{
 #[cfg(feature = "server")]
 use axum::Extension;
 
-/// People to meet, nearest to you first: to what your profile says
-/// (bio, interests, open posts), the same vector Discover ranks posts by.
-/// With `text`, people it names or describes, nearest to what it means
-/// first. With nothing to rank by (signed out, or nothing to go on yet),
-/// the newest people.
+/// Find people, nearest to you first: to what your profile says (your
+/// answers, bio, interests and open posts), the same vector Discover ranks
+/// posts by. With `text`, people it names or describes, nearest to what it
+/// means first. With nothing to rank by (signed out, or nothing to go on
+/// yet), the newest. Your filters (Settings → Find people) apply.
 #[get("/api/people?kind&text", user: MaybeUser, state: Extension<AppState>)]
-pub async fn discover_people(kind: Option<PostKind>, text: Option<String>) -> Result<People, HttpError> {
+pub async fn find_people(kind: Option<PostKind>, text: Option<String>) -> Result<FindPeople, HttpError> {
     let viewer = user.0.map(|user| user.id);
     let text = text.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty());
 
@@ -47,9 +47,27 @@ pub async fn discover_people(kind: Option<PostKind>, text: Option<String>) -> Re
     };
     let rank_by = text_vector.as_ref().or(profile.as_ref());
 
-    let filter = PeopleFilter { kind, text: text.as_deref(), text_vector: text_vector.as_ref() };
-    let people = db::people::discover(&state.db, MODEL_ID, viewer, rank_by, &filter, PEOPLE_PAGE)
+    let (mine, you) = match viewer {
+        Some(me) => {
+            let card = db::match_profiles::get(&state.db, me).await.or_internal()?;
+            let filters = db::match_profiles::filters(&state.db, me).await.or_internal()?;
+            let you = match (card.is_ready(), card.open_to_partner) {
+                (false, _) => You::NotListed,
+                (true, false) => You::Hidden,
+                (true, true) => You::Listed,
+            };
+            (Some((card, filters)), you)
+        }
+        None => (None, You::SignedOut),
+    };
+    let (filters, school, offset) = match &mine {
+        Some((card, filters)) => (*filters, card.school.as_str(), card.utc_offset),
+        None => (MatchFilters::default(), "", None),
+    };
+    let filter =
+        FindFilter { kind, text: text.as_deref(), text_vector: text_vector.as_ref(), mine: filters, my_school: school, my_offset: offset };
+    let people = db::match_profiles::find_people(&state.db, MODEL_ID, viewer, rank_by, &filter, PEOPLE_PAGE)
         .await
         .or_internal()?;
-    Ok(People { people, ranked: rank_by.is_some() })
+    Ok(FindPeople { people, ranked: rank_by.is_some(), filtered: filters.any(), you })
 }

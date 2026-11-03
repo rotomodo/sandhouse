@@ -11,12 +11,14 @@ use uuid::Uuid;
 use super::{AccountContext, use_account};
 use models::{
     account::{AVATAR_MAX_BYTES, AvatarNotice},
+    matching::MyProfile,
+    onboarding::Intent,
     user::{ProfileInput, PublicUser, User, link_domain},
 };
 use crate::{
     Route,
     components::{
-        Avatar, Dropdown, ErrorLine, FormStatus, LinkIcon, PostForm, ProfileCard, StatusLine, StrengthBar,
+        Avatar, Dropdown, ErrorLine, FormStatus, LinkIcon, PostForm, ProfileCard, StatusLine,
         icon::{self, Icon},
         joined, use_mutation,
     },
@@ -37,43 +39,49 @@ pub fn Account(notice: String) -> Element {
     }
 }
 
-/// Your match card, like LinkedIn's profile strength: how far along it is,
-/// what to add next, the way back to `/welcome` at the first screen left,
-/// and whether you're open to partners. Only you see it; others just don't
-/// find an incomplete profile in their matches.
+/// Your Find people profile: what it says, the way back to `/welcome` to
+/// change it, and whether you're shown. Only for people who said they're
+/// here to find others, or who have filled one in; nobody else is asked.
 #[component]
 fn MatchCardPanel() -> Element {
-    let mut card = use_resource(|| async { api::matching::my_match_card().await.ok().flatten() });
+    let mut mine = use_resource(|| async { api::matching::my_match_card().await.ok().flatten() });
     let save = use_mutation();
-    let Some(Some((saved, strength))) = card.read().clone() else {
+    let Some(Some(MyProfile { card, intent })) = mine.read().clone() else {
         return rsx! {};
     };
-    let incomplete = !strength.is_match_ready();
-    let open = saved.open_to_partner;
+    let ready = card.is_ready();
+    if !ready && intent != Some(Intent::FindPeople) {
+        return rsx! {};
+    }
+    let open = card.open_to_partner;
+    let (works_on, good_at) = (card.works_on.clone(), card.good_at.clone());
     let toggle_open = move |_| {
-        let mut changed = saved.clone();
+        let mut changed = card.clone();
         changed.open_to_partner = !open;
-        save.run(api::matching::save_match_card(changed), move |_| card.restart());
+        save.run(api::matching::save_match_card(changed), move |_| mine.restart());
     };
 
     rsx! {
-        section { class: if incomplete { "match-panel card match-panel-incomplete" } else { "match-panel card" },
+        section { class: if ready { "match-panel card" } else { "match-panel card match-panel-incomplete" },
             div { class: "match-panel-head",
-                h2 { if incomplete { "Your profile is incomplete" } else { "Your match card" } }
-                Link { class: if incomplete { "button button-primary" } else { "button button-ghost" }, to: Route::Welcome { notice: String::new() },
-                    if strength.next.is_some() { "Finish match signup" } else { "Edit match card" }
+                h2 { if ready { "Your Find people profile" } else { "You're not in Find people yet" } }
+                Link { class: if ready { "button button-ghost" } else { "button button-primary" }, to: Route::Welcome { notice: String::new() },
+                    if ready { "Edit" } else { "Finish your profile" }
                 }
             }
-            StrengthBar { strength: strength.clone() }
-            if let Some(next) = strength.next {
-                p { class: "match-panel-next", "{next.nudge()}" }
-            }
-            if incomplete {
-                p { class: "form-hint", "Until the first four questions are answered, you're not in anyone's matches." }
+            if ready {
+                dl { class: "person-answers",
+                    dt { "Wants to work on" }
+                    dd { "{works_on}" }
+                    dt { "Good at" }
+                    dd { "{good_at}" }
+                }
+            } else {
+                p { class: "match-panel-next", "Say who you are, what you want to work on and what you're good at, so the right people find you." }
             }
             label { class: "match-panel-open",
                 input { r#type: "checkbox", checked: open, disabled: save.busy(), onchange: toggle_open }
-                span { "Open to partner: show me in other people's matches" }
+                span { "Show me in Find people" }
             }
             ErrorLine { error: save.error() }
         }

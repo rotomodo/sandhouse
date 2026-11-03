@@ -4,8 +4,8 @@
 //!   see it, but editable: photo, username, bio and links.
 //! - Account (`/account/info`): email, password, signing out, and
 //!   deleting the account.
-//! - Matching (`/account/matching`): open to partner, and who you want
-//!   in your matches.
+//! - Find people (`/account/matching`): how you use SandHouse, whether
+//!   you're in Find people, and who you want to see there.
 //! - Preferences (`/account/preferences`): theme.
 //! - Access tokens (`/account/tokens`): personal access tokens for MCP
 //!   clients.
@@ -97,7 +97,7 @@ fn AccountNav() -> Element {
     let items = [
         (Route::Account { notice: String::new() }, "Profile", Icon::Person),
         (Route::AccountInfo { notice: String::new() }, "Account", Icon::Lock),
-        (Route::MatchSettings {}, "Matching", Icon::Match),
+        (Route::MatchSettings {}, "Find people", Icon::Match),
         (Route::Preferences {}, "Preferences", Icon::Sliders),
         (Route::AccessTokens {}, "Access tokens", Icon::Key),
     ];

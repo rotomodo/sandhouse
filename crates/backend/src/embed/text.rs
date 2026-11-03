@@ -44,26 +44,24 @@ pub struct OwnPost {
     pub looking_for: Vec<String>,
 }
 
-/// What a person's match card says about them, for `person`: what they
-/// bring (as `MatchProfile::brings_labels` reads it, "Other" included) and
-/// what they study. Empty without either. Not what they're looking for:
-/// the vector says what someone is like, and posts look for people by it
-/// (`api::posts::people_for_post`), so someone after a marketer would
-/// look like one.
-pub fn card(brings: &[String], major: &str) -> String {
+/// What a person's Find people profile says about them, for `person`:
+/// what they want to work on, what they're good at, and what they study.
+/// Empty without any. Find people ranks by the vector this goes into, and
+/// posts look for people by it too (`api::posts::people_for_post`).
+pub fn card(works_on: &str, good_at: &str, major: &str) -> String {
     let mut parts = Vec::new();
-    if !brings.is_empty() {
-        parts.push(format!("Brings: {}.", brings.join(", ")));
-    }
-    if !major.trim().is_empty() {
-        parts.push(format!("Studies: {}.", major.trim()));
+    for (label, text) in [("Wants to work on", works_on), ("Good at", good_at), ("Studies", major)] {
+        let text = text.trim().trim_end_matches('.');
+        if !text.is_empty() {
+            parts.push(format!("{label}: {text}."));
+        }
     }
     parts.join(" ")
 }
 
 /// A person: their bio, what they said they're into when they signed up
-/// (post kinds and tags), their match card (`card`), and what their open
-/// posts are about. `None` when there's none of that, rather than a vector
+/// (post kinds and tags), their Find people profile (`card`), and what
+/// their open posts are about. `None` when there's none of that, rather than a vector
 /// of their username alone.
 pub fn person(bio: Option<&str>, kinds: &[PostKind], tags: &[String], card: &str, posts: &[OwnPost]) -> Option<String> {
     let bio = bio.map(str::trim).filter(|bio| !bio.is_empty());
@@ -150,14 +148,15 @@ mod tests {
     }
 
     #[test]
-    fn the_match_card_goes_after_interests() {
-        let card = card(&["Design".into(), "Video editing".into()], " Business ");
-        assert_eq!(card, "Brings: Design, Video editing. Studies: Business.");
+    fn the_profile_goes_after_interests() {
+        let card = card("A budgeting app.", "Design, video editing", " Business ");
+        assert_eq!(card, "Wants to work on: A budgeting app. Good at: Design, video editing. Studies: Business.");
         assert_eq!(
             person(None, &[PostKind::Startup], &[], &card, &[]).unwrap(),
-            "title: none | text: Into: Startup. Brings: Design, Video editing. Studies: Business."
+            "title: none | text: Into: Startup. Wants to work on: A budgeting app. Good at: Design, video editing. \
+             Studies: Business."
         );
-        assert_eq!(super::card(&[], " "), "");
+        assert_eq!(super::card("", "", " "), "");
     }
 
     #[test]

@@ -11,7 +11,7 @@ use super::{
 use models::{
     conversation::Message,
     friend::Friendship,
-    matching::{Hours, MatchProfile, lower},
+    matching::MatchProfile,
     user::PublicUser,
 };
 use crate::{
@@ -56,7 +56,8 @@ pub fn NewMessage(handle: String, about: String) -> Element {
 fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Element {
     let inbox = use_inbox();
     let mut draft = use_signal(String::new);
-    // "Ask to partner": a first draft from your match card, to edit.
+    // "Ask to team up": a first draft from your Find people profile, to
+    // edit.
     let their_name = to.display_name().to_owned();
     use_future(move || {
         let their_name = their_name.clone();
@@ -64,10 +65,10 @@ fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Elemen
             if !partner {
                 return;
             }
-            if let Ok(Some((card, _))) = api::matching::my_match_card().await
+            if let Ok(Some(mine)) = api::matching::my_match_card().await
                 && draft.peek().is_empty()
             {
-                draft.set(partner_request(&their_name, &card));
+                draft.set(partner_request(&their_name, &mine.card));
             }
         }
     });
@@ -115,52 +116,57 @@ fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Elemen
     }
 }
 
-/// The partner request "Ask to partner" starts with: what you bring and
-/// need, your time and what you want it to become, from your match card.
+/// The first message "Ask to team up" starts with: what you want to work
+/// on and what you're good at, from your Find people profile.
 fn partner_request(name: &str, card: &MatchProfile) -> String {
-    let list = |labels: Vec<String>| labels.iter().map(|label| lower(label)).collect::<Vec<_>>().join(", ");
-    let mut lines = vec![format!("Hi {name}! SandHouse matched us, so I wanted to reach out.")];
-    if card.brings_count() > 0 {
-        lines.push(format!("I bring {}.", list(card.brings_labels())));
+    let mut lines = vec![format!("Hi {name}! I found you on SandHouse and wanted to reach out.")];
+    if !card.works_on.is_empty() {
+        lines.push(format!("I want to work on {}", sentence(&card.works_on)));
     }
-    if card.seeks_count() > 0 {
-        lines.push(format!("I'm looking for {}.", list(card.seeks_labels())));
-    }
-    match card.hours {
-        Some(Hours::FullTime) => lines.push("I can work on it full time.".to_owned()),
-        Some(hours) => lines.push(format!("I can give {}.", lower(hours.label()))),
-        None => {}
-    }
-    if let Some(ambition) = card.ambition {
-        lines.push(format!("I'd like it to become {}.", lower(ambition.label())));
+    if !card.good_at.is_empty() {
+        lines.push(format!("I'm good at {}", sentence(&card.good_at)));
     }
     lines.push("Want to talk about teaming up?".to_owned());
     lines.join(" ")
 }
 
+/// An answer as the rest of a sentence: lowercase start (unless it's an
+/// acronym, like "AI"), ending in a full stop.
+fn sentence(answer: &str) -> String {
+    let answer = answer.trim();
+    let first = answer.split_whitespace().next().unwrap_or_default();
+    let acronym = first.chars().filter(|c| c.is_alphabetic()).count() >= 2 && !first.chars().any(char::is_lowercase);
+    let mut text = if acronym {
+        answer.to_owned()
+    } else {
+        let mut chars = answer.chars();
+        chars.next().map(|c| c.to_lowercase().chain(chars).collect()).unwrap_or_default()
+    };
+    if !text.ends_with(['.', '!', '?']) {
+        text.push('.');
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use models::matching::{Ambition, Skill};
 
     #[test]
-    fn the_partner_request_says_what_you_bring_and_need() {
+    fn the_request_says_what_you_want_to_work_on_and_are_good_at() {
         let card = MatchProfile {
-            brings: vec![Skill::Design],
-            seeks: vec![Skill::Marketing],
-            seeks_other: "Video editing".into(),
-            hours: Some(Hours::From10To20),
-            ambition: Some(Ambition::Venture),
+            works_on: "A budgeting app for students".into(),
+            good_at: "AI and back-end code.".into(),
             ..Default::default()
         };
         assert_eq!(
             partner_request("leo", &card),
-            "Hi leo! SandHouse matched us, so I wanted to reach out. I bring design. I'm looking for marketing, video editing. \
-             I can give 10–20 hours a week. I'd like it to become a venture-scale startup. Want to talk about teaming up?"
+            "Hi leo! I found you on SandHouse and wanted to reach out. I want to work on a budgeting app for students. \
+             I'm good at AI and back-end code. Want to talk about teaming up?"
         );
         assert_eq!(
             partner_request("leo", &MatchProfile::default()),
-            "Hi leo! SandHouse matched us, so I wanted to reach out. Want to talk about teaming up?"
+            "Hi leo! I found you on SandHouse and wanted to reach out. Want to talk about teaming up?"
         );
     }
 }

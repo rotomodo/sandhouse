@@ -30,7 +30,6 @@ pub mod match_profiles;
 pub mod meetings;
 pub mod oauth;
 pub mod pages;
-pub mod people;
 pub mod password_resets;
 pub mod passwords;
 pub mod post_images;

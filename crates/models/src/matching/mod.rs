@@ -1,22 +1,23 @@
-//! Matching: the match card `/welcome` asks for (`MatchProfile`), how far
-//! along someone is with it (`strength`), and Discover's Matches view,
-//! which pairs what people bring with what others need (`ranking`).
+//! Find people: the profile `/welcome` asks for when someone is here to
+//! find people to build with (`MatchProfile`), and Discover's Find people
+//! view, which lists everyone who's filled one in, nearest to you first.
 //!
-//! Stored in `user_match_profiles` as TEXT slugs, read back with
-//! `from_slug`, so a value dropped from a list below just stops showing.
+//! Two questions in people's own words ("What do you want to work on?",
+//! "What are you good at?") rather than lists to pick from, so it fits any
+//! kind of project. Ranking is by meaning: the answers go into each
+//! person's profile vector (`embed::text::card`).
+//!
+//! Stored in `user_match_profiles`; `member` as a TEXT slug, read back with
+//! `from_slug`, so a value dropped from the list just stops showing.
 
 use serde::{Deserialize, Serialize};
 
-use super::slug::slug_enum;
+use super::{onboarding::Intent, person::Person, slug::slug_enum};
 
 pub mod filters;
-pub mod fit;
-pub mod ranking;
-pub mod strength;
-pub mod write_in;
 
 slug_enum! {
-    /// "I'm a…": the first question.
+    /// "I'm a…".
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "snake_case")]
     pub enum Member {
@@ -28,124 +29,20 @@ slug_enum! {
     }
 }
 
-slug_enum! {
-    /// "I'm here to…".
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    pub enum Goal {
-        FindCofounder = "find_cofounder" { label: "Find a cofounder" },
-        JoinProject = "join_project" { label: "Join a project" },
-        FindPeople = "find_people" { label: "Find people for my project" },
-        MeetPeople = "meet_people" { label: "Meet people in my field" },
-        JustLooking = "just_looking" { label: "Just looking" },
-    }
-}
-
-slug_enum! {
-    /// A role someone brings or is looking for.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    pub enum Skill {
-        Frontend = "frontend" { label: "Front-end engineering" },
-        Backend = "backend" { label: "Back-end engineering" },
-        Mobile = "mobile" { label: "Mobile engineering" },
-        Ai = "ai" { label: "AI and ML" },
-        Design = "design" { label: "Design" },
-        Product = "product" { label: "Product" },
-        Marketing = "marketing" { label: "Marketing" },
-        Growth = "growth" { label: "Growth" },
-        Sales = "sales" { label: "Sales" },
-        Content = "content" { label: "Content and video" },
-        Community = "community" { label: "Community" },
-        Research = "research" { label: "Research" },
-        Ops = "ops" { label: "Ops and finance" },
-        Domain = "domain" { label: "Domain expert" },
-    }
-}
-
-impl Skill {
-    /// Roles that often cover for this one early on: what the Matches view
-    /// offers when nobody brings the role itself. Ours, not learned; tune
-    /// it as people show what they accept.
-    pub fn related(self) -> &'static [Skill] {
-        use Skill::*;
-        match self {
-            Frontend => &[Backend, Mobile, Design],
-            Backend => &[Frontend, Ai, Mobile],
-            Mobile => &[Frontend, Backend],
-            Ai => &[Backend, Research],
-            Design => &[Product, Frontend, Content],
-            Product => &[Design, Growth, Frontend],
-            Marketing => &[Growth, Content, Sales, Community],
-            Growth => &[Marketing, Sales, Content],
-            Sales => &[Marketing, Growth, Community],
-            Content => &[Marketing, Community, Design],
-            Community => &[Content, Marketing],
-            Research => &[Ai, Domain],
-            Ops => &[Sales, Product],
-            Domain => &[Research, Product],
-        }
-    }
-}
-
-slug_enum! {
-    /// Time someone can give a week. In order, so neighbours are close.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-    pub enum Hours {
-        #[serde(rename = "under_5")]
-        Under5 = "under_5" { label: "Under 5 hours a week" },
-        #[serde(rename = "5_10")]
-        From5To10 = "5_10" { label: "5–10 hours a week" },
-        #[serde(rename = "10_20")]
-        From10To20 = "10_20" { label: "10–20 hours a week" },
-        #[serde(rename = "full_time")]
-        FullTime = "full_time" { label: "Full time" },
-    }
-}
-
-slug_enum! {
-    /// How far along the project they want is.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    pub enum Stage {
-        Idea = "idea" { label: "Just an idea" },
-        Building = "building" { label: "Building it" },
-        Launched = "launched" { label: "Launched" },
-        Any = "any" { label: "Any stage" },
-    }
-}
-
-slug_enum! {
-    /// What they want it to become.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    pub enum Ambition {
-        Passion = "passion" { label: "A passion project" },
-        SideIncome = "side_income" { label: "Side income" },
-        Venture = "venture" { label: "A venture-scale startup" },
-    }
-}
-
-/// Someone's match card, as saved. Everything starts empty.
+/// Someone's Find people profile, as saved. Everything starts empty.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MatchProfile {
     pub member: Option<Member>,
     pub school: String,
     pub major: String,
     pub grad_year: Option<i16>,
-    pub goals: Vec<Goal>,
-    pub brings: Vec<Skill>,
-    /// A role they bring that isn't on the list ("Other"); empty for none.
-    /// Counts toward `MAX_SKILLS`.
-    pub brings_other: String,
-    pub seeks: Vec<Skill>,
-    /// A role they're looking for that isn't on the list.
-    pub seeks_other: String,
-    pub hours: Option<Hours>,
-    pub stage: Option<Stage>,
-    pub ambition: Option<Ambition>,
-    /// Minutes east of UTC.
+    /// "What do you want to work on?"
+    pub works_on: String,
+    /// "What are you good at?"
+    pub good_at: String,
+    /// Minutes east of UTC, from the browser; for the time zone filter.
     pub utc_offset: Option<i16>,
+    /// Off: they stay out of Find people.
     pub open_to_partner: bool,
 }
 
@@ -156,14 +53,8 @@ impl Default for MatchProfile {
             school: String::new(),
             major: String::new(),
             grad_year: None,
-            goals: Vec::new(),
-            brings: Vec::new(),
-            brings_other: String::new(),
-            seeks: Vec::new(),
-            seeks_other: String::new(),
-            hours: None,
-            stage: None,
-            ambition: None,
+            works_on: String::new(),
+            good_at: String::new(),
             utc_offset: None,
             open_to_partner: true,
         }
@@ -172,23 +63,20 @@ impl Default for MatchProfile {
 
 impl MatchProfile {
     pub const MAX_TEXT: usize = 100;
-    pub const MAX_SKILLS: usize = 3;
+    /// For each of the two answers.
+    pub const MAX_ANSWER: usize = 300;
 
-    /// Trims the text, drops repeats, and clears school and year for
-    /// anyone who isn't a student. Call before `validate`.
+    /// Trims the text and clears school and year for anyone who isn't a
+    /// student. Call before `validate`.
     pub fn normalize(&mut self) {
         self.school = self.school.trim().to_owned();
         self.major = self.major.trim().to_owned();
-        // No commas: a write-in becomes one tag when it starts a post.
-        self.brings_other = write_in::clean(&self.brings_other);
-        self.seeks_other = write_in::clean(&self.seeks_other);
+        self.works_on = self.works_on.trim().to_owned();
+        self.good_at = self.good_at.trim().to_owned();
         if self.member != Some(Member::Student) {
             self.school.clear();
             self.grad_year = None;
         }
-        dedup(&mut self.goals);
-        dedup(&mut self.brings);
-        dedup(&mut self.seeks);
     }
 
     /// The limits the database enforces.
@@ -196,11 +84,8 @@ impl MatchProfile {
         if self.school.chars().count() > Self::MAX_TEXT || self.major.chars().count() > Self::MAX_TEXT {
             return Err(format!("school and major are at most {} characters", Self::MAX_TEXT));
         }
-        if [&self.brings_other, &self.seeks_other].iter().any(|other| other.chars().count() > write_in::MAX_LEN) {
-            return Err(format!("keep \"Other\" to {} characters", write_in::MAX_LEN));
-        }
-        if self.brings_count() > Self::MAX_SKILLS || self.seeks_count() > Self::MAX_SKILLS {
-            return Err(format!("pick at most {} roles each", Self::MAX_SKILLS));
+        if [&self.works_on, &self.good_at].iter().any(|answer| answer.chars().count() > Self::MAX_ANSWER) {
+            return Err(format!("keep each answer to {} characters", Self::MAX_ANSWER));
         }
         if self.grad_year.is_some_and(|year| !(1950..=2100).contains(&year)) {
             return Err("that graduation year doesn't look right".into());
@@ -210,128 +95,185 @@ impl MatchProfile {
         }
         Ok(())
     }
+
+    /// Both profile screens answered: listed in Find people (while
+    /// `open_to_partner`). The database's `match_card_ready` (migration
+    /// 20261124000002) is the same rule; a database test keeps the two in
+    /// step.
+    pub fn is_ready(&self) -> bool {
+        Step::ALL.iter().all(|step| step.answered_by(self))
+    }
+
+    /// The first profile screen not answered yet, where "Finish your
+    /// profile" starts.
+    pub fn next_step(&self) -> Option<Step> {
+        Step::ALL.into_iter().find(|step| !step.answered_by(self))
+    }
+
+    /// "Student · University of Michigan '28", for their card.
+    pub fn who_line(&self) -> String {
+        let mut parts: Vec<String> = self.member.map(|m| m.label().to_owned()).into_iter().collect();
+        if !self.school.is_empty() {
+            parts.push(match self.grad_year {
+                Some(year) => format!("{} '{:02}", self.school, year.rem_euclid(100)),
+                None => self.school.clone(),
+            });
+        }
+        if !self.major.is_empty() {
+            parts.push(self.major.clone());
+        }
+        parts.join(" · ")
+    }
 }
 
-impl MatchProfile {
-    /// Roles they bring, "Other" included.
-    pub fn brings_count(&self) -> usize {
-        self.brings.len() + usize::from(!self.brings_other.is_empty())
-    }
-
-    pub fn seeks_count(&self) -> usize {
-        self.seeks.len() + usize::from(!self.seeks_other.is_empty())
-    }
-
-    /// What they bring, as people read it: the labels, then "Other".
-    pub fn brings_labels(&self) -> Vec<String> {
-        labels(&self.brings, &self.brings_other)
-    }
-
-    /// The first four screens answered: in the match pool, and able to
-    /// see matches. The database's `match_card_ready` (migration
-    /// 20261121000005) is the same rule, for the pool; a database test
-    /// keeps the two in step.
-    pub fn is_match_ready(&self) -> bool {
-        strength::Step::ALL[..4].iter().all(|step| step.answered_by(self))
-    }
-
-    pub fn seeks_labels(&self) -> Vec<String> {
-        labels(&self.seeks, &self.seeks_other)
-    }
+/// The profile's `/welcome` screens, after "How will you use SandHouse?"
+/// (and before the last, optional one: a few lines about you).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Step {
+    /// I'm a… (and school, for students).
+    Who,
+    /// What you want to work on, and what you're good at.
+    Work,
 }
 
-fn labels(skills: &[Skill], other: &str) -> Vec<String> {
-    let mut labels: Vec<String> = skills.iter().map(|skill| skill.label().to_owned()).collect();
-    if !other.is_empty() {
-        labels.push(other.to_owned());
-    }
-    labels
-}
+impl Step {
+    pub const ALL: [Step; 2] = [Step::Who, Step::Work];
 
-fn dedup<T: PartialEq + Copy>(values: &mut Vec<T>) {
-    let mut kept = Vec::with_capacity(values.len());
-    for &value in values.iter() {
-        if !kept.contains(&value) {
-            kept.push(value);
+    pub fn answered_by(self, card: &MatchProfile) -> bool {
+        match self {
+            Step::Who => card.member.is_some(),
+            Step::Work => !card.works_on.trim().is_empty() && !card.good_at.trim().is_empty(),
         }
     }
-    *values = kept;
-}
 
-/// A label as it reads mid-sentence: "Design" is "design", "A passion
-/// project" is "a passion project", and an acronym like "AI and ML" stays.
-pub fn lower(label: &str) -> String {
-    let first = label.split_whitespace().next().unwrap_or_default();
-    let acronym = first.chars().filter(|c| c.is_alphabetic()).count() >= 2 && !first.chars().any(char::is_lowercase);
-    if acronym {
-        return label.to_owned();
+    /// What Continue says when the screen isn't answered yet.
+    pub fn unanswered(self) -> &'static str {
+        match self {
+            Step::Who => "Choose one under I'm a… to continue.",
+            Step::Work => "Answer both questions, or skip for now.",
+        }
     }
-    let mut chars = label.chars();
-    chars.next().map(|c| c.to_lowercase().chain(chars).collect()).unwrap_or_default()
 }
 
-/// Reads stored slugs, skipping any no longer on offer.
-pub fn from_slugs<T: super::slug::Slugged>(slugs: &[String]) -> Vec<T> {
-    slugs.iter().filter_map(|slug| T::from_slug(slug)).collect()
+/// Your own profile, for Settings, your Profile page and the Discover
+/// banner.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MyProfile {
+    pub card: MatchProfile,
+    /// How they said they'd use SandHouse; `None` for accounts from before
+    /// the question.
+    pub intent: Option<Intent>,
 }
 
-/// The slugs to store.
-pub fn to_slugs<T: super::slug::Slugged>(values: &[T]) -> Vec<String> {
-    values.iter().map(|value| value.slug().to_owned()).collect()
+impl MyProfile {
+    /// Here to find people, but not listed yet: the banner and the profile
+    /// panel say so. Nobody else is nudged.
+    pub fn unfinished(&self) -> bool {
+        self.intent == Some(Intent::FindPeople) && !self.card.is_ready()
+    }
+}
+
+/// Someone in Find people.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Listed {
+    pub person: Person,
+    pub card: MatchProfile,
+    /// A student with a confirmed .edu email.
+    pub verified_student: bool,
+}
+
+/// Where the viewer stands in Find people.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum You {
+    #[default]
+    SignedOut,
+    /// No profile yet, or not finished.
+    NotListed,
+    /// A finished profile, with "Show me in Find people" off.
+    Hidden,
+    Listed,
+}
+
+/// The Find people view.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FindPeople {
+    pub people: Vec<Listed>,
+    /// Ranked for you (by your profile's vector or a search), rather than
+    /// the newest first.
+    pub ranked: bool,
+    /// Any of the viewer's filters are on (Settings → Find people).
+    pub filtered: bool,
+    pub you: You,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::slug::Slugged;
 
-    #[test]
-    fn slugs_round_trip_and_match_serde() {
-        for hours in Hours::ALL {
-            assert_eq!(<Hours as Slugged>::from_slug(hours.slug()), Some(hours));
-            assert_eq!(serde_json::to_string(&hours).unwrap(), format!("\"{}\"", hours.slug()));
-        }
-        for skill in Skill::ALL {
-            assert_eq!(serde_json::to_string(&skill).unwrap(), format!("\"{}\"", skill.slug()));
-            assert!(!skill.related().contains(&skill));
-        }
-        for goal in Goal::ALL {
-            assert_eq!(serde_json::to_string(&goal).unwrap(), format!("\"{}\"", goal.slug()));
+    fn ready() -> MatchProfile {
+        MatchProfile {
+            member: Some(Member::Student),
+            works_on: "A climate app for my portfolio".into(),
+            good_at: "Design".into(),
+            ..Default::default()
         }
     }
 
     #[test]
-    fn normalize_drops_repeats_and_student_only_fields() {
+    fn slugs_match_serde() {
+        for member in Member::ALL {
+            assert_eq!(serde_json::to_string(&member).unwrap(), format!("\"{}\"", member.slug()));
+        }
+    }
+
+    #[test]
+    fn normalize_trims_and_drops_student_only_fields() {
         let mut card = MatchProfile {
             member: Some(Member::Founder),
             school: " MIT ".into(),
             grad_year: Some(2027),
-            brings: vec![Skill::Design, Skill::Design],
+            works_on: "  a game  ".into(),
             ..Default::default()
         };
         card.normalize();
         assert_eq!(card.school, "");
         assert_eq!(card.grad_year, None);
-        assert_eq!(card.brings, [Skill::Design]);
+        assert_eq!(card.works_on, "a game");
         assert_eq!(card.validate(), Ok(()));
     }
 
     #[test]
     fn validate_enforces_the_limits() {
-        let too_many = MatchProfile { seeks: Skill::ALL[..4].to_vec(), ..Default::default() };
-        assert!(too_many.validate().is_err());
         let bad_year = MatchProfile { grad_year: Some(3000), ..Default::default() };
         assert!(bad_year.validate().is_err());
-        let other_too = MatchProfile { brings: Skill::ALL[..3].to_vec(), brings_other: "Legal".into(), ..Default::default() };
-        assert!(other_too.validate().is_err(), "Other counts toward the 3");
-        let long = MatchProfile { seeks_other: "x".repeat(write_in::MAX_LEN + 1), ..Default::default() };
+        let long = MatchProfile { good_at: "x".repeat(MatchProfile::MAX_ANSWER + 1), ..Default::default() };
         assert!(long.validate().is_err());
     }
 
     #[test]
-    fn unknown_slugs_are_skipped() {
-        let skills: Vec<Skill> = from_slugs(&["design".into(), "juggling".into()]);
-        assert_eq!(skills, [Skill::Design]);
-        assert_eq!(to_slugs(&skills), ["design"]);
+    fn ready_needs_who_and_both_answers() {
+        assert!(ready().is_ready());
+        assert_eq!(ready().next_step(), None);
+        let no_good_at = MatchProfile { good_at: " ".into(), ..ready() };
+        assert!(!no_good_at.is_ready());
+        assert_eq!(no_good_at.next_step(), Some(Step::Work));
+        assert_eq!(MatchProfile::default().next_step(), Some(Step::Who));
+    }
+
+    #[test]
+    fn who_line_reads_naturally() {
+        let card = MatchProfile { school: "UMich".into(), grad_year: Some(2028), major: "Design".into(), ..ready() };
+        assert_eq!(card.who_line(), "Student · UMich '28 · Design");
+        let founder = MatchProfile { member: Some(Member::Founder), ..Default::default() };
+        assert_eq!(founder.who_line(), "Founder");
+    }
+
+    #[test]
+    fn only_people_here_to_find_people_are_nudged() {
+        let mine = |intent| MyProfile { card: MatchProfile::default(), intent };
+        assert!(mine(Some(Intent::FindPeople)).unfinished());
+        assert!(!mine(Some(Intent::Personal)).unfinished());
+        assert!(!mine(None).unfinished());
+        assert!(!MyProfile { card: ready(), intent: Some(Intent::FindPeople) }.unfinished());
     }
 }

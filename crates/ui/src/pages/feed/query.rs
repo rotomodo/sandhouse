@@ -1,5 +1,5 @@
 //! What Discover shows lives in the URL (`/discover?view=people&kind=…&q=…`):
-//! posts or people, the kind, and the search text. So results are rendered
+//! posts or Find people, the kind, and the search text. So results are rendered
 //! on the server, links to a search work, and the search form and kind
 //! menu work before the wasm has loaded.
 
@@ -7,13 +7,12 @@ use std::fmt;
 
 use models::post::PostKind;
 
-/// Posts, people (`api::people`), or your matches (`api::matching`).
+/// Posts, or Find people (`api::people`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum FeedView {
     #[default]
     Posts,
     People,
-    Matches,
 }
 
 /// What the feed shows, as read from and written to the query string.
@@ -53,8 +52,8 @@ impl From<&str> for FeedQuery {
                     continue;
                 }
                 Some(("kind", kind)) => feed.kind = PostKind::from_slug(kind),
-                Some(("view", "people")) => feed.view = FeedView::People,
-                Some(("view", "matches")) => feed.view = FeedView::Matches,
+                // `matches` was the view Find people replaced.
+                Some(("view", "people" | "matches")) => feed.view = FeedView::People,
                 // The router percent-decodes the whole query before we see
                 // it, so an `&` typed into the search box splits the text;
                 // glue the pieces back on.
@@ -77,7 +76,6 @@ impl fmt::Display for FeedQuery {
         match self.view {
             FeedView::Posts => {}
             FeedView::People => pairs.push("view=people".to_owned()),
-            FeedView::Matches => pairs.push("view=matches".to_owned()),
         }
         if let Some(kind) = self.kind {
             pairs.push(format!("kind={}", kind.slug()));
@@ -111,9 +109,8 @@ mod tests {
         assert_eq!(FeedQuery::from(people.to_string().as_str()), people);
         assert!(!FeedQuery::default().with_view(FeedView::People).is_filtered());
 
-        let matches = FeedQuery::default().with_view(FeedView::Matches);
-        assert_eq!(matches.to_string(), "view=matches");
-        assert_eq!(FeedQuery::from("view=matches"), matches);
+        // Old links to Your matches land on Find people.
+        assert_eq!(FeedQuery::from("view=matches"), FeedQuery::default().with_view(FeedView::People));
     }
 
     #[test]
