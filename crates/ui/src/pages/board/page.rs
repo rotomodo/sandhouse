@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use super::{
     PaneHeader, new_page, page_actions::trash, pages_space::when_edited, space::{SpaceIcon, space_route},
-    templates::template_source, trash::TrashedView, use_board,
+    templates::template_source, trash::TrashedView, use_board, work_item::grow,
 };
 use super::shared_text::{CHECK_MS, Hooks, SharedText, SyncState, use_shared_text};
 use models::{
@@ -364,6 +364,11 @@ fn PageEditor(page: Page) -> Element {
         built.set(Some(draft));
     }
     let title = draft.title;
+    // The title box fits its title as it changes, typed here or by others.
+    use_effect(move || {
+        title.read();
+        grow(TITLE_ID);
+    });
     // Its links to other things, looked up as its readers see them, and
     // made with `/link`.
     let item_links = use_link_source(board, ItemRef::new(ItemKind::Page, page_id), false);
@@ -637,16 +642,23 @@ fn PageEditor(page: Page) -> Element {
                         }
                     }
                 }
-                input {
+                // A textarea, so a long title wraps onto more lines instead
+                // of running off the side; one line of text all the same.
+                textarea {
                     id: TITLE_ID,
                     class: "wk-title",
-                    r#type: "text",
+                    rows: "1",
                     value: "{title}",
                     placeholder: "Untitled",
                     maxlength: Page::MAX_TITLE as i64,
                     readonly: !can_edit,
                     "aria-label": "Title",
-                    oninput: move |event| draft.typed_title(event.value()),
+                    onmounted: move |_| grow(TITLE_ID),
+                    oninput: move |event| {
+                        // No line breaks in a title, even pasted ones.
+                        draft.typed_title(event.value().replace(['\r', '\n'], " "));
+                        grow(TITLE_ID);
+                    },
                     // Enter goes on to the body, as in Notion.
                     onkeydown: move |event| {
                         if event.key() == Key::Enter && can_edit {

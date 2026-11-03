@@ -1,0 +1,110 @@
+#!/bin/bash
+# Builds the Mac app for release, as .github/workflows/release-apps.yml
+# does (it can run anywhere with Xcode and dx):
+#
+#   OUT/SandHouse-macos-arm64.dmg           what /download links to
+#   OUT/SandHouse-macos-arm64.app.tar.gz    what the app updates itself
+#                                           from (ui::native::update)
+#
+#   build/macos/release.sh [OUT]            OUT defaults to dist/
+#
+# Signed and notarized when it's given what for (otherwise unsigned, for
+# trying the build; SANDHOUSE_REQUIRE_SIGNING=true makes that an error):
+#
+# SANDHOUSE_SIGN_IDENTITY  a Developer ID Application certificate in a
+#                          keychain, as `security find-identity` names it
+# SANDHOUSE_PROFILE        a Developer ID provisioning profile for
+#                          app.sandhouse with Sign in with Apple
+# SANDHOUSE_NOTARY_KEY     an App Store Connect API key (.p8) for notarytool,
+#   _KEY_ID, _ISSUER       with its key id and issuer id
+#
+# See docs/guides/native-apps.md ("The Mac release").
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+out=$(mkdir -p "${1:-$root/dist}" && cd "${1:-$root/dist}" && pwd)
+cd "$root"
+
+name=SandHouse
+# /download links to the first (a test there checks), latest.json to the
+# second; keep both the same from release to release.
+dmg="$out/SandHouse-macos-arm64.dmg"
+archive="$out/SandHouse-macos-arm64.app.tar.gz"
+work="$root/target/mac-release"
+
+signing=false
+if [[ -n "${SANDHOUSE_SIGN_IDENTITY:-}" && -n "${SANDHOUSE_PROFILE:-}" ]]; then
+    signing=true
+elif [[ "${SANDHOUSE_REQUIRE_SIGNING:-}" == true ]]; then
+    echo "release.sh: SANDHOUSE_SIGN_IDENTITY and SANDHOUSE_PROFILE are needed to sign" >&2
+    exit 1
+fi
+notarizing=false
+if [[ -n "${SANDHOUSE_NOTARY_KEY:-}" && -n "${SANDHOUSE_NOTARY_KEY_ID:-}" && -n "${SANDHOUSE_NOTARY_ISSUER:-}" ]]; then
+    notarizing=true
+elif [[ "${SANDHOUSE_REQUIRE_SIGNING:-}" == true ]]; then
+    echo "release.sh: SANDHOUSE_NOTARY_KEY, _KEY_ID and _ISSUER are needed to notarize" >&2
+    exit 1
+fi
+
+rm -rf "$work"
+mkdir -p "$work"
+dx bundle --macos --release --fullstack=false --package-types macos --out-dir "$work/bundle"
+
+# dx 0.7.10 makes the .app twice: building it, with the Info.plist that
+# Dioxus.toml describes ([macos], [macos.plist], [permissions]), then
+# bundling it, with one of its own that has none of that: no microphone
+# string (voice would get silence), macOS 10.13, the name "Sandhouse".
+# The bundle has the icon, so it's the one to keep, with the build's
+# Info.plist, pointed at the bundle's icon.
+built=$(find "$root/target/dx/sandhouse/release/macos" -maxdepth 1 -name '*.app' -type d | head -1)
+bundled=$(find "$work/bundle" -name '*.app' -type d -prune | head -1)
+[[ -n "$built" && -n "$bundled" ]] || { echo "release.sh: dx made no .app" >&2; exit 1; }
+app="$work/$name.app"
+ditto "$bundled" "$app"
+cp "$built/Contents/Info.plist" "$app/Contents/Info.plist"
+# The menu bar's name; dx's is "Sandhouse".
+/usr/libexec/PlistBuddy -c "Set :CFBundleName $name" "$app/Contents/Info.plist"
+icon=$(cd "$app/Contents/Resources" && ls -- *.icns 2>/dev/null | head -1 || true)
+if [[ -n "$icon" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile $icon" "$app/Contents/Info.plist"
+fi
+plutil -lint "$app/Contents/Info.plist" > /dev/null
+/usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$app/Contents/Info.plist" > /dev/null \
+    || { echo "release.sh: the Info.plist has no microphone string" >&2; exit 1; }
+
+# Notarizes $1 (a .zip or .dmg) and staples the ticket to $2, so it opens
+# offline too.
+notarize() {
+    xcrun notarytool submit "$1" --wait \
+        --key "$SANDHOUSE_NOTARY_KEY" --key-id "$SANDHOUSE_NOTARY_KEY_ID" --issuer "$SANDHOUSE_NOTARY_ISSUER"
+    xcrun stapler staple "$2"
+}
+
+if $signing; then
+    SANDHOUSE_SIGN_RELEASE=1 "$root/build/macos/sign.sh" "$app"
+    if $notarizing; then
+        ditto -c -k --keepParent "$app" "$work/$name.zip"
+        notarize "$work/$name.zip" "$app"
+    fi
+fi
+
+# The update: the .app at the archive's top, which the updater unpacks in
+# place of the installed one. No ._ files (COPYFILE_DISABLE).
+COPYFILE_DISABLE=1 tar -czf "$archive" -C "$work" "$name.app"
+
+# The disk image: the app and a link to drag it onto.
+stage="$work/dmg"
+mkdir -p "$stage"
+ditto "$app" "$stage/$name.app"
+ln -s /Applications "$stage/Applications"
+rm -f "$dmg"
+hdiutil create -volname "$name" -srcfolder "$stage" -ov -format UDZO "$dmg"
+if $signing; then
+    codesign --force --timestamp --sign "$SANDHOUSE_SIGN_IDENTITY" "$dmg"
+    if $notarizing; then
+        notarize "$dmg" "$dmg"
+    fi
+fi
+
+ls -l "$dmg" "$archive"

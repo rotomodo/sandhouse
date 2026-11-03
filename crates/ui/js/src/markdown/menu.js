@@ -315,11 +315,18 @@ export function isLiteralAt(state, pos) {
   return false;
 }
 
+// A cell's Markdown as its text box shows it while it's typed in, and
+// back: a line break is `<br>` in the Markdown (a row is one line) and a
+// real one in the box.
+export const toBox = (markdown) => markdown.replace(/<br\s*\/?>/gi, "\n");
+export const fromBox = (text) => text.replace(/\r\n?/g, "\n").replace(/\n/g, "<br>");
+
 // A table's cell in the grid (table.js): its text box, typed in as text.
-// `retype(text, from, to)` puts new text in and selects `from..to`.
+// Offsets are in the box's text (`toBox`). `retype(text, from, to)` puts
+// new box text in and selects `from..to`.
 export function cellTarget(el, retype) {
   const box = el._box;
-  const text = () => (el._text !== undefined ? el._text : box.textContent);
+  const text = () => (el._text !== undefined ? toBox(el._text) : box.textContent);
   const node = () => box.firstChild;
   const offset = (end) => {
     const sel = window.getSelection();

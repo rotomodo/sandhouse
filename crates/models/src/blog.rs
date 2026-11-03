@@ -6,16 +6,15 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-/// Who the posts are by, as their byline ("By the …"), feed and structured
-/// data say.
-pub const AUTHOR: &str = "SandHouse team";
-
 /// A post as the blog's index lists it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BlogPostInfo {
     /// Its address: `/blog/<slug>`.
     pub slug: String,
     pub title: String,
+    /// Who wrote it, by name, as its byline, the feed and its structured
+    /// data say.
+    pub author: String,
     /// One or two sentences, for the index, search results and link previews.
     pub description: String,
     pub published: NaiveDate,

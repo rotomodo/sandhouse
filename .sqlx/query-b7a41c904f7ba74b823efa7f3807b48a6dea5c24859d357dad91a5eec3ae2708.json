@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT w.id, w.board_id, w.space_id, w.number, w.title, w.description,\n                  w.state AS \"state: WorkItemState\", w.priority AS \"priority: Priority\",\n                  w.due_on, w.created_at, w.updated_at, w.trashed_at,\n                  a.id AS \"a_id?\", a.username AS a_username, a.avatar_url AS a_avatar_url,\n                  c.id AS \"c_id?\", c.username AS c_username, c.avatar_url AS c_avatar_url\n           FROM work_items w\n           LEFT JOIN users a ON a.id = w.assignee_id\n           LEFT JOIN users c ON c.id = w.created_by\n           WHERE w.board_id = $1 AND w.number = $2",
+  "query": "SELECT w.id, w.board_id, w.space_id, w.number, w.title, w.description,\n                  w.state AS \"state: WorkItemState\", w.priority AS \"priority: Priority\",\n                  w.due_on, w.created_at, w.updated_at, w.trashed_at, w.cycle_id,\n                  (SELECT count(*) FILTER (WHERE t.done) FROM work_item_subitems t WHERE t.work_item_id = w.id)::int AS \"sub_done!\",\n                  (SELECT count(*) FROM work_item_subitems t WHERE t.work_item_id = w.id)::int AS \"sub_total!\",\n                  a.id AS \"a_id?\", a.username AS a_username, a.avatar_url AS a_avatar_url,\n                  c.id AS \"c_id?\", c.username AS c_username, c.avatar_url AS c_avatar_url\n           FROM work_items w\n           LEFT JOIN users a ON a.id = w.assignee_id\n           LEFT JOIN users c ON c.id = w.created_by\n           WHERE w.board_id = $1 AND w.space_id = $2 AND w.trashed_at IS NULL\n           ORDER BY w.position, w.number DESC",
   "describe": {
     "columns": [
       {
@@ -91,31 +91,46 @@
       },
       {
         "ordinal": 12,
-        "name": "a_id?",
+        "name": "cycle_id",
         "type_info": "Uuid"
       },
       {
         "ordinal": 13,
-        "name": "a_username",
-        "type_info": "Text"
+        "name": "sub_done!",
+        "type_info": "Int4"
       },
       {
         "ordinal": 14,
-        "name": "a_avatar_url",
-        "type_info": "Text"
+        "name": "sub_total!",
+        "type_info": "Int4"
       },
       {
         "ordinal": 15,
-        "name": "c_id?",
+        "name": "a_id?",
         "type_info": "Uuid"
       },
       {
         "ordinal": 16,
-        "name": "c_username",
+        "name": "a_username",
         "type_info": "Text"
       },
       {
         "ordinal": 17,
+        "name": "a_avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 18,
+        "name": "c_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 19,
+        "name": "c_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 20,
         "name": "c_avatar_url",
         "type_info": "Text"
       }
@@ -123,7 +138,7 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Int4"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -139,6 +154,9 @@
       false,
       false,
       true,
+      true,
+      null,
+      null,
       false,
       true,
       true,
@@ -147,5 +165,5 @@
       true
     ]
   },
-  "hash": "3b24d8a1d85f4216154e0b22539f8c3972065f1d14fbc1367dd60f2808742600"
+  "hash": "b7a41c904f7ba74b823efa7f3807b48a6dea5c24859d357dad91a5eec3ae2708"
 }

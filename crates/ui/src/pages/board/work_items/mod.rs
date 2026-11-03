@@ -17,6 +17,10 @@
 //! to show other members' changes, but never over a change still being
 //! saved here, or mid-drag.
 //!
+//! The header's Cycle menu shows all items, one cycle's (sprint's), or
+//! those in none (`cycles.rs`, which also has the dialog for managing
+//! them).
+//!
 //! Here: loading them, what's shared while they're shown (`ItemsCtx`), and
 //! the header. `list.rs` and `kanban.rs` are the two layouts, `item.rs`
 //! what they share (a row or card, dropping one, the quick add), and
@@ -28,13 +32,15 @@ use dioxus::{
 };
 use uuid::Uuid;
 
+mod cycles;
 mod fields;
 mod item;
 mod kanban;
 mod list;
 
-pub(super) use fields::{AssigneeSelect, PrioritySelect, StateIcon, StateSelect, is_overdue, today};
+pub(super) use fields::{AssigneeSelect, CycleSelect, PrioritySelect, StateIcon, StateSelect, is_overdue, today};
 
+use cycles::{CycleBar, CycleFilter, CycleMenu};
 use kanban::KanbanView;
 use list::ListView;
 
@@ -46,7 +52,7 @@ use models::{
     order::insert_before,
     space::Space,
     user::PublicUser,
-    work_item::{WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
+    work_item::{Cycle, WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
 };
 use crate::{
     Route,
@@ -72,15 +78,16 @@ pub(super) fn WorkItems(space: Space, layout: String) -> Element {
     // what's loaded.
     let loaded = use_server_future(use_reactive!(|id, space_id| async move {
         let items = api::work_items::list_work_items(id, space_id).await.map_err(|err| error_text(&err))?;
-        // Not worth failing the page over; the list it is.
+        // Not worth failing the page over; the list it is, and no cycles.
         let remembered = api::account::work_items_layout().await.unwrap_or_default();
-        Ok::<_, String>((items, remembered))
+        let cycles = api::work_items::list_cycles(id, space_id).await.unwrap_or_default();
+        Ok::<_, String>((items, remembered, cycles))
     }))?;
     // Switching sets this, so "Work items" opens the new one without a
     // refetch.
     let remembered = use_signal(|| None::<WorkItemsLayout>);
     let loaded_layout = match &*loaded.read() {
-        Some(Ok((_, layout))) => *layout,
+        Some(Ok((_, layout, _))) => *layout,
         _ => WorkItemsLayout::default(),
     };
     let shown = WorkItemsLayout::from_slug(&layout).unwrap_or(remembered().unwrap_or(loaded_layout));
@@ -96,8 +103,8 @@ pub(super) fn WorkItems(space: Space, layout: String) -> Element {
             div { class: "bw-scroll", LoadError { what: "load the work items", err } }
         },
         // Keyed, so moving to another space starts fresh.
-        Some(Ok((items, _))) => keyed(rsx! {
-            ItemsView { key: "{space_id}", space: space.clone(), items: items.clone(), kanban, remembered }
+        Some(Ok((items, _, cycles))) => keyed(rsx! {
+            ItemsView { key: "{space_id}", space: space.clone(), items: items.clone(), cycles: cycles.clone(), kanban, remembered }
         }),
     }
 }
@@ -134,6 +141,9 @@ pub(crate) struct ItemsCtx {
     started: Signal<bool>,
     /// List groups folded away.
     collapsed: Signal<Vec<WorkItemState>>,
+    /// The todo board's cycles, and which items are shown.
+    cycles: Signal<Vec<Cycle>>,
+    filter: Signal<CycleFilter>,
 }
 
 fn use_items() -> ItemsCtx {
@@ -273,7 +283,9 @@ impl ItemsCtx {
         let created = api::work_items::create_work_item(self.board, self.space, input).await;
         drop(guard);
         let item = created.map_err(|err| error_text(&err))?;
+        let number = item.number;
         self.items.write().insert(0, item);
+        self.into_shown_cycle(number);
         Ok(())
     }
 }
@@ -311,7 +323,13 @@ impl Drop for SaveGuard {
 }
 
 #[component]
-fn ItemsView(space: Space, items: Vec<WorkItem>, kanban: bool, remembered: Signal<Option<WorkItemsLayout>>) -> Element {
+fn ItemsView(
+    space: Space,
+    items: Vec<WorkItem>,
+    cycles: Vec<Cycle>,
+    kanban: bool,
+    remembered: Signal<Option<WorkItemsLayout>>,
+) -> Element {
     let board_ctx = use_board();
     let board = space.board_id;
     let space_id = space.id;
@@ -327,6 +345,8 @@ fn ItemsView(space: Space, items: Vec<WorkItem>, kanban: bool, remembered: Signa
         adding: Signal::new(None),
         started: Signal::new(false),
         collapsed: Signal::new(Vec::new()),
+        cycles: Signal::new(cycles),
+        filter: Signal::new(CycleFilter::All),
     });
     let board_name = board_ctx.board.read().name.clone();
 
@@ -348,16 +368,25 @@ fn ItemsView(space: Space, items: Vec<WorkItem>, kanban: bool, remembered: Signa
             if !busy() && *ctx.changes.peek() == before && *items.peek() != fresh {
                 items.set(fresh);
             }
+            let mut cycles = ctx.cycles;
+            if let Ok(fresh) = api::work_items::list_cycles(board, space_id).await
+                && *cycles.peek() != fresh
+            {
+                cycles.set(fresh);
+            }
         }
     });
 
-    let shown = ctx.items.read().clone();
-    let open = open_count(&shown);
+    let all = ctx.items.read().clone();
+    let open = open_count(&all);
+    let filter = (ctx.filter)();
+    let shown: Vec<WorkItem> = all.iter().filter(|item| filter.keeps(item)).cloned().collect();
     let mut error = ctx.error;
 
     rsx! {
         document::Title { "{space.title} · {board_name} · SandHouse" }
         ItemsHeader { space: space.clone(), kanban, open: Some(open), remembered }
+        CycleBar {}
         if let Some(err) = error() {
             div { class: "wi-error", role: "alert",
                 span { "Couldn't save that: {err}" }
@@ -367,7 +396,7 @@ fn ItemsView(space: Space, items: Vec<WorkItem>, kanban: bool, remembered: Signa
                 }
             }
         }
-        if shown.is_empty() && !(ctx.started)() {
+        if all.is_empty() && !(ctx.started)() {
             div { class: "bw-scroll",
                 EmptyState { icon: icon::WORK_ITEMS, title: "No work items yet", class: "wi-empty", icon_size: 28,
                     action: rsx! {
@@ -409,6 +438,9 @@ fn ItemsHeader(space: Space, kanban: bool, open: Option<usize>, remembered: Sign
                             error.set(Some(err));
                         }
                     },
+                }
+                if try_use_context::<ItemsCtx>().is_some() {
+                    CycleMenu {}
                 }
                 div { class: "wi-layouts", role: "group", "aria-label": "Layout",
                     LayoutLink { space: space_id, layout: WorkItemsLayout::List, on: !kanban, remembered, icon: icon::LIST, label: "List" }
@@ -480,13 +512,13 @@ fn in_state(items: &[WorkItem], state: WorkItemState) -> Vec<WorkItem> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use chrono::Utc;
 
     use super::{item::with_next, *};
     use models::work_item::Priority;
 
-    fn item(number: i32, state: WorkItemState) -> WorkItem {
+    pub(in crate::pages::board::work_items) fn item(number: i32, state: WorkItemState) -> WorkItem {
         WorkItem {
             id: Uuid::from_u128(number as u128),
             board_id: Uuid::nil(),
@@ -502,6 +534,8 @@ mod tests {
             created_at: Utc::now(),
             updated_at: Utc::now(),
             trashed_at: None,
+            subitems: Default::default(),
+            cycle_id: None,
         }
     }
 

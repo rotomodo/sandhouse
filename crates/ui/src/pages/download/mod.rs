@@ -1,10 +1,10 @@
-//! Getting the desktop app (`/download`), linked from the footer: Windows
-//! and Linux now, macOS once the Apple developer account is set up.
+//! Getting the desktop app (`/download`), linked from the footer: macOS
+//! (Apple silicon), Windows and Linux.
 //!
 //! The top of the page is for the visitor's own computer: once the page
 //! is running in their browser, it reads what the browser says it runs on
 //! (`detect`) and offers that download ("Download for Linux"). Until then,
-//! and where it can't tell, it offers Windows and Linux. Below is a card
+//! and where it can't tell, it offers Mac, Windows and Linux. Below is a card
 //! for every platform, each with its logo (`logos`).
 //!
 //! The files live in the public `Rotomodo/sandhouse-releases` repo's GitHub
@@ -33,6 +33,7 @@ const WINDOWS_MSI: &str = "SandHouse-windows-x64.msi";
 const LINUX_DEB: &str = "sandhouse-linux-amd64.deb";
 const LINUX_RPM: &str = "sandhouse-linux-x86_64.rpm";
 const LINUX_APPIMAGE: &str = "SandHouse-linux-x86_64.AppImage";
+const MAC_DMG: &str = "SandHouse-macos-arm64.dmg";
 
 /// The newest release's copy of `file`.
 fn latest(file: &str) -> String {
@@ -162,19 +163,21 @@ impl Package {
             Package::Rpm => "Also RHEL · .rpm",
             Package::Nix => "A flake, x86_64",
             Package::AppImage => "One file, any distribution",
-            Package::Mac => "macOS 13 or later",
+            // Browsers on every Mac say "Intel", so the page can't tell;
+            // the card says it instead.
+            Package::Mac => "macOS 13 or later, Apple silicon",
         }
     }
 
-    /// The file its main button downloads; the flake and the Mac app have
-    /// none.
+    /// The file its main button downloads; the flake has none.
     fn file(self) -> Option<&'static str> {
         match self {
             Package::Windows => Some(WINDOWS_SETUP),
             Package::Deb => Some(LINUX_DEB),
             Package::Rpm => Some(LINUX_RPM),
             Package::AppImage => Some(LINUX_APPIMAGE),
-            Package::Nix | Package::Mac => None,
+            Package::Mac => Some(MAC_DMG),
+            Package::Nix => None,
         }
     }
 
@@ -185,7 +188,8 @@ impl Package {
             Package::Deb => "Download .deb",
             Package::Rpm => "Download .rpm",
             Package::AppImage => "Download AppImage",
-            Package::Nix | Package::Mac => "",
+            Package::Mac => "Download for Mac",
+            Package::Nix => "",
         }
     }
 
@@ -243,7 +247,7 @@ pub fn Download() -> Element {
     rsx! {
         PageMeta {
             title: "Get the app · SandHouse",
-            description: "Download SandHouse for Windows and Linux: .exe and .msi installers, .deb, .rpm, AppImage and a Nix flake. macOS is coming soon.",
+            description: "Download SandHouse for Mac, Windows and Linux: a .dmg, .exe and .msi installers, .deb, .rpm, AppImage and a Nix flake.",
             path: address(&Route::Download {}),
         }
         TopBar {}
@@ -283,16 +287,6 @@ fn Hero(system: System) -> Element {
     let mut started = use_signal(|| false);
 
     let body = match system.pick() {
-        Some(Package::Mac) => rsx! {
-            h1 { "SandHouse for Mac is on its way" }
-            p { class: "download-hero-lede",
-                "We're setting up our Apple developer account, so the Mac app can be signed and checked by "
-                "Apple before you install it. Until then, SandHouse works in Safari or any other browser."
-            }
-            div { class: "download-hero-actions",
-                Link { class: "button button-primary button-big", to: Route::discover(), "Open SandHouse in your browser" }
-            }
-        },
         Some(package) => {
             let file = package.file().unwrap_or_default();
             rsx! {
@@ -347,15 +341,19 @@ fn Hero(system: System) -> Element {
             h1 { "Get the SandHouse app" }
             p { class: "download-hero-lede",
                 if system == System::Mobile {
-                    "The app is for Windows and Linux computers. On your phone, SandHouse works in your browser."
+                    "The app is for Mac, Windows and Linux computers. On your phone, SandHouse works in your browser."
                 } else {
-                    "Your boards, chats and notes in a window of their own. Free, for Windows and Linux."
+                    "Your boards, chats and notes in a window of their own. Free, for Mac, Windows and Linux."
                 }
             }
             div { class: "download-hero-actions",
                 if system == System::Mobile {
                     Link { class: "button button-primary button-big", to: Route::discover(), "Open SandHouse" }
                 } else {
+                    a { class: "button button-primary button-big", href: "#macos",
+                        OsLogo { logo: Logo::Apple, size: 18 }
+                        "Mac"
+                    }
                     a { class: "button button-primary button-big", href: "#windows",
                         OsLogo { logo: Logo::Windows, size: 18 }
                         "Windows"
@@ -426,12 +424,7 @@ fn PlatformCard(package: Package, yours: bool) -> Element {
                     span { class: "download-yours", "Your system" }
                 }
             }
-            h3 { id: "{heading}",
-                "{package.title()}"
-                if package == Package::Mac {
-                    span { class: "soon", "Soon" }
-                }
-            }
+            h3 { id: "{heading}", "{package.title()}" }
             p { class: "download-needs", "{package.needs()}" }
             if let Some(file) = package.file() {
                 div { class: "download-actions",
@@ -496,11 +489,11 @@ fn Steps(package: Package) -> Element {
         },
         Package::Mac => rsx! {
             p { class: "download-then",
-                "The Mac app comes once it can be signed and checked by Apple. "
-                "Until then, SandHouse works in Safari or any other browser."
+                "Open the .dmg and drag SandHouse to Applications. It updates itself from then on."
             }
-            div { class: "download-actions",
-                Link { class: "button button-ghost", to: Route::discover(), "Open in your browser" }
+            p { class: "download-note",
+                "For Macs with Apple silicon (M1 or later). On an Intel Mac, SandHouse works in Safari "
+                "or any other browser."
             }
         },
     }
@@ -550,13 +543,17 @@ mod tests {
     use super::*;
 
     /// The workflow that makes a release names its files as this page
-    /// links to them; a rename on one side only would break the buttons.
+    /// links to them (the Mac's in the script it runs); a rename on one
+    /// side only would break the buttons.
     #[test]
     fn the_release_workflow_uses_these_file_names() {
         let workflow = include_str!("../../../../../.github/workflows/release-apps.yml");
         for name in [WINDOWS_SETUP, WINDOWS_MSI, LINUX_DEB, LINUX_RPM, LINUX_APPIMAGE] {
             assert!(workflow.contains(name), "release-apps.yml doesn't make {name}");
         }
+        let mac = include_str!("../../../../../build/macos/release.sh");
+        assert!(mac.contains(MAC_DMG), "build/macos/release.sh doesn't make {MAC_DMG}");
+        assert!(workflow.contains("build/macos/release.sh"), "release-apps.yml doesn't run release.sh");
     }
 
     #[test]

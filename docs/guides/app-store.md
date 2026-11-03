@@ -88,8 +88,11 @@ for all four of these:
 - [ ] **Voice calls in the background.** If a call should keep going
   with the app in the background, add the `audio` background mode, and
   test the mic permission prompt.
-- [ ] App icon (1024×1024 plus the asset catalog sizes) and a branded
-  launch screen. Neither exists yet.
+- [ ] App icon (1024×1024 plus the asset catalog sizes). Not made yet.
+- [x] A launch screen: plain, in the system background color
+  (`UILaunchScreen`, set by `build/ios/release.sh`, since dx names a
+  storyboard it never makes and that shows black). A branded one (the
+  logo on the app's color) needs an image in the icon's asset catalog.
 
 ## Privacy (5.1)
 
@@ -98,11 +101,18 @@ for all four of these:
 - [ ] **App Privacy answers** in App Store Connect (the "nutrition
   label"): email, name, photos, user content, identifiers; none used for
   tracking.
-- [ ] **Privacy manifest** (`PrivacyInfo.xcprivacy`) in the bundle,
-  declaring any "required reason" APIs the binary uses (file timestamps,
-  disk space, system boot time, user defaults). Rust's standard library
-  and our crates may touch some; Xcode's privacy report on an archive
-  lists them.
+- [x] **Privacy manifest**: `build/ios/PrivacyInfo.xcprivacy`, put in
+  the app by `build/ios/release.sh`. It declares file timestamps (Rust's
+  `std::fs` links `stat`, `fstat` and `lstat`) and nothing else, from
+  `nm -u` on the release binary; check again after adding dependencies:
+
+  ```sh
+  nm -u target/aarch64-apple-ios/release/sandhouse | grep -E '_(f?stat|lstat|getattrlist|statv?fs|mach_absolute_time)'
+  strings target/aarch64-apple-ios/release/sandhouse | grep -E '^(NSUserDefaults|systemUptime|NSFileSystemFreeSize)$'
+  ```
+
+  Its collected data (email, name, user id, photos, messages, other user
+  content; linked, not tracking) has to match the App Privacy answers.
 - [x] Microphone usage string (`Dioxus.toml`, `[permissions]`).
 - [x] **Camera usage string** (`[permissions]` in `Dioxus.toml`). iOS's
   photo picker offers "Take Photo" on every file input, which crashes
@@ -125,10 +135,30 @@ for all four of these:
 - [x] Deployment target iOS 17 (Apple's minimum is lower).
 - [x] Export compliance: `ITSAppUsesNonExemptEncryption = false`, as we
   only use standard HTTPS.
-- [ ] Release signing (distribution certificate and provisioning
-  profile), and uploading the build (Xcode Organizer or Transporter).
-- [ ] Version and build numbers, bumped on every upload.
+- [ ] Release signing: an **Apple Distribution** certificate in the
+  login keychain and an **App Store** provisioning profile for
+  `app.sandhouse` (with Sign in with Apple). Then
+  [Uploading](#uploading).
+- [x] Version and build numbers: the version is the workspace's;
+  `build/ios/release.sh` gives each build its own number (the time).
 - [ ] **TestFlight** beta before the first review.
+
+### Uploading
+
+`build/ios/release.sh` builds `dist/SandHouse.ipa`: dx's release build
+for a device, plus what dx 0.7.10 doesn't do (the privacy manifest, the
+launch screen, a fresh build number, distribution signing with the
+entitlements the profile grants). Its header lists the variables.
+
+```sh
+SANDHOUSE_IOS_PROFILE=path/to/SandHouse_App_Store.mobileprovision build/ios/release.sh
+```
+
+Then drag the `.ipa` into Transporter (Mac App Store), or `xcrun altool
+--upload-package dist/SandHouse.ipa` with an App Store Connect API key.
+App Store Connect checks it within minutes and emails about anything
+wrong (a missing icon, privacy declarations); the build then shows under
+TestFlight.
 
 ### App Store Connect listing
 
@@ -149,12 +179,12 @@ for all four of these:
 
 The `.dmg` and the Mac App Store have separate requirements:
 
-- [ ] **Outside the store (the `.dmg`):** a Developer ID certificate,
-  hardened runtime, and notarization (`xcrun notarytool`), or macOS
-  blocks it on first open.
-- [ ] **The `.dmg` updating itself** (`ui::native::update`): a Mac job
-  in the release workflow that uploads a `.app.tar.gz` and adds it to
-  `latest.json` (see `native-apps.md`, "Updating itself").
+- [x] **Outside the store (the `.dmg`):** signed with the hardened
+  runtime and notarized by the release workflow (`build/macos/release.sh`,
+  see [The Mac release](native-apps.md#the-mac-release)), and updating
+  itself from then on.
+  - [ ] The Developer ID certificate, profile and notary key, as the
+    workflow's secrets (listed there).
 - [ ] **Mac App Store:** built without `SANDHOUSE_UPDATE_KEY`, so it
   never updates itself (Apple's rule); the store does that.
 - [ ] **Mac App Store:** the app sandbox with entitlements for network

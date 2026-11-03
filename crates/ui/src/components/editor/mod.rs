@@ -14,8 +14,10 @@
 //! - **Right-click** on selected text gives formatting (bold, a link, an
 //!   equation…); Ctrl/Cmd+B, I, K and E do the same (`format`).
 //! - **Tables** show as a grid (`table`): Tab and Enter move on like a
-//!   sheet, the + on the right adds a column and the one below a row, a
-//!   row's handle drags it, and each heading's ▾ (or right-click on a cell)
+//!   sheet, Shift+Enter breaks the line in a cell (`<br>`), a heading's
+//!   edge drags its column's width (kept in the `---` row's dashes), the +
+//!   on the right adds a column and the one below a row, a row's handle
+//!   drags it, and each heading's ▾ (or right-click on a cell)
 //!   has the rest: sorting, rows and columns added, moved or deleted, a
 //!   checkbox column, or "Edit as Markdown".
 //! - **Links** (`[text](url)`, `[[Page]]` in a wiki, links to things on

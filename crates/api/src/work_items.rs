@@ -1,12 +1,15 @@
 //! A board's work items, on its todo boards: list, add, change, move and
 //! reorder (collaborators and up), trash, put back and delete for good
 //! (editors and up); on your own private todo board, all of it. Assignees
-//! must be on the board too.
+//! must be on the board too. Their sub-items, and the todo boards' cycles,
+//! need what changing an item does.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::work_item::{TrashedWorkItem, WorkItem, WorkItemChange, WorkItemInput, WorkItemState};
+use models::work_item::{
+    Cycle, CycleInput, SubItem, SubItemChange, TrashedWorkItem, WorkItem, WorkItemChange, WorkItemInput, WorkItemState,
+};
 
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
@@ -97,4 +100,72 @@ pub async fn restore_work_item(board: Uuid, number: i32) -> Result<(), HttpError
 pub async fn delete_work_item(board: Uuid, number: i32) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::WorkItem(number), Some(Permission::Delete)).await?;
     db::work_items::delete(&state.db, board, number).await.found_or("no such work item in the trash")
+}
+
+/// Item `number`'s sub-items, in order, in the trash or not.
+#[get("/api/boards/{board}/items/{number}/subitems", user: BoardUser, state: Extension<AppState>)]
+pub async fn list_subitems(board: Uuid, number: i32) -> Result<Vec<SubItem>, HttpError> {
+    ensure_in(&state, board, user.0.id, Holder::WorkItem(number), None).await?;
+    db::subitems::list(&state.db, board, number).await.or_internal()
+}
+
+/// Adds a sub-item to the end of item `number`'s, and returns it.
+#[post("/api/boards/{board}/items/{number}/subitems", user: BoardUser, state: Extension<AppState>)]
+pub async fn add_subitem(board: Uuid, number: i32, title: String) -> Result<SubItem, HttpError> {
+    Ok(actions::work_items::add_subitem(&Actor::app(&state, &user), board, number, title).await?)
+}
+
+/// Renames a sub-item or ticks it.
+#[post("/api/boards/{board}/items/{number}/subitems/{id}", user: BoardUser, state: Extension<AppState>)]
+pub async fn change_subitem(board: Uuid, number: i32, id: Uuid, change: SubItemChange) -> Result<(), HttpError> {
+    Ok(actions::work_items::change_subitem(&Actor::app(&state, &user), board, number, id, change).await?)
+}
+
+/// Puts a sub-item just before `before` among its item's, or last.
+#[post("/api/boards/{board}/items/{number}/subitems/{id}/place", user: BoardUser, state: Extension<AppState>)]
+pub async fn place_subitem(board: Uuid, number: i32, id: Uuid, before: Option<Uuid>) -> Result<(), HttpError> {
+    Ok(actions::work_items::place_subitem(&Actor::app(&state, &user), board, number, id, before).await?)
+}
+
+/// Moves a sub-item to the end of work item `to`'s, on the same board.
+#[post("/api/boards/{board}/items/{number}/subitems/{id}/move", user: BoardUser, state: Extension<AppState>)]
+pub async fn move_subitem(board: Uuid, number: i32, id: Uuid, to: i32) -> Result<(), HttpError> {
+    Ok(actions::work_items::move_subitem(&Actor::app(&state, &user), board, number, id, to).await?)
+}
+
+/// Makes a sub-item a work item of its own, and returns the new item.
+#[post("/api/boards/{board}/items/{number}/subitems/{id}/promote", user: BoardUser, state: Extension<AppState>)]
+pub async fn promote_subitem(board: Uuid, number: i32, id: Uuid) -> Result<WorkItem, HttpError> {
+    Ok(actions::work_items::promote_subitem(&Actor::app(&state, &user), board, number, id).await?)
+}
+
+#[post("/api/boards/{board}/items/{number}/subitems/{id}/delete", user: BoardUser, state: Extension<AppState>)]
+pub async fn delete_subitem(board: Uuid, number: i32, id: Uuid) -> Result<(), HttpError> {
+    Ok(actions::work_items::delete_subitem(&Actor::app(&state, &user), board, number, id).await?)
+}
+
+/// Todo board `space`'s cycles, earliest first, with their items counted.
+#[get("/api/boards/{board}/spaces/{space}/cycles", user: BoardUser, state: Extension<AppState>)]
+pub async fn list_cycles(board: Uuid, space: Uuid) -> Result<Vec<Cycle>, HttpError> {
+    ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
+    db::cycles::list(&state.db, board, space).await.or_internal()
+}
+
+/// Adds a cycle to todo board `space`; returns its cycles as they are now.
+#[post("/api/boards/{board}/spaces/{space}/cycles", user: BoardUser, state: Extension<AppState>)]
+pub async fn create_cycle(board: Uuid, space: Uuid, input: CycleInput) -> Result<Vec<Cycle>, HttpError> {
+    Ok(actions::work_items::create_cycle(&Actor::app(&state, &user), board, space, input).await?)
+}
+
+/// Renames a cycle or changes its dates; returns its todo board's cycles.
+#[post("/api/boards/{board}/cycles/{id}", user: BoardUser, state: Extension<AppState>)]
+pub async fn update_cycle(board: Uuid, id: Uuid, input: CycleInput) -> Result<Vec<Cycle>, HttpError> {
+    Ok(actions::work_items::update_cycle(&Actor::app(&state, &user), board, id, input).await?)
+}
+
+/// Deletes a cycle, its items staying out of any; returns its todo board's
+/// cycles.
+#[post("/api/boards/{board}/cycles/{id}/delete", user: BoardUser, state: Extension<AppState>)]
+pub async fn delete_cycle(board: Uuid, id: Uuid) -> Result<Vec<Cycle>, HttpError> {
+    Ok(actions::work_items::delete_cycle(&Actor::app(&state, &user), board, id).await?)
 }

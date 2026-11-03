@@ -19,6 +19,9 @@ struct Post {
     slug: &'static str,
     /// The main phrase people search for, in about 60 characters.
     title: &'static str,
+    /// Who wrote it, by full name: Alfred Ricker, Ethan Schnittert or Ray
+    /// Malgiolio.
+    author: &'static str,
     /// What the reader gets, in at most 155 characters (`DESCRIPTION_CHARS`).
     description: &'static str,
     /// `YYYY-MM-DD`.
@@ -35,6 +38,7 @@ const POSTS: &[Post] = &[
     Post {
         slug: "find-collaborators-for-a-side-project",
         title: "How to find collaborators for a side project",
+        author: "Alfred Ricker",
         description: "Where to find collaborators for a side project, how to write a pitch people answer, run a trial task, agree on credit early, and keep momentum going.",
         published: "2026-11-02",
         updated: None,
@@ -43,6 +47,7 @@ const POSTS: &[Post] = &[
     Post {
         slug: "how-to-find-a-cofounder",
         title: "How to find a cofounder (technical or non-technical)",
+        author: "Ray Malgioglio",
         description: "Find a cofounder in four steps: know what you bring and need, look in the right places, test fit on a real project, and agree on equity early.",
         published: "2026-11-02",
         updated: None,
@@ -51,6 +56,7 @@ const POSTS: &[Post] = &[
     Post {
         slug: "write-a-latex-paper-with-coauthors",
         title: "How to write a LaTeX paper with co-authors",
+        author: "Alfred Ricker",
         description: "Share one source, split files per section, use one .bib with agreed keys, compile often and check before you submit. A practical guide for co-authors.",
         published: "2026-11-02",
         updated: None,
@@ -59,6 +65,7 @@ const POSTS: &[Post] = &[
     Post {
         slug: "connect-ai-assistant-to-your-project-with-mcp",
         title: "How to connect Claude or ChatGPT to your project with MCP",
+        author: "Ethan Schnittert",
         description: "Connect Claude, ChatGPT, Codex, Cursor or OpenCode to your team's notes, todos and flash cards with MCP. What it does, what to check, how to set up.",
         published: "2026-11-02",
         updated: None,
@@ -75,6 +82,7 @@ impl Post {
         BlogPostInfo {
             slug: self.slug.to_owned(),
             title: self.title.to_owned(),
+            author: self.author.to_owned(),
             description: self.description.to_owned(),
             published: date(self.published),
             updated: self.updated.map(date),

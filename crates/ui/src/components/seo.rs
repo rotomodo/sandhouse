@@ -173,10 +173,10 @@ fn blog_post_json(site: &str, logo: &str, post: &BlogPostInfo) -> String {
     let blog_id = json_string(&absolute(site, &format!("{}#blog", crate::public_paths::blog())));
     let home = json_string(&format!("{site}/"));
     let description = json_string(&post.description);
-    let author = json_string(models::blog::AUTHOR);
+    let author = json_string(&post.author);
     let (fields, publisher, title) = (post_fields(site, post), publisher_json(site, logo), json_string(&post.title));
     format!(
-        r#"{{"@context":"https://schema.org","@graph":[{{"@type":"BlogPosting","@id":{id},{fields},"description":{description},"mainEntityOfPage":{page},"inLanguage":"en","author":{{"@type":"Organization","name":{author},"url":{home}}},"publisher":{publisher},"isPartOf":{{"@type":"Blog","@id":{blog_id},"name":"SandHouse blog","url":{blog}}}}},{{"@type":"BreadcrumbList","itemListElement":[{{"@type":"ListItem","position":1,"name":"SandHouse","item":{home}}},{{"@type":"ListItem","position":2,"name":"Blog","item":{blog}}},{{"@type":"ListItem","position":3,"name":{title},"item":{page}}}]}}]}}"#
+        r#"{{"@context":"https://schema.org","@graph":[{{"@type":"BlogPosting","@id":{id},{fields},"description":{description},"mainEntityOfPage":{page},"inLanguage":"en","author":{{"@type":"Person","name":{author}}},"publisher":{publisher},"isPartOf":{{"@type":"Blog","@id":{blog_id},"name":"SandHouse blog","url":{blog}}}}},{{"@type":"BreadcrumbList","itemListElement":[{{"@type":"ListItem","position":1,"name":"SandHouse","item":{home}}},{{"@type":"ListItem","position":2,"name":"Blog","item":{blog}}},{{"@type":"ListItem","position":3,"name":{title},"item":{page}}}]}}]}}"#
     )
 }
 
@@ -254,6 +254,7 @@ mod tests {
         let post = BlogPostInfo {
             slug: "how-to".into(),
             title: "How to \"quote\" </script>".into(),
+            author: "Ray Malgiolio".into(),
             description: "Steps.".into(),
             published: NaiveDate::from_ymd_opt(2026, 11, 2).unwrap(),
             updated: NaiveDate::from_ymd_opt(2026, 12, 1),
@@ -262,6 +263,7 @@ mod tests {
         let one = blog_post_json("https://sandhouse.app", logo, &post);
         assert!(one.contains(r#""@type":"BlogPosting","@id":"https://sandhouse.app/blog/how-to#article""#));
         assert!(one.contains(r#""datePublished":"2026-11-02","dateModified":"2026-12-01""#));
+        assert!(one.contains(r#""author":{"@type":"Person","name":"Ray Malgioglio"}"#));
         assert!(one.contains(r#""publisher":{"@type":"Organization","@id":"https://sandhouse.app/#organization""#));
         assert!(!one.contains("</script>"));
         let all = blog_json("https://sandhouse.app", logo, &[post.clone(), post]);

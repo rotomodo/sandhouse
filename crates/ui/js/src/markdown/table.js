@@ -4,14 +4,22 @@
 // (or right-clicking a cell) has the rest, done by the app on the table's
 // Markdown (`store.tableOp`) the way the old editor did (`table.rs`):
 // sorting, rows and columns added, moved or deleted, a checkbox column.
-// A row's handle drags it elsewhere; the +s add a column or a row.
+// A row's handle drags it elsewhere; the +s add a column or a row; a
+// column's edge in the header drags it wider or narrower (a double click
+// there gives every column back its own width).
 //
 // A cell's text is its inline Markdown, shown rendered (by the app) until
 // it's clicked into. A cell that's just `[ ]` or `[x]` is a checkbox.
+// Shift+Enter breaks the line in a cell: `<br>` in the Markdown, a real
+// break in the box being typed in (`toBox`, `fromBox`).
+//
+// Column widths are the dashes under the header, in ch, when they aren't
+// all the same; the rule is `table.rs`'s (its top comment), kept the same
+// here by `areWidths` and `fitWidths`.
 
 import { WidgetType } from "@codemirror/view";
 import { undo, redo } from "@codemirror/commands";
-import { cellTarget } from "./menu.js";
+import { cellTarget, toBox, fromBox } from "./menu.js";
 
 // --------------------------------------------------------------- reading
 
@@ -59,13 +67,19 @@ function alignOf(cell) {
 export function readTable(doc, from, to) {
   const rows = [];
   let align = null;
+  let widths = null;
+  let delimiter = null;
   for (let pos = from; pos <= to; ) {
     const line = doc.lineAt(pos);
     const cells = rowCells(line.text, line.from);
     if (!cells) return null;
     if (align === null && rows.length === 1) {
-      align = cells.map((c) => alignOf(doc.sliceString(c.from, c.to)));
+      const marks = cells.map((c) => doc.sliceString(c.from, c.to).trim());
+      align = marks.map(alignOf);
       if (align.some((a) => a === null)) return null;
+      const dashes = marks.map((m) => m.replace(/^:/, "").replace(/:$/, "").length);
+      if (areWidths(dashes)) widths = dashes;
+      delimiter = { from: line.from, to: line.to };
     } else {
       rows.push({ from: line.from, to: line.to, cells });
     }
@@ -77,7 +91,34 @@ export function readTable(doc, from, to) {
     row.cells = row.cells.slice(0, width);
     while (row.cells.length < width) row.cells.push({ from: null, to: null, text: "" });
   }
-  return { from, to, src: doc.sliceString(from, to), rows, align };
+  return { from, to, src: doc.sliceString(from, to), rows, align, widths, delimiter };
+}
+
+// The narrowest a column with a width gets, in ch (`table.rs`'s MIN_WIDTH).
+const MIN_WIDTH = 4;
+
+// Whether a delimiter row's dash counts are widths: not all the same, or
+// for one column, not the plain `---`.
+function areWidths(dashes) {
+  if (dashes.length === 1) return dashes[0] !== 3;
+  return dashes.some((n) => n !== dashes[0]);
+}
+
+// Widths as dash counts that read back as widths.
+function fitWidths(widths) {
+  const out = widths.map((w) => Math.max(MIN_WIDTH, Math.round(w)));
+  if (out.length && !areWidths(out)) out[out.length - 1]++;
+  return out;
+}
+
+// The `---` row, with `widths` as its dashes (or `---` each, with none).
+function delimiterLine(align, widths) {
+  const dashes = widths ? fitWidths(widths) : align.map(() => 3);
+  const mark = (a, i) => {
+    const d = "-".repeat(dashes[i]);
+    return a === "center" ? `:${d}:` : a === "left" ? `:${d}` : a === "right" ? `${d}:` : d;
+  };
+  return `| ${align.map(mark).join(" | ")} |`;
 }
 
 const isCheck = (text) => /^\[[ xX]\]$/.test(text.trim());
@@ -85,12 +126,11 @@ const escapeCell = (text) => text.replace(/[\r\n]+/g, " ").replace(/\|/g, "\\|")
 
 // The table written out whole, as the app writes it (`Table::to_markdown`).
 function toMarkdown(table) {
-  const marks = { "": "---", left: ":---", center: ":---:", right: "---:" };
   const line = (cells) => `| ${cells.join(" | ")} |`;
   const lines = [];
   table.rows.forEach((row, i) => {
     lines.push(line(row.cells.map((c) => escapeCell(c.text))));
-    if (i === 0) lines.push(line(table.align.map((a) => marks[a] ?? "---")));
+    if (i === 0) lines.push(delimiterLine(table.align, table.widths));
   });
   return lines.join("\n");
 }
@@ -173,7 +213,8 @@ export class TableWidget extends WidgetType {
     const same =
       old.rows.length === this.table.rows.length &&
       old.align.length === this.table.align.length &&
-      old.align.every((a, i) => a === this.table.align[i]);
+      old.align.every((a, i) => a === this.table.align[i]) &&
+      String(old.widths) === String(this.table.widths);
     if (!same) {
       const focused = focusedCell(dom);
       build(dom);
@@ -215,6 +256,7 @@ function button(cls, text, label) {
 function build(wrap) {
   const { table, grid } = wrap._grid;
   grid.replaceChildren();
+  grid.classList.toggle("cm-md-grid-sized", !!table.widths);
   const head = grid.createTHead();
   const body = grid.createTBody();
   table.rows.forEach((row, r) => {
@@ -237,6 +279,17 @@ function build(wrap) {
       wireCell(wrap, el);
       fillCell(wrap, el, c.text);
       if (r === 0) {
+        if (table.widths) setWidth(el, `${table.widths[col]}ch`);
+        const edge = document.createElement("div");
+        edge.className = "cm-md-grid-resize";
+        edge.title = "Drag to resize the column";
+        edge.setAttribute("aria-hidden", "true");
+        edge.addEventListener("pointerdown", (e) => resizeColumn(wrap, col, e));
+        edge.addEventListener("dblclick", (e) => {
+          e.preventDefault();
+          writeWidths(wrap, null);
+        });
+        el.appendChild(edge);
         const menu = button("cm-md-grid-menu-button", "▾", "Column menu");
         menu.addEventListener("mousedown", (e) => e.preventDefault());
         menu.addEventListener("click", (e) => {
@@ -279,6 +332,80 @@ function dragRow(wrap, from, e) {
   handle.addEventListener("pointermove", move);
   handle.addEventListener("pointerup", end);
   handle.addEventListener("pointercancel", end);
+}
+
+function setWidth(th, width) {
+  th.style.width = width;
+  th.style.minWidth = width;
+  th.style.maxWidth = width;
+}
+
+// Dragging column `col`'s edge: it's as wide as the pointer says as it
+// moves, and letting go writes every column's width as it shows then
+// into the `---` row, in one change.
+function resizeColumn(wrap, col, e) {
+  if (e.button !== 0 || wrap._grid.view.state.readOnly) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const edge = e.currentTarget;
+  edge.setPointerCapture(e.pointerId);
+  const heads = () => [...wrap._grid.grid.rows[0].cells].slice(1);
+  const th = heads()[col];
+  const start = th.clientWidth;
+  const x0 = e.clientX;
+  const unit = chWidth(th);
+  let moved = false;
+  wrap.classList.add("cm-md-grid-resizing");
+  const move = (ev) => {
+    const dx = ev.clientX - x0;
+    if (!moved && Math.abs(dx) < 2) return;
+    moved = true;
+    // Every other column holds its width while this one changes.
+    if (!wrap._grid.grid.classList.contains("cm-md-grid-sized")) {
+      heads().forEach((h) => setWidth(h, `${h.clientWidth}px`));
+      wrap._grid.grid.classList.add("cm-md-grid-sized");
+    }
+    setWidth(th, `${Math.max(MIN_WIDTH * unit, start + dx)}px`);
+  };
+  const end = (ev) => {
+    edge.removeEventListener("pointermove", move);
+    edge.removeEventListener("pointerup", end);
+    edge.removeEventListener("pointercancel", end);
+    wrap.classList.remove("cm-md-grid-resizing");
+    if (!moved) return;
+    if (ev.type !== "pointerup") {
+      build(wrap);
+      return;
+    }
+    writeWidths(wrap, heads().map((h) => h.clientWidth / unit));
+  };
+  edge.addEventListener("pointermove", move);
+  edge.addEventListener("pointerup", end);
+  edge.addEventListener("pointercancel", end);
+}
+
+// How wide a `0` is in `el`'s font: what a ch is there.
+function chWidth(el) {
+  const probe = document.createElement("span");
+  probe.textContent = "0".repeat(10);
+  probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;padding:0;border:0";
+  el.appendChild(probe);
+  const width = probe.getBoundingClientRect().width / 10;
+  probe.remove();
+  return width || 8;
+}
+
+// The table's `---` row rewritten with `widths` (in ch; `null` for none).
+function writeWidths(wrap, widths) {
+  const { view, table } = wrap._grid;
+  if (view.state.readOnly || !table.delimiter) return;
+  const { from, to } = table.delimiter;
+  const insert = delimiterLine(table.align, widths);
+  if (view.state.doc.sliceString(from, to) === insert) {
+    build(wrap);
+    return;
+  }
+  view.dispatch({ changes: { from, to, insert }, userEvent: "input" });
 }
 
 // The line where the row will land: above row `row`, or below it when the
@@ -337,14 +464,15 @@ function fillCell(wrap, el, text) {
     // its place in what didn't change.
     const was = box.textContent;
     const caret = caretOffset(box);
-    box.textContent = text;
+    const shown = toBox(text);
+    setBox(box, shown);
     if (caret != null) {
       let head = 0;
-      while (head < was.length && head < text.length && was[head] === text[head]) head++;
+      while (head < was.length && head < shown.length && was[head] === shown[head]) head++;
       let tail = 0;
-      while (tail < was.length - head && tail < text.length - head && was[was.length - 1 - tail] === text[text.length - 1 - tail])
+      while (tail < was.length - head && tail < shown.length - head && was[was.length - 1 - tail] === shown[shown.length - 1 - tail])
         tail++;
-      const at = caret <= head ? caret : caret >= was.length - tail ? text.length - (was.length - caret) : text.length - tail;
+      const at = caret <= head ? caret : caret >= was.length - tail ? shown.length - (was.length - caret) : shown.length - tail;
       selectIn(box, at, at);
     }
     return;
@@ -355,9 +483,16 @@ function fillCell(wrap, el, text) {
   else box.textContent = text;
 }
 
+// A box's text while it's typed in. A break at the very end needs an
+// element after it to show as a line of its own.
+function setBox(box, text) {
+  box.textContent = text;
+  if (text.endsWith("\n")) box.appendChild(document.createElement("br"));
+}
+
 function wireCell(wrap, el) {
   el.addEventListener("mousedown", (e) => {
-    if (e.target.closest("button, input")) return;
+    if (e.target.closest("button, input, .cm-md-grid-resize")) return;
     const box = el._box;
     if (box && document.activeElement !== box) {
       e.preventDefault();
@@ -368,7 +503,7 @@ function wireCell(wrap, el) {
     if (e.target !== el._box) return;
     // Its Markdown, to type in.
     el.classList.add("cm-md-grid-editing");
-    if (el._box.textContent !== el._text) el._box.textContent = el._text;
+    if (el._box.textContent !== toBox(el._text)) setBox(el._box, toBox(el._text));
   });
   el.addEventListener("focusout", (e) => {
     if (e.target !== el._box) return;
@@ -383,7 +518,7 @@ function wireCell(wrap, el) {
   });
   el.addEventListener("input", (e) => {
     if (e.target !== el._box) return;
-    const text = el._box.textContent.replace(/[\r\n]+/g, " ");
+    const text = fromBox(el._box.textContent);
     el._text = text;
     setCell(wrap, Number(el.dataset.row), Number(el.dataset.col), text);
     // `/` and `:` open menus here too.
@@ -512,10 +647,10 @@ export function applyTableOp(view, store, request, src, row, col) {
 // The cell as a menu's target (menu.js).
 function targetOf(wrap, el) {
   return cellTarget(el, (text, from, to) => {
-    el._text = text;
-    el._box.textContent = text;
+    el._text = fromBox(text);
+    setBox(el._box, text);
     selectIn(el._box, from, to);
-    setCell(wrap, Number(el.dataset.row), Number(el.dataset.col), text);
+    setCell(wrap, Number(el.dataset.row), Number(el.dataset.col), el._text);
   });
 }
 
@@ -579,7 +714,9 @@ function keys(wrap, el, e) {
   } else if (e.key === "Enter" && !e.shiftKey && !mod) {
     if (row < rows - 1) focusCell(wrap, row + 1, col);
     else leave(wrap, true);
-  } else if ((e.key === "Enter" && e.shiftKey) || (e.key === "ArrowUp" && !e.shiftKey)) {
+  } else if (e.key === "Enter" && e.shiftKey && !mod) {
+    if (!view.state.readOnly && e.target === el._box) lineBreak(wrap, el);
+  } else if (e.key === "ArrowUp" && !e.shiftKey) {
     if (row > 0) focusCell(wrap, row - 1, col);
     else leave(wrap, false);
   } else if (e.key === "ArrowDown" && !e.shiftKey) {
@@ -597,6 +734,26 @@ function keys(wrap, el, e) {
     e.preventDefault();
     e.stopPropagation();
   }
+}
+
+// Breaks the line in a cell's text where the cursor is (over what's
+// selected).
+function lineBreak(wrap, el) {
+  const box = el._box;
+  const sel = window.getSelection();
+  if (!sel.rangeCount || !box.contains(sel.anchorNode)) return;
+  const range = sel.getRangeAt(0);
+  const before = document.createRange();
+  before.selectNodeContents(box);
+  before.setEnd(range.startContainer, range.startOffset);
+  const from = before.toString().length;
+  const to = from + range.toString().length;
+  const now = box.textContent;
+  const next = `${now.slice(0, from)}\n${now.slice(to)}`;
+  setBox(box, next);
+  selectIn(box, from + 1, from + 1);
+  el._text = fromBox(next);
+  setCell(wrap, Number(el.dataset.row), Number(el.dataset.col), el._text);
 }
 
 function caretIn(box) {

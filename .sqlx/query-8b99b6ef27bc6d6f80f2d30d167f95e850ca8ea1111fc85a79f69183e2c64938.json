@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.id, t.title, t.done FROM work_item_subitems t\n         JOIN work_items w ON w.id = t.work_item_id\n         WHERE w.board_id = $1 AND w.number = $2\n         ORDER BY t.position, t.created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "done",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8b99b6ef27bc6d6f80f2d30d167f95e850ca8ea1111fc85a79f69183e2c64938"
+}

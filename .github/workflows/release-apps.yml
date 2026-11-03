@@ -1,6 +1,6 @@
 name: Desktop apps
 
-# Pushing a tag like app-v0.2.0 builds the Windows and Linux apps and
+# Pushing a tag like app-v0.2.0 builds the Mac, Windows and Linux apps and
 # publishes them as release v0.2.0 of the public Rotomodo/sandhouse-releases
 # repo, which /download (crates/ui/src/pages/download.rs) links to and the
 # Nix flake (Rotomodo/sandhouse-nix-flake) fetches from. The tag must match
@@ -13,7 +13,8 @@ name: Desktop apps
 # the apps to update themselves (ui::native::update), the release key: its
 # public half in the SANDHOUSE_UPDATE_KEY variable (built into the apps),
 # its secret half in the SANDHOUSE_UPDATE_SECRET_KEY secret (signs
-# latest.json's files). A tagged release stops without them.
+# latest.json's files). A tagged release stops without them, and without
+# the Mac's signing secrets (see the macos job).
 on:
   push:
     tags: ["app-v*"]
@@ -165,9 +166,98 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # Signed with the Developer ID certificate, notarized by Apple, Apple
+  # silicon only. build/macos/release.sh does the work; this job gives it
+  # the secrets, which a tagged release needs (a run by hand without them
+  # builds unsigned):
+  #   APPLE_CERTIFICATE           the Developer ID Application certificate
+  #                               and its key, a .p12, base64
+  #   APPLE_CERTIFICATE_PASSWORD  the .p12's password
+  #   APPLE_PROVISIONING_PROFILE  the Developer ID profile for app.sandhouse
+  #                               with Sign in with Apple, base64
+  #   APPLE_NOTARY_KEY            an App Store Connect API key (.p8), as is
+  #   APPLE_NOTARY_KEY_ID         its key id
+  #   APPLE_NOTARY_ISSUER         its issuer id
+  # See docs/guides/native-apps.md ("The Mac release").
+  macos:
+    name: macOS
+    needs: version
+    runs-on: macos-15
+    env:
+      SANDHOUSE_REQUIRE_SIGNING: ${{ startsWith(github.ref, 'refs/tags/app-v') }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: dioxus-cli@0.7.10
+
+      # A keychain of its own for the certificate, gone with the runner;
+      # the profile and notary key as files. Skipped without the
+      # certificate, and release.sh then builds unsigned (or, for a tag,
+      # stops).
+      - name: Signing
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE: ${{ secrets.APPLE_PROVISIONING_PROFILE }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          if [[ -z "$APPLE_CERTIFICATE" ]]; then
+            echo "No APPLE_CERTIFICATE secret: building unsigned"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" \
+            | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+          if [[ -z "$identity" ]]; then
+            echo "::error::APPLE_CERTIFICATE has no Developer ID Application certificate"
+            exit 1
+          fi
+
+          printf '%s' "$APPLE_PROVISIONING_PROFILE" | base64 --decode > "$RUNNER_TEMP/release.provisionprofile"
+          printf '%s\n' "$APPLE_NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          {
+            echo "SANDHOUSE_SIGN_IDENTITY=$identity"
+            if [[ -n "$APPLE_PROVISIONING_PROFILE" ]]; then
+              echo "SANDHOUSE_PROFILE=$RUNNER_TEMP/release.provisionprofile"
+            fi
+            if [[ -n "$APPLE_NOTARY_KEY" ]]; then
+              echo "SANDHOUSE_NOTARY_KEY=$RUNNER_TEMP/notary.p8"
+            fi
+            echo "SANDHOUSE_NOTARY_KEY_ID=$APPLE_NOTARY_KEY_ID"
+            echo "SANDHOUSE_NOTARY_ISSUER=$APPLE_NOTARY_ISSUER"
+          } >> "$GITHUB_ENV"
+
+      - name: Bundle, sign and notarize
+        run: build/macos/release.sh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/
+          if-no-files-found: error
+
   publish:
     name: Publish
-    needs: [version, linux, windows]
+    needs: [version, linux, windows, macos]
     if: startsWith(github.ref, 'refs/tags/app-v')
     runs-on: ubuntu-24.04
     steps:
@@ -219,6 +309,7 @@ jobs:
           add linux-x86_64-appimage SandHouse-linux-x86_64.AppImage appimage
           add windows-x86_64-nsis SandHouse-windows-x64-setup.exe nsis
           add windows-x86_64-msi SandHouse-windows-x64.msi wix
+          add macos-aarch64-app SandHouse-macos-arm64.app.tar.gz app
 
           jq -n --arg version "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --argjson platforms "$platforms" \

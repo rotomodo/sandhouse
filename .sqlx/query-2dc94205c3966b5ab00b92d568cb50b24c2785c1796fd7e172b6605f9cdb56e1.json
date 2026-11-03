@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO work_items\n             (board_id, space_id, number, title, description, state, priority, assignee_id, due_on, created_by, position)\n         VALUES ($1, $10, $2, $3, $4, $5, $6, $7, $8, $9,\n                 (SELECT COALESCE(min(position), 0) - 1 FROM work_items\n                  WHERE space_id = $10 AND state = $5 AND trashed_at IS NULL))",
+  "query": "INSERT INTO work_items\n             (board_id, space_id, number, title, description, state, priority, assignee_id, due_on, created_by, position, cycle_id)\n         VALUES ($1, $10, $2, $3, $4, $5, $6, $7, $8, $9,\n                 (SELECT COALESCE(min(position), 0) - 1 FROM work_items\n                  WHERE space_id = $10 AND state = $5 AND trashed_at IS NULL),\n                 (SELECT id FROM work_item_cycles WHERE id = $11 AND space_id = $10))",
   "describe": {
     "columns": [],
     "parameters": {
@@ -40,10 +40,11 @@
         "Uuid",
         "Date",
         "Uuid",
+        "Uuid",
         "Uuid"
       ]
     },
     "nullable": []
   },
-  "hash": "4af9aca71bd2d6457806c5099e9ba5708b2544e262f75e5cb43b9c96a0349c24"
+  "hash": "2dc94205c3966b5ab00b92d568cb50b24c2785c1796fd7e172b6605f9cdb56e1"
 }

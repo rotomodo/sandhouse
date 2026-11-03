@@ -10,7 +10,7 @@ use super::{
         dnd::{DropArea, start_drag, welcome_drop},
         use_board,
     },
-    fields::{AssigneeSelect, DuePill, PrioritySelect, StateIcon, StateSelect, is_overdue},
+    fields::{AssigneeSelect, CycleSelect, DuePill, PrioritySelect, StateIcon, StateSelect, is_overdue},
     use_items,
 };
 use models::{
@@ -96,6 +96,7 @@ pub(super) fn ItemTile(item: WorkItem, next: Option<i32>, today: NaiveDate, card
     let members = board.board.read().members.clone();
     let overdue = is_overdue(item.due_on, item.state, today);
     let lifted = matches!(*board.drag.read(), Some(Drag::Item { number: dragged, .. }) if dragged == number);
+    let cycles = ctx.cycles.read().clone();
     let lined = !lifted && aimed_at(board, state) == Some(Some(number));
 
     let class = match (card, lifted) {
@@ -138,6 +139,14 @@ pub(super) fn ItemTile(item: WorkItem, next: Option<i32>, today: NaiveDate, card
             if let Some(due) = item.due_on {
                 DuePill { due, overdue, today }
             }
+            if item.subitems.total > 0 {
+                SubItemsPill { done: item.subitems.done, total: item.subitems.total }
+            }
+            if !cycles.is_empty() {
+                CycleSelect { value: item.cycle_id, cycles, number, compact: item.cycle_id.is_none(),
+                    onchange: move |to| ctx.edit(number, WorkItemChange::Cycle(to), None),
+                }
+            }
             AssigneeSelect { value: item.assignee.clone(), members, number, compact: true,
                 onchange: move |to: Option<PublicUser>| ctx.edit(number, WorkItemChange::Assignee(to.as_ref().map(|user| user.id)), to),
             }
@@ -152,6 +161,20 @@ pub(super) fn ItemTile(item: WorkItem, next: Option<i32>, today: NaiveDate, card
     } else {
         rsx! {
             div { class, draggable, ondragstart, ondragend, ondragenter: stay, ondragover: stay, {inside} }
+        }
+    }
+}
+
+/// How far along an item's sub-items are: "2/5", green once they're all
+/// done.
+#[component]
+fn SubItemsPill(done: i32, total: i32) -> Element {
+    rsx! {
+        span {
+            class: if done == total { "wi-pill wi-pill-subs wi-pill-subs-done" } else { "wi-pill wi-pill-subs" },
+            title: "{done} of {total} sub-items done",
+            Icon { paths: icon::CHECK, size: 14 }
+            span { class: "wi-pill-text", "{done}/{total}" }
         }
     }
 }

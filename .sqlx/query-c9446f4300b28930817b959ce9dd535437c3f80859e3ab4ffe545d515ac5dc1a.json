@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE work_item_subitems\n         SET work_item_id = $2,\n             position = (SELECT COALESCE(max(position), 0) + 1 FROM work_item_subitems WHERE work_item_id = $2)\n         WHERE id = $3 AND work_item_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c9446f4300b28930817b959ce9dd535437c3f80859e3ab4ffe545d515ac5dc1a"
+}

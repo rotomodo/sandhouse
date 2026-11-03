@@ -11,7 +11,7 @@ It's on the website only: the native apps don't have it.
 | Piece | Where |
 |---|---|
 | The posts: Markdown files, and `POSTS` (slug, title, description, dates) | `crates/backend/src/blog/` |
-| Wire types (`BlogPostInfo`, `BlogPost`), `AUTHOR` | `crates/models/src/blog.rs` |
+| Wire types (`BlogPostInfo`, `BlogPost`) | `crates/models/src/blog.rs` |
 | Server functions (`blog_posts`, `blog_post`) | `crates/api/src/blog.rs` |
 | The pages (`/blog`, `/blog/<slug>`) | `crates/ui/src/pages/blog.rs`, styled in `assets/styles/blog.css` |
 | Structured data (`Blog`, `BlogPosting`, `BreadcrumbList`) | `BlogData`, `BlogPostData` in `crates/ui/src/components/seo.rs` |
@@ -38,7 +38,8 @@ the blog; posts link to the rest of the site, not the other way around.
 2. Add it at the top of `POSTS` in `crates/backend/src/blog/mod.rs`: its
    `slug` (lowercase words and hyphens, never changed once published),
    `title` (the phrase people search for, about 60 characters or fewer),
-   `description` (what the reader gets, 155 characters or fewer),
+   `author` (who wrote it, by full name; the byline, the feed and the
+   structured data show it), `description` (what the reader gets, 155 characters or fewer),
    `published` as `YYYY-MM-DD`, and `updated: None`.
 3. Run `cargo test -p ant-backend blog` and `cargo test -p ant site::seo`.
    They check the dates, lengths and order, that the body doesn't start

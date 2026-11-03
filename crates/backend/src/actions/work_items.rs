@@ -1,6 +1,8 @@
 //! A board's work items, on its todo boards (`api::work_items`, MCP's
 //! `create_work_item`, `update_work_item`, `move_work_item`,
-//! `trash_work_item` and `restore_work_item`).
+//! `trash_work_item` and `restore_work_item`); their sub-items, and the
+//! todo boards' cycles. Sub-items and cycles need the same as changing an
+//! item: `Permission::Edit` on its todo board.
 
 use uuid::Uuid;
 
@@ -8,9 +10,9 @@ use super::{ActionError, Actor, ActionResult, Found, Need, invalid};
 use models::{
     board::Permission,
     inbox::NoticeKind,
-    work_item::{WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
+    work_item::{Cycle, CycleInput, SubItem, SubItemChange, WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
 };
-use crate::db::{self, spaces::Holder};
+use crate::db::{self, cycles::Added, spaces::Holder, subitems::Outcome};
 
 /// Adds an item to todo board `space` with the board's next number, on top
 /// of its state's, tells the board's members, and returns it.
@@ -81,6 +83,13 @@ pub async fn change(actor: &Actor<'_>, board: Uuid, number: i32, change: WorkIte
     if let WorkItemChange::Assignee(Some(assignee)) = change {
         on_board(actor, board, assignee).await?;
     }
+    if let WorkItemChange::Cycle(Some(cycle)) = change {
+        let theirs = db::cycles::space_of(&actor.state.db, board, cycle).await?;
+        let item = db::work_items::find(&actor.state.db, board, number).await?.map(|item| item.space_id);
+        if theirs.is_none() || theirs != item {
+            return Err(ActionError::BadRequest("that cycle isn't on this item's todo board".into()));
+        }
+    }
     let db = &actor.state.db;
     let gone = || actor.say("no such work item, or it's in the trash", format!("no work item #{number}, or it's in the trash"));
     db::work_items::change(db, board, number, &change).await?.found(gone())?;
@@ -106,4 +115,138 @@ async fn checked(actor: &Actor<'_>, board: Uuid, thing: Holder, input: WorkItemI
         on_board(actor, board, assignee).await?;
     }
     Ok(input)
+}
+
+// --- Sub-items ----------------------------------------------------------------
+
+fn subitem_gone(actor: &Actor<'_>, number: i32) -> ActionError {
+    ActionError::NotFound(actor.say("no such sub-item, or its work item is in the trash", format!("no such sub-item on #{number}, or it's in the trash")))
+}
+
+fn full(what: &str) -> ActionError {
+    ActionError::BadRequest(format!("{what} has {} sub-items already, the most it can have", SubItem::MAX_PER_ITEM))
+}
+
+/// Adds a sub-item to the end of item `number`'s checklist.
+pub async fn add_subitem(actor: &Actor<'_>, board: Uuid, number: i32, title: String) -> ActionResult<SubItem> {
+    actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
+    let title = title.trim().to_owned();
+    SubItem::validate_title(&title).map_err(invalid)?;
+    match db::subitems::add(&actor.state.db, board, number, actor.user, &title).await? {
+        Outcome::Done(subitem) => Ok(subitem),
+        Outcome::Gone => Err(ActionError::NotFound(
+            actor.say("no such work item, or it's in the trash", format!("no work item #{number}, or it's in the trash")),
+        )),
+        Outcome::Full => Err(full("this work item")),
+    }
+}
+
+/// Renames a sub-item or ticks it.
+pub async fn change_subitem(actor: &Actor<'_>, board: Uuid, number: i32, id: Uuid, change: SubItemChange) -> ActionResult<()> {
+    actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
+    let change = change.trimmed();
+    change.validate().map_err(invalid)?;
+    if db::subitems::change(&actor.state.db, board, number, id, &change).await? { Ok(()) } else { Err(subitem_gone(actor, number)) }
+}
+
+/// Puts a sub-item just before `before` in its item's checklist, or last.
+pub async fn place_subitem(actor: &Actor<'_>, board: Uuid, number: i32, id: Uuid, before: Option<Uuid>) -> ActionResult<()> {
+    actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
+    if db::subitems::place(&actor.state.db, board, number, id, before).await? { Ok(()) } else { Err(subitem_gone(actor, number)) }
+}
+
+/// Moves a sub-item to the end of another work item's checklist, on the
+/// same board. They must be able to edit both.
+pub async fn move_subitem(actor: &Actor<'_>, board: Uuid, number: i32, id: Uuid, to: i32) -> ActionResult<()> {
+    actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
+    actor.within(board, Holder::WorkItem(to), Need::Write(Permission::Edit)).await?;
+    match db::subitems::move_to(&actor.state.db, board, number, id, to).await? {
+        Outcome::Done(()) => Ok(()),
+        Outcome::Gone => Err(ActionError::NotFound(
+            actor.say(
+                "no such sub-item, or one of the work items is in the trash",
+                format!("no such sub-item on #{number}, or #{number} or #{to} is in the trash"),
+            ),
+        )),
+        Outcome::Full => Err(full(&format!("#{to}"))),
+    }
+}
+
+/// Makes a sub-item a work item of its own on the same todo board, and
+/// returns it.
+pub async fn promote_subitem(actor: &Actor<'_>, board: Uuid, number: i32, id: Uuid) -> ActionResult<WorkItem> {
+    actor.require_verified()?;
+    actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
+    let db = &actor.state.db;
+    let created = match db::subitems::promote(db, board, number, id, actor.user).await? {
+        Outcome::Done(created) => created,
+        Outcome::Gone | Outcome::Full => return Err(subitem_gone(actor, number)),
+    };
+    let item = db::work_items::find(db, board, created).await?.found(actor.say("no such work item", "the work item vanished as it was made"))?;
+    db::inbox::notify_members(db, board, NoticeKind::WorkItem, actor.user, Some(item.id)).await?;
+    Ok(item)
+}
+
+/// Deletes a sub-item.
+pub async fn delete_subitem(actor: &Actor<'_>, board: Uuid, number: i32, id: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
+    if db::subitems::delete(&actor.state.db, board, number, id).await? { Ok(()) } else { Err(subitem_gone(actor, number)) }
+}
+
+// --- Cycles -------------------------------------------------------------------
+
+fn cycle_gone(actor: &Actor<'_>) -> ActionError {
+    ActionError::NotFound(actor.say("no such cycle, or its todo board is in the trash", "that cycle is gone, or its todo board is in the trash"))
+}
+
+/// The todo board cycle `id` is on, if they may change it.
+async fn cycle_space(actor: &Actor<'_>, board: Uuid, id: Uuid) -> ActionResult<Uuid> {
+    let Some(space) = db::cycles::space_of(&actor.state.db, board, id).await? else {
+        return Err(cycle_gone(actor));
+    };
+    actor.within(board, Holder::Space(space), Need::Write(Permission::Edit)).await?;
+    Ok(space)
+}
+
+/// Adds a cycle to todo board `space`, and returns the board's cycles as
+/// they are now.
+pub async fn create_cycle(actor: &Actor<'_>, board: Uuid, space: Uuid, input: CycleInput) -> ActionResult<Vec<Cycle>> {
+    actor.within(board, Holder::Space(space), Need::Write(Permission::Edit)).await?;
+    let input = input.trimmed();
+    input.validate().map_err(invalid)?;
+    let db = &actor.state.db;
+    match db::cycles::create(db, board, space, actor.user, &input).await? {
+        Added::Added(_) => Ok(db::cycles::list(db, board, space).await?),
+        Added::NoSpace => Err(ActionError::NotFound(
+            actor.say("no such todo board, or it's in the trash", "that todo board is gone or in the trash"),
+        )),
+        Added::Full => Err(ActionError::BadRequest(format!(
+            "this todo board has {} cycles already, the most it can have; delete an old one first",
+            CycleInput::MAX_PER_SPACE
+        ))),
+    }
+}
+
+/// Renames a cycle or changes its dates, and returns its todo board's
+/// cycles as they are now.
+pub async fn update_cycle(actor: &Actor<'_>, board: Uuid, id: Uuid, input: CycleInput) -> ActionResult<Vec<Cycle>> {
+    let space = cycle_space(actor, board, id).await?;
+    let input = input.trimmed();
+    input.validate().map_err(invalid)?;
+    let db = &actor.state.db;
+    if !db::cycles::update(db, board, id, &input).await? {
+        return Err(cycle_gone(actor));
+    }
+    Ok(db::cycles::list(db, board, space).await?)
+}
+
+/// Deletes a cycle, leaving its items out of any, and returns its todo
+/// board's cycles as they are now.
+pub async fn delete_cycle(actor: &Actor<'_>, board: Uuid, id: Uuid) -> ActionResult<Vec<Cycle>> {
+    let space = cycle_space(actor, board, id).await?;
+    let db = &actor.state.db;
+    if !db::cycles::delete(db, board, id).await? {
+        return Err(cycle_gone(actor));
+    }
+    Ok(db::cycles::list(db, board, space).await?)
 }

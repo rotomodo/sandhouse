@@ -5,6 +5,9 @@
   (ui::native::apple) is a restricted entitlement: macOS only allows it
   with a provisioning profile embedded in the app that grants it to this
   team's app.sandhouse, which is why the team and app id are spelled out.
+  The microphone (voice channels and meetings) is only needed under the
+  hardened runtime, which release builds have; without it macOS gives the
+  app silence and no prompt.
 -->
 <plist version="1.0">
 <dict>
@@ -16,5 +19,7 @@
     <array>
         <string>Default</string>
     </array>
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
 </dict>
 </plist>

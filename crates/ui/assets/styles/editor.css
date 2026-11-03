@@ -101,6 +101,15 @@
 .le-code .cm-md-grid th.cm-md-grid-cell { background: var(--layer); font-weight: 600; }
 .le-code .cm-md-grid-text { min-height: calc(1.6em + 12px); padding: 6px 10px; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
 .le-code .cm-md-grid th .cm-md-grid-text { padding-right: 30px; }
+/* Columns with widths (dragged, or the dashes under the header: see
+   table.js): the header's cells set them, and nothing else holds them in. */
+.le-code .cm-md-grid-sized :is(th, td).cm-md-grid-cell { min-width: 0; max-width: none; }
+/* Never narrower than a word: a column dragged too narrow stops at it. */
+.le-code .cm-md-grid-sized .cm-md-grid-text { overflow-wrap: break-word; }
+.le-code .cm-md-grid-resize { position: absolute; top: 0; right: -4px; bottom: 0; z-index: 2; width: 7px; cursor: col-resize; touch-action: none; }
+.le-code .cm-md-grid-resize:hover, .le-code .cm-md-grid-resizing .cm-md-grid-resize:active { background: var(--accent); opacity: 0.5; }
+.le-code .cm-md-grid-resizing, .le-code .cm-md-grid-resizing * { cursor: col-resize; user-select: none; }
+.le-code .cm-md-grid-readonly .cm-md-grid-resize { display: none; }
 .le-code .cm-md-grid-editing { box-shadow: inset 0 0 0 2px var(--accent); }
 .le-code .cm-md-grid-editing .cm-md-grid-text { font: 0.95em/1.6 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
 .le-code .cm-md-grid-text a { color: var(--accent); }

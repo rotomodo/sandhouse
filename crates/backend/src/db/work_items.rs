@@ -16,13 +16,13 @@ use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
 use models::{
     order::insert_before,
     user::PublicUser,
-    work_item::{Priority, TrashedWorkItem, WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
+    work_item::{Priority, SubItemCount, TrashedWorkItem, WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
 };
 use super::{Affects, boards::lock_board, trash::trash_ops};
 
 /// Builds a `WorkItem` from a row of the item's columns plus its assignee's
-/// and creator's (`a_*`, `c_*`, all nullable). Each `query!` has its own row
-/// type, hence a macro.
+/// and creator's (`a_*`, `c_*`, all nullable) and its sub-items' counts
+/// (`sub_*`). Each `query!` has its own row type, hence a macro.
 macro_rules! work_item {
     ($row:expr) => {{
         let row = $row;
@@ -41,6 +41,8 @@ macro_rules! work_item {
             created_at: row.created_at,
             updated_at: row.updated_at,
             trashed_at: row.trashed_at,
+            subitems: SubItemCount { done: row.sub_done, total: row.sub_total },
+            cycle_id: row.cycle_id,
         }
     }};
 }
@@ -51,7 +53,9 @@ pub async fn list(db: &PgPool, board: Uuid, space: Uuid) -> sqlx::Result<Vec<Wor
     let rows = sqlx::query!(
         r#"SELECT w.id, w.board_id, w.space_id, w.number, w.title, w.description,
                   w.state AS "state: WorkItemState", w.priority AS "priority: Priority",
-                  w.due_on, w.created_at, w.updated_at, w.trashed_at,
+                  w.due_on, w.created_at, w.updated_at, w.trashed_at, w.cycle_id,
+                  (SELECT count(*) FILTER (WHERE t.done) FROM work_item_subitems t WHERE t.work_item_id = w.id)::int AS "sub_done!",
+                  (SELECT count(*) FROM work_item_subitems t WHERE t.work_item_id = w.id)::int AS "sub_total!",
                   a.id AS "a_id?", a.username AS a_username, a.avatar_url AS a_avatar_url,
                   c.id AS "c_id?", c.username AS c_username, c.avatar_url AS c_avatar_url
            FROM work_items w
@@ -72,7 +76,9 @@ pub async fn find(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<Option<
     let row = sqlx::query!(
         r#"SELECT w.id, w.board_id, w.space_id, w.number, w.title, w.description,
                   w.state AS "state: WorkItemState", w.priority AS "priority: Priority",
-                  w.due_on, w.created_at, w.updated_at, w.trashed_at,
+                  w.due_on, w.created_at, w.updated_at, w.trashed_at, w.cycle_id,
+                  (SELECT count(*) FILTER (WHERE t.done) FROM work_item_subitems t WHERE t.work_item_id = w.id)::int AS "sub_done!",
+                  (SELECT count(*) FROM work_item_subitems t WHERE t.work_item_id = w.id)::int AS "sub_total!",
                   a.id AS "a_id?", a.username AS a_username, a.avatar_url AS a_avatar_url,
                   c.id AS "c_id?", c.username AS c_username, c.avatar_url AS c_avatar_url
            FROM work_items w
@@ -93,13 +99,28 @@ pub async fn find(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<Option<
 /// validated.
 pub async fn create(db: &PgPool, board: Uuid, space: Uuid, by: Uuid, input: &WorkItemInput) -> sqlx::Result<Option<i32>> {
     let mut tx = db.begin().await?;
+    let number = create_in(&mut tx, board, space, by, input, None).await?;
+    tx.commit().await?;
+    Ok(number)
+}
+
+/// `create`, inside a transaction, in cycle `cycle` (one of the space's,
+/// or none).
+pub(super) async fn create_in(
+    tx: &mut Transaction<'_, Postgres>,
+    board: Uuid,
+    space: Uuid,
+    by: Uuid,
+    input: &WorkItemInput,
+    cycle: Option<Uuid>,
+) -> sqlx::Result<Option<i32>> {
     let todo = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM spaces
                           WHERE id = $2 AND board_id = $1 AND kind = 'todo' AND trashed_at IS NULL) AS "todo!""#,
         board,
         space,
     )
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     if !todo {
         return Ok(None);
@@ -110,14 +131,15 @@ pub async fn create(db: &PgPool, board: Uuid, space: Uuid, by: Uuid, input: &Wor
         "UPDATE boards SET work_item_seq = work_item_seq + 1 WHERE id = $1 RETURNING work_item_seq",
         board,
     )
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     sqlx::query!(
         "INSERT INTO work_items
-             (board_id, space_id, number, title, description, state, priority, assignee_id, due_on, created_by, position)
+             (board_id, space_id, number, title, description, state, priority, assignee_id, due_on, created_by, position, cycle_id)
          VALUES ($1, $10, $2, $3, $4, $5, $6, $7, $8, $9,
                  (SELECT COALESCE(min(position), 0) - 1 FROM work_items
-                  WHERE space_id = $10 AND state = $5 AND trashed_at IS NULL))",
+                  WHERE space_id = $10 AND state = $5 AND trashed_at IS NULL),
+                 (SELECT id FROM work_item_cycles WHERE id = $11 AND space_id = $10))",
         board,
         number,
         input.title,
@@ -128,14 +150,12 @@ pub async fn create(db: &PgPool, board: Uuid, space: Uuid, by: Uuid, input: &Wor
         input.due_on,
         by,
         space,
+        cycle,
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
     Ok(Some(number))
 }
-
-
 
 /// Saves a change to the whole item; a new state puts it on top of that
 /// state's. False if there's no such item, or it (or its todo board) is in
@@ -219,6 +239,18 @@ pub async fn change(db: &PgPool, board: Uuid, number: i32, change: &WorkItemChan
         )
         .one(db)
         .await,
+        // Only one of the item's own todo board's cycles.
+        WorkItemChange::Cycle(cycle) => sqlx::query!(
+            "UPDATE work_items w SET cycle_id = $3
+             WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL
+               AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = w.space_id AND s.trashed_at IS NULL)
+               AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM work_item_cycles c WHERE c.id = $3 AND c.space_id = w.space_id))",
+            board,
+            number,
+            *cycle,
+        )
+        .one(db)
+        .await,
     }
 }
 
@@ -251,7 +283,7 @@ pub async fn place(db: &PgPool, board: Uuid, number: i32, state: WorkItemState, 
 
 /// The todo board the item is on, if it can be changed: out of the trash,
 /// on a todo board that is too.
-async fn live_space(tx: &mut Transaction<'_, Postgres>, board: Uuid, number: i32) -> sqlx::Result<Option<Uuid>> {
+pub(super) async fn live_space(tx: &mut Transaction<'_, Postgres>, board: Uuid, number: i32) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar!(
         "SELECT w.space_id FROM work_items w JOIN spaces s ON s.id = w.space_id
          WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL AND s.trashed_at IS NULL",

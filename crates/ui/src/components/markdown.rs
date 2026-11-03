@@ -19,7 +19,10 @@
 //!
 //! Equations (`$…$`, `$$…$$`) render as MathML (`math`). A table cell
 //! that's just `[ ]` or `[x]` is a checkbox (`editor::table::Check`),
-//! read only here (the editor's grid has its own, to tick).
+//! read only here (the editor's grid has its own, to tick). The one bit
+//! of raw HTML let through is `<br>`, a line break in a table's cell. A
+//! table whose `---` row gives column widths (`editor::table::widths_in`)
+//! gets a `<colgroup>` setting them.
 //!
 //! Code blocks come out as `<pre><code class="language-…">`; in the
 //! browser, `watch_code_blocks` then highlights them and draws Mermaid
@@ -36,7 +39,7 @@ use models::{
 };
 
 use super::{
-    editor::table::Check,
+    editor::table::{Check, widths_in},
     embed::{Embed, InEmbed},
     item_links::LinkSource,
 };
@@ -175,8 +178,27 @@ pub fn to_wiki_html(source: &str, links: &[(String, String)], items: Option<&Ite
     wiki_html(source, links, items)
 }
 
+/// `source`'s events, made safe (`safe`), with equations as MathML and
+/// each table's column widths, if it gives them, just inside its start.
+fn parse(source: &str) -> impl Iterator<Item = Event<'_>> {
+    Parser::new_ext(source, wiki::MARKDOWN).into_offset_iter().flat_map(move |(event, range)| {
+        let cols = match &event {
+            Event::Start(Tag::Table(_)) => source.get(range).and_then(widths_in).map(colgroup),
+            _ => None,
+        };
+        // After `safe`, which would make it text.
+        [Some(equations(safe(event))), cols.map(|cols| Event::Html(cols.into()))].into_iter().flatten()
+    })
+}
+
+/// Column widths in ch, as a table's `<colgroup>`.
+fn colgroup(widths: Vec<usize>) -> String {
+    let cols: String = widths.iter().map(|width| format!(r#"<col style="width:{width}ch">"#)).collect();
+    format!("<colgroup>{cols}</colgroup>")
+}
+
 fn plain_html(source: &str, items: Option<&ItemLinks>) -> String {
-    let events = Parser::new_ext(source, wiki::MARKDOWN).map(safe).map(equations);
+    let events = parse(source);
     let mut out = String::new();
     html::push_html(&mut out, cell_checks(item_links(events, items)).into_iter());
     out
@@ -189,7 +211,7 @@ fn wiki_html(source: &str, links: &[(String, String)], items: Option<&ItemLinks>
     // links arrive whole.
     let mut text = String::new();
     let (mut in_code, mut in_link) = (0usize, 0usize);
-    for event in Parser::new_ext(source, wiki::MARKDOWN).map(safe).map(equations) {
+    for event in parse(source) {
         if let Event::Text(piece) = &event
             && in_code == 0
             && in_link == 0
@@ -380,6 +402,7 @@ fn escape(text: &str) -> String {
 /// image addresses dropped.
 fn safe(event: Event<'_>) -> Event<'_> {
     match event {
+        Event::InlineHtml(raw) if is_line_break(&raw) => Event::InlineHtml(CowStr::Borrowed("<br>")),
         Event::Html(raw) | Event::InlineHtml(raw) => Event::Text(raw),
         // Links to other things are kept for `item_links`, which never
         // leaves their address in.
@@ -392,6 +415,12 @@ fn safe(event: Event<'_>) -> Event<'_> {
         }
         other => other,
     }
+}
+
+/// `<br>`, `<br/>` or `<br />`, in any case: a line break, as tables'
+/// cells write one.
+fn is_line_break(raw: &str) -> bool {
+    matches!(raw.to_ascii_lowercase().as_str(), "<br>" | "<br/>" | "<br />")
 }
 
 /// Top-level paragraphs that are just an embed (`![…](item:…)`), the first
@@ -512,6 +541,27 @@ mod tests {
         assert!(html.contains("<del>old</del>"));
         assert!(html.contains("<table>"));
         assert!(html.contains("checkbox"));
+    }
+
+    #[test]
+    fn line_breaks_are_the_only_html_let_through() {
+        let html = to_html("| a |\n| --- |\n| one<br>two<BR/>three<br />four |", None);
+        assert!(html.contains("one<br>two<br>three<br>four"), "{html}");
+        let html = to_html("x <br onclick=\"a()\"> <b>y</b> <br><script>", None);
+        assert!(html.contains("&lt;br onclick"), "{html}");
+        assert!(html.contains("&lt;b&gt;y&lt;/b&gt;"), "{html}");
+        assert!(html.contains("<br>&lt;script&gt;"), "{html}");
+    }
+
+    #[test]
+    fn tables_with_widths_get_their_columns() {
+        let html = to_html("| a | b |\n| :------ | ------------ |\n| 1 | 2 |", None);
+        assert!(html.contains(r#"<table><colgroup><col style="width:6ch"><col style="width:12ch"></colgroup>"#), "{html}");
+        // Plain or even dashes: no widths.
+        assert!(!to_html("| a | b |\n| --- | --- |", None).contains("colgroup"));
+        assert!(!to_html("| a | b |\n|------|------|", None).contains("colgroup"));
+        let wiki = to_wiki_html("| a | b |\n| ---- | -------- |", &[], None);
+        assert!(wiki.contains(r#"<col style="width:8ch">"#), "{wiki}");
     }
 
     #[test]

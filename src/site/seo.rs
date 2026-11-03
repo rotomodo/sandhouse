@@ -16,7 +16,7 @@ use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use uuid::Uuid;
 
 use models::{
-    blog::{AUTHOR, BlogPostInfo},
+    blog::BlogPostInfo,
     post::PostKind,
 };
 use backend::{blog, db, error::ApiError, state::AppState};
@@ -58,8 +58,9 @@ pub async fn blog_feed(State(state): State<AppState>) -> Response {
     text("application/atom+xml; charset=utf-8", atom(&state.public_url, &blog::posts()))
 }
 
-/// The blog as an Atom feed: each post's title, address, dates and
-/// description, newest first.
+/// The blog as an Atom feed: each post's title, address, author, dates and
+/// description, newest first. The feed's own author is SandHouse, which
+/// each entry's overrides.
 fn atom(site: &str, posts: &[BlogPostInfo]) -> String {
     let stamp = |date: NaiveDate| midnight(date).format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let blog = escape(&format!("{site}{}", public_paths::blog()));
@@ -73,17 +74,17 @@ fn atom(site: &str, posts: &[BlogPostInfo]) -> String {
   <link rel="self" href="{}"/>
   <id>{blog}</id>
   <updated>{updated}</updated>
-  <author><name>{}</name></author>
+  <author><name>SandHouse</name></author>
 "#,
         escape(BLOG_DESCRIPTION),
         escape(&format!("{site}/blog/feed.xml")),
-        escape(AUTHOR),
     );
     for post in posts {
         let url = escape(&format!("{site}{}", public_paths::blog_post(&post.slug)));
         out.push_str(&format!(
-            "  <entry>\n    <title>{}</title>\n    <link href=\"{url}\"/>\n    <id>{url}</id>\n    <published>{}</published>\n    <updated>{}</updated>\n    <summary>{}</summary>\n  </entry>\n",
+            "  <entry>\n    <title>{}</title>\n    <link href=\"{url}\"/>\n    <id>{url}</id>\n    <author><name>{}</name></author>\n    <published>{}</published>\n    <updated>{}</updated>\n    <summary>{}</summary>\n  </entry>\n",
             escape(&post.title),
+            escape(&post.author),
             stamp(post.published),
             stamp(post.changed()),
             escape(&post.description),

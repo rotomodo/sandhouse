@@ -34,7 +34,7 @@ release is built, the server doesn't link: onnxruntime needs glibc 2.38).
 |---|---|
 | iOS simulator, live | `dx serve --ios --fullstack=false` |
 | macOS window, live | `dx serve --desktop --fullstack=false` |
-| macOS `.app` + `.dmg` | `dx bundle --macos --release --fullstack=false` |
+| macOS `.app` + `.dmg` | `dx bundle --macos --release --fullstack=false` (for trying; releases use `build/macos/release.sh`, see [The Mac release](#the-mac-release)) |
 | Compile check only | `cargo clippy -p ant -p ant-ui -p ant-api -p ant-models --no-default-features --features desktop` |
 | Native unit tests | `cargo test -p ant-ui --no-default-features --features desktop,server --lib native` |
 
@@ -121,9 +121,11 @@ its newer `[linux]` / `[windows]` sections yet):
 ### Releasing
 
 `.github/workflows/release-apps.yml` builds the Windows installers (on
-Windows) and the `.deb`, `.rpm` and AppImage (on Ubuntu 22.04, for an old
+Windows), the `.deb`, `.rpm` and AppImage (on Ubuntu 22.04, for an old
 enough glibc; dx is built from source there, since Dioxus's prebuilt one
-needs a newer glibc, and cached by version) and publishes them as a release
+needs a newer glibc, and cached by version) and the Mac's `.dmg` (on
+macOS, signed and notarized: [The Mac release](#the-mac-release)) and
+publishes them as a release
 of the public
 [Rotomodo/sandhouse-releases](https://github.com/Rotomodo/sandhouse-releases)
 repo, with a `SHA256SUMS`. To release:
@@ -148,8 +150,61 @@ release key (see [Updating itself](#updating-itself)): a tagged release
 stops without it.
 
 Not done yet: code signing on Windows (SmartScreen warns until then; the
-page says how to get past it), a Mac job (signed and notarized, which
-updating itself needs too), Flathub, the AUR, and an ARM build.
+page says how to get past it), an Intel Mac build, Flathub, the AUR, and
+an ARM Linux build.
+
+### The Mac release
+
+`build/macos/release.sh` makes `SandHouse-macos-arm64.dmg` (what
+`/download` links to) and `SandHouse-macos-arm64.app.tar.gz` (what the app
+updates itself from). The release workflow's `macos` job runs it; it runs
+the same on any Mac with Xcode and dx, unsigned unless it's given the
+signing variables its header lists. It works around dx 0.7.10's bundler,
+which writes an Info.plist of its own without `Dioxus.toml`'s
+`[permissions]` and `[macos]` (no microphone string, so voice would get
+silence): it keeps the bundle and puts the build's Info.plist back. Then
+`build/macos/sign.sh`, in its release mode (the hardened runtime and a
+secure timestamp, which notarization needs), and Apple's notary service,
+for the app and then the disk image.
+
+Apple silicon only: browsers on every Mac say "Intel", so `/download`
+says so on the card. An Intel or universal build would need a second
+target and `lipo`.
+
+What it needs from the developer portal, once (Xcode → Settings →
+Accounts can make the certificate too):
+
+1. A **Developer ID Application** certificate. Export it with its key
+   from Keychain Access as a `.p12`, with a password.
+2. A **Developer ID provisioning profile** for `app.sandhouse` with that
+   certificate (Profiles → + → Developer ID). It's what lets Sign in with
+   Apple work outside the App Store.
+3. An **App Store Connect API key** for notarization (Users and Access →
+   Integrations → App Store Connect API, "Developer" access): the `.p8`,
+   its key id and the issuer id.
+
+Then, as the repository's Actions secrets (this repo's, where the
+workflow runs):
+
+| Secret | Value |
+|---|---|
+| `APPLE_CERTIFICATE` | `base64 < developer-id.p12` |
+| `APPLE_CERTIFICATE_PASSWORD` | the `.p12`'s password |
+| `APPLE_PROVISIONING_PROFILE` | `base64 < SandHouse_Developer_ID.provisionprofile` |
+| `APPLE_NOTARY_KEY` | the `.p8` file as it is |
+| `APPLE_NOTARY_KEY_ID` | its key id |
+| `APPLE_NOTARY_ISSUER` | the issuer id |
+
+A tagged release stops without them; a run by hand from the Actions tab
+builds unsigned, to try the build. To try a signed one locally:
+
+```sh
+SANDHOUSE_SIGN_IDENTITY="Developer ID Application: …" \
+SANDHOUSE_PROFILE=path/to/developer-id.provisionprofile \
+build/macos/release.sh
+```
+
+(plus `SANDHOUSE_NOTARY_KEY`, `_KEY_ID` and `_ISSUER` to notarize too).
 
 ### Versions and updates
 
@@ -193,7 +248,7 @@ always gets the link (later, the App Store). In place means:
 | AppImage | `$APPIMAGE` is set | the new AppImage, then started |
 | Windows, NSIS | `uninstall.exe` next to the `.exe` | the setup run silently into the same folder, then the app started |
 | Windows, `.msi` | under `%ProgramFiles%` | msiexec with a progress bar, which starts the app after |
-| Mac `.app` | in a `.app`, not on the disk image or translocated | the new `.app`, then opened (no Mac release yet) |
+| Mac `.app` | in a `.app`, not on the disk image or translocated | the new `.app`, then opened |
 
 The `.deb` and `.rpm` belong to the package manager, and Nix updates on
 its own, so they get the link.
@@ -203,9 +258,9 @@ The app reads `latest.json` from the newest release
 writes: each update file with its minisign signature, keyed
 `os-arch-kind` (`windows-x86_64-nsis`). So an app only finds a version
 that's really out, even when the server already says a newer one is.
-Adding a platform (the Mac job) means a `.app.tar.gz` of the bundle and
-an `add macos-aarch64-app …` line in the workflow's "Sign the updates"
-step.
+Adding a platform means a file for it in the release and an `add …`
+line in the workflow's "Sign the updates" step, as the Mac's
+`add macos-aarch64-app …` is.
 
 Every update is checked against the release key's public half, built
 into the app at release time. A build without it (any build but the
@@ -458,7 +513,9 @@ The app talks to the dev stack (`server_url`), which checks the token
 against Apple over the internet, so localhost is fine. Re-signing changes
 the app's signature, so macOS asks once to let it read its Keychain
 session again. The iOS app needs the same entitlement in its own profile;
-dx embeds iOS profiles itself (`--apple-entitlements`), untried so far.
+for the App Store, `build/ios/release.sh` signs with it (see
+[the App Store checklist](app-store.md#uploading)). Release Mac builds are
+[signed in CI](#the-mac-release), with a Developer ID profile instead.
 
 Sign in with Apple on the *website* is optional (Apple only requires it in
 the app). It would need a Services ID and the web redirect flow; leave it

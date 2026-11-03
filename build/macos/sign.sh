@@ -12,6 +12,9 @@
 # SANDHOUSE_SIGN_IDENTITY: the certificate to sign with, as `security
 #   find-identity -v -p codesigning` lists it; default "Apple Development",
 #   which works when there's only one.
+# SANDHOUSE_SIGN_RELEASE=1: sign for release (build/macos/release.sh), as
+#   notarization wants: the hardened runtime and a secure timestamp. Needs
+#   a Developer ID certificate and a Developer ID profile.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -38,7 +41,14 @@ if ! /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.applesi
     exit 1
 fi
 
+if [ "${SANDHOUSE_SIGN_RELEASE:-}" = 1 ]; then
+    how="--options runtime --timestamp"
+else
+    how="--timestamp=none"
+fi
+
 cp "$profile" "$app/Contents/embedded.provisionprofile"
-codesign --force --timestamp=none --sign "$identity" --entitlements "$entitlements" "$app"
+# shellcheck disable=SC2086 # $how is two flags
+codesign --force $how --sign "$identity" --entitlements "$entitlements" "$app"
 codesign --verify --strict "$app"
 echo "Signed $app"

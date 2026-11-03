@@ -78,6 +78,7 @@ mod slides;
 mod space;
 mod space_dialog;
 mod study;
+mod subitems;
 mod templates;
 mod trash;
 mod visibility;

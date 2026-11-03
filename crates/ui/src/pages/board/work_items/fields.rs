@@ -5,9 +5,11 @@
 use chrono::{NaiveDate, Utc};
 use dioxus::prelude::*;
 
+use uuid::Uuid;
+
 use models::{
     user::PublicUser,
-    work_item::{Priority, WorkItemState},
+    work_item::{Cycle, CycleStatus, Priority, WorkItemState},
 };
 use crate::components::{
     Avatar, Dropdown, DropdownItem, DropdownLabel,
@@ -242,6 +244,68 @@ fn assignee_choices(members: &[PublicUser], current: Option<&PublicUser>) -> Vec
         choices.push(current.clone());
     }
     choices
+}
+
+/// The cycle an item's planned for, as a pill that opens a menu of its todo
+/// board's (current and upcoming first; completed ones too, under their
+/// own heading) and "No cycle".
+#[component]
+pub(in crate::pages::board) fn CycleSelect(
+    value: Option<Uuid>,
+    cycles: Vec<Cycle>,
+    onchange: EventHandler<Option<Uuid>>,
+    number: Option<i32>,
+    #[props(default)] compact: bool,
+) -> Element {
+    let today = today();
+    let cycles = Cycle::sorted(cycles, today);
+    let current = cycles.iter().find(|cycle| Some(cycle.id) == value);
+    let name = current.map_or("No cycle", |cycle| cycle.name.as_str()).to_owned();
+    let (open, completed): (Vec<Cycle>, Vec<Cycle>) =
+        cycles.iter().cloned().partition(|cycle| cycle.status(today) != CycleStatus::Completed);
+    let class = match current {
+        Some(_) => pill_class("wi-pill-cycle wi-pill-cycle-set", compact),
+        None => pill_class("wi-pill-cycle", compact),
+    };
+
+    rsx! {
+        Dropdown {
+            id: menu_id("cycle", number),
+            class,
+            label: select_label("Cycle", number, &name),
+            align_end: compact,
+            trigger: rsx! {
+                Icon { paths: icon::FLIP, size: 14 }
+                span { class: "wi-pill-text", "{name}" }
+            },
+            DropdownItem { selected: value.is_none(),
+                onclick: move |_| if value.is_some() { onchange.call(None) },
+                Icon { paths: icon::FLIP, size: 16 }
+                span { class: "dropdown-item-text", "No cycle" }
+            }
+            for (heading, group) in [("Current and upcoming", open), ("Completed", completed)] {
+                if !group.is_empty() {
+                    DropdownLabel { key: "{heading}", "{heading}" }
+                }
+                for cycle in group {
+                    DropdownItem { key: "{cycle.id}", selected: value == Some(cycle.id),
+                        onclick: move |_| if value != Some(cycle.id) { onchange.call(Some(cycle.id)) },
+                        CycleDot { status: cycle.status(today) }
+                        span { class: "dropdown-item-text", "{cycle.name}" }
+                        span { class: "dropdown-item-hint", "{cycle.dates(today)}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A dot in a cycle's status color: current, upcoming, completed.
+#[component]
+pub(in crate::pages::board) fn CycleDot(status: CycleStatus) -> Element {
+    rsx! {
+        span { class: "wi-cycle-dot wi-cycle-{status.slug()}", title: "{status.label()}", "aria-hidden": "true" }
+    }
 }
 
 /// When an item is due, red once it's past and the item's still open.

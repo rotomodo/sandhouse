@@ -12,6 +12,19 @@
 //! (`components::markdown`) one to read. Sorting a
 //! column (`Table::sort`) reorders the rows in the Markdown itself, so a
 //! sorted table reads sorted everywhere, public wikis included.
+//!
+//! A line break in a cell is `<br>`, as GFM has it (a row is one line);
+//! the renderer lets that one tag through.
+//!
+//! **Column widths** are the dashes under the header: a column with
+//! `-----------` (11) is 11ch wide, set by dragging its edge in the grid.
+//! The counts are widths only when they say something: in a table of
+//! several columns, if they aren't all the same; in a table of one, if it
+//! isn't the plain `---`. So `---` everywhere (what the grid writes) and
+//! the even `|------|------|` people and assistants type both lay out on
+//! their own. Writing widths, `Table::to_markdown` keeps to that rule
+//! (`fit_widths`). The grid (`table.js`) and the renderer
+//! (`components::markdown`) read them the same way (`widths_in`).
 
 use std::cmp::Ordering;
 
@@ -40,20 +53,63 @@ impl Align {
         })
     }
 
-    fn marks(self) -> &'static str {
+    /// Its delimiter cell, with `dashes` dashes.
+    fn marks(self, dashes: usize) -> String {
+        let dashes = "-".repeat(dashes);
         match self {
-            Align::None => "---",
-            Align::Left => ":---",
-            Align::Center => ":---:",
-            Align::Right => "---:",
+            Align::None => dashes,
+            Align::Left => format!(":{dashes}"),
+            Align::Center => format!(":{dashes}:"),
+            Align::Right => format!("{dashes}:"),
         }
     }
+}
+
+/// The narrowest a column with a width gets, in ch.
+pub const MIN_WIDTH: usize = 4;
+/// A column added to a table whose columns have widths.
+pub const NEW_WIDTH: usize = 12;
+
+/// Whether a delimiter row's dash counts are widths (see the top).
+fn are_widths(dashes: &[usize]) -> bool {
+    match dashes {
+        [] => false,
+        [one] => *one != 3,
+        [first, rest @ ..] => rest.iter().any(|n| n != first),
+    }
+}
+
+/// `widths` as dash counts that read back as widths: at least
+/// `MIN_WIDTH`, and not all the same (the last one more if they were).
+fn fit_widths(widths: &[usize]) -> Vec<usize> {
+    let mut out: Vec<usize> = widths.iter().map(|w| (*w).max(MIN_WIDTH)).collect();
+    if !are_widths(&out)
+        && let Some(last) = out.last_mut()
+    {
+        *last += 1;
+    }
+    out
+}
+
+/// The column widths (in ch) of the table `text` starts with, if its
+/// delimiter row gives them (see the top).
+pub fn widths_in(text: &str) -> Option<Vec<usize>> {
+    let delimiter = cells(text.lines().nth(1)?)?;
+    let mut dashes = Vec::with_capacity(delimiter.len());
+    for cell in &delimiter {
+        Align::parse(cell)?;
+        dashes.push(cell.trim_matches(':').len());
+    }
+    are_widths(&dashes).then_some(dashes)
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Table {
     /// One per column.
     pub align: Vec<Align>,
+    /// One per column, in ch, if the table has widths; `None` lays out on
+    /// its own.
+    pub widths: Option<Vec<usize>>,
     /// The header row first, then the body; every row one cell a column.
     pub rows: Vec<Vec<String>>,
 }
@@ -104,22 +160,27 @@ impl Table {
             return None;
         }
         let width = align.len();
+        let widths = widths_in(text);
         let mut rows = vec![header];
         for line in lines {
             let mut row = cells(line)?;
             row.resize(width, String::new());
             rows.push(row);
         }
-        Some(Table { align, rows })
+        Some(Table { align, widths, rows })
     }
 
     pub fn to_markdown(&self) -> String {
         let line = |cells: &mut dyn Iterator<Item = String>| format!("| {} |", cells.collect::<Vec<_>>().join(" | "));
+        let dashes = match &self.widths {
+            Some(widths) => fit_widths(widths),
+            None => vec![3; self.cols()],
+        };
         let mut lines = Vec::with_capacity(self.rows.len() + 1);
         for (i, row) in self.rows.iter().enumerate() {
             lines.push(line(&mut row.iter().map(|cell| escape(cell))));
             if i == 0 {
-                lines.push(line(&mut self.align.iter().map(|align| align.marks().to_owned())));
+                lines.push(line(&mut self.align.iter().zip(&dashes).map(|(align, n)| align.marks(*n))));
             }
         }
         lines.join("\n")
@@ -209,6 +270,9 @@ impl Table {
     pub fn insert_col(&mut self, at: usize) {
         let at = at.min(self.cols());
         self.align.insert(at, Align::None);
+        if let Some(widths) = &mut self.widths {
+            widths.insert(at.min(widths.len()), NEW_WIDTH);
+        }
         for row in &mut self.rows {
             row.insert(at, String::new());
         }
@@ -219,6 +283,11 @@ impl Table {
             return;
         }
         self.align.remove(at);
+        if let Some(widths) = &mut self.widths
+            && at < widths.len()
+        {
+            widths.remove(at);
+        }
         for row in &mut self.rows {
             row.remove(at);
         }
@@ -586,6 +655,49 @@ mod tests {
         assert_eq!(table.rows[4], ["", "[ ]"]);
         table.insert_row(0);
         assert_eq!(table.rows[0], ["", ""]);
+    }
+
+    #[test]
+    fn widths_are_the_dashes_when_they_differ() {
+        // Plain and even dashes lay out on their own.
+        assert_eq!(widths_in("| a | b |\n| --- | --- |"), None);
+        assert_eq!(widths_in("| a | b |\n|------|------|"), None);
+        assert_eq!(widths_in("| a |\n| --- |"), None);
+        assert_eq!(widths_in("| a |\n| :------: |"), Some(vec![6]));
+        let text = "| Name | Notes |\n| :------- | ------------------: |\n| Ann | hi |";
+        let table = Table::parse(text).unwrap();
+        assert_eq!(table.widths, Some(vec![7, 18]));
+        assert_eq!(table.align, [Align::Left, Align::Right]);
+        assert_eq!(table.to_markdown(), "| Name | Notes |\n| :------- | ------------------: |\n| Ann | hi |");
+        // Even ones are written apart, so they still read as widths.
+        let mut even = table.clone();
+        even.widths = Some(vec![10, 10]);
+        assert!(even.to_markdown().contains("| :---------- | -----------: |"));
+        assert_eq!(Table::parse(&even.to_markdown()).unwrap().widths, Some(vec![10, 11]));
+        // And never narrower than the least.
+        even.widths = Some(vec![1, 20]);
+        assert_eq!(Table::parse(&even.to_markdown()).unwrap().widths, Some(vec![MIN_WIDTH, 20]));
+    }
+
+    #[test]
+    fn columns_with_widths_come_and_go() {
+        let mut table = Table::parse("| a | b |\n| ----- | ---------- |\n| 1 | 2 |").unwrap();
+        TableOp::ColumnRight.apply(&mut table, 0, 0);
+        assert_eq!(table.widths, Some(vec![5, NEW_WIDTH, 10]));
+        TableOp::DeleteColumn.apply(&mut table, 0, 0);
+        assert_eq!(table.widths, Some(vec![NEW_WIDTH, 10]));
+        // Without widths, a new column has none either.
+        let mut plain = Table::parse("| a |\n| --- |").unwrap();
+        TableOp::ColumnRight.apply(&mut plain, 0, 0);
+        assert_eq!(plain.widths, None);
+        assert_eq!(plain.to_markdown(), "| a |  |\n| --- | --- |");
+    }
+
+    #[test]
+    fn line_breaks_stay_in_their_cell() {
+        let table = Table::parse("| a |\n| --- |\n| one<br>two |").unwrap();
+        assert_eq!(table.rows[1][0], "one<br>two");
+        assert_eq!(table.to_markdown(), "| a |\n| --- |\n| one<br>two |");
     }
 
     #[test]

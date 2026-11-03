@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM work_item_cycles c USING spaces s\n         WHERE c.board_id = $1 AND c.id = $2 AND s.id = c.space_id AND s.trashed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "922160bf6ddc99158cc4ae4519cc5ae4da1700e92b7f7e45882de6eeaaa5f293"
+}

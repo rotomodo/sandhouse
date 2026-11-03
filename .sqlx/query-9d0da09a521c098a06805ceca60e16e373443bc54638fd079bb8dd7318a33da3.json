@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.space_id, c.name, c.starts_on, c.ends_on,\n                  count(w.id)::int AS \"items!\",\n                  (count(w.id) FILTER (WHERE w.state IN ('done', 'cancelled')))::int AS \"closed!\"\n           FROM work_item_cycles c\n           LEFT JOIN work_items w ON w.cycle_id = c.id AND w.trashed_at IS NULL\n           WHERE c.board_id = $1 AND c.space_id = $2\n           GROUP BY c.id\n           ORDER BY c.starts_on, c.created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "starts_on",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 4,
+        "name": "ends_on",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 5,
+        "name": "items!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "closed!",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "9d0da09a521c098a06805ceca60e16e373443bc54638fd079bb8dd7318a33da3"
+}

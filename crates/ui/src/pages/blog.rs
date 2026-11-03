@@ -33,7 +33,7 @@ mod web {
     use chrono::NaiveDate;
     use dioxus::prelude::*;
 
-    use models::blog::{AUTHOR, BlogPostInfo};
+    use models::blog::BlogPostInfo;
 
     use crate::{
         Route, address,
@@ -149,7 +149,7 @@ mod web {
                             p { class: "blog-crumb", Link { to: Route::Blog {}, "Blog" } }
                             h1 { class: "blog-title", "{info.title}" }
                             p { class: "blog-byline",
-                                "By the {AUTHOR} · "
+                                "By {info.author} · "
                                 time { datetime: iso(info.published), "{day(info.published)}" }
                                 if let Some(updated) = info.updated {
                                     " · Updated "

@@ -1,9 +1,10 @@
 //! `/boards/<id>/items/<number>`: one work item, Plane's peek overview as a
 //! whole pane. Its title and description on the left, written in place
 //! (the description is Markdown, styled as it's typed, in the editor
-//! pages use, `components::editor`), and its
-//! properties down the right: state, priority, who's on it, when it's due,
-//! and who added it when. On phones the properties go underneath.
+//! pages use, `components::editor`), with its sub-items under them
+//! (`subitems.rs`), and its properties down the right: state, priority,
+//! who's on it, when it's due, its cycle, and who added it when. On phones
+//! the properties go underneath.
 //!
 //! Each field saves on its own as it's changed (`change_work_item`), so it
 //! never touches the others, and a failed save puts just that one back and
@@ -24,8 +25,9 @@ use super::{
     shared_text::{CHECK_MS, Hooks, SharedText, SyncState, use_shared_text},
     pages_space::when_edited,
     space::{SpaceIcon, space_route},
+    subitems::{SubItems, use_subitems},
     use_board,
-    work_items::{AssigneeSelect, PrioritySelect, StateSelect, is_overdue, today},
+    work_items::{AssigneeSelect, CycleSelect, PrioritySelect, StateSelect, is_overdue, today},
 };
 use models::{
     board::Permission,
@@ -214,6 +216,7 @@ fn put_back(item: &mut WorkItem, before: &WorkItem, change: &WorkItemChange) {
         WorkItemChange::Priority(_) => item.priority = before.priority,
         WorkItemChange::Assignee(_) => item.assignee = before.assignee.clone(),
         WorkItemChange::Due(_) => item.due_on = before.due_on,
+        WorkItemChange::Cycle(_) => item.cycle_id = before.cycle_id,
     }
 }
 
@@ -241,6 +244,16 @@ fn ItemView(item: WorkItem) -> Element {
     });
     use_effect(move || text.start());
     use_drop(move || text.leave());
+    let subitems = use_subitems(board, number);
+    // The todo board's cycles, for the Cycle menu.
+    let space = item.space_id;
+    let mut cycles = use_signal(Vec::new);
+    let fetch_cycles = move || async move {
+        if let Ok(fresh) = api::work_items::list_cycles(board, space).await {
+            cycles.set(fresh);
+        }
+    };
+    use_future(fetch_cycles);
     // Others' changes: as the gateway says there are some, or every few
     // seconds without it.
     let news = use_topic(Topic::WorkItem(item.id));
@@ -249,6 +262,7 @@ fn ItemView(item: WorkItem) -> Element {
             news.changed(CHECK_MS).await;
             text.pull().await;
             editor.fetch().await;
+            subitems.fetch().await;
         }
     });
 
@@ -259,7 +273,6 @@ fn ItemView(item: WorkItem) -> Element {
         status.set(SaveStatus::Failed(error_text(&err)));
         None
     };
-    let space = item.space_id;
     let can_delete = ctx.can_in(space, Permission::Delete);
 
     let trash = move |_| {
@@ -350,14 +363,15 @@ fn ItemView(item: WorkItem) -> Element {
                 }
                 TitleField { editor, saved_title: current.title.clone() }
                 Description { editor, text, editable: editor.can_edit && current.trashed_at.is_none() }
+                SubItems { state: subitems, space, editable: editor.can_edit && current.trashed_at.is_none() }
             }
-            Properties { editor, item: current }
+            Properties { editor, item: current, cycles: cycles() }
         }
     }
 }
 
 /// Fits a textarea to its text: no inner scrollbar, however long it gets.
-fn grow(id: &str) {
+pub(super) fn grow(id: &str) {
     document::eval(&format!(
         "requestAnimationFrame(() => {{
             const el = document.getElementById({id:?});
@@ -464,7 +478,7 @@ fn Description(editor: Editor, text: SharedText, editable: bool) -> Element {
 
 /// The properties panel: a label column and a control for each.
 #[component]
-fn Properties(editor: Editor, item: WorkItem) -> Element {
+fn Properties(editor: Editor, item: WorkItem, cycles: Vec<models::work_item::Cycle>) -> Element {
     let members = use_board().board.read().members.clone();
     let overdue = is_overdue(item.due_on, item.state, today());
     let due_value = item.due_on.map(|due| due.format("%Y-%m-%d").to_string()).unwrap_or_default();
@@ -511,6 +525,11 @@ fn Properties(editor: Editor, item: WorkItem) -> Element {
                         if overdue {
                             span { class: "wi-due-note", "Overdue" }
                         }
+                    }
+                }
+                PropRow { icon: icon::FLIP, label: "Cycle",
+                    CycleSelect { value: item.cycle_id, cycles,
+                        onchange: move |to| editor.change(WorkItemChange::Cycle(to), None),
                     }
                 }
                 PropRow { icon: icon::PERSON, label: "Created by",
