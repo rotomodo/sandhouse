@@ -1,5 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+
+use crate::safety::check_text;
 use uuid::Uuid;
 
 use super::{board::BoardSummary, slug::slug_enum, user::PublicUser};
@@ -148,7 +150,9 @@ impl PostInput {
         {
             check_url(url)?;
         }
-        Ok(())
+        check_text(&self.title, "title")?;
+        check_text(&self.body, "description")?;
+        check_text(&self.looking_for.join(", "), "list of skills")
     }
 }
 
@@ -184,7 +188,8 @@ impl Comment {
     pub const MAX_BODY: usize = 2000;
 
     pub fn validate_body(body: &str) -> Result<(), String> {
-        check_len(body, Self::MAX_BODY, "comment")
+        check_len(body, Self::MAX_BODY, "comment")?;
+        check_text(body, "comment")
     }
 }
 

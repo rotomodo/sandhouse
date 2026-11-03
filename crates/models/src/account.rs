@@ -50,6 +50,10 @@ pub struct AccountDetails {
     /// password then asks for the current one.
     pub has_password: bool,
     pub google_linked: bool,
+    /// Signs in with Apple (the iOS and macOS apps). Defaults to false for
+    /// a server older than the app.
+    #[serde(default)]
+    pub apple_linked: bool,
     pub theme: Theme,
 }
 

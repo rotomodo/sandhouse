@@ -3,6 +3,8 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+
+use crate::safety::check_text;
 use uuid::Uuid;
 
 use super::{
@@ -61,7 +63,7 @@ impl ResponseInput {
         if let Some(url) = &self.attachment_url {
             check_url(url)?;
         }
-        Ok(())
+        check_text(&self.message, "message")
     }
 }
 

@@ -87,6 +87,35 @@ pub struct ReportView {
     pub created_at: DateTime<Utc>,
 }
 
+/// The objectionable-content filter App Review asks for (guideline 1.2):
+/// turns away `text` with slurs, sexual content or things like "kill
+/// yourself", so it's never posted. Everyday swearing gets through, as do
+/// words that only look bad ("Scunthorpe", "homo sapiens"); reports catch
+/// the rest. `what` names the text in the error ("post", "message").
+///
+/// Server only (the `server` feature): the word lists would add to the
+/// wasm, so the browser lets it through and the server's answer shows the
+/// error. Spelling tricks ("f4ggot", "n i g g e r") count, through
+/// rustrict. It also blocks a few phrases it shouldn't ("rape crisis
+/// center"), so the error says to reword rather than accuse.
+pub fn check_text(text: &str, what: &str) -> Result<(), String> {
+    #[cfg(feature = "server")]
+    if is_objectionable(text) {
+        return Err(format!("that {what} has language SandHouse doesn't allow (see the Terms of service); try rewording it"));
+    }
+    #[cfg(not(feature = "server"))]
+    let _ = (text, what);
+    Ok(())
+}
+
+#[cfg(feature = "server")]
+fn is_objectionable(text: &str) -> bool {
+    use rustrict::{Censor, Type};
+    // Severe only: moderate takes in "breast cancer" and "Moby Dick".
+    let blocked = Type::OFFENSIVE & Type::SEVERE | Type::SEXUAL & Type::SEVERE | Type::MEAN & Type::SEVERE;
+    Censor::from_str(text).analyze().is(blocked)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,5 +140,29 @@ mod tests {
         assert_eq!(clean_note("   "), Ok(None));
         assert_eq!(clean_note(" spam link ").unwrap().as_deref(), Some("spam link"));
         assert!(clean_note(&"x".repeat(REPORT_NOTE_MAX + 1)).is_err());
+    }
+
+    #[cfg(feature = "server")]
+    #[test]
+    fn filter_blocks_slurs_and_sexual_content() {
+        for text in ["you f4ggot", "n i g g e r", "go kill yourself", "send nudes", "free p0rn here"] {
+            assert!(check_text(text, "post").is_err(), "{text:?} got through");
+        }
+    }
+
+    #[cfg(feature = "server")]
+    #[test]
+    fn filter_lets_ordinary_text_through() {
+        for text in [
+            "this fucking bug again",
+            "Scunthorpe United fan board",
+            "homo sapiens and the history of Nazi Germany",
+            "an analysis of Moby Dick",
+            "breast cancer research",
+            "kill the process, then execute the script",
+            "fn main() { let ass_ptr = 0; }",
+        ] {
+            assert_eq!(check_text(text, "post"), Ok(()), "{text:?} was blocked");
+        }
     }
 }

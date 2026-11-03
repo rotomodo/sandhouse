@@ -36,7 +36,7 @@ slug_enum! {
 impl AuthError {
     pub fn message(self) -> &'static str {
         match self {
-            Self::Invalid => "Wrong email or password. If you signed up with Google, continue with Google.",
+            Self::Invalid => "Wrong email or password. If you signed up with Google or Apple, continue with that instead.",
             Self::EmailTaken => "There's already an account with that email. Sign in instead.",
             Self::BadEmail => "That doesn't look like an email address.",
             Self::BadPassword => "Passwords need 8 to 128 characters.",

@@ -16,7 +16,7 @@ use crate::{
 
 #[component]
 pub fn AccountInfo(notice: String) -> Element {
-    let AccountContext { user, has_password, google_linked } = use_account();
+    let AccountContext { user, has_password, google_linked, apple_linked } = use_account();
     // Unknown slugs show nothing: the page never echoes the query string.
     let notice = EmailNotice::from_slug(&notice);
 
@@ -32,7 +32,7 @@ pub fn AccountInfo(notice: String) -> Element {
                 "{notice.message()}"
             }
         }
-        SignInSection { user, has_password, google_linked }
+        SignInSection { user, has_password, google_linked, apple_linked }
         SignOutSection {}
         BlockedSection {}
         DeleteSection { user, has_password }
@@ -44,7 +44,7 @@ pub fn AccountInfo(notice: String) -> Element {
 // ---------------------------------------------------------------------------
 
 #[component]
-fn SignInSection(user: Signal<User>, has_password: Signal<bool>, google_linked: bool) -> Element {
+fn SignInSection(user: Signal<User>, has_password: Signal<bool>, google_linked: bool, apple_linked: bool) -> Element {
     let email_note = match (user.read().email_verified, google_linked) {
         (true, _) => "Confirmed.",
         (false, true) => "Not confirmed yet. Open the link we emailed you, or sign in with Google under this address.",
@@ -55,16 +55,25 @@ fn SignInSection(user: Signal<User>, has_password: Signal<bool>, google_linked: 
         section { class: "card", "aria-labelledby": "signin-heading",
             h2 { id: "signin-heading", "Signing in" }
             p { class: "form-hint account-methods",
-                match (google_linked, has_password()) {
-                    (true, true) => "You can sign in with Google or with your email and password.",
-                    (true, false) => "You sign in with Google. Set a password below to also sign in with your email.",
-                    (false, _) => "You sign in with your email and password.",
-                }
+                {sign_in_methods(google_linked, apple_linked, has_password())}
             }
             EmailForm { user, has_password, note: email_note }
             hr { class: "account-divider" }
             PasswordForm { has_password }
         }
+    }
+}
+
+/// How this account signs in, in words.
+fn sign_in_methods(google: bool, apple: bool, password: bool) -> &'static str {
+    match (google, apple, password) {
+        (true, true, true) => "You can sign in with Google, with Apple, or with your email and password.",
+        (true, true, false) => "You sign in with Google or Apple. Set a password below to also sign in with your email.",
+        (true, false, true) => "You can sign in with Google or with your email and password.",
+        (true, false, false) => "You sign in with Google. Set a password below to also sign in with your email.",
+        (false, true, true) => "You can sign in with Apple or with your email and password.",
+        (false, true, false) => "You sign in with Apple. Set a password below to also sign in with your email.",
+        (false, false, _) => "You sign in with your email and password.",
     }
 }
 
@@ -355,10 +364,11 @@ fn DeleteSection(user: Signal<User>, has_password: Signal<bool>) -> Element {
                             oninput: move |evt| current_password.set(evt.value()),
                         }
                     } else {
+                        // Not a Google link: Apple-only accounts land here too,
+                        // and the iOS app has no Google sign-in.
                         p { class: "form-hint",
-                            "You'll need to have signed in with Google in the last {api::account::DELETE_SIGN_IN_MINUTES} minutes. "
-                            a { href: "/api/auth/google/login", "Sign in again" }
-                            " if it's been longer, then come back here."
+                            "You'll need to have signed in within the last {api::account::DELETE_SIGN_IN_MINUTES} minutes. "
+                            "If it's been longer, sign out, sign in again, then come back here."
                         }
                     }
                     StatusLine { status }

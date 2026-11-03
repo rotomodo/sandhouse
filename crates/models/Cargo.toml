@@ -10,8 +10,8 @@ publish = false
 
 [features]
 # sqlx derives, so the server can read and write these straight from
-# postgres.
-server = ["dep:sqlx", "dep:serde_json"]
+# postgres; the content filter (`safety::check_text`).
+server = ["dep:sqlx", "dep:serde_json", "dep:rustrict"]
 
 [dependencies]
 base64.workspace = true
@@ -24,3 +24,4 @@ yrs.workspace = true
 
 serde_json = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true }
+rustrict = { workspace = true, optional = true }

@@ -7,6 +7,8 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+
+use crate::safety::check_text;
 use uuid::Uuid;
 
 use super::{
@@ -138,7 +140,7 @@ pub fn validate_description(description: &str) -> Result<(), String> {
     if description.chars().count() > MAX_DESCRIPTION {
         return Err(format!("descriptions are at most {MAX_DESCRIPTION} characters"));
     }
-    Ok(())
+    check_text(description, "description")
 }
 
 slug_enum! {
@@ -398,7 +400,7 @@ pub fn validate_name(name: &str) -> Result<(), String> {
     if name.chars().count() > MAX_NAME {
         return Err(format!("names are at most {MAX_NAME} characters"));
     }
-    Ok(())
+    check_text(name, "name")
 }
 
 #[cfg(test)]

@@ -60,7 +60,8 @@ second doc of a new kind shows up.
     SandHouse?", the Find people profile, and who Discover's **Find
     people** lists.
   - [Admins and moderation](guides/admin.md): making someone an admin,
-    reviewing reports, suspending accounts, and what blocking covers.
+    reviewing reports, suspending accounts, what blocking covers, and the
+    content filter.
   - [CI and deploying](guides/ci-and-deploy.md): what CI checks, the
     production image it pushes to GHCR, and running that image.
   - [Search engines](guides/search-engines.md): page titles,

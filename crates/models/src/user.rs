@@ -1,5 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+
+use crate::safety::check_text;
 use url::{Host, Url};
 use uuid::Uuid;
 
@@ -63,7 +65,7 @@ impl User {
         if RESERVED_USERNAMES.contains(&name.to_ascii_lowercase().as_str()) {
             return Err("that username is reserved".into());
         }
-        Ok(())
+        check_text(name, "username")
     }
 }
 
@@ -115,7 +117,7 @@ impl ProfileInput {
                 return Err(format!("{link} doesn't look like a web address (they start with https://)"));
             }
         }
-        Ok(())
+        check_text(&self.bio, "bio")
     }
 
     /// The bio as stored: `None` when blank.

@@ -46,6 +46,7 @@ struct AccountContext {
     user: Signal<User>,
     has_password: Signal<bool>,
     google_linked: bool,
+    apple_linked: bool,
 }
 
 fn use_account() -> AccountContext {
@@ -79,7 +80,12 @@ pub fn AccountLayout() -> Element {
 fn AccountShell(details: AccountDetails) -> Element {
     let user = use_signal(|| details.user.clone());
     let has_password = use_signal(|| details.has_password);
-    use_context_provider(|| AccountContext { user, has_password, google_linked: details.google_linked });
+    use_context_provider(|| AccountContext {
+        user,
+        has_password,
+        google_linked: details.google_linked,
+        apple_linked: details.apple_linked,
+    });
 
     rsx! {
         div { class: "account-shell",

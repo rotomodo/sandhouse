@@ -7,6 +7,8 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+
+use crate::safety::check_text;
 use uuid::Uuid;
 
 use super::{post::check_len, user::PublicUser};
@@ -82,6 +84,7 @@ impl Message {
     pub const MAX_BODY: usize = 4000;
 
     pub fn validate_body(body: &str) -> Result<(), String> {
-        check_len(body, Self::MAX_BODY, "message")
+        check_len(body, Self::MAX_BODY, "message")?;
+        check_text(body, "message")
     }
 }

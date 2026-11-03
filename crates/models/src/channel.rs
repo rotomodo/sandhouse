@@ -6,6 +6,8 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+
+use crate::safety::check_text;
 use uuid::Uuid;
 
 use super::{post::check_len, user::PublicUser};
@@ -91,7 +93,8 @@ impl Channel {
 
     /// Checks a name that's already been through `normalize_name`.
     pub fn validate_name(name: &str) -> Result<(), String> {
-        check_len(name, Self::MAX_NAME, "the channel's name")
+        check_len(name, Self::MAX_NAME, "the channel's name")?;
+        check_text(name, "channel name")
     }
 }
 
@@ -115,7 +118,8 @@ impl ChannelMessage {
     pub const MAX_FILES: usize = 10;
 
     pub fn validate_body(body: &str) -> Result<(), String> {
-        check_len(body, Self::MAX_BODY, "message")
+        check_len(body, Self::MAX_BODY, "message")?;
+        check_text(body, "message")
     }
 
     /// A message to send: some text, some files, or both.

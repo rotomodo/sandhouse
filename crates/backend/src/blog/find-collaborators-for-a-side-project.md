@@ -1,6 +1,4 @@
-To find collaborators for a side project, go where people with the skill you need already gather, like subreddits, Discord servers, game jams, hackathons, university clubs, GitHub, meetups or SandHouse, and post a short, specific pitch: what the project is, what's done, the one role you need, the time it takes, and what they get. Then do a small trial task together before you commit to anything bigger.
-
-The projects that find people show progress, ask for one clear role, and make the first step small.
+To find collaborators for a side project, go where people with the skill you need already gather, like subreddits, Discord servers, game jams, hackathons, university clubs, GitHub, meetups or SandHouse, and post a short, specific pitch: what the project is, what's done, the roles you need, and most importantly, project vision. If you are able to find people that share your vision, this increases the likelihood that work schedule will fall into place and the project will come to fruition. The projects that find people are clear about the intended direction.
 
 ## Where can I find collaborators for a side project?
 
@@ -8,37 +6,36 @@ The best place to find collaborators for a side project is wherever people pract
 
 | Place | Good for | How to approach |
 |---|---|---|
-| Subreddits for your field or skill | Reaching many people with one skill: artists, game devs, researchers | Read the rules first. Many have a weekly thread or a flair for collaboration posts. Show work, not just an idea. |
+| Subreddits for your field or skill | Reaching many people with one skill: artists, game devs, researchers | Read the rules first. Many have a weekly thread or a flair for collaboration posts. |
 | Discord servers | People in a niche: an engine, a genre, a tool | Join, help out for a week or two, then post in the channel meant for finding teams. |
 | Game jams (for example on [itch.io](https://itch.io/jams)) | Teammates for a game, with a built-in deadline | Join the jam's community before it starts. A jam is a trial run with a fixed end. |
 | Hackathons | Apps and startups, people who can ship in a weekend | Pitch your idea at team-forming time, or join a team and see who you work well with. |
 | University clubs and labs | Research, student startups, people near you | Go to club meetings. Ask a lab's grad students or a professor which students might be interested. |
 | GitHub | Open source and developer tools | Make the repo easy to start on: a clear README, a few labelled starter issues, a way to reach you. |
 | Local meetups | People in your city who want to build things | Go more than once. People join projects from people they've met. |
-| SandHouse | Finding people by what they want to work on, then working in one place | Say what you want to work on and what you're good at, look through **Find people**, and post your project on [Discover](/discover). |
+| SandHouse | SandHouse is designed to solve this problem. Part of the platform allows you to discover people looking for collaborators, while the other part of the platform provides a free collaborative environment. | Look for boards that are aligned with your vision, look through **Find people** with similar interests, or start a board and post your project on [Discover](/discover). |
 
 Start where you already have some standing: a server you're active in takes your post more seriously than one you joined five minutes ago. With no standing anywhere, try a game jam or hackathon, where everyone is looking for a team.
 
 ## How do I write a post that makes people want to join?
 
-A good collaborator post answers what a stranger would ask before replying. Keep it short, and put the role near the top: a post that opens with "need a 2D pixel artist" gets read by pixel artists.
+A good collaborator post answers what a stranger would ask before replying. Keep it short, and if you're looking for people with a specific skill set, put the role near the top: a post that opens with "need a 2D pixel artist" gets read by pixel artists.
 
 Cover these five things:
 
 1. **What the project is**, in one or two sentences. Name the genre, the platform, or the research question.
 2. **What's done already.** A playable build, a prototype, a dataset, a paper draft. Progress is the best sign a project is worth joining, so link to it or show a screenshot.
-3. **The one role you need.** "A designer" is vague. "Someone to design the onboarding screens and an app icon" is clear.
-4. **The time it takes.** "About 4 hours a week for the next two months" lets people decide in seconds. Be honest.
-5. **What they get.** Credit, a portfolio piece, a share of ownership, co-authorship, a skill to learn. Say which, plainly.
+3. **The time it takes.** "About 4 hours a week for the next two months" lets people decide in seconds. Be honest.
+4. **What they get.** Credit, a portfolio piece, a share of ownership, co-authorship, a skill to learn. Say which, plainly.
 
 Here's a template you can copy:
 
 ```
 Looking for: [role], about [hours] a week for [weeks/months]
 
-What it is: [one or two sentences: what it does, who it's for]
+What it is: [one or two sentences]
 What's done: [prototype / build / draft]: [link or screenshot]
-What I'd like you to do: [two or three concrete tasks]
+How you can contribute: [an example of a concrete task]
 What I bring: [your skills and what you'll handle]
 What you get: [credit / portfolio piece / ownership share / co-authorship]
 

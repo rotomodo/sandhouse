@@ -38,6 +38,7 @@ pub async fn account_details() -> Result<Option<AccountDetails>, HttpError> {
     Ok(Some(AccountDetails {
         has_password: db::account::has_password(db, user.id).await.or_internal()?,
         google_linked: db::account::has_identity(db, user.id, "google").await.or_internal()?,
+        apple_linked: db::account::has_identity(db, user.id, apple::PROVIDER).await.or_internal()?,
         theme: db::account::theme(db, user.id).await.or_internal()?,
         user,
     }))

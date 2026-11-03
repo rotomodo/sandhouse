@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::safety::check_text;
+
 use super::{
     matching::MatchProfile,
     slug::slug_enum,
@@ -79,7 +81,7 @@ pub fn validate_bio(bio: &str) -> Result<(), String> {
     if bio.chars().count() > ProfileInput::MAX_BIO {
         return Err(format!("your bio is too long (at most {} characters)", ProfileInput::MAX_BIO));
     }
-    Ok(())
+    check_text(bio, "bio")
 }
 
 #[cfg(test)]

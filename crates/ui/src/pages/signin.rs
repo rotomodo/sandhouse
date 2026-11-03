@@ -67,20 +67,12 @@ pub fn SignUp(error: String) -> Element {
                 "Already have an account? "
                 Link { to: Route::sign_in(), "Sign in" }
             }
-            // Covers Google as well as the form: both make an account here.
-            p { class: "auth-legal",
-                "By creating an account, you agree to the "
-                Link { to: Route::Terms {}, "Terms of service" }
-                " and "
-                Link { to: Route::Privacy {}, "Privacy policy" }
-                "."
-            }
         }
     }
 }
 
 /// What both pages share: the brand, a heading, any error, Apple and Google,
-/// and an "or" before the page's own form (`children`).
+/// an "or" before the page's own form (`children`), and the Terms line.
 #[component]
 fn AuthPage(title: &'static str, error: String, children: Element) -> Element {
     // Unknown slugs show nothing: the page never echoes the query string.
@@ -108,6 +100,15 @@ fn AuthPage(title: &'static str, error: String, children: Element) -> Element {
                 p { class: "auth-or", "or" }
             }
             {children}
+            // On both pages: Google and Apple make an account from either,
+            // and App Review (1.2) wants the Terms agreed to at sign-up.
+            p { class: "auth-legal",
+                "By continuing, you agree to the "
+                Link { to: Route::Terms {}, "Terms of service" }
+                " and "
+                Link { to: Route::Privacy {}, "Privacy policy" }
+                "."
+            }
         }
     }
 }

@@ -7,7 +7,7 @@ Connect will check. Tick items off here as they land.
 
 Rule numbers are from Apple's [App Review Guidelines]; re-read the ones
 that apply before each submission, since Apple revises them a few times a
-year. Last checked October 2026.
+year. Last checked November 2026.
 
 [App Review Guidelines]: https://developer.apple.com/app-store/review/guidelines/
 
@@ -26,7 +26,9 @@ year. Last checked October 2026.
 - [x] **Delete your account from inside the app (5.1.1(v)).** Settings →
   Account → Delete account (`api::account::delete_account`).
   - [ ] Check it works in the app for accounts with no password (Google,
-    Apple only).
+    Apple only). They need a sign-in in the last 10 minutes instead; the
+    page no longer sends Apple-only accounts to Google for it, and says
+    how they sign in (`AccountDetails::apple_linked`).
   - [x] Revoke the user's Apple tokens when an Apple-linked account is
     deleted (Sign in with Apple REST API, `/auth/revoke`). Apple requires
     this. `api::account::delete_account` does, in the background.
@@ -35,8 +37,8 @@ year. Last checked October 2026.
   under Sign in with Apple → Email Communication, with an SPF record on
   `mail` itself (Resend's is on `send.mail`, which Apple doesn't check).
 - [x] **No sign-in wall (5.1.1(v)).** Browsing works signed out.
-- [ ] **Wrong-password message** mentions Google, which the app hides
-  until Google sign-in lands.
+- [x] **Wrong-password message** names Google or Apple, not Google only
+  (the iOS app hides Google until its sign-in lands).
 
 ## User-generated content (1.2)
 
@@ -46,12 +48,18 @@ for all four of these:
 - [x] A way to report content: the Report button.
 - [x] A way to block abusive users: the Block button.
 - [x] Acting on reports: the admin queue ([admin.md](admin.md)).
-- [ ] Terms that say there's no tolerance for objectionable content or
-  abusive users, agreed to at sign-up. Sign-up already links the Terms;
-  the Terms need that clause.
-- [ ] A filter for objectionable material (at least for posts and
-  public boards), and a stated response time on reports (Apple expects 24
-  hours).
+- [x] Terms that say there's no tolerance for objectionable content or
+  abusive users ("Community rules"), agreed to at sign-up: "By
+  continuing, you agree to the Terms" is on both `/signin` and
+  `/signup`, since Apple and Google make accounts from either.
+- [x] A filter for objectionable material: `models::safety::check_text`
+  turns away slurs, sexual content and "kill yourself" in posts,
+  comments, responses, messages, channel names, board names and
+  descriptions, usernames, bios and match cards (see
+  [admin.md](admin.md#the-content-filter)). Not in pages, wikis, slides
+  and other board documents yet.
+- [x] A stated response time on reports: the Terms promise review within
+  24 hours. That's a promise to keep: someone has to watch `/admin`.
 - [ ] Contact info in the app: the Contact page covers it; check it's
   reachable from the app.
 
@@ -68,10 +76,14 @@ for all four of these:
 - [ ] **External links** open in Safari (or an in-app Safari sheet), not
   in place of the app. Dioxus hands `http(s)` and `mailto:` links to the
   system's browser on every platform; check it does on iOS.
-- [ ] **iPad.** The build is universal (iPhone and iPad), so review runs it
-  on an iPad too. Test the wide layout there, or ship iPhone-only.
-- [ ] **Landscape.** Allowed on iPhone, so the notch is at the side:
-  handle `safe-area-inset-left/right`, or lock to portrait.
+- [x] **iPad.** iPhone-only for now (`UIDeviceFamily = [1]` under
+  `[ios.plist]` in `Dioxus.toml`), so iPads run it as an iPhone app.
+  Allowing iPad later means testing the wide layout, and 13" screenshots.
+- [x] **Landscape.** Locked to portrait on iPhone, same place. Allowing
+  it means handling `safe-area-inset-left/right` (the notch at the side).
+  Check both on the first device build: dx 0.7's plist template
+  hard-codes iPad and landscape, and ours override it by coming last
+  (`plutil -p …/Info.plist` on the built app shows what won).
 - [x] Status bar and home indicator strips (safe areas, top and bottom).
 - [ ] **Voice calls in the background.** If a call should keep going
   with the app in the background, add the `audio` background mode, and
@@ -92,9 +104,9 @@ for all four of these:
   and our crates may touch some; Xcode's privacy report on an archive
   lists them.
 - [x] Microphone usage string (`Dioxus.toml`, `[permissions]`).
-- [ ] **Camera usage string.** The avatar picker's file input offers
-  "Take Photo" on iOS, which crashes the app without
-  `NSCameraUsageDescription`.
+- [x] **Camera usage string** (`[permissions]` in `Dioxus.toml`). iOS's
+  photo picker offers "Take Photo" on every file input, which crashes
+  the app without `NSCameraUsageDescription`.
 - [x] No tracking, so no App Tracking Transparency prompt.
 
 ## Payments (3.1)
@@ -104,8 +116,8 @@ for all four of these:
 
 ## Building, signing and submitting
 
-- [ ] **Apple Developer Program** membership, and the App ID
-  `app.sandhouse` with its capabilities: Sign in with Apple, Push
+- [x] **Apple Developer Program** membership (team `BS8KWZH3T8`), and the
+  App ID `app.sandhouse` with its capabilities: Sign in with Apple, Push
   Notifications, Associated Domains.
 - [x] **Built with Xcode 26 and the iOS 26 SDK.** Required for uploads
   since April 28, 2026. We're on Xcode 26.6. Expect the iOS 27 SDK to be

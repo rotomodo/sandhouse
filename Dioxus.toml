@@ -19,10 +19,13 @@ icon = [
     "build/icons/512x512.png",
 ]
 
-# Mapped to each platform's usage strings (NSMicrophoneUsageDescription on
-# Apple). Voice channels and meetings use the microphone.
+# Mapped to each platform's usage strings (NSMicrophoneUsageDescription,
+# NSCameraUsageDescription on Apple). Voice channels and meetings use the
+# microphone. The camera: iOS's photo picker (the avatar's file input)
+# offers "Take Photo", and the app crashes there without the string.
 [permissions]
 microphone = { description = "SandHouse uses the microphone for voice channels and meetings." }
+camera = { description = "SandHouse uses the camera when you take a photo to add to your profile, a post or a board." }
 
 [ios]
 deployment_target = "17.0"
@@ -33,6 +36,13 @@ CFBundleDisplayName = "SandHouse"
 # Only standard HTTPS (rustls); saves the export-compliance question on
 # every App Store upload.
 ITSAppUsesNonExemptEncryption = false
+# iPhone only, in portrait, until the iPad layout and landscape (the notch
+# at the side) are tested: App Review tries every device and orientation
+# the app claims. dx 0.7's template hard-codes iPhone + iPad and
+# landscape; these come after its keys, and a plist's last duplicate wins.
+UIDeviceFamily = [1]
+CFBundleSupportedPlatforms = ["iPhoneOS"]
+UISupportedInterfaceOrientations = ["UIInterfaceOrientationPortrait"]
 
 [macos]
 minimum_system_version = "13.0"

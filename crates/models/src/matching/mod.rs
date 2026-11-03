@@ -12,6 +12,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::safety::check_text;
+
 use super::{onboarding::Intent, person::Person, slug::slug_enum};
 
 pub mod filters;
@@ -92,6 +94,9 @@ impl MatchProfile {
         }
         if self.utc_offset.is_some_and(|offset| !(-720..=840).contains(&offset)) {
             return Err("that time zone doesn't look right".into());
+        }
+        for (text, what) in [(&self.school, "school"), (&self.major, "major"), (&self.works_on, "answer"), (&self.good_at, "answer")] {
+            check_text(text, what)?;
         }
         Ok(())
     }

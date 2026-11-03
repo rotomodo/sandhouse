@@ -1,6 +1,6 @@
 # Terms of service
 
-*Last updated October 19, 2026*
+*Last updated November 3, 2026*
 
 SandHouse is run by Rotomodo ("we"). These terms are the deal between you and us when you use SandHouse: what you can expect from us, what we expect from you, and what happens when someone breaks the rules. By creating an account or using SandHouse, you agree to them. Our [privacy policy](/privacy) explains what we collect and why. Questions go to [support@rotomodo.com](mailto:support@rotomodo.com).
 
@@ -33,7 +33,7 @@ We don't sell your content, and we don't use it for ads.
 
 ## Community rules
 
-SandHouse is for people teaming up on big things. Treat others the way you'd want a teammate to treat you. Don't use SandHouse to:
+SandHouse is for people teaming up on big things. Treat others the way you'd want a teammate to treat you. **There's no tolerance for objectionable content or abusive users:** break these rules and we'll remove what you posted, and may remove you. Don't use SandHouse to:
 
 - **Harass, bully or threaten** anyone, or encourage others to. That includes following someone around the site after they've blocked you, or making new accounts to reach them.
 - **Attack people for who they are:** race, ethnicity, national origin, religion, caste, sex, gender identity, sexual orientation, age, disability or serious illness.
@@ -77,7 +77,7 @@ If you break these terms, we may, depending on what happened:
 - **suspend** your account, which signs you out and hides your profile, posts and comments;
 - delete your account and ban you from making another.
 
-We'll usually act on reports, but we can also act on what we find ourselves, and we don't have to warn you first when someone's safety is at risk or the law requires it. We're not obliged to review everything on SandHouse, and we can't promise to catch everything.
+We review reports **within 24 hours**. We can also act on what we find ourselves, and we don't have to warn you first when someone's safety is at risk or the law requires it. We're not obliged to review everything on SandHouse, and we can't promise to catch everything.
 
 **Think we got it wrong?** Write to support@rotomodo.com with your username and what happened, and we'll take another look.
 

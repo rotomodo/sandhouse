@@ -65,3 +65,30 @@ unblock (from the profile, or Settings → Account → Blocked people).
 
 Not covered yet: two people who blocked each other but are both on the same
 board still see each other's messages in its channels.
+
+## The content filter
+
+`models::safety::check_text` turns text away before it's saved, with an
+error asking to reword it. It's what App Review's guideline 1.2 calls "a
+method for filtering objectionable material". It runs from the
+`validate` functions of posts (title, description, skills), comments,
+responses, direct and channel messages, channel names, board names and
+descriptions, usernames, bios and match cards, so anything that calls
+those (server functions, actions, the MCP tools) gets it.
+
+- **Server only.** It needs `models`' `server` feature (the rustrict
+  crate and its word lists, which would add to the wasm). In the browser
+  `check_text` passes everything, and the server's error shows instead.
+- **Severe only:** the offensive, sexual and mean categories at rustrict's
+  severe level. That catches slurs (including "f4ggot" and spaced-out
+  spellings), sexual content and "kill yourself", and lets everyday
+  swearing through, along with words that only look bad ("Scunthorpe",
+  "homo sapiens", "Moby Dick"). Moderate would block "breast cancer".
+- **Not perfect either way.** Some slurs get past it, so reports still
+  matter, and a few legitimate phrases are blocked ("rape crisis center",
+  "vagina health app"). Each blocked case seen in practice belongs in
+  the tests in `crates/models/src/safety.rs`, whatever's decided about it.
+- **Existing content isn't rechecked.** It only runs on save, edits
+  included.
+- Pages, wikis, slides, diagrams, study decks and LaTeX documents aren't
+  filtered yet. Public wikis are the gap that matters for review.

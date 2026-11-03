@@ -14,7 +14,7 @@ Click **Save profile** when you're done, or **View as others see it** to check.
 ## Account
 
 - **Email**: change it with **Change email**, which asks for your current password.
-- **Password**: **Change password**. If you signed up with Google, **Set password** lets you sign in with a password too.
+- **Password**: **Change password**. If you signed up with Google or Apple, **Set password** lets you sign in with a password too.
 - **Sign out**, or **Sign out other devices** if you've signed in somewhere you shouldn't stay signed in.
 - **Blocked people**: you and they can't see each other's posts, message, friend or comment on each other. They aren't told. **Unblock** undoes it.
 
@@ -33,7 +33,7 @@ See [[Connect an AI assistant]] and [[What assistants can do]].
 
 ## Delete your account
 
-At the bottom of **Account**, **Delete my account…** deletes your profile, posts, comments, messages and photos for good. Boards you own are deleted too, with everything in them. To confirm, type your email address and your current password. If you only sign in with Google, you'll be asked to sign in again first. This can't be undone.
+At the bottom of **Account**, **Delete my account…** deletes your profile, posts, comments, messages and photos for good. Boards you own are deleted too, with everything in them. To confirm, type your email address and your current password. If you only sign in with Google or Apple, you need to have signed in within the last 10 minutes instead; if it's been longer, sign out and back in first. This can't be undone.
 
 ## Privacy
 

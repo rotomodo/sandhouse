@@ -122,6 +122,10 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 futures-channel = "0.3.34"
 # Reading the domain out of profile links, on both sides.
 url = "2.5.8"
+# The objectionable-content filter on what people post (App Review 1.2,
+# models::safety::check_text). Server only: its word lists would add to
+# the wasm. Without `context` (per-user rate state we don't use).
+rustrict = { version = "0.7.39", default-features = false, features = ["censor"] }
 # New ids for shapes and arrows made in the browser (models::diagram), from
 # the browser's random numbers ("js").
 uuid = { version = "1.26.1", features = ["serde", "v4", "js"] }
