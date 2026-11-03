@@ -204,10 +204,12 @@ into `.env` as `SANDHOUSE_IMAGE`. To set it up, once:
    restricted to the script:
    `restrict,command="/home/<user>/rotomodo/containers/deploy-from-ci.sh" ssh-ed25519 AAAA… sandhouse-ci`
 3. Get the droplet's host key from the droplet itself (not over the
-   network): `echo "<droplet ip> $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"`.
+   network): `cat /etc/ssh/ssh_host_ed25519_key.pub`. The job files it
+   under `DEPLOY_HOST` and prints its fingerprint, to compare with
+   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` there.
 4. In the repository's settings (Secrets and variables → Actions): secrets
    `DEPLOY_SSH_KEY` (the private key, `deploy`) and `DEPLOY_KNOWN_HOSTS`
-   (step 3's line); variables `DEPLOY_USER` and `DEPLOY_HOST` (the IP).
+   (step 3's key, `ssh-ed25519 AAAA…`); variables `DEPLOY_USER` and `DEPLOY_HOST` (the IP).
    The job is skipped until `DEPLOY_HOST` is set.
 5. Check it from your machine: `ssh -i deploy <user>@<droplet ip> sha-<a released tag>`
    deploys that tag; anything else is refused.

@@ -381,13 +381,24 @@ jobs:
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ vars.DEPLOY_HOST }}
           TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy
           chmod 600 ~/.ssh/deploy
-          # Pinned, so the key is only ever offered to the droplet.
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # Pinned, so the key is only ever offered to the droplet. The
+          # secret is the droplet's host key, `ssh-ed25519 AAAA…`, with or
+          # without a host in front: whatever's there, it's filed under
+          # DEPLOY_HOST, as that's what ssh looks it up by.
+          key="$(printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' | grep -o 'ssh-ed25519 [A-Za-z0-9+/=]*' | head -n 1)"
+          if [ -z "$key" ]; then
+            echo "::error::DEPLOY_KNOWN_HOSTS has no ssh-ed25519 key; see docs/guides/ci-and-deploy.md"
+            exit 1
+          fi
+          printf '%s %s\n' "$HOST" "$key" > ~/.ssh/known_hosts
+          # Compare with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the droplet.
+          echo "expecting the droplet's host key to be $(ssh-keygen -lf ~/.ssh/known_hosts | cut -d' ' -f2)"
           ssh -i ~/.ssh/deploy -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
             "$TARGET" "sha-${GITHUB_SHA::7}"
