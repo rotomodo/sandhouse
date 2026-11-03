@@ -1,4 +1,4 @@
-To find a cofounder, first get clear on what you bring and which skill you're missing. Then look where people with that skill already spend time: your own network, your university, cofounder matching sites like Y Combinator's, startup communities, hackathons and meetups. Before you split any equity, build something real together for a few weeks, because fit shows up in the work, not in a coffee chat.
+To find a cofounder, first get clear on what you bring and which skill you're missing. Then look where people with that skill already spend time: your own network, your university, cofounder matching sites like Y Combinator's, startup communities, hackathons and meetups. Before you split any equity, build something real together for a few weeks. It is very important to do some initial work trials together before there are any stakes to what you build.
 
 ## What should you figure out before looking for a cofounder?
 
