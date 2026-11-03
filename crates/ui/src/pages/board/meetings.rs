@@ -106,7 +106,7 @@ pub fn MeetingsPage(id: Uuid) -> Element {
                     }
                 },
                 if can_schedule {
-                    "Schedule one for the board to get together, once or every week, in a voice channel or anywhere."
+                    "Schedule one for the board to get together."
                 } else {
                     "When someone schedules one, it shows up here and in your inbox."
                 }

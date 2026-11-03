@@ -2,6 +2,7 @@
 mod about;
 mod account;
 mod admin;
+mod blog;
 mod board;
 mod boards;
 mod docs;
@@ -26,6 +27,7 @@ mod welcome;
 pub use about::About;
 pub use account::{AccessTokens, Account, AccountInfo, AccountLayout, MatchSettings, Preferences};
 pub use admin::Admin;
+pub use blog::{Blog, BlogArticle};
 pub use board::{
     BoardLayout, BoardPage, BoardSettingsPage, DeckPage, DeckQuiz, DeckStudy, DiagramPage, History, LatexDocPage, LegacyItems, LegacyPages, MeetingsPage, PageView,
     PresentPage, PresentationPage,

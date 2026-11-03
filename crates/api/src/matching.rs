@@ -73,10 +73,3 @@ pub async fn save_match_filters(filters: MatchFilters, open_to_partner: bool) ->
     filters.validate().map_err(bad_request)?;
     db::match_profiles::save_filters(&state.db, user.0.id, &filters, open_to_partner).await.or_internal()
 }
-
-/// "Tell me when one joins": one email the first time they have an exact
-/// match (see `server::match_mail`).
-#[post("/api/match-alert", user: CurrentUser, state: Extension<AppState>)]
-pub async fn set_match_alert() -> Result<(), HttpError> {
-    db::match_mail::set_alert(&state.db, user.0.id).await.or_internal()
-}

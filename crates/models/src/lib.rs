@@ -4,6 +4,7 @@ pub mod account;
 pub mod app;
 pub mod app_version;
 pub mod auth;
+pub mod blog;
 pub mod board;
 pub mod channel;
 pub mod collab;

@@ -1,5 +1,7 @@
-//! `/robots.txt` and `/sitemap.xml`, for search engines. Without these the
-//! router's catch-all answered both with the "not found" page.
+//! `/robots.txt` and `/sitemap.xml`, for search engines, and the blog's
+//! Atom feed (`/blog/feed.xml`), for feed readers and the crawlers that
+//! follow them. Without these the router's catch-all answered them with
+//! the "not found" page.
 //!
 //! robots.txt keeps crawlers off pages that are only for the signed in, and
 //! points at the sitemap, which lists everything anyone may read
@@ -10,12 +12,15 @@ use axum::{
     http::{HeaderValue, header},
     response::{IntoResponse, Response},
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use uuid::Uuid;
 
-use models::post::PostKind;
-use backend::{db, error::ApiError, state::AppState};
-use ui::public_paths;
+use models::{
+    blog::{AUTHOR, BlogPostInfo},
+    post::PostKind,
+};
+use backend::{blog, db, error::ApiError, state::AppState};
+use ui::{BLOG_DESCRIPTION, public_paths};
 
 /// Both change as boards and posts do, but needn't be fresh to the minute.
 const CACHE: &str = "public, max-age=3600";
@@ -32,7 +37,60 @@ pub async fn sitemap(State(state): State<AppState>) -> Result<Response, ApiError
     entries.extend(public.posts.into_iter().map(|(id, _, at)| (public_paths::post(id), Some(at))));
     entries.extend(public.wiki_pages.into_iter().map(|(space, page, at)| (public_paths::wiki_page(space, page), Some(at))));
     entries.extend(public.items.into_iter().filter_map(|(kind, id, at)| Some((public_paths::item(kind, id)?, Some(at)))));
+    entries.extend(blog_entries());
     Ok(text("application/xml; charset=utf-8", sitemap_xml(&state.public_url, &entries)))
+}
+
+/// The blog's index (changed when its newest post did) and each post.
+fn blog_entries() -> Vec<(String, Option<DateTime<Utc>>)> {
+    let posts = blog::posts();
+    let newest = posts.iter().map(|post| midnight(post.changed())).max();
+    let mut entries = vec![(public_paths::blog(), newest)];
+    entries.extend(posts.iter().map(|post| (public_paths::blog_post(&post.slug), Some(midnight(post.changed())))));
+    entries
+}
+
+fn midnight(date: NaiveDate) -> DateTime<Utc> {
+    date.and_time(NaiveTime::MIN).and_utc()
+}
+
+pub async fn blog_feed(State(state): State<AppState>) -> Response {
+    text("application/atom+xml; charset=utf-8", atom(&state.public_url, &blog::posts()))
+}
+
+/// The blog as an Atom feed: each post's title, address, dates and
+/// description, newest first.
+fn atom(site: &str, posts: &[BlogPostInfo]) -> String {
+    let stamp = |date: NaiveDate| midnight(date).format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let blog = escape(&format!("{site}{}", public_paths::blog()));
+    let updated = posts.iter().map(BlogPostInfo::changed).max().map(stamp).unwrap_or_else(|| "1970-01-01T00:00:00Z".into());
+    let mut out = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>SandHouse blog</title>
+  <subtitle>{}</subtitle>
+  <link href="{blog}"/>
+  <link rel="self" href="{}"/>
+  <id>{blog}</id>
+  <updated>{updated}</updated>
+  <author><name>{}</name></author>
+"#,
+        escape(BLOG_DESCRIPTION),
+        escape(&format!("{site}/blog/feed.xml")),
+        escape(AUTHOR),
+    );
+    for post in posts {
+        let url = escape(&format!("{site}{}", public_paths::blog_post(&post.slug)));
+        out.push_str(&format!(
+            "  <entry>\n    <title>{}</title>\n    <link href=\"{url}\"/>\n    <id>{url}</id>\n    <published>{}</published>\n    <updated>{}</updated>\n    <summary>{}</summary>\n  </entry>\n",
+            escape(&post.title),
+            stamp(post.published),
+            stamp(post.changed()),
+            escape(&post.description),
+        ));
+    }
+    out.push_str("</feed>\n");
+    out
 }
 
 /// How many open posts a kind needs before its Discover page is listed: one
@@ -137,6 +195,37 @@ mod tests {
         // Two apps aren't enough, and art isn't offered.
         assert_eq!(kind_pages(&posts), [(PostKind::Game, at(3))]);
         assert_eq!(public_paths::kind(PostKind::Game), "/discover?kind=game");
+    }
+
+    #[test]
+    fn the_blog_is_in_the_sitemap_and_its_feed() {
+        let paths: Vec<String> = blog_entries().into_iter().map(|(path, _)| path).collect();
+        assert_eq!(paths[0], "/blog");
+        let posts = blog::posts();
+        assert_eq!(paths.len(), posts.len() + 1);
+        let feed = atom("https://sandhouse.app", &posts);
+        assert!(feed.contains(r#"<link rel="self" href="https://sandhouse.app/blog/feed.xml"/>"#));
+        for post in &posts {
+            assert!(feed.contains(&format!("<id>https://sandhouse.app/blog/{}</id>", post.slug)));
+        }
+        assert!(feed.trim_end().ends_with("</feed>"));
+    }
+
+    /// A post's links to the site go to pages that are there: Discover,
+    /// the help centre's articles, About, the policies, another post, or
+    /// signing up.
+    #[test]
+    fn blog_links_go_somewhere() {
+        let mut known = public_paths::fixed();
+        known.extend(blog_entries().into_iter().map(|(path, _)| path));
+        known.extend(["/signup".to_owned(), "/signin".to_owned()]);
+        for (slug, body) in blog::bodies() {
+            for piece in body.split("](/").skip(1) {
+                let link = format!("/{}", &piece[..piece.find(')').unwrap()]);
+                let path = link.split(['#', '?']).next().unwrap();
+                assert!(known.iter().any(|known| known == path), "{slug}: {link} isn't a page");
+            }
+        }
     }
 
     #[test]

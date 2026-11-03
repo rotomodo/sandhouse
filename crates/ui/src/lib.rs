@@ -20,13 +20,15 @@ use models::{
     item::{ItemKind, LinkTarget},
 };
 use pages::{
-    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
+    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
     DocsArticle, Download, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
     ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
 use components::TITLE;
+/// What the blog is, for its feed (`src/site`, in the app).
+pub use components::BLOG_DESCRIPTION;
 
 /// Every stylesheet, loaded once for the whole app rather than by the page
 /// that uses it, so client-side navigation never shows a page unstyled.
@@ -80,6 +82,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/not_found.css"),
     asset!("/assets/styles/privacy.css"),
     asset!("/assets/styles/docs.css"),
+    asset!("/assets/styles/blog.css"),
     asset!("/assets/styles/download.css"),
 ];
 
@@ -223,6 +226,12 @@ enum Route {
         Docs {},
         #[route("/docs/:slug")]
         DocsArticle { slug: String },
+        // Guides for people searching the web (`pages::blog`). Only on the
+        // website: in the apps these are "not found", and nothing links here.
+        #[route("/blog")]
+        Blog {},
+        #[route("/blog/:slug")]
+        BlogArticle { slug: String },
         // What SandHouse is, for newcomers and search engines.
         #[route("/about")]
         About {},
@@ -323,7 +332,7 @@ impl Route {
 
     /// Pages for reading, which visitors often land on from outside (a
     /// search, a shared link): About, the policies, the downloads, the help
-    /// centre and public spaces. They get the simple top bar (just the brand
+    /// centre, the blog and public spaces. They get the simple top bar (just the brand
     /// and your account, `components::TopBar`), and visitors who aren't
     /// signed in don't get the rail or the phone switch (`ui::shell`).
     fn is_simple(&self) -> bool {
@@ -335,6 +344,8 @@ impl Route {
                 | Route::Download {}
                 | Route::Docs {}
                 | Route::DocsArticle { .. }
+                | Route::Blog {}
+                | Route::BlogArticle { .. }
                 | Route::PublicWiki { .. }
                 | Route::PublicWikiPage { .. }
                 | Route::PublicDiagramPage { .. }
@@ -465,8 +476,19 @@ pub mod public_paths {
         Some(address(&route))
     }
 
+    /// The blog's index.
+    pub fn blog() -> String {
+        address(&Route::Blog {})
+    }
+
+    /// A blog post (`backend::blog`).
+    pub fn blog_post(slug: &str) -> String {
+        address(&Route::BlogArticle { slug: slug.to_owned() })
+    }
+
     /// What's always there: Discover, the help centre and its articles,
-    /// About, the policies.
+    /// About, the policies. (The blog's posts are listed by the server,
+    /// which has them: `blog`, `blog_post`.)
     pub fn fixed() -> Vec<String> {
         let mut paths = vec![address(&Route::discover()), address(&Route::Docs {})];
         paths.extend(help_slugs().map(|slug| address(&Route::DocsArticle { slug: slug.to_owned() })));

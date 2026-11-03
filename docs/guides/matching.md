@@ -18,7 +18,6 @@ fit together, and what to touch to change them.
 | The Matches view, the gate and the Discover banner | `crates/ui/src/pages/feed/matches.rs` |
 | The Profile section's card and "Open to partner" | `crates/ui/src/pages/account/profile.rs` (`MatchCardPanel`) |
 | Filters (verified only, my school only, time zone, minimum hours) | `crates/models/src/matching/filters.rs`, Settings → Matching (`crates/ui/src/pages/account/matching.rs`) |
-| The "Tell me when one joins" email | `crates/backend/src/match_mail.rs` (the job), `crates/backend/src/db/match_mail.rs` (`match_alerts`) |
 | "Ask to partner" (a first message written from your card) | `crates/ui/src/pages/messages/new.rs` (`partner_request`, `?about=partner`) |
 | "Other" roles (typed in), "Did you mean…?" and how two write-ins match | `crates/models/src/matching/write_in.rs`, the screen in `crates/ui/src/pages/welcome/other_role.rs` |
 | "Post that you're looking for…" | `crates/ui/src/pages/new_post.rs` (`?looking=Marketing,Sales`) |
@@ -82,20 +81,9 @@ a week"). That keeps a filter from emptying the page.
 and a card that says Student. The check is SQL, in
 `db::match_profiles::verified_student` and the pool query.
 
-## The email
+## Email
 
-Matching sends one email, and only to people who ask for it: no reminders
-or nudges to finish a card. `server::match_mail` runs every 10 minutes, and
-only when email is set up (`SMTP_HOST`). The email goes once: a row is
-claimed before it's sent, so two servers can't both send it.
-
-- **Tell me when one joins:** the button on Your matches when there are no
-  exact matches (`match_alerts`). The first time the person has an exact
-  match, one email, then the alert is done. Asking again starts over.
-  Each round looks at the least recently checked first (`checked_at`),
-  and only at people whose matches may have changed: never checked, or a
-  match card saved since. A long wait for one person never holds up the
-  rest, and an unchanged pool costs one query, not a ranking per person.
+Matching sends no email: no alerts, reminders or nudges to finish a card.
 
 ## Changing it
 

@@ -59,7 +59,10 @@ pub use post_form::PostForm;
 pub use popover::PopoverDialog;
 pub use pdf_button::{PdfButton, board_page_pdf, public_wiki_page_pdf};
 pub use profile_card::{ProfileCard, ProfileLinks, joined};
-pub use seo::{DESCRIPTION_CHARS, Missing, PageMeta, StructuredData, use_site_url_provider};
+pub use seo::{BLOG_DESCRIPTION, DESCRIPTION_CHARS, Missing, PageMeta, StructuredData, use_site_url_provider};
+// The blog is on the website only (`pages::blog`).
+#[cfg(not(feature = "native"))]
+pub use seo::{BlogData, BlogPostData};
 pub use reader::{PagerLink, ReaderFrame, toc_headings};
 pub use redirect::{Redirect, RequireSignIn};
 pub use report_button::ReportButton;

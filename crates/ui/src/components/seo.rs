@@ -9,6 +9,9 @@
 
 use dioxus::prelude::*;
 
+#[cfg(not(feature = "native"))]
+use models::blog::BlogPostInfo;
+
 /// Where the site lives (`api::public_url`), without a trailing slash,
 /// for the absolute addresses canonical links and Open Graph need.
 #[derive(Clone, PartialEq)]
@@ -119,6 +122,80 @@ fn site_json(site: &str, logo: &str) -> String {
     )
 }
 
+/// A blog post as schema.org data (`BlogPosting`, and where it sits:
+/// `BreadcrumbList`), for its dates, author and publisher, which answer
+/// engines weigh when choosing what to cite.
+#[cfg(not(feature = "native"))]
+#[component]
+pub fn BlogPostData(post: BlogPostInfo) -> Element {
+    let site = use_context::<SiteUrl>().0;
+    let json = blog_post_json(&site, &absolute(&site, &super::LOGO.to_string()), &post);
+    rsx! {
+        document::Script { r#type: "application/ld+json", "{json}" }
+    }
+}
+
+/// The blog's index as schema.org data: a `Blog` and its posts.
+#[cfg(not(feature = "native"))]
+#[component]
+pub fn BlogData(posts: Vec<BlogPostInfo>) -> Element {
+    let site = use_context::<SiteUrl>().0;
+    let json = blog_json(&site, &absolute(&site, &super::LOGO.to_string()), &posts);
+    rsx! {
+        document::Script { r#type: "application/ld+json", "{json}" }
+    }
+}
+
+/// SandHouse as the publisher, the same `@id` as on Discover
+/// (`site_json`), with its logo, which `BlogPosting` asks for.
+#[cfg(not(feature = "native"))]
+fn publisher_json(site: &str, logo: &str) -> String {
+    let id = json_string(&format!("{site}/#organization"));
+    let (home, logo) = (json_string(&format!("{site}/")), json_string(logo));
+    format!(r#"{{"@type":"Organization","@id":{id},"name":"SandHouse","url":{home},"logo":{{"@type":"ImageObject","url":{logo}}}}}"#)
+}
+
+/// One post's headline, address and dates, as `BlogPosting` fields.
+#[cfg(not(feature = "native"))]
+fn post_fields(site: &str, post: &BlogPostInfo) -> String {
+    let url = json_string(&absolute(site, &crate::public_paths::blog_post(&post.slug)));
+    let headline = json_string(&post.title);
+    let (published, changed) = (post.published.format("%Y-%m-%d"), post.changed().format("%Y-%m-%d"));
+    format!(r#""headline":{headline},"url":{url},"datePublished":"{published}","dateModified":"{changed}""#)
+}
+
+#[cfg(not(feature = "native"))]
+fn blog_post_json(site: &str, logo: &str, post: &BlogPostInfo) -> String {
+    let path = crate::public_paths::blog_post(&post.slug);
+    let id = json_string(&absolute(site, &format!("{path}#article")));
+    let page = json_string(&absolute(site, &path));
+    let blog = json_string(&absolute(site, &crate::public_paths::blog()));
+    let blog_id = json_string(&absolute(site, &format!("{}#blog", crate::public_paths::blog())));
+    let home = json_string(&format!("{site}/"));
+    let description = json_string(&post.description);
+    let author = json_string(models::blog::AUTHOR);
+    let (fields, publisher, title) = (post_fields(site, post), publisher_json(site, logo), json_string(&post.title));
+    format!(
+        r#"{{"@context":"https://schema.org","@graph":[{{"@type":"BlogPosting","@id":{id},{fields},"description":{description},"mainEntityOfPage":{page},"inLanguage":"en","author":{{"@type":"Organization","name":{author},"url":{home}}},"publisher":{publisher},"isPartOf":{{"@type":"Blog","@id":{blog_id},"name":"SandHouse blog","url":{blog}}}}},{{"@type":"BreadcrumbList","itemListElement":[{{"@type":"ListItem","position":1,"name":"SandHouse","item":{home}}},{{"@type":"ListItem","position":2,"name":"Blog","item":{blog}}},{{"@type":"ListItem","position":3,"name":{title},"item":{page}}}]}}]}}"#
+    )
+}
+
+#[cfg(not(feature = "native"))]
+fn blog_json(site: &str, logo: &str, posts: &[BlogPostInfo]) -> String {
+    let blog = json_string(&absolute(site, &crate::public_paths::blog()));
+    let blog_id = json_string(&absolute(site, &format!("{}#blog", crate::public_paths::blog())));
+    let description = json_string(BLOG_DESCRIPTION);
+    let entries: Vec<String> = posts.iter().map(|post| format!(r#"{{"@type":"BlogPosting",{}}}"#, post_fields(site, post))).collect();
+    let (entries, publisher) = (entries.join(","), publisher_json(site, logo));
+    format!(
+        r#"{{"@context":"https://schema.org","@type":"Blog","@id":{blog_id},"name":"SandHouse blog","url":{blog},"description":{description},"inLanguage":"en","publisher":{publisher},"blogPost":[{entries}]}}"#
+    )
+}
+
+/// What the blog is, for its index's description and its data.
+pub const BLOG_DESCRIPTION: &str =
+    "Guides from SandHouse on finding collaborators and cofounders, and on working on projects together: research papers, apps, games and AI assistants.";
+
 /// `text` as a JSON string, safe inside `<script>`: Dioxus writes a
 /// script's contents as they are, so `<` is escaped too, or a `</script>`
 /// in it would end the tag.
@@ -156,7 +233,10 @@ pub fn Missing(title: String) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::{absolute, json_string, site_json};
+    use chrono::NaiveDate;
+    use models::blog::BlogPostInfo;
+
+    use super::{BLOG_DESCRIPTION, DESCRIPTION_CHARS, absolute, blog_json, blog_post_json, json_string, site_json};
 
     #[test]
     fn site_data_is_json_that_cant_end_its_script() {
@@ -167,6 +247,30 @@ mod tests {
         assert!(json.contains(r#""publisher":{"@id":"https://sandhouse.app/#organization"}"#));
         #[cfg(feature = "server")]
         serde_json::from_str::<serde_json::Value>(&json).expect("valid JSON");
+    }
+
+    #[test]
+    fn blog_data_is_json_with_dates_and_where_the_post_is() {
+        let post = BlogPostInfo {
+            slug: "how-to".into(),
+            title: "How to \"quote\" </script>".into(),
+            description: "Steps.".into(),
+            published: NaiveDate::from_ymd_opt(2026, 11, 2).unwrap(),
+            updated: NaiveDate::from_ymd_opt(2026, 12, 1),
+        };
+        let logo = "https://sandhouse.app/assets/logo.svg";
+        let one = blog_post_json("https://sandhouse.app", logo, &post);
+        assert!(one.contains(r#""@type":"BlogPosting","@id":"https://sandhouse.app/blog/how-to#article""#));
+        assert!(one.contains(r#""datePublished":"2026-11-02","dateModified":"2026-12-01""#));
+        assert!(one.contains(r#""publisher":{"@type":"Organization","@id":"https://sandhouse.app/#organization""#));
+        assert!(!one.contains("</script>"));
+        let all = blog_json("https://sandhouse.app", logo, &[post.clone(), post]);
+        assert!(all.contains(r#""@id":"https://sandhouse.app/blog#blog""#));
+        assert!(BLOG_DESCRIPTION.chars().count() <= DESCRIPTION_CHARS);
+        #[cfg(feature = "server")]
+        for json in [one, all] {
+            serde_json::from_str::<serde_json::Value>(&json).expect("valid JSON");
+        }
     }
 
     #[test]

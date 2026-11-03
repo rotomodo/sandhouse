@@ -273,7 +273,7 @@ fn QuickLinks(id: Uuid) -> Element {
                     span { class: "board-quick-icon", Icon { paths: icon::HASH } }
                     span { class: "board-quick-text",
                         strong { "Chat" }
-                        span { "#{channel.name} and the board's other channels" }
+                        span { "#{channel.name} and other text channels." }
                     }
                 }
             }

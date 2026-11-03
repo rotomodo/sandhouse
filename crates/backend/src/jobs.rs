@@ -24,7 +24,7 @@ use std::{env, sync::Arc, time::Duration};
 use sqlx::{Connection, PgConnection, PgPool};
 use tokio::task::JoinHandle;
 
-use crate::{Pools, db, embed::{self, Embedder}, files::FileStore, mail::Mailer, match_mail, space_order};
+use crate::{Pools, db, embed::{self, Embedder}, files::FileStore, space_order};
 
 /// The advisory lock's key: any number no other lock uses ("antjobs!").
 const LOCK: i64 = 0x616e_746a_6f62_7321;
@@ -120,9 +120,6 @@ impl Lock {
 
 fn start(db: &PgPool) -> Vec<JoinHandle<()>> {
     let mut jobs = vec![tokio::spawn(every_minute(db.clone())), tokio::spawn(every_day(db.clone()))];
-    if let Some(mailer) = Mailer::from_env() {
-        jobs.push(match_mail::spawn(db.clone(), mailer, crate::public_url()));
-    }
     match FileStore::from_env() {
         Ok(files) => jobs.push(tokio::spawn(channel_files(db.clone(), files))),
         Err(err) => tracing::warn!("not clearing out channel files: {err:#}"),

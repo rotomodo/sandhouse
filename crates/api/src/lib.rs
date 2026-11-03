@@ -18,6 +18,7 @@ use dioxus::prelude::*;
 
 pub mod account;
 pub mod apps;
+pub mod blog;
 pub mod admin;
 pub mod boards;
 pub mod channels;

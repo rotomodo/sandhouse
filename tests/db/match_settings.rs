@@ -1,6 +1,5 @@
-//! `db::match_mail`, and the match settings in `db::match_profiles` they
-//! sit beside: filters, the Verified student badge and "Tell me when one
-//! joins".
+//! The match settings in `db::match_profiles`: filters and the Verified
+//! student badge.
 
 use backend::db;
 use models::matching::{Ambition, Goal, Hours, MatchProfile, Member, Skill, Stage, filters::MatchFilters};
@@ -68,24 +67,6 @@ async fn only_confirmed_edu_students_are_verified(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_alert_waits_until_claimed_and_can_start_over(pool: PgPool) {
-    let maya = user(&pool, "maya").await;
-    confirmed_days_ago(&pool, maya.id, 0).await;
-    assert!(!db::match_mail::alert_waiting(&pool, maya.id).await.unwrap());
-
-    db::match_mail::set_alert(&pool, maya.id).await.unwrap();
-    assert!(db::match_mail::alert_waiting(&pool, maya.id).await.unwrap());
-    assert_eq!(db::match_mail::alerts_to_check(&pool, 10).await.unwrap().len(), 1);
-
-    assert!(db::match_mail::claim_alert(&pool, maya.id).await.unwrap());
-    assert!(!db::match_mail::claim_alert(&pool, maya.id).await.unwrap(), "only once");
-    assert!(db::match_mail::alerts_to_check(&pool, 10).await.unwrap().is_empty());
-
-    db::match_mail::set_alert(&pool, maya.id).await.unwrap();
-    assert!(db::match_mail::alert_waiting(&pool, maya.id).await.unwrap());
-}
-
-#[sqlx::test]
 async fn matches_follow_the_viewers_filters(pool: PgPool) {
     let me = user(&pool, "me").await;
     let leo = user(&pool, "leo").await;
@@ -98,35 +79,10 @@ async fn matches_follow_the_viewers_filters(pool: PgPool) {
 
     let only_verified = MatchFilters { verified_only: true, ..Default::default() };
     db::match_profiles::save_filters(&pool, me.id, &only_verified, true).await.unwrap();
-    db::match_mail::set_alert(&pool, me.id).await.unwrap();
     let matches = db::match_profiles::matches_for(&pool, "model", me.id).await.unwrap().unwrap();
     assert!(matches.exact.is_empty() && matches.more.is_empty());
     assert!(matches.filtered);
-    assert!(matches.alert_set);
 
     let nobody = user(&pool, "nobody").await;
     assert_eq!(db::match_profiles::matches_for(&pool, "model", nobody.id).await.unwrap(), None);
-}
-
-#[sqlx::test]
-async fn checked_alerts_wait_for_a_card_to_change_and_go_last(pool: PgPool) {
-    let (maya, sam) = (user(&pool, "maya").await, user(&pool, "sam").await);
-    for who in [maya.id, sam.id] {
-        confirmed_days_ago(&pool, who, 0).await;
-        db::match_mail::set_alert(&pool, who).await.unwrap();
-    }
-    let first = |list: Vec<db::match_mail::Recipient>| list.first().map(|r| r.id);
-
-    // Maya asked first, so she's looked at first; once she has been, she
-    // waits behind Sam, and with no card saved since, she isn't due at all.
-    assert_eq!(first(db::match_mail::alerts_to_check(&pool, 1).await.unwrap()), Some(maya.id));
-    db::match_mail::checked_alert(&pool, maya.id).await.unwrap();
-    assert_eq!(first(db::match_mail::alerts_to_check(&pool, 1).await.unwrap()), Some(sam.id));
-    db::match_mail::checked_alert(&pool, sam.id).await.unwrap();
-    assert!(db::match_mail::alerts_to_check(&pool, 10).await.unwrap().is_empty());
-
-    // Someone saving a card makes both due again.
-    let leo = user(&pool, "leo").await;
-    db::match_profiles::save(&pool, leo.id, &ready(&[Skill::Marketing], &[Skill::Design])).await.unwrap();
-    assert_eq!(db::match_mail::alerts_to_check(&pool, 10).await.unwrap().len(), 2);
 }

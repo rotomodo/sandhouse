@@ -74,8 +74,6 @@ pub struct Matches {
     pub more: Vec<Section>,
     /// Any of the viewer's filters are on (Settings → Matching).
     pub filtered: bool,
-    /// They've asked to hear when an exact match joins, and haven't yet.
-    pub alert_set: bool,
 }
 
 /// What the Matches view gets.
@@ -138,7 +136,7 @@ pub fn rank(me: &MatchProfile, filters: &MatchFilters, pool: Vec<Candidate>) -> 
         }
         section(Loosened::Similar, "Into similar things".to_owned(), &|_, _| true);
     }
-    Matches { looking_for: wanted, exact, more, filtered: filters.any(), alert_set: false }
+    Matches { looking_for: wanted, exact, more, filtered: filters.any() }
 }
 
 /// Moves up to `limit` of `rest` that pass `keep` out, in order.

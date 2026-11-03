@@ -26,7 +26,6 @@ pub mod interests;
 pub mod items;
 pub mod latex;
 pub mod link_sites;
-pub mod match_mail;
 pub mod match_profiles;
 pub mod meetings;
 pub mod oauth;

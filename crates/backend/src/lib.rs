@@ -4,6 +4,7 @@
 //! background jobs (`jobs`).
 pub mod actions;
 pub mod auth;
+pub mod blog;
 pub mod bus;
 pub mod images;
 pub mod jobs;
@@ -17,7 +18,6 @@ pub mod files;
 pub mod gateway;
 pub mod link_icons;
 pub mod mail;
-pub mod match_mail;
 pub mod mcp;
 pub mod oauth;
 pub mod pdf;

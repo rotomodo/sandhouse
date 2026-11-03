@@ -9,11 +9,13 @@ one anyone can read without signing in.
 |---|---|---|
 | `PageMeta` | `crates/ui/src/components/seo.rs` | The page's title, description, canonical address, Open Graph tags (with a shorter `share` preview when asked), and `noindex` when asked. |
 | `StructuredData` | same file | schema.org `Organization` and `WebSite` (name, logo, description), on Discover. |
+| `BlogData`, `BlogPostData` | same file | schema.org `Blog`, and each post's `BlogPosting` (dates, author, publisher) and `BreadcrumbList`. See [The blog](blog.md). |
 | `TAGLINE`, `TITLE`, `DESCRIPTION` | `crates/ui/src/components/brand.rs` | The short line shared links show and the footer; the site's title; the one-sentence description search results and answer engines get. |
 | Discover's headings | `crates/ui/src/pages/feed/heading.rs` | A title, `<h1>`, intro line and description for Discover and for each kind and view, so they aren't duplicates of each other. |
 | `Missing` | same file | For a page whose thing isn't there: its title, `noindex`, and a **404** status. |
 | `/robots.txt` | `src/site/seo.rs` | Keeps crawlers off signed-in-only pages (`DISALLOW`); points at the sitemap. |
-| `/sitemap.xml` | same file, `crates/backend/src/db/sitemap.rs` | Every public board, open post, public wiki page and study note, public diagram, presentation and deck, help article, About, the download page, Discover, and Discover's page of each kind with at least `KIND_PAGE_POSTS` open posts. |
+| `/sitemap.xml` | same file, `crates/backend/src/db/sitemap.rs` | Every public board, open post, public wiki page and study note, public diagram, presentation and deck, help article, About, the download page, Discover, and Discover's page of each kind with at least `KIND_PAGE_POSTS` open posts, and the blog and its posts. |
+| `/blog/feed.xml` | `src/site/seo.rs` | The blog's posts as an Atom feed. |
 | Addresses | `ui::address`, `ui::public_paths` | A route as search engines see it; the sitemap builds its links with these too. |
 | Headers | `security_headers` in `crates/backend/src/lib.rs` | HSTS, `nosniff` and `Referrer-Policy` on every response. |
 

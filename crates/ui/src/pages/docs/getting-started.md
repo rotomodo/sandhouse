@@ -18,7 +18,7 @@ Each screen saves as you go. **Skip for now** keeps what you've answered, but yo
 
 On **Discover**, the third button on the **Show** switch opens **Your matches**: people who need what you bring and bring what you need, each with why they're there. When there aren't many exact matches yet, you also see people a little further out (different hours or time zone), roles close to the one you need, people who bring it but are looking for something else, students of the same subject at other schools, and people into similar things. Each match has **Ask to partner**, which starts a message with what you bring and what you're looking for, ready to edit before you send it.
 
-With no exact matches, **Post that you're looking for…** starts a post already looking for those roles, and **Tell me when one joins** sends you one email the first time someone fits.
+With no exact matches, **Post that you're looking for…** starts a post already looking for those roles.
 
 Under **Settings → Matching** you can narrow your matches: only verified students, only people at your school, how far away their time zone can be, and how much time they give. People outside your time zone and hours still show further down, so you're never left with an empty page. To stay out of other people's matches, turn off **Open to partner** there.
 

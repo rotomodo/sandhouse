@@ -15,7 +15,7 @@ use models::matching::{
 };
 use crate::{
     Route,
-    components::{ErrorLine, LoadError, Loading, StrengthBar, use_mutation},
+    components::{LoadError, Loading, StrengthBar},
     error_text,
 };
 
@@ -106,7 +106,6 @@ fn Ready(matches: Matches) -> Element {
                     Link { to: post.clone(), "Post that you're looking for {wanted}" }
                     " so they find you."
                 }
-                AlertButton { set: matches.alert_set }
             }
         } else {
             MatchGrid { matches: matches.exact.clone() }
@@ -117,29 +116,6 @@ fn Ready(matches: Matches) -> Element {
                 MatchGrid { matches: section.matches }
             }
         }
-    }
-}
-
-/// "Tell me when one joins": one email, the first time there's an exact
-/// match (`server::match_mail`).
-#[component]
-fn AlertButton(set: bool) -> Element {
-    let mut waiting = use_signal(|| set);
-    let ask = use_mutation();
-    if waiting() {
-        return rsx! {
-            p { class: "match-alert-set", role: "status", "✓ We'll email you once when someone who fits joins." }
-        };
-    }
-    rsx! {
-        button {
-            class: "button button-ghost match-alert",
-            r#type: "button",
-            disabled: ask.busy(),
-            onclick: move |_| ask.run(api::matching::set_match_alert(), move |_| waiting.set(true)),
-            "Tell me when one joins"
-        }
-        ErrorLine { error: ask.error() }
     }
 }
 
