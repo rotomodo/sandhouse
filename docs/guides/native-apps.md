@@ -177,8 +177,10 @@ Accounts can make the certificate too):
 1. A **Developer ID Application** certificate. Export it with its key
    from Keychain Access as a `.p12`, with a password.
 2. A **Developer ID provisioning profile** for `app.sandhouse` with that
-   certificate (Profiles → + → Developer ID). It's what lets Sign in with
-   Apple work outside the App Store.
+   certificate (Profiles → + → Developer ID), which grants the app id the
+   entitlements claim. It has no Sign in with Apple: Apple doesn't give
+   that to Developer ID apps, so the Mac app signs in with Apple through
+   the browser (see [Apple in the Mac app](#apple-in-the-mac-app-the-browser)).
 3. An **App Store Connect API key** for notarization (Users and Access →
    Integrations → App Store Connect API, "Developer" access): the `.p8`,
    its key id and the issuer id.
@@ -396,10 +398,10 @@ All end the same way as password sign-in: the server makes a normal
 session and the app keeps its token in the credential store (see above).
 What differs is how the app proves who the person is.
 
-### Google on the desktop: the system's browser
+### Google on the desktop, Apple on the Mac: the system's browser
 
-Built (`ui::native::google`, `backend::auth::app_sign_in`, whose module
-comment has the whole flow). Google refuses sign-in in a web view, so
+Built (`ui::native::browser_sign_in`, `backend::auth::app_sign_in`, whose
+module comment has the whole flow). Google refuses sign-in in a web view, so
 "Continue with Google" opens the system's browser, RFC 8252 style:
 
 1. The app listens on a free port on 127.0.0.1, makes a PKCE verifier and
@@ -422,6 +424,40 @@ the server's existing web client, so nothing changes in Google's console.
 
 The app waits ten minutes; clicking again starts over. Leaving the sign-in
 page stops it.
+
+### Apple in the Mac app: the browser
+
+Apple doesn't grant Sign in with Apple to Developer ID apps, which is how
+the Mac app ships (a `.dmg`, not the Mac App Store), so it can't show
+Apple's sheet. "Continue with Apple" there runs the Google flow above
+with Apple's web sign-in in the middle (`routes::apple`):
+
+1. The app opens `/api/auth/apple/app?port=…&state=…&challenge=…`, which
+   redirects to Apple's page as the **Services ID** (APPLE_SERVICES_ID),
+   asking for the email and with a nonce's hash.
+2. Apple posts the result (an identity token and a one-time code) to
+   `/api/auth/apple/callback`. That's a cross-site POST, so no cookie of
+   ours comes with it: what the callback needs (the app's port, state and
+   challenge, and the nonce) rides in Apple's `state`, sealed with the
+   cookie key. The token is checked as the sheet's is, with the Services
+   ID as its audience; the code is traded for a refresh token the same
+   way. Then the browser goes to `http://127.0.0.1:<port>/` with a code,
+   as Google's does.
+3. The app trades it at `/api/auth/apple/app/finish`.
+
+The Services ID is grouped with the App ID, so Apple gives a person the
+same id (`sub`) in both, and their iPhone and Mac sign-ins are one
+account. Revoking a refresh token has to name the client it was issued
+to, so `user_identities.refresh_token_client` records which.
+
+Set up once, in the developer portal: Identifiers → + → **Services IDs**,
+e.g. `app.sandhouse.signin`; tick Sign in with Apple → Configure: primary
+App ID `app.sandhouse`, domain `sandhouse.app`, return URL
+`https://sandhouse.app/api/auth/apple/callback`. Then APPLE_SERVICES_ID
+on the server; the same `.p8` key signs for both. Without it, the Mac
+app's Apple button lands on a 503. Apple only sends the browser back to
+an https address it was given, so this can't be tried against the local
+dev stack; the dev server's own address isn't one.
 
 ### Apple platforms
 
@@ -454,8 +490,9 @@ passes that path through).
 ### Apple: the native Sign in with Apple sheet
 
 Built on both sides: the app's button and sheet (`ui::native::apple`,
-"Continue with Apple" on `/signin` and `/signup` in the iOS and macOS
-apps only), and the server (`backend::auth::apple`, `routes::apple`).
+"Continue with Apple" on `/signin` and `/signup` in the iOS app; the Mac
+app uses the browser, above), and the server (`backend::auth::apple`,
+`routes::apple`).
 
 1. The app makes a random nonce and shows
    `ASAuthorizationAppleIDProvider`'s sheet (Face ID, no web page),
@@ -489,30 +526,18 @@ goes to `/signin?error=apple`, and the app logs Apple's reason to stderr.
 
 #### Signing the Mac app
 
-Sign in with Apple is a restricted entitlement: Apple only shows the
-sheet to an app signed by our team with
-`com.apple.developer.applesignin`, and macOS only accepts that
-entitlement with a provisioning profile embedded in the app. dx signs Mac
-apps without a profile, so `build/macos/sign.sh` signs the built `.app`
-instead, with `build/macos/sandhouse.entitlements`. A plain unsigned
-`dx serve --desktop` still runs; only the Apple button fails in it.
+The Mac app claims no restricted entitlement any more (its Apple sign-in
+is the browser's), so a plain `dx serve --desktop` does everything. Only
+release builds are signed, by `build/macos/release.sh` with
+`build/macos/sign.sh` (see [the Mac release](#the-mac-release)): the
+Developer ID certificate, the Developer ID profile (which grants the app
+id in `build/macos/sandhouse.entitlements`), the hardened runtime, and
+the microphone entitlement, without which the hardened runtime gives
+voice silence.
 
-Once per Mac:
-
-1. An **Apple Development certificate** in the login keychain: Xcode →
-   Settings → Accounts, add the Apple ID on team `BS8KWZH3T8`, Manage
-   Certificates → + → Apple Development. `security find-identity -v -p
-   codesigning` should then list it.
-2. The Mac's **Provisioning UDID** registered under Devices in the
-   developer portal (System Information → Hardware shows it).
-3. A **macOS App Development profile** for `app.sandhouse` with that
-   certificate and Mac, downloaded to `build/macos/dev.provisionprofile`
-   (gitignored), or anywhere with `SANDHOUSE_PROFILE` pointing at it.
-4. The server's **APPLE_\* variables** (see `build/dev/env/.env.example`)
-   in `build/dev/env/.env.local`, and the stack restarted, or the server
-   answers 503.
-
-Then, each build:
+`sign.sh` also still signs a debug build with an Apple Development
+certificate and `build/macos/dev.provisionprofile` (gitignored), to try
+the microphone under a signed build:
 
 ```sh
 dx build --desktop --fullstack=false
@@ -520,16 +545,19 @@ build/macos/sign.sh target/dx/sandhouse/debug/macos/Sandhouse.app
 open target/dx/sandhouse/debug/macos/Sandhouse.app
 ```
 
-The app talks to the dev stack (`server_url`), which checks the token
-against Apple over the internet, so localhost is fine. Re-signing changes
-the app's signature, so macOS asks once to let it read its Keychain
-session again. The iOS app needs the same entitlement in its own profile;
-for the App Store, `build/ios/release.sh` signs with it (see
-[the App Store checklist](app-store.md#uploading)). Release Mac builds are
-[signed in CI](#the-mac-release), with a Developer ID profile instead.
+Re-signing changes the app's signature, so macOS asks once to let it read
+its Keychain session again.
+
+The iOS app's sheet needs the entitlement in its own profile; for the App
+Store, `build/ios/release.sh` signs with it (see
+[the App Store checklist](app-store.md#uploading)). Trying it in the
+simulator or on a device needs the server's **APPLE_\* variables** (see
+`build/dev/env/.env.example`) in `build/dev/env/.env.local`, and the
+stack restarted, or the server answers 503.
 
 Sign in with Apple on the *website* is optional (Apple only requires it in
-the app). It would need a Services ID and the web redirect flow; leave it
+the app). The Mac app's browser flow is most of it; the callback would
+need to sign the browser in instead of handing a code to an app. Leave it
 until someone asks.
 
 ### Before any of it

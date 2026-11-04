@@ -17,7 +17,7 @@ web = ["dioxus/web", "dep:gloo-timers"]
 server = ["dioxus/server", "api/server", "dep:serde_json"]
 # The native apps: timers, the session token in the OS's credential store
 # (each platform only gets its own; see the target tables below), Sign in
-# with Apple on iOS and macOS (native::apple), whose nonce is made and
+# with Apple's sheet on iOS (native::apple), whose nonce is made and
 # hashed like Google's PKCE secret, and the data folder, where what's kept
 # on the device lives (ui::stored).
 native = [
@@ -78,6 +78,9 @@ base64 = { workspace = true, optional = true }
 # The session token's store, per platform (see native::credentials).
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 security-framework = { workspace = true, optional = true }
+
+# Apple's Sign in with Apple sheet, iOS only (native::apple).
+[target.'cfg(target_os = "ios")'.dependencies]
 objc2 = { workspace = true, optional = true }
 objc2-foundation = { workspace = true, optional = true }
 objc2-authentication-services = { workspace = true, optional = true }

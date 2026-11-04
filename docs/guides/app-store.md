@@ -18,8 +18,10 @@ year. Last checked November 2026.
   name and email, lets people hide their email, and doesn't track. Sign
   in with Apple is the one Apple accepts. Built, app and server
   ([native-apps.md](native-apps.md#google-and-apple-sign-in)); still to
-  try in the iOS app, and the release build needs the entitlement in its
-  distribution profile.
+  try in the iOS app. The App Store profile grants the entitlement. The
+  Mac app signs in with Apple through the browser (Developer ID apps
+  can't have the entitlement), which needs the Services ID set up and
+  APPLE_SERVICES_ID on the server.
 - [ ] **Google sign-in in the app**, through the system's sign-in sheet
   (Google blocks embedded web views). Same plan. The desktop apps have it
   already, through the system's browser.

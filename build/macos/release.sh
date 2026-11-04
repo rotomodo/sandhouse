@@ -14,7 +14,7 @@
 # SANDHOUSE_SIGN_IDENTITY  a Developer ID Application certificate in a
 #                          keychain, as `security find-identity` names it
 # SANDHOUSE_PROFILE        a Developer ID provisioning profile for
-#                          app.sandhouse with Sign in with Apple
+#                          app.sandhouse
 # SANDHOUSE_NOTARY_KEY     an App Store Connect API key (.p8) for notarytool,
 #   _KEY_ID, _ISSUER       with its key id and issuer id
 #

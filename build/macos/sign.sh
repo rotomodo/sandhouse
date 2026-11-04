@@ -1,9 +1,9 @@
 #!/bin/sh
-# Signs a dx-built SandHouse.app so Sign in with Apple works in it
-# (ui::native::apple): embeds a provisioning profile that grants the
-# entitlement, then signs with sandhouse.entitlements. dx signs Mac apps
-# without a profile, and macOS won't open an app that claims Sign in with
-# Apple without one. See docs/guides/native-apps.md ("Signing the Mac app").
+# Signs a dx-built SandHouse.app as our team's app.sandhouse: embeds a
+# provisioning profile, then signs with sandhouse.entitlements (the app id
+# and team, which the profile grants, and the microphone). dx signs Mac
+# apps without a profile, and macOS won't open an app that claims an app id
+# without one. See docs/guides/native-apps.md ("Signing the Mac app").
 #
 #   build/macos/sign.sh target/dx/sandhouse/debug/macos/Sandhouse.app
 #
@@ -26,18 +26,14 @@ entitlements=$here/sandhouse.entitlements
 [ -d "$app/Contents" ] || { echo "sign.sh: $app isn't an app bundle" >&2; exit 1; }
 [ -f "$profile" ] || { echo "sign.sh: no profile at $profile (set SANDHOUSE_PROFILE)" >&2; exit 1; }
 
-# The profile has to be for this team's app.sandhouse, with Sign in with
-# Apple; otherwise the app is killed on launch or the sheet fails.
+# The profile has to be for this team's app.sandhouse, or the app is killed
+# on launch.
 decoded=$(mktemp)
 trap 'rm -f "$decoded"' EXIT
 security cms -D -i "$profile" > "$decoded"
 app_id=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.application-identifier' "$decoded")
 if [ "$app_id" != "BS8KWZH3T8.app.sandhouse" ]; then
     echo "sign.sh: the profile is for $app_id, not BS8KWZH3T8.app.sandhouse" >&2
-    exit 1
-fi
-if ! /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.applesignin' "$decoded" > /dev/null 2>&1; then
-    echo "sign.sh: the profile doesn't grant Sign in with Apple; regenerate it in the developer portal" >&2
     exit 1
 fi
 

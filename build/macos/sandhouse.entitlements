@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  The Mac app's entitlements, for build/macos/sign.sh. Sign in with Apple
-  (ui::native::apple) is a restricted entitlement: macOS only allows it
-  with a provisioning profile embedded in the app that grants it to this
-  team's app.sandhouse, which is why the team and app id are spelled out.
+  The Mac app's entitlements, for build/macos/sign.sh: the team and app id,
+  which the provisioning profile embedded in the app grants. No Sign in
+  with Apple: Apple doesn't grant it to Developer ID apps, so the Mac app
+  signs in with Apple through the browser (ui::native::browser_sign_in).
   The microphone (voice channels and meetings) is only needed under the
   hardened runtime, which release builds have; without it macOS gives the
   app silence and no prompt.
@@ -15,10 +15,6 @@
     <string>BS8KWZH3T8.app.sandhouse</string>
     <key>com.apple.developer.team-identifier</key>
     <string>BS8KWZH3T8</string>
-    <key>com.apple.developer.applesignin</key>
-    <array>
-        <string>Default</string>
-    </array>
     <key>com.apple.security.device.audio-input</key>
     <true/>
 </dict>

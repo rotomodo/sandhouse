@@ -173,8 +173,8 @@ jobs:
   #   APPLE_CERTIFICATE           the Developer ID Application certificate
   #                               and its key, a .p12, base64
   #   APPLE_CERTIFICATE_PASSWORD  the .p12's password
-  #   APPLE_PROVISIONING_PROFILE  the Developer ID profile for app.sandhouse
-  #                               with Sign in with Apple, base64
+  #   APPLE_PROVISIONING_PROFILE  the Developer ID profile for app.sandhouse,
+  #                               base64
   #   APPLE_NOTARY_KEY            an App Store Connect API key (.p8), as is
   #   APPLE_NOTARY_KEY_ID         its key id
   #   APPLE_NOTARY_ISSUER         its issuer id
