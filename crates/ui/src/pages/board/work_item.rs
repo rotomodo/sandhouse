@@ -39,6 +39,7 @@ use models::{
 };
 use crate::{
     Route,
+    cache::{Key as CacheKey, use_cache, use_cached},
     components::{
         Avatar, EmptyState, LoadError, Loading, TrashedBanner, ago,
         editor::LiveEditor,
@@ -59,17 +60,24 @@ const BARS: &[&str] = &["M4.5 15.5v-3", "M10 15.5v-6.5", "M15.5 15.5v-10"];
 
 #[component]
 pub fn WorkItemPage(id: Uuid, number: i32) -> Element {
-    // Rendered on the server, so a shared link arrives filled in. `None`
-    // is a number with no item behind it.
-    let loaded = use_server_future(use_reactive!(|id, number| async move {
-        match api::work_items::get_work_item(id, number).await {
-            Ok(item) => Ok(Some(item)),
-            Err(err) if err.status == StatusCode::NOT_FOUND => Ok(None),
-            Err(err) => Err(error_text(&err)),
-        }
-    }))?;
+    // Rendered on the server, so a shared link arrives filled in; an item
+    // seen before shows at once, from the cache, and `ItemView` fetches it
+    // again. `None` is a number with no item behind it, not kept.
+    let loaded = use_cached(
+        (id, number),
+        |(id, number)| CacheKey::WorkItem(*id, *number),
+        |found: &Option<WorkItem>| found.is_some(),
+        |(id, number)| async move {
+            match api::work_items::get_work_item(id, number).await {
+                Ok(item) => Ok(Some(item)),
+                Err(err) if err.status == StatusCode::NOT_FOUND => Ok(None),
+                Err(err) => Err(error_text(&err)),
+            }
+        },
+    )?;
+    let stale = loaded.stale;
 
-    match &*loaded.read() {
+    match &loaded.result {
         None => rsx! {
             ItemHeader { number, space: None }
             div { class: "bw-scroll", Loading {} }
@@ -90,7 +98,7 @@ pub fn WorkItemPage(id: Uuid, number: i32) -> Element {
         },
         // Keyed, so moving to another item starts fresh.
         Some(Ok(Some(item))) => keyed(rsx! {
-            ItemView { key: "{id}-{number}", item: item.clone() }
+            ItemView { key: "{id}-{number}", item: item.clone(), stale }
         }),
     }
 }
@@ -220,8 +228,9 @@ fn put_back(item: &mut WorkItem, before: &WorkItem, change: &WorkItemChange) {
     }
 }
 
+/// `stale`: shown from the cache, so its fields are fetched again at once.
 #[component]
-fn ItemView(item: WorkItem) -> Element {
+fn ItemView(item: WorkItem, stale: bool) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let number = item.number;
@@ -258,12 +267,27 @@ fn ItemView(item: WorkItem) -> Element {
     // seconds without it.
     let news = use_topic(Topic::WorkItem(item.id));
     use_future(move || async move {
+        // Shown from the cache: its fields straight away (the description
+        // opens from the server's document anyway).
+        if stale {
+            editor.fetch().await;
+        }
         loop {
             news.changed(CHECK_MS).await;
             text.pull().await;
             editor.fetch().await;
             subitems.fetch().await;
         }
+    });
+    // What's shown is what's kept, so coming back shows the latest: the
+    // fields as changed here or fetched, and the description as shown.
+    let cache = use_cache();
+    use_effect(move || {
+        let mut kept = editor.item.read().clone();
+        if *text.ready.read() {
+            kept.description = text.shown.read().clone();
+        }
+        cache.put(CacheKey::WorkItem(board, number), Some(kept));
     });
 
     let mut status = editor.status;

@@ -15,14 +15,15 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{PaneHeader, page::SpaceCrumb, pages_space::when_edited, space::SpaceIcon, space_dialog::SpaceActions, use_board};
+use super::{PaneHeader, page::SpaceCrumb, pages_space::when_edited, refresh::use_refreshed, space::SpaceIcon, space_dialog::SpaceActions, use_board};
 use models::{
     board::Permission,
-    slides::{LiveSession, MAX_TITLE, PresentationSummary, validate_title},
+    slides::{LiveSession, MAX_TITLE, Presentation, PresentationSummary, validate_title},
     space::Space,
 };
 use crate::{
     Route,
+    cache::{Key as CacheKey, use_cache, use_cached},
     components::{
         Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
         icon::{self, Icon},
@@ -83,9 +84,13 @@ pub fn SlidesSpace(space: Space) -> Element {
     let board_name = ctx.board.read().name.clone();
     let live = use_live(board);
 
-    let mut loaded = use_server_future(use_reactive!(|(board, space_id)| async move {
-        api::slides::slide_space(board, space_id).await.map_err(|err| error_text(&err))
-    }))?;
+    // A list seen before shows at once, from the cache, and is fetched
+    // again in the background (`use_refreshed`); so is one changed here.
+    let fetch = |(board, space_id)| async move { api::slides::slide_space(board, space_id).await.map_err(|err| error_text(&err)) };
+    let loaded = use_cached((board, space_id), |(_, space)| CacheKey::SlideSpace(*space), |_| true, fetch)?;
+    let loaded = use_refreshed(&loaded, (board, space_id), |_| false, fetch);
+    let refresh = loaded.refresh;
+    let result = loaded.result;
 
     let add = move || {
         adding.run_as("add a presentation", api::slides::create_presentation(board, space_id, String::new()), move |presentation| {
@@ -94,7 +99,7 @@ pub fn SlidesSpace(space: Space) -> Element {
         });
     };
 
-    let body = match &*loaded.read() {
+    let body = match &result {
         None => rsx! { Loading {} },
         Some(Err(err)) => rsx! { LoadError { what: "open this space", err } },
         Some(Ok(presentations)) if presentations.is_empty() => rsx! {
@@ -120,7 +125,7 @@ pub fn SlidesSpace(space: Space) -> Element {
                         live: live.read().iter().find(|session| session.presentation == presentation.id).cloned(),
                         presentation,
                         errors: adding,
-                        on_change: move |_| loaded.restart(),
+                        on_change: move |_| refresh.refetch(),
                     }
                 }
             }
@@ -335,11 +340,36 @@ fn save_title(board: Uuid, presentation: Uuid, next: String, mut title_now: Sign
 pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
     let ctx = use_board();
     let board_name = ctx.board.read().name.clone();
+    // Bumped when it's put back from the trash, so the editor starts over.
     let mut reload = use_signal(|| 0u32);
-    let loaded = use_server_future(use_reactive!(|(id, presentation)| async move {
-        let _ = reload();
-        api::slides::get_presentation(id, presentation).await.map_err(|err| error_text(&err))
-    }))?;
+    // A presentation seen before shows at once, from the cache. The editor
+    // then looks for newer slides straight away (`stale`); if what's around
+    // them changed (renamed, trashed, moved), it loads again.
+    let cache = use_cache();
+    let loaded = use_cached(
+        (id, presentation),
+        |(_, presentation)| CacheKey::Presentation(*presentation),
+        |_| true,
+        |(id, presentation)| async move { api::slides::get_presentation(id, presentation).await.map_err(|err| error_text(&err)) },
+    )?;
+    let restart = loaded.restarter();
+    let stale = loaded.stale;
+    let shown = match &loaded.result {
+        Some(Ok(found)) => Some((found.title.clone(), found.space_id, found.trashed_at)),
+        _ => None,
+    };
+    use_effect(use_reactive!(|stale, presentation, shown| {
+        let restart = restart.clone();
+        if stale && let Some(shown) = shown {
+            spawn(async move {
+                if let Ok(fresh) = api::slides::get_presentation(id, presentation).await
+                    && (fresh.title, fresh.space_id, fresh.trashed_at) != shown
+                {
+                    restart.restart();
+                }
+            });
+        }
+    }));
     let status = use_signal(String::new);
     // The ⋯ menu's duplicate, trash and restore; it and the rest fail into
     // the banner.
@@ -349,10 +379,17 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
     let live = use_live(id);
     let me = use_me().map(|user| user.id);
     // Links in its slides, as the board sees them.
-    let doc = loaded.read().as_ref().and_then(|found| found.as_ref().ok()).map(|found| found.doc.clone());
+    let doc = loaded.result.as_ref().and_then(|found| found.as_ref().ok()).map(|found| found.doc.clone());
     use_slides_links(id, presentation, false, doc.as_ref());
 
-    let found = loaded.read().clone();
+    // A new title, kept for coming back.
+    use_effect(move || {
+        if let Some(title) = title_now() {
+            cache.update::<Presentation>(&CacheKey::Presentation(presentation), |kept| kept.title = title);
+        }
+    });
+
+    let found = loaded.result.clone();
     let found = match found {
         None => {
             return rsx! {
@@ -379,8 +416,10 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
     let presenting = live.read().iter().find(|session| session.presentation == presentation_id && Some(session.presenter.id) != me).cloned();
 
     let on_restore = move |_| {
+        let restart = loaded.restarter();
         menu.run_as("put it back", api::slides::restore_presentation(id, presentation_id), move |()| {
             ctx.refresh_nav();
+            restart.restart();
             reload += 1;
         });
     };
@@ -459,7 +498,7 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
         }
         // Keyed by version too when it's reloaded, so the editor starts
         // over from what was loaded.
-        {keyed(rsx! { SlidesEditor { key: "{presentation_id}-{reload}", board: id, presentation: found, can_edit, status_out: status } })}
+        {keyed(rsx! { SlidesEditor { key: "{presentation_id}-{reload}", board: id, presentation: found, can_edit, stale, status_out: status } })}
     }
 }
 

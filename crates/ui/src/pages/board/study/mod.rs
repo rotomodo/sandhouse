@@ -22,6 +22,7 @@ use super::{
     BoardCtx, PaneHeader, new_page,
     page::SpaceCrumb,
     pages_space::{tree_rows, when_edited},
+    refresh::use_refreshed,
     space::SpaceIcon,
     space_dialog::SpaceActions,
     use_board,
@@ -34,6 +35,7 @@ use models::{
 };
 use crate::{
     Route,
+    cache::{Key, use_cached},
     components::{
         EmptyState, ErrorLine, LoadError, Loading, NotHere, ago,
         PageIcon,
@@ -75,18 +77,19 @@ pub fn StudySpace(space: Space) -> Element {
     let can_edit = ctx.can_in(space_id, Permission::Edit);
     let board_name = ctx.board.read().name.clone();
 
-    let loaded = use_server_future(use_reactive!(|(board, space_id)| async move {
-        api::study::study_space(board, space_id).await.map_err(|err| error_text(&err))
-    }))?;
+    // Seen before: shown at once, from the cache, and fetched again in the
+    // background (`use_refreshed`), for new decks and progress.
+    let loaded = use_cached((board, space_id), |(_, space)| Key::StudySpace(*space), |_| true, load_space)?;
+    let loaded = use_refreshed(&loaded, (board, space_id), |_| false, load_space);
     let notes: Vec<(PageSummary, usize)> = {
         let nav = ctx.nav.read();
         let mine: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == space_id).cloned().collect();
         tree_rows(&mine).into_iter().map(|(page, depth)| (page.clone(), depth)).collect()
     };
-    let deck_count = loaded.read().as_ref().and_then(|found| found.as_ref().ok()).map_or(0, |found| found.decks.len());
+    let deck_count = loaded.result.as_ref().and_then(|found| found.as_ref().ok()).map_or(0, |found| found.decks.len());
     let note_count = notes.len();
 
-    let decks = match &*loaded.read() {
+    let decks = match &loaded.result {
         None => rsx! { Loading {} },
         Some(Err(err)) => rsx! { LoadError { what: "open this space", err } },
         Some(Ok(found)) if found.decks.is_empty() && !adding() => rsx! {
@@ -392,6 +395,10 @@ fn DeckMissing(error: Option<(bool, String)>) -> Element {
 }
 
 /// Loads a deck for its pages: `(not found?, message)` when it can't be.
+async fn load_space((board, space): (Uuid, Uuid)) -> Result<models::study::StudySpace, String> {
+    api::study::study_space(board, space).await.map_err(|err| error_text(&err))
+}
+
 async fn load_deck(board: Uuid, deck: Uuid) -> Result<Deck, (bool, String)> {
     api::study::get_deck(board, deck).await.map_err(not_found)
 }

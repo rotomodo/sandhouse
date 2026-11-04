@@ -15,12 +15,13 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    PageView, PaneHeader, new_page, page::SpaceCrumb, pages_space::when_edited, space::SpaceIcon, space_dialog::SpaceActions,
-    use_board,
+    PageView, PaneHeader, new_page, page::SpaceCrumb, pages_space::when_edited, refresh::use_refreshed, space::SpaceIcon,
+    space_dialog::SpaceActions, use_board,
 };
 use models::{board::Permission, page::PageSummary, space::Space, wiki};
 use crate::{
     Route,
+    cache::{Key, use_cached},
     components::{
         ErrorLine, LoadError, Loading, NotHere, PdfButton, Redirect, ago, board_page_pdf,
         icon::{self, Icon},
@@ -125,13 +126,12 @@ pub fn WikiReader(id: Uuid, page: Uuid) -> Element {
 /// One wiki page, read.
 #[component]
 fn WikiPageReader(id: Uuid, page: Uuid) -> Element {
-    let loaded = use_server_future(use_reactive!(|(id, page)| async move {
-        api::pages::wiki_page(id, page)
-            .await
-            .map_err(not_found)
-    }))?;
+    // A page read before shows at once, from the cache, and is fetched
+    // again in the background (`use_refreshed`).
+    let loaded = use_cached((id, page), |(_, page)| Key::WikiPage(*page), |_| true, load_wiki_page)?;
+    let shown = use_refreshed(&loaded, (id, page), |(gone, _)| *gone, load_wiki_page);
 
-    match &*loaded.read() {
+    match &shown.result {
         Some(Ok(view)) if view.page.id == page && view.page.trashed_at.is_some() => rsx! {
             TrashedNotice { key: "{page}-trashed", view: view.clone() }
         },
@@ -155,6 +155,10 @@ fn WikiPageReader(id: Uuid, page: Uuid) -> Element {
             LoadError { what: "open this page", err }
         },
     }
+}
+
+async fn load_wiki_page((id, page): (Uuid, Uuid)) -> Result<wiki::WikiPageView, (bool, String)> {
+    api::pages::wiki_page(id, page).await.map_err(not_found)
 }
 
 /// The reader inside the board, for those who can't edit the wiki: the

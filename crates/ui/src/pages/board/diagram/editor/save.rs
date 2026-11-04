@@ -6,7 +6,10 @@ use uuid::Uuid;
 
 use super::{DiagramCanvas, DiagramState, use_diagram_state};
 use models::diagram::{Diagram, DiagramDoc, Saved};
-use crate::{error_text, sleep};
+use crate::{
+    cache::{Key, use_cache},
+    error_text, sleep,
+};
 
 /// How long after a change it's saved, and how often the editor looks
 /// for one to save, in milliseconds.
@@ -26,9 +29,10 @@ enum Status {
 
 /// The editor, for a diagram that's been loaded, saving it as it goes.
 /// `can_edit` is false for viewers and diagrams in the trash: they can
-/// look around, not change.
+/// look around, not change. `stale`: shown from the cache, so it looks for
+/// a newer drawing straight away, not a few ticks in.
 #[component]
-pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, status_out: Signal<String>) -> Element {
+pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, stale: bool, status_out: Signal<String>) -> Element {
     let id = diagram.id;
     let state = use_diagram_state(|| diagram.doc.clone());
     // The version last saved, or loaded, and the drawing as it was then:
@@ -37,9 +41,21 @@ pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, status_out: 
     let status = use_signal(|| Status::Saved);
     let sync = Sync { state, saved, status };
 
+    // What the server has, kept for coming back: the version and the
+    // drawing together, as merges need them.
+    let cache = use_cache();
+    use_effect(move || {
+        let (version, doc) = saved();
+        cache.update::<Diagram>(&Key::Diagram(id), |kept| {
+            kept.version = version;
+            kept.doc = doc;
+        });
+    });
+
     // Saving, and taking in others' changes.
     use_future(move || async move {
         let mut ticks = 0u32;
+        let mut check_now = stale;
         loop {
             sleep(TICK_MS).await;
             ticks += 1;
@@ -69,7 +85,7 @@ pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, status_out: 
                 }
                 continue;
             }
-            if !ticks.is_multiple_of(POLL_TICKS) {
+            if !std::mem::take(&mut check_now) && !ticks.is_multiple_of(POLL_TICKS) {
                 continue;
             }
             let Ok(latest) = api::diagrams::diagram_version(board, id).await else {
@@ -89,7 +105,12 @@ pub fn DiagramEditor(board: Uuid, diagram: Diagram, can_edit: bool, status_out: 
         let mine = state.doc.peek().clone();
         if can_edit && mine != base && mine.validate().is_ok() {
             spawn_forever(async move {
-                let _ = api::diagrams::save_diagram(board, id, version, mine).await;
+                if let Ok(Saved::Saved { version }) = api::diagrams::save_diagram(board, id, version, mine.clone()).await {
+                    cache.update::<Diagram>(&Key::Diagram(id), |kept| {
+                        kept.version = version;
+                        kept.doc = mine;
+                    });
+                }
             });
         }
     });

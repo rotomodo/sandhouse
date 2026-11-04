@@ -26,9 +26,11 @@
 //!   allows it.
 //! - **The window's place** (`window`, desktop only): its size and position
 //!   are kept between launches.
-//! - **Google sign-in** (`google`, desktop only): in the system's browser,
-//!   which hands the app a code to sign in with.
-//! - **Sign in with Apple** (`apple`, iOS and macOS): Apple's own sheet.
+//! - **Google sign-in, and Apple's on the Mac** (`browser_sign_in`,
+//!   desktop only): in the system's browser, which hands the app a code to
+//!   sign in with.
+//! - **Sign in with Apple on iOS** (`apple`): Apple's own sheet, which
+//!   Apple doesn't allow in the Mac app (a Developer ID app).
 //! - **The title bar** (`chrome`, Linux only): the window has no title bar of
 //!   its own; the app's top bar moves it, and its corner has the buttons.
 
@@ -48,13 +50,13 @@ use dioxus::mobile as platform;
 
 use crate::Route;
 
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(target_os = "ios")]
 pub mod apple;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 pub mod chrome;
-mod gate;
 #[cfg(feature = "desktop")]
-pub mod google;
+pub mod browser_sign_in;
+mod gate;
 #[cfg(feature = "desktop")]
 mod update;
 #[cfg(feature = "desktop")]
@@ -128,6 +130,8 @@ pub fn use_form_submit(action: &'static str) -> impl FnMut(FormEvent) {
 async fn post_and_follow(action: &str, fields: Vec<(String, FormValue)>, mut epoch: Signal<u64>) {
     let outcome = submit_form(action, fields).await;
     if outcome.session_changed {
+        // Nothing kept for whoever was signed in stays on the device.
+        crate::cache::wipe();
         *epoch.write() += 1;
     }
     match outcome.redirect.as_deref().map(str::parse::<Route>) {

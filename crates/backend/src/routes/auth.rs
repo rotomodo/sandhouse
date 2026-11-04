@@ -1,6 +1,6 @@
 //! `/api/auth`: Google sign-in (in the browser, or for a desktop app through
 //! the system's browser: `auth::app_sign_in`), Apple sign-in from the apps
-//! (`apple`), email + password sign-up and sign-in, sign-out, and email
+//! (`apple`: the iOS app's sheet, the Mac app's browser), email + password sign-up and sign-in, sign-out, and email
 //! verification links. Browser-redirect and plain-form flows, so plain axum
 //! routes; "who's signed in" is the `current_user` server function.
 
@@ -51,6 +51,9 @@ pub fn router() -> Router<AppState> {
         .route("/google/app", get(google_app_login))
         .route("/google/app/finish", post(google_app_finish))
         .route("/apple/native", post(super::apple::native))
+        .route("/apple/app", get(super::apple::app_login))
+        .route("/apple/callback", post(super::apple::callback))
+        .route("/apple/app/finish", post(super::apple::app_finish))
         .route("/register", post(register))
         .route("/login", post(login))
         .route("/logout", post(logout))
@@ -86,11 +89,12 @@ async fn google_login(
     start_google(&state, jar, None).await
 }
 
+/// What a desktop app opens the browser with (see `auth::app_sign_in`).
 #[derive(Deserialize)]
-struct AppLoginParams {
-    port: u16,
-    state: String,
-    challenge: String,
+pub(super) struct AppLoginParams {
+    pub port: u16,
+    pub state: String,
+    pub challenge: String,
 }
 
 /// Where a desktop app sends the browser to sign in with Google (see
@@ -244,31 +248,43 @@ async fn google_callback(
     Ok((flow_jar, session_jar, to))
 }
 
+/// What a desktop app posts to finish: the code the browser handed it and
+/// its own verifier (see `auth::app_sign_in`).
 #[derive(Deserialize)]
-struct AppFinishForm {
+pub(super) struct AppFinishForm {
     code: String,
     verifier: String,
 }
 
-/// Posted by a desktop app with the code the browser handed it and its own
-/// verifier (see `auth::app_sign_in`): signs the app in like any form.
 async fn google_app_finish(
     State(state): State<AppState>,
     jar: CookieJar,
     Form(form): Form<AppFinishForm>,
 ) -> Result<(CookieJar, Redirect), ApiError> {
+    finish_app_sign_in(&state, jar, form, AuthError::GoogleFailed, "signed in to an app with Google").await
+}
+
+/// Signs a desktop app in with the code its browser sign-in handed it, like
+/// any form; a code that doesn't open goes back to `/signin` with `failed`.
+pub(super) async fn finish_app_sign_in(
+    state: &AppState,
+    jar: CookieJar,
+    form: AppFinishForm,
+    failed: AuthError,
+    event: &str,
+) -> Result<(CookieJar, Redirect), ApiError> {
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let Some(user_id) = app_sign_in::open(&state.cookie_key, &form.code, &form.verifier, now) else {
-        return Ok((jar, back_to_signin(AuthError::GoogleFailed)));
+        return Ok((jar, back_to_signin(failed)));
     };
     // Deleted in the two minutes since.
     let Some(user) = db::users::find_by_id(&state.db, user_id).await? else {
-        return Ok((jar, back_to_signin(AuthError::GoogleFailed)));
+        return Ok((jar, back_to_signin(failed)));
     };
     if user.suspended_at.is_some() {
         return Ok((jar, back_to_signin(AuthError::Suspended)));
     }
-    finish_sign_in(&state, jar, &user, "signed in to an app with Google").await
+    finish_sign_in(state, jar, &user, event).await
 }
 
 /// How every successful sign-in ends (Google, sign-up, password, reset),

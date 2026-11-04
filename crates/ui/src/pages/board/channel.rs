@@ -38,6 +38,7 @@ use models::{
 };
 use crate::{
     Route,
+    cache::{Key as CacheKey, use_cache, use_cached},
     components::{
         Avatar, ErrorLine, LoadError, Loading, Mutation,
         icon::{self, Icon},
@@ -106,25 +107,32 @@ if (el && !CSS.supports('field-sizing', 'content')) {
 #[component]
 pub fn TextChannel(id: Uuid, channel: Uuid) -> Element {
     let ctx = use_board();
-    let loaded = use_server_future(use_reactive!(|id, channel| async move {
-        let Some(me) = api::current_user().await.map_err(|err| err.to_string())? else {
-            return Err("Sign in to read this channel.".to_owned());
-        };
-        let messages = api::channels::list_channel_messages(id, channel, None, None)
-            .await
-            .map_err(|err| error_text(&err))?;
-        Ok::<_, String>((channel, me.id, messages))
-    }))?;
+    // A channel seen before shows at once, from the cache (its latest
+    // page), and `ChannelView` fetches it again.
+    let loaded = use_cached(
+        (id, channel),
+        |(_, channel)| CacheKey::Channel(*channel),
+        |_| true,
+        |(id, channel)| async move {
+            let Some(me) = api::current_user().await.map_err(|err| err.to_string())? else {
+                return Err("Sign in to read this channel.".to_owned());
+            };
+            let messages = api::channels::list_channel_messages(id, channel, None, None)
+                .await
+                .map_err(|err| error_text(&err))?;
+            Ok::<_, String>((me.id, messages))
+        },
+    )?;
+    let stale = loaded.stale;
 
     let Some(found) = ctx.channel(channel).filter(|found| found.kind == ChannelKind::Text) else {
         return rsx! { MissingChannel {} };
     };
 
-    match &*loaded.read() {
-        // Keyed, so moving to another channel starts fresh. Until the new
-        // channel's messages are in, the last one's are still here.
-        Some(Ok((of, me, messages))) if *of == channel => keyed(rsx! {
-            ChannelView { key: "{channel}", channel: found, me: *me, newest_first: messages.clone() }
+    match &loaded.result {
+        // Keyed, so moving to another channel starts fresh.
+        Some(Ok((me, messages))) => keyed(rsx! {
+            ChannelView { key: "{channel}", channel: found, me: *me, newest_first: messages.clone(), stale }
         }),
         Some(Err(err)) => rsx! {
             ChannelHead { channel: found.clone() }
@@ -132,7 +140,7 @@ pub fn TextChannel(id: Uuid, channel: Uuid) -> Element {
                 LoadError { what: format!("load {}", if found.is_chat { "this chat".to_owned() } else { format!("#{}", found.name) }), err }
             }
         },
-        _ => rsx! {
+        None => rsx! {
             ChannelHead { channel: found }
             div { class: "bw-scroll", Loading {} }
         },
@@ -156,8 +164,9 @@ impl Attached {
     }
 }
 
+/// `stale`: shown from the cache, so fetched again at once.
 #[component]
-fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) -> Element {
+fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, stale: bool) -> Element {
     let ctx = use_board();
     let (board, id) = (channel.board_id, channel.id);
     let offset = use_local_offset();
@@ -212,19 +221,40 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>) ->
         }
     });
 
+    // Shown from the cache: straight away, then when the gateway says.
     let news = use_topic(Topic::Channel(id));
     use_future(move || async move {
+        let mut now = stale;
         loop {
-            news.changed(POLL_MS).await;
+            if !std::mem::take(&mut now) {
+                news.changed(POLL_MS).await;
+            }
             let Ok(mut latest) = api::channels::list_channel_messages(board, id, None, None).await else {
                 continue;
             };
             latest.retain(|message| !gone.peek().contains(&message.id));
-            let merged = merge_latest(&messages.peek(), latest);
-            if let Some(merged) = merged {
-                messages.set(merged);
+            // A whole page, none of it shown: more came in while this was
+            // away (from the cache) than a page holds. Start again from
+            // it, rather than leave a gap.
+            let apart = latest.len() as i64 == PAGE_SIZE
+                && !latest.iter().any(|fresh| messages.peek().iter().any(|seen| seen.id == fresh.id));
+            if apart {
+                messages.set(latest.into_iter().rev().collect());
+                has_older.set(true);
+            } else {
+                let merged = merge_latest(&messages.peek(), latest);
+                if let Some(merged) = merged {
+                    messages.set(merged);
+                }
             }
         }
+    });
+    // What's shown is what's kept, so coming back shows the latest: only
+    // the newest page, as the first load has it, not the scrollback.
+    let cache = use_cache();
+    use_effect(move || {
+        let newest_first: Vec<ChannelMessage> = messages.read().iter().rev().take(PAGE_SIZE as usize).cloned().collect();
+        cache.update::<(Uuid, Vec<ChannelMessage>)>(&CacheKey::Channel(id), |kept| kept.1 = newest_first);
     });
 
     let load_older = move |_| {

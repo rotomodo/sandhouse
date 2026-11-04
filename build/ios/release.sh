@@ -20,7 +20,7 @@
 # SANDHOUSE_IOS_PROFILE   an App Store provisioning profile for
 #                         app.sandhouse (.mobileprovision); required
 # SANDHOUSE_IOS_IDENTITY  the certificate, as `security find-identity`
-#                         names it; default "Apple Distribution"
+#                         names it; default the profile's own
 # SANDHOUSE_BUILD_NUMBER  CFBundleVersion; default the time, YYYYMMDDHHMM,
 #                         which only goes up
 set -euo pipefail
@@ -31,7 +31,6 @@ cd "$root"
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 
 profile=${SANDHOUSE_IOS_PROFILE:?set SANDHOUSE_IOS_PROFILE to the App Store .mobileprovision}
-identity=${SANDHOUSE_IOS_IDENTITY:-Apple Distribution}
 build_number=${SANDHOUSE_BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}
 work="$root/target/ios-release"
 rm -rf "$work"
@@ -49,6 +48,22 @@ fi
 if [[ "$(read_profile Entitlements:get-task-allow)" == true ]] || read_profile ProvisionedDevices > /dev/null; then
     echo "release.sh: that's a development or ad hoc profile; App Store uploads need an App Store one" >&2
     exit 1
+fi
+
+# By default, the profile's own certificate (by its SHA-1, which codesign
+# takes): "Apple Distribution" alone is ambiguous once a keychain has two.
+if [[ -n "${SANDHOUSE_IOS_IDENTITY:-}" ]]; then
+    identity=$SANDHOUSE_IOS_IDENTITY
+else
+    signing=$(security find-identity -v -p codesigning)
+    identity=
+    n=0
+    while read_profile "DeveloperCertificates:$n" > "$work/cert.der"; do
+        sha=$(openssl x509 -inform DER -in "$work/cert.der" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')
+        if grep -q "$sha" <<< "$signing"; then identity=$sha; break; fi
+        n=$((n + 1))
+    done
+    [[ -n "$identity" ]] || { echo "release.sh: none of the profile's certificates is in a keychain" >&2; exit 1; }
 fi
 
 dx bundle --ios --release --fullstack=false --target aarch64-apple-ios \

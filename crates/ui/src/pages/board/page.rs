@@ -41,6 +41,7 @@ use models::{
 };
 use crate::{
     Route,
+    cache::{Key as CacheKey, Restart, use_cache, use_cached},
     components::{
         EmojiPicker, ErrorLine, LoadError, Loading, NotHere, PageIcon, PdfButton, PopoverDialog, ago, board_page_pdf,
         not_found,
@@ -72,19 +73,30 @@ const ICON_DIALOG: &str = "page-icon-dialog";
 
 #[component]
 pub fn PageView(id: Uuid, page: Uuid) -> Element {
-    let mut loaded = use_server_future(use_reactive!(|(id, page)| async move {
-        api::pages::get_page(id, page)
-            .await
-            .map_err(not_found)
-    }))?;
+    // A page seen before shows at once, from the cache (its body read only
+    // until its document opens, as always), and `PageEditor` checks it
+    // again.
+    let loaded = use_cached(
+        (id, page),
+        |(_, page)| CacheKey::Page(*page),
+        |_| true,
+        |(id, page)| async move { api::pages::get_page(id, page).await.map_err(not_found) },
+    )?;
+    let restart = loaded.restarter();
+    let stale = loaded.stale;
 
-    match &*loaded.read() {
+    match &loaded.result {
         // Keyed, so moving to another page starts fresh (and the one you're
         // leaving saves).
-        Some(Ok(found)) if found.id == page && found.trashed_at.is_some() => keyed(rsx! {
-            TrashedView { key: "{found.id}-trashed", page: found.clone(), on_restored: move |_| loaded.restart() }
+        Some(Ok(found)) if found.id == page && found.trashed_at.is_some() => {
+            let restart = restart.clone();
+            keyed(rsx! {
+                TrashedView { key: "{found.id}-trashed", page: found.clone(), on_restored: move |_| restart.restart() }
+            })
+        }
+        Some(Ok(found)) if found.id == page => keyed(rsx! {
+            PageEditor { key: "{found.id}", page: found.clone(), stale, restart }
         }),
-        Some(Ok(found)) if found.id == page => keyed(rsx! { PageEditor { key: "{found.id}", page: found.clone() } }),
         None | Some(Ok(_)) => rsx! {
             PaneHeader { span { class: "wk-crumb", "Pages" } }
             Loading {}
@@ -178,19 +190,25 @@ impl Draft {
             let Ok(latest) = api::pages::get_page(self.board, self.page).await else {
                 return;
             };
-            let mut edited = self.edited;
-            if latest.updated_at >= edited.peek().0 {
-                edited.set((latest.updated_at, latest.updated_by.clone()));
-            }
-            patch_nav(self.nav, self.page, Some(&latest.title), latest.updated_at);
-            // Someone else's title, if this one's untouched.
-            let (mut title, mut saved_title) = (self.title, self.saved_title);
-            let untouched = title.peek().trim() == saved_title.peek().as_str();
-            if untouched && *saved_title.peek() != latest.title {
-                title.set(latest.title.clone());
-                saved_title.set(latest.title);
-            }
+            self.took(latest);
         });
+    }
+
+    /// The page as the server has it now: who edited it last, and their
+    /// title if this one's untouched. The body comes through its document.
+    fn took(self, latest: Page) {
+        let mut edited = self.edited;
+        if latest.updated_at >= edited.peek().0 {
+            edited.set((latest.updated_at, latest.updated_by.clone()));
+        }
+        patch_nav(self.nav, self.page, Some(&latest.title), latest.updated_at);
+        // Someone else's title, if this one's untouched.
+        let (mut title, mut saved_title) = (self.title, self.saved_title);
+        let untouched = title.peek().trim() == saved_title.peek().as_str();
+        if untouched && *saved_title.peek() != latest.title {
+            title.set(latest.title.clone());
+            saved_title.set(latest.title);
+        }
     }
 
     /// After a keystroke in the title: saved once typing pauses.
@@ -311,8 +329,10 @@ fn patch_nav_emoji(nav: Signal<BoardNav>, page: Uuid, emoji: Option<String>) {
     }
 }
 
+/// `stale`: shown from the cache, so it's checked again at once: `restart`
+/// loads it again if it's gone or in the trash since.
 #[component]
-fn PageEditor(page: Page) -> Element {
+fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let page_id = page.id;
@@ -426,6 +446,39 @@ fn PageEditor(page: Page) -> Element {
     // The page's document, once it's on screen (it reads what's kept on
     // the device, which only the browser and the apps have).
     use_effect(move || draft.text.start());
+
+    // Shown from the cache: the page may have gone in the trash, or been
+    // deleted, since; else a new title or editor shows. Can't reach the
+    // server: what's kept stays up.
+    let cache = use_cache();
+    use_future(move || {
+        let restart = restart.clone();
+        async move {
+            if !stale {
+                return;
+            }
+            match api::pages::get_page(board, page_id).await {
+                Ok(latest) if latest.trashed_at.is_some() => restart.restart(),
+                Ok(latest) => draft.took(latest),
+                Err(err) if err.status == StatusCode::NOT_FOUND => restart.restart(),
+                Err(_) => {}
+            }
+        }
+    });
+    // What's shown is what's kept, so coming back shows the latest.
+    use_effect(move || {
+        let body = draft.text.shown.read().clone();
+        let title = draft.saved_title.read().clone();
+        let (updated_at, updated_by) = draft.edited.read().clone();
+        let picked = emoji.read().clone();
+        cache.update::<Page>(&CacheKey::Page(page_id), |kept| {
+            kept.body = body;
+            kept.title = title;
+            kept.updated_at = updated_at;
+            kept.updated_by = updated_by;
+            kept.emoji = picked;
+        });
+    });
 
     // Others' edits: as the gateway says there are some, or every few
     // seconds without it.

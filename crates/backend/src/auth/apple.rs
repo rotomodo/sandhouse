@@ -1,7 +1,17 @@
-//! Sign in with Apple, from the iOS and macOS apps: the app shows Apple's
-//! own sheet and posts what comes back to `/api/auth/apple/native`
-//! (`routes::apple`). The website doesn't offer it; Apple only requires it
-//! in apps. See docs/guides/native-apps.md.
+//! Sign in with Apple, from the apps (`routes::apple`), two ways:
+//!
+//! - The iOS app shows Apple's own sheet and posts what comes back to
+//!   `/api/auth/apple/native`. It signs in as the App ID (APPLE_CLIENT_ID,
+//!   `app.sandhouse`).
+//! - The Mac app can't show the sheet: Apple doesn't grant Sign in with
+//!   Apple to Developer ID apps, which is how it's shipped. It signs in
+//!   through the system's browser instead, with Apple's web flow, like
+//!   Google on the desktop (`auth::app_sign_in`). That signs in as a
+//!   Services ID (APPLE_SERVICES_ID) grouped with the App ID, so Apple gives
+//!   the person the same id either way.
+//!
+//! The website doesn't offer it; Apple only requires it in apps. See
+//! docs/guides/native-apps.md.
 //!
 //! Besides checking identity tokens (`apple_identity`), we trade each
 //! sign-in's one-time code for a refresh token and keep it, because deleting
@@ -28,6 +38,7 @@ use super::apple_identity::{self, AppleIdentity, ISSUER};
 pub const PROVIDER: &str = "apple";
 
 const KEYS_URL: &str = "https://appleid.apple.com/auth/keys";
+const AUTHORIZE_URL: &str = "https://appleid.apple.com/auth/authorize";
 const TOKEN_URL: &str = "https://appleid.apple.com/auth/token";
 const REVOKE_URL: &str = "https://appleid.apple.com/auth/revoke";
 
@@ -41,26 +52,45 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 
 pub struct Apple {
     http: reqwest::Client,
-    /// The app's bundle id (`app.sandhouse`): identity tokens' audience.
+    /// The app's bundle id (`app.sandhouse`): the sheet's tokens' audience.
     client_id: String,
+    /// The Services ID the browser sign-in goes through, and where Apple
+    /// sends the browser back to; `None` turns that sign-in off.
+    web: Option<Web>,
     team_id: String,
     key_id: String,
     key: EncodingKey,
     keys: RwLock<Option<(Instant, JwkSet)>>,
 }
 
+struct Web {
+    services_id: String,
+    redirect_uri: String,
+}
+
 impl Apple {
     /// `None` (with a log line) unless APPLE_CLIENT_ID, APPLE_TEAM_ID,
     /// APPLE_KEY_ID and APPLE_PRIVATE_KEY are all set and the key works, so
-    /// the server still starts and the Apple route answers 503.
-    pub fn from_env() -> Option<Arc<Self>> {
+    /// the server still starts and the Apple routes answer 503. The browser
+    /// sign-in also needs APPLE_SERVICES_ID, and Apple sends the browser
+    /// back to `public_url`'s `/api/auth/apple/callback`.
+    pub fn from_env(public_url: &str) -> Option<Arc<Self>> {
         let vars = ["APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY"]
             .map(|name| env::var(name).ok().filter(|value| !value.trim().is_empty()));
         let [Some(client_id), Some(team_id), Some(key_id), Some(private_key)] = vars else {
             tracing::warn!("APPLE_CLIENT_ID / _TEAM_ID / _KEY_ID / _PRIVATE_KEY not set; Sign in with Apple disabled");
             return None;
         };
-        match Self::new(client_id, team_id, key_id, &private_key) {
+        let web = match env::var("APPLE_SERVICES_ID").ok().filter(|id| !id.trim().is_empty()) {
+            Some(services_id) => {
+                Some(Web { services_id, redirect_uri: format!("{public_url}/api/auth/apple/callback") })
+            }
+            None => {
+                tracing::warn!("APPLE_SERVICES_ID not set; Sign in with Apple in the Mac app disabled");
+                None
+            }
+        };
+        match Self::new(client_id, team_id, key_id, &private_key, web) {
             Ok(apple) => Some(Arc::new(apple)),
             Err(err) => {
                 tracing::error!("Sign in with Apple disabled, APPLE_PRIVATE_KEY doesn't work: {err}");
@@ -69,25 +99,60 @@ impl Apple {
         }
     }
 
-    fn new(client_id: String, team_id: String, key_id: String, private_key: &str) -> Result<Self, Error> {
+    fn new(
+        client_id: String,
+        team_id: String,
+        key_id: String,
+        private_key: &str,
+        web: Option<Web>,
+    ) -> Result<Self, Error> {
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(15))
             .build()?;
         let key = EncodingKey::from_ec_pem(key_pem(private_key).as_bytes())?;
-        let apple = Self { http, client_id, team_id, key_id, key, keys: RwLock::new(None) };
+        let apple = Self { http, client_id, team_id, key_id, key, web, keys: RwLock::new(None) };
         // A key that parses but can't sign (not P-256) fails here, not at the
         // first sign-in.
-        apple.client_secret()?;
+        apple.client_secret(&apple.client_id)?;
         Ok(apple)
     }
 
-    /// Checks an identity token from the app; see `apple_identity::verify`.
-    pub async fn verify(&self, token: &str, raw_nonce: &str) -> Result<AppleIdentity, Error> {
+    /// The App ID, which the sheet signs in as.
+    pub fn app_client(&self) -> &str {
+        &self.client_id
+    }
+
+    /// The Services ID, which the browser sign-in goes through, if it's on.
+    pub fn web_client(&self) -> Option<&str> {
+        self.web.as_ref().map(|web| web.services_id.as_str())
+    }
+
+    /// Apple's sign-in page for the browser, which posts the result to our
+    /// callback: the email scope (which is why it posts, not redirects),
+    /// `state` returned as it was, and the nonce's hash in the identity
+    /// token. `None` when the browser sign-in is off.
+    pub fn authorize_url(&self, state: &str, raw_nonce: &str) -> Option<String> {
+        let web = self.web.as_ref()?;
+        let params = [
+            ("client_id", web.services_id.as_str()),
+            ("redirect_uri", &web.redirect_uri),
+            ("response_type", "code id_token"),
+            ("response_mode", "form_post"),
+            ("scope", "email"),
+            ("state", state),
+            ("nonce", &apple_identity::nonce_hash(raw_nonce)),
+        ];
+        Some(url::Url::parse_with_params(AUTHORIZE_URL, params).expect("Apple's URL parses").into())
+    }
+
+    /// Checks an identity token issued to `client` (`app_client` or
+    /// `web_client`); see `apple_identity::verify`.
+    pub async fn verify(&self, token: &str, raw_nonce: &str, client: &str) -> Result<AppleIdentity, Error> {
         let kid = decode_header(token)?.kid.ok_or("identity token has no key id")?;
         let key = DecodingKey::from_jwk(&self.signing_key(&kid).await?)?;
-        Ok(apple_identity::verify(token, &key, Algorithm::RS256, &self.client_id, raw_nonce)?)
+        Ok(apple_identity::verify(token, &key, Algorithm::RS256, client, raw_nonce)?)
     }
 
     /// Apple's public key `kid`, from the cached set when it's there and fresh.
@@ -107,29 +172,37 @@ impl Apple {
         jwk.ok_or_else(|| format!("unknown key id {kid}").into())
     }
 
-    /// Trades a sign-in's one-time `code` for a refresh token.
-    pub async fn refresh_token(&self, code: &str) -> Result<String, Error> {
+    /// Trades a sign-in's one-time `code`, issued to `client`, for a
+    /// refresh token.
+    pub async fn refresh_token(&self, code: &str, client: &str) -> Result<String, Error> {
         #[derive(Deserialize)]
         struct Tokens {
             refresh_token: String,
         }
-        let secret = self.client_secret()?;
-        let form = [
-            ("client_id", self.client_id.as_str()),
+        let secret = self.client_secret(client)?;
+        let mut form = vec![
+            ("client_id", client),
             ("client_secret", &secret),
             ("code", code),
             ("grant_type", "authorization_code"),
         ];
+        // The browser's code has to name where it was sent, as the
+        // authorization did.
+        if let Some(web) = self.web.as_ref().filter(|web| web.services_id == client) {
+            form.push(("redirect_uri", &web.redirect_uri));
+        }
         let response = check(self.http.post(TOKEN_URL).form(&form).send().await?).await?;
         Ok(response.json::<Tokens>().await?.refresh_token)
     }
 
-    /// Revokes a refresh token, which also unlinks SandHouse in the person's
-    /// Apple account settings.
-    pub async fn revoke(&self, refresh_token: &str) -> Result<(), Error> {
-        let secret = self.client_secret()?;
+    /// Revokes a refresh token issued to `client` (the App ID when `None`:
+    /// tokens kept before the client was), which also unlinks SandHouse in
+    /// the person's Apple account settings.
+    pub async fn revoke(&self, refresh_token: &str, client: Option<&str>) -> Result<(), Error> {
+        let client = client.unwrap_or(&self.client_id);
+        let secret = self.client_secret(client)?;
         let form = [
-            ("client_id", self.client_id.as_str()),
+            ("client_id", client),
             ("client_secret", &secret),
             ("token", refresh_token),
             ("token_type_hint", "refresh_token"),
@@ -138,9 +211,11 @@ impl Apple {
         Ok(())
     }
 
-    /// What authenticates us to Apple: a JWT signed with our key, good for
-    /// five minutes (Apple allows up to six months), made fresh for each call.
-    fn client_secret(&self) -> Result<String, Error> {
+    /// What authenticates us to Apple as `client`: a JWT signed with our
+    /// key, good for five minutes (Apple allows up to six months), made fresh
+    /// for each call. The one key works for the App ID and the Services ID
+    /// grouped with it.
+    fn client_secret(&self, client: &str) -> Result<String, Error> {
         #[derive(Serialize)]
         struct Claims<'a> {
             iss: &'a str,
@@ -152,7 +227,7 @@ impl Apple {
         let mut header = Header::new(Algorithm::ES256);
         header.kid = Some(self.key_id.clone());
         let now = get_current_timestamp();
-        let claims = Claims { iss: &self.team_id, sub: &self.client_id, aud: ISSUER, iat: now, exp: now + 5 * 60 };
+        let claims = Claims { iss: &self.team_id, sub: client, aud: ISSUER, iat: now, exp: now + 5 * 60 };
         Ok(encode(&header, &claims, &self.key)?)
     }
 }
@@ -188,7 +263,11 @@ mod tests {
                         ke/+xoJ9818CKdP43EMPsmZk6qTnzV1NPPU17BeiDROnqds39RObPS0p";
 
     fn apple(private_key: &str) -> Result<Apple, Error> {
-        Apple::new("app.sandhouse".into(), "TEAM123456".into(), "KEY1234567".into(), private_key)
+        let web = Web {
+            services_id: "app.sandhouse.web".into(),
+            redirect_uri: "https://sandhouse.test/api/auth/apple/callback".into(),
+        };
+        Apple::new("app.sandhouse".into(), "TEAM123456".into(), "KEY1234567".into(), private_key, Some(web))
     }
 
     #[test]
@@ -202,7 +281,7 @@ mod tests {
 
     #[test]
     fn client_secrets_name_our_team_app_and_key() {
-        let secret = apple(BODY).unwrap().client_secret().unwrap();
+        let secret = apple(BODY).unwrap().client_secret("app.sandhouse").unwrap();
         let header = decode_header(&secret).unwrap();
         assert_eq!(header.alg, Algorithm::ES256);
         assert_eq!(header.kid.as_deref(), Some("KEY1234567"));
@@ -219,5 +298,17 @@ KpHv/saCffNfAinT+NxDD7JmZOqk581dTTz1NewXog0Tp6nbN/UTmz0tKQ==
         )
         .unwrap();
         jsonwebtoken::decode::<serde_json::Value>(&secret, &public, &validation).unwrap();
+    }
+
+    #[test]
+    fn the_browser_goes_to_apple_as_the_services_id() {
+        let url = url::Url::parse(&apple(BODY).unwrap().authorize_url("sealed-state", "raw-nonce").unwrap()).unwrap();
+        let get = |name: &str| url.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned());
+        assert_eq!(url.host_str(), Some("appleid.apple.com"));
+        assert_eq!(get("client_id").as_deref(), Some("app.sandhouse.web"));
+        assert_eq!(get("redirect_uri").as_deref(), Some("https://sandhouse.test/api/auth/apple/callback"));
+        assert_eq!(get("response_mode").as_deref(), Some("form_post"));
+        assert_eq!(get("state").as_deref(), Some("sealed-state"));
+        assert_eq!(get("nonce"), Some(apple_identity::nonce_hash("raw-nonce")));
     }
 }

@@ -9,10 +9,14 @@
 //!   everyone at once, as pages are (`page_sync::DocSync`).
 
 use dioxus::prelude::*;
+use uuid::Uuid;
 
-use super::{PaneHeader, pages_space::when_edited, space::SpaceIcon, space_dialog::SpaceActions, use_board};
+use super::{
+    PaneHeader, pages_space::when_edited, refresh::use_refreshed, space::SpaceIcon, space_dialog::SpaceActions, use_board,
+};
 use crate::{
     Route,
+    cache::{Key, use_cached},
     components::{
         Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
         icon::{self, Icon},
@@ -51,15 +55,17 @@ pub fn LatexSpace(space: Space) -> Element {
     let board_name = ctx.board.read().name.clone();
     let mut library = use_signal(|| false);
 
-    let mut loaded = use_resource(use_reactive!(|(board, space_id)| async move {
-        api::latex::list_latex_docs(board, space_id).await.map_err(|err| error_text(&err))
-    }));
+    // Seen before: shown at once, from the cache, and fetched again in the
+    // background (`use_refreshed`), here and when anything changes it.
+    let loaded = use_cached((board, space_id), |(_, space)| Key::LatexSpace(*space), |_| true, load_docs)?;
+    let loaded = use_refreshed(&loaded, (board, space_id), |_| false, load_docs);
+    let refresh = loaded.refresh;
     // A document added, renamed or trashed, here or elsewhere.
     let news = use_topic(Topic::Space(space_id));
     use_future(move || async move {
         loop {
             news.changed(15_000).await;
-            loaded.restart();
+            refresh.refetch();
         }
     });
 
@@ -79,7 +85,7 @@ pub fn LatexSpace(space: Space) -> Element {
         }
     };
 
-    let body = match &*loaded.read() {
+    let body = match &loaded.result {
         None => rsx! { Loading {} },
         Some(Err(err)) => rsx! { LoadError { what: "open this space", err } },
         Some(Ok(docs)) if docs.is_empty() => rsx! {
@@ -93,7 +99,7 @@ pub fn LatexSpace(space: Space) -> Element {
             ul { class: "lx-docs",
                 for doc in docs.clone() {
                     DocRow { key: "{doc.id}", doc, can_edit, can_delete, errors: adding,
-                        on_change: move |_| loaded.restart(),
+                        on_change: move |_| refresh.refetch(),
                     }
                 }
             }
@@ -124,6 +130,10 @@ pub fn LatexSpace(space: Space) -> Element {
             RefsDialog { board, space: space_id, can_edit, on_close: move |_| library.set(false) }
         }
     }
+}
+
+async fn load_docs((board, space): (Uuid, Uuid)) -> Result<Vec<LatexDocSummary>, String> {
+    api::latex::list_latex_docs(board, space).await.map_err(|err| error_text(&err))
 }
 
 /// One document: a link to it, with a ⋯ (rename, copy link, move to the

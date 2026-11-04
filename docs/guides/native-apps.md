@@ -218,7 +218,11 @@ anything, and every six hours after (`ui::native::gate`):
 - **Older than the newest:** a small "SandHouse 0.2.0 is out" card in the
   corner with an "Update" button, until it's dismissed.
 - **No answer:** "Can't reach SandHouse", trying again every few
-  seconds, with a button to try now.
+  seconds, with a button to try now. With screens kept from last time
+  (`ui::cache`), the app instead opens on them straight away, with
+  "Connecting…" and then, if no answer comes, an "Offline" line with the
+  same button. The app stays in one place in the tree whatever the check
+  says, so the answer coming in doesn't rebuild it.
 - **A 404** (a server from before this check, like a dev stack that
   hasn't been rebuilt): nothing to compare, so the app carries on.
 
@@ -361,6 +365,13 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   not the web view's `localStorage`, which isn't sure to outlast the app.
   The website keeps them in `localStorage`. New things like that should
   go through `stored` too.
+- **What it showed last time** (`ui::cache`): the screens you've opened
+  are kept in the system's cache folder, so the app opens on them before
+  the server answers, then fetches each again. `Gate` lets the app
+  through at once when there's something kept, with "Connecting…" or,
+  if the server can't be reached, "Offline". Signing in or out wipes it,
+  and so does a new version of the app. See
+  [UI building blocks](ui-building-blocks.md#showing-what-was-loaded-before).
 - **Links out of the app** (`http(s)`, `mailto:`) open in the system's
   browser: Dioxus does that itself.
 - **No menu in the window** (Windows, Linux): Dioxus's default Window and

@@ -117,7 +117,7 @@ pub async fn state(site: Site) -> anyhow::Result<AppState> {
         db,
         site,
         google: Google::from_env(&public_url).await,
-        apple: Apple::from_env(),
+        apple: Apple::from_env(&public_url),
         admin_domain: AdminDomain::from_env(),
         mailer: Mailer::from_env(),
         cookie_key: cookie_key()?,

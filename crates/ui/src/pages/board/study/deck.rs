@@ -15,7 +15,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    super::{PaneHeader, pages_space::when_edited, use_board},
+    super::{PaneHeader, pages_space::when_edited, refresh::use_refreshed, use_board},
     DeckCrumbs, DeckMissing, capitalized, due_in, learned_percent, load_deck, plural,
     card::{CardDialog, CardSide},
 };
@@ -25,6 +25,7 @@ use models::{
 };
 use crate::{
     Route,
+    cache::{Key as CacheKey, use_cache, use_cached},
     components::{
         Avatar, ConfirmAction, ErrorLine, TrashedBanner, ago,
         icon::{self, Icon},
@@ -36,11 +37,15 @@ use crate::{
 
 #[component]
 pub fn DeckPage(id: Uuid, deck: Uuid) -> Element {
-    let mut loaded = use_server_future(use_reactive!(|(id, deck)| load_deck(id, deck)))?;
-    match &*loaded.read() {
+    // Seen before: shown at once, from the cache, and fetched again in the
+    // background (`use_refreshed`), which `DeckView` takes in.
+    let loaded = use_cached((id, deck), |(_, deck)| CacheKey::Deck(*deck), |_| true, |(id, deck)| load_deck(id, deck))?;
+    let shown = use_refreshed(&loaded, (id, deck), |(gone, _)| *gone, |(id, deck)| load_deck(id, deck));
+    let refresh = shown.refresh;
+    match &shown.result {
         // Keyed, so moving to another deck starts fresh.
         Some(Ok(found)) if found.id == deck => keyed(rsx! {
-            DeckView { key: "{found.id}", deck: found.clone(), on_reload: move |_| loaded.restart() }
+            DeckView { key: "{found.id}", deck: found.clone(), on_reload: move |_| refresh.restart() }
         }),
         None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
         Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
@@ -69,6 +74,32 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
     let mut dialog = use_signal(|| None::<Option<Card>>);
     // Links in its cards, as the board sees them.
     use_deck_links(board, id, false, &cards.read());
+
+    // A fresher copy (fetched again after showing the cache's): its cards,
+    // and its title and description unless they're being edited here.
+    use_effect(use_reactive!(|deck| {
+        if *cards.peek() != deck.cards {
+            cards.set(deck.cards.clone());
+        }
+        let untouched = (title.peek().clone(), description.peek().clone()) == *saved.peek();
+        let theirs = (deck.title.clone(), deck.description.clone());
+        if untouched && *saved.peek() != theirs {
+            title.set(theirs.0.clone());
+            description.set(theirs.1.clone());
+            saved.set(theirs);
+        }
+    }));
+    // What's shown is what's kept, so coming back shows the latest.
+    let cache = use_cache();
+    use_effect(move || {
+        let kept_cards = cards();
+        let (kept_title, kept_description) = saved();
+        cache.update::<Deck>(&CacheKey::Deck(id), |kept| {
+            kept.cards = kept_cards;
+            kept.title = kept_title;
+            kept.description = kept_description;
+        });
+    });
 
     let now = Utc::now();
     let (total, due) = {

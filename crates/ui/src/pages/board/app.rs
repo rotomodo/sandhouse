@@ -27,6 +27,7 @@ use models::{
     space::Space,
 };
 use crate::{
+    cache::{Key as CacheKey, use_cache, use_cached},
     components::{
         ErrorLine, LoadError,
         icon::{self, Icon},
@@ -58,16 +59,44 @@ pub fn AppSpace(space: Space) -> Element {
     // Saving it; also what goes wrong in the ⋯ menu.
     let saving = use_mutation();
 
-    let loaded = use_server_future(use_reactive!(|(board, space_id)| async move {
-        api::apps::get_app(board, space_id).await.map_err(|err| error_text(&err))
-    }))?;
+    // An app seen before shows at once, from the cache, and is fetched
+    // again here.
+    let loaded = use_cached(
+        (board, space_id),
+        |(_, space)| CacheKey::App(*space),
+        |_| true,
+        |(board, space_id)| async move { api::apps::get_app(board, space_id).await.map_err(|err| error_text(&err)) },
+    )?;
     let app: Result<Option<App>, String> = match saved() {
         Some(app) => Ok(app),
-        None => match &*loaded.read() {
+        None => match &loaded.result {
             Some(found) => found.clone(),
             None => Ok(None),
         },
     };
+    // Shown from the cache: fetched again at once, and shown in its place
+    // only if it changed (a new source restarts the frame).
+    let stale = loaded.stale.then(|| app.clone().ok().flatten());
+    use_future(move || {
+        let shown = stale.clone();
+        async move {
+            let Some(shown) = shown else { return };
+            if let Ok(fresh) = api::apps::get_app(board, space_id).await
+                && saved.peek().is_none()
+                && fresh != shown
+            {
+                saved.set(Some(fresh));
+            }
+        }
+    });
+    // What's saved here or fetched since is what's kept, so coming back
+    // shows the latest.
+    let cache = use_cache();
+    use_effect(move || {
+        if let Some(app) = saved() {
+            cache.put(CacheKey::App(space_id), app);
+        }
+    });
 
     let save = move |source: String| {
         if saving.busy() {

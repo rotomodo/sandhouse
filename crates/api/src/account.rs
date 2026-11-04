@@ -205,7 +205,7 @@ pub async fn delete_account(confirm_email: String, current_password: Option<Stri
 /// the deletion doesn't wait on Apple. Failures are logged; the account is
 /// gone either way.
 #[cfg(feature = "server")]
-fn revoke_apple(state: &AppState, user_id: uuid::Uuid, tokens: Vec<String>) {
+fn revoke_apple(state: &AppState, user_id: uuid::Uuid, tokens: Vec<db::identities::RefreshToken>) {
     if tokens.is_empty() {
         return;
     }
@@ -215,7 +215,7 @@ fn revoke_apple(state: &AppState, user_id: uuid::Uuid, tokens: Vec<String>) {
     };
     tokio::spawn(async move {
         for token in tokens {
-            match apple.revoke(&token).await {
+            match apple.revoke(&token.token, token.client.as_deref()).await {
                 Ok(()) => tracing::info!(%user_id, "revoked Apple sign-in"),
                 Err(err) => tracing::error!(%user_id, "revoking Apple sign-in: {err}"),
             }

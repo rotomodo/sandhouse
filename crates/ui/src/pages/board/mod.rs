@@ -71,6 +71,7 @@ mod page;
 mod page_actions;
 mod page_sync;
 mod pages_space;
+mod refresh;
 mod shared_text;
 mod settings;
 mod sidebar;
@@ -122,6 +123,7 @@ use models::{
 };
 use crate::{
     Route,
+    cache::{Key, use_cache, use_cached},
     components::{
         Footer, InboxLinks, LoadError, Loading, Missing, TopBar,
         icon::{self, Icon},
@@ -165,24 +167,31 @@ pub fn BoardLayout(id: Uuid) -> Element {
 /// frame and context once it has loaded, not the old board's.
 #[component]
 fn BoardLoader(id: Uuid) -> Element {
-    // Rendered on the server, so a shared link arrives filled in.
-    let loaded = use_server_future(use_reactive!(|id| async move {
-        let board = api::boards::get_board(id)
-            .await
-            .map_err(not_found)?;
-        let nav = match board.membership.is_member() {
-            true => Some(api::boards::board_nav(id).await.map_err(|err| (false, error_text(&err)))?),
-            false => None,
-        };
-        Ok::<_, (bool, String)>((board, nav))
-    }))?;
+    // Rendered on the server, so a shared link arrives filled in; a board
+    // seen before shows at once, from the cache, and `BoardFrame` fetches
+    // it again. Only members' boards are kept: anyone else's view changes
+    // when they join.
+    let loaded = use_cached(
+        id,
+        |id| Key::Board(*id),
+        |(_, nav): &(Board, Option<BoardNav>)| nav.is_some(),
+        |id| async move {
+            let board = api::boards::get_board(id).await.map_err(not_found)?;
+            let nav = match board.membership.is_member() {
+                true => Some(api::boards::board_nav(id).await.map_err(|err| (false, error_text(&err)))?),
+                false => None,
+            };
+            Ok::<_, (bool, String)>((board, nav))
+        },
+    )?;
+    let stale = loaded.stale;
 
     // Members get the board's own top bar (`BoardFrame`); everyone else the
     // usual one. Right after a move the last board's data is still here for
     // a render, so only a board that matches the address is shown.
-    match &*loaded.read() {
+    match &loaded.result {
         Some(Ok((board, Some(nav)))) if board.id == id => keyed(rsx! {
-            BoardFrame { key: "{board.id}", board: board.clone(), nav: nav.clone() }
+            BoardFrame { key: "{board.id}", board: board.clone(), nav: nav.clone(), stale }
         }),
         // The key on the first node keys all three.
         Some(Ok((board, None))) if board.id == id => keyed(rsx! {
@@ -211,9 +220,11 @@ fn BoardLoader(id: Uuid) -> Element {
     }
 }
 
-/// A member's view: the side panel and what's open.
+/// A member's view: the side panel and what's open. `stale`: shown from
+/// the cache, so the board is fetched again at once (the side panel always
+/// is, below).
 #[component]
-fn BoardFrame(board: Board, nav: BoardNav) -> Element {
+fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
     let board = use_signal(|| board);
     let nav = use_signal(|| nav);
     let drag = use_signal(|| None);
@@ -264,6 +275,39 @@ fn BoardFrame(board: Board, nav: BoardNav) -> Element {
         }
     }));
 
+    // What's shown is what's kept, so coming back shows the latest.
+    // Not once it's been found gone, until the loader takes it down.
+    let cache = use_cache();
+    let mut gone = use_hook(|| CopyValue::new(false));
+    use_effect(move || {
+        let kept = (board(), Some(nav()));
+        if !*gone.peek() {
+            cache.put(Key::Board(id), kept);
+        }
+    });
+    // Shown from the cache: the board itself may have changed (renamed,
+    // your role, its look), or you may no longer be on it, or it's gone.
+    // Either of those loads it again without the cache, to say so. Can't
+    // reach the server: what's kept stays up.
+    use_future(move || async move {
+        if !stale {
+            return;
+        }
+        let mut board = board;
+        match api::boards::get_board(id).await {
+            Ok(fresh) if fresh.membership.is_member() => {
+                if *board.peek() != fresh {
+                    board.set(fresh);
+                }
+                return;
+            }
+            Ok(_) => {}
+            Err(err) if matches!(err.status, StatusCode::NOT_FOUND | StatusCode::FORBIDDEN) => {}
+            Err(_) => return,
+        }
+        gone.set(true);
+        cache.forget(&Key::Board(id));
+    });
     // Who's in voice: straight after you join or leave, and when the
     // gateway says for everyone else.
     use_effect(move || {

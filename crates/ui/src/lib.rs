@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 
+mod cache;
 mod components;
 mod gateway;
 mod history;

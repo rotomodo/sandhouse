@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE user_identities SET refresh_token = $3, refresh_token_client = $4\n         WHERE provider = $1 AND subject = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bd56e4dfc2dd638bb2e297508b691d7f838cc722c077200c5abf3275fa8192b4"
+}

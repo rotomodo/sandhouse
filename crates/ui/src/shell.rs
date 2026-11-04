@@ -33,6 +33,7 @@ use uuid::Uuid;
 
 use models::{
     board::{LastPlace, MyBoards},
+    conversation::InboxCounts,
     user::User,
 };
 use crate::{
@@ -41,6 +42,7 @@ use crate::{
         BoardTile, NewBoardLink, Redirect, VerifyEmailDialog,
         icon::{self, Icon},
     },
+    cache::{Cache, Key, provide_cache, use_cache, use_cached},
     gateway::provide_gateway,
     history::{RouteTrail, Trail},
     pages::provide_feed_memory,
@@ -171,23 +173,49 @@ fn side(route: &Route) -> Side {
     }
 }
 
+/// What the shell loads: your boards, who you are, your badge counts.
+type ShellData = (Option<MyBoards>, Option<User>, Option<InboxCounts>);
+
+/// Signed out: what was kept for you goes, on disk too, and so do your
+/// boards.
+fn forget_saved(cache: Cache, my_boards: MyBoardsState) {
+    cache.forget(&Key::Shell);
+    #[cfg(feature = "native")]
+    crate::cache::wipe();
+    let mut boards = my_boards.boards;
+    boards.set(None);
+}
+
 #[component]
 pub fn Shell() -> Element {
+    // What's been loaded, so boards and spaces seen before show at once;
+    // first, as this loads through it too.
+    provide_cache();
     // Resolved during server rendering, so the rail and the top bar arrive
-    // filled in.
-    let loaded = use_server_future(|| async {
-        let boards = api::boards::my_boards().await.ok().flatten();
-        let me = api::current_user().await.ok().flatten();
-        let counts = api::conversations::inbox_counts().await.ok().flatten();
-        (boards, me, counts)
-    })?;
-    let (initial, initial_me, counts) = loaded.read().clone().unwrap_or_default();
+    // filled in. Signed in, kept (on disk too, in the apps), so the app
+    // opens on it and the fresh copy follows.
+    let loaded = use_cached(
+        (),
+        |_| Key::Shell,
+        |(_, me, _): &ShellData| me.is_some(),
+        |_| async {
+            let boards = api::boards::my_boards().await.ok().flatten();
+            let me = api::current_user().await.ok().flatten();
+            let counts = api::conversations::inbox_counts().await.ok().flatten();
+            Ok::<ShellData, ()>((boards, me, counts))
+        },
+    )?;
+    let stale = loaded.stale;
+    let cache = use_cache();
+    let (initial, initial_me, counts) = loaded.result.and_then(Result::ok).unwrap_or_default();
     let boards = use_signal(|| initial);
-    use_context_provider(|| MyBoardsState { boards });
+    let my_boards = use_context_provider(|| MyBoardsState { boards });
     let mut me = use_signal(|| initial_me);
     use_context_provider(|| Me(me));
     // Checked again on each new page, in the background: a new name or
     // avatar, or an email confirmed in another tab, shows up as you go.
+    // Signed out meanwhile (the session ran out), nothing kept is yours
+    // any more.
     let route = use_route::<Route>();
     use_effect(use_reactive!(|route| {
         let _ = route;
@@ -195,10 +223,20 @@ pub fn Shell() -> Element {
             if let Ok(fresh) = api::current_user().await
                 && *me.peek() != fresh
             {
+                if fresh.is_none() {
+                    forget_saved(cache, my_boards);
+                }
                 me.set(fresh);
             }
         });
     }));
+    // Shown from the cache: your boards may have changed too. (The counts
+    // follow when the gateway connects.)
+    use_hook(move || {
+        if stale {
+            my_boards.refresh();
+        }
+    });
     // Hearing what's changed, for every page's checks for news; the dots'
     // too, so before the panels.
     provide_gateway(me);
@@ -211,7 +249,14 @@ pub fn Shell() -> Element {
     provide_feed_memory();
     use_context_provider(|| Trail { prev: Signal::new(None) });
     // Messages and the inbox on wide screens, and the top bar's dots.
-    provide_panels(counts, me.peek().as_ref().map(|me| me.id));
+    let panels = provide_panels(counts, me.peek().as_ref().map(|me| me.id));
+    // What's shown is what's kept, while signed in.
+    use_effect(move || {
+        let kept = (boards(), me(), (panels.counts)());
+        if kept.1.is_some() {
+            cache.put(Key::Shell, kept);
+        }
+    });
     // A visitor on a page for reading: no rail or switch, just the page.
     let bare = route.is_simple() && me.read().is_none();
 

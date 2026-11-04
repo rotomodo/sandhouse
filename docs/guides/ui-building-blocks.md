@@ -105,6 +105,43 @@ Which topic (`models::gateway::Topic`):
 Something none of them covers needs a new topic, and the server to publish
 it, before its page can stop polling.
 
+## Showing what was loaded before
+
+A screen people come back to loads through `use_cached`
+(`crates/ui/src/cache.rs`) instead of `use_server_future`, so coming back
+shows what it showed last time at once, with no loading screen, and the
+fresh copy follows. In the apps it's kept on disk too, so the app opens on
+it. The shell, the board's frame, and every space and page screen do;
+follow them:
+
+1. **A `cache::Key`** for it, one per screen that loads as a whole. Import
+   it as `Key as CacheKey` where Dioxus' keyboard `Key` is in use.
+2. **Load with `use_cached(deps, key, keep, fetch)`**: `deps` as you'd give
+   `use_reactive!`, `keep` to skip what's not worth keeping (not found,
+   signed out), `fetch` the same server functions as before. It's still
+   rendered on the server.
+3. **When it's `stale`** (shown from the cache), fetch it again at once.
+   - A screen drawn straight from what it loaded: wrap it in
+     `use_refreshed` (`pages/board/refresh.rs`), which does that and shows
+     the fresh copy in place; its `refetch` is what a gateway loop or a
+     change made here calls (not `restart`, which brings the loading
+     screen back).
+   - A screen that copies what it loaded into signals: pass `stale` to that
+     component and run its gateway loop once without waiting first.
+4. **Put back what's shown** (`Cache::put`, or `Cache::update` to change
+   part of it) in an effect on the screen's signals, so changes made here
+   and fetched since are what's shown next time. Keep it bounded (a
+   channel keeps its newest page, not the scrollback).
+5. **When the fresh copy says it's gone** (404, not a member any more),
+   `Cache::forget` it: the loader loads again without the cache, and says
+   so. `Cached::restarter` is `restart` for a cached screen.
+
+The cache lasts as long as the session (the shell holds it), and keeps the
+`MAX_ENTRIES` most recently used in memory. In the apps each entry is also
+a file in the system's cache folder (`cache::disk`, written a second after
+it changes), wiped on signing in or out and when the app's version
+changes, and trimmed to `MAX_BYTES` at launch.
+
 ## Links
 
 `Route::sign_in()` and `Route::discover()` for the two most linked pages.

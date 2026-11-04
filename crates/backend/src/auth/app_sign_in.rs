@@ -1,6 +1,8 @@
 //! Signing in to a desktop app with Google, through the system's browser
 //! (Google refuses sign-in inside an app's web view). RFC 8252's loopback
-//! flow, with the app as the client and this server between it and Google:
+//! flow, with the app as the client and this server between it and Google.
+//! Apple in the Mac app goes the same way (`routes::apple`), starting at
+//! `/api/auth/apple/app` and finishing at `/api/auth/apple/app/finish`:
 //!
 //! 1. The app listens on a free port on 127.0.0.1, makes a PKCE verifier,
 //!    and opens `/api/auth/google/app?port=…&state=…&challenge=…` in the
@@ -21,7 +23,7 @@
 
 use axum_extra::extract::cookie::{Cookie, Key};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use url::Url;
 use uuid::Uuid;
@@ -73,20 +75,32 @@ struct Sealed {
 /// until two minutes after `now` (Unix seconds).
 pub fn seal(key: &Key, user: Uuid, challenge: &str, now: i64) -> String {
     let sealed = Sealed { user, challenge: challenge.to_owned(), expires: now + CODE_SECONDS };
-    let json = serde_json::to_string(&sealed).expect("Sealed serializes");
-    let mut jar = cookie::CookieJar::new();
-    jar.private_mut(key).add(Cookie::new(SEAL_NAME, json));
-    jar.get(SEAL_NAME).expect("just added").value().to_owned()
+    seal_value(key, SEAL_NAME, &sealed)
 }
 
 /// Who `code` signs in, if it's ours, still good at `now`, and `verifier`
 /// is the one its challenge was made from.
 pub fn open(key: &Key, code: &str, verifier: &str, now: i64) -> Option<Uuid> {
-    let jar = cookie::CookieJar::new();
-    let opened = jar.private(key).decrypt(Cookie::new(SEAL_NAME, code.to_owned()))?;
-    let sealed: Sealed = serde_json::from_str(opened.value()).ok()?;
+    let sealed: Sealed = open_value(key, SEAL_NAME, code)?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     (now <= sealed.expires && challenge == sealed.challenge).then_some(sealed.user)
+}
+
+/// `value` as JSON, encrypted and signed with the cookie key, for the
+/// browser to carry: only this server can read it or make one. `name`
+/// binds it to one use, so one kind can't pass for another.
+pub fn seal_value<T: Serialize>(key: &Key, name: &'static str, value: &T) -> String {
+    let json = serde_json::to_string(value).expect("sealed values serialize");
+    let mut jar = cookie::CookieJar::new();
+    jar.private_mut(key).add(Cookie::new(name, json));
+    jar.get(name).expect("just added").value().to_owned()
+}
+
+/// What `seal_value` sealed as `name`, if `text` is that.
+pub fn open_value<T: DeserializeOwned>(key: &Key, name: &'static str, text: &str) -> Option<T> {
+    let jar = cookie::CookieJar::new();
+    let opened = jar.private(key).decrypt(Cookie::new(name, text.to_owned()))?;
+    serde_json::from_str(opened.value()).ok()
 }
 
 #[cfg(test)]

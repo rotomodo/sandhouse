@@ -56,6 +56,7 @@ use models::{
 };
 use crate::{
     Route,
+    cache::{Key, use_cache, use_cached},
     components::{
         EmptyState, LoadError, Loading,
         icon::{self, Icon},
@@ -74,26 +75,33 @@ pub(super) fn WorkItems(space: Space, layout: String) -> Element {
     let id = space.board_id;
     let space_id = space.id;
     // Rendered on the server, so a shared link arrives filled in, in the
-    // right layout. Only the space is a dependency: switching layouts keeps
-    // what's loaded.
-    let loaded = use_server_future(use_reactive!(|id, space_id| async move {
-        let items = api::work_items::list_work_items(id, space_id).await.map_err(|err| error_text(&err))?;
-        // Not worth failing the page over; the list it is, and no cycles.
-        let remembered = api::account::work_items_layout().await.unwrap_or_default();
-        let cycles = api::work_items::list_cycles(id, space_id).await.unwrap_or_default();
-        Ok::<_, String>((items, remembered, cycles))
-    }))?;
+    // right layout; a list seen before shows at once, from the cache, and
+    // `ItemsView` fetches it again. Only the space is a dependency:
+    // switching layouts keeps what's loaded.
+    let loaded = use_cached(
+        (id, space_id),
+        |(_, space)| Key::WorkItems(*space),
+        |_| true,
+        |(id, space_id)| async move {
+            let items = api::work_items::list_work_items(id, space_id).await.map_err(|err| error_text(&err))?;
+            // Not worth failing the page over; the list it is, and no cycles.
+            let remembered = api::account::work_items_layout().await.unwrap_or_default();
+            let cycles = api::work_items::list_cycles(id, space_id).await.unwrap_or_default();
+            Ok::<_, String>((items, remembered, cycles))
+        },
+    )?;
+    let stale = loaded.stale;
     // Switching sets this, so "Work items" opens the new one without a
     // refetch.
     let remembered = use_signal(|| None::<WorkItemsLayout>);
-    let loaded_layout = match &*loaded.read() {
+    let loaded_layout = match &loaded.result {
         Some(Ok((_, layout, _))) => *layout,
         _ => WorkItemsLayout::default(),
     };
     let shown = WorkItemsLayout::from_slug(&layout).unwrap_or(remembered().unwrap_or(loaded_layout));
     let kanban = shown == WorkItemsLayout::Kanban;
 
-    match &*loaded.read() {
+    match &loaded.result {
         None => rsx! {
             ItemsHeader { space: space.clone(), kanban, open: None, remembered }
             div { class: "bw-scroll", Loading {} }
@@ -104,7 +112,7 @@ pub(super) fn WorkItems(space: Space, layout: String) -> Element {
         },
         // Keyed, so moving to another space starts fresh.
         Some(Ok((items, _, cycles))) => keyed(rsx! {
-            ItemsView { key: "{space_id}", space: space.clone(), items: items.clone(), cycles: cycles.clone(), kanban, remembered }
+            ItemsView { key: "{space_id}", space: space.clone(), items: items.clone(), cycles: cycles.clone(), kanban, remembered, stale }
         }),
     }
 }
@@ -329,6 +337,7 @@ fn ItemsView(
     cycles: Vec<Cycle>,
     kanban: bool,
     remembered: Signal<Option<WorkItemsLayout>>,
+    stale: bool,
 ) -> Element {
     let board_ctx = use_board();
     let board = space.board_id;
@@ -352,12 +361,16 @@ fn ItemsView(
 
     // Other members' changes. Skipped while a save or a drag is under way,
     // and thrown away if a change was made here while it was fetching.
+    // Shown from the cache: straight away, then when the gateway says.
     let news = use_topic(Topic::Space(space_id));
     use_future(move || async move {
         let mut items = ctx.items;
         let busy = || *ctx.saving.peek() > 0 || board_ctx.drag.peek().is_some();
+        let mut now = stale;
         loop {
-            news.changed(POLL_MS).await;
+            if !std::mem::take(&mut now) {
+                news.changed(POLL_MS).await;
+            }
             if busy() {
                 continue;
             }
@@ -375,6 +388,20 @@ fn ItemsView(
                 cycles.set(fresh);
             }
         }
+    });
+
+    // What's shown is what's kept, so coming back shows the latest,
+    // changes made here included.
+    let cache = use_cache();
+    use_effect(move || {
+        let (items, cycles, layout) = ((ctx.items)(), (ctx.cycles)(), remembered());
+        cache.update::<(Vec<WorkItem>, WorkItemsLayout, Vec<Cycle>)>(&Key::WorkItems(space_id), |kept| {
+            kept.0 = items;
+            kept.2 = cycles;
+            if let Some(layout) = layout {
+                kept.1 = layout;
+            }
+        });
     });
 
     let all = ctx.items.read().clone();

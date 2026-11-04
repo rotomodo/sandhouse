@@ -124,11 +124,11 @@ fn GoogleButton() -> Element {
 }
 
 /// The desktop apps: in the system's browser, which hands the app back a
-/// code (`native::google`).
+/// code (`native::browser_sign_in`).
 #[cfg(feature = "desktop")]
 #[component]
 fn GoogleButton() -> Element {
-    let google = crate::native::google::use_google_sign_in();
+    let google = crate::native::browser_sign_in::use_browser_sign_in(crate::native::browser_sign_in::Provider::Google);
     let waiting = google.waiting;
     rsx! {
         button {
@@ -151,10 +151,10 @@ fn GoogleButton() -> Element {
     rsx! {}
 }
 
-/// Apple's sheet, in the iOS and macOS apps (`native::apple`). Apple's
-/// style: its logo and "Continue with Apple", black on light, white on
-/// dark, as big as the other buttons.
-#[cfg(all(feature = "native", any(target_os = "macos", target_os = "ios")))]
+/// Apple's sheet, in the iOS app (`native::apple`). Apple's style: its
+/// logo and "Continue with Apple", black on light, white on dark, as big as
+/// the other buttons.
+#[cfg(all(feature = "native", target_os = "ios"))]
 #[component]
 fn AppleButton() -> Element {
     let apple = crate::native::apple::use_apple_sign_in();
@@ -165,15 +165,48 @@ fn AppleButton() -> Element {
             r#type: "button",
             disabled: waiting(),
             onclick: move |_| apple.start(),
-            svg { width: "17", height: "17", view_box: "0 0 24 24", "aria-hidden": "true",
-                path { d: super::download::logos::APPLE }
-            }
+            AppleLogo {}
             "Continue with Apple"
         }
     }
 }
 
-#[cfg(not(all(feature = "native", any(target_os = "macos", target_os = "ios"))))]
+/// The Mac app: Apple won't show its sheet to a Developer ID app, so it's
+/// Apple's web page in the system's browser, as Google is
+/// (`native::browser_sign_in`). Clicking again while waiting starts over.
+#[cfg(all(feature = "desktop", target_os = "macos"))]
+#[component]
+fn AppleButton() -> Element {
+    use crate::native::browser_sign_in::{Provider, use_browser_sign_in};
+    let apple = use_browser_sign_in(Provider::Apple);
+    let waiting = apple.waiting;
+    rsx! {
+        button {
+            class: "button auth-apple",
+            r#type: "button",
+            onclick: move |_| apple.start(),
+            AppleLogo {}
+            if waiting() { "Continue in your browser…" } else { "Continue with Apple" }
+        }
+        if waiting() {
+            p { class: "form-hint auth-google-hint", role: "status",
+                "Finish signing in in the browser tab that opened. Didn't see one? Click again."
+            }
+        }
+    }
+}
+
+#[cfg(any(all(feature = "native", target_os = "ios"), all(feature = "desktop", target_os = "macos")))]
+#[component]
+fn AppleLogo() -> Element {
+    rsx! {
+        svg { width: "17", height: "17", view_box: "0 0 24 24", "aria-hidden": "true",
+            path { d: super::download::logos::APPLE }
+        }
+    }
+}
+
+#[cfg(not(any(all(feature = "native", target_os = "ios"), all(feature = "desktop", target_os = "macos"))))]
 #[component]
 fn AppleButton() -> Element {
     rsx! {}

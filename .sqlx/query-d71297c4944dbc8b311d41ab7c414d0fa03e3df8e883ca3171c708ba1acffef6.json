@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT refresh_token AS \"token!\", refresh_token_client AS client FROM user_identities\n           WHERE user_id = $1 AND provider = $2 AND refresh_token IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "token!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "client",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "d71297c4944dbc8b311d41ab7c414d0fa03e3df8e883ca3171c708ba1acffef6"
+}

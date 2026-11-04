@@ -22,6 +22,7 @@ use crate::{
         Dropdown, DropdownAction, DropdownLabel, DropdownSeparator,
         icon::{self, Icon},
     },
+    cache::{Key as CacheKey, use_cache},
     error_text, sleep,
 };
 
@@ -111,9 +112,11 @@ impl Ed {
 
 /// The editor, for a presentation that's been loaded, saving it as it goes.
 /// `can_edit` is false for viewers and presentations in the trash: they
-/// can look through it and present it, not change it.
+/// can look through it and present it, not change it. `stale`: shown from
+/// the cache, so it looks for newer slides straight away, not a few ticks
+/// in.
 #[component]
-pub(super) fn SlidesEditor(board: Uuid, presentation: Presentation, can_edit: bool, status_out: Signal<String>) -> Element {
+pub(super) fn SlidesEditor(board: Uuid, presentation: Presentation, can_edit: bool, stale: bool, status_out: Signal<String>) -> Element {
     let id = presentation.id;
     let doc = use_signal(|| presentation.doc.clone());
     let selected = use_signal(|| presentation.doc.slides.first().map(|slide| slide.id));
@@ -123,8 +126,20 @@ pub(super) fn SlidesEditor(board: Uuid, presentation: Presentation, can_edit: bo
     let status = use_signal(|| Status::Saved);
     let ed = Ed { doc, selected, can_edit };
 
+    // What the server has, kept for coming back: the version and the
+    // slides together, as merges need them.
+    let cache = use_cache();
+    use_effect(move || {
+        let (version, saved) = saved();
+        cache.update::<Presentation>(&CacheKey::Presentation(id), |kept| {
+            kept.version = version;
+            kept.doc = saved;
+        });
+    });
+
     use_future(move || async move {
         let mut ticks = 0u32;
+        let mut check_now = stale;
         loop {
             sleep(TICK_MS).await;
             ticks += 1;
@@ -151,7 +166,7 @@ pub(super) fn SlidesEditor(board: Uuid, presentation: Presentation, can_edit: bo
                 }
                 continue;
             }
-            if !ticks.is_multiple_of(POLL_TICKS) {
+            if !std::mem::take(&mut check_now) && !ticks.is_multiple_of(POLL_TICKS) {
                 continue;
             }
             let Ok(latest) = api::slides::presentation_version(board, id).await else {
@@ -171,7 +186,12 @@ pub(super) fn SlidesEditor(board: Uuid, presentation: Presentation, can_edit: bo
         let mine = doc.peek().clone();
         if can_edit && mine != base && mine.validate().is_ok() {
             spawn_forever(async move {
-                let _ = api::slides::save_presentation(board, id, version, mine).await;
+                if let Ok(Saved::Saved { version }) = api::slides::save_presentation(board, id, version, mine.clone()).await {
+                    cache.update::<Presentation>(&CacheKey::Presentation(id), |kept| {
+                        kept.version = version;
+                        kept.doc = mine;
+                    });
+                }
             });
         }
     });

@@ -2,7 +2,9 @@
 //! be reached, and that it still works with this version of the app
 //! (`models::app_version`). Until both are known the app shows nothing; if
 //! the server can't be reached it says so and keeps trying; if the app is
-//! too old it asks for an update. A newer version that this one still
+//! too old it asks for an update. With what it showed last time kept on
+//! this device (`ui::cache`), it opens on that straight away instead, with
+//! a line saying it's connecting, or offline, until the server answers. A newer version that this one still
 //! works with gets a small banner instead. Either one's button updates the
 //! app in place where it can (`native::update`), or links to the download
 //! page.
@@ -71,8 +73,19 @@ pub fn Gate(children: Element) -> Element {
         });
     };
 
-    let screen = match check() {
-        Check::Waiting => return rsx! { document::Stylesheet { href: NATIVE_CSS } },
+    // Kept from last time: open on it while the server's unknown. Read once:
+    // what's kept doesn't go away while this is up, except by signing out,
+    // which needs the server.
+    let saved = use_hook(crate::cache::saved);
+    let check = check();
+    let app = match &check {
+        Check::Waiting | Check::Unreachable => saved,
+        Check::Known(Some(versions)) => !is_older(VERSION, &versions.minimum),
+        Check::Known(None) => true,
+    };
+    let screen = match &check {
+        Check::Waiting | Check::Unreachable if saved => rsx! {},
+        Check::Waiting => rsx! {},
         Check::Unreachable => rsx! {
             GateScreen { title: "Can't reach SandHouse",
                 p { "Check that you're online. SandHouse keeps trying in the meantime." }
@@ -84,7 +97,7 @@ pub fn Gate(children: Element) -> Element {
                 }
             }
         },
-        Check::Known(Some(versions)) if is_older(VERSION, &versions.minimum) => rsx! {
+        Check::Known(Some(versions)) if !app => rsx! {
             GateScreen { title: "Time to update",
                 p {
                     "This version of SandHouse ({VERSION}) doesn't work with the server any more. "
@@ -93,32 +106,52 @@ pub fn Gate(children: Element) -> Element {
                 UpdateButton { class: "button button-primary", label: "Get the update" }
             }
         },
-        Check::Known(None) => children,
-        Check::Known(Some(versions)) => {
-            let newer = is_older(VERSION, &versions.latest)
-                && dismissed().as_deref() != Some(versions.latest.as_str());
+        Check::Known(_) => rsx! {},
+    };
+    let banner = match &check {
+        Check::Waiting if saved => rsx! {
+            div { class: "native-update", role: "status", span { "Connecting…" } }
+        },
+        Check::Unreachable if saved => rsx! {
+            div { class: "native-update", role: "status",
+                span { "Offline: showing what's on this device." }
+                button {
+                    class: "button button-primary button-small",
+                    disabled: trying(),
+                    onclick: retry,
+                    if trying() { "Trying…" } else { "Try again" }
+                }
+            }
+        },
+        Check::Known(Some(versions)) if app && is_older(VERSION, &versions.latest)
+            && dismissed().as_deref() != Some(versions.latest.as_str()) => {
+            let latest = versions.latest.clone();
             rsx! {
-                {children}
-                if newer {
-                    div { class: "native-update", role: "status",
-                        span { "SandHouse {versions.latest} is out." }
-                        UpdateButton { class: "button button-primary button-small", label: "Update" }
-                        button {
-                            class: "native-update-close",
-                            "aria-label": "Not now",
-                            title: "Not now",
-                            // Until the next version, or the next launch.
-                            onclick: move |_| dismissed.set(Some(versions.latest.clone())),
-                            "×"
-                        }
+                div { class: "native-update", role: "status",
+                    span { "SandHouse {latest} is out." }
+                    UpdateButton { class: "button button-primary button-small", label: "Update" }
+                    button {
+                        class: "native-update-close",
+                        "aria-label": "Not now",
+                        title: "Not now",
+                        // Until the next version, or the next launch.
+                        onclick: move |_| dismissed.set(Some(latest.clone())),
+                        "×"
                     }
                 }
             }
         }
+        _ => rsx! {},
     };
+    // The app in the same place whatever the check says, so it isn't made
+    // again when the answer comes.
     rsx! {
         document::Stylesheet { href: NATIVE_CSS }
+        if app {
+            {children}
+        }
         {screen}
+        {banner}
     }
 }
 

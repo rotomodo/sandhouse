@@ -23,6 +23,7 @@ server = ["dioxus/server", "api/server", "dep:serde_json"]
 native = [
     "dep:tokio",
     "dep:dirs",
+    "dep:serde_json",
     "dep:rand",
     "dep:sha2",
     "dep:base64",

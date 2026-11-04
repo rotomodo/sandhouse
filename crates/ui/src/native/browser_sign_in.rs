@@ -1,8 +1,10 @@
-//! "Continue with Google" in the desktop apps. Google refuses sign-in
-//! inside an app's web view, so the app opens it in the system's browser
-//! and listens on 127.0.0.1 for the browser to come back with a code, which
-//! it trades for a session with a secret only it knows. The whole flow,
-//! server side included, is in `backend::auth::app_sign_in`.
+//! "Continue with Google" in the desktop apps, and "Continue with Apple" in
+//! the Mac app. Google refuses sign-in inside an app's web view, and Apple
+//! won't show its own sheet to a Developer ID app (`native::apple` is the
+//! iOS app's), so the app opens the sign-in in the system's browser and
+//! listens on 127.0.0.1 for the browser to come back with a code, which it
+//! trades for a session with a secret only it knows. The whole flow, server
+//! side included, is in `backend::auth::app_sign_in`.
 
 use std::{io, net::Ipv4Addr, time::Duration};
 
@@ -27,21 +29,48 @@ const READ: Duration = Duration::from_secs(5);
 /// The most of a request worth reading: the code is a few hundred bytes.
 const MAX_REQUEST: usize = 8 * 1024;
 
-/// The sign-in page's Google button: `start` opens the browser, and
-/// `waiting` is true until it comes back (or gives up).
+/// Who signs the person in, in the browser.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Provider {
+    Google,
+    /// Only the Mac app offers it.
+    Apple,
+}
+
+impl Provider {
+    /// Its routes: `{path}` to start, `{path}/finish` to trade the code.
+    fn path(self) -> &'static str {
+        match self {
+            Self::Google => "/api/auth/google/app",
+            Self::Apple => "/api/auth/apple/app",
+        }
+    }
+
+    /// What the sign-in page says when it didn't work.
+    fn failed(self) -> AuthError {
+        match self {
+            Self::Google => AuthError::GoogleFailed,
+            Self::Apple => AuthError::Apple,
+        }
+    }
+}
+
+/// A sign-in page's button: `start` opens the browser, and `waiting` is
+/// true until it comes back (or gives up).
 #[derive(Clone, Copy)]
-pub struct GoogleSignIn {
+pub struct BrowserSignIn {
     pub waiting: Signal<bool>,
+    provider: Provider,
     task: Signal<Option<Task>>,
     epoch: Signal<u64>,
 }
 
-pub fn use_google_sign_in() -> GoogleSignIn {
+pub fn use_browser_sign_in(provider: Provider) -> BrowserSignIn {
     let epoch = use_context::<SessionEpoch>().0;
-    GoogleSignIn { waiting: use_signal(|| false), task: use_signal(|| None), epoch }
+    BrowserSignIn { waiting: use_signal(|| false), provider, task: use_signal(|| None), epoch }
 }
 
-impl GoogleSignIn {
+impl BrowserSignIn {
     /// Starts over if it was already waiting: a second click is someone
     /// whose browser tab got lost. Leaving the page stops it.
     pub fn start(mut self) {
@@ -50,7 +79,8 @@ impl GoogleSignIn {
         }
         self.waiting.set(true);
         let task = spawn(async move {
-            match wait_for_browser().await {
+            let provider = self.provider;
+            match wait_for_browser(provider).await {
                 Ok(Answer::Code { code, verifier }) => {
                     // Back from the browser. Wayland may not let the app take
                     // the focus; then the compositor flags it instead.
@@ -59,13 +89,13 @@ impl GoogleSignIn {
                         ("code".to_owned(), FormValue::Text(code)),
                         ("verifier".to_owned(), FormValue::Text(verifier)),
                     ];
-                    post_and_follow("/api/auth/google/app/finish", fields, self.epoch).await;
+                    post_and_follow(&format!("{}/finish", provider.path()), fields, self.epoch).await;
                 }
                 Ok(Answer::Refused(error)) => show(error),
                 Ok(Answer::Cancelled) => {}
                 Err(err) => {
-                    eprintln!("sandhouse: Google sign-in: {err}");
-                    show(AuthError::GoogleFailed);
+                    eprintln!("sandhouse: browser sign-in: {err}");
+                    show(provider.failed());
                 }
             }
             self.waiting.set(false);
@@ -85,13 +115,13 @@ enum Answer {
     Code { code: String, verifier: String },
     /// Signed in to an account that can't (suspended).
     Refused(AuthError),
-    /// Turned down on Google's page.
+    /// Turned down on Google's or Apple's page.
     Cancelled,
 }
 
-/// Opens the browser at the server's Google sign-in for apps, and waits for
-/// it to come back to our port.
-async fn wait_for_browser() -> io::Result<Answer> {
+/// Opens the browser at the server's sign-in for apps, and waits for it to
+/// come back to our port.
+async fn wait_for_browser(provider: Provider) -> io::Result<Answer> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let port = listener.local_addr()?.port();
     // PKCE (S256): the server only ever sees the challenge until the trade.
@@ -99,7 +129,7 @@ async fn wait_for_browser() -> io::Result<Answer> {
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     // So a page can't send the browser here with a code of its own making.
     let state = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
-    let url = format!("{}/api/auth/google/app?port={port}&state={state}&challenge={challenge}", server_url());
+    let url = format!("{}{}?port={port}&state={state}&challenge={challenge}", server_url(), provider.path());
     webbrowser::open(&url)?;
 
     let answer = async {
