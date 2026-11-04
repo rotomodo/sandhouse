@@ -444,7 +444,9 @@ fn address(route: &Route) -> String {
 
 /// The addresses of what anyone may read, for the sitemap
 /// (src/site/seo.rs, in the app). Made by the router like every link, so they're
-/// the same as the canonical address each of those pages gives.
+/// the same as the canonical address each of those pages gives. The
+/// server's alone: the apps don't have the help centre's articles.
+#[cfg(not(feature = "native"))]
 pub mod public_paths {
     use uuid::Uuid;
 

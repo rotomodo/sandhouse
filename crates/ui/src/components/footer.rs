@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use super::contact::ContactLink;
+use super::WebsiteLink;
 use crate::Route;
 use super::brand::TAGLINE;
 
@@ -28,14 +29,18 @@ pub fn Footer() -> Element {
         footer { class: "footer",
             span { class: "footer-tagline", {TAGLINE} }
             nav { class: "footer-links", "aria-label": "About SandHouse",
-                Link { class: "footer-link", to: Route::About {}, "About" }
-                Link { class: "footer-link", to: Route::Docs {}, "Help" }
-                // Already in the app: no point offering it. The blog is for
-                // the web only (`pages::blog`).
+                // The website's pages: in the apps, these open it in the
+                // browser (`WebsiteLink`).
+                WebsiteLink { class: "footer-link", to: Route::About {}, "About" }
+                WebsiteLink { class: "footer-link", to: Route::Docs {}, "Help" }
+                // Already in the app: no point offering it, nor the blog,
+                // which is for search engines.
                 if !cfg!(feature = "native") {
                     Link { class: "footer-link", to: Route::Blog {}, "Blog" }
                     Link { class: "footer-link", to: Route::Download {}, "Get the app" }
                 }
+                // In the apps too: App Review wants them there, and the
+                // contact form sends as the account you're signed in to.
                 Link { class: "footer-link", to: Route::Terms {}, "Terms" }
                 Link { class: "footer-link", to: Route::Privacy {}, "Privacy" }
                 ContactLink {}

@@ -398,6 +398,13 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
 - **Share** (`components::share`) shares the website's address for the
   page: the system's share sheet on iOS, its share menu on the Mac
   (`native::share`), the Web Share API or the clipboard elsewhere.
+- **The website's pages for newcomers and search engines** (About, the
+  help centre, Download, the blog) aren't in the apps
+  (`pages::website`). Links to them (`components::WebsiteLink`: the
+  footer, the account menu's Help) open them on the website in the
+  system's browser; their addresses in the app show a button that does
+  the same. Support, Terms and Privacy stay in the apps: App Review looks
+  for them there, and the contact form sends as the signed-in account.
 - **Checking the server first** (`gate`): see
   [Versions and updates](#versions-and-updates).
 - **The window** (desktop, `window`): opens where it was left, kept in

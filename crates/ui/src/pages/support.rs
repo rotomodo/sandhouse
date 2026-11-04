@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 use models::contact::SUPPORT_EMAIL;
 use crate::{
     Route, address,
-    components::{ContactForm, Footer, PageMeta, TopBar},
+    components::{ContactForm, Footer, PageMeta, TopBar, WebsiteLink},
 };
 
 #[component]
@@ -27,7 +27,7 @@ pub fn Support() -> Element {
                     "You can also email "
                     a { href: "mailto:{SUPPORT_EMAIL}", "{SUPPORT_EMAIL}" }
                     ", or look through the "
-                    Link { to: Route::Docs {}, "help centre" }
+                    WebsiteLink { to: Route::Docs {}, "help centre" }
                     "."
                 }
             }

@@ -19,7 +19,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        Avatar, Brand, Dropdown, DropdownLink, DropdownSeparator, NewBoardLink, PostForm,
+        Avatar, Brand, Dropdown, DropdownLink, DropdownSeparator, NewBoardLink, PostForm, WebsiteLink,
         icon::{self, Icon},
     },
     pages::try_use_inbox,
@@ -154,7 +154,8 @@ fn UserMenu(user: User) -> Element {
                 Icon { paths: icon::SLIDERS, size: 16 }
                 span { class: "dropdown-item-text", "Preferences" }
             }
-            DropdownLink { to: Route::Docs {},
+            // The help centre's on the website; the apps open it there.
+            WebsiteLink { class: "dropdown-item", role: "menuitem", to: Route::Docs {},
                 Icon { paths: icon::WIKI, size: 16 }
                 span { class: "dropdown-item-text", "Help" }
             }

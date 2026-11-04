@@ -62,8 +62,8 @@ for all four of these:
   and other board documents yet.
 - [x] A stated response time on reports: the Terms promise review within
   24 hours. That's a promise to keep: someone has to watch `/admin`.
-- [ ] Contact info in the app: the Contact page covers it; check it's
-  reachable from the app.
+- [x] Contact info in the app: the footer's **Contact** (the contact
+  form, sent as the signed-in account) and `/support`, both in the app.
 
 ## Minimum functionality and design (4.2, 4.0, 2.4)
 
@@ -112,8 +112,8 @@ for all four of these:
 
 ## Privacy (5.1)
 
-- [x] Privacy policy, in the app (`/privacy`). Also needs its URL in App
-  Store Connect.
+- [x] Privacy policy, in the app (`/privacy`, from the footer and
+  sign-up). Also needs its URL in App Store Connect.
 - [ ] **App Privacy answers** in App Store Connect (the "nutrition
   label"): email, name, photos, user content, identifiers; none used for
   tracking.

@@ -38,6 +38,7 @@ mod state;
 mod tag_field;
 mod top_bar;
 mod verify_email;
+mod website;
 
 pub use avatar::Avatar;
 pub use back_button::BackButton;
@@ -61,6 +62,7 @@ pub use popover::PopoverDialog;
 pub use pdf_button::{PdfButton, board_page_pdf, public_wiki_page_pdf};
 pub use profile_card::{ProfileCard, ProfileLinks, joined};
 pub use share::ShareButton;
+pub use website::WebsiteLink;
 pub use seo::{BLOG_DESCRIPTION, DESCRIPTION_CHARS, Missing, PageMeta, StructuredData, use_site_url_provider};
 // The blog is on the website only (`pages::blog`).
 #[cfg(not(feature = "native"))]

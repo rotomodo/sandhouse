@@ -201,7 +201,7 @@ fn AppleButton() -> Element {
 fn AppleLogo() -> Element {
     rsx! {
         svg { width: "17", height: "17", view_box: "0 0 24 24", "aria-hidden": "true",
-            path { d: super::download::logos::APPLE }
+            path { d: crate::components::icon::APPLE_LOGO }
         }
     }
 }

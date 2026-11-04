@@ -4,31 +4,13 @@
 //! pages are server-rendered, so crawlers that don't run scripts read them
 //! whole.
 //!
-//! The blog is for the website. In the native apps these addresses are
-//! "not found" and nothing links to them (the footer leaves the link out),
-//! so the apps carry neither the posts nor these pages.
+//! The blog is for the website: the apps don't carry it, and stand in for
+//! it like the website's other pages (`pages::website`).
 //!
 //! How to add a post: `docs/guides/blog.md`.
 
-#[cfg(feature = "native")]
-use dioxus::prelude::*;
-
-#[cfg(not(feature = "native"))]
 pub use web::{Blog, BlogArticle};
 
-#[cfg(feature = "native")]
-#[component]
-pub fn Blog() -> Element {
-    rsx! { super::NotFound { segments: vec!["blog".to_owned()] } }
-}
-
-#[cfg(feature = "native")]
-#[component]
-pub fn BlogArticle(slug: String) -> Element {
-    rsx! { super::NotFound { segments: vec!["blog".to_owned(), slug] } }
-}
-
-#[cfg(not(feature = "native"))]
 mod web {
     use chrono::NaiveDate;
     use dioxus::prelude::*;

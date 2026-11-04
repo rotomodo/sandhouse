@@ -32,7 +32,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, Loading, PageMeta, PostCard, SearchBox, StructuredData, TopBar,
+        Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, Loading, PageMeta, PostCard, SearchBox, StructuredData, TopBar, WebsiteLink,
         icon::{self, Icon},
     },
     address, history, keyed,
@@ -73,7 +73,7 @@ pub fn Feed(query: FeedQuery) -> Element {
                     p {
                         "{heading.intro} "
                         if home {
-                            Link { to: Route::About {}, "How SandHouse works" }
+                            WebsiteLink { to: Route::About {}, "How SandHouse works" }
                         }
                     }
                 }
