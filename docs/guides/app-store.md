@@ -22,9 +22,9 @@ year. Last checked November 2026.
   Mac app signs in with Apple through the browser (Developer ID apps
   can't have the entitlement), which needs the Services ID set up and
   APPLE_SERVICES_ID on the server.
-- [ ] **Google sign-in in the app**, through the system's sign-in sheet
-  (Google blocks embedded web views). Same plan. The desktop apps have it
-  already, through the system's browser.
+- [x] **Google sign-in in the app**, through the system's sign-in sheet
+  (Google blocks embedded web views; `native::web_auth`). Still to try
+  on a device.
 - [x] **Delete your account from inside the app (5.1.1(v)).** Settings →
   Account → Delete account (`api::account::delete_account`).
   - [ ] Check it works in the app for accounts with no password (Google,
@@ -80,7 +80,10 @@ for all four of these:
     an APNs key on the server, and trying on a device.
   - [x] The share sheet: **Share** on a board's overview, and **Share
     public link** for a public space (`components::share`).
-  - [ ] Haptics.
+  - [x] Haptics (`ui::haptics`): a light tap when a message sends, an
+    item moves or you mute; medium on joining a call; success on a work
+    item done; error when something you did fails; a tick on swiping
+    between screens.
 - [ ] **External links** open in Safari (or an in-app Safari sheet), not
   in place of the app. Dioxus hands `http(s)` and `mailto:` links to the
   system's browser on every platform; check it does on iOS.
@@ -93,9 +96,12 @@ for all four of these:
   hard-codes iPad and landscape, and ours override it by coming last
   (`plutil -p …/Info.plist` on the built app shows what won).
 - [x] Status bar and home indicator strips (safe areas, top and bottom).
-- [ ] **Voice calls in the background.** If a call should keep going
-  with the app in the background, add the `audio` background mode, and
-  test the mic permission prompt.
+- [x] **Voice calls in the background**: the `audio` background mode
+  (`UIBackgroundModes` in `Dioxus.toml`). Still to test on a device:
+  locking the screen mid-call should keep both directions going, and
+  the mic permission prompt should show on first join. If WebKit stops
+  the microphone in the background anyway, keeping it would need the
+  call's audio to go through the app itself (CallKit), a bigger change.
 - [x] **App icon**: `build/ios/Assets.xcassets`, rendered from the brand
   logos (`brand/logo-*.svg`) by `build/ios/icon.sh` and compiled by
   `build/ios/release.sh` with actool (which makes the smaller sizes). The

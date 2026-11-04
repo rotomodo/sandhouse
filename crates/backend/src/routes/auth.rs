@@ -92,7 +92,8 @@ async fn google_login(
 /// What a desktop app opens the browser with (see `auth::app_sign_in`).
 #[derive(Deserialize)]
 pub(super) struct AppLoginParams {
-    pub port: u16,
+    /// None from the iOS app (`app_sign_in::APP_CALLBACK`).
+    pub port: Option<u16>,
     pub state: String,
     pub challenge: String,
 }

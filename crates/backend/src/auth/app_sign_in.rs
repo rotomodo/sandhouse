@@ -1,6 +1,9 @@
-//! Signing in to a desktop app with Google, through the system's browser
-//! (Google refuses sign-in inside an app's web view). RFC 8252's loopback
-//! flow, with the app as the client and this server between it and Google.
+//! Signing in to an app with Google, through the system's browser (Google
+//! refuses sign-in inside an app's web view). RFC 8252's flow, with the app
+//! as the client and this server between it and Google. The desktop apps
+//! listen on a loopback port; the iOS app opens the sign-in in
+//! `ASWebAuthenticationSession`, which catches the redirect to its own
+//! scheme (`APP_CALLBACK`), and passes no port.
 //! Apple in the Mac app goes the same way (`routes::apple`), starting at
 //! `/api/auth/apple/app` and finishing at `/api/auth/apple/app/finish`:
 //!
@@ -28,6 +31,10 @@ use sha2::{Digest, Sha256};
 use url::Url;
 use uuid::Uuid;
 
+/// Where the iOS app's sign-in comes back to: its scheme, which only the
+/// `ASWebAuthenticationSession` that app started catches.
+pub const APP_CALLBACK: &str = "app.sandhouse://signed-in";
+
 /// Binds the sealed value to this use: a code can't pass for a cookie.
 const SEAL_NAME: &str = "ant_app_code";
 /// How long the app has to trade the code.
@@ -36,7 +43,10 @@ const CODE_SECONDS: i64 = 120;
 /// What the app sent to start: where it listens and what to echo back.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AppFlow {
-    pub port: u16,
+    /// The desktop apps' loopback port; `None` for the iOS app, which comes
+    /// back through `APP_CALLBACK`.
+    #[serde(default)]
+    pub port: Option<u16>,
     /// The app's own CSRF check, returned as it was.
     pub state: String,
     /// base64url(SHA-256(verifier)), as in PKCE's S256.
@@ -44,16 +54,19 @@ pub struct AppFlow {
 }
 
 impl AppFlow {
-    /// `None` unless it's what the app makes: a real port, a state of 16
-    /// to 64 URL-safe characters, and a 43-character S256 challenge.
-    pub fn new(port: u16, state: String, challenge: String) -> Option<Self> {
-        let ok = port != 0 && url_safe(&state, 16..=64) && url_safe(&challenge, 43..=43);
+    /// `None` unless it's what an app makes: a real port or none, a state of
+    /// 16 to 64 URL-safe characters, and a 43-character S256 challenge.
+    pub fn new(port: Option<u16>, state: String, challenge: String) -> Option<Self> {
+        let ok = port != Some(0) && url_safe(&state, 16..=64) && url_safe(&challenge, 43..=43);
         ok.then_some(Self { port, state, challenge })
     }
 
     /// Where the browser goes to hand `pairs` back to the app.
     pub fn back(&self, pairs: &[(&str, &str)]) -> String {
-        let base = format!("http://127.0.0.1:{}/", self.port);
+        let base = match self.port {
+            Some(port) => format!("http://127.0.0.1:{port}/"),
+            None => APP_CALLBACK.to_owned(),
+        };
         let pairs = std::iter::once(("state", self.state.as_str())).chain(pairs.iter().copied());
         Url::parse_with_params(&base, pairs).expect("loopback URL parses").into()
     }
@@ -134,19 +147,22 @@ mod tests {
     #[test]
     fn checks_what_the_app_sends() {
         let state = "abcdefghijklmnop".to_owned();
-        assert!(AppFlow::new(4242, state.clone(), challenge()).is_some());
-        assert!(AppFlow::new(0, state.clone(), challenge()).is_none());
-        assert!(AppFlow::new(4242, "short".into(), challenge()).is_none());
-        assert!(AppFlow::new(4242, state.clone(), "too-short".into()).is_none());
-        assert!(AppFlow::new(4242, "abcdefghijklmnop&x=1".into(), challenge()).is_none());
+        assert!(AppFlow::new(Some(4242), state.clone(), challenge()).is_some());
+        assert!(AppFlow::new(None, state.clone(), challenge()).is_some());
+        assert!(AppFlow::new(Some(0), state.clone(), challenge()).is_none());
+        assert!(AppFlow::new(Some(4242), "short".into(), challenge()).is_none());
+        assert!(AppFlow::new(Some(4242), state.clone(), "too-short".into()).is_none());
+        assert!(AppFlow::new(Some(4242), "abcdefghijklmnop&x=1".into(), challenge()).is_none());
     }
 
     #[test]
     fn hands_back_to_the_loopback_port() {
-        let flow = AppFlow::new(4242, "abcdefghijklmnop".into(), challenge()).unwrap();
+        let flow = AppFlow::new(Some(4242), "abcdefghijklmnop".into(), challenge()).unwrap();
         assert_eq!(
             flow.back(&[("code", "a+b/c=")]),
             "http://127.0.0.1:4242/?state=abcdefghijklmnop&code=a%2Bb%2Fc%3D"
         );
+        let ios = AppFlow::new(None, "abcdefghijklmnop".into(), challenge()).unwrap();
+        assert_eq!(ios.back(&[("code", "x")]), "app.sandhouse://signed-in?state=abcdefghijklmnop&code=x");
     }
 }

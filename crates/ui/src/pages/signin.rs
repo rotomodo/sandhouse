@@ -93,7 +93,7 @@ fn AuthPage(title: &'static str, error: String, children: Element) -> Element {
             if cfg!(all(feature = "native", any(target_os = "macos", target_os = "ios"))) {
                 AppleButton {}
             }
-            if cfg!(any(not(feature = "native"), feature = "desktop")) {
+            if cfg!(any(not(feature = "native"), feature = "desktop", target_os = "ios")) {
                 GoogleButton {}
             }
             if cfg!(any(not(feature = "native"), feature = "desktop", target_os = "ios")) {
@@ -124,12 +124,15 @@ fn GoogleButton() -> Element {
 }
 
 /// The desktop apps: in the system's browser, which hands the app back a
-/// code (`native::browser_sign_in`).
-#[cfg(feature = "desktop")]
+/// code; the iOS app: in the system's sign-in sheet
+/// (`native::browser_sign_in`).
+#[cfg(any(feature = "desktop", target_os = "ios"))]
 #[component]
 fn GoogleButton() -> Element {
     let google = crate::native::browser_sign_in::use_browser_sign_in(crate::native::browser_sign_in::Provider::Google);
-    let waiting = google.waiting;
+    // The desktop's opens a browser tab, which can get lost behind the app;
+    // iOS's sheet covers the app until it's done.
+    let waiting = move || (google.waiting)() && cfg!(feature = "desktop");
     rsx! {
         button {
             class: "button button-ghost auth-google",
@@ -145,7 +148,7 @@ fn GoogleButton() -> Element {
     }
 }
 
-#[cfg(all(feature = "native", not(feature = "desktop")))]
+#[cfg(all(feature = "native", not(any(feature = "desktop", target_os = "ios"))))]
 #[component]
 fn GoogleButton() -> Element {
     rsx! {}

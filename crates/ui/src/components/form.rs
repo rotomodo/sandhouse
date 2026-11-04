@@ -87,7 +87,10 @@ impl Mutation {
                     self.error.set(None);
                     on_ok(value);
                 }
-                Err(err) => self.error.set(on_err(err)),
+                Err(err) => {
+                    crate::haptics::play(crate::haptics::Haptic::Error);
+                    self.error.set(on_err(err));
+                }
             }
         });
     }

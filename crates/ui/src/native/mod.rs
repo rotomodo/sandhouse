@@ -57,8 +57,12 @@ pub mod apple;
 pub mod app_icon;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 pub mod chrome;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", target_os = "ios"))]
 pub mod browser_sign_in;
+#[cfg(target_os = "ios")]
+pub mod haptics;
+#[cfg(target_os = "ios")]
+mod web_auth;
 mod gate;
 pub mod notify;
 #[cfg(any(target_os = "ios", all(feature = "desktop", target_os = "macos")))]

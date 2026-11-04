@@ -352,6 +352,7 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
             }
         };
         composing.run(call, move |message| {
+            crate::haptics::play(crate::haptics::Haptic::Light);
             // A check for new ones may have brought it in already.
             if !messages.peek().iter().any(|seen| seen.id == message.id) {
                 messages.write().push(message);

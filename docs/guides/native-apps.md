@@ -514,7 +514,7 @@ dev stack; the dev server's own address isn't one.
 
 Apple's AuthenticationServices framework, called from Rust through the
 `objc2-authentication-services` crate, so no Swift is needed. Sign in
-with Apple is built (below); Google on iOS isn't yet.
+with Apple and Google's sheet are built (below).
 
 ### Google on iOS: the system sign-in sheet
 
@@ -522,21 +522,23 @@ Google refuses sign-in inside an app's web view, so the app opens
 Google's page in `ASWebAuthenticationSession`, the system sheet that
 shares Safari's cookies and that Google allows.
 
-The desktop's flow, with a different way back:
+Built (`ui::native::web_auth`, with `browser_sign_in`'s flow). The
+desktop's, with a different way back:
 
 1. The app opens `/api/auth/google/app` in the sheet, as the desktop
    does, but with no port.
-2. The callback redirects to `https://sandhouse.app/app/signed-in?code=…`
-   instead of the loopback address.
-3. That URL is an Associated Domain (an https callback, iOS 17.4+), so
-   iOS hands it straight back to our app and not to a web page or another
-   app.
+2. The callback redirects to `app.sandhouse://signed-in?state=…&code=…`
+   (`app_sign_in::APP_CALLBACK`) instead of the loopback address.
+3. The sheet was started for that scheme, so it closes on that redirect
+   and hands the address to the app. Only the session the app started
+   gets it: another app claiming the scheme can't. (An https callback
+   through Associated Domains needs iOS 17.4; the app supports 17.0.)
 4. The app posts the code and its verifier to
    `/api/auth/google/app/finish`, as the desktop does.
 
-Server work: an `AppFlow` without a port that hands back to that URL, and
-the `apple-app-site-association` file at `/.well-known/` (nginx already
-passes that path through).
+The sheet isn't ephemeral, so someone signed in to Google in Safari is
+signed in there too. Nothing changes in Google's console: Google only ever
+sees the server's web client.
 
 ### Apple: the native Sign in with Apple sheet
 
@@ -624,8 +626,8 @@ the system-sheet flow.
 Everything App Review needs, ticked off as it lands, is in the
 [App Store checklist](app-store.md). On the app's own side:
 
-- Google sign-in on iOS (above). Sign in with Apple in the iOS app,
-  tried on a device or simulator.
+- Google and Apple sign-in in the iOS app, tried on a device or
+  simulator.
 - **Notifications** are built ([Notifications](notifications.md)); still
   to try: pushes on a device (with APNs set up), and toasts on Windows.
   The taskbar has no count on Windows or Linux.

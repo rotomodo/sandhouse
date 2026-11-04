@@ -202,9 +202,9 @@ fn credential(authorization: &ASAuthorization) -> Answer {
     })
 }
 
-/// The app's window (an `NSWindow` or `UIWindow`), for the sheet to show
-/// over.
-fn window() -> Retained<NSObject> {
+/// The app's window (an `NSWindow` or `UIWindow`), for a sheet to show
+/// over (also `web_auth`'s).
+pub(super) fn window() -> Retained<NSObject> {
     let window = super::platform::window();
     #[cfg(target_os = "macos")]
     let raw = {

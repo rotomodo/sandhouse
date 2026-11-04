@@ -6,6 +6,7 @@ mod cache;
 mod components;
 mod gateway;
 mod history;
+mod haptics;
 mod local_time;
 #[cfg(feature = "native")]
 pub mod native;

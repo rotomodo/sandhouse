@@ -1,17 +1,27 @@
-//! "Continue with Google" in the desktop apps, and "Continue with Apple" in
-//! the Mac app. Google refuses sign-in inside an app's web view, and Apple
-//! won't show its own sheet to a Developer ID app (`native::apple` is the
-//! iOS app's), so the app opens the sign-in in the system's browser and
-//! listens on 127.0.0.1 for the browser to come back with a code, which it
-//! trades for a session with a secret only it knows. The whole flow, server
-//! side included, is in `backend::auth::app_sign_in`.
+//! "Continue with Google" in the desktop and iOS apps, and "Continue with
+//! Apple" in the Mac app. Google refuses sign-in inside an app's web view,
+//! and Apple won't show its own sheet to a Developer ID app
+//! (`native::apple` is the iOS app's), so the app opens the sign-in outside
+//! it, and waits for a code, which it trades for a session with a secret
+//! only it knows:
+//!
+//! - The desktop apps open the system's browser and listen on 127.0.0.1
+//!   for it to come back.
+//! - The iOS app opens it in `ASWebAuthenticationSession`, the system's
+//!   sheet (Safari's cookies, which Google allows), which catches the
+//!   redirect to the app's own scheme (`native::web_auth`).
+//!
+//! The whole flow, server side included, is in `backend::auth::app_sign_in`.
 
-use std::{io, net::Ipv4Addr, time::Duration};
+use std::io;
+#[cfg(feature = "desktop")]
+use std::{net::Ipv4Addr, time::Duration};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use dioxus::{core::Task, prelude::*};
 use models::auth::AuthError;
 use sha2::{Digest, Sha256};
+#[cfg(feature = "desktop")]
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -20,12 +30,15 @@ use tokio::{
 use super::{SessionEpoch, post_and_follow, server_url};
 use crate::Route;
 
+#[cfg(feature = "desktop")]
 /// How long the browser has to come back: time enough for a password and a
 /// second factor.
 const WAIT: Duration = Duration::from_secs(10 * 60);
+#[cfg(feature = "desktop")]
 /// How long one connection gets to send its request, so a stray one can't
 /// hold up the browser's.
 const READ: Duration = Duration::from_secs(5);
+#[cfg(feature = "desktop")]
 /// The most of a request worth reading: the code is a few hundred bytes.
 const MAX_REQUEST: usize = 8 * 1024;
 
@@ -84,6 +97,7 @@ impl BrowserSignIn {
                 Ok(Answer::Code { code, verifier }) => {
                     // Back from the browser. Wayland may not let the app take
                     // the focus; then the compositor flags it instead.
+                    #[cfg(feature = "desktop")]
                     dioxus::desktop::window().window.set_focus();
                     let fields = vec![
                         ("code".to_owned(), FormValue::Text(code)),
@@ -119,16 +133,42 @@ enum Answer {
     Cancelled,
 }
 
+/// A sign-in's secrets: the PKCE verifier (S256; the server only ever sees
+/// the challenge until the trade), its challenge, and the state, so a page
+/// can't send the browser back with a code of its own making.
+fn secrets() -> (String, String, String) {
+    let verifier = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    let state = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
+    (verifier, challenge, state)
+}
+
+/// Opens the sign-in in the system's sheet, and reads what it came back to
+/// (`backend::auth::app_sign_in::APP_CALLBACK`).
+#[cfg(target_os = "ios")]
+async fn wait_for_browser(provider: Provider) -> io::Result<Answer> {
+    let (verifier, challenge, state) = secrets();
+    let url = format!("{}{}?state={state}&challenge={challenge}", server_url(), provider.path());
+    // Closed before the end: cancelled.
+    let Some(back) = super::web_auth::sign_in(&url).await? else {
+        return Ok(Answer::Cancelled);
+    };
+    let back = url::Url::parse(&back).map_err(io::Error::other)?;
+    match from_url(&back, &state) {
+        Some(Reply::Code(code)) => Ok(Answer::Code { code, verifier }),
+        Some(Reply::Refused(error)) => Ok(Answer::Refused(error)),
+        Some(Reply::Cancelled) => Ok(Answer::Cancelled),
+        None => Err(io::Error::other("the sign-in came back with something else")),
+    }
+}
+
 /// Opens the browser at the server's sign-in for apps, and waits for it to
 /// come back to our port.
+#[cfg(feature = "desktop")]
 async fn wait_for_browser(provider: Provider) -> io::Result<Answer> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let port = listener.local_addr()?.port();
-    // PKCE (S256): the server only ever sees the challenge until the trade.
-    let verifier = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
-    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-    // So a page can't send the browser here with a code of its own making.
-    let state = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
+    let (verifier, challenge, state) = secrets();
     let url = format!("{}{}?port={port}&state={state}&challenge={challenge}", server_url(), provider.path());
     webbrowser::open(&url)?;
 
@@ -157,6 +197,7 @@ enum Reply {
     Cancelled,
 }
 
+#[cfg(feature = "desktop")]
 /// Reads one request and answers it with a page for the browser tab: the
 /// server's redirect, if it carries our `state`.
 async fn reply(mut stream: TcpStream, state: &str) -> io::Result<Option<Reply>> {
@@ -190,6 +231,7 @@ async fn reply(mut stream: TcpStream, state: &str) -> io::Result<Option<Reply>> 
 
 /// The answer in a request's first line, `GET /?state=…&code=… HTTP/1.1`, if
 /// it's for this sign-in.
+#[cfg(feature = "desktop")]
 fn parse(request: &str, state: &str) -> Option<Reply> {
     let mut first = request.lines().next()?.split(' ');
     let (method, target) = (first.next()?, first.next()?);
@@ -197,6 +239,12 @@ fn parse(request: &str, state: &str) -> Option<Reply> {
     if method != "GET" || url.path() != "/" {
         return None;
     }
+    from_url(&url, state)
+}
+
+/// The answer in where the sign-in came back to (`?state=…&code=…`), if
+/// it's for this sign-in.
+fn from_url(url: &url::Url, state: &str) -> Option<Reply> {
     let get = |name: &str| url.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned());
     if get("state").as_deref() != Some(state) {
         return None;
@@ -211,6 +259,7 @@ fn parse(request: &str, state: &str) -> Option<Reply> {
     })
 }
 
+#[cfg(feature = "desktop")]
 /// The browser tab's page: plain, and in the system's light or dark.
 fn page(title: &str, text: &str) -> String {
     format!(
@@ -222,7 +271,7 @@ fn page(title: &str, text: &str) -> String {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "desktop"))]
 mod tests {
     use super::*;
 

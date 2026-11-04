@@ -43,6 +43,11 @@ ITSAppUsesNonExemptEncryption = false
 UIDeviceFamily = [1]
 CFBundleSupportedPlatforms = ["iPhoneOS"]
 UISupportedInterfaceOrientations = ["UIInterfaceOrientationPortrait"]
+# Voice calls and meetings keep going with the app in the background
+# (switched away from, or the screen locked): iOS keeps an app with this
+# running while it's playing or recording audio, which a call is. Only for
+# that: App Review rejects apps that claim it and play nothing.
+UIBackgroundModes = ["audio"]
 
 [macos]
 minimum_system_version = "13.0"

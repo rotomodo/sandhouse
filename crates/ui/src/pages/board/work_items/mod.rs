@@ -225,6 +225,8 @@ impl ItemsCtx {
         };
         let mut item = items.remove(at);
         item.state = to;
+        let done = to == WorkItemState::Done;
+        crate::haptics::play(if done { crate::haptics::Haptic::Success } else { crate::haptics::Haptic::Light });
         // First in the list is first in its state.
         items.insert(0, item);
         let board = self.board;
@@ -238,6 +240,7 @@ impl ItemsCtx {
         if items == *self.items.peek() {
             return;
         }
+        crate::haptics::play(crate::haptics::Haptic::Light);
         let board = self.board;
         self.change(items, api::work_items::move_work_item(board, number, to, before));
     }

@@ -273,7 +273,7 @@ fn PersonCard(listed: Listed, signed_in: bool) -> Element {
                         to: Route::NewMessage { handle: user.handle(), about: "partner".to_owned() },
                         "Ask to team up"
                     }
-                    span { class: "person-partner-hint", "Starts a message with what you want to work on. You can edit it first." }
+                    span { class: "person-partner-hint", "Starts a message with what you want to work on." }
                 }
             }
             if let Some(said) = status() {

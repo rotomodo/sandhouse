@@ -179,6 +179,7 @@ impl VoiceState {
         current.set(Some(conn.clone()));
         changed += 1;
         self.commands.send(Command::Run(conn));
+        crate::haptics::play(crate::haptics::Haptic::Medium);
         Ok(())
     }
 
@@ -187,6 +188,7 @@ impl VoiceState {
         let Some(conn) = current.take() else {
             return;
         };
+        crate::haptics::play(crate::haptics::Haptic::Light);
         call.set(Call::default());
         self.commands.send(Command::Stop);
         self.spawn_here(async move {
@@ -203,6 +205,7 @@ impl VoiceState {
         }) else {
             return;
         };
+        crate::haptics::play(crate::haptics::Haptic::Light);
         // Unmuting is hearing again too.
         if !muted {
             call.write().deafened = false;

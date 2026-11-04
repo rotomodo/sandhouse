@@ -99,7 +99,11 @@ pub(crate) fn use_swipes(boards: MyBoardsState) {
                 // Read before the match: a borrow in its head would last
                 // through the arms, which write to it.
                 let open = *nav.0.peek();
-                match next(&here, open, finger, || main(boards)) {
+                let moved = next(&here, open, finger, || main(boards));
+                if moved.is_some() {
+                    crate::haptics::play(crate::haptics::Haptic::Selection);
+                }
+                match moved {
                     Some(Move::To(to)) => {
                         navigator().push(to);
                     }

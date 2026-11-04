@@ -135,11 +135,15 @@ fn ThreadView(summary: ConversationSummary, newest_first: Vec<Message>) -> Eleme
         spawn(async move {
             match api::conversations::send_message(id, body).await {
                 Ok(message) => {
+                    crate::haptics::play(crate::haptics::Haptic::Light);
                     messages.write().push(message);
                     draft.set(String::new());
                     error.set(None);
                 }
-                Err(err) => error.set(Some(error_text(&err))),
+                Err(err) => {
+                    crate::haptics::play(crate::haptics::Haptic::Error);
+                    error.set(Some(error_text(&err)));
+                }
             }
             sending.set(false);
             // Replying moves a request to Messages; a first message to a

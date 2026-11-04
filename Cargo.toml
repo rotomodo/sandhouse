@@ -183,6 +183,10 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
     "UIActivity",
     "UIActivityViewController",
     "UIApplication",
+    "UIFeedbackGenerator",
+    "UIImpactFeedbackGenerator",
+    "UINotificationFeedbackGenerator",
+    "UISelectionFeedbackGenerator",
     "UIPopoverPresentationController",
     "UIPresentationController",
     "UIResponder",
@@ -233,6 +237,8 @@ objc2-authentication-services = { version = "0.3.2", default-features = false, f
     "ASAuthorizationProvider",
     "ASAuthorizationRequest",
     "ASFoundation",
+    "ASWebAuthenticationSession",
+    "block2",
 ] }
 # The Linux app's own title bar (ui::native::chrome): which window buttons
 # the desktop wants, from GTK's settings. tao's GTK, so nothing new is built.
