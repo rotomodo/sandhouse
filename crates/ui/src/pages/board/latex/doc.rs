@@ -31,7 +31,7 @@ use crate::{
         icon::{self, Icon},
         use_mutation,
     },
-    copy_link, error_text,
+    error_text,
     gateway::use_topic,
     sleep,
 };
@@ -568,7 +568,6 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
     let menu = use_mutation();
     let mut renaming = use_signal(|| false);
     let mut library = use_signal(|| false);
-    let mut copied = use_signal(|| false);
     let title = doc.title.clone();
     let has_pdf = doc.build.as_ref().is_some_and(|build| build.has_pdf);
 
@@ -579,15 +578,6 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
                 None => Route::BoardPage { id: board },
             };
             navigator().push(to);
-        });
-    };
-    let on_copy = move |_| {
-        spawn(async move {
-            if copy_link(&Route::LatexDocPage { id: board, doc: doc_id }).await {
-                copied.set(true);
-            } else {
-                menu.fail("Couldn't copy the link; copy it from the address bar instead");
-            }
         });
     };
     let saving = match work.text.state.read().clone() {
@@ -624,9 +614,9 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
                 Dropdown {
                     id: format!("latex-{doc_id}"),
                     class: "page-action",
-                    label: if copied() { "Link copied".to_owned() } else { format!("Rename, references and more: {title}") },
+                    label: format!("Rename, references and more: {title}"),
                     align_end: true,
-                    trigger: rsx! { Icon { paths: if copied() { icon::CHECK } else { icon::DOTS }, size: 16 } },
+                    trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
                     if can_edit {
                         DropdownAction { onclick: move |_| renaming.set(true),
                             Icon { paths: icon::PENCIL, size: 16 }
@@ -642,10 +632,6 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
                             Icon { paths: icon::DOWNLOAD, size: 16 }
                             span { class: "dropdown-item-text", "Download PDF" }
                         }
-                    }
-                    DropdownAction { onclick: on_copy,
-                        Icon { paths: icon::LINK, size: 16 }
-                        span { class: "dropdown-item-text", "Copy link" }
                     }
                     if can_delete && doc.trashed_at.is_none() {
                         DropdownSeparator {}

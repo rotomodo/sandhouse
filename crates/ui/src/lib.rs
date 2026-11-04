@@ -624,21 +624,6 @@ async fn sleep(ms: u32) {
     }
 }
 
-/// Copies `route`'s full address (this site's, then its path) for a "Copy
-/// link" button. False if the browser wouldn't (no permission, say).
-async fn copy_link(route: &Route) -> bool {
-    let path = route.to_string();
-    // The app's own pages aren't at a web address; the website's are.
-    #[cfg(feature = "native")]
-    let origin = format!("{:?}", native::server_url());
-    #[cfg(not(feature = "native"))]
-    let origin = "location.origin";
-    document::eval(&format!("await navigator.clipboard.writeText({origin} + {path:?}); return true;"))
-        .join::<bool>()
-        .await
-        .is_ok()
-}
-
 /// Makes `node`'s `key` count, so a new key starts it over (fresh hooks,
 /// fresh signals). Dioxus only compares keys between the nodes of a list or
 /// of a `{…}` child: on a component's root (a `match` arm) or as a plain

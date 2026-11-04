@@ -57,7 +57,7 @@ Each space's **⋯** menu has (right-click the space in the side panel to open i
 - **Visibility**: who sees it (see above).
 - **Change icon**: pick an emoji to show in place of its kind's icon, or go back to that icon. Needs **Manage spaces**.
 - **Settings**: change its title and emoji. Needs **Manage spaces**.
-- **Copy public link**: for a space that's been made public. It opens the space's own page: a wiki's home page, or a list of what's in it.
+- **Share public link**: for a space that's been made public. It opens the space's own page: a wiki's home page, or a list of what's in it.
 - **Move to trash**: moves the space and everything in it to the board's trash. Needs **Delete content**.
 
 Restoring a space from the trash brings everything in it back with it.

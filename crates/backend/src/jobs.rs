@@ -1,4 +1,5 @@
-//! Background work: keeping embeddings up to date, meeting reminders,
+//! Background work: keeping embeddings up to date, pushes to phones
+//! (`push`), meeting reminders,
 //! folding pages' edits into their snapshots, the new space menu's
 //! clusters, the match emails (with email set up), clearing out channel
 //! files (and their R2 objects), and pruning what's past its time.
@@ -24,7 +25,7 @@ use std::{env, sync::Arc, time::Duration};
 use sqlx::{Connection, PgConnection, PgPool};
 use tokio::task::JoinHandle;
 
-use crate::{Pools, db, embed::{self, Embedder}, files::FileStore, space_order};
+use crate::{Pools, db, embed::{self, Embedder}, files::FileStore, push, space_order};
 
 /// The advisory lock's key: any number no other lock uses ("antjobs!").
 const LOCK: i64 = 0x616e_746a_6f62_7321;
@@ -63,7 +64,7 @@ async fn run_once(db: PgPool, direct: PgPool) {
         match Lock::try_take(&direct).await {
             Ok(Some(lock)) => {
                 tracing::info!("running the background jobs");
-                let jobs = start(&db);
+                let jobs = start(&db, &direct);
                 lock.held().await;
                 for job in jobs {
                     job.abort();
@@ -118,8 +119,12 @@ impl Lock {
     }
 }
 
-fn start(db: &PgPool) -> Vec<JoinHandle<()>> {
-    let mut jobs = vec![tokio::spawn(every_minute(db.clone())), tokio::spawn(every_day(db.clone()))];
+fn start(db: &PgPool, direct: &PgPool) -> Vec<JoinHandle<()>> {
+    let mut jobs = vec![
+        tokio::spawn(every_minute(db.clone())),
+        tokio::spawn(every_day(db.clone())),
+        tokio::spawn(push::run(db.clone(), direct.clone())),
+    ];
     match FileStore::from_env() {
         Ok(files) => jobs.push(tokio::spawn(channel_files(db.clone(), files))),
         Err(err) => tracing::warn!("not clearing out channel files: {err:#}"),

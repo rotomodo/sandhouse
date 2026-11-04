@@ -47,6 +47,7 @@ mod pages;
 mod password_resets;
 mod posts;
 mod presentations;
+mod push;
 mod private_channels;
 mod rate_limits;
 mod roles;

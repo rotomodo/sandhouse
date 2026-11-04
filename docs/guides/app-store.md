@@ -75,6 +75,12 @@ for all four of these:
 - [ ] **Feels native, not a website in a frame.** Push notifications for
   messages and replies, the share sheet for "Copy link", haptics on key
   actions. Without some of these, 4.2 rejections are likely.
+  - [x] Push notifications: messages, inbox notices and friend requests,
+    with the icon's badge ([notifications.md](notifications.md)). Needs
+    an APNs key on the server, and trying on a device.
+  - [x] The share sheet: **Share** on a board's overview, and **Share
+    public link** for a public space (`components::share`).
+  - [ ] Haptics.
 - [ ] **External links** open in Safari (or an in-app Safari sheet), not
   in place of the app. Dioxus hands `http(s)` and `mailto:` links to the
   system's browser on every platform; check it does on iOS.
@@ -90,7 +96,15 @@ for all four of these:
 - [ ] **Voice calls in the background.** If a call should keep going
   with the app in the background, add the `audio` background mode, and
   test the mic permission prompt.
-- [ ] App icon (1024×1024 plus the asset catalog sizes). Not made yet.
+- [x] **App icon**: `build/ios/Assets.xcassets`, rendered from the brand
+  logos (`brand/logo-*.svg`) by `build/ios/icon.sh` and compiled by
+  `build/ios/release.sh` with actool (which makes the smaller sizes). The
+  default is white on black, with dark and tinted versions; the other
+  brand colors are alternates people pick in Preferences → App icon
+  (`ui::native::app_icon`, whose list has to match `icon.sh`'s).
+  Full-bleed squares (iOS rounds the corners), with no alpha channel,
+  which App Store Connect turns down. The desktop apps' icon
+  (`build/icons/`) is the same white on black.
 - [x] A launch screen: plain, in the system background color
   (`UILaunchScreen`, set by `build/ios/release.sh`, since dx names a
   storyboard it never makes and that shows black). A branded one (the
@@ -168,7 +182,13 @@ TestFlight.
   or Productivity), copyright.
 - [ ] Support URL (`https://sandhouse.app/support`, the contact form) and
   privacy policy URL (`https://sandhouse.app/privacy`).
-- [ ] Screenshots: 6.9" iPhone, and 13" iPad if we ship for iPad.
+- [ ] **Screenshots**, PNG or JPEG with no alpha, up to 10: 1320×2868
+  (6.9", the iPhone 17 Pro Max simulator) and 1206×2622 (6.3", iPhone 17
+  Pro). Apple names the 6.3" set as the required one and scales the
+  6.9" set down, so both is safest. 13" iPad too if we ship for iPad.
+  Apple's rules: the app in use, strongest feature first; no prices,
+  URLs, other platforms, or Apple awards; content fit for a 4+ rating
+  ([asset best practices](https://developer.apple.com/app-store/asset-best-practices/)).
 - [ ] **Age rating questionnaire.** Apple added new questions in 2025, and
   answers became mandatory for submissions from January 31, 2026. User
   content and messaging between users affect the rating.

@@ -1,5 +1,5 @@
-//! `/boards/<id>`: a board's overview. Its name, owner and members, Ask to
-//! join for everyone else, and for the owner and admins, the requests
+//! `/boards/<id>`: a board's overview. Its name, owner and members, Share
+//! (public boards only; see `share_hint`), Ask to join for everyone else, and for the owner and admins, the requests
 //! waiting on them; members also get the next few meetings
 //! (`meetings::ComingUp`, if the board's settings turn it on) and cards for the board's chat and each of its
 //! project spaces, ending with a + to add one (`space_dialog.rs`). A guest
@@ -16,7 +16,7 @@ use super::{
     space_dialog, use_board,
 };
 use models::{
-    board::{Board, JoinRequest, Permission, Visibility},
+    board::{Board, JoinPolicy, JoinRequest, Permission, Visibility},
     channel::ChannelKind,
     user::PublicUser,
     wiki,
@@ -24,7 +24,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, ErrorLine, GuestNote, JoinButton, PageMeta, ago,
+        Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, ErrorLine, GuestNote, JoinButton, PageMeta, ShareButton, ago,
         icon::{self, Icon},
         use_mutation,
     },
@@ -92,6 +92,10 @@ pub(super) fn BoardView(board: Board) -> Element {
         my_boards.refresh();
     };
 
+    let posting = board.can(Permission::Post) && board.visibility == Visibility::Public;
+    let joining = !board.membership.is_member();
+    let sharing = share_hint(&board, guest);
+
     // Private boards show outsiders only a name, and aren't for results.
     let description = match board.description.trim() {
         "" => format!("{}, a board on SandHouse started by {owner}.", board.name),
@@ -129,26 +133,29 @@ pub(super) fn BoardView(board: Board) -> Element {
                     p { class: "board-description", "{board.description}" }
                 }
             }
-            // Telling Discover about it, for those whose role may.
-            if board.can(Permission::Post) && board.visibility == Visibility::Public {
+            if posting || joining || sharing.is_some() {
                 div { class: "board-head-actions",
-                    Link {
-                        class: "button button-ghost button-small",
-                        to: Route::NewPost { board: board.id.to_string(), looking: String::new() },
-                        title: "Write a post about the board on Discover, so people can find it and ask to join",
-                        Icon { paths: icon::POSTS, size: 14 }
-                        "Post on Discover"
+                    // Telling Discover about it, for those whose role may.
+                    if posting {
+                        Link {
+                            class: "button button-ghost button-small",
+                            to: Route::NewPost { board: board.id.to_string(), looking: String::new() },
+                            title: "Write a post about the board on Discover, so people can find it and ask to join",
+                            Icon { paths: icon::POSTS, size: 14 }
+                            "Post on Discover"
+                        }
                     }
-                }
-            }
-            // Members are already here; the button is for everyone else.
-            if !board.membership.is_member() {
-                div { class: "board-head-actions",
-                    JoinButton {
-                        board_id: board.id,
-                        membership: board.membership,
-                        pending_count: 0,
-                        join_policy: board.join_policy.effective(board.visibility),
+                    if let Some(hint) = sharing {
+                        ShareButton { route: Route::BoardPage { id: board.id }, title: board.name.clone(), hint }
+                    }
+                    // Members are already here; the button is for everyone else.
+                    if joining {
+                        JoinButton {
+                            board_id: board.id,
+                            membership: board.membership,
+                            pending_count: 0,
+                            join_policy: board.join_policy.effective(board.visibility),
+                        }
                     }
                 }
             }
@@ -202,6 +209,26 @@ pub(super) fn BoardView(board: Board) -> Element {
             QuickLinks { id: board.id }
         }
     }
+}
+
+/// What the Share button says it does, or `None` where there's nothing to
+/// share: a private board's link shows outsiders only that it's private,
+/// and nobody gets on one without an invite (Settings → Members), so it
+/// has no Share; nor has a guest's board, which isn't anyone else's to
+/// see until they sign in. A public board's link is for anyone, member or
+/// not: what it lets them do is up to the board's join setting.
+fn share_hint(board: &Board, guest: bool) -> Option<String> {
+    if guest || board.visibility == Visibility::Private {
+        return None;
+    }
+    Some(
+        match board.join_policy.effective(board.visibility) {
+            JoinPolicy::Open => "Share the board: anyone with the link can join",
+            JoinPolicy::Request => "Share the board: people with the link can ask to join",
+            JoinPolicy::Invite => "Share the board: people with the link see this overview, but only those invited can join",
+        }
+        .to_owned(),
+    )
 }
 
 #[component]

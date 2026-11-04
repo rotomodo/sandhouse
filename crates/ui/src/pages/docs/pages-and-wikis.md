@@ -25,7 +25,7 @@ Pages are written in Markdown, but you don't need to know it. What you type show
 - **/embed** shows one of those in the page itself, on a line of its own: a diagram's drawing, a presentation's first slide, a deck's size, a work item's state, or a page's first lines. Its title at the top opens it. The search also finds public diagrams, presentations and decks on your other boards.
 - Pictures: **/image** uploads one from your device (JPEG, PNG, WebP or GIF, up to 8 MB) and puts it on a line of its own. Only the board's members can see it, and on a public wiki, anyone reading the page it's in. It works in work items' descriptions and flash cards too. A picture elsewhere on the web goes in as Markdown, `![what it shows](https://…)`.
 
-Each page's **⋯** menu has **Rename**, **Duplicate**, **Copy link**, **New page from template…**, **Use as template**, **Visibility…** and **Move to trash**. Right-click a page in the side panel or the pages list to open it there.
+Each page's **⋯** menu has **Rename**, **Duplicate**, **New page from template…**, **Use as template**, **Visibility…** and **Move to trash**. Right-click a page in the side panel or the pages list to open it there.
 
 ## Templates
 
@@ -82,6 +82,6 @@ A link to a page that doesn't exist yet shows as missing until someone writes th
 
 ## Make a wiki public
 
-Open the wiki's **⋯ → Visibility** and choose **Public**. Anyone with the link can then read it, signed in or not, and search engines can find it. Only the board's members can edit it. Use **⋯ → Copy public link** to share it.
+Open the wiki's **⋯ → Visibility** and choose **Public**. Anyone with the link can then read it, signed in or not, and search engines can find it. Only the board's members can edit it. Use **⋯ → Share public link** to send it to someone.
 
 Publishing needs the **Publish spaces** permission (admins and the owner, by default). Diagrams, slides and study spaces can be public too; plain pages and todo boards can't. See [[Spaces]].

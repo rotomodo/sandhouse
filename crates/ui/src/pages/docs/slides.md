@@ -37,7 +37,7 @@ One person presents a presentation at a time. **Stop presenting live** ends it f
 
 Everyone on the board can look at presentations, present them and follow along. Changing them takes the **Edit** permission, and moving them to the trash takes **Delete**. See [[Roles and permissions]].
 
-The presentation's **⋯** menu has **Rename**, **Duplicate**, **Copy link** and **Move to trash**. In the space's list, hover over a presentation for its **⋯**, or right-click it.
+The presentation's **⋯** menu has **Rename**, **Duplicate** and **Move to trash**. In the space's list, hover over a presentation for its **⋯**, or right-click it.
 
 ## Share it
 

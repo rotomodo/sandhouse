@@ -1,0 +1,99 @@
+# Notifications outside the app
+
+What the apps tell people who aren't looking: new direct messages, inbox
+notices (someone joined, asked to join or invited you; a new work item; a
+meeting scheduled or about to start) and friend requests. iOS gets them as
+pushes, the desktop apps as system notifications. The website doesn't.
+
+## What gets told
+
+Triggers fill `push_notices`, one row per person to tell, as messages,
+notices and friend requests are written (`migrations/*_push.sql`), so no
+code path that makes one can forget:
+
+- A message: every member of the conversation but its sender, unless
+  they declined it as a request.
+- A notice: whoever it's for.
+- A friend request: the person asked.
+
+`backend::push::render` says each one the same way everywhere: a title
+(the sender, the board's name, "Friend request"), a one-line body (the
+message, cut at 180 characters, or what happened), the page it's about
+(`/messages/<id>`, `/boards/<id>/items/<n>`…) and what to group it under.
+A row read before it's sent (the conversation opened, the inbox opened, the
+friend request answered) isn't sent. Rows go after three days.
+
+Adding a kind of notice to the inbox: give it a line in `render`'s match,
+and a test there.
+
+## iOS: pushes through APNs
+
+1. The app asks permission (alerts, badges, sounds) once signed in, and
+   registers for pushes (`ui::native::notify::apple`). UIKit hands the
+   device token to the app delegate, which is tao's, so the app adds the
+   two token methods to tao's `AppDelegate` class at runtime and sets the
+   delegate again so UIKit sees them.
+2. The app posts the token to `/api/push/devices`
+   (`api::push::register_device`). It's kept with the session
+   (`push_devices.session_hash`), so signing out or the session running out
+   stops the pushes; another account signing in on the phone takes the
+   device over. Turned off in Settings → Notifications, the app takes it
+   back (`forget_device`) on its next launch.
+3. The push job (`backend::push::run`, one of the
+   [background jobs](background-jobs.md)) wakes on the triggers' `NOTIFY`
+   (and every 30 s anyway), sends each row to the person's devices, sets
+   the badge to everything waiting (as the top bar's dots count it,
+   `db::inbox::counts`), and forgets tokens APNs says are gone.
+4. Tapping one opens the app on its page (`path` in the payload). While
+   the app's in front, iOS shows it as a banner unless it's about the page
+   on screen.
+
+Development builds (`dx serve`, debug) register with APNs' sandbox; the
+App Store and TestFlight builds with production. The token says which, so
+`push_devices.sandbox` picks the host.
+
+### Setting up APNs, once
+
+1. In the developer portal, **Keys → +**: tick **Apple Push Notifications
+   service (APNs)** (the Sign in with Apple key can have it too: edit it
+   and tick it), download the `.p8`, note its key id.
+2. On the server, and the worker (prod runs the jobs there):
+   `APNS_KEY_ID`, and `APNS_PRIVATE_KEY` (the `.p8`, on one line with `\n`
+   for its line breaks, or just the base64 between its BEGIN and END lines,
+   as APPLE_PRIVATE_KEY takes), with APPLE_TEAM_ID. Without them the job
+   still runs and marks rows done; nothing goes to phones.
+3. The App ID `app.sandhouse` has Push Notifications ticked, and the App
+   Store profile grants `aps-environment`, which `build/ios/release.sh`
+   signs with.
+
+Pushes can't be tried in the simulator against APNs; use a device.
+
+## The desktop apps: system notifications
+
+The desktop apps show them themselves while running
+(`ui::native::notify`):
+
+1. Signed in, the app asks the server where the newest row is
+   (`api::push::recent` with no cursor), so nothing from before it opened
+   shows.
+2. Whenever the gateway says the badge counts changed (`Topic::Inbox`), it
+   asks for the rows after that, from the last ten minutes, unread.
+3. It shows each, unless the window's in front and on that page already.
+   Clicking one brings the window up on its page.
+
+Per platform:
+
+- **macOS**: UserNotifications, as on iOS (the same delegate). Asks
+  permission the first time; needs the app bundle (a bare binary skips
+  them). The dock icon's badge counts what's waiting.
+- **Windows**: WinRT toasts (`tauri-winrt-notification`), under the app id
+  `app.sandhouse`, which the app registers for the user
+  (`HKCU\Software\Classes\AppUserModelId\app.sandhouse`) before the
+  first. Not yet tried on a real Windows machine: if toasts don't show,
+  the installer's Start menu shortcut may need that app id too.
+- **Linux**: the desktop's notification service over D-Bus
+  (`notify-rust`, on zbus like the keyring). A click on one goes to its
+  page where the service sends "default" (GNOME, KDE, mako and dunst do).
+
+Closed, the desktop apps hear nothing; the Mac could get APNs pushes too
+(its Developer ID profile grants `aps-environment`), but doesn't yet.

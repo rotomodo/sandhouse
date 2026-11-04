@@ -259,6 +259,8 @@ pub fn Shell() -> Element {
     });
     // A visitor on a page for reading: no rail or switch, just the page.
     let bare = route.is_simple() && me.read().is_none();
+    // The apps' notifications, for whoever's signed in (not a guest).
+    let notified = me.read().as_ref().filter(|me| !me.is_guest).map(|me| me.id);
 
     rsx! {
         RouteTrail {}
@@ -272,7 +274,21 @@ pub fn Shell() -> Element {
         }
         // What "Start a board" opens until your email is confirmed.
         VerifyEmailDialog {}
+        if let Some(id) = notified {
+            Notifications { key: "{id}", me: id }
+        }
     }
+}
+
+#[cfg(feature = "native")]
+use crate::native::notify::Notifications;
+
+/// Notifications outside the window are the apps' (`native::notify`).
+#[cfg(not(feature = "native"))]
+#[component]
+fn Notifications(me: Uuid) -> Element {
+    let _ = me;
+    rsx! {}
 }
 
 /// Wide screens: the corner button, then your boards, then a button to

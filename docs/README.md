@@ -76,6 +76,10 @@ second doc of a new kind shows up.
   - [Native apps](guides/native-apps.md): building and running the
     iOS, macOS, Windows and Linux apps, which server they talk to, how sign-in, forms and
     images work without a browser, and what's left before the App Store.
+  - [Notifications](guides/notifications.md): what the apps tell
+    people outside the window (messages, inbox notices, friend
+    requests), pushes to iOS through APNs and setting that up, and the
+    desktop apps' system notifications.
   - [App Store checklist](guides/app-store.md): everything Apple's review
     and App Store Connect require of the iOS and Mac apps, and where we
     stand on each.

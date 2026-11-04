@@ -77,7 +77,7 @@ A guest is `use_me().is_none()` on a board they're a member of.
 - The overview shows `GuestNote` and "Started by you", and no member
   list.
 - The board's top bar shows **Sign in** (from `AccountLinks`) instead of
-  the faces and the invite link. On phones, `PaneHeader` shows it in
+  the faces, and the overview has no Share. On phones, `PaneHeader` shows it in
   place of Messages and the inbox.
 - Settings shows only General, Appearance and Delete (`Tab::for_guests`).
 - A voice channel offers **Sign in to use voice**.

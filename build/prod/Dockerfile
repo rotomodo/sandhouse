@@ -18,11 +18,13 @@
 #   DATABASE_URL   postgres with pgvector; migrations run on startup
 #   PUBLIC_URL     https://sandhouse.app (also turns on Secure cookies)
 #   COOKIE_KEY     the same on every copy of the app
-#   SMTP_*, MAIL_FROM, GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (optional), APPLE_* (optional)
+#   SMTP_*, MAIL_FROM, GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (optional), APPLE_* (optional),
+#   APNS_KEY_ID / APNS_PRIVATE_KEY (optional; pushes, docs/guides/notifications.md)
 #   PDF_URL        the PDF service below, e.g. http://pdf:8090 (optional)
 #   LATEX_URL      the LaTeX service below, e.g. http://latex:8091 (optional)
-# The worker (command /app/ant-worker) only needs DATABASE_URL, and serves
-# nothing, so turn the healthcheck off for it.
+# The worker (command /app/ant-worker) needs DATABASE_URL, plus APNS_KEY_ID,
+# APNS_PRIVATE_KEY and APPLE_TEAM_ID for pushes (it runs the push job), and
+# serves nothing, so turn the healthcheck off for it.
 # The PDF service (command /app/ant-pdf) needs nothing, listens on 8090
 # (PDF_ADDR), and its healthcheck is `curl -fsS http://127.0.0.1:8090/health`.
 # The LaTeX service (command /app/ant-latex) needs Tectonic and the TeX

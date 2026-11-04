@@ -22,9 +22,8 @@ use crate::{
         icon::{self, Icon},
         open_menu, use_mutation,
     },
-    copy_link, error_text,
+    error_text,
     gateway::use_topic,
-    sleep,
 };
 use models::{
     board::Permission,
@@ -40,8 +39,6 @@ pub use doc::LatexDocPage;
 use doc::TitleField;
 use refs::RefsDialog;
 
-/// How long a row's ⋯ shows a tick after Copy link, in milliseconds.
-const COPIED_MS: u32 = 1_500;
 
 /// `/boards/<id>/s/<space>` for a LaTeX space: its documents.
 #[component]
@@ -151,7 +148,6 @@ fn DocRow(
     let board = ctx.id();
     let id = doc.id;
     let mut renaming = use_signal(|| false);
-    let mut copied = use_signal(|| false);
     // (the title it had, the one typed), while the list still has the first.
     let mut renamed = use_signal(|| None::<(String, String)>);
     let title = match &*renamed.read() {
@@ -180,17 +176,6 @@ fn DocRow(
                     renamed.set(None);
                     errors.fail(format!("Couldn't rename it: {}", error_text(&err)));
                 }
-            }
-        });
-    };
-    let on_copy = move |_| {
-        spawn(async move {
-            if copy_link(&Route::LatexDocPage { id: board, doc: id }).await {
-                copied.set(true);
-                sleep(COPIED_MS).await;
-                copied.set(false);
-            } else {
-                errors.fail("Couldn't copy the link; copy it from the address bar instead");
             }
         });
     };
@@ -234,17 +219,13 @@ fn DocRow(
                     span { class: "page-actions",
                         Dropdown {
                             id: format!("latex-row-{id}"),
-                            class: if copied() { "page-action page-action-done" } else { "page-action" },
-                            label: if copied() { "Link copied".to_owned() } else { format!("Rename and more: {title}") },
+                            class: "page-action",
+                            label: format!("Rename and more: {title}"),
                             align_end: true,
-                            trigger: rsx! { Icon { paths: if copied() { icon::CHECK } else { icon::DOTS }, size: 16 } },
+                            trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
                             DropdownAction { onclick: move |_| renaming.set(true),
                                 Icon { paths: icon::PENCIL, size: 16 }
                                 span { class: "dropdown-item-text", "Rename" }
-                            }
-                            DropdownAction { onclick: on_copy,
-                                Icon { paths: icon::LINK, size: 16 }
-                                span { class: "dropdown-item-text", "Copy link" }
                             }
                             if can_delete {
                                 DropdownSeparator {}

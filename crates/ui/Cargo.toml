@@ -16,10 +16,10 @@ web = ["dioxus/web", "dep:gloo-timers"]
 # browser, real status codes for missing pages.
 server = ["dioxus/server", "api/server", "dep:serde_json"]
 # The native apps: timers, the session token in the OS's credential store
-# (each platform only gets its own; see the target tables below), Sign in
-# with Apple's sheet on iOS (native::apple), whose nonce is made and
-# hashed like Google's PKCE secret, and the data folder, where what's kept
-# on the device lives (ui::stored).
+# (each platform only gets its own; see the target tables below), Apple's
+# APIs (the share sheet, notifications, and Sign in with Apple's sheet on
+# iOS, whose nonce is made and hashed like Google's PKCE secret), and the
+# data folder, where what's kept on the device lives (ui::stored).
 native = [
     "dep:tokio",
     "dep:dirs",
@@ -31,15 +31,21 @@ native = [
     "dep:objc2",
     "dep:objc2-foundation",
     "dep:objc2-authentication-services",
+    "dep:objc2-core-foundation",
+    "dep:objc2-user-notifications",
+    "dep:objc2-ui-kit",
+    "dep:objc2-app-kit",
+    "dep:block2",
     "dep:keyring-core",
     "dep:windows-native-keyring-store",
     "dep:zbus-secret-service-keyring-store",
 ]
 mobile = ["dioxus/mobile", "native"]
 # Plus where the window was, kept in a file (native::window); Google sign-in
-# through the system's browser (native::google); updating itself
-# (native::update); and on Linux, the window's own title bar
-# (native::chrome).
+# through the system's browser (native::browser_sign_in); updating itself
+# (native::update); system notifications on Windows and Linux
+# (native::notify; Apple's are in `native`); and on Linux, the window's own
+# title bar (native::chrome).
 desktop = [
     "dioxus/desktop",
     "native",
@@ -47,6 +53,9 @@ desktop = [
     "dep:webbrowser",
     "dep:cargo-packager-updater",
     "dep:gtk",
+    "dep:tauri-winrt-notification",
+    "dep:windows-registry",
+    "dep:notify-rust",
 ]
 
 [dependencies]
@@ -78,21 +87,33 @@ base64 = { workspace = true, optional = true }
 # The session token's store, per platform (see native::credentials).
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 security-framework = { workspace = true, optional = true }
-
-# Apple's Sign in with Apple sheet, iOS only (native::apple).
-[target.'cfg(target_os = "ios")'.dependencies]
+# Apple's APIs: the share sheet (native::share) and notifications
+# (native::notify) on both, Sign in with Apple's sheet on iOS
+# (native::apple).
 objc2 = { workspace = true, optional = true }
 objc2-foundation = { workspace = true, optional = true }
+objc2-core-foundation = { workspace = true, optional = true }
+objc2-user-notifications = { workspace = true, optional = true }
+block2 = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "ios")'.dependencies]
 objc2-authentication-services = { workspace = true, optional = true }
+objc2-ui-kit = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { workspace = true, optional = true }
 
 [target.'cfg(not(any(target_os = "macos", target_os = "ios")))'.dependencies]
 keyring-core = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = { workspace = true, optional = true }
+tauri-winrt-notification = { workspace = true, optional = true }
+windows-registry = { workspace = true, optional = true }
 
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 zbus-secret-service-keyring-store = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { workspace = true, optional = true }
+notify-rust = { workspace = true, optional = true }

@@ -4,6 +4,7 @@
 use sqlx::{PgExecutor, PgPool, types::Uuid};
 
 use models::{
+    conversation::InboxCounts,
     inbox::{BUSY_CHANNEL, BusyChannel, MeetingNotice, Notice, NoticeKind},
     user::PublicUser,
 };
@@ -190,6 +191,17 @@ pub async fn busy_channels(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<BusyChan
     )
     .fetch_all(db)
     .await
+}
+
+/// Everything waiting for `user`, as the top bar's dots count it: unread
+/// conversations, message and friend requests, and for the inbox, unread
+/// notices and busy channels. Its total is the app icon's badge
+/// (`push`).
+pub async fn counts(db: &PgPool, user: Uuid) -> sqlx::Result<InboxCounts> {
+    let mut counts = super::conversations::counts(db, user).await?;
+    counts.friend_requests = super::friends::incoming_count(db, user).await?;
+    counts.inbox = unread(db, user).await? + busy_channels(db, user).await?.len() as i64;
+    Ok(counts)
 }
 
 /// How many unread notices `user` has.

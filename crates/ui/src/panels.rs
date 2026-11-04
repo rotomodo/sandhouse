@@ -95,6 +95,12 @@ pub(crate) fn provide_panels(counts: Option<InboxCounts>, me: Option<Uuid>) -> P
             }
         }
     });
+    // The apps' icon shows the same total (on Apple platforms).
+    #[cfg(feature = "native")]
+    use_effect(move || {
+        let total = (panels.counts)().map_or(0, |counts| counts.inbox + counts.messages());
+        crate::native::notify::set_badge(total);
+    });
     panels
 }
 

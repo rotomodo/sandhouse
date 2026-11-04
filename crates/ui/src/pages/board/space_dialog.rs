@@ -28,8 +28,9 @@ use crate::{
         Dropdown, DropdownAction, DropdownItem, DropdownSeparator, EmojiPicker, ErrorLine, PopoverDialog, capitalized,
         icon::{self, Icon},
         popover,
+        share::{Shared, share},
     },
-    copy_link, error_text, keyed,
+    error_text, keyed,
     shell::use_me,
 };
 
@@ -349,10 +350,12 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
     let settings = space.clone();
     let icon_of = space.clone();
     let current = space.visibility();
-    let on_copy = move |_| {
+    let shared_title = space.title.clone();
+    let on_share = move |_| {
+        let title = shared_title.clone();
         spawn(async move {
-            if !copy_link(&Route::PublicWiki { space: id }).await {
-                onerror.call("Couldn't copy the link; open the space's settings to see it".to_owned());
+            if share(&Route::PublicWiki { space: id }, &title, None).await == Shared::Failed {
+                onerror.call("Couldn't share the link; open the space's settings to see it".to_owned());
             }
         });
     };
@@ -447,9 +450,9 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
                 }
             }
             if space.is_public {
-                DropdownAction { onclick: on_copy,
-                    Icon { paths: icon::LINK, size: 16 }
-                    span { class: "dropdown-item-text", "Copy public link" }
+                DropdownAction { onclick: on_share,
+                    Icon { paths: icon::SHARE, size: 16 }
+                    span { class: "dropdown-item-text", "Share public link" }
                 }
             }
             if can_delete {

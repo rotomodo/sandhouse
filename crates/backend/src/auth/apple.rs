@@ -246,7 +246,7 @@ async fn check(response: reqwest::Response) -> Result<reqwest::Response, Error> 
 /// The `.p8` file's contents. Env files hold one line per value, so this
 /// also takes the PEM with its line breaks written as `\n`, or only the
 /// base64 between the BEGIN and END lines.
-fn key_pem(raw: &str) -> String {
+pub(crate) fn key_pem(raw: &str) -> String {
     let raw = raw.trim().replace("\\n", "\n");
     if raw.contains("-----BEGIN") {
         return raw;

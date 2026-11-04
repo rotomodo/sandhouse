@@ -26,7 +26,7 @@ use crate::{
         icon::{self, Icon},
         open_menu, use_mutation,
     },
-    copy_link, error_text, keyed, sleep,
+    error_text, keyed,
 };
 
 mod canvas;
@@ -36,8 +36,6 @@ pub(crate) use canvas::DiagramThumb;
 pub(crate) use editor::{DiagramCanvas, DiagramState, use_diagram_state};
 use editor::DiagramEditor;
 
-/// How long the ⋯ shows a tick after Copy link, in milliseconds.
-const COPIED_MS: u32 = 1_500;
 
 /// `/boards/<id>/s/<space>` for a diagram space: its diagrams.
 #[component]
@@ -206,7 +204,6 @@ fn DiagramMenu(
     let ctx = use_board();
     let can_edit = ctx.can_in(space, Permission::Edit) && !trashed && ctx.space(space).is_some();
     let can_delete = ctx.can_in(space, Permission::Delete) && !trashed;
-    let mut copied = use_signal(|| false);
 
     let on_duplicate = move |_| {
         menu.run_as("duplicate it", api::diagrams::duplicate_diagram(board, diagram), move |copy| {
@@ -218,17 +215,6 @@ fn DiagramMenu(
         menu.run_as("move it to the trash", api::diagrams::trash_diagram(board, diagram), move |()| {
             ctx.refresh_nav();
             on_trashed.call(());
-        });
-    };
-    let on_copy = move |_| {
-        spawn(async move {
-            if copy_link(&Route::DiagramPage { id: board, diagram }).await {
-                copied.set(true);
-                sleep(COPIED_MS).await;
-                copied.set(false);
-            } else {
-                menu.fail("Couldn't copy the link; copy it from the address bar instead");
-            }
         });
     };
     let download_name = title.clone();
@@ -245,10 +231,10 @@ fn DiagramMenu(
     rsx! {
         Dropdown {
             id: menu_id(place, diagram),
-            class: if copied() { "page-action page-action-done" } else { "page-action" },
-            label: if copied() { "Link copied".to_owned() } else { format!("Rename, duplicate and more: {title}") },
+            class: "page-action",
+            label: format!("Rename, duplicate and more: {title}"),
             align_end: true,
-            trigger: rsx! { Icon { paths: if copied() { icon::CHECK } else { icon::DOTS }, size: 16 } },
+            trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
             if can_edit {
                 DropdownAction { onclick: move |_| on_rename.call(()),
                     Icon { paths: icon::PENCIL, size: 16 }
@@ -264,10 +250,6 @@ fn DiagramMenu(
                     Icon { paths: icon::DOWNLOAD, size: 16 }
                     span { class: "dropdown-item-text", "Download as SVG" }
                 }
-            }
-            DropdownAction { onclick: on_copy,
-                Icon { paths: icon::LINK, size: 16 }
-                span { class: "dropdown-item-text", "Copy link" }
             }
             if can_delete {
                 DropdownSeparator {}

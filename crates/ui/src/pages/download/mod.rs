@@ -445,13 +445,15 @@ fn Steps(package: Package) -> Element {
     match package {
         Package::Windows => rsx! {
             p { class: "download-then", "Open the installer, and SandHouse is in your Start menu." }
+            // Signed, but a new certificate has to earn SmartScreen's trust
+            // over many downloads, so the warning can still show for a
+            // while (docs/guides/native-apps.md, "Signing the Windows app").
             p { class: "download-note",
-                "If Windows says it protected your PC, choose "
+                "The installer is signed. If Windows still says it protected your PC, choose "
                 strong { "More info" }
-                ", then "
+                ", check the publisher, then "
                 strong { "Run anyway" }
-                ". That goes away once our code signing certificate is in place. "
-                "The .msi is for managed installs."
+                ". The .msi is for managed installs."
             }
         },
         Package::Deb => rsx! {

@@ -27,6 +27,8 @@ image.workspace = true
 lettre.workspace = true
 jsonwebtoken.workspace = true
 openidconnect.workspace = true
+# APNs only speaks HTTP/2 (push::Apns); the same reqwest openidconnect uses.
+reqwest = { workspace = true, features = ["http2"] }
 ort.workspace = true
 pgvector.workspace = true
 rand.workspace = true

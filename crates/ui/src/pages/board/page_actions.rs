@@ -21,11 +21,9 @@ use crate::{
         Dropdown, DropdownAction, DropdownSeparator,
         icon::{self, Icon},
     },
-    copy_link, error_text, sleep,
+    error_text,
 };
 
-/// How long the ⋯ shows a tick after Copy link, in milliseconds.
-const COPIED_MS: u32 = 1_500;
 
 /// The + and ⋯ for `page`. `place` tells this list's menus from another's
 /// on the same screen (the side panel and the pages list both show a
@@ -44,7 +42,6 @@ pub(super) fn PageActions(
         Route::PageView { page, .. } | Route::WikiReader { page, .. } => Some(page),
         _ => None,
     };
-    let mut copied = use_signal(|| false);
     let can_delete = ctx.can_in(page.space_id, Permission::Delete);
     // A wiki's page that isn't its home yet, for those who change the
     // wiki's settings.
@@ -68,18 +65,6 @@ pub(super) fn PageActions(
         spawn(async move {
             if let Err(err) = duplicate(ctx, id).await {
                 onerror.call(format!("Couldn't duplicate it: {err}"));
-            }
-        });
-    };
-    let on_copy = move |_| {
-        spawn(async move {
-            let link = Route::PageView { id: ctx.id(), page: id };
-            if copy_link(&link).await {
-                copied.set(true);
-                sleep(COPIED_MS).await;
-                copied.set(false);
-            } else {
-                onerror.call("Couldn't copy the link; copy it from the address bar instead".to_owned());
             }
         });
     };
@@ -111,10 +96,10 @@ pub(super) fn PageActions(
         span { class: "page-actions",
             Dropdown {
                 id: menu_id(place, id),
-                class: if copied() { "page-action page-action-done" } else { "page-action" },
-                label: if copied() { "Link copied".to_owned() } else { format!("Rename, duplicate and more: {title}") },
+                class: "page-action",
+                label: format!("Rename, duplicate and more: {title}"),
                 trigger: rsx! {
-                    Icon { paths: if copied() { icon::CHECK } else { icon::DOTS }, size: 16 }
+                    Icon { paths: icon::DOTS, size: 16 }
                 },
                 DropdownAction { onclick: move |_| on_rename.call(()),
                     Icon { paths: icon::PENCIL, size: 16 }
@@ -123,10 +108,6 @@ pub(super) fn PageActions(
                 DropdownAction { onclick: on_duplicate,
                     Icon { paths: icon::COPY, size: 16 }
                     span { class: "dropdown-item-text", "Duplicate" }
-                }
-                DropdownAction { onclick: on_copy,
-                    Icon { paths: icon::LINK, size: 16 }
-                    span { class: "dropdown-item-text", "Copy link" }
                 }
                 DropdownSeparator {}
                 DropdownAction { onclick: move |_| templates::open(ctx, space, Some(id)),

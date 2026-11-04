@@ -31,6 +31,8 @@
 //!   sign in with.
 //! - **Sign in with Apple on iOS** (`apple`): Apple's own sheet, which
 //!   Apple doesn't allow in the Mac app (a Developer ID app).
+//! - **The home screen icon** (`app_icon`, iOS only): people can switch to
+//!   another of the brand's colors in Preferences.
 //! - **The title bar** (`chrome`, Linux only): the window has no title bar of
 //!   its own; the app's top bar moves it, and its corner has the buttons.
 
@@ -52,11 +54,15 @@ use crate::Route;
 
 #[cfg(target_os = "ios")]
 pub mod apple;
+pub mod app_icon;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 pub mod chrome;
 #[cfg(feature = "desktop")]
 pub mod browser_sign_in;
 mod gate;
+pub mod notify;
+#[cfg(any(target_os = "ios", all(feature = "desktop", target_os = "macos")))]
+pub mod share;
 #[cfg(feature = "desktop")]
 mod update;
 #[cfg(feature = "desktop")]

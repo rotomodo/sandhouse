@@ -1,28 +1,21 @@
 //! What a board puts in the top bar for its members (`BoardBar`), in place
-//! of search and Post: the faces of who else has it open, and a link to
-//! share it. A guest (not signed in, on a board they started) gets
-//! neither: the bar's Sign in is their way to share it.
+//! of search and Post: the faces of who else has it open. Sharing the board
+//! is on its overview (`overview::BoardView`). A guest (not signed in, on a
+//! board they started) gets none: the bar's Sign in is their way to keep
+//! it.
 
 use dioxus::prelude::*;
 
 use crate::{
     Route,
-    components::{
-        Avatar, BoardBar,
-        icon::{self, Icon},
-    },
-    copy_link,
+    components::{Avatar, BoardBar},
     shell::use_me,
-    sleep,
 };
 
 use super::use_board;
 
 /// Faces shown before the rest fold into "+N".
 const MAX_FACES: usize = 4;
-
-/// How long "Copied" shows, in milliseconds.
-const COPIED_MS: u32 = 2_000;
 
 #[component]
 pub(super) fn BoardTopBar() -> Element {
@@ -32,7 +25,6 @@ pub(super) fn BoardTopBar() -> Element {
     rsx! {
         BoardBar {
             ActivePeople {}
-            InviteLink {}
         }
     }
 }
@@ -71,50 +63,6 @@ fn ActivePeople() -> Element {
             if extra > 0 {
                 span { class: "board-active-more", title: "{label}", "+{extra}" }
             }
-        }
-    }
-}
-
-/// Where the copy button stands.
-#[derive(Clone, Copy, PartialEq)]
-enum CopyState {
-    Idle,
-    Copied,
-    Failed,
-}
-
-/// Copies the board's link, to send to someone you'd like on it: it opens
-/// on the board's overview, where they can ask to join.
-#[component]
-fn InviteLink() -> Element {
-    let ctx = use_board();
-    let mut state = use_signal(|| CopyState::Idle);
-    let board = Route::BoardPage { id: ctx.id() };
-
-    let copy = move |_| {
-        let board = board.clone();
-        spawn(async move {
-            let copied = copy_link(&board).await;
-            state.set(if copied { CopyState::Copied } else { CopyState::Failed });
-            sleep(COPIED_MS).await;
-            state.set(CopyState::Idle);
-        });
-    };
-
-    let (label, paths) = match state() {
-        CopyState::Idle => ("Copy invite link", icon::LINK),
-        CopyState::Copied => ("Link copied", icon::CHECK),
-        CopyState::Failed => ("Couldn't copy the link; copy it from the address bar instead", icon::LINK),
-    };
-
-    rsx! {
-        button {
-            class: if state() == CopyState::Copied { "nav-icon nav-icon-done" } else { "nav-icon" },
-            r#type: "button",
-            title: label,
-            "aria-label": label,
-            onclick: copy,
-            Icon { paths }
         }
     }
 }

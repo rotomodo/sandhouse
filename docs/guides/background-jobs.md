@@ -15,6 +15,7 @@ both the app (jobs on) and a `worker` container, so either alone works.
 | Job | How often | Runs in |
 |---|---|---|
 | Embedding posts, people and boards (`embed::worker`) | As jobs are queued | Every process taking part, side by side |
+| Pushes to phones ([Notifications](notifications.md)) | As messages and notices arrive, and every 30 s | One process at a time |
 | Meeting reminders; folding pages' and LaTeX files' edit logs | Every minute | One process at a time |
 | The embedding queue's sweep | Every 5 minutes | One process at a time |
 | Channel files never sent, and deleting gone ones from R2 ([Files in channels](file-storage.md#clearing-out)) | Every 10 minutes | One process at a time |

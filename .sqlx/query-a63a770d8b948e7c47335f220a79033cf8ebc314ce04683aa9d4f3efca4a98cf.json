@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO push_devices (token, user_id, session_hash, sandbox) VALUES ($1, $2, $3, $4)\n         ON CONFLICT (token) DO UPDATE\n             SET user_id = EXCLUDED.user_id, session_hash = EXCLUDED.session_hash,\n                 sandbox = EXCLUDED.sandbox, created_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Bytea",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a63a770d8b948e7c47335f220a79033cf8ebc314ce04683aa9d4f3efca4a98cf"
+}

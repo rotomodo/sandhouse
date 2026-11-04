@@ -88,6 +88,52 @@
   .theme-options { grid-template-columns: 1fr; }
 }
 
+/* The iOS app's icon picker (Preferences): the theme cards' look, each
+   with the icon in its colors, the ant masked as in brand.css. */
+.app-icon-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.app-icon-options legend { padding: 0; margin: 0 0 8px; }
+.app-icon-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+}
+.app-icon-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.app-icon-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.app-icon-option input { position: absolute; opacity: 0; pointer-events: none; }
+.app-icon-preview {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.app-icon-ant {
+  width: 70%;
+  height: 70%;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
 .account-danger { border-color: var(--down); }
 .account-danger h2 { color: var(--down); }
 

@@ -95,11 +95,7 @@ pub async fn inbox_counts() -> Result<Option<InboxCounts>, HttpError> {
     let Some(user) = user.0 else {
         return Ok(None);
     };
-    let mut counts = db::conversations::counts(&state.db, user.id).await.or_internal()?;
-    counts.friend_requests = db::friends::incoming_count(&state.db, user.id).await.or_internal()?;
-    let busy = db::inbox::busy_channels(&state.db, user.id).await.or_internal()?;
-    counts.inbox = db::inbox::unread(&state.db, user.id).await.or_internal()? + busy.len() as i64;
-    Ok(Some(counts))
+    Ok(Some(db::inbox::counts(&state.db, user.id).await.or_internal()?))
 }
 
 /// Marks everything in the conversation read, for the unread counts.

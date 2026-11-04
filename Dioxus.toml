@@ -8,7 +8,7 @@ identifier = "app.sandhouse"
 publisher = "SandHouse"
 category = "SocialNetworking"
 short_description = "Go after a big goal together."
-# The Windows, Linux and macOS app icon (not iOS's): rendered from
+# The Windows, Linux and macOS app icon (iOS's is build/ios/icon.sh): rendered from
 # build/icons/icon.svg by build/icons/render.sh. Windows' .ico is under
 # [bundle.windows]: in this list, the .rpm would get two 256px icons.
 icon = [
@@ -74,6 +74,11 @@ icon_path = "build/icons/icon.ico"
 # Windows 10). The bootstrapper keeps the setup .exe small, downloading
 # the runtime only where it's missing.
 webview_install_mode = { EmbedBootstrapper = { silent = true } }
+# Each installer dx makes (the .msi and the NSIS setup .exe; not the app's
+# .exe inside them, which dx 0.7.10 has no hook for) goes through
+# build/windows/sign.ps1, which signs it with Azure Artifact Signing when the
+# release workflow has set that up, and leaves it alone elsewhere.
+sign_command = { cmd = "powershell", args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build/windows/sign.ps1", "%1"] }
 
 [bundle.windows.nsis]
 installer_icon = "build/icons/icon.ico"

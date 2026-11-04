@@ -232,6 +232,8 @@ Environment (`build/dev/env/.env.example` explains each one):
 | `ADMIN_EMAIL_DOMAIN` | No | Verified accounts at this domain become admins; see [admin.md](admin.md) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google sign-in | Off without them |
 | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | For Sign in with Apple in the apps: `app.sandhouse`, the team, and the `.p8` key (one line, `\n` for its breaks, or only its base64) | Off without them |
+| `APPLE_SERVICES_ID` | For Sign in with Apple in the Mac app | The Services ID its browser sign-in goes through (`app.sandhouse.signin`); see [native-apps.md](native-apps.md#apple-in-the-mac-app-the-browser) |
+| `APNS_KEY_ID`, `APNS_PRIVATE_KEY` | For pushes to the iOS app | The APNs key's id and `.p8` (written like `APPLE_PRIVATE_KEY`), with `APPLE_TEAM_ID`; on the worker, which runs the push job. See [notifications.md](notifications.md) |
 | `VOICE_STUN_URLS` | No | STUN servers for voice calls, comma-separated. Default Google's `stun:stun.l.google.com:19302`; empty for none |
 | `VOICE_TURN_URLS`, `VOICE_TURN_USERNAME`, `VOICE_TURN_PASSWORD` | No | A TURN relay (coturn, say) for calls between browsers that can't reach each other directly; see [voice.md](voice.md) |
 | `RUST_LOG` | No | Default `info` |

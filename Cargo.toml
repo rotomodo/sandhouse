@@ -158,7 +158,68 @@ cargo-packager-updater = "0.2.3"
 # sheet, through AuthenticationServices. objc2 is already in the tree
 # through tao and wry.
 objc2 = "0.6.5"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSError", "NSObject", "NSString"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSBundle",
+    "NSData",
+    "NSDictionary",
+    "NSError",
+    "NSGeometry",
+    "NSObject",
+    "NSString",
+    "NSURL",
+    "NSValue",
+] }
+# Sharing (components::share) and notifications (native::notify) on Apple
+# platforms: UIKit's share sheet on iOS, AppKit's share menu on the Mac,
+# and UserNotifications on both. All already in the tree through tao and
+# wry; block2 is the completion handlers' blocks.
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-core-foundation",
+    "UIActivity",
+    "UIActivityViewController",
+    "UIApplication",
+    "UIPopoverPresentationController",
+    "UIPresentationController",
+    "UIResponder",
+    "UIView",
+    "UIViewController",
+    "UIWindow",
+] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
+    "NSApplication",
+    "NSDockTile",
+    "NSResponder",
+    "NSSharingService",
+    "NSView",
+    "NSWindow",
+] }
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "UNNotification",
+    "UNNotificationContent",
+    "UNNotificationRequest",
+    "UNNotificationResponse",
+    "UNNotificationSettings",
+    "UNNotificationSound",
+    "UNNotificationTrigger",
+    "UNUserNotificationCenter",
+] }
+block2 = "0.6.2"
+# The desktop apps' notifications on Windows and Linux (native::notify):
+# WinRT toasts (0.7, on the windows crate the tree already has) under an
+# app id registered in the user's registry, and the desktop's notification
+# service over zbus, as the keyring talks to the Secret Service.
+tauri-winrt-notification = "0.7.2"
+windows-registry = "0.5.3"
+notify-rust = { version = "4.18.2", default-features = false, features = ["z"] }
 objc2-authentication-services = { version = "0.3.2", default-features = false, features = [
     "std",
     "ASAuthorization",
@@ -232,8 +293,9 @@ time = "0.3.55"
 # The PDF service only (crates/pdf, its own binary and container, so none
 # of this is in the app's): Typst lays out and writes the PDF, with its
 # bundled fonts; reqwest fetches the pictures pages link to (the version
-# openidconnect and dioxus already pull in); imagesize checks a picture's
-# size before Typst decodes it.
+# openidconnect and dioxus already pull in; the backend's pushes use it
+# too, over HTTP/2); imagesize checks a picture's size before Typst
+# decodes it.
 typst = "0.14.2"
 typst-pdf = "0.14.2"
 typst-assets = { version = "0.14.2", features = ["fonts"] }

@@ -232,11 +232,8 @@ pub const PERSON: &[&str] = &["M10 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "M4.5 16.5c
 
 pub const CLOSE: &[&str] = &["M5.5 5.5l9 9", "M14.5 5.5l-9 9"];
 
-/// Two chain links: copy a link.
-pub const LINK: &[&str] = &[
-    "M8.33 10.83a4.17 4.17 0 0 0 6.28.45l2.5-2.5a4.17 4.17 0 0 0-5.89-5.89l-1.43 1.43",
-    "M11.67 9.17a4.17 4.17 0 0 0-6.28-.45l-2.5 2.5a4.17 4.17 0 0 0 5.89 5.89l1.42-1.42",
-];
+/// Share: a box with an arrow out of its top, as iOS and macOS draw it.
+pub const SHARE: &[&str] = &["M10 2.5v10", "M6.5 6 10 2.5 13.5 6", "M7 8.5H5.5a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1H13"];
 
 /// A tick: done, copied.
 pub const CHECK: &[&str] = &["M4.5 10.5 8 14l7.5-8"];

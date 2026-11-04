@@ -8,6 +8,7 @@
 # dx builds and bundles the app; this adds what dx 0.7.10 can't:
 # - the privacy manifest (PrivacyInfo.xcprivacy, next to this script),
 #   which has to sit at the app's top level;
+# - the app icons, compiled from Assets.xcassets (see icon.sh);
 # - a launch screen: dx's Info.plist names a LaunchScreen storyboard it
 #   never makes, which shows black, so this uses an empty UILaunchScreen
 #   (the system background) instead;
@@ -105,6 +106,23 @@ buddy "Delete :UILaunchStoryboardName" 2> /dev/null || true
 buddy "Delete :UILaunchScreen" 2> /dev/null || true
 buddy "Add :UILaunchScreen dict"
 cp "$root/build/ios/PrivacyInfo.xcprivacy" "$app/PrivacyInfo.xcprivacy"
+# The app icons: actool makes Assets.car and the small PNGs from the 1024px
+# images (rendered by build/ios/icon.sh), and names them in a partial
+# Info.plist (CFBundleIcons, with the alternates people can switch to) that
+# goes into ours.
+alternates=()
+for set in "$root"/build/ios/Assets.xcassets/AppIcon-*.appiconset; do
+    alternates+=(--alternate-app-icon "$(basename "$set" .appiconset)")
+done
+xcrun actool "$root/build/ios/Assets.xcassets" --compile "$app" \
+    --platform iphoneos --target-device iphone \
+    --minimum-deployment-target "$minimum" --app-icon AppIcon "${alternates[@]}" \
+    --output-partial-info-plist "$work/assets.plist" \
+    --errors --warnings --output-format human-readable-text
+buddy "Delete :CFBundleIcons" 2> /dev/null || true
+buddy "Delete :CFBundleIcons~ipad" 2> /dev/null || true
+buddy "Delete :CFBundleIconName" 2> /dev/null || true
+buddy "Merge $work/assets.plist"
 cp "$profile" "$app/embedded.mobileprovision"
 rm -rf "$app/_CodeSignature"
 

@@ -22,6 +22,7 @@ pub mod mcp;
 pub mod oauth;
 pub mod pdf;
 pub mod presenting;
+pub mod push;
 pub mod routes;
 pub mod space_order;
 pub mod state;

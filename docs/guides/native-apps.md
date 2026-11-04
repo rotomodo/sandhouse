@@ -112,11 +112,8 @@ its newer `[linux]` / `[windows]` sections yet):
   checking first, so it's silent; otherwise it shows "already installed"
   as an error on nearly every machine. The `.msi` doesn't install
   WebView2 at all.
-- **Signing**: the Windows installers aren't signed yet, so Windows says
-  "Unknown publisher" and SmartScreen warns. dx signs both installers
-  (not the app's `.exe` inside) once `[bundle.windows]` has a
-  `certificate_thumbprint` (signtool, on the Windows runner) or a
-  `sign_command` (any tool, `%1` for the file).
+- **Signing**: both installers, with Azure Artifact Signing; see
+  [Signing the Windows app](#signing-the-windows-app).
 
 ### Releasing
 
@@ -149,9 +146,54 @@ token with "Contents: read and write" on sandhouse-releases only, and the
 release key (see [Updating itself](#updating-itself)): a tagged release
 stops without it.
 
-Not done yet: code signing on Windows (SmartScreen warns until then; the
-page says how to get past it), an Intel Mac build, Flathub, the AUR, and
-an ARM Linux build.
+Not done yet: an Intel Mac build, Flathub, the AUR, and an ARM Linux
+build.
+
+### Signing the Windows app
+
+Both installers (the NSIS setup `.exe` and the `.msi`) are signed with
+Azure Artifact Signing, so Windows names the publisher instead of
+"Unknown publisher". dx runs `[bundle.windows] sign_command` on each
+installer it makes, which is `build/windows/sign.ps1`: signtool with
+Microsoft's plugin (the `Microsoft.ArtifactSigning.Client` NuGet package's
+`Azure.CodeSigning.Dlib.dll`, on .NET 10), a `metadata.json` naming the
+account, and Microsoft's timestamp (the certificates last three days; the
+timestamp keeps the signature good after). Without its variables the
+script leaves the file unsigned, so a local `dx bundle --windows` still
+works; a tagged release fails instead.
+
+The app's own `.exe` inside isn't signed: dx 0.7.10 only signs what it
+bundles, and copies the `.exe` in fresh on every build. Windows only checks
+the installer people download (and the one the app updates itself with).
+
+SmartScreen still warns about a signed installer until the certificate
+has built up reputation over many downloads, so `/download` keeps its
+"More info → Run anyway" note.
+
+The workflow's `windows` job logs in to Azure without a password: GitHub
+gives the job an OIDC token, which Azure accepts because the app
+registration has a federated credential for this repo's `release`
+environment. Set up once:
+
+1. **Azure**: an Artifact Signing account (`sandhouse-artifacts`, East US,
+   so `https://eus.codesigning.azure.net`), a validated identity, and a
+   Public Trust certificate profile (`rotomodo-public-signing`).
+2. **Azure**: an app registration with a federated credential: GitHub
+   Actions, organization `Rotomodo`, repository `sandhouse`, entity
+   **Environment**, name `release` (subject
+   `repo:Rotomodo/sandhouse:environment:release`).
+3. **Azure**: on the signing account's Access control (IAM), the role
+   **Artifact Signing Certificate Profile Signer** for that app
+   registration.
+4. **GitHub**: an environment named `release`
+   (`gh api -X PUT repos/Rotomodo/sandhouse/environments/release`) with
+   the secrets `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` (the app
+   registration's overview) and `AZURE_SUBSCRIPTION_ID` (the signing
+   account's): `gh secret set AZURE_CLIENT_ID --env release`, and so on.
+
+The account, profile and endpoint are in the job's `env`. A `403` while
+signing usually means the endpoint's region doesn't match the account's,
+or the role isn't assigned.
 
 ### The Mac release
 
@@ -353,7 +395,9 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   them from the server, signed in.
 - **After signing in or out**, everything under `ui::Session` is rebuilt,
   so every page loads again as the new user.
-- **"Copy link"** copies the website's address for the page.
+- **Share** (`components::share`) shares the website's address for the
+  page: the system's share sheet on iOS, its share menu on the Mac
+  (`native::share`), the Web Share API or the clipboard elsewhere.
 - **Checking the server first** (`gate`): see
   [Versions and updates](#versions-and-updates).
 - **The window** (desktop, `window`): opens where it was left, kept in
@@ -575,8 +619,8 @@ Everything App Review needs, ticked off as it lands, is in the
 
 - Google sign-in on iOS (above). Sign in with Apple in the iOS app,
   tried on a device or simulator.
-- **Notifications.** Messages and mentions as the OS's notifications,
-  and an unread count on the dock / taskbar icon; push notifications on
-  the phone (which need the server to keep device tokens and send them).
+- **Notifications** are built ([Notifications](notifications.md)); still
+  to try: pushes on a device (with APNs set up), and toasts on Windows.
+  The taskbar has no count on Windows or Linux.
 - Signing in to another app from SandHouse (the OAuth consent page)
   isn't handled yet.
