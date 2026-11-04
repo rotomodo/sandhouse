@@ -9,7 +9,8 @@
 // there gives every column back its own width).
 //
 // A cell's text is its inline Markdown, shown rendered (by the app) until
-// it's clicked into. A cell that's just `[ ]` or `[x]` is a checkbox.
+// it's clicked into; a link in it follows on a click, as anywhere in the
+// editor (links.js). A cell that's just `[ ]` or `[x]` is a checkbox.
 // Shift+Enter breaks the line in a cell: `<br>` in the Markdown, a real
 // break in the box being typed in (`toBox`, `fromBox`).
 //
@@ -20,6 +21,7 @@
 import { WidgetType } from "@codemirror/view";
 import { undo, redo } from "@codemirror/commands";
 import { cellTarget, toBox, fromBox } from "./menu.js";
+import { followRendered } from "./links.js";
 
 // --------------------------------------------------------------- reading
 
@@ -494,6 +496,9 @@ function wireCell(wrap, el) {
   el.addEventListener("mousedown", (e) => {
     if (e.target.closest("button, input, .cm-md-grid-resize")) return;
     const box = el._box;
+    // A link in a cell showing rendered follows as one in the text does
+    // (links.js); being typed in, the cell shows Markdown, with none.
+    if (box && document.activeElement !== box && followRendered(e, wrap._grid.store)) return;
     if (box && document.activeElement !== box) {
       e.preventDefault();
       focusBox(el, e.clientX, e.clientY);

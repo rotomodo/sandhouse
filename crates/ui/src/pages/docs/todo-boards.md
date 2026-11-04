@@ -14,8 +14,26 @@ Click an item to open it. Write the **Description** in Markdown, the same way as
 - **Priority**: Urgent, High, Medium, Low or No priority.
 - **Assignee**: someone on the board, or **No one**.
 - **Due date**: late items show **Overdue**.
+- **Cycle**: the cycle (sprint) it's planned for, or **No cycle**. See [Cycles](#cycles).
 
 It also shows who created it and when it was last updated.
+
+## Sub-items
+
+Break a work item into steps under **Sub-items**, below its description. Type in **Add a sub-item** and press Enter; keep typing to add the next.
+
+- Tick a sub-item's box when it's done. The bar fills as they're ticked, and the item's row or card on the todo board shows how many are done, like **2/5**.
+- Click a sub-item's title to rename it, and drag it up or down to reorder.
+- Its **⋯** menu can **Move to another work item…** (on any todo board on this board), **Make it a work item** of its own, or **Delete** it.
+
+## Cycles
+
+A cycle is a stretch of time, like a two-week sprint, and the work items planned for it.
+
+- To add one, open the **All items** menu at the top of a todo board and choose **Add a cycle…** (later, **Manage cycles…**). Give it a name and start and end dates. Each todo board has its own cycles.
+- To plan an item into a cycle, use its **Cycle** menu on its row, card or page.
+- Choose a cycle in the **All items** menu to see just its items, with its dates, how many are done and the days left. Items you add while a cycle is shown go into it. **Not in a cycle** shows what's left to plan.
+- Deleting a cycle keeps its items; they're just no longer in a cycle.
 
 ## List or kanban
 

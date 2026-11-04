@@ -16,6 +16,14 @@ pub const MARKDOWN: Options = Options::ENABLE_TABLES
     .union(Options::ENABLE_TASKLISTS)
     .union(Options::ENABLE_MATH);
 
+/// The one piece of raw HTML that Markdown means: `<br>` (`<br/>`,
+/// `<br />`, in any case), a line break, which is how a table's cell holds
+/// one. Everything else people type as HTML shows as text, on screen
+/// (`ui::components::markdown`) and in PDFs (`ant-pdf`).
+pub fn is_line_break(raw: &str) -> bool {
+    matches!(raw.trim().to_ascii_lowercase().as_str(), "<br>" | "<br/>" | "<br />")
+}
+
 /// A wiki page as it's read: the page, the pages in its wiki (for the
 /// contents down the side and resolving links), and the pages that link to
 /// it.

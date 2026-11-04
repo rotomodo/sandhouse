@@ -171,7 +171,13 @@ impl Writer<'_> {
             }
         }
         match event {
-            // Raw HTML shows as text, as on screen.
+            // A `<br>` (a table cell's line break) breaks the line, as on
+            // screen; other raw HTML shows as text.
+            Event::InlineHtml(raw) if models::wiki::is_line_break(&raw) => {
+                self.flush();
+                self.write("#linebreak();");
+                return;
+            }
             Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => {
                 self.text.push_str(&text);
                 return;
@@ -518,6 +524,14 @@ mod tests {
         assert!(out.contains("#table(columns: 2, align: (center, left,), table.header("), "{out}");
         assert!(out.contains("[#check(true);]"), "{out}");
         assert!(out.contains("[#check(false);]"), "{out}");
+    }
+
+    #[test]
+    fn line_breaks_in_cells_break_and_other_html_is_text() {
+        let out = typst(&request("| Steps |\n| --- |\n| one<br>two<BR />three |\n| <b>bold</b> |"));
+        assert!(out.contains(r#"[#"one";#linebreak();#"two";#linebreak();#"three";]"#), "{out}");
+        assert!(!out.contains("<br"), "{out}");
+        assert!(out.contains("<b>"), "{out}");
     }
 
     #[test]

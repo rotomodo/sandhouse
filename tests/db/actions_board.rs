@@ -183,3 +183,48 @@ async fn apps_keep_json_from_those_who_may_edit(pool: PgPool) {
     let result = actions::apps::set_data(&collaborator, board, notes, "scores", "1").await;
     assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
 }
+
+#[sqlx::test]
+async fn subitems_need_what_changing_their_work_item_does(pool: PgPool) {
+    use models::work_item::SubItemChange;
+
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let vic = user(&pool, "vic").await;
+    let board = board_with(&pool, maya.id, &[priya.id, vic.id]).await;
+    assert!(boards::set_role(&pool, board, vic.id, RoleRef::Builtin(Role::Viewer)).await.unwrap());
+    db::boards::set_mcp_enabled(&pool, board, true).await.unwrap();
+    let menu = item(&state, &maya, board, "Menu").await;
+    let music = item(&state, &maya, board, "Music").await;
+
+    // A collaborator's assistant adds, ticks and moves them, as the app does.
+    let token = bearer(priya.id, true);
+    let assistant = Actor::mcp(&state, &token);
+    let sketch = actions::work_items::add_subitem(&assistant, board, menu, "  Sketch it ".into()).await.unwrap();
+    assert_eq!(sketch.title, "Sketch it");
+    actions::work_items::change_subitem(&assistant, board, menu, sketch.id, SubItemChange::Done(true)).await.unwrap();
+    actions::work_items::move_subitem(&assistant, board, menu, sketch.id, music).await.unwrap();
+    let there = db::subitems::list(&pool, board, music).await.unwrap();
+    assert_eq!((there[0].title.as_str(), there[0].done), ("Sketch it", true));
+
+    // Not onto a work item on a todo board they can't see.
+    let private = crate::trash::new_space(&pool, board, SpaceKind::Todo, maya.id, true).await;
+    let input = WorkItemInput::new("Secret".into(), WorkItemState::Todo);
+    let owner = Actor::app(&state, &signed_in(maya.clone()));
+    let secret = actions::work_items::create(&owner, board, private, input).await.unwrap().number;
+    let result = actions::work_items::move_subitem(&assistant, board, music, sketch.id, secret).await;
+    assert!(result.is_err(), "{result:?}");
+    assert!(db::subitems::list(&pool, board, secret).await.unwrap().is_empty());
+
+    // Made a work item of its own, in the assistant's user's name.
+    let made = actions::work_items::promote_subitem(&assistant, board, music, sketch.id).await.unwrap();
+    assert_eq!((made.title.as_str(), made.state), ("Sketch it", WorkItemState::Done));
+    assert_eq!(made.created_by.map(|by| by.id), Some(priya.id));
+
+    // Viewers don't change them; bad titles don't go in.
+    let viewer = Actor::app(&state, &signed_in(vic));
+    forbidden(actions::work_items::add_subitem(&viewer, board, menu, "Nope".into()).await);
+    let result = actions::work_items::add_subitem(&assistant, board, menu, "   ".into()).await;
+    assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
+}

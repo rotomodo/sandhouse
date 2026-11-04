@@ -21,7 +21,8 @@
 //!   has the rest: sorting, rows and columns added, moved or deleted, a
 //!   checkbox column, or "Edit as Markdown".
 //! - **Links** (`[text](url)`, `[[Page]]` in a wiki, links to things on
-//!   the board) follow on a click while they show as links; a click on
+//!   the board, and in a table's cells too) follow on a click while they
+//!   show as links (`js/src/markdown/links.js`); a click on
 //!   one the cursor's in edits it. On a touch screen a tap puts the cursor
 //!   in and a card under it has Open, as in Google Docs.
 //! - **Code blocks**: Enter after an opening fence (```` ```python ````)

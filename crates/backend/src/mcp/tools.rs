@@ -103,10 +103,19 @@ mod images;
 mod latex;
 mod meetings;
 mod pages;
+mod subitems;
 
 /// Every tool: the first ones (`TOOLS`), then each area's.
-const GROUPS: &[&[Tool]] =
-    &[TOOLS, pages::TOOLS, docs::TOOLS, board::TOOLS, meetings::TOOLS, images::TOOLS, latex::TOOLS];
+const GROUPS: &[&[Tool]] = &[
+    TOOLS,
+    pages::TOOLS,
+    docs::TOOLS,
+    board::TOOLS,
+    subitems::TOOLS,
+    meetings::TOOLS,
+    images::TOOLS,
+    latex::TOOLS,
+];
 
 fn all_tools() -> impl Iterator<Item = &'static Tool> {
     GROUPS.iter().flat_map(|group| group.iter())
@@ -235,7 +244,7 @@ A title change or an append goes onto the page as it is when saved, so it never 
         name: "list_work_items",
         run: handler!(list_work_items),
         title: "List work items",
-        description: "Work items on a board's todo boards (or one of them): number, title, state, priority, assignee, due date. Done and cancelled ones only if asked.",
+        description: "Work items on a board's todo boards (or one of them): number, title, state, priority, assignee, due date, and how many sub-items are done. Done and cancelled ones only if asked.",
         writes: false,
         destructive: false,
         schema: || {
@@ -254,7 +263,7 @@ A title change or an append goes onto the page as it is when saved, so it never 
         name: "get_work_item",
         run: handler!(get_work_item),
         title: "Get a work item",
-        description: "A work item in full, with its Markdown description, by its number (#12 is 12).",
+        description: "A work item in full, with its Markdown description and its sub-items (checklist steps, with their ids), by its number (#12 is 12).",
         writes: false,
         destructive: false,
         schema: || object(json!({ "board_id": board_id(), "number": number_schema() }), &["board_id", "number"]),
@@ -1042,6 +1051,7 @@ async fn list_work_items(ctx: &Ctx<'_>, args: ListWorkItems) -> ToolResult {
                     "assignee": item.assignee.as_ref().and_then(|user| user.username.clone()),
                     "due_on": item.due_on,
                     "space_id": item.space_id,
+                    "subitems": { "done": item.subitems.done, "total": item.subitems.total },
                 }));
             }
         }
@@ -1060,7 +1070,10 @@ async fn get_work_item(ctx: &Ctx<'_>, args: ItemArgs) -> ToolResult {
     let Some(item) = db::work_items::find(&ctx.state.db, args.board_id, args.number).await? else {
         return refused(format!("no work item #{} on this board", args.number));
     };
-    Ok(item_json(ctx, &item))
+    let mut found = item_json(ctx, &item);
+    let list = db::subitems::list(&ctx.state.db, args.board_id, args.number).await?;
+    found["subitems"] = subitems::subitems_json(&list);
+    Ok(found)
 }
 
 fn item_json(ctx: &Ctx<'_>, item: &models::work_item::WorkItem) -> Value {

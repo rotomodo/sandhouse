@@ -39,7 +39,7 @@ When you connect an assistant, you choose **Read only** or **Read and write**, a
 |---|---|---|
 | Boards | List your boards, see a board's spaces and members, see what's in the trash | Add a space, shared or private; rename, reorder, trash or restore one; change who sees one, as you could; put things back from the trash |
 | Pages and wikis | List, search and read pages, see a page's history and old versions | Write a page, edit or add to one, give one an icon, copy or move one, put back an old version, add pictures, move one to the trash and back |
-| Todo boards | List, search and read work items | Add, change and move work items, add pictures to them, move one to the trash and back |
+| Todo boards | List, search and read work items and their sub-items | Add, change and move work items, add pictures to them, move one to the trash and back; add, tick, reorder, move and delete sub-items, or make one a work item |
 | Study | List decks and read their cards | Make a deck, rename or describe one, add and change cards, add pictures to them, delete a card, move a deck to the trash and back |
 | Diagrams | List diagrams and read their shapes and arrows | Draw a diagram, redraw, rename or copy one, move one to the trash and back |
 | Slides | List presentations and read their slides and notes | Make a presentation, rewrite, rename or copy one, add pictures, move one to the trash and back |
@@ -47,7 +47,7 @@ When you connect an assistant, you choose **Read only** or **Read and write**, a
 | LaTeX | List documents, read their files, see the last compile's errors, search the library | Make a document, write, upload, move and delete its files, compile it, add and remove references, move a document to the trash |
 | Meetings | See upcoming meetings | Schedule and change meetings, skip one time or stop a series, cancel one, say whether you're going |
 
-Assistants can't invite or remove members, change roles or settings, delete anything for good (they can only move things to the trash; a LaTeX document's own files and the library's references are the exception), read or write in channels and chats, or post on Discover.
+Assistants can't invite or remove members, change roles or settings, delete anything for good (they can only move things to the trash; a LaTeX document's own files, the library's references and work items' sub-items are the exception), read or write in channels and chats, or post on Discover.
 
 ## Keeping things safe
 

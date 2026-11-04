@@ -1,0 +1,36 @@
+// Clicking a link in the Markdown editor: the one rule, for every place a
+// link can show (the text, the app's rendered pieces like a link to a board
+// item, and a table's cells), so they all behave alike:
+//
+// - A link showing as one (the cursor isn't in it, its Markdown hidden)
+//   follows on a plain click.
+// - Ctrl+click (Cmd on a Mac) follows any link, even one being edited.
+// - On a touch screen a tap doesn't follow: it puts the cursor in, and the
+//   link's card (editor.js, `linkCard`) has an Open button.
+// - Shift and Alt clicks, and other buttons, are left to select text.
+//
+// Following one goes through `store.open`: a new tab for somewhere else,
+// the app's router for the rest.
+
+// A touch screen, where a tap edits rather than follows.
+export const coarse = () => !!window.matchMedia?.("(pointer: coarse)").matches;
+
+// Whether `event`, a mousedown on a link, follows it. `showing` says the
+// link shows as one (not its Markdown, being edited).
+export function follows(event, showing) {
+  if (event.button !== 0 || event.shiftKey || event.altKey) return false;
+  if (event.ctrlKey || event.metaKey) return true;
+  return showing && !coarse();
+}
+
+// For HTML the app rendered (a rendered piece, a table cell not being
+// typed in): if `event` is a mousedown on an `<a>` in it that `follows`,
+// follows it and says so; the caller leaves the click alone otherwise.
+export function followRendered(event, store) {
+  const link = event.target.closest?.("a[href]");
+  if (!link || !follows(event, true)) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  store.open(link.getAttribute("href") || "");
+  return true;
+}

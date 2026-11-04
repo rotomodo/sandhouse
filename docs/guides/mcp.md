@@ -107,7 +107,8 @@ Read: `list_boards` (what the token can do on each board), `get_board`
 work items), `list_pages` (with each page's `is_template`), `read_page`, `page_history`, `read_revision`
 (a revision's text and what it changed), `list_trash` (everything in the
 board's trash you can see, with the tool that restores each),
-`list_work_items`, `get_work_item`, `list_decks`, `get_deck`,
+`list_work_items` (with each item's sub-items done and total), `get_work_item`
+(with its sub-items and their ids), `list_decks`, `get_deck`,
 `list_meetings`, `list_diagrams`, `get_diagram`, `list_presentations`,
 `get_presentation`, `get_app` (a custom app's HTML), `get_app_data`.
 
@@ -148,6 +149,12 @@ More writes, each the same action as the app's (one file per area in
   (title, emoji), `move_space`, `set_space_visibility` (private, chosen
   members by username, the board, or public), `trash_space`, `restore_space`,
   `set_app_data` and `delete_app_data` (what a custom app keeps; `Edit`).
+- Sub-items (`tools/subitems.rs`; `Edit` on the item's todo board, and on
+  the other item's to move one there): `add_subitems` (several at once,
+  all checked before any goes in), `update_subitem` (tick, rename),
+  `move_subitem` (to another work item with `to`, or reorder within its
+  own with `before`), `promote_subitem` (a work item of its own) and
+  `delete_subitem` (gone for good: a sub-item has no trash).
 - Meetings (`tools/meetings.rs`): `create_meeting` (RFC 3339 times and an
   IANA time zone; a voice channel by name), `update_meeting` (what's left
   out stays), `skip_meeting` and `stop_meeting` (one time of a series, or

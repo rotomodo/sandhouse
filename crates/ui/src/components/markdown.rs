@@ -402,7 +402,7 @@ fn escape(text: &str) -> String {
 /// image addresses dropped.
 fn safe(event: Event<'_>) -> Event<'_> {
     match event {
-        Event::InlineHtml(raw) if is_line_break(&raw) => Event::InlineHtml(CowStr::Borrowed("<br>")),
+        Event::InlineHtml(raw) if wiki::is_line_break(&raw) => Event::InlineHtml(CowStr::Borrowed("<br>")),
         Event::Html(raw) | Event::InlineHtml(raw) => Event::Text(raw),
         // Links to other things are kept for `item_links`, which never
         // leaves their address in.
@@ -415,12 +415,6 @@ fn safe(event: Event<'_>) -> Event<'_> {
         }
         other => other,
     }
-}
-
-/// `<br>`, `<br/>` or `<br />`, in any case: a line break, as tables'
-/// cells write one.
-fn is_line_break(raw: &str) -> bool {
-    matches!(raw.to_ascii_lowercase().as_str(), "<br>" | "<br/>" | "<br />")
 }
 
 /// Top-level paragraphs that are just an embed (`![…](item:…)`), the first

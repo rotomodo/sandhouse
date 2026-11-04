@@ -33,6 +33,7 @@ import { diffChanges, normalizeNewlines } from "../shared/text.js";
 import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
 import { createMenus, docTarget, isLiteralAt } from "./menu.js";
 import { findLanguage } from "./code.js";
+import { coarse, follows, followRendered } from "./links.js";
 
 // ---------------------------------------------------------------- language
 
@@ -189,8 +190,9 @@ class CheckWidget extends WidgetType {
 }
 
 // What the app rendered for a piece of Markdown: an equation, a picture, a
-// link to something on the board. Clicking it puts the cursor in it, which
-// shows its Markdown to change; Ctrl/Cmd+click follows a link in it.
+// link to something on the board. A link in it follows as any link showing
+// as one does (links.js); any other click puts the cursor in it, which
+// shows its Markdown to change.
 class RenderedWidget extends WidgetType {
   constructor(html, block, store) {
     super();
@@ -208,13 +210,7 @@ class RenderedWidget extends WidgetType {
     el.innerHTML = this.html;
     el.addEventListener("mousedown", (event) => {
       event.preventDefault();
-      const link = event.target.closest?.("a");
-      // A plain click follows it, as a link showing as one does; on a touch
-      // screen it puts the cursor in, and the link's card shows.
-      if (link && (event.ctrlKey || event.metaKey || !coarse())) {
-        this.store.open(link.getAttribute("href") || "");
-        return;
-      }
+      if (followRendered(event, this.store)) return;
       const at = view.posAtDOM(el);
       view.dispatch({ selection: { anchor: Math.min(at + 1, view.state.doc.length) } });
       view.focus();
@@ -584,8 +580,6 @@ function previewField(store) {
 
 // A touch screen (the iOS app, a phone's browser): there a tap on a link
 // puts the cursor in it, and a card offers to open it (`linkCard`).
-const coarse = () => !!window.matchMedia?.("(pointer: coarse)").matches;
-
 // The link at `pos`, if there's one that goes somewhere: its range, where
 // it goes, and what to call it. `[text](url)`, a bare or `<…>` address, a
 // wiki's `[[Page]]` (not one to a page nobody's written), and a link to
@@ -645,17 +639,14 @@ function markdownLink(link, doc, store) {
   return href ? { from: link.from, to: link.to, href, label: label || href, web } : null;
 }
 
-// A click on a link showing as one (the cursor not in it) follows it: in
-// a new tab for one to elsewhere, in the app for the rest. Clicking into
-// one being edited just moves the cursor, and Ctrl+click (Cmd on a Mac)
-// follows any link. Not on a touch screen: there the card does.
+// A click on a link in the text follows it by the rule in links.js. A link
+// shows as one where its text is drawn live (`.cm-md-live`): the link's own
+// text, not the space beside it at the line's end, and not one being
+// edited.
 function openLinks(store) {
   return EditorView.domEventHandlers({
     mousedown(event, view) {
-      if (event.button !== 0 || event.shiftKey || event.altKey) return false;
-      const follow = event.ctrlKey || event.metaKey;
-      // The link's own text, not the space beside it at the line's end.
-      if (!follow && (coarse() || !event.target.closest?.(".cm-md-live"))) return false;
+      if (!follows(event, !!event.target.closest?.(".cm-md-live"))) return false;
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
       if (pos == null) return false;
       const link = linkAt(view.state, pos, store);

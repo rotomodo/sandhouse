@@ -20,7 +20,9 @@ the app needs no Node), sharing one set of CodeMirror packages:
   marks hidden but where the cursor is. Equations,
   pictures and links to things on the board show as the app renders them;
   tables are a grid (`src/markdown/table.js`) whose menu's changes the app
-  makes (`components::editor::table`). Its menus (`src/markdown/menu.js`:
+  makes (`components::editor::table`). Clicking a link follows one rule
+  wherever it shows, text, rendered pieces or table cells
+  (`src/markdown/links.js`). Its menus (`src/markdown/menu.js`:
   `/` commands, emoji, the link picker, formatting) ask the app what to
   list and what a choice does (`components::editor::code::menus`).
 - Code blocks, in the editor and on pages being read: `src/markdown/code.js`
