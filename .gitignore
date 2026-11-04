@@ -55,3 +55,8 @@ crates/ui/js/node_modules/
 # keys
 *.key
 *.pub
+
+# certs
+certs/
+*.certSigningRequest
+*.cer
