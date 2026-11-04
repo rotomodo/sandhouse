@@ -23,7 +23,7 @@ use models::{
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
     DocsArticle, Download, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
-    ResetPassword, SignIn, SignUp, SpacePage, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
+    ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
@@ -235,6 +235,9 @@ enum Route {
         // What SandHouse is, for newcomers and search engines.
         #[route("/about")]
         About {},
+        // Getting help: the contact form (the App Store's support URL).
+        #[route("/support")]
+        Support {},
         // The desktop apps' downloads (`pages::download`).
         #[route("/download")]
         Download {},
@@ -339,6 +342,7 @@ impl Route {
         matches!(
             self,
             Route::About {}
+                | Route::Support {}
                 | Route::Privacy {}
                 | Route::Terms {}
                 | Route::Download {}
@@ -494,6 +498,7 @@ pub mod public_paths {
         paths.extend(help_slugs().map(|slug| address(&Route::DocsArticle { slug: slug.to_owned() })));
         paths.extend([
             address(&Route::About {}),
+            address(&Route::Support {}),
             address(&Route::Download {}),
             address(&Route::Privacy {}),
             address(&Route::Terms {}),

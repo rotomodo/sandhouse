@@ -44,6 +44,7 @@ pub use block_button::BlockButton;
 pub use board_tile::BoardTile;
 pub use brand::{Brand, DESCRIPTION, LOGO, TAGLINE, TITLE};
 pub use confirm::{ConfirmAction, TrashedBanner};
+pub use contact::ContactForm;
 pub use dropdown::{Dropdown, DropdownAction, DropdownItem, DropdownLabel, DropdownLink, DropdownSeparator, open_menu};
 pub use emoji_icon::{EmojiPicker, PageIcon, capitalized};
 pub use footer::Footer;

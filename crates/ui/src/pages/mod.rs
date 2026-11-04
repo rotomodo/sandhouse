@@ -21,6 +21,7 @@ mod profile;
 mod public_items;
 mod public_wiki;
 mod signin;
+mod support;
 mod terms;
 mod welcome;
 
@@ -54,6 +55,7 @@ pub use privacy::Privacy;
 pub use profile::Profile;
 pub use public_items::{PublicDeckPage, PublicDiagramPage, PublicSlidesPage};
 pub use public_wiki::{PublicWiki, PublicWikiPage};
+pub use support::Support;
 pub use terms::Terms;
 pub use signin::{SignIn, SignUp};
 pub use welcome::Welcome;

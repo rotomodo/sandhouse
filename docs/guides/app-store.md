@@ -137,7 +137,7 @@ for all four of these:
 - [x] Deployment target iOS 17 (Apple's minimum is lower).
 - [x] Export compliance: `ITSAppUsesNonExemptEncryption = false`, as we
   only use standard HTTPS.
-- [ ] Release signing: an **Apple Distribution** certificate in the
+- [x] Release signing: an **Apple Distribution** certificate in the
   login keychain and an **App Store** provisioning profile for
   `app.sandhouse` (with Sign in with Apple). Then
   [Uploading](#uploading).
@@ -166,7 +166,8 @@ TestFlight.
 
 - [ ] Name, subtitle, description, keywords, category (Social Networking
   or Productivity), copyright.
-- [ ] Support URL and privacy policy URL.
+- [ ] Support URL (`https://sandhouse.app/support`, the contact form) and
+  privacy policy URL (`https://sandhouse.app/privacy`).
 - [ ] Screenshots: 6.9" iPhone, and 13" iPad if we ship for iPad.
 - [ ] **Age rating questionnaire.** Apple added new questions in 2025, and
   answers became mandatory for submissions from January 31, 2026. User
@@ -185,7 +186,7 @@ The `.dmg` and the Mac App Store have separate requirements:
   runtime and notarized by the release workflow (`build/macos/release.sh`,
   see [The Mac release](native-apps.md#the-mac-release)), and updating
   itself from then on.
-  - [ ] The Developer ID certificate, profile and notary key, as the
+  - [x] The Developer ID certificate, profile and notary key, as the
     workflow's secrets (listed there).
 - [ ] **Mac App Store:** built without `SANDHOUSE_UPDATE_KEY`, so it
   never updates itself (Apple's rule); the store does that.
