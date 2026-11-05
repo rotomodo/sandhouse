@@ -78,7 +78,23 @@ plutil -lint "$app/Contents/Info.plist" > /dev/null
 notarize() {
     xcrun notarytool submit "$1" --wait \
         --key "$SANDHOUSE_NOTARY_KEY" --key-id "$SANDHOUSE_NOTARY_KEY_ID" --issuer "$SANDHOUSE_NOTARY_ISSUER"
-    xcrun stapler staple "$2"
+    staple "$2"
+}
+
+# Fetches the ticket from Apple (CloudKit) and attaches it. Apple's side
+# drops the connection now and then, and a ticket can take a minute to
+# show up after "Accepted" (stapler's errors 65 and 68), so it tries a few
+# times before giving up; notarizing again wouldn't help.
+staple() {
+    local try
+    for try in 1 2 3 4 5; do
+        if xcrun stapler staple "$1"; then
+            return 0
+        fi
+        echo "release.sh: stapling $1 failed (try $try of 5); trying again in $((try * 20))s" >&2
+        sleep $((try * 20))
+    done
+    return 1
 }
 
 if $signing; then
