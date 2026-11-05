@@ -76,26 +76,59 @@ pub async fn create_private_channel(board: Uuid, name: String, members: Vec<Uuid
 /// one already among just you and them, if there is one.
 #[post("/api/boards/{board}/chats", user: BoardUser, state: Extension<AppState>)]
 pub async fn start_chat(board: Uuid, members: Vec<Uuid>) -> Result<Channel, HttpError> {
+    start(&state, &user, board, members, String::new()).await
+}
+
+/// A chat with `members` of the board, called `name`: always a new one,
+/// even among people who already have a chat. An empty name is
+/// `start_chat`. (Apps from before chats had names only know that one.)
+#[post("/api/boards/{board}/chats/named", user: BoardUser, state: Extension<AppState>)]
+pub async fn start_named_chat(board: Uuid, members: Vec<Uuid>, name: String) -> Result<Channel, HttpError> {
+    start(&state, &user, board, members, name).await
+}
+
+/// `start_chat` and `start_named_chat`.
+#[cfg(feature = "server")]
+async fn start(state: &AppState, user: &BoardUser, board: Uuid, members: Vec<Uuid>, name: String) -> Result<Channel, HttpError> {
     user.require_verified()?;
-    ensure_member(&state, board, user.0.id).await?;
+    ensure_member(state, board, user.0.id).await?;
+    let name = Channel::normalize_chat_name(&name);
+    Channel::validate_chat_name(&name).map_err(bad_request)?;
     let me = user.0.id;
     let mut members: Vec<Uuid> = members.into_iter().filter(|member| *member != me).collect();
     members.sort_unstable();
     members.dedup();
     (!members.is_empty()).or_bad_request("choose who to chat with")?;
     (members.len() < Channel::MAX_MEMBERS).or_bad_request("that's too many people for one chat")?;
-    let mut everyone = members.clone();
-    everyone.push(me);
-    if let Some(id) = db::channels::chat_among(&state.db, board, &everyone).await.or_internal()? {
-        return db::channels::find(&state.db, board, id).await.found_or("no such chat");
+    // An unnamed chat among the same people opens again; a named one is
+    // always new (`chat_among` only finds unnamed ones).
+    if name.is_empty() {
+        let mut everyone = members.clone();
+        everyone.push(me);
+        if let Some(id) = db::channels::chat_among(&state.db, board, &everyone).await.or_internal()? {
+            return db::channels::find(&state.db, board, id).await.found_or("no such chat");
+        }
     }
-    let chat = db::channels::create_members_only(&state.db, board, "", me, &members, true).await.or_internal()?;
+    let chat = db::channels::create_members_only(&state.db, board, &name, me, &members, true).await.or_internal()?;
     // Someone named isn't on the board: no chat with nobody.
     if chat.members.as_ref().is_none_or(|list| list.len() < 2) {
         db::channels::delete(&state.db, board, chat.id).await.or_internal()?;
         return Err(bad_request("they aren't members of this board".to_owned()));
     }
     Ok(chat)
+}
+
+/// Names a chat you're in, for everyone in it; an empty name goes back to
+/// who's in it.
+#[post("/api/boards/{board}/chats/{channel}/rename", user: BoardUser, state: Extension<AppState>)]
+pub async fn rename_chat(board: Uuid, channel: Uuid, name: String) -> Result<Channel, HttpError> {
+    user.require_verified()?;
+    let found = ensure_on(&state, board, channel, user.0.id).await?;
+    found.is_chat.or_bad_request("that's a channel, not a chat")?;
+    let name = Channel::normalize_chat_name(&name);
+    Channel::validate_chat_name(&name).map_err(bad_request)?;
+    db::channels::rename_chat(&state.db, board, channel, &name).await.or_internal()?;
+    db::channels::find(&state.db, board, channel).await.found_or("no such chat")
 }
 
 /// Who's on a text channel: `members` and you. A channel the whole board

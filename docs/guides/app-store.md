@@ -47,7 +47,8 @@ year. Last checked November 2026.
 Posts, comments, messages and boards are user content, so review checks
 for all four of these:
 
-- [x] A way to report content: the Report button.
+- [x] A way to report content: the Report button, on a post's page (not
+  on feed cards), profiles and messages.
 - [x] A way to block abusive users: the Block button.
 - [x] Acting on reports: the admin queue ([admin.md](admin.md)).
 - [x] Terms that say there's no tolerance for objectionable content or
@@ -62,8 +63,10 @@ for all four of these:
   and other board documents yet.
 - [x] A stated response time on reports: the Terms promise review within
   24 hours. That's a promise to keep: someone has to watch `/admin`.
-- [x] Contact info in the app: the footer's **Contact** (the contact
-  form, sent as the signed-in account) and `/support`, both in the app.
+- [x] Contact info in the app: `/support` (Help in the avatar menu, and
+  the footer's only link on phones), with the contact form (sent as the
+  signed-in account) and links to Terms and Privacy; wider screens' footers
+  also have **Contact**.
 
 ## Minimum functionality and design (4.2, 4.0, 2.4)
 

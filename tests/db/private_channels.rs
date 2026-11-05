@@ -1,6 +1,6 @@
 //! Text channels only chosen members see, and chats among a few of a
 //! board's members (`db::channels::create_members_only` and the rest):
-//! who finds them, who hears about them, and leaving.
+//! who finds them, who hears about them, naming chats, and leaving.
 
 use backend::{
     db::{boards, channels, inbox},
@@ -59,6 +59,34 @@ async fn only_its_members_find_a_private_channel(pool: PgPool) {
     assert!(boards::remove(&pool, board, priya.id).await.unwrap());
     let found = channels::find(&pool, board, leads.id).await.unwrap().unwrap();
     assert_eq!(found.members, Some(vec![maya.id]));
+}
+
+#[sqlx::test]
+async fn a_named_chat_stands_apart_and_can_be_renamed(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = board_with(&pool, maya.id, &[jonah.id]).await;
+    let name_of = |id| (id == jonah.id).then(|| "jonah".to_owned());
+
+    let plain = channels::create_members_only(&pool, board, "", maya.id, &[jonah.id], true).await.unwrap();
+    let named = channels::create_members_only(&pool, board, "Launch planning", maya.id, &[jonah.id], true).await.unwrap();
+    assert_eq!(named.title(Some(maya.id), name_of), "Launch planning");
+    // The same people's unnamed chat is still the one found again.
+    assert_eq!(channels::chat_among(&pool, board, &[jonah.id, maya.id]).await.unwrap(), Some(plain.id));
+
+    // Renamed for everyone in it; emptied, it goes by who's in it again.
+    assert!(channels::rename_chat(&pool, board, named.id, "Launch").await.unwrap());
+    let found = channels::find(&pool, board, named.id).await.unwrap().unwrap();
+    assert_eq!(found.title(Some(jonah.id), name_of), "Launch");
+    assert!(channels::rename_chat(&pool, board, named.id, "").await.unwrap());
+    let found = channels::find(&pool, board, named.id).await.unwrap().unwrap();
+    assert_eq!(found.title(Some(maya.id), name_of), "jonah");
+
+    // Only chats, and only on their own board.
+    let leads = channels::create_members_only(&pool, board, "leads", maya.id, &[jonah.id], false).await.unwrap();
+    assert!(!channels::rename_chat(&pool, board, leads.id, "Leads").await.unwrap());
+    let other = board_with(&pool, maya.id, &[]).await;
+    assert!(!channels::rename_chat(&pool, other, named.id, "Elsewhere").await.unwrap());
 }
 
 #[sqlx::test]

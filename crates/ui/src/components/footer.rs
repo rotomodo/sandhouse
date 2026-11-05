@@ -29,6 +29,8 @@ pub fn Footer() -> Element {
         footer { class: "footer",
             span { class: "footer-tagline", {TAGLINE} }
             nav { class: "footer-links", "aria-label": "About SandHouse",
+                // Phones: just this, the page with the rest (`pages::support`).
+                Link { class: "footer-link footer-phone", to: Route::Support {}, "Help" }
                 // The website's pages: in the apps, these open it in the
                 // browser (`WebsiteLink`).
                 WebsiteLink { class: "footer-link", to: Route::About {}, "About" }
@@ -45,7 +47,10 @@ pub fn Footer() -> Element {
                 Link { class: "footer-link", to: Route::Privacy {}, "Privacy" }
                 ContactLink {}
                 // Plain link: a JSON endpoint, not a page the router knows.
-                a { class: "footer-status", href: "/api/health", title: "Server status", BackendStatus {} }
+                // A developer's check, so not in the apps.
+                if !cfg!(feature = "native") {
+                    a { class: "footer-status", href: "/api/health", title: "Server status", BackendStatus {} }
+                }
             }
         }
     }

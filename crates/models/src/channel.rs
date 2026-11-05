@@ -29,7 +29,8 @@ pub struct Channel {
     pub id: Uuid,
     pub board_id: Uuid,
     pub kind: ChannelKind,
-    /// Empty for a chat, which goes by who's in it (`Channel::title`).
+    /// For a chat, what its members named it, or empty to go by who's in
+    /// it (`Channel::title`).
     pub name: String,
     /// Only these members see it, in the order they were added; `None` for
     /// a channel the whole board sees.
@@ -64,11 +65,33 @@ impl Channel {
             .filter(|id| Some(**id) != me)
             .map(|id| name_of(*id).unwrap_or_else(|| "someone who left".to_owned()))
             .collect();
+        Self::people_title(&others)
+    }
+
+    /// What a chat without a name is called: the `others` in it ("Ana,
+    /// Ben", "Ana, Ben and 3 others").
+    pub fn people_title(others: &[String]) -> String {
         match others.len() {
             0 => "Just you".to_owned(),
             1..=3 => others.join(", "),
             n => format!("{}, {} and {} others", others[0], others[1], n - 2),
         }
+    }
+
+    /// A chat's name as typed, trimmed and with runs of spaces made one.
+    /// Unlike a text channel's, it keeps its capitals and spaces.
+    pub fn normalize_chat_name(name: &str) -> String {
+        name.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// Checks a chat name that's been through `normalize_chat_name`. Empty
+    /// is fine: the chat goes by who's in it.
+    pub fn validate_chat_name(name: &str) -> Result<(), String> {
+        if name.is_empty() {
+            return Ok(());
+        }
+        check_len(name, Self::MAX_NAME, "the chat's name")?;
+        check_text(name, "chat name")
     }
 
     /// Text channel names are written the way Discord shows them: lowercase,
@@ -238,6 +261,22 @@ mod tests {
         assert!(Channel::validate_name("general").is_ok());
         assert!(Channel::validate_name("").is_err());
         assert!(Channel::validate_name(&"x".repeat(Channel::MAX_NAME + 1)).is_err());
+    }
+
+    #[test]
+    fn chat_names_keep_their_case_and_may_be_empty() {
+        assert_eq!(Channel::normalize_chat_name("  Launch   planning "), "Launch planning");
+        assert!(Channel::validate_chat_name("").is_ok());
+        assert!(Channel::validate_chat_name("Launch planning").is_ok());
+        assert!(Channel::validate_chat_name(&"x".repeat(Channel::MAX_NAME + 1)).is_err());
+    }
+
+    #[test]
+    fn unnamed_chats_go_by_who_else_is_in_them() {
+        let names = |list: &[&str]| list.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+        assert_eq!(Channel::people_title(&[]), "Just you");
+        assert_eq!(Channel::people_title(&names(&["Ana", "Ben"])), "Ana, Ben");
+        assert_eq!(Channel::people_title(&names(&["Ana", "Ben", "Chi", "Dee", "Eve"])), "Ana, Ben and 3 others");
     }
 
     #[test]

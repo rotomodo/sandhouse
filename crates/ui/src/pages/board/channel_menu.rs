@@ -1,7 +1,7 @@
 //! A channel's ⋯ menu, in its header and on its row in the side panel,
 //! where right-clicking the row opens it too. What's in it depends on the
 //! channel and your role: Edit members for a text channel (with the
-//! permission adding channels takes), Add people for a chat, Leave for a
+//! permission adding channels takes), Add people and Rename for a chat, Leave for a
 //! members-only channel or chat, and Delete channel (same permission). A
 //! channel with none of those for you has no menu (`has_menu`).
 
@@ -84,6 +84,14 @@ pub(super) fn ChannelMenu(
                     },
                     Icon { paths: icon::PLUS, size: 16 }
                     span { class: "dropdown-item-text", "Add people…" }
+                }
+                DropdownAction {
+                    onclick: {
+                        let channel = channel.clone();
+                        move |_| channel_dialog::open(ctx, PeopleFor::Rename(channel.clone()))
+                    },
+                    Icon { paths: icon::PENCIL, size: 16 }
+                    span { class: "dropdown-item-text", "Rename…" }
                 }
             } else if text && can_manage {
                 DropdownAction {

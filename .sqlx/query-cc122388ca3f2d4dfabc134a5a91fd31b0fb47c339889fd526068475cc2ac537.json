@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_channels SET name = $3 WHERE board_id = $1 AND id = $2 AND is_chat",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cc122388ca3f2d4dfabc134a5a91fd31b0fb47c339889fd526068475cc2ac537"
+}

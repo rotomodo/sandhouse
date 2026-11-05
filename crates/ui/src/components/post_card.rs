@@ -4,25 +4,29 @@ use dioxus::prelude::*;
 use models::{
     event::{EventInput, EventKind, Surface},
     post::Post,
-    safety::ReportTarget,
 };
 use crate::{
     Route,
     components::{
-        Avatar, JoinButton, ReportButton,
+        Avatar, JoinButton,
         icon::{self, Icon},
     },
 };
 
-/// A post in a list. The title links to the post's page and, stretched
-/// over the card (see post_card.css), makes the whole card a link; the
-/// links and buttons inside sit above it. With a `surface`, opening it is
-/// reported for recommendations to learn from, at `position` in the list.
+/// How many "Looking for" tags a card shows before "+2"; the post's page
+/// has them all.
+const CARD_TAGS: usize = 3;
+
+/// A post in a list: who, what, and the way in. The rest (messaging the
+/// author, reporting, the board's members, every tag) is on the post's
+/// page. The title links there and, stretched over the card (see
+/// post_card.css), makes the whole card a link; the links and buttons
+/// inside sit above it. With a `surface`, opening it is reported for
+/// recommendations to learn from, at `position` in the list.
 #[component]
 pub fn PostCard(post: Post, surface: Option<Surface>, position: Option<usize>) -> Element {
     let author = post.author.display_name().to_owned();
     let profile = Route::Profile { handle: post.author.handle() };
-    let message = Route::NewMessage { handle: post.author.handle(), about: String::new() };
     let id = post.id;
     let report_open = move |_| {
         let Some(surface) = surface else {
@@ -38,6 +42,11 @@ pub fn PostCard(post: Post, surface: Option<Surface>, position: Option<usize>) -
         spawn(async move {
             let _ = api::events::log_events(vec![event]).await;
         });
+    };
+    let more_tags = post.looking_for.len().saturating_sub(CARD_TAGS);
+    let comments = match post.comment_count {
+        1 => "1 comment".to_owned(),
+        n => format!("{n} comments"),
     };
 
     rsx! {
@@ -57,74 +66,42 @@ pub fn PostCard(post: Post, surface: Option<Surface>, position: Option<usize>) -
                         time { class: "post-sub", datetime: "{post.created_at.to_rfc3339()}",
                             "{ago(post.created_at)}"
                         }
+                        span { class: "post-sub post-kind", "{post.kind.label()}" }
                     }
                 }
                 h2 { class: "post-title",
                     Link { class: "post-link", to: Route::PostPage { id }, onclick: report_open, "{post.title}" }
                 }
                 p { class: "post-body", "{post.body}" }
-            }
-            // The board, with Ask to join, and a message to the author (a
-            // message request, unless you're friends). Without a board the
-            // message button sits in the footer instead.
-            if let Some(board) = &post.board {
-                div { class: "post-actions",
-                    Link { class: "post-board", to: Route::BoardPage { id: board.id },
-                        Icon { paths: icon::BOARDS, size: 16 }
-                        span { class: "post-board-name", "{board.name}" }
-                        span { class: "post-board-count",
-                            if board.member_count == 1 { "1 member" } else { "{board.member_count} members" }
+                if !post.looking_for.is_empty() {
+                    ul { class: "tags", "aria-label": "Looking for",
+                        for tag in post.looking_for.iter().take(CARD_TAGS) {
+                            li { class: "tag", key: "{tag}", "{tag}" }
                         }
-                    }
-                    div { class: "post-actions-buttons",
-                        JoinButton { board_id: board.id, membership: board.membership, pending_count: board.pending_count, join_policy: board.join_policy }
-                        if !post.mine {
-                            MessageLink { to: message.clone(), name: author.clone() }
+                        if more_tags > 0 {
+                            li { class: "tag tag-more", "aria-label": "and {more_tags} more", "+{more_tags}" }
                         }
                     }
                 }
             }
+            // The board, the comments, and the way in.
             footer { class: "post-foot",
-                div { class: "post-props",
-                    span { class: "prop",
-                        span { class: "prop-dot", "aria-hidden": "true" }
-                        "{post.kind.label()}"
-                    }
-                    if !post.looking_for.is_empty() {
-                        span { class: "post-wants-label", "Looking for" }
-                        ul { class: "tags",
-                            for tag in &post.looking_for {
-                                li { class: "tag", key: "{tag}", "{tag}" }
-                            }
-                        }
+                if let Some(board) = &post.board {
+                    Link { class: "post-board", to: Route::BoardPage { id: board.id },
+                        Icon { paths: icon::BOARDS, size: 14 }
+                        span { class: "post-board-name", "{board.name}" }
                     }
                 }
-                div { class: "post-counts",
-                    span { class: "count", title: "Comments",
-                        Icon { paths: icon::CHAT, size: 14 }
-                        "{post.comment_count}"
-                    }
-                    if post.board.is_none() && !post.mine {
-                        MessageLink { to: message, name: author.clone() }
+                span { class: "post-count", title: "{comments}", "aria-label": "{comments}",
+                    Icon { paths: icon::CHAT, size: 14 }
+                    "{post.comment_count}"
+                }
+                if let Some(board) = &post.board {
+                    div { class: "post-join",
+                        JoinButton { board_id: board.id, membership: board.membership, pending_count: board.pending_count, join_policy: board.join_policy }
                     }
                 }
             }
-            if !post.mine {
-                div { class: "post-report",
-                    ReportButton { kind: ReportTarget::Post, target: post.id }
-                }
-            }
-        }
-    }
-}
-
-/// Message the author: a first message from their profile's Message
-/// button, or straight to your conversation if there is one.
-#[component]
-fn MessageLink(to: Route, name: String) -> Element {
-    rsx! {
-        Link { class: "post-message", to, title: "Message {name}", "aria-label": "Message {name}",
-            Icon { paths: icon::CHAT, size: 18 }
         }
     }
 }

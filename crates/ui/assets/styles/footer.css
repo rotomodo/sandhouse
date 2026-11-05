@@ -15,6 +15,12 @@
 .footer-link { color: var(--muted); }
 .footer-link:hover, .footer-link:focus-visible { color: var(--text); text-decoration: underline; }
 .footer-status { display: inline-flex; border-radius: 999px; }
+/* Phones: the tagline and Help (pages::support), which has the rest. */
+.footer-phone { display: none; }
+@media (max-width: 720px) {
+  .footer-links > :not(.footer-phone) { display: none; }
+  .footer-links > .footer-phone { display: inline; }
+}
 .footer-status:hover .status { border-color: var(--border-strong); color: var(--text); }
 
 /* Backend status pill. */

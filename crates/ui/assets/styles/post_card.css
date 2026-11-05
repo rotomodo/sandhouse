@@ -1,5 +1,6 @@
 /* A post in the feed, after Plane's project card: cover image bleeding to
-   the edges, the text below it, and a footer row of property pills. */
+   the edges, the text below it, and a footer row with the board, the
+   comments and the way in. The rest is on the post's page. */
 .post {
   position: relative;
   display: flex;
@@ -15,7 +16,7 @@
 .post-image {
   display: block;
   width: 100%;
-  aspect-ratio: 1200 / 630;
+  aspect-ratio: 2 / 1;
   object-fit: cover;
   background: var(--layer);
   border-bottom: 1px solid var(--border);
@@ -28,6 +29,7 @@
 .post-author:hover { text-decoration: underline; }
 .post-author { font-weight: 500; font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .post-sub { flex: none; color: var(--placeholder); font-size: 12px; }
+.post-kind::before { content: "·"; margin-right: 6px; }
 .post-title { font-size: 17px; margin-top: 2px; }
 /* The title's link covers the whole card, so a click anywhere opens the
    post; the card's other links and buttons are lifted above it. */
@@ -49,13 +51,28 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 16px;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 8px 16px;
   border-top: 1px solid var(--border);
+  font-size: 13px;
 }
-.post-props { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.post-board {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+}
+.post-board:hover { color: var(--text); text-decoration: underline; }
+.post-board .icon { flex: none; color: var(--muted); }
+.post-board-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-count { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--placeholder); font-variant-numeric: tabular-nums; }
+.post-join { display: flex; flex-direction: column; align-items: flex-end; flex: none; margin-left: auto; }
+.join-error { font-size: 12px; }
+/* The post page's "Looking for" (post_page.css). */
 .post-wants-label { font-size: 12px; color: var(--placeholder); margin-left: 4px; }
-.post-counts { display: flex; align-items: center; gap: 14px; flex: none; font-size: 13px; color: var(--placeholder); font-variant-numeric: tabular-nums; }
-.post-counts .count { display: inline-flex; align-items: center; gap: 4px; }
+.join-invite-only { font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
 
 /* Plane's property buttons: small, bordered, square-ish. */
 .prop {
@@ -75,44 +92,4 @@
 /* Also the tag field's chips (see tag_field.css). */
 .tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .tag { font-size: 12px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); background: var(--layer); }
-
-/* The post's board (name, members) and what you can do: Ask to join, and
-   message the author. */
-.post-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 0 16px 14px;
-}
-.post-board {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1 1 200px;
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--layer);
-  font-size: 13px;
-}
-.post-board:hover { border-color: var(--border-strong); background: var(--layer-hover); }
-.post-board .icon { flex: none; color: var(--muted); }
-.post-board-name { font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.post-board-count { flex: none; color: var(--placeholder); }
-.post-board-count::before { content: "·"; margin-right: 8px; }
-.post-actions-buttons { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.post-message {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  color: var(--text-2);
-}
-.post-message:hover { background: var(--layer-hover); color: var(--text); }
-.join-error { font-size: 12px; }
-/* In the footer (posts without a board): no taller than the counts. */
-.post-counts .post-message { width: 28px; height: 28px; margin: -4px -6px -4px -4px; }
-.join-invite-only { font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.tag-more { background: none; }

@@ -25,7 +25,6 @@
 .report-title { margin: 0 0 4px; font-weight: 600; font-size: 14px; color: var(--text); }
 .report-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
-.post-report { padding: 0 16px 10px; text-align: right; }
 .dm-msg-report { margin: 0 6px 8px; }
 .profile-report { margin: 8px 0 0; text-align: right; }
 

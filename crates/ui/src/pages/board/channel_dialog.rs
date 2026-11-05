@@ -1,7 +1,8 @@
 //! A dialog for who's in a channel: adding a text channel (the whole
 //! board's, or chosen members' only), starting a chat with some of the
-//! board's members, choosing who sees a text channel, and adding people
-//! to a chat; and for asking before a channel is deleted. One per board,
+//! board's members (named, or going by who's in it), choosing who sees a
+//! text channel, and adding people to a chat; and for renaming a chat and
+//! asking before a channel is deleted. One per board,
 //! like the space dialog, told what it's for by `BoardCtx::people`
 //! (`open`). The channel's ⋯ menu (`channel_menu`) opens most of them.
 
@@ -13,6 +14,7 @@ use crate::{
     Route,
     components::{ErrorLine, PopoverDialog, popover},
     error_text, keyed,
+    shell::use_me,
     voice::use_voice,
 };
 use models::channel::{Channel, ChannelKind};
@@ -30,6 +32,8 @@ pub(crate) enum PeopleFor {
     Members(Channel),
     /// More people for a chat.
     AddToChat(Channel),
+    /// A chat's name, for everyone in it.
+    Rename(Channel),
     /// Deleting a channel, messages and files and all.
     Delete(Channel),
 }
@@ -52,10 +56,24 @@ pub(super) fn channel_route(channel: &Channel) -> Route {
 
 /// What to call a channel or chat here: a chat by who else is in it.
 pub(super) fn channel_title(ctx: BoardCtx, me: Option<Uuid>, channel: &Channel) -> String {
+    channel.title(me, |id| member_name(ctx, id))
+}
+
+/// A board member's name, if they're still on it.
+fn member_name(ctx: BoardCtx, id: Uuid) -> Option<String> {
     let board = ctx.board.read();
-    channel.title(me, |id| {
-        board.members.iter().find(|member| member.id == id).map(|member| member.display_name().to_owned())
-    })
+    board.members.iter().find(|member| member.id == id).map(|member| member.display_name().to_owned())
+}
+
+/// What a chat among `people` (besides you) is called without a name: the
+/// name field's placeholder.
+fn people_title(ctx: BoardCtx, people: &[Uuid]) -> String {
+    if people.is_empty() {
+        return String::new();
+    }
+    let names: Vec<String> =
+        people.iter().map(|id| member_name(ctx, *id).unwrap_or_else(|| "someone who left".to_owned())).collect();
+    Channel::people_title(&names)
 }
 
 #[component]
@@ -67,12 +85,15 @@ pub(super) fn ChannelDialog() -> Element {
         Some(PeopleFor::NewChat) => "New chat".to_owned(),
         Some(PeopleFor::Members(channel)) => format!("Members of #{}", channel.name),
         Some(PeopleFor::AddToChat(_)) => "Add people to this chat".to_owned(),
+        Some(PeopleFor::Rename(_)) => "Rename chat".to_owned(),
         Some(PeopleFor::Delete(channel)) => format!("Delete {}?", label(channel)),
     };
     rsx! {
         PopoverDialog { id: DIALOG, class: "space-dialog", title,
             if let Some(PeopleFor::Delete(channel)) = what {
                 {keyed(rsx! { DeleteForm { key: "{opened}", channel } })}
+            } else if let Some(PeopleFor::Rename(channel)) = what {
+                {keyed(rsx! { RenameForm { key: "{opened}", channel } })}
             } else if let Some(what) = what {
                 {keyed(rsx! { PeopleForm { key: "{opened}", what } })}
             }
@@ -181,7 +202,7 @@ fn PeopleForm(what: PeopleFor) -> Element {
         PeopleFor::NewChannel => "Create",
         PeopleFor::NewChat => "Start chat",
         PeopleFor::Members(_) => "Save",
-        PeopleFor::AddToChat(_) | PeopleFor::Delete(_) => "Add",
+        PeopleFor::AddToChat(_) | PeopleFor::Rename(_) | PeopleFor::Delete(_) => "Add",
     };
 
     let submit = {
@@ -194,10 +215,17 @@ fn PeopleForm(what: PeopleFor) -> Element {
                 error.set(Some("Choose someone first.".to_owned()));
                 return;
             }
-            let typed = Channel::normalize_name(ChannelKind::Text, &name.peek());
-            if what == PeopleFor::NewChannel
-                && let Err(err) = Channel::validate_name(&typed)
-            {
+            let typed = if what == PeopleFor::NewChat {
+                Channel::normalize_chat_name(&name.peek())
+            } else {
+                Channel::normalize_name(ChannelKind::Text, &name.peek())
+            };
+            let checked = match what {
+                PeopleFor::NewChannel => Channel::validate_name(&typed),
+                PeopleFor::NewChat => Channel::validate_chat_name(&typed),
+                _ => Ok(()),
+            };
+            if let Err(err) = checked {
                 error.set(Some(capitalized(&err)));
                 return;
             }
@@ -212,7 +240,10 @@ fn PeopleForm(what: PeopleFor) -> Element {
                         api::channels::create_private_channel(board, typed, list).await
                     }
                     PeopleFor::NewChannel => api::channels::create_channel(board, ChannelKind::Text, typed).await,
-                    PeopleFor::NewChat => api::channels::start_chat(board, list).await,
+                    // Unnamed, the same people's chat opens again; named,
+                    // it's a new one.
+                    PeopleFor::NewChat if typed.is_empty() => api::channels::start_chat(board, list).await,
+                    PeopleFor::NewChat => api::channels::start_named_chat(board, list, typed).await,
                     PeopleFor::Members(channel) if private() => {
                         api::channels::set_channel_members(board, channel.id, list).await
                     }
@@ -222,7 +253,7 @@ fn PeopleForm(what: PeopleFor) -> Element {
                     // The whole board's, and staying so: nothing to change.
                     PeopleFor::Members(channel) => Ok(channel),
                     PeopleFor::AddToChat(channel) => api::channels::add_to_chat(board, channel.id, list).await,
-                    PeopleFor::Delete(channel) => Ok(channel),
+                    PeopleFor::Rename(channel) | PeopleFor::Delete(channel) => Ok(channel),
                 };
                 match result {
                     Ok(channel) => {
@@ -241,6 +272,19 @@ fn PeopleForm(what: PeopleFor) -> Element {
 
     rsx! {
         form { class: "form space-form", onsubmit: submit, novalidate: true,
+            if what == PeopleFor::NewChat {
+                label { r#for: "chat-name", "Name" }
+                input {
+                    id: "chat-name",
+                    r#type: "text",
+                    autocomplete: "off",
+                    maxlength: Channel::MAX_NAME as i64,
+                    // Left empty, it goes by who's in it: this.
+                    placeholder: people_title(ctx, &chosen()),
+                    value: "{name}",
+                    oninput: move |event| name.set(event.value()),
+                }
+            }
             if what == PeopleFor::NewChannel {
                 label { r#for: "channel-name", "Name" }
                 input {
@@ -275,9 +319,6 @@ fn PeopleForm(what: PeopleFor) -> Element {
                     p { class: "form-hint", "Everyone on the board will be able to read its earlier messages and files too." }
                 }
             }
-            if what == PeopleFor::NewChat {
-                p { class: "form-hint", "A chat with some of the board's members. Only the people in it see it, and any of them can add others." }
-            }
             if picking {
                 MemberChecklist {
                     label: "Members",
@@ -289,6 +330,67 @@ fn PeopleForm(what: PeopleFor) -> Element {
             ErrorLine { error: error() }
             div { class: "contact-actions space-actions",
                 button { class: "button button-primary button-small", r#type: "submit", disabled: busy(), "{button}" }
+                button {
+                    class: "button button-ghost button-small",
+                    r#type: "button",
+                    "popovertarget": DIALOG,
+                    "popovertargetaction": "hide",
+                    "Cancel"
+                }
+            }
+        }
+    }
+}
+
+/// Names a chat, for everyone in it. Emptied, it goes by who's in it
+/// again, which the field shows when it's empty.
+#[component]
+fn RenameForm(channel: Channel) -> Element {
+    let ctx = use_board();
+    let me = use_me().map(|me| me.id);
+    let (board, id) = (channel.board_id, channel.id);
+    let mut name = use_signal(|| channel.name.clone());
+    let mut busy = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let others: Vec<Uuid> = channel.members.iter().flatten().copied().filter(|member| Some(*member) != me).collect();
+    let unnamed = people_title(ctx, &others);
+
+    let submit = move |event: FormEvent| {
+        event.prevent_default();
+        let typed = Channel::normalize_chat_name(&name.peek());
+        if let Err(err) = Channel::validate_chat_name(&typed) {
+            error.set(Some(capitalized(&err)));
+            return;
+        }
+        busy.set(true);
+        error.set(None);
+        spawn(async move {
+            match api::channels::rename_chat(board, id, typed).await {
+                Ok(_) => {
+                    ctx.fetch_nav().await;
+                    popover::hide(DIALOG);
+                }
+                Err(err) => error.set(Some(capitalized(&error_text(&err)))),
+            }
+            busy.set(false);
+        });
+    };
+
+    rsx! {
+        form { class: "form space-form", onsubmit: submit, novalidate: true,
+            label { r#for: "chat-rename", "Name" }
+            input {
+                id: "chat-rename",
+                r#type: "text",
+                autocomplete: "off",
+                maxlength: Channel::MAX_NAME as i64,
+                placeholder: unnamed,
+                value: "{name}",
+                oninput: move |event| name.set(event.value()),
+            }
+            ErrorLine { error: error() }
+            div { class: "contact-actions space-actions",
+                button { class: "button button-primary button-small", r#type: "submit", disabled: busy(), "Save" }
                 button {
                     class: "button button-ghost button-small",
                     r#type: "button",

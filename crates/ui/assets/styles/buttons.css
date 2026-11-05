@@ -23,10 +23,22 @@ button.button { font-family: inherit; cursor: pointer; }
 .button-danger { border-color: var(--down); color: var(--down); background: var(--surface); }
 .button-danger:hover:not(:disabled) { background: var(--down); color: var(--on-accent); }
 .button-small { padding: 5px 10px; font-size: 13px; }
-/* Touch screens: every button at least 44px tall, the size a finger can
-   hit (WCAG 2.5.5). */
+/* Touch screens: every button takes taps at least 44px across, the size a
+   finger can hit (WCAG 2.5.5, Apple's minimum), without being drawn that
+   big: an invisible layer, centred on the button, takes the taps. :where()
+   keeps the position at no specificity, so a button placed some other way
+   keeps that (any position but static holds the layer). */
 @media (pointer: coarse) {
-  .button { min-height: 44px; }
+  :where(.button) { position: relative; }
+  .button::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
 }
 /* "Soon" on a control for something not built yet. */
 .soon {
