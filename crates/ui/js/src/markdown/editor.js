@@ -33,7 +33,7 @@ import { diffChanges, normalizeNewlines } from "../shared/text.js";
 import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
 import { createMenus, docTarget, isLiteralAt } from "./menu.js";
 import { findLanguage } from "./code.js";
-import { coarse, follows, followRendered } from "./links.js";
+import { FOLLOWS, coarse, follows, followRendered } from "./links.js";
 
 // ---------------------------------------------------------------- language
 
@@ -205,7 +205,7 @@ class RenderedWidget extends WidgetType {
   }
   toDOM(view) {
     const el = document.createElement(this.block ? "div" : "span");
-    el.className = this.block ? "cm-md-render cm-md-render-block" : "cm-md-render";
+    el.className = `${this.block ? "cm-md-render cm-md-render-block" : "cm-md-render"} ${FOLLOWS}`;
     // Made safe by the app's renderer, as on a page being read.
     el.innerHTML = this.html;
     el.addEventListener("mousedown", (event) => {

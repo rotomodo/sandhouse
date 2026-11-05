@@ -385,7 +385,19 @@ jobs:
           sudo apt-get update && sudo apt-get install -y minisign
           keys="$RUNNER_TEMP/update-key"
           mkdir -p "$keys"
-          printf '%s\n' "$SECRET_KEY" > "$keys/secret.key"
+          # minisign reads a secret key file as two lines, a comment and
+          # then the key, and fails with "Error while loading the secret key
+          # file" on one line. So the secret works however it was pasted:
+          # the .key file as it is, the file base64'd (as the public key's
+          # variable is), just the key line, or with its line break lost.
+          # It comes down to the key, the last word in it.
+          key=$SECRET_KEY
+          if ! grep -q 'untrusted comment:' <<< "$key" \
+            && printf '%s' "$key" | base64 -d 2>/dev/null | grep -a 'untrusted comment:' > /dev/null; then
+            key=$(printf '%s' "$key" | base64 -d)
+          fi
+          key=$(awk 'NF { last = $NF } END { print last }' <<< "$key")
+          printf 'untrusted comment: minisign secret key\n%s\n' "$key" > "$keys/secret.key"
           printf '%s' "$SANDHOUSE_UPDATE_KEY" | base64 -d > "$keys/public.pub"
 
           base="https://github.com/Rotomodo/sandhouse-releases/releases/download/v$VERSION"

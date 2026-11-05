@@ -1,6 +1,7 @@
 // Tables in the Markdown editor: a grid in place of their Markdown, edited
 // like a sheet. Typing in a cell changes just that cell's text in the
-// Markdown; Tab, Enter and the arrows move between cells; each column's ▾
+// Markdown; Tab, Enter and the arrows move between cells (an arrow only
+// from the cell's edge: its first or last line, its start or end); each column's ▾
 // (or right-clicking a cell) has the rest, done by the app on the table's
 // Markdown (`store.tableOp`) the way the old editor did (`table.rs`):
 // sorting, rows and columns added, moved or deleted, a checkbox column.
@@ -21,7 +22,7 @@
 import { WidgetType } from "@codemirror/view";
 import { undo, redo } from "@codemirror/commands";
 import { cellTarget, toBox, fromBox } from "./menu.js";
-import { followRendered } from "./links.js";
+import { FOLLOWS, followRendered } from "./links.js";
 
 // --------------------------------------------------------------- reading
 
@@ -432,7 +433,7 @@ function fillCell(wrap, el, text) {
   let box = el._box;
   if (!box) {
     box = document.createElement("div");
-    box.className = "cm-md-grid-text";
+    box.className = `cm-md-grid-text ${FOLLOWS}`;
     box.spellcheck = true;
     el._box = box;
     el.prepend(box);
@@ -534,16 +535,20 @@ function wireCell(wrap, el) {
 }
 
 // Puts the cursor in a cell's text: where it was clicked, or at the end.
-function focusBox(el, x, y) {
+// `line` ("first" or "last", with `x`): on that line of the text, as near
+// `x` as it goes, for arriving by the up and down arrows.
+function focusBox(el, x, y, line) {
   const box = el._box;
   if (!box) return;
   box.hidden = false;
   el.querySelector(":scope > .cm-md-grid-check")?.setAttribute("hidden", "");
   box.focus();
+  // Focusing it swaps in its Markdown, so the line is measured after.
+  if (line && x != null) y = lineMiddle(box, line);
   const sel = window.getSelection();
   let range = null;
-  if (x != null && document.caretRangeFromPoint) {
-    range = document.caretRangeFromPoint(x, y);
+  if (x != null && y != null) {
+    range = rangeAt(x, y);
     if (range && !box.contains(range.startContainer)) range = null;
   }
   if (!range) {
@@ -555,20 +560,33 @@ function focusBox(el, x, y) {
   sel.addRange(range);
 }
 
+// A collapsed range at a point on screen: Chrome and Safari's way, or
+// Firefox's.
+function rangeAt(x, y) {
+  if (document.caretRangeFromPoint) return document.caretRangeFromPoint(x, y);
+  const at = document.caretPositionFromPoint?.(x, y);
+  if (!at) return null;
+  const range = document.createRange();
+  range.setStart(at.offsetNode, at.offset);
+  return range;
+}
+
 function focusedCell(wrap) {
   const el = document.activeElement?.closest?.(".cm-md-grid-cell");
   if (!el || !wrap.contains(el)) return null;
   return { row: Number(el.dataset.row), col: Number(el.dataset.col) };
 }
 
-export function focusCell(wrap, row, col, atStart) {
+// The cursor into a cell: at the end of its text, at the start (`where`
+// "start"), or on its first or last line under `x` (`where` { x, line }).
+export function focusCell(wrap, row, col, where) {
   const { table, grid } = wrap._grid;
   const r = Math.max(0, Math.min(row, table.rows.length - 1));
   const c = Math.max(0, Math.min(col, table.align.length - 1));
   const el = grid.rows[r]?.cells[c + 1];
   if (!el) return;
-  focusBox(el);
-  if (atStart) {
+  focusBox(el, where?.x, null, where?.line);
+  if (where === "start") {
     const range = document.createRange();
     range.selectNodeContents(el._box);
     range.collapse(true);
@@ -721,18 +739,20 @@ function keys(wrap, el, e) {
     else leave(wrap, true);
   } else if (e.key === "Enter" && e.shiftKey && !mod) {
     if (!view.state.readOnly && e.target === el._box) lineBreak(wrap, el);
-  } else if (e.key === "ArrowUp" && !e.shiftKey) {
-    if (row > 0) focusCell(wrap, row - 1, col);
+  } else if (e.key === "ArrowUp" && caret.top && !e.shiftKey) {
+    // Off the cell's first line only; within it, the browser moves the
+    // cursor up a line.
+    if (row > 0) focusCell(wrap, row - 1, col, { x: caret.x, line: "last" });
     else leave(wrap, false);
-  } else if (e.key === "ArrowDown" && !e.shiftKey) {
-    if (row < rows - 1) focusCell(wrap, row + 1, col);
+  } else if (e.key === "ArrowDown" && caret.bottom && !e.shiftKey) {
+    if (row < rows - 1) focusCell(wrap, row + 1, col, { x: caret.x, line: "first" });
     else leave(wrap, true);
   } else if (e.key === "ArrowLeft" && caret.atStart && !e.shiftKey && (col > 0 || row > 0)) {
     if (col > 0) focusCell(wrap, row, col - 1);
     else focusCell(wrap, row - 1, cols - 1);
   } else if (e.key === "ArrowRight" && caret.atEnd && !e.shiftKey && (col < cols - 1 || row < rows - 1)) {
-    if (col < cols - 1) focusCell(wrap, row, col + 1, true);
-    else focusCell(wrap, row + 1, 0, true);
+    if (col < cols - 1) focusCell(wrap, row, col + 1, "start");
+    else focusCell(wrap, row + 1, 0, "start");
   } else if (e.key === "Escape") leave(wrap, true);
   else handled = false;
   if (handled) {
@@ -761,16 +781,83 @@ function lineBreak(wrap, el) {
   setCell(wrap, Number(el.dataset.row), Number(el.dataset.col), el._text);
 }
 
+// Where the cursor is in a cell's text: at its very start or end (for left
+// and right), on its first or last line (for up and down; lines the cell's
+// width wraps count, as well as Shift+Enter's), and how far across (`x`,
+// to keep in the next cell). A selection is at none of them: the arrows
+// first put it away.
 function caretIn(box) {
   const sel = window.getSelection();
-  if (!sel.rangeCount || !box.contains(sel.anchorNode)) return { atStart: true, atEnd: true };
+  if (!sel.rangeCount || !box.contains(sel.anchorNode)) return { atStart: true, atEnd: true, top: true, bottom: true, x: null };
   const range = sel.getRangeAt(0);
   const before = document.createRange();
   before.selectNodeContents(box);
   before.setEnd(range.startContainer, range.startOffset);
-  const len = box.textContent.length;
+  const text = box.textContent;
   const at = before.toString().length;
-  return { atStart: range.collapsed && at === 0, atEnd: range.collapsed && at + range.toString().length >= len };
+  if (!range.collapsed) return { atStart: false, atEnd: false, top: false, bottom: false, x: null };
+  const here = caretRect(box, range, text, at);
+  return {
+    atStart: at === 0,
+    atEnd: at >= text.length,
+    top: onEdgeLine(box, here, text, at, true),
+    bottom: onEdgeLine(box, here, text, at, false),
+    x: here ? here.left : null,
+  };
+}
+
+// Whether the cursor, `at` in `text` and drawn at `here`, is on the text's
+// first (`first`) or last line.
+function onEdgeLine(box, here, text, at, first) {
+  if (first ? at === 0 : at >= text.length) return true;
+  // A line break between it and that end.
+  if (first ? text.lastIndexOf("\n", at - 1) !== -1 : text.indexOf("\n", at) !== -1) return false;
+  // On the same line of the Markdown: the same line on screen too, unless
+  // the cell's width wraps it.
+  const edge = charRect(box, first ? 0 : text.length - 1);
+  if (!edge || !here) return true;
+  return Math.abs(here.top - edge.top) < edge.height / 2;
+}
+
+// Where the cursor's drawn. A collapsed range in a text node has a place;
+// one in the box itself (put there by `selectNodeContents`) mostly hasn't,
+// so the character beside it stands in.
+function caretRect(box, range, text, at) {
+  const rect = range.getBoundingClientRect();
+  if (rect.height) return rect;
+  const near = at > 0 && text[at - 1] !== "\n" ? charRect(box, at - 1) : charRect(box, at);
+  if (!near) return null;
+  const right = at > 0 && text[at - 1] !== "\n";
+  return { left: right ? near.right : near.left, top: near.top, height: near.height };
+}
+
+// Where the `i`th character of a cell's text is drawn, if it has a place.
+function charRect(box, i) {
+  if (i < 0) return null;
+  const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    if (i < node.length) {
+      const range = document.createRange();
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const rect = range.getBoundingClientRect();
+      return rect.height ? rect : null;
+    }
+    i -= node.length;
+  }
+  return null;
+}
+
+// The middle of a cell text's first or last line on screen, to put the
+// cursor on it.
+function lineMiddle(box, line) {
+  const text = box.textContent;
+  const rect = text && text !== "\n" ? charRect(box, line === "first" ? 0 : text.length - 1) : null;
+  if (rect && !(line === "last" && text.endsWith("\n"))) return rect.top + rect.height / 2;
+  // Empty, or ending in a break (an empty last line): the box's own edge.
+  const r = box.getBoundingClientRect();
+  const style = getComputedStyle(box);
+  return line === "first" ? r.top + parseFloat(style.paddingTop) + 4 : r.bottom - parseFloat(style.paddingBottom) - 4;
 }
 
 // Out of the grid into the text: the line after it (made, if there's

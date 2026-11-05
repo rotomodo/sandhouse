@@ -334,7 +334,10 @@ base64 < sandhouse-update.pub | tr -d '\n'   # the variable's value
 - **`SANDHOUSE_UPDATE_KEY`**, a repository *variable*: that base64 of the
   `.pub` file. Not a secret; it's in every app.
 - **`SANDHOUSE_UPDATE_SECRET_KEY`**, a *secret*: the `.key` file as it
-  is.
+  is, both lines (`gh secret set SANDHOUSE_UPDATE_SECRET_KEY <
+  sandhouse-update.key`). minisign can't read it as one line ("Error while
+  loading the secret key file"), so the workflow puts a one-line paste
+  (the file base64'd, or just its key line) back into two first.
 
 Keep a copy of the `.key` somewhere safe. If it's lost, apps already out
 there refuse anything signed with a new one, and everyone has to download

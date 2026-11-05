@@ -1,35 +1,26 @@
-To find a cofounder, first get clear on what you bring and which skill you're missing. Then look where people with that skill already spend time: your own network, your university, cofounder matching sites like Y Combinator's, startup communities, hackathons and meetups. Before you split any equity, build something real together for a few weeks. It is very important to do some initial work trials together before there are any stakes to what you build.
+To find a cofounder, it is good to understand your skills and what a complementary skill set looks like. Then search where people with that skill already spend time, such as your university, cofounder matching sites like Y Combinator's, startup communities, hackathons and meetups. Before you split any equity, build something real together for a few weeks. It is very important to do some initial work trials together to understand how your leadership styles mix before there are any stakes to what you build.
 
-## What should you figure out before looking for a cofounder?
+## Finding a match
 
-Most bad matches start with a vague search. "Looking for a cofounder" tells people nothing. "Designer with a working app, looking for someone to run sales, 15 hours a week" tells them whether to reply.
+Most bad matches start with a vague search such as "Looking for a cofounder". Instead, something along the lines of "I'm a designer with a working app looking for someone to run sales" gives people a signal about whether they might be interested. It is important to be clear about your motives, your work ethic, and your product vision to your potential cofounders. Any conflict among these three factors is likely to be a strain on your working relationship. If you're a student, include when you graduate and whether you plan to keep going after.
 
-Write down four things before you message anyone:
-
-- **What you bring.** Your skills, what you've built or sold, and what you already have: an audience, a prototype, industry knowledge, customers you can call.
-- **The gap you need filled.** Be specific. A non-technical founder usually needs someone who can build and maintain the product, not just "a developer". An engineer often needs someone on product, design, sales or marketing, and should pick one or two.
-- **How much time you can give.** Evenings and weekends, half time, or full time. Two people with very different hours will feel it within a month.
-- **Your stage and goal.** Is it just an idea, a product you're building, or something already launched? And do you want a side project, side income or a venture-backed company? These change who's a good fit.
-
-If you're a student, add when you graduate and whether you plan to keep going after.
-
-## Where do founders find cofounders?
+### Where do founders find cofounders?
 
 There's no single best place. Most people find their cofounder through a mix of personal network and a few targeted channels. Here's what each is good for.
 
 | Where | Good for | Keep in mind |
 |---|---|---|
-| Your network and former coworkers | People whose work you've already seen | Small pool; ask for intros, not just direct hires |
+| Your network and former coworkers | People whose work you already are familiar with | This may be a small pool of people, but it saves screening time  |
 | University entrepreneurship programs | Students and alumni, mentors, startup courses and competitions | Mostly open to people at that school |
 | [YC Co-Founder Matching](https://www.ycombinator.com/cofounder-matching) | A large, free pool of people who want to start a company | Profiles are seen only by other approved users |
 | Startup and indie hacker communities | Builders who ship small products, often on the side | Show your work before you ask for a partner |
-| Hackathons | Seeing how someone works under a deadline | One weekend is a first look, not a full test |
+| Hackathons | Seeing how someone works under a deadline | Hackathon problems are a weekend of work, not a long winded project with serious setbacks |
 | Meetups and startup events | Local people in your field or city | Follow up within a few days or it fades |
-| [SandHouse](/discover) | Finding people by what they want to work on and are good at, then a shared board to work in | Free; works best when your profile says clearly what you want to build |
+| [SandHouse](/discover) | Finding people by their projects or their background with a shared board to work in | Free and works well when your profile says clearly what you want to build. Good for getting multiple people to start working, at least one will likely stick. |
 
 ### Your own network and former coworkers
 
-Start here, because you've already seen how these people work. List people you've worked, studied or built something with, tell them what you're doing, and ask who they'd recommend. A warm intro from someone who knows you both beats ten cold messages.
+Start here, because you've already seen how these people work. List people you've worked, studied or built something with, tell them what you're doing, and ask if they would like to participate or who they'd recommend. A warm introduction from someone who knows you both beats cold messages.
 
 ### University programs
 
@@ -43,21 +34,13 @@ Most universities have an entrepreneurship center, startup club, incubator or pi
 
 Keep the first message short and specific. Say what you're working on, what you bring, what you need, and suggest a small next step. Don't ask someone to be your cofounder in the first message.
 
-> Hi Sam, I'm building a scheduling tool for small clinics. I've run two clinics and have five owners ready to try it, but I don't code. I saw you built [project] and you're looking for something on the health side. Would you be up for a 30-minute call this week? If it clicks, I'd suggest we try building a first version together for a few weeks before deciding anything.
+> Hi Sam, I'm building a scheduling tool for small clinics. I've run two clinics and have five owners ready to try it, but I don't code. I saw you built [project] and you're looking for something on the health side. Would you be up for a 30-minute call this week?
 
 ## How do you test cofounder fit before committing?
 
-Work on something real together for two to six weeks before you talk about titles or equity. Pick a small project with a clear end: a landing page with a waitlist, a prototype you show to ten users, a first round of customer interviews. A deadline makes how you each work visible.
+Work on something real together for a decent stretch of time (say two to six weeks) before you talk about titles or equity. A small MVP or some groundwork for the project idea will test whether the spark ignites into work worth funding or whether the partnership or idea will die.
 
-While you work, watch for:
-
-- **Follow-through.** Do they do what they said, when they said?
-- **Communication.** Do they tell you early when something's late or hard?
-- **Disagreement.** When you disagree, do you reach a decision, or does it drag on?
-- **Pace and hours.** Do the hours they promised match the hours they give?
-- **Energy.** After a few weeks, do you both still want to keep going?
-
-Write down what you learn. If it isn't working, say so and end the trial kindly. That's what the trial is for.
+While you work, watch for things like follow through, how disagreements are handled, and the motivation of you and your cofounder(s). If it isn't working, say so and end the trial kindly. That's what the trial is for.
 
 ## What should cofounders agree on early?
 

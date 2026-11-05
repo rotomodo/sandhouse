@@ -12,6 +12,12 @@
 // Following one goes through `store.open`: a new tab for somewhere else,
 // the app's router for the rest.
 
+// The class on anything showing HTML the app rendered (a rendered piece, a
+// table cell's text): its links follow by `followRendered`, and editor.css
+// gives them their look and cursor by it, so every place that follows
+// links this way also looks like it does.
+export const FOLLOWS = "cm-md-follows";
+
 // A touch screen, where a tap edits rather than follows.
 export const coarse = () => !!window.matchMedia?.("(pointer: coarse)").matches;
 
