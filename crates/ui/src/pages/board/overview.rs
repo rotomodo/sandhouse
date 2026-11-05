@@ -1,5 +1,7 @@
-//! `/boards/<id>`: a board's overview. Its name, owner and members, Share
-//! (public boards only; see `share_hint`), Ask to join for everyone else, and for the owner and admins, the requests
+//! `/boards/<id>`: a board's overview. Its name, owner and members, Post on
+//! Discover and Share (public boards only; see `share_hint`; in the header
+//! bar for members, on the card for everyone else), Ask to join for
+//! everyone else, and for the owner and admins, the requests
 //! waiting on them; members also get the next few meetings
 //! (`meetings::ComingUp`, if the board's settings turn it on) and cards for the board's chat and each of its
 //! project spaces, ending with a + to add one (`space_dialog.rs`). A guest
@@ -39,24 +41,29 @@ use crate::{
 pub fn BoardPage(id: Uuid) -> Element {
     let ctx = use_board();
     let board = ctx.board.read().clone();
+    let guest = use_me().is_none() && board.membership.is_member();
     rsx! {
-        // Phones only: elsewhere the side panel is right there.
-        PaneHeader { phone: true,
+        // Like a space's: where it is, and what to do with the board.
+        PaneHeader {
+            actions: rsx! {
+                BoardActions { board: board.clone(), guest }
+            },
             span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
                 Icon { paths: icon::HOME, size: 16 }
                 span { class: "wk-crumb-label", "Overview" }
             }
         }
         div { class: "bw-scroll",
-            div { class: "board-page", BoardView { key: "{id}", board } }
+            div { class: "board-page", BoardView { key: "{id}", board, in_head: true } }
         }
     }
 }
 
 /// The overview itself. Non-members get only this (from `BoardLayout`),
-/// with Ask to join.
+/// with Ask to join. `in_head`: the page's header bar has the board's
+/// actions (`BoardActions`), so the card leaves them out.
 #[component]
-pub(super) fn BoardView(board: Board) -> Element {
+pub(super) fn BoardView(board: Board, #[props(default)] in_head: bool) -> Element {
     // Members and requests change as the owner answers requests.
     let mut members = use_signal(|| board.members.clone());
     let mut requests = use_signal(|| board.requests.clone());
@@ -92,9 +99,8 @@ pub(super) fn BoardView(board: Board) -> Element {
         my_boards.refresh();
     };
 
-    let posting = board.can(Permission::Post) && board.visibility == Visibility::Public;
     let joining = !board.membership.is_member();
-    let sharing = share_hint(&board, guest);
+    let acting = !in_head && (posting(&board) || share_hint(&board, guest).is_some());
 
     // Private boards show outsiders only a name, and aren't for results.
     let description = match board.description.trim() {
@@ -133,20 +139,10 @@ pub(super) fn BoardView(board: Board) -> Element {
                     p { class: "board-description", "{board.description}" }
                 }
             }
-            if posting || joining || sharing.is_some() {
+            if acting || joining {
                 div { class: "board-head-actions",
-                    // Telling Discover about it, for those whose role may.
-                    if posting {
-                        Link {
-                            class: "button button-ghost button-small",
-                            to: Route::NewPost { board: board.id.to_string(), looking: String::new() },
-                            title: "Write a post about the board on Discover, so people can find it and ask to join",
-                            Icon { paths: icon::POSTS, size: 14 }
-                            "Post on Discover"
-                        }
-                    }
-                    if let Some(hint) = sharing {
-                        ShareButton { route: Route::BoardPage { id: board.id }, title: board.name.clone(), hint }
+                    if acting {
+                        BoardActions { board: board.clone(), guest }
                     }
                     // Members are already here; the button is for everyone else.
                     if joining {
@@ -209,6 +205,33 @@ pub(super) fn BoardView(board: Board) -> Element {
             QuickLinks { id: board.id }
         }
     }
+}
+
+/// Post on Discover (for those whose role may, on a public board) and
+/// Share: in the overview's header bar for members, on its card for
+/// everyone else.
+#[component]
+fn BoardActions(board: Board, guest: bool) -> Element {
+    rsx! {
+        if posting(&board) {
+            Link {
+                class: "button button-ghost button-small",
+                to: Route::NewPost { board: board.id.to_string(), looking: String::new() },
+                title: "Write a post about the board on Discover, so people can find it and ask to join",
+                Icon { paths: icon::POSTS, size: 14 }
+                "Post on Discover"
+            }
+        }
+        if let Some(hint) = share_hint(&board, guest) {
+            ShareButton { route: Route::BoardPage { id: board.id }, title: board.name.clone(), hint }
+        }
+    }
+}
+
+/// Whether Post on Discover shows: telling Discover about the board, for
+/// those whose role may, on a board Discover can show.
+fn posting(board: &Board) -> bool {
+    board.can(Permission::Post) && board.visibility == Visibility::Public
 }
 
 /// What the Share button says it does, or `None` where there's nothing to

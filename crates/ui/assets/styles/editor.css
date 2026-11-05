@@ -12,6 +12,12 @@
 .le-code .cm-md-h4 { font-size: 1.1rem; padding-top: 10px; }
 .le-code .cm-md-h5, .le-code .cm-md-h6 { font-size: 1rem; padding-top: 8px; }
 .le-code .cm-line:first-child.cm-md-h { padding-top: 0; }
+/* The selection, over the text instead of under it: CodeMirror draws it
+   behind the lines (z-index -1, inline), where code blocks' and inline
+   code's backgrounds hid it, so dragging in a code block seemed to only
+   move the cursor. It's see-through, and lets clicks through. */
+.le-code .cm-selectionLayer { z-index: 1 !important; pointer-events: none; }
+
 /* The marks while the cursor's in what they make. */
 .le-code .cm-md-mark { color: var(--placeholder); font-weight: 400; }
 .le-code .cm-md-em { font-style: italic; }

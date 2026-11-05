@@ -193,7 +193,11 @@ environment. Set up once:
 
 The account, profile and endpoint are in the job's `env`. A `403` while
 signing usually means the endpoint's region doesn't match the account's,
-or the role isn't assigned.
+or the role isn't assigned. GitHub's OIDC token lasts five minutes and
+the compile before signing takes far longer, so `sign.ps1` asks for a
+fresh one and runs `az login` again before each file; without that,
+signing fails with `AADSTS700024: Client assertion is not within its
+valid time range`.
 
 ### The Mac release
 
@@ -217,7 +221,11 @@ What it needs from the developer portal, once (Xcode → Settings →
 Accounts can make the certificate too):
 
 1. A **Developer ID Application** certificate. Export it with its key
-   from Keychain Access as a `.p12`, with a password.
+   from Keychain Access as a `.p12`, with a password: in "My
+   Certificates", the one named "Developer ID Application: …" (not
+   "Apple Development" or "Apple Distribution"). If the job says
+   `APPLE_CERTIFICATE has no valid Developer ID Application certificate`,
+   the identities it lists above that show which one was exported.
 2. A **Developer ID provisioning profile** for `app.sandhouse` with that
    certificate (Profiles → + → Developer ID), which grants the app id the
    entitlements claim. It has no Sign in with Apple: Apple doesn't give
