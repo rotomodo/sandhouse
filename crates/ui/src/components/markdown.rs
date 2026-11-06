@@ -196,7 +196,7 @@ pub struct Mentionable<'a> {
     pub me: Option<&'a str>,
 }
 
-/// A chat message's Markdown (`pages::board::channel`): as `to_html`, but
+/// A chat message's Markdown (`components::chat`): as `to_html`, but
 /// a line break is a line break, bare `https://` and `http://` addresses
 /// are links, links to the web (and pictures, which chat shows as links)
 /// open in a new tab with their site's icon, and @mentions of `people`

@@ -10,8 +10,11 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    channel::{MessageList, MessageRow, POLL_MS, day_label_of, starts_run},
-    channel_composer::Composer,
+    POLL_MS,
+    composer::Composer,
+    day_label_of,
+    message::{MessageList, MessageRow},
+    starts_run, use_chat,
 };
 use crate::{
     components::{
@@ -21,10 +24,7 @@ use crate::{
     error_text,
     gateway::use_topic,
 };
-use models::{
-    channel::{Channel, ChannelMessage},
-    gateway::Topic,
-};
+use models::{channel::ChannelMessage, gateway::Topic};
 
 /// Down to the newest reply (the scroller's class is sent), once it's on
 /// screen; or with `true` sent after, only for a reader near it already.
@@ -39,20 +39,20 @@ fn scroll_end(follow: bool) {
     let _ = eval.send(follow);
 }
 
-/// The thread under `root`, a message in `channel`. `onpick` hears that the
-/// reaction picker (the channel's) was opened for one of its messages;
-/// `onclose`, that it was closed.
+/// The thread under `root`, a message in the chat called `name`. `onpick`
+/// hears that the reaction picker (the chat's) was opened for one of its
+/// messages; `onclose`, that it was closed.
 #[component]
 pub(super) fn ThreadPane(
-    channel: Channel,
-    me: Uuid,
+    name: String,
     root: Uuid,
     offset: FixedOffset,
     onpick: EventHandler<(Uuid, MessageList)>,
-    onitem: EventHandler<ChannelMessage>,
+    onitem: Option<EventHandler<ChannelMessage>>,
     onclose: EventHandler<()>,
 ) -> Element {
-    let (board, id) = (super::board_of(&channel), channel.id);
+    let chat = use_chat();
+    let (id, me) = (chat.channel, chat.me);
     // The message the thread is under, then its replies; `None` while
     // loading, and an error if it couldn't.
     let messages = use_signal(Vec::<ChannelMessage>::new);
@@ -60,7 +60,7 @@ pub(super) fn ThreadPane(
     let error = use_signal(|| None::<String>);
     let gone = use_signal(Vec::<Uuid>::new);
     let editing = use_signal(|| None::<Uuid>);
-    let list = MessageList { list: messages, gone, editing, error, board, channel: id, me };
+    let list = MessageList { list: messages, gone, editing, error, chat };
     let mut active = use_signal(|| None::<Uuid>);
 
     let news = use_topic(Topic::Channel(id));
@@ -70,7 +70,7 @@ pub(super) fn ThreadPane(
             if !std::mem::take(&mut first) {
                 news.changed(POLL_MS).await;
             }
-            match api::channels::channel_thread(board, id, root).await {
+            match api::chats::chat_thread(id, root).await {
                 Ok(thread) => {
                     let mut fresh = vec![thread.root];
                     fresh.extend(thread.replies);
@@ -104,7 +104,6 @@ pub(super) fn ThreadPane(
 
     let shown = messages.read();
     let today = Utc::now().with_timezone(&offset).date_naive();
-    let place = if channel.is_chat { "this chat".to_owned() } else { format!("#{}", channel.name) };
     let body = match loaded() {
         None => rsx! { Loading {} },
         Some(Err(err)) => rsx! { LoadError { what: "load this thread", err } },
@@ -141,7 +140,7 @@ pub(super) fn ThreadPane(
                         active: active() == Some(message.id),
                         onpick: move |message| onpick.call((message, list)),
                         onselect: move |message| active.set(Some(message)),
-                    onitem,
+                        onitem,
                     }
                 }
             }
@@ -153,7 +152,7 @@ pub(super) fn ThreadPane(
         aside { class: "ch-thread", "aria-label": "Thread",
             div { class: "ch-thread-head",
                 h2 { class: "ch-thread-title", "Thread" }
-                span { class: "ch-thread-place", "{place}" }
+                span { class: "ch-thread-place", "{name}" }
                 button {
                     class: "ch-thread-close",
                     r#type: "button",
@@ -168,8 +167,6 @@ pub(super) fn ThreadPane(
             }
             if can_reply {
                 Composer {
-                    channel: channel.clone(),
-                    me,
                     thread: Some(root),
                     input: "ch-thread-input",
                     placeholder: "Reply…",

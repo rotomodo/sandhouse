@@ -58,7 +58,7 @@ pub use feed::{Feed, FeedQuery, FeedView};
 pub(crate) use feed::{provide_feed_memory, use_feed_memory};
 pub use inbox::InboxPage;
 pub(crate) use inbox::InboxFeedView;
-pub use messages::{Friends, Inbox, MessagesLayout, NewMessage, Requests, Thread};
+pub use messages::{DirectThread, Friends, Inbox, MessagesLayout, NewMessage, Requests, Thread};
 pub(crate) use messages::{MessagesPanel, try_use_inbox};
 pub use new_board::NewBoard;
 pub use new_post::NewPost;

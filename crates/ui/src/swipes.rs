@@ -183,7 +183,13 @@ mod tests {
         }
         // Anywhere else, Messages and the inbox included: Back, and
         // nothing the other way.
-        for here in [Route::Inbox {}, Route::InboxPage {}, Route::Thread { id: Uuid::new_v4() }, Route::discover()] {
+        for here in [
+            Route::Inbox {},
+            Route::InboxPage {},
+            Route::Thread { id: Uuid::new_v4() },
+            Route::DirectThread { id: Uuid::new_v4(), thread: Uuid::new_v4() },
+            Route::discover(),
+        ] {
             assert_eq!(next(&here, false, Right), Some(Move::Back));
             assert_eq!(next(&here, false, Left), None);
         }

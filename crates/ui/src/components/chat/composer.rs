@@ -1,22 +1,22 @@
-//! The box messages are written in, along the bottom of a text channel and
-//! of a thread (`channel_thread`): text, files and @mentions.
+//! The box messages are written in, along the bottom of a chat and of a
+//! thread (`thread`): text, files and @mentions.
 //!
 //! Files go up as they're attached (the paper clip, or dropped on the box),
 //! each on its own, and the message takes the ones that made it. Typing `@`
-//! suggests who to mention (`mention_suggest`). Enter sends, Shift+Enter
+//! suggests who to mention (`mention`). Enter sends, Shift+Enter
 //! starts a new line, and Up in an empty box edits your last message
 //! (`onup`), as in Slack and Discord.
 //!
-//! Two can be on the page at once (the channel's and a thread's), so each
+//! Two can be on the page at once (the chat's and a thread's), so each
 //! has its own element ids (`input`), which scripts get through `send`.
 
 use dioxus::{html::FileData, prelude::*};
 use uuid::Uuid;
 
 use super::{
-    channel_typing,
-    mention_suggest::{self, MentionList, Typed},
-    use_board,
+    eval_with,
+    mention::{self, MentionList, Typed},
+    typing, use_chat,
 };
 use crate::{
     components::{
@@ -26,10 +26,7 @@ use crate::{
     },
     error_text,
 };
-use models::channel::{Channel, ChannelFile, ChannelMessage};
-
-/// A paper plane: send.
-const SEND: &[&str] = &["M16.5 3.5 3.5 8.5l5.5 2.5 2.5 5.5Z", "M16.5 3.5 9 11"];
+use models::channel::{ChannelFile, ChannelMessage};
 
 /// Grows the box (its id, sent) with what's in it, for browsers without
 /// CSS's `field-sizing: content`.
@@ -50,12 +47,6 @@ const PICK_FILES: &str = "document.getElementById(await dioxus.recv())?.click();
 /// still counts.
 const CLEAR_FILES: &str = "const el = document.getElementById(await dioxus.recv()); if (el) el.value = '';";
 
-/// Runs `script`, sending it `value`.
-pub(super) fn eval_with(script: &str, value: impl serde::Serialize) {
-    let eval = document::eval(script);
-    let _ = eval.send(value);
-}
-
 /// A file attached to the message being written: going up (`file` and
 /// `error` both `None`), up, or refused.
 #[derive(Clone, PartialEq)]
@@ -73,14 +64,14 @@ impl Attached {
     }
 }
 
-/// The box: for `channel`, or with `thread`, a reply under that message.
-/// `input` is its box's id (the file picker's adds `-file`); `error` is
-/// where it says what went wrong; `onsent` hears each message sent. With
-/// `typing`, others see when you're writing (`channel_typing`).
+/// The box: for the chat (`use_chat`), or with `thread`, a reply under
+/// that message. `input` is its box's id (the file picker's adds `-file`);
+/// `error` is where it says what went wrong; `onsent` hears each message
+/// sent. With `typing`, others see when you're writing (`typing`). Shut
+/// while you can't write (`ChatCtx::can_send`), and only text while you
+/// can't do more (`ChatCtx::can_act`: a message request).
 #[component]
 pub(super) fn Composer(
-    channel: Channel,
-    me: Uuid,
     thread: Option<Uuid>,
     input: &'static str,
     placeholder: String,
@@ -89,8 +80,10 @@ pub(super) fn Composer(
     onup: EventHandler<()>,
     #[props(default)] typing: bool,
 ) -> Element {
-    let ctx = use_board();
-    let (board, id) = (super::board_of(&channel), channel.id);
+    let chat = use_chat();
+    let (id, me) = (chat.channel, chat.me);
+    let can_send = (chat.can_send)();
+    let can_act = (chat.can_act)();
     let file_input = format!("{input}-file");
     let mut draft = use_signal(String::new);
     let mut attached = use_signal(Vec::<Attached>::new);
@@ -139,7 +132,7 @@ pub(super) fn Composer(
             }
             attached.write().push(Attached { key, name: name.clone(), file: None, error: None });
             spawn(async move {
-                let result = api::channels::upload_channel_file(board, id, name, file.into()).await;
+                let result = api::chats::upload_chat_file(id, name, file.into()).await;
                 let mut list = attached.write();
                 match (list.iter_mut().find(|seen| seen.key == key), result) {
                     (Some(entry), Ok(file)) => entry.file = Some(file),
@@ -147,7 +140,7 @@ pub(super) fn Composer(
                     // Taken off while it went up: take it back.
                     (None, Ok(file)) => {
                         spawn(async move {
-                            let _ = api::channels::discard_channel_file(board, id, file.id).await;
+                            let _ = api::chats::discard_chat_file(id, file.id).await;
                         });
                     }
                     (None, Err(_)) => {}
@@ -162,7 +155,7 @@ pub(super) fn Composer(
         };
         if let Some(file) = gone.and_then(|gone| gone.file) {
             spawn(async move {
-                let _ = api::channels::discard_channel_file(board, id, file.id).await;
+                let _ = api::chats::discard_chat_file(id, file.id).await;
             });
         }
     };
@@ -183,14 +176,7 @@ pub(super) fn Composer(
             return;
         }
         refocus.set(true);
-        let call = async move {
-            match thread {
-                Some(thread) => api::channels::send_channel_reply(board, id, thread, body, files).await,
-                None if files.is_empty() => api::channels::send_channel_message(board, id, body).await,
-                None => api::channels::send_channel_message_with_files(board, id, body, files).await,
-            }
-        };
-        composing.run(call, move |message| {
+        composing.run(api::chats::send_chat_message(id, body, files, thread), move |message| {
             crate::haptics::play(crate::haptics::Haptic::Light);
             draft.set(String::new());
             attached.set(Vec::new());
@@ -201,17 +187,10 @@ pub(super) fn Composer(
         });
     };
 
-    // Who can be mentioned: the channel's people (everyone on the board,
-    // for a channel the whole board sees).
-    let people: Vec<_> = ctx
-        .board
-        .read()
-        .members
-        .iter()
-        .filter(|member| channel.members.as_ref().is_none_or(|members| members.contains(&member.id)))
-        .cloned()
-        .collect();
-    let suggested = typed().map(|at| mention_suggest::candidates(&people, &at.query, me)).unwrap_or_default();
+    // Who can be mentioned: the chat's people.
+    let people = chat.mentionable.read();
+    let suggested = typed().map(|at| mention::candidates(&people, &at.query, me)).unwrap_or_default();
+    drop(people);
     let picked_now = chosen().min(suggested.len().saturating_sub(1));
     let mut mention = {
         let suggested = suggested.clone();
@@ -222,9 +201,9 @@ pub(super) fn Composer(
             let Some(username) = person.username.as_deref() else {
                 return;
             };
-            let (text, caret) = mention_suggest::complete(&draft.peek(), &at, username);
+            let (text, caret) = mention::complete(&draft.peek(), &at, username);
             draft.set(text);
-            mention_suggest::put_caret(input, caret);
+            mention::put_caret(input, caret);
         }
     };
 
@@ -241,7 +220,11 @@ pub(super) fn Composer(
             },
             // Files dropped anywhere on the box are attached.
             ondragover: move |evt: DragEvent| evt.prevent_default(),
-            ondrop: move |evt: DragEvent| take_dropped_files(&evt, attach),
+            ondrop: move |evt: DragEvent| {
+                if can_act {
+                    take_dropped_files(&evt, attach);
+                }
+            },
             ErrorLine { error: error(), class: "form-error ch-error" }
             if !suggested.is_empty() {
                 MentionList {
@@ -261,6 +244,7 @@ pub(super) fn Composer(
                 }
             }
             div { class: "ch-box",
+                if can_act {
                 button {
                     class: "ch-attach",
                     r#type: "button",
@@ -287,23 +271,24 @@ pub(super) fn Composer(
                         }
                     },
                 }
+                }
                 textarea {
                     id: input,
                     class: "ch-input",
                     rows: "1",
                     placeholder: "{placeholder}",
-                    disabled: sending(),
+                    disabled: sending() || !can_send,
                     maxlength: "{ChannelMessage::MAX_BODY}",
                     "aria-label": "{placeholder}",
                     value: "{draft}",
                     oninput: move |evt| {
-                        if typing && !evt.value().trim().is_empty() {
-                            channel_typing::ping(board, id, pinged);
+                        if typing && can_act && !evt.value().trim().is_empty() {
+                            typing::ping(id, pinged);
                         }
                         draft.set(evt.value());
                         spawn(async move {
-                            let caret = mention_suggest::caret(input).await;
-                            let found = mention_suggest::typed(&draft.peek(), caret);
+                            let caret = mention::caret(input).await;
+                            let found = mention::typed(&draft.peek(), caret);
                             if *typed.peek() != found {
                                 typed.set(found);
                                 chosen.set(0);
@@ -340,8 +325,8 @@ pub(super) fn Composer(
                     r#type: "submit",
                     title: "Send",
                     "aria-label": "Send",
-                    disabled: sending() || empty || uploading || !hydrated(),
-                    Icon { paths: SEND, size: 18 }
+                    disabled: sending() || empty || uploading || !hydrated() || !can_send,
+                    Icon { paths: icon::SEND, size: 18 }
                 }
             }
         }

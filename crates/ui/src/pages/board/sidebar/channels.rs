@@ -68,7 +68,7 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
             nav.write().channels.push(channel.clone());
             draft.set(String::new());
             adding.set(false);
-            navigator().push(channel_route(&channel));
+            navigator().push(channel_route(ctx, &channel));
         });
     };
 
@@ -199,7 +199,7 @@ fn ChannelRow(channel: Channel, on: bool, onerror: EventHandler<String>, childre
             },
             Link {
                 class: if on { "bw-link bw-link-on" } else { "bw-link" },
-                to: channel_route(&channel),
+                to: channel_route(ctx, &channel),
                 "aria-current": if on { "page" },
                 {children}
             }

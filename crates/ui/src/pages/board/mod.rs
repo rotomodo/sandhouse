@@ -58,20 +58,15 @@ use uuid::Uuid;
 mod app;
 mod bar;
 mod channel;
-mod channel_composer;
 mod channel_dialog;
 mod channel_menu;
-mod channel_pins;
-mod channel_thread;
 mod channel_to_item;
-mod channel_typing;
 mod ctx;
 mod diagram;
 mod dnd;
 mod history;
 mod latex;
 mod meetings;
-mod mention_suggest;
 mod notify_menu;
 mod overview;
 mod page;
@@ -162,12 +157,6 @@ pub fn BoardLayout(id: Uuid) -> Element {
             BoardLoader { id }
         }
     }
-}
-
-/// The board a channel listed in a board is on. Direct chats (on no board)
-/// aren't listed in one, so this is always there; the nil id never shows.
-pub(super) fn board_of(channel: &models::channel::Channel) -> Uuid {
-    channel.board_id.unwrap_or_default()
 }
 
 /// Loads the board at `id`, and again when you move to another one.

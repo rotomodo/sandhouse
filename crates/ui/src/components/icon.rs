@@ -297,6 +297,12 @@ pub const GLOBE: &[&str] = &[
     "M10 2.5c1.9 2 2.9 4.6 2.9 7.5s-1 5.5-2.9 7.5c-1.9-2-2.9-4.6-2.9-7.5s1-5.5 2.9-7.5Z",
 ];
 
+/// A paper plane: send.
+pub const SEND: &[&str] = &["M16.5 3.5 3.5 8.5l5.5 2.5 2.5 5.5Z", "M16.5 3.5 9 11"];
+
+/// A flag on a pole: reporting something.
+pub const FLAG: &[&str] = &["M4.5 17.5v-14", "M4.5 3.5h10l-2.5 3.5 2.5 3.5h-10"];
+
 /// A triangle with a mark: something that can't be undone.
 pub const ALERT: &[&str] = &["M10 3 2.5 16.5h15L10 3Z", "M10 8.5v3.5", "M10 14.5h.01"];
 

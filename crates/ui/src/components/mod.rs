@@ -5,6 +5,7 @@ mod back_button;
 mod block_button;
 mod board_tile;
 mod brand;
+pub mod chat;
 mod confirm;
 mod contact;
 pub mod download;

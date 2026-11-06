@@ -45,6 +45,14 @@ impl ConversationSummary {
     pub fn can_send(&self) -> bool {
         !self.request_pending
     }
+
+    /// Whether it's still a message request, one way or the other: to this
+    /// user, or theirs waiting. Until it's accepted they can only write
+    /// (and edit or delete what they wrote): no reactions, pins, files or
+    /// threads.
+    pub fn is_request(&self) -> bool {
+        self.folder == Folder::Requests || self.request_pending
+    }
 }
 
 /// A direct chat, opened: the chat, and where it stands for you.

@@ -1,6 +1,6 @@
-//! A text channel's pinned messages, from the pin in its header: the last
-//! pinned first, each in full, with who pinned it, a way to it in the
-//! channel (or its thread), and a way to unpin it. Fetched each time it's
+//! A chat's pinned messages, from the pin in its header: the last pinned
+//! first, each in full, with who pinned it, a way to it in the chat (or
+//! its thread), and a way to unpin it. Fetched each time it's
 //! opened. Pinning is on each message's bar (`MessageList::pin`).
 
 use chrono::FixedOffset;
@@ -8,9 +8,8 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    channel::{MessageFiles, body_html},
-    channel_dialog::member_name,
-    use_board,
+    message::{MessageFiles, body_html},
+    use_chat,
 };
 use crate::{
     Route,
@@ -28,11 +27,12 @@ use models::channel::ChannelMessage;
 /// The dialog's id.
 const PINS: &str = "ch-pins";
 
-/// The header's pin, which opens the list (`opened` counts how often, so
-/// each time fetches afresh).
+/// The header's pin, which opens the chat's list (`ChatCtx::pins_opened`
+/// counts how often, so each time fetches afresh). Inside the chat's page,
+/// under its `ChatCtx`.
 #[component]
-pub(super) fn PinsButton(opened: Signal<u64>) -> Element {
-    let mut opened = opened;
+pub(crate) fn PinsButton() -> Element {
+    let mut opened = use_chat().pins_opened;
     rsx! {
         button {
             class: "ch-pins-button",
@@ -46,39 +46,34 @@ pub(super) fn PinsButton(opened: Signal<u64>) -> Element {
     }
 }
 
-/// The list, for the channel `channel` on `board`. `onjump` hears the
-/// message to go to.
+/// The list, for the chat. `onjump` hears the message to go to.
 #[component]
-pub(super) fn PinsDialog(
-    board: Uuid,
-    channel: Uuid,
-    opened: Signal<u64>,
-    offset: FixedOffset,
-    onjump: EventHandler<ChannelMessage>,
-) -> Element {
-    let count = opened();
+pub(super) fn PinsDialog(offset: FixedOffset, onjump: EventHandler<ChannelMessage>) -> Element {
+    let chat = use_chat();
+    let count = (chat.pins_opened)();
     rsx! {
         PopoverDialog { id: PINS, class: "space-dialog ch-pins-dialog", title: "Pinned messages",
             if count > 0 {
-                {keyed(rsx! { PinsList { key: "{count}", board, channel, offset, onjump } })}
+                {keyed(rsx! { PinsList { key: "{count}", offset, onjump } })}
             }
         }
     }
 }
 
 #[component]
-fn PinsList(board: Uuid, channel: Uuid, offset: FixedOffset, onjump: EventHandler<ChannelMessage>) -> Element {
-    let ctx = use_board();
+fn PinsList(offset: FixedOffset, onjump: EventHandler<ChannelMessage>) -> Element {
+    let chat = use_chat();
+    let channel = chat.channel;
     let me = use_me();
     let mut pins = use_signal(|| None::<Result<Vec<ChannelMessage>, String>>);
     let mut error = use_signal(|| None::<String>);
     use_future(move || async move {
-        let fetched = api::channels::list_pinned_messages(board, channel).await.map_err(|err| error_text(&err));
+        let fetched = api::chats::chat_pins(channel).await.map_err(|err| error_text(&err));
         pins.set(Some(fetched));
     });
     let unpin = move |message: Uuid| {
         spawn(async move {
-            match api::channels::pin_channel_message(board, channel, message, false).await {
+            match api::chats::pin_chat_message(channel, message, false).await {
                 Ok(()) => {
                     if let Some(Ok(list)) = pins.write().as_mut() {
                         list.retain(|pin| pin.id != message);
@@ -89,7 +84,7 @@ fn PinsList(board: Uuid, channel: Uuid, offset: FixedOffset, onjump: EventHandle
         });
     };
 
-    let names: Vec<String> = ctx.board.read().members.iter().filter_map(|member| member.username.clone()).collect();
+    let names = chat.usernames();
     let my_name = me.as_ref().and_then(|me| me.username.clone());
     let my_id = me.as_ref().map(|me| me.id);
     let people = Mentionable { names: &names, me: my_name.as_deref() };
@@ -101,7 +96,7 @@ fn PinsList(board: Uuid, channel: Uuid, offset: FixedOffset, onjump: EventHandle
     };
     if shown.is_empty() {
         return rsx! {
-            p { class: "ch-pins-empty", "Nothing's pinned yet. Pin a message from its bar to keep it here, for everyone in the channel." }
+            p { class: "ch-pins-empty", "Nothing's pinned yet. Pin a message from its bar to keep it here, for everyone in the chat." }
         };
     }
     rsx! {
@@ -127,7 +122,7 @@ fn PinsList(board: Uuid, channel: Uuid, offset: FixedOffset, onjump: EventHandle
                         span { class: "ch-pin-by",
                             match pin.pinned_by {
                                 Some(by) if Some(by) == my_id => "Pinned by you".to_owned(),
-                                Some(by) => format!("Pinned by {}", member_name(ctx, by).unwrap_or_else(|| "someone".into())),
+                                Some(by) => format!("Pinned by {}", chat.name_of(by).unwrap_or_else(|| "someone".into())),
                                 None => "Pinned".to_owned(),
                             }
                         }

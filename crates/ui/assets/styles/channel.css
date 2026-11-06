@@ -1,4 +1,6 @@
-/* Text and voice channels inside a board (ui::pages::board::channel, voice).
+/* Chats (ui::components::chat: a board's text channels, and direct
+   messages, which fit it into their pane in messages.css) and voice
+   channels (ui::pages::board::voice).
    ch-: a text channel, Discord style: messages in runs by author, a line
    between days, and the box pinned along the bottom. vc-: a voice channel's
    stage. On wide screens the messages scroll on their own inside .bw-main;
@@ -9,7 +11,7 @@
 .ch-delete-error { font-size: 0.75rem; color: var(--down); }
 
 /* ---- A text channel ---- */
-/* The channel, and a thread open beside it (channel_thread). */
+/* The chat, and a thread open beside it (chat::thread). */
 .ch-wrap { flex: 1; min-height: 0; display: flex; }
 .ch {
   /* How far in from the channel's sides the box, and what's over it, sit:
@@ -180,7 +182,7 @@
 
 /* The box along the bottom. */
 .ch-composer { position: relative; flex: none; padding: 0 var(--ch-inset, 20px) 20px; background: var(--bg); }
-/* Who to @mention, over the box (ui::pages::board::mention_suggest). */
+/* Who to @mention, over the box (chat::mention). */
 .ch-suggest {
   position: absolute;
   left: var(--ch-inset, 20px);
@@ -501,7 +503,7 @@
 .ch-new::before { content: ""; flex: 1; height: 1px; background: var(--down); }
 .ch-new + .ch-msg .ch-msg-tools { top: 2px; }
 
-/* Who's typing (channel_typing): no room of its own, over the space under
+/* Who's typing (chat::typing): no room of its own, over the space under
    the last message. */
 .ch-typing { position: relative; height: 0; flex: none; }
 .ch-typing-text {
@@ -525,7 +527,7 @@
 @keyframes ch-typing { 0%, 60%, 100% { opacity: 0.3; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { .ch-typing-dots span { animation: none; } }
 
-/* Pinned messages (channel_pins): marked in the channel, listed from the
+/* Pinned messages (chat::pins): marked in the channel, listed from the
    header's pin. */
 .ch-msg-pinned { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
 .ch-msg-pin { display: flex; align-items: center; gap: 4px; margin: 0 0 2px; font-size: 0.6875rem; font-weight: 600; color: var(--muted); }

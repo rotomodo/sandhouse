@@ -1,22 +1,25 @@
 //! `/messages/new/<handle>`: a first message to someone, where their
 //! profile's Message button goes. If the two already have a conversation,
-//! it goes there instead.
+//! it goes there instead. Text only: files and the rest come once there's a
+//! chat (`thread.rs`), and, with someone who isn't your friend, once they
+//! accept.
 
 use dioxus::prelude::*;
 
-use super::{
-    thread::{Composer, ThreadHead},
-    use_inbox,
-};
+use super::{thread::ThreadHead, use_inbox};
 use models::{
-    conversation::Message,
+    channel::ChannelMessage,
     friend::Friendship,
     matching::MatchProfile,
     user::PublicUser,
 };
 use crate::{
     Route,
-    components::{ErrorLine, Loading, Redirect, use_mutation},
+    components::{
+        Avatar, ErrorLine, Loading, Redirect, capitalized,
+        icon::{self, Icon},
+        use_mutation,
+    },
     error_text, keyed,
 };
 
@@ -77,13 +80,13 @@ fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Elemen
     let friends = friendship == Friendship::Friends;
     let to_id = to.id;
 
-    let send = move |_| {
+    let send = move || {
         let body = draft.read().trim().to_owned();
         if body.is_empty() || sending.busy() {
             return;
         }
-        if let Err(err) = Message::validate_body(&body) {
-            sending.fail(err);
+        if let Err(err) = ChannelMessage::validate(&body, 0) {
+            sending.fail(capitalized(&err));
             return;
         }
         sending.run(api::conversations::start_conversation(to_id, body), move |id| {
@@ -92,26 +95,63 @@ fn FirstMessage(to: PublicUser, friendship: Friendship, partner: bool) -> Elemen
         });
     };
 
+    // Before the wasm loads, a submit would reload the page.
+    let mut hydrated = use_signal(|| false);
+    use_effect(move || hydrated.set(true));
+    let empty = draft.read().trim().is_empty();
+
     rsx! {
         document::Title { "Message {name} · SandHouse" }
         ThreadHead { with: to.clone(), friends, back: Route::Inbox {} }
-        div { class: "dm-messages",
-            div { class: "dm-thread-empty",
-                if friends {
-                    p { "Start a conversation with {name}." }
-                } else {
-                    p { "You and {name} aren't friends, so this goes to their message requests." }
-                    p { "You can send one message until they accept it, so make it count: say who you are and why you're writing." }
+        div { class: "ch",
+            div { class: "ch-messages",
+                div { class: "ch-list",
+                    div { class: "ch-start",
+                        span { class: "ch-start-icon", Avatar { user_id: to.id, url: to.avatar_url.clone(), size: 56 } }
+                        h2 { "{name}" }
+                        if friends {
+                            p { "Start a conversation with {name}." }
+                        } else {
+                            p { "You and {name} aren't friends, so this goes to their message requests." }
+                            p { "You can send one message until they accept it, so make it count: say who you are and why you're writing." }
+                        }
+                    }
                 }
             }
-        }
-        ErrorLine { error: sending.error(), class: "form-error dm-error" }
-        Composer {
-            draft,
-            disabled: false,
-            sending: sending.busy(),
-            placeholder: format!("Message {name}"),
-            onsend: send,
+            form {
+                class: "ch-composer",
+                onsubmit: move |evt: FormEvent| {
+                    evt.prevent_default();
+                    send();
+                },
+                ErrorLine { error: sending.error(), class: "form-error ch-error" }
+                div { class: "ch-box",
+                    textarea {
+                        class: "ch-input",
+                        rows: "1",
+                        placeholder: "Message {name}",
+                        maxlength: "{ChannelMessage::MAX_BODY}",
+                        "aria-label": "Message {name}",
+                        disabled: sending.busy(),
+                        value: "{draft}",
+                        oninput: move |evt| draft.set(evt.value()),
+                        onkeydown: move |evt: KeyboardEvent| {
+                            if evt.key() == Key::Enter && !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing() {
+                                evt.prevent_default();
+                                send();
+                            }
+                        },
+                    }
+                    button {
+                        class: "ch-send",
+                        r#type: "submit",
+                        title: "Send",
+                        "aria-label": "Send",
+                        disabled: sending.busy() || empty || !hydrated(),
+                        Icon { paths: icon::SEND, size: 18 }
+                    }
+                }
+            }
         }
     }
 }

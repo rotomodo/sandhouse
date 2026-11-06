@@ -20,7 +20,7 @@ use uuid::Uuid;
 pub enum Topic {
     /// A text channel's messages.
     Channel(Uuid),
-    /// Who's typing in a text channel (`api::channels::channel_typing`).
+    /// Who's typing in a chat (`api::chats::chat_typing`).
     ChannelTyping(Uuid),
     /// A direct chat's messages, as apps from before direct chats were
     /// channels listen for them (`Channel` of the same id says the same).

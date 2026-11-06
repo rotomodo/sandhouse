@@ -1,8 +1,8 @@
-//! Suggesting who to @mention while writing in a channel
-//! (`channel::ChannelView`): typing `@` and the start of a name lists the
-//! channel's people whose username starts with it. Arrow keys move through
-//! the list, Enter or Tab (or a click) puts the name in, Esc closes it. The
-//! server works out who was mentioned from the text alone
+//! Suggesting who to @mention while writing in a chat (`composer`):
+//! typing `@` and the start of a name lists the chat's people whose
+//! username starts with it. Arrow keys move through the list, Enter or Tab
+//! (or a click) puts the name in, Esc closes it. The server works out who
+//! was mentioned from the text alone
 //! (`models::channel::ChannelMessage::mentioned`).
 
 use dioxus::prelude::*;

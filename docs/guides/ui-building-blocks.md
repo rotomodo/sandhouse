@@ -142,6 +142,29 @@ a file in the system's cache folder (`cache::disk`, written a second after
 it changes), wiped on signing in or out and when the app's version
 changes, and trimmed to `MAX_BYTES` at launch.
 
+## Chats
+
+Every chat is the same component, `components::chat`: a board's text
+channels and chats (`pages/board/channel.rs`) and direct messages
+(`pages/messages/thread.rs`). The page provides a `ChatCtx`, then renders
+its own header and `ChatView`:
+
+- `ChatCtx`: the channel, where it is (`ChatPlace`, for its links), you,
+  its `people` (names in reactions, pins, who's typing) and `mentionable`
+  people, and what you may do: `can_send` (write), `can_act` (react, pin,
+  attach files, threads; not in a DM that's still a message request),
+  `reportable` (a DM's Report on others' messages). Memos, so they follow
+  what the page learns.
+- `ChatView`: the messages, the box, threads, pins. The page passes its
+  `name`, `placeholder`, `start` (what's above the first message),
+  `banner` (above the box: a DM's Accept/Decline), and `onitem` where a
+  message can become a work item (a board's).
+- `PinsButton` goes in the page's header, under the same `ChatCtx`.
+
+Everything goes through `api::chats`, which takes a chat's id wherever it
+is. Something new for chats goes in `components/chat/`, not in one page,
+and the server half in `backend::actions::chats`.
+
 ## Links
 
 `Route::sign_in()` and `Route::discover()` for the two most linked pages.

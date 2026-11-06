@@ -6,10 +6,17 @@ use crate::components::{ErrorLine, use_mutation};
 
 /// A quiet "Report" link that opens a small form: a reason, an optional
 /// note, send. Reports go to the admins (see `api::admin`); the person
-/// reported isn't told who reported them.
+/// reported isn't told who reported them. With `open`, the form shows from
+/// the start (opened elsewhere, like a message's bar), and `oncancel`
+/// hears it closed.
 #[component]
-pub fn ReportButton(kind: ReportTarget, target: Uuid) -> Element {
-    let mut open = use_signal(|| false);
+pub fn ReportButton(
+    kind: ReportTarget,
+    target: Uuid,
+    #[props(default)] open: bool,
+    oncancel: Option<EventHandler<()>>,
+) -> Element {
+    let mut open = use_signal(|| open);
     let mut reason = use_signal(|| ReportReason::Spam);
     let mut note = use_signal(String::new);
     let send = use_mutation();
@@ -65,7 +72,12 @@ pub fn ReportButton(kind: ReportTarget, target: Uuid) -> Element {
                 button { class: "button button-primary button-small", r#type: "submit", disabled: send.busy(),
                     if send.busy() { "Sending…" } else { "Send report" }
                 }
-                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| open.set(false), "Cancel" }
+                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| {
+                        open.set(false);
+                        if let Some(oncancel) = oncancel {
+                            oncancel.call(());
+                        }
+                    }, "Cancel" }
             }
         }
     }

@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::{channel_dialog::channel_title, use_board};
 use crate::{
     Route,
-    components::{ErrorLine, Mutation, PopoverDialog, capitalized, popover},
+    components::{ErrorLine, Mutation, PopoverDialog, capitalized, chat::TO_ITEM, popover},
     keyed,
     shell::use_me,
 };
@@ -19,9 +19,6 @@ use models::{
     space::{Space, SpaceKind},
     work_item::WorkItemInput,
 };
-
-/// The dialog's id: one per channel page, for whichever message opened it.
-pub(super) const TO_ITEM: &str = "ch-to-item";
 
 /// The to-do spaces you may add work items to, in the side panel's order.
 fn todo_spaces(ctx: super::BoardCtx) -> Vec<Space> {
@@ -52,7 +49,7 @@ pub(super) fn ToWorkItemDialog(channel: Channel, opened: u64, message: Option<Ch
 fn ToWorkItemForm(channel: Channel, message: ChannelMessage) -> Element {
     let ctx = use_board();
     let me = use_me().map(|me| me.id);
-    let board = super::board_of(&channel);
+    let board = ctx.id();
     let place = if channel.is_chat { channel_title(ctx, me, &channel) } else { format!("#{}", channel.name) };
     let link = match message.thread_id {
         Some(thread) => Route::ChannelThread { id: board, channel: channel.id, thread },

@@ -89,53 +89,21 @@
   font-weight: 500;
 }
 
-.dm-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 16px; }
-.dm-older { align-self: center; margin-bottom: 12px; }
-.dm-thread-empty { margin: auto; max-width: 380px; text-align: center; color: var(--muted); font-size: 0.875rem; }
-.dm-thread-empty p { margin: 0 0 6px; }
-
-.dm-msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 72%; }
-.dm-msg-mine { align-self: flex-end; align-items: flex-end; }
-.dm-bubble {
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: 16px;
-  background: var(--layer-hover);
-  color: var(--text);
-  font-size: 0.875rem;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.dm-msg-mine .dm-bubble { background: var(--accent-fill); color: var(--on-accent); }
-.dm-msg-time { margin: 2px 6px 10px; font-size: 0.6875rem; color: var(--placeholder); }
-
 /* A request to you, or yours waiting on them. */
 .dm-request { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--layer); }
 .dm-request p { flex: 1 1 260px; margin: 0; font-size: 0.8125rem; color: var(--text-2); }
 .dm-request-actions { display: flex; gap: 8px; }
 .dm-waiting { margin: 0; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--layer); font-size: 0.8125rem; color: var(--muted); }
-.dm-error { margin: 0; padding: 8px 16px 0; }
-
-.dm-composer { display: flex; align-items: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
-.dm-input {
-  flex: 1;
-  min-height: 38px;
-  max-height: 160px;
-  padding: 8px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 19px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.875rem;
-  line-height: 1.45;
-  resize: none;
-  field-sizing: content;
-}
-.dm-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.dm-input:disabled { background: var(--layer); cursor: not-allowed; }
-.dm-composer .button { border-radius: 19px; height: 38px; }
+/* The chat itself is a board's (channel.css), filling the pane: it
+   scrolls on its own here, phones too, and an open thread takes its
+   place, as the pane is narrow. */
+.dm-main .ch-wrap { min-height: 0; }
+.dm-main .ch-composer { background: var(--surface); }
+.dm-main .ch-wrap-thread > .ch { display: none; }
+.dm-main .ch-thread { width: 100%; border-left: 0; background: var(--surface); }
+.dm-request .form-error { flex-basis: 100%; margin: 0; }
+.dm-thread-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.ch-start-icon .avatar-img { border-radius: 50%; }
 
 /* Phones: the list or the conversation, filling the screen edge to edge
    under the slim bar (the list, components::ScreenBar) or the
@@ -157,7 +125,8 @@
   .dm-shell[data-view="thread"] .dm-side { display: none; }
   .dm-side { border-right: 0; }
   .dm-back { display: block; }
-  .dm-msg { max-width: 85%; }
+  .dm-main .ch-messages, .dm-main .ch-thread-scroll { overflow-y: auto; }
+  .dm-main .ch-composer { position: static; }
 }
 
 /* As buttons, in the side panel's list. */

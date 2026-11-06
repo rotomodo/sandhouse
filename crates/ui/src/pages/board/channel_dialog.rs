@@ -46,11 +46,12 @@ pub(super) fn open(ctx: BoardCtx, what: PeopleFor) {
     popover::show(DIALOG);
 }
 
-/// Where a channel or chat opens.
-pub(super) fn channel_route(channel: &Channel) -> Route {
-    match channel.kind {
-        ChannelKind::Text => Route::TextChannel { id: super::board_of(channel), channel: channel.id },
-        ChannelKind::Voice => Route::VoiceChannel { id: super::board_of(channel), channel: channel.id },
+/// Where a channel or chat on the board `ctx` shows opens.
+pub(super) fn channel_route(ctx: BoardCtx, channel: &Channel) -> Route {
+    let (id, kind, channel) = (ctx.id(), channel.kind, channel.id);
+    match kind {
+        ChannelKind::Text => Route::TextChannel { id, channel },
+        ChannelKind::Voice => Route::VoiceChannel { id, channel },
     }
 }
 
@@ -120,7 +121,7 @@ fn DeleteForm(channel: Channel) -> Element {
     let route = use_route::<Route>();
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let (board, id) = (super::board_of(&channel), channel.id);
+    let (board, id) = (ctx.id(), channel.id);
     let open_here = matches!(route,
         Route::TextChannel { channel, .. } | Route::ChannelThread { channel, .. } | Route::VoiceChannel { channel, .. }
             if channel == id);
@@ -261,7 +262,7 @@ fn PeopleForm(what: PeopleFor) -> Element {
                         ctx.fetch_nav().await;
                         popover::hide(DIALOG);
                         if opens {
-                            navigator().push(channel_route(&channel));
+                            navigator().push(channel_route(ctx, &channel));
                         }
                     }
                     Err(err) => error.set(Some(capitalized(&error_text(&err)))),
@@ -349,7 +350,7 @@ fn PeopleForm(what: PeopleFor) -> Element {
 fn RenameForm(channel: Channel) -> Element {
     let ctx = use_board();
     let me = use_me().map(|me| me.id);
-    let (board, id) = (super::board_of(&channel), channel.id);
+    let (board, id) = (ctx.id(), channel.id);
     let mut name = use_signal(|| channel.name.clone());
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);

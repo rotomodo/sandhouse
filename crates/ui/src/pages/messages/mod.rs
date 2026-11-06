@@ -5,7 +5,8 @@
 //! `/messages/<id>`.
 //!
 //! - `/messages`, `/messages/requests`: a folder, nothing open.
-//! - `/messages/<id>`: a conversation (`thread.rs`).
+//! - `/messages/<id>`: a conversation (`thread.rs`), and
+//!   `/messages/<id>/t/<thread>` with one of its threads open.
 //! - `/messages/new/<handle>`: a first message to someone (`new.rs`); goes
 //!   to their conversation instead if there is one.
 //!
@@ -14,9 +15,9 @@
 //! top bar (`MessagesPanel`, in `ui::panels`).
 //!
 //! The list is loaded once by the layout and shared (`InboxState`), so
-//! opening a conversation doesn't reload it, and what happens in one (a
-//! reply, an accepted request) shows in the list straight away. It's
-//! refetched every so often, since there's no push yet.
+//! opening a conversation doesn't reload it. It's fetched again whenever
+//! the gateway says your inbox changed (`Topic::Inbox`: a message, a read,
+//! an accepted request), and the open conversation follows it.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -27,7 +28,7 @@ mod thread;
 
 use friends::FriendsSection;
 pub use new::NewMessage;
-pub use thread::Thread;
+pub use thread::{DirectThread, Thread};
 
 use models::{
     conversation::{ConversationSummary, Folder},
@@ -63,15 +64,6 @@ impl InboxState {
                 list.set(fresh);
             }
         });
-    }
-
-    /// Puts a conversation's latest state in the list, newest first.
-    pub fn update(self, summary: ConversationSummary) {
-        let mut list = self.list;
-        let mut list = list.write();
-        list.retain(|row| row.id != summary.id);
-        list.push(summary);
-        list.sort_by_key(|row| std::cmp::Reverse(row.last_message_at));
     }
 
     /// Drops a conversation from the list (a declined request).
@@ -152,11 +144,17 @@ fn MessagesShell(me: Uuid, initial: Vec<ConversationSummary>) -> Element {
     let route = use_route::<Route>();
     let folder = match &route {
         Route::Requests {} => Folder::Requests,
-        Route::Thread { id } => list.read().iter().find(|row| row.id == *id).map_or(Folder::Messages, |row| row.folder),
+        Route::Thread { id } | Route::DirectThread { id, .. } => {
+            list.read().iter().find(|row| row.id == *id).map_or(Folder::Messages, |row| row.folder)
+        }
         _ => Folder::Messages,
     };
     // Phones show the list or a conversation, not both.
-    let view = if matches!(route, Route::Thread { .. } | Route::NewMessage { .. }) { "thread" } else { "list" };
+    let view = if matches!(route, Route::Thread { .. } | Route::DirectThread { .. } | Route::NewMessage { .. }) {
+        "thread"
+    } else {
+        "list"
+    };
     // Phones: where back goes when Back would leave the app.
     let fallback = use_my_boards().main_screen();
 
@@ -183,7 +181,7 @@ fn InboxList(folder: Folder) -> Element {
     let inbox = use_inbox();
     let route = use_route::<Route>();
     let open = match route {
-        Route::Thread { id } => Some(id),
+        Route::Thread { id } | Route::DirectThread { id, .. } => Some(id),
         _ => None,
     };
 
@@ -245,6 +243,9 @@ fn InboxList(folder: Folder) -> Element {
 fn InboxRow(summary: ConversationSummary, me: Uuid, active: bool) -> Element {
     let name = summary.with.display_name().to_owned();
     let preview = match &summary.last_message {
+        // Only files: the text is empty.
+        Some(message) if message.body.is_empty() && message.sender_id == me => "You sent a file".to_owned(),
+        Some(message) if message.body.is_empty() => "Sent a file".to_owned(),
         Some(message) if message.sender_id == me => format!("You: {}", message.body),
         Some(message) => message.body.clone(),
         None => "No messages yet".to_owned(),

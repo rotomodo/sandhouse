@@ -23,7 +23,7 @@ use models::{
     theme::Appearance,
 };
 use pages::{
-    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
+    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckQuiz, DeckStudy, DiagramPage, DirectThread, Docs,
     DocsArticle, Download, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
     ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
@@ -130,6 +130,8 @@ enum Route {
             NewMessage { handle: String, about: String },
             #[route("/messages/:id")]
             Thread { id: Uuid },
+            #[route("/messages/:id/t/:thread")]
+            DirectThread { id: Uuid, thread: Uuid },
         #[end_layout]
         #[route("/admin")]
         Admin {},

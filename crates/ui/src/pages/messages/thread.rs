@@ -1,235 +1,215 @@
-//! `/messages/<id>`: one conversation, oldest message at the top. While it's
-//! open it checks for new messages whenever the gateway says there are
-//! (every few seconds while it can't), and marks them read.
+//! `/messages/<id>`: a direct chat, the same chat as a board's channels
+//! (`components::chat`: runs by author, files, reactions, pins, threads),
+//! between two people on no board. `/messages/<id>/t/<thread>` opens one of
+//! its threads beside it.
 //!
 //! A request from someone who isn't your friend shows Accept and Decline
-//! above it; replying accepts it too. A request you sent shows that you're
-//! waiting, and the box stays disabled until they accept.
+//! above the box; replying accepts it too. A request you sent says you're
+//! waiting, and the box stays shut until they accept, though you can still
+//! edit your message, or delete it to take the request back. Until a
+//! request is accepted, either way, there's only writing: no reactions,
+//! pins, files or threads (`ConversationSummary::is_request`).
 
-use chrono::TimeDelta;
 use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{InboxState, use_inbox};
-use api::{self, conversations::PAGE_SIZE};
-use models::{
-    conversation::{ConversationSummary, Folder, Message},
-    gateway::Topic,
-    safety::ReportTarget,
-    user::PublicUser,
-};
 use crate::{
     Route,
-    components::{Avatar, Loading, ReportButton, ago},
-    error_text,
-    gateway::use_topic,
-    keyed,
+    cache::{Key as CacheKey, use_cached},
+    components::{
+        Avatar, ErrorLine, Loading,
+        chat::{ChatCtx, ChatPlace, ChatView, PinsButton},
+        use_mutation,
+    },
+    error_text, keyed,
+    shell::use_me,
 };
-
-/// How often an open conversation checks for new messages while the gateway
-/// isn't saying, in milliseconds.
-const POLL_MS: u32 = 4_000;
+use chrono::{DateTime, Utc};
+use models::{
+    channel::ChannelMessage,
+    conversation::{ConversationSummary, Folder},
+    user::PublicUser,
+};
 
 #[component]
 pub fn Thread(id: Uuid) -> Element {
-    let loaded = use_server_future(use_reactive!(|id| async move {
-        let summary = api::conversations::get_conversation(id).await.map_err(|err| error_text(&err))?;
-        let messages = api::conversations::list_messages(id, None).await.map_err(|err| error_text(&err))?;
-        Ok::<_, String>((summary, messages))
-    }))?;
+    rsx! { DirectPage { id, thread: None } }
+}
 
-    match &*loaded.read() {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! {
+/// A direct chat with `thread` open beside it.
+#[component]
+pub fn DirectThread(id: Uuid, thread: Uuid) -> Element {
+    rsx! { DirectPage { id, thread: Some(thread) } }
+}
+
+/// The chat's messages, from the cache when it's been open before (as a
+/// board's channels are), and where it stands for you: from the inbox's
+/// list, or asked for when it isn't there yet (just started).
+#[component]
+fn DirectPage(id: Uuid, thread: Option<Uuid>) -> Element {
+    let inbox = use_inbox();
+    let me = inbox.me;
+    let loaded = use_cached(
+        id,
+        |id| CacheKey::Channel(*id),
+        |_| true,
+        move |id| async move {
+            let read_at = api::chats::chat_read_at(id).await.map_err(|err| error_text(&err))?;
+            let messages = api::chats::chat_messages(id, None, None).await.map_err(|err| error_text(&err))?;
+            Ok::<_, String>((me, messages, read_at))
+        },
+    )?;
+    let stale = loaded.stale;
+
+    let listed = inbox.list.read().iter().find(|row| row.id == id).cloned();
+    let mut fetched = use_signal(|| None::<Result<ConversationSummary, String>>);
+    use_effect(use_reactive!(|id| {
+        if inbox.list.peek().iter().any(|row| row.id == id) {
+            return;
+        }
+        spawn(async move {
+            let found = api::chats::direct_chat(id).await.map(|chat| chat.summary).map_err(|err| error_text(&err));
+            fetched.set(Some(found));
+        });
+    }));
+    let summary = match (listed, fetched()) {
+        (Some(summary), _) | (None, Some(Ok(summary))) if summary.id == id => Ok(summary),
+        (None, Some(Err(err))) => Err(err),
+        _ => return rsx! { Loading {} },
+    };
+
+    match (&loaded.result, &summary) {
+        // Keyed, so moving to another chat starts fresh.
+        (Some(Ok((_, messages, read_at))), Ok(summary)) => keyed(rsx! {
+            DirectView { key: "{id}", summary: summary.clone(), newest_first: messages.clone(), read_at: *read_at, stale, thread }
+        }),
+        (Some(Err(err)), _) | (_, Err(err)) => rsx! {
             div { class: "dm-placeholder",
                 p { "Couldn't open this conversation: {err}" }
                 Link { to: Route::Inbox {}, "Back to your messages" }
             }
         },
-        // Keyed, so moving to another conversation starts fresh.
-        Some(Ok((summary, messages))) => keyed(rsx! {
-            ThreadView { key: "{id}", summary: summary.clone(), newest_first: messages.clone() }
-        }),
+        (None, _) => rsx! { Loading {} },
     }
 }
 
 #[component]
-fn ThreadView(summary: ConversationSummary, newest_first: Vec<Message>) -> Element {
+fn DirectView(
+    summary: ConversationSummary,
+    newest_first: Vec<ChannelMessage>,
+    read_at: Option<DateTime<Utc>>,
+    stale: bool,
+    thread: Option<Uuid>,
+) -> Element {
     let inbox = use_inbox();
     let id = summary.id;
-    let summary = use_signal(|| summary);
-    // Oldest first, as shown.
-    let mut messages = use_signal(|| newest_first.iter().rev().cloned().collect::<Vec<_>>());
-    let mut has_older = use_signal(|| newest_first.len() as i64 == PAGE_SIZE);
-    let mut loading_older = use_signal(|| false);
-    let draft = use_signal(String::new);
-    let mut sending = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
-
-    use_effect(move || mark_read(inbox, id));
-
-    // Down to the newest message on open and when one arrives (but not when
-    // older ones are added above).
+    let mut summary = use_signal(|| summary);
+    // The list's copy is kept fresh (the gateway's `Inbox`: their reply, an
+    // accepted request): follow it. While it's open it's read.
     use_effect(move || {
-        let _newest = messages.read().last().map(|message| message.id);
-        document::eval(
-            "requestAnimationFrame(() => {
-                const el = document.querySelector('.dm-messages');
-                if (el) el.scrollTop = el.scrollHeight;
-            })",
-        );
-    });
-
-    let news = use_topic(Topic::Conversation(id));
-    use_future(move || async move {
-        loop {
-            news.changed(POLL_MS).await;
-            let Ok(latest) = api::conversations::list_messages(id, None).await else {
-                continue;
-            };
-            let new: Vec<Message> = {
-                let shown = messages.read();
-                latest.into_iter().rev().filter(|message| !shown.iter().any(|seen| seen.id == message.id)).collect()
-            };
-            if new.is_empty() {
-                continue;
-            }
-            let from_them = new.iter().any(|message| message.sender_id != inbox.me);
-            messages.write().extend(new);
-            // Their reply may have accepted your request.
-            refresh_summary(inbox, summary).await;
-            if from_them {
-                mark_read(inbox, id);
-            }
-        }
-    });
-
-    let load_older = move |_| {
-        let Some(oldest) = messages.read().first().map(|message| message.created_at) else {
+        let row = inbox.list.read().iter().find(|row| row.id == id).cloned();
+        let Some(row) = row else {
             return;
         };
-        loading_older.set(true);
-        spawn(async move {
-            match api::conversations::list_messages(id, Some(oldest)).await {
-                Ok(page) => {
-                    has_older.set(page.len() as i64 == PAGE_SIZE);
-                    messages.write().splice(0..0, page.into_iter().rev());
-                }
-                Err(err) => error.set(Some(error_text(&err))),
-            }
-            loading_older.set(false);
-        });
-    };
-
-    let send = move |_| {
-        let body = draft.read().trim().to_owned();
-        if body.is_empty() || sending() {
-            return;
+        if row.unread_count > 0 {
+            mark_read(inbox, id);
         }
-        if let Err(err) = Message::validate_body(&body) {
-            error.set(Some(err));
-            return;
+        let row = ConversationSummary { unread_count: 0, ..row };
+        if *summary.peek() != row {
+            summary.set(row);
         }
-        sending.set(true);
-        let mut draft = draft;
-        spawn(async move {
-            match api::conversations::send_message(id, body).await {
-                Ok(message) => {
-                    crate::haptics::play(crate::haptics::Haptic::Light);
-                    messages.write().push(message);
-                    draft.set(String::new());
-                    error.set(None);
-                }
-                Err(err) => {
-                    crate::haptics::play(crate::haptics::Haptic::Error);
-                    error.set(Some(error_text(&err)));
-                }
-            }
-            sending.set(false);
-            // Replying moves a request to Messages; a first message to a
-            // stranger makes it a pending request.
-            refresh_summary(inbox, summary).await;
-        });
-    };
+    });
 
-    let accept = move |_| {
-        spawn(async move {
-            match api::conversations::accept_request(id).await {
-                Ok(()) => refresh_summary(inbox, summary).await,
-                Err(err) => error.set(Some(error_text(&err))),
-            }
-        });
-    };
+    let me = inbox.me;
+    let mine: PublicUser = use_me().map_or_else(|| PublicUser::new(me, None, None), Into::into);
+    use_context_provider(|| {
+        let people = move || vec![mine.clone(), summary.read().with.clone()];
+        ChatCtx {
+            channel: id,
+            place: ChatPlace::Direct,
+            me,
+            people: Memo::new(people.clone()),
+            mentionable: Memo::new(people),
+            can_send: Memo::new(move || summary.read().can_send()),
+            can_act: Memo::new(move || !summary.read().is_request()),
+            reportable: true,
+            pins_opened: Signal::new(0),
+        }
+    });
+
+    let answer = use_mutation();
+    let accept = move |_| answer.run(api::conversations::accept_request(id), move |()| inbox.refresh());
     let decline = move |_| {
-        spawn(async move {
-            match api::conversations::decline_request(id).await {
-                Ok(()) => {
-                    inbox.remove(id);
-                    navigator().push(Route::Requests {});
-                }
-                Err(err) => error.set(Some(error_text(&err))),
-            }
+        answer.run(api::conversations::decline_request(id), move |()| {
+            inbox.remove(id);
+            navigator().push(Route::Requests {});
         });
     };
 
     let current = summary.read().clone();
-    let name = current.with.display_name().to_owned();
+    let with = current.with.clone();
+    let name = with.display_name().to_owned();
     let back = if current.folder == Folder::Requests { Route::Requests {} } else { Route::Inbox {} };
-    let shown = messages.read().clone();
-
-    rsx! {
-        document::Title { "{name} · Messages · SandHouse" }
-        ThreadHead { with: current.with.clone(), friends: current.friends, back }
-
-        div { class: "dm-messages",
-            if has_older() {
-                button {
-                    class: "button button-ghost button-small dm-older",
-                    r#type: "button",
-                    disabled: loading_older(),
-                    onclick: load_older,
-                    if loading_older() { "Loading…" } else { "Show earlier messages" }
-                }
-            }
-            if shown.is_empty() {
-                p { class: "dm-thread-empty", "No messages yet. Say hi to {name}." }
-            }
-            for (i, message) in shown.iter().enumerate() {
-                MessageBubble {
-                    key: "{message.id}",
-                    message: message.clone(),
-                    mine: message.sender_id == inbox.me,
-                    last_of_run: ends_run(message, shown.get(i + 1)),
+    let start = {
+        let (name, with) = (name.clone(), with.clone());
+        move |empty: bool| {
+            rsx! {
+                span { class: "ch-start-icon", Avatar { user_id: with.id, url: with.avatar_url.clone(), size: 56 } }
+                h2 { "{name}" }
+                p {
+                    if empty {
+                        "This is the start of your conversation with {name}. Say hi."
+                    } else {
+                        "This is the start of your conversation with {name}."
+                    }
                 }
             }
         }
-
-        if current.folder == Folder::Requests {
+    };
+    let banner = if current.folder == Folder::Requests {
+        Some(rsx! {
             div { class: "dm-request",
                 p {
                     strong { "{name}" }
                     " isn't your friend. Accept to move this to your messages and let them send more. Decline to hide it; they won't be told."
                 }
                 div { class: "dm-request-actions",
-                    button { class: "button button-primary button-small", r#type: "button", onclick: accept, "Accept" }
-                    button { class: "button button-ghost button-small", r#type: "button", onclick: decline, "Decline" }
+                    button { class: "button button-primary button-small", r#type: "button", disabled: answer.busy(), onclick: accept, "Accept" }
+                    button { class: "button button-ghost button-small", r#type: "button", disabled: answer.busy(), onclick: decline, "Decline" }
                 }
+                ErrorLine { error: answer.error() }
             }
-        }
-        if current.request_pending {
+        })
+    } else if current.request_pending {
+        Some(rsx! {
             p { class: "dm-waiting",
-                "Message request sent. You can send more once {name} accepts it."
+                "Message request sent. You can send more once {name} accepts it. Until then you can edit your message, or delete it to take the request back."
             }
+        })
+    } else {
+        None
+    };
+    let placeholder =
+        if current.folder == Folder::Requests { "Reply to accept…".to_owned() } else { format!("Message {name}") };
+
+    rsx! {
+        document::Title { "{name} · Messages · SandHouse" }
+        ThreadHead {
+            with,
+            friends: current.friends,
+            back,
+            actions: (!current.is_request()).then(|| rsx! { PinsButton {} }),
         }
-        if let Some(err) = error() {
-            p { class: "form-error dm-error", role: "alert", "{err}" }
-        }
-        Composer {
-            draft,
-            disabled: !current.can_send(),
-            sending: sending(),
-            placeholder: if current.folder == Folder::Requests { "Reply to accept…".to_owned() } else { format!("Message {name}") },
-            onsend: send,
+        ChatView {
+            name,
+            placeholder,
+            newest_first,
+            read_at,
+            stale,
+            thread,
+            start,
+            banner,
         }
     }
 }
@@ -242,43 +222,10 @@ fn mark_read(inbox: InboxState, id: Uuid) {
     });
 }
 
-async fn refresh_summary(inbox: InboxState, mut summary: Signal<ConversationSummary>) {
-    let id = summary.peek().id;
-    if let Ok(fresh) = api::conversations::get_conversation(id).await {
-        summary.set(fresh.clone());
-        inbox.update(fresh);
-    }
-}
-
-/// Messages from one person close together share a timestamp, under the
-/// last of them.
-fn ends_run(message: &Message, next: Option<&Message>) -> bool {
-    next.is_none_or(|next| {
-        next.sender_id != message.sender_id || next.created_at - message.created_at > TimeDelta::minutes(5)
-    })
-}
-
+/// Who the conversation is with, above it, and `actions` at its end. Also
+/// used by `NewMessage`.
 #[component]
-fn MessageBubble(message: Message, mine: bool, last_of_run: bool) -> Element {
-    let sent = message.created_at.format("%b %-d, %H:%M UTC").to_string();
-    rsx! {
-        div { class: if mine { "dm-msg dm-msg-mine" } else { "dm-msg" },
-            p { class: "dm-bubble", title: "{sent}", "{message.body}" }
-            if last_of_run {
-                span { class: "dm-msg-time", "{ago(message.created_at)}" }
-            }
-            if !mine {
-                div { class: "dm-msg-report",
-                    ReportButton { kind: ReportTarget::Message, target: message.id }
-                }
-            }
-        }
-    }
-}
-
-/// Who the conversation is with, above it. Also used by `NewMessage`.
-#[component]
-pub(super) fn ThreadHead(with: PublicUser, friends: bool, back: Route) -> Element {
+pub(super) fn ThreadHead(with: PublicUser, friends: bool, back: Route, actions: Option<Element>) -> Element {
     let name = with.display_name().to_owned();
     rsx! {
         header { class: "dm-thread-head",
@@ -290,54 +237,8 @@ pub(super) fn ThreadHead(with: PublicUser, friends: bool, back: Route) -> Elemen
             if friends {
                 span { class: "dm-friend-tag", "Friends" }
             }
-        }
-    }
-}
-
-/// The message box. Enter sends; Shift+Enter starts a new line. Also used
-/// by `NewMessage`.
-#[component]
-pub(super) fn Composer(
-    draft: Signal<String>,
-    disabled: bool,
-    sending: bool,
-    placeholder: String,
-    onsend: EventHandler<()>,
-) -> Element {
-    let mut draft = draft;
-    // Before the wasm loads, a submit would reload the page.
-    let mut hydrated = use_signal(|| false);
-    use_effect(move || hydrated.set(true));
-    let empty = draft.read().trim().is_empty();
-
-    rsx! {
-        form {
-            class: "dm-composer",
-            onsubmit: move |evt: FormEvent| {
-                evt.prevent_default();
-                onsend.call(());
-            },
-            textarea {
-                class: "dm-input",
-                rows: "1",
-                placeholder,
-                disabled,
-                maxlength: "{Message::MAX_BODY}",
-                "aria-label": "Message",
-                value: "{draft}",
-                oninput: move |evt| draft.set(evt.value()),
-                onkeydown: move |evt: KeyboardEvent| {
-                    if evt.key() == Key::Enter && !evt.modifiers().contains(Modifiers::SHIFT) {
-                        evt.prevent_default();
-                        onsend.call(());
-                    }
-                },
-            }
-            button {
-                class: "button button-primary",
-                r#type: "submit",
-                disabled: disabled || sending || empty || !hydrated(),
-                if sending { "Sending…" } else { "Send" }
+            if let Some(actions) = actions {
+                div { class: "dm-thread-actions", {actions} }
             }
         }
     }

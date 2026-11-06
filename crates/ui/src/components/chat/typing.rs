@@ -1,4 +1,4 @@
-//! "maya is typing…", as in Slack and Discord. The channel's box says
+//! "maya is typing…", as in Slack and Discord. The chat's box says
 //! you're typing (`ping`) at most every `TYPING_PING_SECS` while you write,
 //! and sending stops it. The line above the box fetches who's typing when
 //! the gateway says it changed (`Topic::ChannelTyping`), and lets each go
@@ -9,7 +9,7 @@ use dioxus::prelude::*;
 use futures_util::future::{Either, select};
 use uuid::Uuid;
 
-use super::{channel_dialog::member_name, use_board};
+use super::use_chat;
 use crate::{gateway::use_topic, sleep};
 use models::{
     channel::{TYPING_PING_SECS, TYPING_SECS},
@@ -20,24 +20,25 @@ use models::{
 /// milliseconds: rarely, as it's only worth showing live.
 const POLL_MS: u32 = 15_000;
 
-/// Says you're typing in `channel` on `board`, unless it was said less than
+/// Says you're typing in `channel`, unless it was said less than
 /// `TYPING_PING_SECS` ago (`last`, in milliseconds, kept by the box).
-pub(super) fn ping(board: Uuid, channel: Uuid, mut last: Signal<i64>) {
+pub(super) fn ping(channel: Uuid, mut last: Signal<i64>) {
     let now = Utc::now().timestamp_millis();
     if now - *last.peek() < TYPING_PING_SECS * 1000 {
         return;
     }
     last.set(now);
     spawn(async move {
-        let _ = api::channels::set_channel_typing(board, channel).await;
+        let _ = api::chats::set_chat_typing(channel).await;
     });
 }
 
-/// Who's typing in `channel` but you, just above its box. It takes no room:
+/// Who's typing in the chat but you, just above its box. It takes no room:
 /// it sits over the space under the last message.
 #[component]
-pub(super) fn TypingLine(board: Uuid, channel: Uuid) -> Element {
-    let ctx = use_board();
+pub(super) fn TypingLine() -> Element {
+    let chat = use_chat();
+    let channel = chat.channel;
     // Who, and until when (in milliseconds) they count as typing.
     let mut typing = use_signal(Vec::<(Uuid, i64)>::new);
     let news = use_topic(Topic::ChannelTyping(channel));
@@ -56,7 +57,7 @@ pub(super) fn TypingLine(board: Uuid, channel: Uuid) -> Element {
             } else {
                 news.changed(POLL_MS).await;
             }
-            let Ok(now_typing) = api::channels::channel_typing(board, channel).await else {
+            let Ok(now_typing) = api::chats::chat_typing(channel).await else {
                 continue;
             };
             let until = Utc::now().timestamp_millis() + TYPING_SECS * 1000;
@@ -65,7 +66,7 @@ pub(super) fn TypingLine(board: Uuid, channel: Uuid) -> Element {
     });
 
     let names: Vec<String> =
-        typing.read().iter().map(|(person, _)| member_name(ctx, *person).unwrap_or_else(|| "Someone".into())).collect();
+        typing.read().iter().map(|(person, _)| chat.name_of(*person).unwrap_or_else(|| "Someone".into())).collect();
     rsx! {
         div { class: "ch-typing", "aria-live": "polite",
             if !names.is_empty() {
