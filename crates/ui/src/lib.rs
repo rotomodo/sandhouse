@@ -15,6 +15,7 @@ mod panels;
 mod shell;
 mod stored;
 mod swipes;
+mod viewport;
 mod voice;
 
 use models::{

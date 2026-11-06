@@ -244,6 +244,8 @@ pub fn Shell() -> Element {
     use_voice_provider();
     // Phones: swiping back, to a board's nav or the page before.
     use_swipes();
+    // Phones: what's in view above the keyboard, for full-screen popups.
+    crate::viewport::use_viewport_vars();
     // Both outlive the page on screen: the feed as you left it, and the
     // page you came from.
     provide_feed_memory();

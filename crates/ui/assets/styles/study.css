@@ -370,7 +370,11 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
   padding: 24px;
   background: color-mix(in srgb, black 45%, transparent);
   overflow: auto;
+  /* Scrolling past its end doesn't move the page under it. */
+  overscroll-behavior: contain;
 }
+/* And the page stays put while it's open. */
+html:has(.st-modal-backdrop) { overflow: hidden; }
 .st-modal {
   display: flex;
   flex-direction: column;
@@ -412,7 +416,7 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 .st-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .st-side-hint { margin-left: auto; font-size: 12px; color: var(--placeholder); }
 /* The side's text: the live editor, as on pages (editor.css), a size up. */
-.st-side-text { position: relative; flex: 1; min-height: 90px; padding: 20px 28px 28px; overflow: auto; cursor: text; }
+.st-side-text { position: relative; flex: 1; min-height: 90px; padding: 20px 28px 28px; overflow: auto; overscroll-behavior: contain; cursor: text; }
 .st-side-text .le { --le-size: 18px; }
 .st-side-text .le .markdown { font-size: var(--le-size); }
 .st-side-text .markdown img { max-height: calc(var(--st-card-h) * 0.6); }
@@ -427,10 +431,25 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 .st-modal-keys { margin-right: auto; font-size: 12px; color: var(--placeholder); }
 .st-modal-error + .st-modal-keys { margin-right: 0; }
 
+/* Phones: the whole of what's in view, above the keyboard when it's up
+   (ui::viewport), clear of the status bar and the home indicator. Only the
+   card's text scrolls, so the header (Front | Back) and Save stay put. */
 @media (max-width: 720px) {
-  .st-modal-backdrop { padding: 0; place-items: stretch; }
-  .st-modal { width: 100%; min-height: 100dvh; border-radius: 0; padding: 12px 14px 16px; }
-  .st-modal-card, .st-modal-card-drawn { height: auto; flex: 1; max-height: none; }
+  .st-modal-backdrop {
+    bottom: auto;
+    top: var(--vv-top, 0px);
+    height: var(--vv-h, 100dvh);
+    padding: 0;
+    place-items: stretch;
+    overflow: hidden;
+  }
+  .st-modal {
+    width: 100%;
+    min-height: 0;
+    border-radius: 0;
+    padding: calc(12px + var(--safe-top)) 14px calc(16px + var(--safe-bottom));
+  }
+  .st-modal-card, .st-modal-card-drawn { height: auto; flex: 1; min-height: 0; max-height: none; }
   .st-side-hint, .st-modal-keys { display: none; }
   .st-side-canvas { flex-basis: 360px; }
 }

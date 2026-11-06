@@ -25,6 +25,7 @@ use crate::{
         icon::{self, Icon},
     },
     shell::use_my_boards,
+    swipes::use_phone_nav,
     voice::{CallStatus, use_voice},
 };
 
@@ -197,11 +198,15 @@ fn VoiceBar() -> Element {
 }
 
 /// The board's name, which opens a menu of your boards: a `details`, so it
-/// works before the wasm has loaded. The phone's stand-in for the rail.
+/// works before the wasm has loaded. The phone's stand-in for the rail:
+/// another board opens where you were last in it (as the Boards button
+/// does), with its nav showing, as this one's is.
 #[component]
 fn BoardSwitcher(id: Uuid, name: String) -> Element {
     let my_boards = use_my_boards();
     let boards = my_boards.boards.read().as_ref().map(|mine| mine.boards.clone()).unwrap_or_default();
+    let nav = use_phone_nav();
+    let here = use_route::<Route>();
 
     rsx! {
         details { class: "board-switch",
@@ -211,11 +216,21 @@ fn BoardSwitcher(id: Uuid, name: String) -> Element {
             }
             div { class: "board-switch-menu",
                 p { class: "board-switch-label", "Your boards" }
-                for board in boards {
+                for (board, other) in boards.into_iter().map(|board| { let other = board.id != id; (board, other) }) {
                     Link {
                         key: "{board.id}",
                         class: if board.id == id { "board-switch-item board-switch-item-on" } else { "board-switch-item" },
-                        to: Route::BoardPage { id: board.id },
+                        // This board's own: where you are, so it only
+                        // closes the menu.
+                        to: if other { my_boards.place(board.id).unwrap_or(Route::BoardPage { id: board.id }) } else { here.clone() },
+                        onclick: move |_| {
+                            if other {
+                                nav.open_on_arrival();
+                            }
+                            // The menu, which stays open otherwise: the
+                            // nav, and so this, stays on screen.
+                            document::eval("document.querySelector('.board-switch[open]')?.removeAttribute('open');");
+                        },
                         BoardTile { id: board.id, name: board.name.clone(), size: 24, image: board.image_url.clone(), color: board.color }
                         span { class: "board-switch-name", "{board.name}" }
                         if board.pending_count > 0 {

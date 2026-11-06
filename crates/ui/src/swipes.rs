@@ -22,13 +22,20 @@ use crate::{Route, history};
 const ENGINE: &str = include_str!("swipes.js");
 
 /// Whether a board's nav is open over what's open in it, on phones. Closed
-/// again on every new page.
+/// again on every new page, unless asked to open on it (`open_on_arrival`).
 #[derive(Clone, Copy)]
-pub(crate) struct PhoneNav(pub Signal<bool>);
+pub(crate) struct PhoneNav(pub Signal<bool>, Signal<bool>);
 
 impl PhoneNav {
     pub fn is_open(self) -> bool {
         *self.0.read()
+    }
+
+    /// Opens the nav on the next page instead of closing it: switching
+    /// boards from the nav lands on the new board's nav.
+    pub fn open_on_arrival(self) {
+        let mut arrival = self.1;
+        arrival.set(true);
     }
 
     pub fn open(self) {
@@ -68,7 +75,7 @@ enum Move {
 /// `PhoneNav`. Phones only, which `swipes.js` checks for itself, so a window
 /// resized to phone width starts swiping without a reload.
 pub(crate) fn use_swipes() {
-    let nav = use_context_provider(|| PhoneNav(Signal::new(false)));
+    let nav = use_context_provider(|| PhoneNav(Signal::new(false), Signal::new(false)));
 
     // Installed first, so it's there for the effects below.
     use_effect(move || {
@@ -109,11 +116,17 @@ pub(crate) fn use_swipes() {
         });
     });
 
-    // A new page is never under the nav.
+    // A new page is never under the nav, unless it was asked for.
     let route = use_route::<Route>();
     use_effect(use_reactive!(|route| {
         let _ = route;
-        nav.close();
+        let mut arrival = nav.1;
+        if *arrival.peek() {
+            arrival.set(false);
+            nav.open();
+        } else {
+            nav.close();
+        }
     }));
 
     // On every new screen: tell the engine which ways lead anywhere, and
