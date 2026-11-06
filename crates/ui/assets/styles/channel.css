@@ -55,14 +55,27 @@
 .ch-msg-name { font-size: 14px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-msg-name:hover { text-decoration: underline; }
 .ch-msg-time { flex: none; font-size: 11px; color: var(--placeholder); font-variant-numeric: tabular-nums; }
+/* Its text: Markdown (ui::components::markdown::to_chat_html), sized for
+   chat rather than for a page. */
 .ch-msg-body {
   margin: 0;
   font-size: 14px;
   line-height: 1.45;
   color: var(--text);
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.ch-msg-body > * { margin: 0 0 4px; }
+.ch-msg-body > :last-child { margin-bottom: 0; }
+.ch-msg-body h1, .ch-msg-body h2, .ch-msg-body h3, .ch-msg-body h4 { margin: 6px 0 2px; font-size: 16px; }
+.ch-msg-body h1 { font-size: 18px; }
+.ch-msg-body ul, .ch-msg-body ol { padding-left: 22px; }
+.ch-msg-body pre { padding: 8px 10px; font-size: 13px; }
+.ch-msg-body blockquote { padding: 0 0 0 10px; }
+.ch-msg-body table { margin: 4px 0; font-size: 13px; }
+/* Links to the web, with their site's icon. */
+.chat-link { text-decoration: none; }
+.chat-link:hover { text-decoration: underline; }
+.chat-link .link-icon { display: inline-block; width: 14px; height: 14px; margin: 0 3px 0 1px; vertical-align: -2px; border-radius: 3px; }
 .ch-msg-edited { font-size: 11px; color: var(--placeholder); white-space: nowrap; }
 /* Editing one of yours in place. */
 .ch-edit { margin: 2px 0 4px; }

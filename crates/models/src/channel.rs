@@ -10,7 +10,10 @@ use serde::{Deserialize, Serialize};
 use crate::{safety::check_text, space::clean_emoji};
 use uuid::Uuid;
 
-use super::{post::check_len, user::PublicUser};
+use super::{
+    post::check_len,
+    user::{PublicUser, link_domain},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -195,6 +198,58 @@ impl ChannelMessage {
     }
 }
 
+/// Where the bare web addresses in `text` are (`https://…` or `http://…`,
+/// not inside a word), as byte ranges: up to the next space or `<`, `>`,
+/// `"`, less punctuation that ends the sentence rather than the address
+/// (a `)` stays if the address opened one, as Wikipedia's do).
+pub fn bare_urls(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find("http").map(|at| at + from) {
+        let rest = &text[at..];
+        let scheme = ["https://", "http://"].into_iter().find(|scheme| rest.starts_with(scheme));
+        let word_start = text[..at].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
+        let Some(scheme) = scheme.filter(|_| word_start) else {
+            from = at + 4;
+            continue;
+        };
+        let len = rest.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"')).unwrap_or(rest.len());
+        let mut url = &rest[..len];
+        loop {
+            let trimmed = url.trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '*', '_', '~']);
+            let trimmed = match trimmed.strip_suffix(')') {
+                Some(shorter) if trimmed.matches('(').count() < trimmed.matches(')').count() => shorter,
+                _ => trimmed,
+            };
+            if trimmed.len() == url.len() {
+                break;
+            }
+            url = trimmed;
+        }
+        if url.len() > scheme.len() {
+            found.push(at..at + url.len());
+        }
+        from = at + len.max(1);
+    }
+    found
+}
+
+impl ChannelMessage {
+    /// The sites `body` links to, once each, for their icons
+    /// (`user::link_domain`: https only).
+    pub fn link_domains(body: &str) -> Vec<String> {
+        let mut domains: Vec<String> = Vec::new();
+        for range in bare_urls(body) {
+            if let Some(domain) = link_domain(&body[range])
+                && !domains.contains(&domain)
+            {
+                domains.push(domain);
+            }
+        }
+        domains
+    }
+}
+
 /// One emoji on a message, and who put it there, in the order they did.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reaction {
@@ -375,6 +430,25 @@ mod tests {
         assert!(ChannelMessage::validate("", 1).is_ok());
         assert!(ChannelMessage::validate("", ChannelMessage::MAX_FILES + 1).is_err());
         assert!(ChannelMessage::validate(&"x".repeat(ChannelMessage::MAX_BODY + 1), 1).is_err());
+    }
+
+    #[test]
+    fn bare_urls_are_found_without_the_punctuation_around_them() {
+        let urls = |text: &str| bare_urls(text).into_iter().map(|range| text[range].to_owned()).collect::<Vec<_>>();
+        assert_eq!(urls("see https://example.com."), ["https://example.com"]);
+        assert_eq!(urls("(https://example.com/a)"), ["https://example.com/a"]);
+        let wiki = "https://en.wikipedia.org/wiki/Rust_(language)";
+        assert_eq!(urls(&format!("{wiki}, ok")), [wiki]);
+        assert_eq!(urls("two: http://a.io/x?y=1 and <https://b.io>"), ["http://a.io/x?y=1", "https://b.io"]);
+        assert_eq!(urls("[docs](https://docs.rs/sqlx)"), ["https://docs.rs/sqlx"]);
+        assert!(urls("xhttps://nope.com https:// http").is_empty());
+        assert_eq!(urls("héhttps://no.com é https://yes.com"), ["https://yes.com"]);
+    }
+
+    #[test]
+    fn messages_name_the_sites_they_link_to() {
+        let body = "https://github.com/a and https://www.github.com/b, http://plain.org, https://docs.rs";
+        assert_eq!(ChannelMessage::link_domains(body), ["github.com", "docs.rs"]);
     }
 
     #[test]

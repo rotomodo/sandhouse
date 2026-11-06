@@ -24,6 +24,12 @@
 //! table whose `---` row gives column widths (`editor::table::widths_in`)
 //! gets a `<colgroup>` setting them.
 //!
+//! Chat messages render with `to_chat_html`: the same, but each line break
+//! kept, bare web addresses made links, and links opening in a new tab with
+//! their site's icon before them (`LinkIcon`'s, from `backend::link_icons`).
+//! A picture in a message is a link to it: chat never loads one from
+//! another site.
+//!
 //! Code blocks come out as `<pre><code class="language-…">`; in the
 //! browser, `watch_code_blocks` then highlights them and draws Mermaid
 //! diagrams (`crates/ui/js/src/markdown/reader.js`), as the editor does.
@@ -34,7 +40,9 @@ use dioxus::prelude::*;
 use pulldown_cmark::{CowStr, Event, LinkType, Parser, Tag, TagEnd, html};
 
 use models::{
+    channel::bare_urls,
     item::{ItemRef, MAX_EMBEDS},
+    user::{link_domain, link_icon_url},
     wiki::{self, Piece},
 };
 
@@ -42,6 +50,7 @@ use super::{
     editor::table::{Check, widths_in},
     embed::{Embed, InEmbed},
     item_links::LinkSource,
+    link_icon::LINK_GLYPH,
 };
 
 /// What a link to something no longer visible says, and its tooltip.
@@ -176,6 +185,108 @@ pub fn to_html(source: &str, items: Option<&ItemLinks>) -> String {
 /// address `links` has for their title.
 pub fn to_wiki_html(source: &str, links: &[(String, String)], items: Option<&ItemLinks>) -> String {
     wiki_html(source, links, items)
+}
+
+/// A chat message's Markdown (`pages::board::channel`): as `to_html`, but
+/// a line break is a line break, bare `https://` and `http://` addresses
+/// are links, and links to the web (and pictures, which chat shows as
+/// links) open in a new tab with their site's icon. Links to other things
+/// show as their words.
+pub fn to_chat_html(source: &str) -> String {
+    let events = item_links(parse(source), None);
+    let mut out = String::new();
+    html::push_html(&mut out, chat_events(events).into_iter());
+    out
+}
+
+/// What `to_chat_html` does to `to_html`'s events.
+fn chat_events(events: Vec<Event<'_>>) -> Vec<Event<'_>> {
+    let mut out = Vec::with_capacity(events.len());
+    // Text waits here until something else comes, so an address the
+    // parser split (it does at some punctuation) arrives whole.
+    let mut text = String::new();
+    let mut in_code = 0usize;
+    // For each link or picture open: whether it was made a web link here,
+    // so its end closes that.
+    let mut links: Vec<bool> = Vec::new();
+    for event in events {
+        if let Event::Text(piece) = &event {
+            text.push_str(piece);
+            continue;
+        }
+        push_chat_text(&mut out, std::mem::take(&mut text), in_code > 0 || !links.is_empty());
+        match event {
+            Event::SoftBreak => out.push(Event::HardBreak),
+            Event::Start(Tag::CodeBlock(kind)) => {
+                in_code += 1;
+                out.push(Event::Start(Tag::CodeBlock(kind)));
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                in_code = in_code.saturating_sub(1);
+                out.push(Event::End(TagEnd::CodeBlock));
+            }
+            Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. })
+                if matches!(scheme(&dest_url).as_deref(), Some("http" | "https")) =>
+            {
+                out.push(Event::InlineHtml(web_link_open(&dest_url).into()));
+                links.push(true);
+            }
+            // A picture from elsewhere (`safe` left it no address): its words.
+            Event::Start(Tag::Image { .. }) => links.push(false),
+            event @ Event::Start(Tag::Link { .. }) => {
+                links.push(false);
+                out.push(event);
+            }
+            Event::End(TagEnd::Link) => match links.pop() {
+                Some(true) => out.push(Event::InlineHtml("</a>".into())),
+                _ => out.push(Event::End(TagEnd::Link)),
+            },
+            Event::End(TagEnd::Image) => {
+                if links.pop() == Some(true) {
+                    out.push(Event::InlineHtml("</a>".into()));
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    push_chat_text(&mut out, text, in_code > 0 || !links.is_empty());
+    out
+}
+
+/// `text`, with its bare web addresses made links unless it's already in
+/// one (or in code).
+fn push_chat_text<'a>(out: &mut Vec<Event<'a>>, text: String, plain: bool) {
+    if text.is_empty() {
+        return;
+    }
+    if plain {
+        out.push(Event::Text(text.into()));
+        return;
+    }
+    let mut from = 0;
+    for range in bare_urls(&text) {
+        if range.start > from {
+            out.push(Event::Text(text[from..range.start].to_owned().into()));
+        }
+        let url = &text[range.clone()];
+        let shown = url.split_once("://").map_or(url, |(_, rest)| rest);
+        out.push(Event::InlineHtml(format!("{}{}</a>", web_link_open(url), escape(shown)).into()));
+        from = range.end;
+    }
+    if from < text.len() {
+        out.push(Event::Text(text[from..].to_owned().into()));
+    }
+}
+
+/// A web link's opening tag, to a new tab, and its site's icon (the
+/// generic glyph for plain http, which has none).
+fn web_link_open(url: &str) -> String {
+    let icon = link_domain(url).map_or_else(|| LINK_GLYPH.to_string(), |domain| link_icon_url(&domain));
+    format!(
+        r#"<a class="chat-link" href="{}" target="_blank" rel="noopener noreferrer nofollow"><img class="link-icon" src="{}" alt="" width="14" height="14" loading="lazy">"#,
+        escape(url),
+        escape(&icon),
+    )
 }
 
 /// `source`'s events, made safe (`safe`), with equations as MathML and
@@ -525,6 +636,31 @@ mod tests {
         assert!(!to_html("![x](/api/card-images/../auth/signout)", None).contains("signout"));
         assert!(!to_html("![x](/api/account/avatar)", None).contains("avatar"));
         assert!(!to_html(&format!("![x](/api/card-images/{id}?x=1)"), None).contains("card-images"));
+    }
+
+    #[test]
+    fn chat_keeps_line_breaks_and_links_bare_addresses() {
+        let html = to_chat_html("one\ntwo https://github.com/a/b.");
+        assert!(html.contains("one<br />"), "{html}");
+        assert!(html.contains(r#"<a class="chat-link" href="https://github.com/a/b" target="_blank""#), "{html}");
+        assert!(html.contains(r#"src="/api/link-icons/github.com""#), "{html}");
+        assert!(html.contains(">github.com/a/b</a>."), "{html}");
+        // Not in code, and not twice in a link.
+        assert!(!to_chat_html("`https://a.io`").contains("<a "));
+        assert!(!to_chat_html("```\nhttps://a.io\n```").contains("<a "));
+        let linked = to_chat_html("[docs](https://docs.rs/x)");
+        assert_eq!(linked.matches("<a ").count(), 1, "{linked}");
+        assert!(linked.contains(">docs</a>"), "{linked}");
+    }
+
+    #[test]
+    fn chat_shows_pictures_as_links_and_escapes_the_rest() {
+        let html = to_chat_html("![cat](https://cats.io/a.png) <b>hi</b> https://x.io/?a=\"1\"");
+        assert!(!html.contains("<img src=\"https://cats.io"), "{html}");
+        assert!(html.contains(r#"href="https://cats.io/a.png""#), "{html}");
+        assert!(html.contains("&lt;b&gt;"), "{html}");
+        assert!(!html.contains("javascript"));
+        assert!(!to_chat_html("[x](javascript:alert(1))").contains("javascript"));
     }
 
     #[test]

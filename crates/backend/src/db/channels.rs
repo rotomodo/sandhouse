@@ -377,6 +377,7 @@ pub async fn send(
             return Ok(None);
         }
     }
+    super::link_sites::add(&mut *tx, &ChannelMessage::link_domains(body)).await?;
     tx.commit().await?;
     let mut sent = super::channel_files::of_messages(db, &[row.id]).await?;
     Ok(Some(ChannelMessage {
@@ -394,8 +395,10 @@ pub async fn send(
 /// Changes the text of a message of `author`'s in `channel` (already
 /// validated) and notes when. Its text can only be emptied if it has files.
 /// False if there's no such message of theirs, or it would be left empty.
+/// Sites it links to are saved for their icons, as `send` does.
 pub async fn edit_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid, body: &str) -> sqlx::Result<bool> {
-    sqlx::query!(
+    let mut tx = db.begin().await?;
+    let edited = sqlx::query!(
         "UPDATE channel_messages m SET body = $4, edited_at = now()
          WHERE m.channel_id = $1 AND m.id = $2 AND m.author_id = $3
            AND ($4 <> '' OR EXISTS (SELECT 1 FROM channel_files f WHERE f.message_id = m.id))",
@@ -404,8 +407,13 @@ pub async fn edit_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid, bo
         author,
         body,
     )
-    .one(db)
-    .await
+    .one(&mut *tx)
+    .await?;
+    if edited {
+        super::link_sites::add(&mut *tx, &ChannelMessage::link_domains(body)).await?;
+        tx.commit().await?;
+    }
+    Ok(edited)
 }
 
 /// Deletes a message of `author`'s in `channel`. False if there's no such

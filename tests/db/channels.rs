@@ -78,6 +78,20 @@ async fn only_the_author_edits_a_message_and_it_says_so(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn sites_messages_link_to_are_saved_for_their_icons(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let body = "See https://github.com/a and http://plain.org";
+    let message = channels::send(&pool, general, maya.id, body, &[]).await.unwrap().unwrap();
+    assert!(channels::edit_message(&pool, general, message.id, maya.id, "Now https://docs.rs/sqlx").await.unwrap());
+
+    let sites: Vec<String> =
+        sqlx::query_scalar("SELECT domain FROM link_sites ORDER BY domain").fetch_all(&pool).await.unwrap();
+    assert_eq!(sites, ["docs.rs", "github.com"]);
+}
+
+#[sqlx::test]
 async fn reactions_come_with_their_messages_in_the_order_given(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;

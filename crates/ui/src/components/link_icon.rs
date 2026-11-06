@@ -5,7 +5,7 @@ use models::user::link_icon_url;
 /// For links whose site has no icon, or isn't saved yet. The icon route
 /// answers with the same file for sites without one (see
 /// `backend::routes::link_icons`).
-const LINK_GLYPH: Asset = asset!("/assets/icons/link.svg");
+pub(crate) const LINK_GLYPH: Asset = asset!("/assets/icons/link.svg");
 
 /// A linked site's icon (see `backend::link_icons`), or a generic link glyph.
 /// `domain` is `None` for a link that isn't saved yet: icons are only looked

@@ -48,6 +48,7 @@ use crate::{
     components::{
         Avatar, EmojiPicker, ErrorLine, LoadError, Loading, Mutation, PopoverDialog, capitalized,
         icon::{self, Icon},
+        markdown::to_chat_html,
         popover,
     },
     error_text,
@@ -611,6 +612,20 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
     }
 }
 
+/// A message's text as HTML (`to_chat_html`), and if it was `edited` (when,
+/// for its tooltip), saying so at the end of its last paragraph.
+fn body_html(body: &str, edited: Option<&str>) -> String {
+    let html = to_chat_html(body);
+    let Some(edited) = edited else {
+        return html;
+    };
+    let label = format!(r#"<span class="ch-msg-edited" title="Edited {edited}"> (edited)</span>"#);
+    match html.trim_end().strip_suffix("</p>") {
+        Some(open) => format!("{open}{label}</p>"),
+        None => format!("{html}{label}"),
+    }
+}
+
 /// Whether `user` gave `emoji` to `message`.
 fn reacted(message: &ChannelMessage, emoji: &str, user: Uuid) -> bool {
     message.reactions.iter().any(|reaction| reaction.emoji == emoji && reaction.users.contains(&user))
@@ -677,12 +692,7 @@ fn MessageRow(
             if editing {
                 EditBox { body: message.body.clone(), oncancel: move |_| onedit.call(None), onsave: move |body| onsave.call((id, body)) }
             } else {
-                p { class: "ch-msg-body",
-                    "{message.body}"
-                    if let Some(edited) = edited.clone() {
-                        span { class: "ch-msg-edited", title: "Edited {edited}", " (edited)" }
-                    }
-                }
+                div { class: "ch-msg-body markdown", dangerous_inner_html: body_html(&message.body, edited.as_deref()) }
             }
         }
         MessageFiles { files: message.files.clone() }
@@ -1132,6 +1142,16 @@ mod tests {
         assert_eq!(ids(&merge_latest(&shown, latest).unwrap()), [1, 3, 4]);
         let same = vec![message(3, 2, 2), message(2, 1, 1), message(1, 1, 0)];
         assert!(merge_latest(&shown, same).is_none());
+    }
+
+    #[test]
+    fn edited_messages_say_so_where_their_text_ends() {
+        assert_eq!(body_html("hi", None), "<p>hi</p>\n");
+        let label = r#"<span class="ch-msg-edited" title="Edited Monday"> (edited)</span>"#;
+        let edited = body_html("one\n\ntwo", Some("Monday"));
+        assert!(edited.ends_with(&format!("two{label}</p>")), "{edited}");
+        let list = body_html("- a", Some("Monday"));
+        assert!(list.ends_with(&format!("</ul>\n{label}")), "{list}");
     }
 
     #[test]
