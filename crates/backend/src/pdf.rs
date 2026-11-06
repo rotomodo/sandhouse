@@ -46,6 +46,13 @@ impl PdfClient {
         Ok(Self { endpoint, http })
     }
 
+    /// Where the service answers its healthcheck (`/isalive`); `None` when
+    /// `PDF_URL` isn't set.
+    pub fn health_url(&self) -> Option<String> {
+        let base = self.endpoint.as_deref()?.strip_suffix("/pdf")?;
+        Some(format!("{base}/health"))
+    }
+
     /// The page as a PDF.
     pub async fn render(&self, request: &PdfRequest) -> Result<Vec<u8>, PdfError> {
         let endpoint = self.endpoint.as_deref().ok_or(PdfError::NotSetUp)?;

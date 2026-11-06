@@ -11,7 +11,13 @@
 //! back, or a slow gateway connection falls behind the broadcast. Either way
 //! the clients affected are told to `Resync`, which costs one fetch each.
 
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use models::gateway::Topic;
 use sqlx::{PgPool, postgres::PgListener};
@@ -38,6 +44,8 @@ pub enum Notice {
 #[derive(Clone)]
 pub struct Bus {
     tx: broadcast::Sender<Notice>,
+    /// Whether the listener is connected and listening now.
+    listening: Arc<AtomicBool>,
 }
 
 impl Bus {
@@ -46,8 +54,15 @@ impl Bus {
     /// must reach postgres itself, not PgBouncer (`Pools::direct`).
     pub fn start(db: PgPool) -> Bus {
         let bus = Bus::default();
-        tokio::spawn(listen(db, bus.tx.clone()));
+        tokio::spawn(listen(db, bus.tx.clone(), bus.listening.clone()));
         bus
+    }
+
+    /// Whether notices are coming in: the listening connection is up, or
+    /// reconnecting after a drop (`/isalive`). Never, for a bus that wasn't
+    /// `start`ed.
+    pub fn listening(&self) -> bool {
+        self.listening.load(Ordering::Relaxed)
     }
 
     /// What gateway connections read from.
@@ -67,11 +82,11 @@ impl Bus {
 /// for building an `AppState` without a database.
 impl Default for Bus {
     fn default() -> Self {
-        Bus { tx: broadcast::channel(BACKLOG).0 }
+        Bus { tx: broadcast::channel(BACKLOG).0, listening: Default::default() }
     }
 }
 
-async fn listen(db: PgPool, tx: broadcast::Sender<Notice>) {
+async fn listen(db: PgPool, tx: broadcast::Sender<Notice>, listening: Arc<AtomicBool>) {
     loop {
         match PgListener::connect_with(&db).await {
             Ok(mut listener) => match listener.listen(CHANNEL).await {
@@ -79,7 +94,9 @@ async fn listen(db: PgPool, tx: broadcast::Sender<Notice>) {
                     tracing::info!("listening for change notices");
                     // Anything sent while not listening is lost.
                     let _ = tx.send(Notice::Resync);
+                    listening.store(true, Ordering::Relaxed);
                     relay(&mut listener, &tx).await;
+                    listening.store(false, Ordering::Relaxed);
                 }
                 Err(err) => tracing::warn!("listening for change notices: {err}"),
             },

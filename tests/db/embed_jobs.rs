@@ -136,3 +136,23 @@ async fn the_sweep_adds_whats_missing_without_renewing_whats_there(pool: PgPool)
     assert_eq!(ticket(&pool, Target::Board, board).await, before);
     assert_eq!(embed_jobs::queue(&pool, Target::Board, &[]).await.unwrap(), 0);
 }
+
+#[sqlx::test]
+async fn the_backlog_counts_whats_due_and_whats_given_up(pool: PgPool) {
+    clear(&pool).await;
+    let empty = embed_jobs::backlog(&pool).await.unwrap();
+    assert_eq!((empty.due, empty.failed, empty.oldest_secs), (0, 0, None));
+
+    let ids = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
+    embed_jobs::queue(&pool, Target::User, &ids).await.unwrap();
+    sqlx::query("UPDATE embed_jobs SET queued_at = now() - interval '20 minutes' WHERE id = $1")
+        .bind(ids[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE embed_jobs SET failed_at = now() WHERE id = $1").bind(ids[1]).execute(&pool).await.unwrap();
+
+    let backlog = embed_jobs::backlog(&pool).await.unwrap();
+    assert_eq!((backlog.due, backlog.failed), (2, 1));
+    assert!(backlog.oldest_secs.is_some_and(|secs| secs >= 20.0 * 60.0), "{backlog:?}");
+}

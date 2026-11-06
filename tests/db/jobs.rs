@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use backend::jobs::Lock;
+use backend::jobs::{self, Lock};
 use sqlx::PgPool;
 
 #[sqlx::test]
@@ -27,4 +27,13 @@ async fn a_holder_that_goes_away_frees_it(pool: PgPool) {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("the lock was never freed");
+}
+
+#[sqlx::test]
+async fn running_says_whether_anyone_holds_it(pool: PgPool) {
+    assert!(!jobs::running(&pool).await.unwrap());
+    let lock = Lock::try_take(&pool).await.unwrap().expect("nobody holds it yet");
+    assert!(jobs::running(&pool).await.unwrap());
+    lock.release().await.unwrap();
+    assert!(!jobs::running(&pool).await.unwrap());
 }

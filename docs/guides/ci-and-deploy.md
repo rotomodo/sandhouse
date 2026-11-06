@@ -193,6 +193,24 @@ runs it after every passing push to main, through `deploy-from-ci.sh`
 ([below](#deploying-from-ci)); to deploy or roll back by hand, run that on
 the droplet with the tag: `./deploy-from-ci.sh sha-1a2b3c4`.
 
+### Is it all up?
+
+`/isalive` (`backend::routes::isalive`) checks everything at once from the
+copy that answers: 🟢 working, 🟡 slow, behind or not set up, 🔴 down. A
+browser gets a page; anything else (or `?format=json`) gets JSON. It
+answers 503 when anything is 🔴, so an uptime monitor can watch it. It reports
+postgres, the change notices' listener, the background jobs (some process
+holds their lock: the worker), the embedding queue's backlog, the PDF and
+LaTeX services, R2, SMTP and the search model. Containers the app doesn't
+otherwise talk to come from `ISALIVE_CHECKS`, `name=url` pairs: prod's
+compose lists both copies' `/api/health`, nginx's `/healthz` and redis. A
+new service the apps call gets a check there, or in `isalive.rs` if the app
+has a client for it. Results are kept 15 s, so hitting it often costs the
+services nothing more.
+
+The page shows internal host names and error messages to anyone who opens
+it. Put it behind nginx's `allow`/`deny` if that matters.
+
 ### Deploying from CI
 
 The `deploy` job SSHes to the droplet as the user that runs the

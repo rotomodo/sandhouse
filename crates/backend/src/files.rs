@@ -386,6 +386,12 @@ impl R2 {
         }
     }
 
+    /// Whether R2 answers, and these credentials may read the bucket:
+    /// reads an object that isn't there (`/isalive`).
+    pub async fn reachable(&self) -> anyhow::Result<()> {
+        self.get("isalive/probe").await.map(|_| ())
+    }
+
     /// Deletes `key`; deleting one that isn't there is fine too.
     pub async fn delete(&self, key: &str) -> anyhow::Result<()> {
         let url = self.bucket.delete_object(Some(&self.credentials), key).sign(REQUEST_TTL);

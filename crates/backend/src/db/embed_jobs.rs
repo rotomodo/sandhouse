@@ -130,3 +130,26 @@ pub async fn give_up_stuck(db: &PgPool, max_attempts: i32) -> sqlx::Result<u64> 
     .await?
     .rows_affected())
 }
+
+/// How far behind the queue is (`/isalive`).
+#[derive(Clone, Debug, PartialEq, sqlx::FromRow)]
+pub struct Backlog {
+    /// Due now, and not given up on.
+    pub due: i64,
+    /// How long the oldest of those has waited, in seconds.
+    pub oldest_secs: Option<f64>,
+    /// Given up on, after too many attempts.
+    pub failed: i64,
+}
+
+pub async fn backlog(db: &PgPool) -> sqlx::Result<Backlog> {
+    sqlx::query_as::<_, Backlog>(
+        "SELECT count(*) FILTER (WHERE failed_at IS NULL AND run_after <= now()) AS due, \
+                EXTRACT(EPOCH FROM now() - min(queued_at) FILTER (WHERE failed_at IS NULL AND run_after <= now()))::float8 \
+                    AS oldest_secs, \
+                count(*) FILTER (WHERE failed_at IS NOT NULL) AS failed \
+         FROM embed_jobs",
+    )
+    .fetch_one(db)
+    .await
+}

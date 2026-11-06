@@ -86,6 +86,21 @@ async fn run_once(db: PgPool, direct: PgPool) {
     }
 }
 
+/// Whether some process, anywhere, holds the lock and so runs the jobs:
+/// in production, the worker (`/isalive`).
+pub async fn running(db: &PgPool) -> sqlx::Result<bool> {
+    // A bigint key is kept as two halves, `objsubid` 1. pg_locks shows the
+    // whole server's, so only this database's.
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 \
+         AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+         AND (classid::bigint << 32 | objid::bigint) = $1)",
+    )
+    .bind(LOCK)
+    .fetch_one(db)
+    .await
+}
+
 /// The lock that says this process runs the jobs. It lives as long as its
 /// connection: dropping it closes the connection, which frees the lock.
 pub struct Lock(PgConnection);

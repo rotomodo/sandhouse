@@ -60,6 +60,16 @@ impl Mailer {
         Ok(Self { transport: builder.build(), from: from.parse()? })
     }
 
+    /// Whether the SMTP server answers (and takes our login): a NOOP on a
+    /// connection of its own, sending nothing (`/isalive`).
+    pub async fn check(&self) -> Result<(), String> {
+        match self.transport.test_connection().await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err("the SMTP server didn't answer NOOP".into()),
+            Err(err) => Err(err.to_string()),
+        }
+    }
+
     /// Sends an email in the background: a slow or failing SMTP
     /// server never holds up the request that asked for it. Failures go to
     /// the log.

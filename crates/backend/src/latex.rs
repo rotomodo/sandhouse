@@ -48,6 +48,13 @@ impl LatexClient {
         Ok(Self { endpoint, http })
     }
 
+    /// Where the service answers its healthcheck (`/isalive`); `None` when
+    /// `LATEX_URL` isn't set.
+    pub fn health_url(&self) -> Option<String> {
+        let base = self.endpoint.as_deref()?.strip_suffix("/compile")?;
+        Some(format!("{base}/health"))
+    }
+
     /// Whether there's a service to compile with.
     pub fn set_up(&self) -> bool {
         self.endpoint.is_some()

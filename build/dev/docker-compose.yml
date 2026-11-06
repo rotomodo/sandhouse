@@ -74,6 +74,9 @@ services:
       PDF_URL: http://pdf:8090
       # The LaTeX service below, for compiling LaTeX spaces' documents.
       LATEX_URL: http://latex:8091
+      # What /isalive checks besides what the app reaches anyway
+      # (backend::routes::isalive).
+      ISALIVE_CHECKS: nginx=http://nginx/healthz
     # No `ports:` on purpose — reachable only through nginx.
     expose:
       - "6353"
