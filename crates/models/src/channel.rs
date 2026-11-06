@@ -458,7 +458,7 @@ impl ChannelFile {
     /// no folders, no control characters, at most `MAX_NAME` characters
     /// (its extension kept), and "file" if nothing's left.
     pub fn clean_name(name: &str) -> String {
-        let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
+        let base = crate::files::base_name(name);
         let cleaned: String = base.chars().filter(|c| !c.is_control() && *c != '"').collect();
         let cleaned = cleaned.trim().trim_start_matches('.').trim();
         if cleaned.is_empty() {
@@ -479,18 +479,7 @@ impl ChannelFile {
     }
 }
 
-/// `bytes` for people: "812 bytes", "34 KB", "2.4 MB".
-pub fn size_label(bytes: i64) -> String {
-    const KB: f64 = 1024.0;
-    let n = bytes.max(0) as f64;
-    if n < KB {
-        format!("{bytes} bytes")
-    } else if n < KB * KB {
-        format!("{:.0} KB", n / KB)
-    } else {
-        format!("{:.1} MB", n / (KB * KB))
-    }
-}
+pub use crate::files::size_label;
 
 /// Someone in a voice channel.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

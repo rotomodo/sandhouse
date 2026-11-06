@@ -28,7 +28,7 @@ update_page (mode \"append\" adds it at the end), update_work_item's description
             json!({
                 "board_id": board_id(),
                 "data": { "type": "string", "description": "The file's bytes as standard base64, or a data: URL (data:image/png;base64,…)." },
-                "alt": { "type": "string", "maxLength": 300, "description": "What the picture shows, for the Markdown's alt text." },
+                "alt": { "type": "string", "maxLength": 300, "description": "What the picture shows, or its file name, for the Markdown's alt text. From a path or storage details only the file's own name and size are kept (`photo.jpg · 4.2 MB`), never folders or buckets." },
                 "page_id": uuid("The page it's for."),
                 "work_item": number_schema(),
                 "deck_id": uuid("The deck whose cards it's for."),
@@ -67,10 +67,9 @@ async fn upload_image(ctx: &Ctx<'_>, args: UploadImage) -> ToolResult {
         Err(why) => return refused(why),
     };
     let url = actions::images::upload(&ctx.actor, args.board_id, thing, upload).await?;
-    let alt = alt_text(&args.alt);
     Ok(json!({
         "url": url,
-        "markdown": format!("![{alt}]({url})"),
+        "markdown": models::files::picture_markdown(&args.alt, &url),
         "absolute_url": ctx.url(url.clone()),
     }))
 }
@@ -97,12 +96,6 @@ pub(super) fn decode(data: &str, max: usize) -> Result<Vec<u8>, String> {
     STANDARD.decode(padded).map_err(|_| not_base64())
 }
 
-/// Alt text that can't end the Markdown's brackets early.
-fn alt_text(alt: &str) -> String {
-    let alt: String = alt.chars().filter(|c| !matches!(c, '[' | ']')).map(|c| if c.is_control() { ' ' } else { c }).collect();
-    alt.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,10 +114,5 @@ mod tests {
     fn huge_data_is_over_the_limit_without_decoding() {
         let huge = "A".repeat(POST_IMAGE_MAX_BYTES / 3 * 4 + 400);
         assert!(decode(&huge, POST_IMAGE_MAX_BYTES).unwrap_err().contains("MB"));
-    }
-
-    #[test]
-    fn alt_text_stays_inside_its_brackets() {
-        assert_eq!(alt_text(" A [chart]\nof x "), "A chart of x");
     }
 }

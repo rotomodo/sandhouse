@@ -1073,21 +1073,13 @@ fn EditorPane(work: Work, can_edit: bool) -> Element {
                         Icon { paths: icon::DOWNLOAD, size: 28 }
                     }
                     p { class: "lx-preview-name", "{file.path}" }
-                    p { class: "lx-note", "{size_text(file.size)}. It can be used in the document, but not edited here." }
+                    p { class: "lx-note", "{models::files::size_label(file.size)}. It can be used in the document, but not edited here." }
                 }
             }
             if !can_edit && text {
                 div { class: "lx-readonly", "Read only" }
             }
         }
-    }
-}
-
-fn size_text(bytes: i64) -> String {
-    match bytes {
-        b if b < 1024 => format!("{b} bytes"),
-        b if b < 1024 * 1024 => format!("{:.0} KB", b as f64 / 1024.0),
-        b => format!("{:.1} MB", b as f64 / 1024.0 / 1024.0),
     }
 }
 

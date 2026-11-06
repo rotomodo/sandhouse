@@ -13,6 +13,7 @@ pub mod conversation;
 pub mod diagram;
 pub mod discovery;
 pub mod event;
+pub mod files;
 pub mod friend;
 pub mod gateway;
 pub mod health;
