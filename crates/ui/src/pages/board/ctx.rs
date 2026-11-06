@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{channel_dialog::PeopleFor, templates::TemplateFor, work_items::ItemsCtx};
+use super::{channel_dialog::PeopleFor, space_dialog::IconFor, templates::TemplateFor, work_items::ItemsCtx};
 use models::{
     board::{Access, Board, BoardNav, Permission},
     channel::Channel,
@@ -35,9 +35,9 @@ pub(crate) struct BoardCtx {
     /// The space the visibility dialog is about and the level it starts
     /// at, and how many times it's been opened (`visibility::open`).
     pub visibility: Signal<(u64, Option<(Space, Visibility)>)>,
-    /// The space the icon dialog is about, and how many times it's been
-    /// opened (`space_dialog::open_icon`).
-    pub icon: Signal<(u64, Option<Space>)>,
+    /// The space or page the icon dialog is about, and how many times it's
+    /// been opened (`space_dialog::open_icon`).
+    pub icon: Signal<(u64, Option<IconFor>)>,
     /// Full screen: what's open alone, header and all, over the side panel
     /// and the app's bars. Only in a space (`Route::in_space`); leaving
     /// for anywhere else turns it off. Toggled in `PaneHeader`.

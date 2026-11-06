@@ -1,6 +1,6 @@
 //! What you can do to a page from a list of them, Notion style: a + for a
-//! page inside it and a ⋯ menu (rename, duplicate, copy link, a new page
-//! inside it from a template, making it a template, who sees it
+//! page inside it and a ⋯ menu (rename, change icon, duplicate, copy
+//! link, a new page inside it from a template, making it a template, who sees it
 //! (`visibility::open_page`), making a wiki's page its home, move to the
 //! trash), shown on hovering its row, and
 //! on right-clicking it (`menu_id`). Used by the side panel's trees and
@@ -10,7 +10,14 @@
 use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
 
-use super::{BoardCtx, dnd::is_ancestor, new_page, space::space_route, templates, use_board, visibility};
+use super::{
+    BoardCtx,
+    dnd::is_ancestor,
+    new_page,
+    space::space_route,
+    space_dialog::{IconFor, open_icon},
+    templates, use_board, visibility,
+};
 use models::{
     board::Permission,
     page::{Page, PageSummary},
@@ -53,6 +60,7 @@ pub(super) fn PageActions(
     let id = page.id;
     let space = page.space_id;
     let title = page.display_title().to_owned();
+    let icon_of = page.clone();
 
     let add = move |_| {
         spawn(async move {
@@ -104,6 +112,10 @@ pub(super) fn PageActions(
                 DropdownAction { onclick: move |_| on_rename.call(()),
                     Icon { paths: icon::PENCIL, size: 16 }
                     span { class: "dropdown-item-text", "Rename" }
+                }
+                DropdownAction { onclick: move |_| open_icon(ctx, IconFor::Page(icon_of.clone())),
+                    Icon { paths: icon::SMILE, size: 16 }
+                    span { class: "dropdown-item-text", "Change icon" }
                 }
                 DropdownAction { onclick: on_duplicate,
                     Icon { paths: icon::COPY, size: 16 }

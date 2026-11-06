@@ -3,7 +3,8 @@
 //! kind's icon, and who sees it (`visibility::VisibilityChoice`); for
 //! editors, a way to the trash. Opened from the overview's + tile, the
 //! side panel's +, and a space's ⋯ menu (`SpaceActions`), which also
-//! changes who sees it, and its icon (`IconDialog`), on their own.
+//! changes who sees it, and its icon (`IconDialog`, which a page's ⋯ menu
+//! opens too), on their own.
 //!
 //! It's a `popover`, like the footer's contact form: drawn above the page,
 //! closed by Esc or a click outside. There's one per board, told what it's
@@ -20,6 +21,7 @@ use super::{
 };
 use models::{
     board::Permission,
+    page::PageSummary,
     space::{MENU_KINDS, Space, SpaceKind, Visibility},
 };
 use crate::{
@@ -49,11 +51,18 @@ fn close() {
     popover::hide(DIALOG);
 }
 
-/// Opens `IconDialog` for `space`.
-pub(super) fn open_icon(ctx: BoardCtx, space: Space) {
+/// What `IconDialog` changes the icon of.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum IconFor {
+    Space(Space),
+    Page(PageSummary),
+}
+
+/// Opens `IconDialog` for a space or a page.
+pub(super) fn open_icon(ctx: BoardCtx, of: IconFor) {
     let mut icon = ctx.icon;
     let opened = icon.peek().0 + 1;
-    icon.set((opened, Some(space)));
+    icon.set((opened, Some(of)));
     popover::show(ICON_DIALOG);
 }
 
@@ -440,7 +449,7 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
             }
             if can_edit {
                 DropdownSeparator {}
-                DropdownAction { onclick: move |_| open_icon(ctx, icon_of.clone()),
+                DropdownAction { onclick: move |_| open_icon(ctx, IconFor::Space(icon_of.clone())),
                     Icon { paths: icon::SMILE, size: 16 }
                     span { class: "dropdown-item-text", "Change icon" }
                 }
@@ -466,20 +475,23 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
     }
 }
 
-/// A space's icon on its own: what its ⋯ menu's Change icon opens. Picking
-/// one saves it. One per board, like the space dialog.
+/// A space's or a page's icon on its own: what their ⋯ menus' Change icon
+/// opens. Picking one saves it. One per board, like the space dialog.
 #[component]
 pub(super) fn IconDialog() -> Element {
     let ctx = use_board();
-    let (opened, space) = ctx.icon.read().clone();
-    let title = match &space {
-        Some(space) => format!("Icon for {}", space.title),
+    let (opened, of) = ctx.icon.read().clone();
+    let title = match &of {
+        Some(IconFor::Space(space)) => format!("Icon for {}", space.title),
+        Some(IconFor::Page(page)) => format!("Icon for {}", page.display_title()),
         None => "Icon".to_owned(),
     };
     rsx! {
         PopoverDialog { id: ICON_DIALOG, class: "space-dialog", title,
-            if let Some(space) = space {
-                {keyed(rsx! { IconForm { key: "{opened}", space } })}
+            match of {
+                Some(IconFor::Space(space)) => keyed(rsx! { IconForm { key: "{opened}", space } }),
+                Some(IconFor::Page(page)) => keyed(rsx! { PageIconForm { key: "{opened}", page } }),
+                None => rsx! {},
             }
         }
     }
@@ -525,6 +537,56 @@ fn IconForm(space: Space) -> Element {
             }
             ErrorLine { error: error() }
         }
+    }
+}
+
+/// A page's icon, as the page's own icon button picks it: shown at once in
+/// the side panel (and the page, if it's open), back as it was if it can't
+/// be saved.
+#[component]
+fn PageIconForm(page: PageSummary) -> Element {
+    let ctx = use_board();
+    let mut busy = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let board = ctx.id();
+    let id = page.id;
+    let before = page.emoji.clone();
+    let pick = move |picked: Option<String>| {
+        if busy() {
+            return;
+        }
+        if picked == before {
+            popover::hide(ICON_DIALOG);
+            return;
+        }
+        busy.set(true);
+        error.set(None);
+        set_nav_page_emoji(ctx, id, picked.clone());
+        let before = before.clone();
+        spawn(async move {
+            match api::pages::set_page_emoji(board, id, picked).await {
+                Ok(()) => popover::hide(ICON_DIALOG),
+                Err(err) => {
+                    set_nav_page_emoji(ctx, id, before);
+                    error.set(Some(capitalized(&error_text(&err))));
+                }
+            }
+            busy.set(false);
+        });
+    };
+    rsx! {
+        div { class: "form space-form",
+            EmojiPicker { current: page.emoji.clone(), reset: "Remove icon", onpick: pick }
+            ErrorLine { error: error() }
+        }
+    }
+}
+
+/// Shows a page's icon in the side panel's tree; an open page follows it.
+fn set_nav_page_emoji(ctx: BoardCtx, id: Uuid, emoji: Option<String>) {
+    let mut nav = ctx.nav;
+    if let Some(page) = nav.write().pages.iter_mut().find(|page| page.id == id) {
+        page.emoji = emoji;
     }
 }
 
