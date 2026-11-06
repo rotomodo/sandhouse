@@ -13,8 +13,8 @@
 .profile-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-bottom: 4px; }
 .profile-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 20px 20px; }
 
-.profile-name h1 { font-size: 22px; }
-.profile-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--placeholder); }
+.profile-name h1 { font-size: 1.375rem; }
+.profile-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.8125rem; color: var(--placeholder); }
 .profile-bio p { margin: 0; white-space: pre-line; color: var(--text-2); }
 .profile-bio .profile-bio-empty { color: var(--placeholder); font-style: italic; }
 
@@ -28,7 +28,7 @@
   padding: 0 10px 0 6px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--text-2);
 }
 .profile-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -49,7 +49,7 @@
   border-radius: 50%;
   background: color-mix(in srgb, var(--text) 55%, transparent);
   color: var(--bg);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   opacity: 0;
   transition: opacity 0.15s ease;
@@ -86,14 +86,14 @@
 .profile-bio-input::placeholder,
 .profile-link-edit input::placeholder { color: var(--placeholder); }
 
-.profile-name-input { padding: 2px 8px; margin-left: -9px; font-size: 22px; font-weight: 600; letter-spacing: -0.015em; }
+.profile-name-input { padding: 2px 8px; margin-left: -9px; font-size: 1.375rem; font-weight: 600; letter-spacing: -0.015em; }
 .profile-bio { position: relative; }
 .profile-bio-input { display: block; padding: 6px 8px; margin-left: -9px; width: calc(100% + 9px); resize: vertical; line-height: 1.5; color: var(--text-2); }
-.profile-bio-count { display: block; margin-top: 2px; font-size: 12px; color: var(--placeholder); text-align: right; }
+.profile-bio-count { display: block; margin-top: 2px; font-size: 0.75rem; color: var(--placeholder); text-align: right; }
 
 .profile-links-edit { flex-direction: column; flex-wrap: nowrap; gap: 6px; }
 .profile-link-edit { display: flex; align-items: center; gap: 8px; }
-.profile-link-edit input { flex: 1; min-width: 0; height: 30px; padding: 0 8px; font-size: 13px; }
+.profile-link-edit input { flex: 1; min-width: 0; height: 30px; padding: 0 8px; font-size: 0.8125rem; }
 .profile-link-add {
   display: inline-flex;
   align-items: center;
@@ -107,9 +107,9 @@
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   cursor: pointer;
 }
-.profile-link-add span { font-size: 16px; line-height: 1; }
+.profile-link-add span { font-size: 1rem; line-height: 1; }
 .profile-link-add:hover:not(:disabled) { border-style: solid; color: var(--text); background: var(--layer-hover); }
 .profile-link-add:disabled { opacity: 0.5; cursor: default; }

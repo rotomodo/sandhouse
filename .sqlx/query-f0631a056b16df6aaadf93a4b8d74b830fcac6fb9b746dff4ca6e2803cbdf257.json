@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_settings (user_id, theme, color_theme, text_size) VALUES ($1, $2, $3, $4)\n         ON CONFLICT (user_id) DO UPDATE\n         SET theme = EXCLUDED.theme, color_theme = EXCLUDED.color_theme, text_size = EXCLUDED.text_size",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "theme",
+            "kind": {
+              "Enum": [
+                "system",
+                "light",
+                "dark"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f0631a056b16df6aaadf93a4b8d74b830fcac6fb9b746dff4ca6e2803cbdf257"
+}

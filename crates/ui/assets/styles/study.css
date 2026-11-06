@@ -14,13 +14,13 @@
 }
 .st-deck { display: flex; flex-direction: column; gap: 8px; padding: 16px; min-width: 0; }
 .st-deck:hover { border-color: var(--border-strong); }
-.st-deck-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 15px; font-weight: 600; color: var(--text); }
+.st-deck-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.9375rem; font-weight: 600; color: var(--text); }
 .st-deck-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-deck-title .icon { flex: none; color: var(--muted); }
 .st-deck-title:hover span { text-decoration: underline; }
 .st-deck-desc {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
   color: var(--text-2);
   display: -webkit-box;
@@ -28,7 +28,7 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.st-deck-meta { margin: 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-deck-meta { margin: 0; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .st-due { color: var(--accent); font-weight: 500; }
 .st-deck-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }
 
@@ -56,7 +56,7 @@
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.5;
   resize: vertical;
 }
@@ -64,16 +64,16 @@
 .st-description::placeholder { color: var(--placeholder); }
 /* The deck's count, maker and last change, in the header by the study
    buttons. The maker and date go first when it's tight. */
-.st-head-meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.st-head-meta { font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
 @media (max-width: 1100px) { .st-head-more { display: none; } }
 
 .st-section { margin-top: 28px; }
-.st-section h2 { margin-bottom: 10px; font-size: 14px; font-weight: 600; }
-.st-hint { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.st-section h2 { margin-bottom: 10px; font-size: 0.875rem; font-weight: 600; }
+.st-hint { margin: 0; font-size: 0.8125rem; color: var(--muted); line-height: 1.45; }
 
 .st-you { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--layer); }
 .st-you h2 { margin-bottom: 6px; }
-.st-you-line { margin: 0 0 10px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.st-you-line { margin: 0 0 10px; font-size: 0.8125rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .st-you-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .st-you .form-error { margin-top: 10px; }
 
@@ -88,10 +88,10 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   border: 1px solid var(--border);
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--muted);
 }
-.st-box strong { font-size: 15px; color: var(--text); font-variant-numeric: tabular-nums; }
+.st-box strong { font-size: 0.9375rem; color: var(--text); font-variant-numeric: tabular-nums; }
 .st-box-5 { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
 .st-box-5 strong { color: var(--ok); }
 
@@ -99,9 +99,9 @@
 .st-member { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
 .st-member + .st-member { border-top: 1px solid var(--border); }
 .st-member-who { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
-.st-member-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.st-member-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; font-weight: 500; }
 .st-member-who:hover .st-member-name { text-decoration: underline; }
-.st-member-stats { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-member-stats { flex: none; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* The cards: tiles, two across where there's room, adding one first. The
    list itself steps aside (display: contents) so its cards sit in the same
@@ -118,14 +118,14 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
 }
 .st-card-front { font-weight: 500; color: var(--text); }
 .st-card-back { flex: 1; padding-top: 8px; border-top: 1px solid var(--border); color: var(--text-2); }
 /* Tiles are small: their Markdown too, and pictures and drawings kept
    short. */
-.st-card-row .markdown { font-size: 14px; line-height: 1.45; color: inherit; }
+.st-card-row .markdown { font-size: 0.875rem; line-height: 1.45; color: inherit; }
 .st-card-row .markdown img { max-height: 140px; }
 .st-card-row .st-side-drawing { height: 120px; }
 .st-card-tail { display: flex; align-items: center; gap: 4px; min-height: 28px; }
@@ -134,12 +134,12 @@
 .st-card-row:hover .st-card-tail .wk-icon-button,
 .st-card-tail .wk-icon-button:focus-visible { opacity: 1; }
 .st-card-edit { display: flex; flex-direction: column; gap: 8px; }
-.st-card-error { margin: 0; font-size: 13px; }
+.st-card-error { margin: 0; font-size: 0.8125rem; }
 
 .st-pill {
   padding: 1px 7px;
   border-radius: 10px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 500;
   white-space: nowrap;
   background: var(--layer-hover);
@@ -156,7 +156,7 @@
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
   resize: vertical;
 }
@@ -167,9 +167,9 @@
 /* Pasting a list wants the room: the whole row. */
 .st-add-wide { grid-column: 1 / -1; }
 .st-add-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-.st-add-head h3 { font-size: 13px; font-weight: 600; }
+.st-add-head h3 { font-size: 0.8125rem; font-weight: 600; }
 .st-add-form { display: flex; flex-direction: column; gap: 8px; }
-.st-add .form-error { margin-top: 8px; font-size: 13px; }
+.st-add .form-error { margin-top: 8px; font-size: 0.8125rem; }
 /* Adding one card opens the card popup. */
 .st-add-big {
   display: flex;
@@ -190,8 +190,8 @@
 .st-add-big:hover { background: var(--layer-hover); }
 .st-add-big:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .st-add-big .icon { color: var(--accent); }
-.st-add-big .st-hint { font-weight: 400; font-size: 12px; text-align: center; }
-.st-paste { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.st-add-big .st-hint { font-weight: 400; font-size: 0.75rem; text-align: center; }
+.st-paste { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8125rem; }
 
 .st-link-button {
   padding: 0;
@@ -199,7 +199,7 @@
   background: none;
   color: var(--accent);
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   cursor: pointer;
 }
 .st-link-button:hover { text-decoration: underline; }
@@ -226,11 +226,11 @@
 .st-session-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* The quiz takes the focus for its number keys; there's nothing to ring. */
 .st-quiz:focus { outline: none; }
-.st-keys-hint { margin: -4px 0 0; font-size: 12px; color: var(--muted); text-align: center; }
+.st-keys-hint { margin: -4px 0 0; font-size: 0.75rem; color: var(--muted); text-align: center; }
 @media (hover: none) and (pointer: coarse) {
   .st-keys-hint { display: none; }
 }
-.st-count { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-count { font-size: 0.8125rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .st-toggle-on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
 /* The card itself: a big button, front up until flipped. */
@@ -260,12 +260,12 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 .st-flash .markdown :is(ul, ol, pre, table, blockquote) { text-align: left; }
 .st-flash .markdown img { max-height: calc(var(--st-card-h) * 0.6); }
 .st-flash .st-side-drawing { width: 100%; height: calc(var(--st-card-h) * 0.55); }
-.st-flash-front .markdown { font-size: 24px; font-weight: 600; line-height: 1.35; }
-.st-flash-flipped .st-flash-front .markdown { font-size: 16px; color: var(--muted); font-weight: 500; }
+.st-flash-front .markdown { font-size: 1.5rem; font-weight: 600; line-height: 1.35; }
+.st-flash-flipped .st-flash-front .markdown { font-size: 1rem; color: var(--muted); font-weight: 500; }
 .st-flash-flipped .st-flash-front .st-side-drawing { height: calc(var(--st-card-h) * 0.3); opacity: 0.7; }
 .st-flash-rule { width: 48px; height: 2px; border-radius: 1px; background: var(--border-strong); }
-.st-flash-back .markdown { font-size: 20px; line-height: 1.45; }
-.st-flash-hint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--placeholder); }
+.st-flash-back .markdown { font-size: 1.25rem; line-height: 1.45; }
+.st-flash-hint { display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--placeholder); }
 .st-question { cursor: default; min-height: 160px; }
 
 .st-answers { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
@@ -275,7 +275,7 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
   padding: 0 5px;
   border-radius: 4px;
   font: inherit;
-  font-size: 11px;
+  font-size: 0.6875rem;
   background: color-mix(in srgb, currentColor 14%, transparent);
 }
 .st-again { border-color: color-mix(in srgb, var(--down) 50%, var(--border-strong)); color: var(--down); }
@@ -292,7 +292,7 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.4;
   text-align: left;
   overflow-wrap: anywhere;
@@ -310,7 +310,7 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
   border-radius: 4px;
   background: var(--layer-hover);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
 }
 .st-choice-right { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, var(--surface)); }
@@ -319,20 +319,20 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 .st-choice-wrong .st-choice-key { background: var(--down); color: var(--on-accent); }
 .st-choice-dim { opacity: 0.55; }
 .st-choice-text { flex: 1; }
-.st-choice-text .markdown { font-size: 14px; line-height: 1.4; }
+.st-choice-text .markdown { font-size: 0.875rem; line-height: 1.4; }
 .st-choice-text .markdown img { max-height: 120px; }
-.st-feedback-answer .markdown { font-size: 14px; font-weight: 600; }
+.st-feedback-answer .markdown { font-size: 0.875rem; font-weight: 600; }
 
 .st-typed { display: flex; gap: 8px; }
 .st-typed .st-field { flex: 1; }
-.st-feedback { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; margin: 0; font-size: 14px; }
+.st-feedback { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; margin: 0; font-size: 0.875rem; }
 .st-feedback-right { color: var(--ok); font-weight: 500; }
 .st-feedback-wrong { color: var(--down); }
 .st-feedback-wrong strong { color: var(--text); }
 .st-feedback-answer { display: inline-flex; }
 
 .st-finished .st-form-actions { justify-content: center; margin-top: 4px; }
-.st-score { font-size: 40px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
+.st-score { font-size: 2.5rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
 
 /* ---- Phones ---- */
 
@@ -349,7 +349,7 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
   .st-member .st-bar-small { display: none; }
   .st-session { padding: 20px 16px 48px; }
   .st-flash { min-height: 220px; padding: 24px 18px; }
-  .st-flash-front .markdown { font-size: 20px; }
+  .st-flash-front .markdown { font-size: 1.25rem; }
   .st-choices { grid-template-columns: 1fr; }
   .st-answers .button { flex: 1; min-width: 0; }
 }
@@ -388,10 +388,10 @@ html:has(.st-modal-backdrop) { overflow: hidden; }
   box-shadow: 0 24px 64px -12px rgb(0 0 0 / 0.35);
 }
 .st-modal-head { display: flex; align-items: center; gap: 16px; }
-.st-modal-head h2 { font-size: 16px; font-weight: 600; }
+.st-modal-head h2 { font-size: 1rem; font-weight: 600; }
 .st-modal-close { margin-left: auto; }
 .st-faces { display: flex; padding: 2px; border-radius: var(--radius-sm); background: var(--layer-hover); }
-.st-face { min-width: 72px; padding: 4px 12px; border: none; border-radius: 4px; background: none; color: var(--text-2); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.st-face { min-width: 72px; padding: 4px 12px; border: none; border-radius: 4px; background: none; color: var(--text-2); font: inherit; font-size: 0.8125rem; font-weight: 500; cursor: pointer; }
 .st-face-on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-raised); }
 
 /* The card being written: the same size as when studying. */
@@ -414,21 +414,21 @@ html:has(.st-modal-backdrop) { overflow: hidden; }
 .st-tool-busy { opacity: 0.7; cursor: progress; }
 /* The file box sits under its label, out of sight. */
 .st-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.st-side-hint { margin-left: auto; font-size: 12px; color: var(--placeholder); }
+.st-side-hint { margin-left: auto; font-size: 0.75rem; color: var(--placeholder); }
 /* The side's text: the live editor, as on pages (editor.css), a size up. */
 .st-side-text { position: relative; flex: 1; min-height: 90px; padding: 20px 28px 28px; overflow: auto; overscroll-behavior: contain; cursor: text; }
 .st-side-text .le { --le-size: 18px; }
 .st-side-text .le .markdown { font-size: var(--le-size); }
 .st-side-text .markdown img { max-height: calc(var(--st-card-h) * 0.6); }
-.st-side-count { position: absolute; right: 12px; bottom: 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-side-count { position: absolute; right: 12px; bottom: 8px; font-size: 0.6875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .st-side-canvas { position: relative; flex: 0 0 62%; display: flex; border-top: 1px solid var(--border); }
 .st-side-canvas .dg-editor { flex: 1; }
 .st-modal-card-drawn .st-side-text { padding: 14px 24px 18px; }
 .st-modal-card-drawn .st-side-text .le { --le-size: 16px; }
 
 .st-modal-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-.st-modal-error { margin: 0 auto 0 0; font-size: 13px; }
-.st-modal-keys { margin-right: auto; font-size: 12px; color: var(--placeholder); }
+.st-modal-error { margin: 0 auto 0 0; font-size: 0.8125rem; }
+.st-modal-keys { margin-right: auto; font-size: 0.75rem; color: var(--placeholder); }
 .st-modal-error + .st-modal-keys { margin-right: 0; }
 
 /* Phones: the whole of what's in view, above the keyboard when it's up

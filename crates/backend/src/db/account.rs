@@ -2,7 +2,10 @@
 
 use sqlx::{PgPool, types::Uuid};
 
-use models::account::{Theme, WorkItemsLayout};
+use models::{
+    account::WorkItemsLayout,
+    theme::{Appearance, ColorScheme, TextSize, Theme},
+};
 
 pub async fn has_password(db: &PgPool, user_id: Uuid) -> sqlx::Result<bool> {
     let row = sqlx::query!(
@@ -25,23 +28,44 @@ pub async fn has_identity(db: &PgPool, user_id: Uuid, provider: &str) -> sqlx::R
     Ok(row.exists)
 }
 
-/// The user's theme; the default for users who never picked one.
-pub async fn theme(db: &PgPool, user_id: Uuid) -> sqlx::Result<Theme> {
-    let theme = sqlx::query_scalar!(
-        r#"SELECT theme AS "theme: Theme" FROM user_settings WHERE user_id = $1"#,
+/// How the site looks for the user; the defaults for users who never
+/// changed it.
+pub async fn appearance(db: &PgPool, user_id: Uuid) -> sqlx::Result<Appearance> {
+    let row = sqlx::query!(
+        r#"SELECT theme AS "scheme: ColorScheme", color_theme, text_size FROM user_settings WHERE user_id = $1"#,
         user_id,
     )
     .fetch_optional(db)
     .await?;
-    Ok(theme.unwrap_or_default())
+    Ok(row.map_or_else(Appearance::default, |row| Appearance {
+        scheme: row.scheme,
+        theme: Theme::from_slug(&row.color_theme),
+        text_size: TextSize::from_slug(&row.text_size),
+    }))
 }
 
-pub async fn set_theme(db: &PgPool, user_id: Uuid, theme: Theme) -> sqlx::Result<()> {
+pub async fn set_appearance(db: &PgPool, user_id: Uuid, appearance: Appearance) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO user_settings (user_id, theme, color_theme, text_size) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (user_id) DO UPDATE
+         SET theme = EXCLUDED.theme, color_theme = EXCLUDED.color_theme, text_size = EXCLUDED.text_size",
+        user_id,
+        appearance.scheme as ColorScheme,
+        appearance.theme.slug(),
+        appearance.text_size.slug(),
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Light or dark alone, for apps from before `Appearance`.
+pub async fn set_color_scheme(db: &PgPool, user_id: Uuid, scheme: ColorScheme) -> sqlx::Result<()> {
     sqlx::query!(
         "INSERT INTO user_settings (user_id, theme) VALUES ($1, $2)
          ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme",
         user_id,
-        theme as Theme,
+        scheme as ColorScheme,
     )
     .execute(db)
     .await?;

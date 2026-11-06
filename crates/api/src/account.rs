@@ -6,7 +6,8 @@
 use dioxus::prelude::*;
 
 use models::{
-    account::{AccountDetails, Theme, WorkItemsLayout},
+    account::{AccountDetails, WorkItemsLayout},
+    theme::{Appearance, ColorScheme},
     user::{ProfileInput, User},
 };
 
@@ -39,24 +40,38 @@ pub async fn account_details() -> Result<Option<AccountDetails>, HttpError> {
         has_password: db::account::has_password(db, user.id).await.or_internal()?,
         google_linked: db::account::has_identity(db, user.id, "google").await.or_internal()?,
         apple_linked: db::account::has_identity(db, user.id, apple::PROVIDER).await.or_internal()?,
-        theme: db::account::theme(db, user.id).await.or_internal()?,
+        theme: db::account::appearance(db, user.id).await.or_internal()?.scheme,
         user,
     }))
 }
 
-/// The theme to render with: the user's choice, or the default when signed
-/// out.
-#[get("/api/account/theme", user: MaybeUser, state: Extension<AppState>)]
-pub async fn theme() -> Result<Theme, HttpError> {
+/// The look to render with: the user's, or the default when signed out.
+#[get("/api/account/appearance", user: MaybeUser, state: Extension<AppState>)]
+pub async fn appearance() -> Result<Appearance, HttpError> {
     match user.0 {
-        Some(user) => db::account::theme(&state.db, user.id).await.or_internal(),
-        None => Ok(Theme::default()),
+        Some(user) => db::account::appearance(&state.db, user.id).await.or_internal(),
+        None => Ok(Appearance::default()),
     }
 }
 
+#[post("/api/account/appearance", user: CurrentUser, state: Extension<AppState>)]
+pub async fn set_appearance(appearance: Appearance) -> Result<(), HttpError> {
+    db::account::set_appearance(&state.db, user.0.id, appearance).await.or_internal()
+}
+
+/// Light or dark alone, for apps from before `appearance`.
+#[get("/api/account/theme", user: MaybeUser, state: Extension<AppState>)]
+pub async fn theme() -> Result<ColorScheme, HttpError> {
+    match user.0 {
+        Some(user) => Ok(db::account::appearance(&state.db, user.id).await.or_internal()?.scheme),
+        None => Ok(ColorScheme::default()),
+    }
+}
+
+/// Light or dark alone, for apps from before `set_appearance`.
 #[post("/api/account/theme", user: CurrentUser, state: Extension<AppState>)]
-pub async fn set_theme(theme: Theme) -> Result<(), HttpError> {
-    db::account::set_theme(&state.db, user.0.id, theme).await.or_internal()
+pub async fn set_theme(theme: ColorScheme) -> Result<(), HttpError> {
+    db::account::set_color_scheme(&state.db, user.0.id, theme).await.or_internal()
 }
 
 /// How the user last laid out work items (list or kanban).

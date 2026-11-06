@@ -1,7 +1,7 @@
 /* Rendered Markdown (ui::components::markdown): board pages and work item
    descriptions. Sizes follow Plane's editor: 1rem body, h1 1.75rem, h2
    1.5rem, h3 1.375rem, 1.5rem line height. */
-.markdown { font-size: 15px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
+.markdown { font-size: 0.9375rem; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
 /* Markdown with embeds comes in pieces around them (MarkdownHtml), which
@@ -51,7 +51,7 @@
   --accent: var(--text-2);
   --border: var(--border-strong);
 }
-.md-mermaid-failed { font-size: 13px; color: var(--muted); text-align: left; }
+.md-mermaid-failed { font-size: 0.8125rem; color: var(--muted); text-align: left; }
 .markdown pre + .md-mermaid-failed { margin-top: -6px; }
 .markdown hr { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
 .markdown img { max-width: 100%; border-radius: var(--radius-sm); }
@@ -128,7 +128,7 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   color: var(--text);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   text-decoration: none;
 }
@@ -136,11 +136,11 @@
 .item-embed-head:hover { background: var(--layer-hover); }
 .item-embed-head svg { flex: none; color: var(--muted); }
 .item-embed-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item-embed-kind { flex: none; margin-left: auto; font-size: 12px; font-weight: 500; color: var(--muted); }
+.item-embed-kind { flex: none; margin-left: auto; font-size: 0.75rem; font-weight: 500; color: var(--muted); }
 .item-embed > :not(.item-embed-head) { margin: 10px 12px; }
-.item-embed-excerpt { color: var(--text-2); font-size: 14px; }
-.item-embed-empty { color: var(--placeholder); font-size: 14px; }
-.item-embed-facts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); }
+.item-embed-excerpt { color: var(--text-2); font-size: 0.875rem; }
+.item-embed-empty { color: var(--placeholder); font-size: 0.875rem; }
+.item-embed-facts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.8125rem; color: var(--muted); }
 .item-embed-state { font-weight: 600; color: var(--text-2); }
 .item-embed-drawing { height: 320px; max-height: 60vh; margin: 0 !important; background: var(--layer); }
 .item-embed-slide { max-width: 560px; }
@@ -150,7 +150,7 @@
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 .item-embed-waiting > *, .item-embed-gone > * { margin: 0 !important; }

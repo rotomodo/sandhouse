@@ -1,11 +1,11 @@
 /* Stacked label / input forms: sign-in, sign-up, account, new post. */
 .form { display: flex; flex-direction: column; gap: 6px; }
-.form label { font-size: 13px; font-weight: 500; color: var(--text-2); }
+.form label { font-size: 0.8125rem; font-weight: 500; color: var(--text-2); }
 .form input,
 .form textarea,
 .form select {
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
   padding: 8px 12px;
   border: 1px solid var(--input-border);
   border-radius: var(--radius-sm);
@@ -16,7 +16,7 @@
 /* 16px on phones: iOS zooms into any field smaller than that. */
 @media (max-width: 640px) {
   input, textarea, select,
-  .form input, .form textarea, .form select { font-size: 16px; }
+  .form input, .form textarea, .form select { font-size: 1rem; }
 }
 .form textarea { resize: vertical; line-height: 1.5; }
 .form input:focus,
@@ -25,8 +25,8 @@
 .form ::placeholder { color: var(--placeholder); }
 .form .button { margin-top: 4px; }
 
-.form-hint { margin: -6px 0 8px; color: var(--muted); font-size: 13px; }
-.form-saved { margin: 0; color: var(--ok); font-size: 14px; }
+.form-hint { margin: -6px 0 8px; color: var(--muted); font-size: 0.8125rem; }
+.form-saved { margin: 0; color: var(--ok); font-size: 0.875rem; }
 /* Also used on its own, above a page's forms. */
 .form-error {
   margin: 0;
@@ -34,6 +34,6 @@
   border: 1px solid var(--down);
   border-radius: var(--radius-sm);
   color: var(--down);
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 .form .form-error { margin-bottom: 4px; }

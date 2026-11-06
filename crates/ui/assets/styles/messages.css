@@ -16,7 +16,7 @@
 /* ---- The list ---- */
 .dm-side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
 .dm-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px 10px; }
-.dm-side-head h1 { font-size: 18px; }
+.dm-side-head h1 { font-size: 1.125rem; }
 .dm-tabs { display: flex; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--border); }
 .dm-tab {
   display: inline-flex;
@@ -24,13 +24,13 @@
   gap: 6px;
   height: 36px;
   padding: 0 8px;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 .dm-tab:hover { color: var(--text); }
 .dm-tab-active { color: var(--text); font-weight: 500; box-shadow: inset 0 -2px 0 var(--accent); }
-.dm-side-note { margin: 0; padding: 10px 16px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); background: var(--layer); }
-.dm-empty { margin: 0; padding: 20px 16px; font-size: 14px; color: var(--placeholder); }
+.dm-side-note { margin: 0; padding: 10px 16px; font-size: 0.8125rem; color: var(--muted); border-bottom: 1px solid var(--border); background: var(--layer); }
+.dm-empty { margin: 0; padding: 20px 16px; font-size: 0.875rem; color: var(--placeholder); }
 
 .dm-rows { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
 .dm-row {
@@ -46,33 +46,34 @@
 .dm-row .avatar-img { flex: none; }
 .dm-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dm-row-top, .dm-row-bottom { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.dm-row-name { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dm-row-time { flex: none; font-size: 12px; color: var(--placeholder); }
-.dm-row-preview { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-row-name { font-size: 0.875rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-row-time { flex: none; font-size: 0.75rem; color: var(--placeholder); }
+.dm-row-preview { font-size: 0.8125rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-row-unread .dm-row-name, .dm-row-unread .dm-row-preview { color: var(--text); font-weight: 600; }
 
 /* An unread or waiting count. */
 .dm-count {
   flex: none;
-  min-width: 18px;
-  height: 18px;
+  /* In rem like its text, so it grows with the text size. */
+  min-width: 1.125rem;
+  height: 1.125rem;
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: 0.5625rem;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
-  line-height: 18px;
+  line-height: 1.125rem;
   text-align: center;
 }
 
 /* ---- The conversation ---- */
 .dm-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.dm-placeholder { margin: auto; padding: 24px; max-width: 360px; text-align: center; color: var(--muted); font-size: 14px; }
+.dm-placeholder { margin: auto; padding: 24px; max-width: 360px; text-align: center; color: var(--muted); font-size: 0.875rem; }
 .dm-placeholder p { margin: 0 0 8px; }
 
 .dm-thread-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
-.dm-back { display: none; font-size: 26px; line-height: 1; padding: 0 6px 2px 0; color: var(--muted); }
+.dm-back { display: none; font-size: 1.625rem; line-height: 1; padding: 0 6px 2px 0; color: var(--muted); }
 .dm-thread-who { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--text); }
 .dm-thread-who:hover .dm-thread-name { text-decoration: underline; }
 .dm-thread-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -84,13 +85,13 @@
   border-radius: 11px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
 }
 
 .dm-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 16px; }
 .dm-older { align-self: center; margin-bottom: 12px; }
-.dm-thread-empty { margin: auto; max-width: 380px; text-align: center; color: var(--muted); font-size: 14px; }
+.dm-thread-empty { margin: auto; max-width: 380px; text-align: center; color: var(--muted); font-size: 0.875rem; }
 .dm-thread-empty p { margin: 0 0 6px; }
 
 .dm-msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 72%; }
@@ -101,19 +102,19 @@
   border-radius: 16px;
   background: var(--layer-hover);
   color: var(--text);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .dm-msg-mine .dm-bubble { background: var(--accent-fill); color: var(--on-accent); }
-.dm-msg-time { margin: 2px 6px 10px; font-size: 11px; color: var(--placeholder); }
+.dm-msg-time { margin: 2px 6px 10px; font-size: 0.6875rem; color: var(--placeholder); }
 
 /* A request to you, or yours waiting on them. */
 .dm-request { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--layer); }
-.dm-request p { flex: 1 1 260px; margin: 0; font-size: 13px; color: var(--text-2); }
+.dm-request p { flex: 1 1 260px; margin: 0; font-size: 0.8125rem; color: var(--text-2); }
 .dm-request-actions { display: flex; gap: 8px; }
-.dm-waiting { margin: 0; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--layer); font-size: 13px; color: var(--muted); }
+.dm-waiting { margin: 0; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--layer); font-size: 0.8125rem; color: var(--muted); }
 .dm-error { margin: 0; padding: 8px 16px 0; }
 
 .dm-composer { display: flex; align-items: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
@@ -127,7 +128,7 @@
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
   resize: none;
   field-sizing: content;
@@ -165,22 +166,22 @@ button.dm-tab { border: none; background: none; font: inherit; cursor: pointer; 
 /* ---- Friends, above the list (messages::friends) ---- */
 .dm-friends { flex: none; padding: 4px 0 8px; border-bottom: 1px solid var(--border); }
 .dm-friends .form-error { margin: 4px 16px; }
-.dm-friends-head { margin: 6px 16px 4px; font-size: 12px; font-weight: 600; color: var(--placeholder); }
-.dm-friends-empty { margin: 0 16px 6px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.dm-friends-head { margin: 6px 16px 4px; font-size: 0.75rem; font-weight: 600; color: var(--placeholder); }
+.dm-friends-empty { margin: 0 16px 6px; font-size: 0.8125rem; line-height: 1.45; color: var(--muted); }
 /* Friends as a row of faces, scrolling sideways, each a tap from a
    conversation. */
 .dm-friend-strip { list-style: none; margin: 0; padding: 2px 10px 4px; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: thin; }
 .dm-friend { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 64px; padding: 6px 2px; border-radius: var(--radius-sm); }
 .dm-friend:hover { background: var(--layer-hover); }
 .dm-friend .avatar-img { border-radius: 50%; }
-.dm-friend .dm-friend-name { max-width: 100%; font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-friend .dm-friend-name { max-width: 100%; font-size: 0.75rem; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-friend-requests { list-style: none; margin: 0; padding: 0 8px; display: flex; flex-direction: column; gap: 2px; }
 .dm-friend-request { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: var(--radius-sm); }
 .dm-friend-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
 .dm-friend-who .avatar-img { flex: none; border-radius: 50%; }
 .dm-friend-text { min-width: 0; display: flex; flex-direction: column; }
-.dm-friend-text .dm-friend-name { font-size: 13px; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dm-friend-note { font-size: 12px; color: var(--muted); }
+.dm-friend-text .dm-friend-name { font-size: 0.8125rem; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-friend-note { font-size: 0.75rem; color: var(--muted); }
 .dm-sent { margin: 4px 0 0; }
-.dm-sent summary { margin: 0 16px; padding: 4px 0; font-size: 12px; color: var(--muted); cursor: pointer; }
+.dm-sent summary { margin: 0 16px; padding: 4px 0; font-size: 0.75rem; color: var(--muted); cursor: pointer; }
 .dm-sent summary:hover { color: var(--text); }

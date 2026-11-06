@@ -39,6 +39,7 @@ pub mod slides;
 pub mod slug;
 pub mod space;
 pub mod study;
+pub mod theme;
 pub mod token;
 pub mod user;
 pub mod voice;

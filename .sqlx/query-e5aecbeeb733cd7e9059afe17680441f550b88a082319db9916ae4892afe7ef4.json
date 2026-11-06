@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT theme AS \"theme: Theme\" FROM user_settings WHERE user_id = $1",
+  "query": "SELECT theme AS \"scheme: ColorScheme\", color_theme, text_size FROM user_settings WHERE user_id = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "theme: Theme",
+        "name": "scheme: ColorScheme",
         "type_info": {
           "Custom": {
             "name": "theme",
@@ -18,6 +18,16 @@
             }
           }
         }
+      },
+      {
+        "ordinal": 1,
+        "name": "color_theme",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "text_size",
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -26,8 +36,10 @@
       ]
     },
     "nullable": [
+      false,
+      false,
       false
     ]
   },
-  "hash": "88a3c68f56e6af0cdf486d4f2448e0b7e2e3191a0f11d5352d14eba2c33fea27"
+  "hash": "e5aecbeeb733cd7e9059afe17680441f550b88a082319db9916ae4892afe7ef4"
 }

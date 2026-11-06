@@ -3,8 +3,8 @@
 
 /* What the page is, for those who haven't signed in (see `heading.rs`). */
 .discover-head { margin: 4px 0 20px; }
-.discover-head h1 { font-size: clamp(22px, 3.5vw, 28px); }
-.discover-head p { margin: 6px 0 0; color: var(--muted); font-size: 15px; line-height: 1.5; max-width: 60ch; }
+.discover-head h1 { font-size: clamp(1.375rem, 3.5vw, 1.75rem); }
+.discover-head p { margin: 6px 0 0; color: var(--muted); font-size: 0.9375rem; line-height: 1.5; max-width: 60ch; }
 .discover-head a { color: var(--accent); font-weight: 500; white-space: nowrap; }
 
 /* ---- The bar under the top bar: Posts | People, search, kind ----
@@ -38,7 +38,7 @@
   border-radius: var(--radius-sm);
   background: var(--layer);
   color: var(--text-2);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .kind-filter:hover { border-color: var(--border-strong); color: var(--text); }
 .kind-filter[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -102,7 +102,7 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .chip:hover { color: var(--text); background: var(--layer-hover); }
 .chip-active, .chip-active:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }

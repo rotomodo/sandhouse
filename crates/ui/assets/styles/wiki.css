@@ -10,9 +10,9 @@
   border-radius: 12px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
-  line-height: 18px;
+  line-height: 1.125rem;
 }
 
 .wk-crumb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
@@ -52,7 +52,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--text-2);
 }
 
@@ -69,12 +69,12 @@
   gap: 10px;
   min-height: 52px;
   padding-right: 52px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .wk-row-link .icon { flex: none; color: var(--muted); }
 .wk-row-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .wk-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text); }
-.wk-row-when { flex: none; font-size: 12px; color: var(--muted); }
+.wk-row-when { flex: none; font-size: 0.75rem; color: var(--muted); }
 .wk-untitled { color: var(--placeholder); }
 /* The + and ⋯ (page_actions in board.css), at the row's right. */
 .wk-row .page-actions { position: absolute; right: 12px; }
@@ -89,7 +89,7 @@
   box-shadow: 0 0 0 3px var(--accent-soft);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   margin-right: 52px;
 }
@@ -106,8 +106,8 @@
   padding: 0 20px;
   text-align: center;
 }
-.wk-empty h2 { font-size: 16px; }
-.wk-empty p { margin: 0 0 6px; font-size: 14px; color: var(--muted); }
+.wk-empty h2 { font-size: 1rem; }
+.wk-empty p { margin: 0 0 6px; font-size: 0.875rem; color: var(--muted); }
 .wk-empty-icon {
   display: grid;
   place-items: center;
@@ -133,7 +133,7 @@
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 32px;
+  font-size: 2rem;
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.25;
@@ -151,8 +151,8 @@
 /* ---- The trash ---- */
 
 /* The trash's two lists, pages and work items, each under a small head. */
-.wk-trash-head { margin: 0; padding: 16px 20px 6px; font-size: 12px; font-weight: 600; color: var(--placeholder); border-bottom: 1px solid var(--border); }
-.wk-trash-number { margin-right: 8px; font-size: 12px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wk-trash-head { margin: 0; padding: 16px 20px 6px; font-size: 0.75rem; font-weight: 600; color: var(--placeholder); border-bottom: 1px solid var(--border); }
+.wk-trash-number { margin-right: 8px; font-size: 0.75rem; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 .wk-trash-row .wk-row-link { padding-left: 20px; padding-right: 12px; }
 .wk-trash-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .wk-trash-text .wk-row-title { flex: none; }
@@ -166,7 +166,7 @@
   border-bottom: 1px solid color-mix(in srgb, var(--down) 25%, var(--border));
   background: color-mix(in srgb, var(--down) 8%, var(--surface));
   color: var(--text);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .wk-trashed-banner > .icon { flex: none; color: var(--down); }
 .wk-trashed-text { flex: 1; min-width: 160px; }
@@ -178,7 +178,7 @@
   gap: 4px 12px;
   min-height: 28px;
   margin: 8px 0 20px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--muted);
 }
 /* A template page's note (pages/board/templates.rs). */
@@ -190,12 +190,12 @@
   border-radius: 999px;
   background: var(--layer-hover);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
 }
 /* A page's limit on who sees it (pages/board/visibility.rs): a button,
    for those who may change it. */
-.wk-limit-badge { border: none; font: inherit; font-size: 12px; cursor: pointer; }
+.wk-limit-badge { border: none; font: inherit; font-size: 0.75rem; cursor: pointer; }
 .wk-limit-badge:disabled { cursor: default; }
 .wk-limit-badge:not(:disabled):hover { background: var(--layer); color: var(--text); }
 .wk-status { color: var(--placeholder); }
@@ -214,7 +214,7 @@
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   cursor: pointer;
 }
@@ -227,7 +227,7 @@
 
 
 .wk-children { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); }
-.wk-children h2 { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--placeholder); }
+.wk-children h2 { margin-bottom: 8px; font-size: 0.75rem; font-weight: 600; color: var(--placeholder); }
 .wk-children-list { list-style: none; margin: 0 0 4px; padding: 0; }
 .wk-child {
   display: flex;
@@ -236,7 +236,7 @@
   min-width: 0;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--text);
 }
@@ -249,7 +249,7 @@
 /* Phones: the window scrolls, under the sticky top bar. */
 @media (max-width: 720px) {
   .wk-doc { padding: 24px var(--gutter) 64px; }
-  .wk-title { font-size: 26px; }
+  .wk-title { font-size: 1.625rem; }
   .wk-toolbar { top: var(--topbar-h); margin: 0 0 12px; }
   .wk-head-label { display: none; }
   .wk-confirm { max-width: 120px; }
@@ -269,7 +269,7 @@
   border-radius: var(--radius-sm);
   background: none;
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
-  font-size: 56px;
+  font-size: 3.5rem;
   line-height: 1.1;
 }
 button.wk-emoji { cursor: pointer; }

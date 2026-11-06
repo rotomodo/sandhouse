@@ -2,25 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{slug::slug_enum, user::User};
-
-slug_enum! {
-    /// Color theme. `System` follows the OS; the others pin it. The slug is
-    /// the `data-theme` attribute value the stylesheets switch on (serde
-    /// still uses the variant names).
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-    #[cfg_attr(
-        feature = "server",
-        derive(sqlx::Type),
-        sqlx(type_name = "theme", rename_all = "lowercase")
-    )]
-    pub enum Theme {
-        #[default]
-        System = "system" { label: "Match system" },
-        Light = "light" { label: "Light" },
-        Dark = "dark" { label: "Dark" },
-    }
-}
+use super::{slug::slug_enum, theme::ColorScheme, user::User};
 
 slug_enum! {
     /// How the work items page lays them out. Remembered per person
@@ -54,7 +36,9 @@ pub struct AccountDetails {
     /// a server older than the app.
     #[serde(default)]
     pub apple_linked: bool,
-    pub theme: Theme,
+    /// Light or dark; the rest of their look is `theme::Appearance`. Under
+    /// its old name, for older apps.
+    pub theme: ColorScheme,
 }
 
 /// Uploaded avatars: the limit on what the browser sends, not what's stored
@@ -126,7 +110,6 @@ mod tests {
 
     #[test]
     fn slugs_round_trip() {
-        round_trips::<Theme>();
         round_trips::<WorkItemsLayout>();
         round_trips::<AvatarNotice>();
         round_trips::<EmailNotice>();
@@ -136,9 +119,6 @@ mod tests {
 
     #[test]
     fn wire_names_are_unchanged() {
-        // Themes go over the wire by their Rust names; the slug is for CSS.
-        serializes_as(Theme::System, "\"System\"");
-        serializes_as(Theme::Dark, "\"Dark\"");
         serde_is_slug::<WorkItemsLayout>();
     }
 }

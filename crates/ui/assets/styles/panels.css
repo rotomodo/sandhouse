@@ -23,7 +23,7 @@
 @media (prefers-reduced-motion: reduce) { .side-panel { animation: none; } }
 
 .side-panel-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 12px 12px 12px 18px; border-bottom: 1px solid var(--border); }
-.side-panel-head h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 600; }
+.side-panel-head h2 { flex: 1; margin: 0; font-size: 1rem; font-weight: 600; }
 .side-panel-page,
 .side-panel-close {
   display: grid;

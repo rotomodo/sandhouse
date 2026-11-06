@@ -9,7 +9,7 @@
   flex-wrap: wrap;
   align-items: center;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .footer-links { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .footer-link { color: var(--muted); }
@@ -32,7 +32,7 @@
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -75,7 +75,7 @@
   }
 }
 .contact-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-.contact-head h2 { margin: 0; font-size: 17px; }
+.contact-head h2 { margin: 0; font-size: 1.0625rem; }
 .contact-close {
   display: grid;
   place-items: center;
@@ -91,13 +91,13 @@
 }
 .contact-close:hover { background: var(--layer-hover); color: var(--text); }
 .contact-close:focus-visible { outline: 2px solid var(--accent); }
-.contact-intro { margin: 0 0 8px; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.contact-intro { margin: 0 0 8px; font-size: 0.875rem; line-height: 1.5; color: var(--text-2); }
 .contact-intro a { color: var(--accent); }
 .contact-hint { margin: 0 0 4px; }
 .contact-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .contact-actions .button { margin-top: 0; }
 .contact-sent { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
-.contact-sent p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.contact-sent p { margin: 0; font-size: 0.875rem; line-height: 1.5; color: var(--text-2); }
 /* The bots-only field: off screen rather than display: none, which some
    bots know to skip. */
 .contact-website { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }

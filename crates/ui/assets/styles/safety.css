@@ -6,13 +6,13 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--placeholder);
   cursor: pointer;
 }
 .report-link:hover,
 .report-link:focus-visible { color: var(--down); text-decoration: underline; }
-.report-sent { font-size: 12px; color: var(--muted); }
+.report-sent { font-size: 0.75rem; color: var(--muted); }
 
 .report-form {
   margin-top: 8px;
@@ -22,7 +22,7 @@
   background: var(--surface);
   max-width: 420px;
 }
-.report-title { margin: 0 0 4px; font-weight: 600; font-size: 14px; color: var(--text); }
+.report-title { margin: 0 0 4px; font-weight: 600; font-size: 0.875rem; color: var(--text); }
 .report-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
 .dm-msg-report { margin: 0 6px 8px; }
@@ -33,7 +33,7 @@
   padding: 12px;
   border: 1px solid var(--down);
   border-radius: 10px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--text-2);
 }
 .block-confirm p { margin: 0; }
@@ -48,7 +48,7 @@
 .admin-page { max-width: 760px; margin: 0 auto; padding: 24px 0 64px; display: flex; flex-direction: column; gap: 16px; }
 .admin-report { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .admin-report-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.admin-report-count { font-size: 12px; font-weight: 600; color: var(--down); }
+.admin-report-count { font-size: 0.75rem; font-weight: 600; color: var(--down); }
 .admin-excerpt {
   margin: 0;
   padding: 10px 12px;
@@ -56,8 +56,8 @@
   background: var(--layer);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--text);
 }
-.admin-note { margin: 0; font-size: 13px; color: var(--text-2); }
+.admin-note { margin: 0; font-size: 0.8125rem; color: var(--text-2); }
 .admin-suspended { margin-top: 16px; }

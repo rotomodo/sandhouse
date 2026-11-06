@@ -50,14 +50,14 @@
 .download-hero-copy { animation: download-fade 0.4s ease both; }
 .download-hero h1 {
   margin: 0 0 14px;
-  font-size: clamp(32px, 5.2vw, 52px);
+  font-size: clamp(2rem, 5.2vw, 3.25rem);
   line-height: 1.05;
   letter-spacing: -0.035em;
 }
 .download-hero-lede {
   max-width: 34em;
   margin: 0 0 26px;
-  font-size: 17px;
+  font-size: 1.0625rem;
   line-height: 1.55;
   color: var(--text-2);
 }
@@ -67,7 +67,7 @@
   gap: 10px;
   padding: 14px 24px;
   border-radius: 12px;
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 600;
   box-shadow: 0 6px 20px -8px color-mix(in oklch, var(--accent) 70%, transparent);
   transition: background 0.12s ease, transform 0.15s ease, box-shadow 0.15s ease;
@@ -76,13 +76,13 @@
 .button-big:active { transform: translateY(0); }
 .button-big:hover .download-arrow { animation: download-drop 0.6s ease infinite; }
 .download-hero-file {
-  font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 0.8125rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 
 /* Linux: the other packages, a click away. */
-.download-distros { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 18px; font-size: 13px; color: var(--muted); }
+.download-distros { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 18px; font-size: 0.8125rem; color: var(--muted); }
 .download-distro {
   display: inline-flex;
   align-items: center;
@@ -109,10 +109,10 @@
   box-shadow: var(--shadow-raised);
   animation: download-rise 0.35s ease both;
 }
-.download-next h2 { margin: 0 0 8px; font-size: 16px; }
+.download-next h2 { margin: 0 0 8px; font-size: 1rem; }
 .download-next h2::before { content: "🎉 "; }
 
-.download-more { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; color: var(--accent); }
+.download-more { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; font-weight: 500; color: var(--accent); }
 .download-more:hover { text-decoration: underline; }
 .download-more-arrow { display: inline-block; animation: download-drop 1.8s ease-in-out infinite; }
 
@@ -185,8 +185,8 @@
 /* ---- Every platform ---------------------------------------------------- */
 
 .download-all { margin-top: 56px; scroll-margin-top: calc(var(--topbar-h) + 16px); }
-.download-all > h2 { margin: 0 0 8px; font-size: clamp(24px, 3.4vw, 30px); letter-spacing: -0.03em; }
-.download-all-intro { max-width: 40em; margin: 0 0 24px; font-size: 15px; line-height: 1.55; color: var(--text-2); }
+.download-all > h2 { margin: 0 0 8px; font-size: clamp(1.5rem, 3.4vw, 1.875rem); letter-spacing: -0.03em; }
+.download-all-intro { max-width: 40em; margin: 0 0 24px; font-size: 0.9375rem; line-height: 1.55; color: var(--text-2); }
 .download-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
 
 .download-card {
@@ -224,23 +224,23 @@
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 
-.download-card h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-size: 18px; }
-.download-needs { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+.download-card h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-size: 1.125rem; }
+.download-needs { margin: 0 0 14px; font-size: 0.8125rem; color: var(--muted); }
 
 .download-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
 .download-actions .button { text-decoration: none; }
 
-.download-then { margin: 0 0 8px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.download-then { margin: 0 0 8px; font-size: 0.8125rem; line-height: 1.5; color: var(--muted); }
 .download-then a, .download-note a, .download-foot a { color: var(--accent); }
 .download-then code {
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--layer);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .download-command {
   position: relative;
@@ -255,7 +255,7 @@
   /* Wrapped, not scrolled: the file names are long for a phone. */
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.5;
   color: var(--text);
 }
@@ -269,7 +269,7 @@
   background: var(--surface);
   color: var(--text-2);
   font: inherit;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   cursor: pointer;
 }
@@ -280,12 +280,12 @@
   margin: auto 0 0;
   padding-top: 12px;
   border-top: 1px solid var(--border);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.5;
   color: var(--muted);
 }
 .download-next .download-note { margin-top: 4px; }
-.download-foot { margin: 28px 0 0; font-size: 14px; color: var(--muted); text-align: center; }
+.download-foot { margin: 28px 0 0; font-size: 0.875rem; color: var(--muted); text-align: center; }
 
 /* ---- Motion ------------------------------------------------------------ */
 

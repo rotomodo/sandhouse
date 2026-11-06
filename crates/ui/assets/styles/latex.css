@@ -20,7 +20,7 @@
 .lx-doc:hover { background: var(--layer-hover); }
 .lx-doc > .icon { grid-area: icon; color: var(--muted); }
 .lx-doc-title { grid-area: title; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lx-doc-meta { grid-area: meta; font-size: 12px; color: var(--muted); }
+.lx-doc-meta { grid-area: meta; font-size: 0.75rem; color: var(--muted); }
 .lx-doc .lx-pill { grid-area: pill; }
 /* Its ⋯ (rename, copy link, trash), over the row's right edge. */
 .lx-doc-row { position: relative; }
@@ -29,10 +29,10 @@
 .lx-doc-row:is(:hover, :focus-within) .page-actions { opacity: 1; }
 .lx-doc-rename { min-width: 0; padding: 1px 6px; margin-left: -7px; font: inherit; font-weight: 600; border: 1px solid var(--accent); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
 
-.lx-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap; background: var(--layer); color: var(--text-2); }
+.lx-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; white-space: nowrap; background: var(--layer); color: var(--text-2); }
 .lx-pill-ok { background: color-mix(in srgb, var(--ok) 14%, var(--bg)); color: var(--ok); }
 .lx-pill-bad { background: color-mix(in srgb, var(--down) 12%, var(--bg)); color: var(--down); }
-.lx-note { font-size: 12px; color: var(--muted); }
+.lx-note { font-size: 0.75rem; color: var(--muted); }
 .lx-spacer { flex: 1; }
 
 .lx-icon-button {
@@ -61,7 +61,7 @@
   border-top: 1px solid var(--border);
 }
 
-.lx-files { display: flex; flex-direction: column; min-height: 0; overflow: auto; border-right: 1px solid var(--border); background: var(--layer); font-size: 13px; }
+.lx-files { display: flex; flex-direction: column; min-height: 0; overflow: auto; border-right: 1px solid var(--border); background: var(--layer); font-size: 0.8125rem; }
 .lx-files-head { display: flex; align-items: center; gap: 2px; padding: 8px 8px 6px 12px; font-weight: 600; color: var(--text-2); }
 .lx-files-head > span { flex: 1; }
 .lx-files-head label.lx-icon-button { cursor: pointer; }
@@ -77,7 +77,7 @@
 .lx-file-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 100%; padding: 0; border: 0; background: none; color: var(--text-2); font: inherit; text-align: left; cursor: pointer; }
 .lx-file-open .icon { flex: none; color: var(--muted); }
 .lx-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lx-main { flex: none; padding: 0 5px; border-radius: 999px; font-size: 11px; background: var(--accent-soft); color: var(--accent); }
+.lx-main { flex: none; padding: 0 5px; border-radius: 999px; font-size: 0.6875rem; background: var(--accent-soft); color: var(--accent); }
 .lx-file-menu { opacity: 0; }
 .lx-file:hover .lx-file-menu, .lx-file-on .lx-file-menu, .lx-file-menu:focus-within { opacity: 1; }
 
@@ -85,7 +85,7 @@
 .lx-editor { flex: 1; min-height: 0; overflow: hidden; }
 .lx-editor > * { height: 100%; }
 .lx-editor-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-.lx-readonly { position: absolute; top: 8px; right: 12px; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--layer); color: var(--muted); pointer-events: none; }
+.lx-readonly { position: absolute; top: 8px; right: 12px; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; background: var(--layer); color: var(--muted); pointer-events: none; }
 .lx-preview { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; overflow: auto; color: var(--muted); text-align: center; }
 .lx-preview img { max-width: 100%; max-height: 70%; object-fit: contain; border: 1px solid var(--border); background: #fff; }
 .lx-preview-name { margin: 0; color: var(--text); font-weight: 600; word-break: break-all; }
@@ -96,9 +96,9 @@
 .lx-pdf-box { position: relative; flex: 1; min-height: 0; }
 .lx-pdf { position: absolute; inset: 0; }
 .lx-pdf > * { height: 100%; }
-.lx-pdf-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--muted); font-size: 13px; background: var(--layer); }
+.lx-pdf-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--muted); font-size: 0.8125rem; background: var(--layer); }
 
-.lx-problems { flex: none; max-height: 40%; overflow: auto; border-top: 1px solid var(--border); background: var(--bg); font-size: 12px; }
+.lx-problems { flex: none; max-height: 40%; overflow: auto; border-top: 1px solid var(--border); background: var(--bg); font-size: 0.75rem; }
 .lx-problems ul { list-style: none; margin: 0; padding: 4px 0; }
 .lx-problem { display: flex; gap: 10px; width: 100%; padding: 4px 12px; border: 0; background: none; color: var(--text-2); font: inherit; text-align: left; cursor: pointer; }
 .lx-problem:hover:not(:disabled) { background: var(--layer-hover); }
@@ -107,23 +107,23 @@
 .lx-problem-error .lx-problem-where { color: var(--down); }
 .lx-problem-text { min-width: 0; }
 .lx-problems-foot { display: flex; align-items: center; gap: 12px; padding: 4px 12px 8px; }
-.lx-log { margin: 0; padding: 8px 12px; max-height: 260px; overflow: auto; font-size: 11px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; background: var(--layer); border-top: 1px solid var(--border); }
+.lx-log { margin: 0; padding: 8px 12px; max-height: 260px; overflow: auto; font-size: 0.6875rem; line-height: 1.4; white-space: pre-wrap; word-break: break-word; background: var(--layer); border-top: 1px solid var(--border); }
 
 /* The references dialog. */
 .lx-modal-back { position: fixed; inset: 0; z-index: 100; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 16px 16px; background: rgb(0 0 0 / 0.35); }
 .lx-modal { width: min(640px, 100%); max-height: 84vh; overflow: auto; padding: 18px 20px 20px; border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-raised); }
 .lx-modal-head { display: flex; align-items: center; justify-content: space-between; }
-.lx-modal-head h2 { margin: 0; font-size: 17px; }
-.lx-modal-sub { margin: 18px 0 6px; font-size: 13px; color: var(--text-2); }
+.lx-modal-head h2 { margin: 0; font-size: 1.0625rem; }
+.lx-modal-sub { margin: 18px 0 6px; font-size: 0.8125rem; color: var(--text-2); }
 .lx-find { display: flex; gap: 6px; margin: 12px 0 4px; }
 .lx-find input { flex: 1; min-width: 0; }
 .lx-paste { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin: 8px 0; }
-.lx-paste textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 12px; }
+.lx-paste textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 0.75rem; }
 .lx-refs { list-style: none; margin: 0; padding: 0; }
 .lx-ref { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .lx-ref-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.lx-ref-title { font-size: 13px; font-weight: 500; }
-.lx-ref-meta { font-size: 12px; color: var(--muted); }
+.lx-ref-title { font-size: 0.8125rem; font-weight: 500; }
+.lx-ref-meta { font-size: 0.75rem; color: var(--muted); }
 .lx-found { margin-top: 6px; padding: 4px 10px; border-radius: var(--radius-sm); background: var(--layer); }
 
 /* Narrow screens: the files over the editor, the PDF under it. */

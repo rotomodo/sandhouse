@@ -2,7 +2,7 @@
    then "or" and the form, then a link to the other page. */
 .auth { max-width: 360px; margin: 0 auto; padding: 56px 0 64px; display: flex; flex-direction: column; gap: 16px; }
 .auth .brand { align-self: center; }
-.auth-title { margin: 8px 0; font-size: 26px; text-align: center; }
+.auth-title { margin: 8px 0; font-size: 1.625rem; text-align: center; }
 .auth-google { width: 100%; padding-block: 10px; gap: 10px; }
 .auth-google svg { flex: none; }
 /* The iOS and macOS apps (ui::native::apple), in Apple's style: black on
@@ -13,20 +13,20 @@
 .auth-apple svg { fill: currentColor; flex: none; }
 /* The desktop apps, while the browser has Google's page (ui::native::google). */
 .auth-google-hint { margin: -4px 0 0; text-align: center; }
-.auth-or { margin: 0; text-align: center; font-size: 13px; color: var(--muted); }
+.auth-or { margin: 0; text-align: center; font-size: 0.8125rem; color: var(--muted); }
 .auth .form { gap: 8px; }
 .auth-submit { width: 100%; margin-top: 8px; padding-block: 10px; }
-.auth-switch { margin: 8px 0 0; text-align: center; font-size: 14px; color: var(--muted); }
+.auth-switch { margin: 8px 0 0; text-align: center; font-size: 0.875rem; color: var(--muted); }
 .auth-switch a { color: var(--accent); font-weight: 500; }
-.auth-legal { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
+.auth-legal { margin: 0; text-align: center; font-size: 0.75rem; color: var(--muted); }
 .auth-legal a { color: inherit; text-decoration: underline; }
-.auth-forgot { align-self: flex-end; font-size: 13px; color: var(--accent); }
-.auth-lead { margin: 0; text-align: center; font-size: 14px; color: var(--muted); }
+.auth-forgot { align-self: flex-end; font-size: 0.8125rem; color: var(--accent); }
+.auth-lead { margin: 0; text-align: center; font-size: 0.875rem; color: var(--muted); }
 
 /* The OAuth consent page (`ui::pages::oauth`): a little wider than sign-in,
    the app and where it redirects first, then what it may do. */
 .oauth-consent { max-width: 440px; padding-inline: 16px; }
-.oauth-app { display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--text-2); }
+.oauth-app { display: flex; flex-direction: column; gap: 8px; font-size: 0.875rem; color: var(--text-2); }
 .oauth-app p { margin: 0; }
 .oauth-redirect strong { color: var(--text); overflow-wrap: anywhere; }
 .oauth-warning { padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); }

@@ -2,8 +2,8 @@
 
 use dioxus::prelude::*;
 
-use models::account::Theme;
-use crate::{error_text, use_theme};
+use models::theme::{Appearance, ColorScheme, TextSize, Theme};
+use crate::{error_text, use_appearance};
 
 #[component]
 pub fn Preferences() -> Element {
@@ -79,55 +79,113 @@ fn AppIconSection() -> Element {
 
 #[component]
 fn AppearanceSection() -> Element {
-    let mut theme = use_theme();
+    let mut appearance = use_appearance();
     let mut error = use_signal(|| None::<String>);
+    // Restyle now; saving can catch up, and puts it back if it fails.
+    let mut choose = move |next: Appearance| {
+        let before = appearance();
+        appearance.set(next);
+        spawn(async move {
+            match api::account::set_appearance(next).await {
+                Ok(()) => error.set(None),
+                Err(err) => {
+                    appearance.set(before);
+                    error.set(Some(error_text(&err)));
+                }
+            }
+        });
+    };
+    let current = appearance();
 
     rsx! {
         section { class: "card", "aria-labelledby": "appearance-heading",
             h2 { id: "appearance-heading", "Appearance" }
             fieldset { class: "theme-options",
                 legend { class: "form-hint", "Theme" }
-                for option in Theme::ALL {
-                    label { key: "{option.slug()}", class: "theme-option",
+                for theme in Theme::ALL {
+                    label { key: "{theme.slug()}", class: "theme-option",
                         input {
                             r#type: "radio",
-                            name: "theme",
-                            value: option.slug(),
-                            checked: theme() == option,
-                            onchange: move |_| {
-                                // Restyle now; saving can catch up.
-                                let before = theme();
-                                theme.set(option);
-                                spawn(async move {
-                                    match api::account::set_theme(option).await {
-                                        Ok(()) => error.set(None),
-                                        Err(err) => {
-                                            theme.set(before);
-                                            error.set(Some(error_text(&err)));
-                                        }
-                                    }
-                                });
-                            },
+                            name: "color-theme",
+                            value: theme.slug(),
+                            checked: current.theme == theme,
+                            onchange: move |_| choose(Appearance { theme, ..appearance() }),
                         }
-                        ThemeSwatch { theme: option }
-                        span { "{option.label()}" }
+                        ThemeSwatch { theme }
+                        span { class: "theme-option-text",
+                            span { "{theme.label()}" }
+                            span { class: "theme-option-note", "{theme.description()}" }
+                        }
+                    }
+                }
+            }
+            fieldset { class: "theme-options",
+                legend { class: "form-hint", "Light or dark" }
+                for scheme in ColorScheme::ALL {
+                    label { key: "{scheme.slug()}", class: "theme-option",
+                        input {
+                            r#type: "radio",
+                            name: "color-scheme",
+                            value: scheme.slug(),
+                            checked: current.scheme == scheme,
+                            onchange: move |_| choose(Appearance { scheme, ..appearance() }),
+                        }
+                        SchemeSwatch { scheme }
+                        span { "{scheme.label()}" }
+                    }
+                }
+            }
+            fieldset { class: "text-size-options",
+                legend { class: "form-hint", "Text size" }
+                for size in TextSize::ALL {
+                    label { key: "{size.slug()}", class: "text-size-option",
+                        input {
+                            r#type: "radio",
+                            name: "text-size",
+                            value: size.slug(),
+                            checked: current.text_size == size,
+                            onchange: move |_| choose(Appearance { text_size: size, ..appearance() }),
+                        }
+                        // "Aa" as body text would be at that size, whatever
+                        // the page's is now.
+                        span { class: "text-size-sample", "aria-hidden": "true", style: "font-size: {15.0 * size.scale()}px;", "Aa" }
+                        span { "{size.label()}" }
                     }
                 }
             }
             if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "Couldn't save your theme: {err}" }
+                p { class: "form-error", role: "alert", "Couldn't save how SandHouse looks: {err}" }
             }
         }
     }
 }
 
-/// A tiny page in the theme's colors. "Match system" shows half of each.
+/// A tiny page in a theme's colors, light on the left and dark on the
+/// right. Its tokens are set on it directly, since it's usually not the
+/// page's theme.
 #[component]
 fn ThemeSwatch(theme: Theme) -> Element {
-    let schemes: &[&str] = match theme {
-        Theme::System => &["light", "dark"],
-        Theme::Light => &["light"],
-        Theme::Dark => &["dark"],
+    let palette = theme.palette();
+    rsx! {
+        span { class: "theme-swatch", "aria-hidden": "true",
+            for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+                span { key: "{scheme.slug()}", class: "theme-swatch-half", style: "{palette.inline(scheme)}",
+                    span { class: "theme-swatch-bar" }
+                    span { class: "theme-swatch-dot" }
+                }
+            }
+        }
+    }
+}
+
+/// A tiny page in the current theme, light or dark. "Match system" shows
+/// half of each.
+#[component]
+fn SchemeSwatch(scheme: ColorScheme) -> Element {
+    let schemes: &[&str] = match scheme {
+        ColorScheme::System => &["light", "dark"],
+        ColorScheme::Light => &["light"],
+        ColorScheme::Dark => &["dark"],
     };
     rsx! {
         span { class: "theme-swatch", "aria-hidden": "true",

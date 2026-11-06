@@ -26,6 +26,6 @@
   .screenbar-back { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-sm); color: var(--muted); }
   .screenbar-back:hover { background: var(--layer-hover); color: var(--text); }
   .screenbar-back-icon { display: flex; transform: rotate(180deg); }
-  .screenbar-title { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .screenbar-title { flex: 1; min-width: 0; margin: 0; font-size: 0.9375rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .screenbar-icons { flex: none; display: flex; align-items: center; gap: 2px; }
 }

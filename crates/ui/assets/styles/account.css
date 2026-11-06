@@ -6,7 +6,7 @@
 .account-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 640px; }
 
 .account-nav { position: sticky; top: calc(var(--topbar-h) + 20px); }
-.account-nav-title { margin: 0 0 6px 10px; font-size: 12px; font-weight: 500; color: var(--placeholder); }
+.account-nav-title { margin: 0 0 6px 10px; font-size: 0.75rem; font-weight: 500; color: var(--placeholder); }
 .account-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .account-nav-item {
   display: flex;
@@ -15,15 +15,15 @@
   height: 32px;
   padding: 0 10px;
   border-radius: var(--radius-sm);
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--text-2);
 }
 .account-nav-item:hover { background: var(--layer-hover); color: var(--text); }
 .account-nav-item-active, .account-nav-item-active:hover { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
 .account-nav-icon { flex: none; }
 
-.account-section-head h1 { font-size: 22px; }
-.account-section-head p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+.account-section-head h1 { font-size: 1.375rem; }
+.account-section-head p { margin: 4px 0 0; color: var(--muted); font-size: 0.875rem; }
 
 @media (max-width: 720px) {
   .account-page { padding-top: 16px; }
@@ -43,7 +43,8 @@
 .profile-editor-foot { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; }
 .profile-editor-foot .form-hint { margin: 0; }
 
-/* Theme picker: three cards, each with a tiny preview page. */
+/* Appearance: the theme and light-or-dark pickers, three cards each with a
+   tiny preview page, then text size. */
 .theme-options {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -53,6 +54,9 @@
   border: 0;
 }
 .theme-options legend { padding: 0; margin: 0 0 8px; }
+.theme-options + fieldset { margin-top: 18px; }
+.theme-option-text { display: flex; flex-direction: column; gap: 2px; }
+.theme-option-note { font-size: 0.75rem; line-height: 1.35; color: var(--muted); }
 .theme-option {
   position: relative;
   display: flex;
@@ -61,7 +65,7 @@
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  font-size: 14px;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 .theme-option:hover { border-color: var(--border-strong); background: var(--layer); }
@@ -70,8 +74,9 @@
 /* Hidden but still focusable and announced; the card is the control. */
 .theme-option input { position: absolute; opacity: 0; pointer-events: none; }
 
-/* Each half pins a scheme with data-scheme (see base.css), so the previews
-   use the site's own tokens and can't drift from them. */
+/* A theme's preview has its tokens set on each half; light or dark's pins
+   a scheme with data-scheme (see base.css). Either way they're the site's
+   own tokens, so the previews can't drift from them. */
 .theme-swatch { display: flex; height: 52px; border-radius: var(--radius-sm); overflow: hidden; box-shadow: 0 0 0 1px var(--border); }
 .theme-swatch-half {
   flex: 1;
@@ -83,6 +88,26 @@
 }
 .theme-swatch-bar { height: 8px; border-radius: 4px; background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
 .theme-swatch-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); }
+
+/* Text size: a row of choices, each with "Aa" at its size. */
+.text-size-options { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; border: 0; }
+.text-size-options legend { padding: 0; margin: 0 0 8px; }
+.text-size-option {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.text-size-option:hover { border-color: var(--border-strong); background: var(--layer); }
+.text-size-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.text-size-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.text-size-option input { position: absolute; opacity: 0; pointer-events: none; }
+.text-size-sample { font-weight: 600; line-height: 1; }
 
 @media (max-width: 420px) {
   .theme-options { grid-template-columns: 1fr; }
@@ -108,7 +133,7 @@
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  font-size: 13px;
+  font-size: 0.8125rem;
   text-align: center;
   cursor: pointer;
 }
@@ -138,20 +163,20 @@
 .account-danger h2 { color: var(--down); }
 
 /* Access tokens */
-.token-code { margin: 4px 0 8px; padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 10%, transparent); font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere; }
-.token-secret { font-size: 14px; font-weight: 600; }
+.token-code { margin: 4px 0 8px; padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 10%, transparent); font-size: 0.8125rem; line-height: 1.5; white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere; }
+.token-secret { font-size: 0.875rem; font-weight: 600; }
 .token-created { border-color: var(--accent); }
 .token-form { display: flex; flex-direction: column; gap: 10px; }
 .token-fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.token-fieldset legend { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
+.token-fieldset legend { font-size: 0.875rem; font-weight: 500; margin-bottom: 6px; }
 .token-boards { display: flex; flex-direction: column; gap: 6px; padding-left: 24px; }
 .token-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .token-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 0; }
 .token-row + .token-row { border-top: 1px solid var(--border); }
 .token-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.token-name { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; }
-.token-badge { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.token-meta { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.token-name { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.9375rem; }
+.token-badge { font-size: 0.75rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.token-meta { margin: 0; font-size: 0.8125rem; color: var(--muted); overflow-wrap: anywhere; }
 .token-actions { display: flex; gap: 8px; flex: none; flex-wrap: wrap; }
 @media (max-width: 560px) {
   .token-row { flex-direction: column; }
@@ -162,15 +187,15 @@
 .match-panel-incomplete { border-color: var(--accent); }
 .match-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .card .match-panel-head h2 { margin: 0; }
-.match-panel-next { margin: 0 0 8px; font-size: 14px; color: var(--text-2); }
-.match-panel-open { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; cursor: pointer; }
+.match-panel-next { margin: 0 0 8px; font-size: 0.875rem; color: var(--text-2); }
+.match-panel-open { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 0.875rem; cursor: pointer; }
 
 /* The Matching section (ui::pages::account::matching). */
 .match-settings > .button { margin-bottom: 16px; }
-.match-settings-form h2 { margin: 20px 0 4px; font-size: 15px; }
+.match-settings-form h2 { margin: 20px 0 4px; font-size: 0.9375rem; }
 .match-settings-form select { margin-bottom: 12px; }
-.match-check { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; font-size: 14px; cursor: pointer; }
+.match-check { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; font-size: 0.875rem; cursor: pointer; }
 .match-check input { margin-top: 3px; }
 .match-check input:disabled + span { color: var(--muted); }
-.match-verified { margin: 4px 0 0; font-size: 14px; font-weight: 600; color: var(--ok); }
+.match-verified { margin: 4px 0 0; font-size: 0.875rem; font-weight: 600; color: var(--ok); }
 .match-settings-actions { display: flex; align-items: center; gap: 12px; margin-top: 16px; }

@@ -19,8 +19,8 @@ mod viewport;
 mod voice;
 
 use models::{
-    account::Theme,
     item::{ItemKind, LinkTarget},
+    theme::Appearance,
 };
 use pages::{
     About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
@@ -597,24 +597,32 @@ fn window_controls() -> Element {
     rsx! {}
 }
 
-/// Wraps the app in the signed-in user's theme (see `assets/styles/base.css`).
-/// Resolved during server rendering, so the first paint is already right.
-/// The theme is shared as a `Signal<Theme>` context, so the account page's
-/// picker restyles everything the moment it's clicked.
+/// Wraps the app in the signed-in user's look (`models::theme`): its colors
+/// and text size as a stylesheet, and light or dark as `data-color-scheme`,
+/// which `base.css` pins the page to. Resolved during server rendering, so
+/// the first paint is already right. It's shared as a `Signal<Appearance>`
+/// context, so the account page restyles everything the moment a choice
+/// is clicked.
 #[component]
 fn Themed(children: Element) -> Element {
     // If it can't be loaded, the default (follow the OS) is a fine fallback.
-    let saved = use_server_future(|| async { api::account::theme().await.unwrap_or_default() })?;
+    let saved = use_server_future(|| async { api::account::appearance().await.unwrap_or_default() })?;
     let initial = saved.read().unwrap_or_default();
-    let theme = use_context_provider(|| Signal::new(initial));
+    let appearance = use_context_provider(|| Signal::new(initial));
+    let current = appearance();
 
     rsx! {
-        div { class: "app", "data-theme": theme.read().slug(), {children} }
+        div { class: "app", "data-color-scheme": current.scheme.slug(),
+            // Our own constants (`theme::tests::colors_are_plain_values`),
+            // and a style element's text mustn't be escaped.
+            style { dangerous_inner_html: current.css() }
+            {children}
+        }
     }
 }
 
-/// The theme picked on the account page; set it to restyle the whole app.
-pub fn use_theme() -> Signal<Theme> {
+/// The look picked on the account page; set it to restyle the whole app.
+pub fn use_appearance() -> Signal<Appearance> {
     use_context()
 }
 
