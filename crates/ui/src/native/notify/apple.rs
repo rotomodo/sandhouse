@@ -244,6 +244,12 @@ fn register_for_pushes() -> bool {
         let Some(delegate) = delegate else { return false };
         let _: () = msg_send![&app, setDelegate: std::ptr::null::<AnyObject>()];
         let _: () = msg_send![&app, setDelegate: &*delegate];
+        // UIKit owned the delegate UIApplicationMain made, and let it go
+        // when it was cleared; the property doesn't retain. So this
+        // reference keeps it alive for the app's life: dropped, the
+        // delegate was freed, and UIKit crashed on its next call (a push
+        // token invalidated).
+        std::mem::forget(delegate);
     }
     app.registerForRemoteNotifications();
     true

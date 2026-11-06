@@ -1,16 +1,14 @@
 /* Phones, on Messages and the inbox (components::ScreenBar): one slim bar
-   instead of the top bar, and no Discover | Boards switch, like what's open
-   in a board (board.css). A conversation keeps its own header
+   instead of the top bar, like what's open in a board (board.css). A conversation keeps its own header
    (.dm-thread-head) and loses the top bar too. */
 .screenbar { display: none; }
 
 @media (max-width: 720px) {
   body:has(.screenbar, .dm-shell) {
     --topbar-h: calc(44px + var(--safe-top));
-    --spacebar-h: var(--safe-bottom);
+    --bottom-h: var(--safe-bottom);
   }
-  body:has(.screenbar, .dm-shell) .topbar,
-  body:has(.screenbar, .dm-shell) .spacebar { display: none; }
+  body:has(.screenbar, .dm-shell) .topbar { display: none; }
 
   .screenbar {
     position: sticky;

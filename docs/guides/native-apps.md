@@ -38,6 +38,14 @@ release is built, the server doesn't link: onnxruntime needs glibc 2.38).
 | Compile check only | `cargo clippy -p ant -p ant-ui -p ant-api -p ant-models --no-default-features --features desktop` |
 | Native unit tests | `cargo test -p ant-ui --no-default-features --features desktop,server --lib native` |
 
+The iOS simulator build gets its entitlements (Sign in with Apple, the
+Keychain) from `build/ios/simulator.entitlements`, which the
+root `build.rs` links into the binary, as Xcode does. dx alone signs
+it with none: Sign in with Apple fails at once (error 1000) and the
+Keychain won't keep the session (-34018). Not dx's `--apple-entitlements`:
+that puts them in an ad-hoc signature, and macOS won't launch the app
+("Code has restricted entitlements").
+
 The checks name the crates that go into the app (`-p …`): with the whole
 workspace, `backend` would build too, and it's server only. (The `server`
 feature in the test command is only so the other unit tests in `ui`
@@ -625,7 +633,10 @@ its Keychain session again.
 The iOS app's sheet needs the entitlement in its own profile; for the App
 Store, `build/ios/release.sh` signs with it (see
 [the App Store checklist](app-store.md#uploading)). Trying it in the
-simulator or on a device needs the server's **APPLE_\* variables** (see
+simulator needs its entitlements (see
+[Building and running](#building-and-running)) and an Apple Account
+signed in to the simulator (its Settings app). In the simulator or on a
+device, it also needs the server's **APPLE_\* variables** (see
 `build/dev/env/.env.example`) in `build/dev/env/.env.local`, and the
 stack restarted, or the server answers 503.
 

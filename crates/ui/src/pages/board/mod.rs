@@ -125,7 +125,7 @@ use crate::{
     Route,
     cache::{Key, use_cache, use_cached},
     components::{
-        Footer, InboxLinks, LoadError, Loading, Missing, TopBar,
+        Footer, InboxLinks, LoadError, Loading, Missing, TopBar, use_waiting,
         icon::{self, Icon},
         not_found,
     },
@@ -367,10 +367,12 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
 
 /// The bar along the top of what's open, Plane style: where you are on the
 /// left (`children`, usually a few `span`s and links), actions on the right.
-/// On phones it's the only bar (the board's top bar and the Discover |
-/// Boards switch are hidden; see board.css), so it starts with a way to the
-/// board's nav (`PhoneNav`) and ends with Messages and the inbox (Sign in
-/// for a guest, who has neither). `phone`
+/// On phones it's the only bar (the board's top bar is hidden; see
+/// board.css), so it starts with a way to the board's nav (`PhoneNav`) and
+/// ends with Messages and the inbox (Sign in for a guest, who has neither).
+/// Not in a space, where the space's own actions need the room: there the
+/// way to the nav gets their dot instead, and the nav's top bar has them,
+/// a tap away. `phone`
 /// keeps it off wide screens, for pages that don't otherwise have one.
 /// In a space, it ends with the way in and out of full screen
 /// (`FullScreenButton`).
@@ -382,11 +384,22 @@ pub(crate) fn PaneHeader(children: Element, actions: Option<Element>, #[props(de
     // panel to hide.
     let board = try_use_context::<BoardCtx>();
     let in_space = use_route::<Route>().in_space();
+    let waiting = use_waiting();
+    // Messages and the inbox, or Sign in: all but a member's space.
+    let inbox = !(in_space && signed_in);
+    let back_dot = !inbox && waiting;
     rsx! {
         header { class: if phone { "bw-head bw-head-phone" } else { "bw-head" },
-            button { class: "bw-back", r#type: "button", title: "The board's channels and spaces", "aria-label": "Open the board's nav",
+            button {
+                class: "bw-back",
+                r#type: "button",
+                title: "The board's channels and spaces",
+                "aria-label": if back_dot { "Open the board's nav (new messages or inbox)" } else { "Open the board's nav" },
                 onclick: move |_| nav.open(),
                 span { class: "bw-back-icon", Icon { paths: icon::CHEVRON_RIGHT, size: 18 } }
+                if back_dot {
+                    span { class: "nav-dot" }
+                }
             }
             div { class: "bw-crumbs", {children} }
             if let Some(actions) = actions {
@@ -395,11 +408,13 @@ pub(crate) fn PaneHeader(children: Element, actions: Option<Element>, #[props(de
             if let Some(board) = board.filter(|_| in_space) {
                 FullScreenButton { full: board.full }
             }
-            div { class: "bw-inbox",
-                if signed_in {
-                    InboxLinks {}
-                } else {
-                    Link { class: "button button-ghost button-small", to: Route::sign_in(), "Sign in" }
+            if inbox {
+                div { class: "bw-inbox",
+                    if signed_in {
+                        InboxLinks {}
+                    } else {
+                        Link { class: "button button-ghost button-small", to: Route::sign_in(), "Sign in" }
+                    }
                 }
             }
         }

@@ -343,7 +343,7 @@
   .ch-messages { overflow: visible; }
   .ch-composer {
     position: sticky;
-    bottom: var(--spacebar-h);
+    bottom: var(--bottom-h);
     z-index: 5;
     padding: 8px 12px 10px;
     border-top: 1px solid var(--border);

@@ -8,8 +8,9 @@
 //! board you're on and one to start a board. Its top cell meets the top bar
 //! to make a corner, boxed in by both their borders, and holds one button to
 //! the other half: Discover while you're in your boards, Boards everywhere
-//! else. On phones it's a Discover | Boards switch along
-//! the bottom, and the board page's switcher stands in for the tiles.
+//! else. On phones there's no rail: the top bar's `SideSwitch`, in place
+//! of the name beside the logo, is that same button, and the board page's
+//! switcher stands in for the tiles.
 //! Visitors who aren't signed in get neither on pages for reading
 //! (`Route::is_simple`): there it's just the page and its simple top bar.
 //!
@@ -159,8 +160,8 @@ pub(crate) fn use_me() -> Option<User> {
 enum Side {
     Discover,
     Boards,
-    /// Messages, account pages and the like: neither half of the phone
-    /// switch is lit, and the corner offers Boards.
+    /// Messages, account pages and the like: the corner (and the phone
+    /// switch) offers Boards.
     Neither,
 }
 
@@ -269,9 +270,6 @@ pub fn Shell() -> Element {
         }
         Outlet::<Route> {}
         PanelHost {}
-        if !bare {
-            SpaceBar {}
-        }
         // What "Start a board" opens until your email is confirmed.
         VerifyEmailDialog {}
         if let Some(id) = notified {
@@ -352,42 +350,29 @@ fn Rail() -> Element {
     }
 }
 
-/// Phones: just the switch, along the bottom. The board page's switcher
-/// stands in for the rail's tiles.
+/// Phones: the rail's corner button, in the top bar in place of the
+/// name beside the logo (`components::TopBar`, `BoardBar`): Discover while
+/// you're in your boards, Boards everywhere else, with a count of join
+/// requests (the rail shows them per board instead).
 #[component]
-fn SpaceBar() -> Element {
+pub(crate) fn SideSwitch() -> Element {
     let state = use_my_boards();
     let route = use_route::<Route>();
-    let pending = state.boards.read().as_ref().map_or(0, MyBoards::pending_count);
-    rsx! {
-        nav { class: "spacebar", "aria-label": "Discover and your boards",
-            Switch { side: side(&route), boards_to: state.target(), pending }
-        }
-    }
-}
-
-/// The two big buttons. `pending` puts a count of join requests on Boards
-/// (the rail shows them per board instead).
-#[component]
-fn Switch(side: Side, boards_to: Route, pending: i64) -> Element {
-    rsx! {
-        div { class: "switch",
-            Link {
-                class: if side == Side::Discover { "switch-item switch-item-on" } else { "switch-item" },
-                to: Route::discover(),
-                "aria-current": if side == Side::Discover { "page" },
-                Icon { paths: icon::PEOPLE, size: 22 }
+    if side(&route) == Side::Boards {
+        return rsx! {
+            Link { class: "side-switch", to: Route::discover(),
+                Icon { paths: icon::PEOPLE, size: 18 }
                 span { "Discover" }
             }
-            Link {
-                class: if side == Side::Boards { "switch-item switch-item-on" } else { "switch-item" },
-                to: boards_to,
-                "aria-current": if side == Side::Boards { "page" },
-                Icon { paths: icon::BOARDS, size: 22 }
-                span { "Boards" }
-                if pending > 0 {
-                    span { class: "rail-badge", "aria-label": "{pending} asking to join", "{pending}" }
-                }
+        };
+    }
+    let pending = state.boards.read().as_ref().map_or(0, MyBoards::pending_count);
+    rsx! {
+        Link { class: "side-switch", to: state.target(),
+            Icon { paths: icon::BOARDS, size: 18 }
+            span { "Boards" }
+            if pending > 0 {
+                span { class: "rail-badge", "aria-label": "{pending} asking to join", "{pending}" }
             }
         }
     }

@@ -3,9 +3,8 @@
    the page moves over to make room (the top bar still bleeds to the
    rail's edge). The rail's top cell is the top bar's height and looks
    like it, and the bar's bottom border and the rail's right border run on
-   through it, crossing to box in the Discover or Boards button. Phones: a
-   Discover | Boards switch fixed along the bottom, and the page leaves
-   room under it. */
+   through it, crossing to box in the Discover or Boards button. Phones:
+   no rail, and that button in the top bar instead. */
 
 .rail {
   position: fixed;
@@ -53,35 +52,6 @@ body:has(.rail) { padding-left: calc(var(--rail-w) + var(--gutter)); }
   background: var(--layer);
 }
 
-/* The phone bar's two big buttons, side by side. */
-.switch {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 4px;
-  background: var(--layer-hover);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-}
-.switch-item {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: 58px;
-  height: 58px;
-  border-radius: 12px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-}
-.switch-item:hover { background: var(--surface); color: var(--text); }
-.switch-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.switch-item-on,
-.switch-item-on:hover { background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow-raised); }
-
 .rail-boards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .rail-board, .rail-new { position: relative; display: grid; place-items: center; width: 44px; height: 44px; }
 /* Discord's marker: a bar against the rail's edge by the open board. */
@@ -119,32 +89,33 @@ button.rail-new { padding: 0; background: none; cursor: pointer; }
   line-height: 14px;
   text-align: center;
 }
-.switch-item .rail-badge { top: 4px; right: 4px; }
+/* Phones: no rail. Its corner button moves into the top bar, in place of
+   the name beside the logo (ui::shell::SideSwitch). */
+.side-switch { display: none; }
 
-.spacebar { display: none; }
-
-/* Phones: no rail; the switch is a bar along the bottom. */
 @media (max-width: 720px) {
-  /* Plus the home indicator's strip on iPhones, which its padding keeps
-     clear. */
-  :root { --spacebar-h: calc(60px + var(--safe-bottom)); }
+  /* The home indicator's strip on iPhones; 0 elsewhere. */
+  :root { --bottom-h: var(--safe-bottom); }
   .rail { display: none; }
-  body:has(.rail) { padding-left: var(--gutter); padding-bottom: var(--spacebar-h); }
+  body:has(.rail) { padding-left: var(--gutter); padding-bottom: var(--bottom-h); }
 
-  .spacebar {
-    display: block;
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 15;
-    height: var(--spacebar-h);
-    padding: 6px 12px calc(6px + var(--safe-bottom));
-    /* Solid like the top bar, so the page doesn't tint through. */
-    background: var(--bg);
-    border-top: 1px solid var(--border);
+  .brand:has(+ .side-switch) .brand-name { display: none; }
+  .brand:has(+ .side-switch) { margin-right: -6px; }
+  .side-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    height: 34px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 17px;
+    background: var(--layer);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
   }
-  .spacebar .switch { flex-direction: row; height: 100%; padding: 3px; border-radius: 12px; max-width: 420px; margin: 0 auto; }
-  .spacebar .switch-item { flex: 1; flex-direction: row; gap: 8px; width: auto; height: auto; border-radius: 9px; font-size: 13px; }
-  .spacebar .switch-item .rail-badge { position: static; border-color: transparent; }
+  .side-switch:hover { background: var(--layer-hover); }
+  .side-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .side-switch .rail-badge { position: static; border-color: transparent; }
 }

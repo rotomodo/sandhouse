@@ -248,7 +248,7 @@ button.dg-title:hover { background: var(--layer-hover); }
 @media (max-width: 720px) {
   .dg-minimap { display: none; }
   .dg-cards { padding: 16px var(--gutter) 32px; }
-  .dg-editor { flex: none; height: calc(100dvh - var(--topbar-h) - var(--spacebar-h) - 44px); }
+  .dg-editor { flex: none; height: calc(100dvh - var(--topbar-h) - var(--bottom-h) - 44px); }
   .dg-toolbar { flex-direction: row; flex-wrap: wrap; top: auto; bottom: 12px; left: 12px; right: 12px; max-width: calc(100% - 24px); box-sizing: border-box; }
   .dg-tool-gap { width: 1px; height: auto; margin: 4px 3px; }
   .dg-zoombar { bottom: auto; top: 12px; }

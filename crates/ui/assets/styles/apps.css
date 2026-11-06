@@ -33,7 +33,7 @@
 
 @media (max-width: 720px) {
   .ap-bar { padding: 6px var(--gutter); }
-  .ap-frame-wrap { min-height: calc(100dvh - var(--topbar-h) - var(--spacebar-h) - 80px); }
+  .ap-frame-wrap { min-height: calc(100dvh - var(--topbar-h) - var(--bottom-h) - 80px); }
   .ap-editor { display: block; }
   .ap-source { border-right: 0; }
   .ap-textarea { min-height: 60dvh; padding: 12px var(--gutter); }

@@ -57,8 +57,8 @@
   };
 
   // ---- Between screens: each piece of the page moves on its own, rather
-  // than the page as a whole, so the fixed ones (the switch along the
-  // bottom) move in place instead of jumping to the bottom of the page.
+  // than the page as a whole, so any fixed ones move in place instead of
+  // jumping to the bottom of the page.
   const pieces = () => {
     const app = document.querySelector('.app');
     return app ? [...app.children] : [];
@@ -81,7 +81,7 @@
     const bw = document.querySelector('.bw');
     const main = bw && bw.querySelector('.bw-main');
     if (!main) return null;
-    const under = [bw.querySelector('.bw-side'), document.querySelector('.topbar-board'), document.querySelector('.spacebar')];
+    const under = [bw.querySelector('.bw-side'), document.querySelector('.topbar-board')];
     return { open: bw.dataset.view === 'nav', main, under: under.filter(Boolean) };
   };
   // `p`: how far open, 0 to 1.

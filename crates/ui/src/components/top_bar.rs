@@ -2,7 +2,8 @@
 //! inbox, and who's signed in, whose avatar opens a menu of their settings
 //! pages and Log out. Signed out, Sign in and Join free instead. Search is Discover's own (`pages::feed`); friends are
 //! in Messages. The rail's corner button sits at this bar's left end (see
-//! `ui::shell`).
+//! `ui::shell`); on phones, with no rail, it's in the bar, in place of the
+//! name beside the logo (`SideSwitch`).
 //!
 //! Inside a board (for its members) it's `BoardBar` instead: no
 //! Post, and the board's own things (who's active, an invite link) in their
@@ -24,7 +25,7 @@ use crate::{
     },
     pages::try_use_inbox,
     panels::{Panel, use_panels},
-    shell::use_me,
+    shell::{SideSwitch, use_me},
 };
 
 #[component]
@@ -33,6 +34,9 @@ pub fn TopBar() -> Element {
     rsx! {
         header { class: "topbar",
             Brand {}
+            if !simple {
+                SideSwitch {}
+            }
             if simple {
                 SimpleAccount {}
             } else {
@@ -81,6 +85,7 @@ pub fn BoardBar(children: Element) -> Element {
     rsx! {
         header { class: "topbar topbar-board",
             Brand {}
+            SideSwitch {}
             nav { class: "nav-account",
                 div { class: "nav-board", {children} }
                 AccountLinks {}
@@ -194,6 +199,15 @@ pub fn InboxLinks() -> Element {
         PanelButton { panel: Panel::Messages, to: Route::Inbox {}, icon: icon::CHAT, label: "Messages", waiting: counts.messages() > 0 }
         PanelButton { panel: Panel::Inbox, to: Route::InboxPage {}, icon: icon::INBOX, label: "Inbox", waiting: counts.inbox > 0 }
     }
+}
+
+/// Whether Messages or the inbox has something waiting: their dots,
+/// together, for where they're left out (a space's header on phones,
+/// `board::PaneHeader`).
+pub(crate) fn use_waiting() -> bool {
+    let panels = use_panels();
+    let counts = panels.and_then(|panels| panels.counts.cloned()).unwrap_or_default();
+    counts.messages() > 0 || counts.inbox > 0
 }
 
 /// One of the top bar's panel buttons: a link to the page, which wide

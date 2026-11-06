@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The iOS app's entitlements in the simulator, linked into the binary by
+  the root build.rs. Without them Sign in with Apple fails at once (error 1000) and the Keychain won't keep the
+  session (-34018). Not for dx's apple-entitlements flag: that puts them in
+  an ad-hoc signature, and macOS won't launch an app claiming these there.
+  The App Store build gets the same from its profile (build/ios/release.sh).
+-->
+<plist version="1.0">
+<dict>
+    <key>application-identifier</key>
+    <string>BS8KWZH3T8.app.sandhouse</string>
+    <key>com.apple.developer.team-identifier</key>
+    <string>BS8KWZH3T8</string>
+    <key>keychain-access-groups</key>
+    <array>
+        <string>BS8KWZH3T8.app.sandhouse</string>
+    </array>
+    <key>com.apple.developer.applesignin</key>
+    <array>
+        <string>Default</string>
+    </array>
+</dict>
+</plist>
