@@ -7,7 +7,7 @@ use backend::{
     actions::{self, ActionError, Actor},
     db::{
         self, boards,
-        latex::Contents,
+        latex::{Contents, Stored},
         docs::{self, FOLD_AFTER, Owner, Push},
     },
 };
@@ -37,8 +37,8 @@ fn not_found<T: std::fmt::Debug>(result: Result<T, ActionError>) {
 
 async fn text(pool: &PgPool, doc: Uuid, path: &str) -> String {
     match db::latex::read(pool, doc, path).await.unwrap().unwrap().1 {
-        Contents::Text(text) => text,
-        Contents::Bytes(_) => panic!("{path} isn't text"),
+        Stored::Text(text) => text,
+        Stored::Object { .. } => panic!("{path} isn't text"),
     }
 }
 
@@ -74,7 +74,13 @@ async fn documents_and_their_files(pool: PgPool) {
     actions::latex::write_file(&collaborator, board, doc.id, "figures/plot.png", vec![0x89, b'P', b'N', b'G', 0, 1])
         .await
         .unwrap();
-    assert!(matches!(db::latex::read(&pool, doc.id, "figures/plot.png").await.unwrap().unwrap().1, Contents::Bytes(_)));
+    let plot = vec![0x89, b'P', b'N', b'G', 0, 1];
+    let Stored::Object { key, size } = db::latex::read(&pool, doc.id, "figures/plot.png").await.unwrap().unwrap().1 else {
+        panic!("a picture is kept as an object");
+    };
+    assert!(key.starts_with(&format!("boards/{board}/latex/{}/files/", doc.id)), "{key}");
+    assert_eq!(size, plot.len() as i64);
+    assert_eq!(actions::latex::read_file(&owner, board, doc.id, "figures/plot.png").await.unwrap(), Contents::Bytes(plot));
     forbidden(actions::latex::write_file(&viewer, board, doc.id, "x.tex", b"x".to_vec()).await);
     refused(actions::latex::write_file(&owner, board, doc.id, "../escape.tex", b"x".to_vec()).await);
     refused(actions::latex::write_file(&owner, board, doc.id, "chapters", b"x".to_vec()).await);

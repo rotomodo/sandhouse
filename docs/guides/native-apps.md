@@ -455,6 +455,14 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   `native.css`). A new bar that can sit at the very top of the window
   needs adding to both: the drag selectors in `chrome.rs` and the padding
   rule in `native.css`. tao resizes the window from its edges.
+- **`document::eval` can run before the page has what was just rendered.**
+  The desktop and phone apps send the page's changes over a websocket,
+  and scripts by another way, so a script started while rendering (a
+  `use_hook`, a `use_effect`) can look for an element that's only there
+  a moment later, or find the one it replaces still there. In the browser
+  the changes always land first. A script that needs its element waits
+  for it, and an element that's made again gets an id of its own: see
+  the Markdown editor's `cm_bridge.js` and `CodeEditor`'s mount id.
 
 ## Google and Apple sign-in
 

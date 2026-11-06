@@ -33,8 +33,9 @@ you (your role's permissions, its name or look).
 the rail, lists and posts):
 
 - **Picture** and **background picture**: `board_images` rows, one per
-  kind, replaced in place. Uploads go through `backend::images` like
-  avatars (a 256px square; a background at most 1920px). They're served
+  kind, replaced in place (a new object each time; see
+  [Uploaded files](file-storage.md)). Uploads go through `backend::images`
+  like avatars (a 256px square; a background at most 1920px). They're served
   at `/api/board-images/<board>/<kind>?v=<ms>` (`routes/board_images.rs`),
   `v` being when it was uploaded, so the response is cached for good and a
   new upload gets a new URL. Uploading a background picture makes it the

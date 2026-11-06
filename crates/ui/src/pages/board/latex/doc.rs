@@ -19,6 +19,7 @@ use uuid::Uuid;
 use super::super::{
     PaneHeader,
     page::SpaceCrumb,
+    pages_space::when_edited,
     shared_text::{CHECK_MS, Hooks, SharedText, SyncState, use_shared_text},
     space::space_route,
     use_board,
@@ -27,7 +28,7 @@ use super::refs::RefsDialog;
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownSeparator, LoadError, Loading,
+        ConfirmAction, Dropdown, DropdownAction, DropdownSeparator, ErrorLine, LoadError, Loading, TrashedBanner, ago,
         icon::{self, Icon},
         use_mutation,
     },
@@ -539,15 +540,14 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
     let Some(found) = work.data.read().clone() else {
         return rsx! {};
     };
-    let trashed = found.trashed_at.is_some();
     let can_edit = editable();
     let can_delete = ctx.can_in(found.space_id, Permission::Delete);
 
     rsx! {
         document::Title { "{found.title} · {board_name} · SandHouse" }
         DocHead { work, doc: found.clone(), can_edit, can_delete }
-        if trashed {
-            TrashedBanner { work, can_delete }
+        if let Some(at) = found.trashed_at {
+            DocTrashed { work, at, can_delete }
         }
         if let Some(err) = work.failed.read().clone() {
             div { class: "dg-banner dg-banner-error", role: "alert", span { "{err}" } }
@@ -685,27 +685,31 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
     }
 }
 
+/// The shared trash banner, for a document trashed `at`: Restore, or
+/// Delete for good (then back to the board's trash).
 #[component]
-fn TrashedBanner(work: Work, can_delete: bool) -> Element {
-    let menu = use_mutation();
+fn DocTrashed(work: Work, at: DateTime<Utc>, can_delete: bool) -> Element {
+    let action = use_mutation();
     let (board, doc) = (work.board, work.doc);
     rsx! {
-        div { class: "dg-banner",
-            span { "This document is in the trash. Put it back to change it." }
-            if can_delete {
-                button { class: "button button-ghost button-small", r#type: "button", disabled: menu.busy(),
-                    onclick: move |_| {
-                        menu.run_as("put it back", api::latex::restore_latex_doc(board, doc), move |()| {
-                            spawn(async move { work.fetch().await });
-                        });
-                    },
-                    "Put it back"
-                }
-            }
-            if let Some(err) = menu.error() {
-                span { class: "form-error", "{err}" }
-            }
+        TrashedBanner {
+            noun: "document",
+            when: when_edited(&ago(at)),
+            can_delete,
+            delete_prompt: "Delete it and its files for good?",
+            mutation: action,
+            on_restore: move |()| {
+                action.run_as("put it back", api::latex::restore_latex_doc(board, doc), move |()| {
+                    spawn(async move { work.fetch().await });
+                });
+            },
+            on_delete: move |()| {
+                action.run_as("delete it", api::latex::delete_latex_doc(board, doc), move |()| {
+                    navigator().replace(Route::Trash { id: board });
+                });
+            },
         }
+        ErrorLine { error: action.error(), class: "form-error wk-list-error" }
     }
 }
 
@@ -934,22 +938,23 @@ fn FileRow(
             }
         });
     };
+    // Asked in place (`ConfirmAction`), not with the browser's `confirm()`,
+    // which the apps' webviews may not show.
+    let mut confirming = use_signal(|| false);
+    let removing = use_mutation();
     let path_del = file.path.clone();
-    let delete = move |_| {
-        let path = path_del.clone();
-        spawn(async move {
-            let sure = document::eval(&format!("return confirm({:?});", format!("Delete {path} for good?")))
-                .join::<bool>()
-                .await
-                .unwrap_or(false);
-            if !sure {
-                return;
-            }
-            match api::latex::delete_latex_file(board, doc, path).await {
-                Ok(()) => work.fetch().await,
-                Err(err) => onerror.call(format!("Couldn't delete it: {}", error_text(&err))),
-            }
-        });
+    let delete = move |()| {
+        removing.run_with(
+            api::latex::delete_latex_file(board, doc, path_del.clone()),
+            move |()| {
+                spawn(async move { work.fetch().await });
+            },
+            move |err| {
+                // Shown with the tree's other errors.
+                onerror.call(format!("Couldn't delete it: {}", error_text(&err)));
+                None
+            },
+        );
     };
     let download = raw_url(board, doc, &file.path);
     let open_this = file.path.clone();
@@ -977,6 +982,15 @@ fn FileRow(
                     onmounted: move |event| async move {
                         let _ = event.set_focus(true).await;
                     },
+                }
+            } else if confirming() {
+                ConfirmAction {
+                    mutation: removing,
+                    open: confirming,
+                    prompt: "Delete {name} for good?",
+                    label: "Delete",
+                    busy_label: "Deleting…",
+                    on_confirm: delete,
                 }
             } else {
                 button { class: "lx-file-open", r#type: "button", onclick: move |_| work.open_path(open_this.clone()),
@@ -1012,7 +1026,7 @@ fn FileRow(
                     }
                     if can_edit && !main {
                         DropdownSeparator {}
-                        DropdownAction { danger: true, onclick: delete,
+                        DropdownAction { danger: true, onclick: move |_| confirming.set(true),
                             Icon { paths: icon::TRASH, size: 16 }
                             span { class: "dropdown-item-text", "Delete" }
                         }

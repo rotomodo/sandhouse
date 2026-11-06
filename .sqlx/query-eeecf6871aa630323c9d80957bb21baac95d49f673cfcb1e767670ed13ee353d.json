@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT b.result AS \"result: Json<BuildResult>\", b.pdf IS NOT NULL AS \"has_pdf!\", b.built_at,\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM latex_builds b LEFT JOIN users u ON u.id = b.built_by\n           WHERE b.doc_id = $1",
+  "query": "SELECT b.result AS \"result: Json<BuildResult>\", b.pdf_key IS NOT NULL AS \"has_pdf!\", b.built_at,\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM latex_builds b LEFT JOIN users u ON u.id = b.built_by\n           WHERE b.doc_id = $1",
   "describe": {
     "columns": [
       {
@@ -48,5 +48,5 @@
       true
     ]
   },
-  "hash": "4b60766894f33b69079ec6e5bd3efa570695cb457e2116f36fe61581a5aa0e8c"
+  "hash": "eeecf6871aa630323c9d80957bb21baac95d49f673cfcb1e767670ed13ee353d"
 }

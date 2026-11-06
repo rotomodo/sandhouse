@@ -107,13 +107,15 @@ pub async fn state(site: Site) -> anyhow::Result<AppState> {
         jobs::spawn(Pools { db: db.clone(), direct: direct.clone() }, embedder.clone());
     }
 
-    let files = files::FileStore::from_env()?;
-    if !files.is_r2() {
-        tracing::warn!("R2 isn't set up (R2_BUCKET and the rest), so files sent in channels are kept in Postgres");
+    let files = Arc::new(files::FileStore::from_env(db.clone())?);
+    if files.is_r2() {
+        files.watch_waiting();
+    } else {
+        tracing::warn!("R2 isn't set up (R2_BUCKET and the rest), so uploaded files are kept in Postgres");
     }
 
     Ok(AppState {
-        files: Arc::new(files),
+        files,
         bus: Bus::start(direct),
         db,
         site,

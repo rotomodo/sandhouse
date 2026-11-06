@@ -14,7 +14,13 @@ use axum::{
 };
 use sqlx::types::Uuid;
 
-use crate::{auth::session::MaybeBoardUser, db, error::ApiError, routes::image_response_cached, state::AppState};
+use crate::{
+    auth::session::MaybeBoardUser,
+    db,
+    error::ApiError,
+    files::{self, Access, Serve},
+    state::AppState,
+};
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/api/card-images/{id}", get(serve))
@@ -23,8 +29,14 @@ pub fn router() -> Router<AppState> {
 async fn serve(State(state): State<AppState>, user: MaybeBoardUser, Path(id): Path<Uuid>) -> Result<Response, ApiError> {
     // The same answer for a picture that isn't there and one on a board
     // you're not on.
-    let (content_type, data) = db::study::card_image(&state.db, id, user.0.map(|user| user.id))
+    let (content_type, key) = db::study::card_image(&state.db, id, user.0.map(|user| user.id))
         .await?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such picture"))?;
-    Ok(image_response_cached(&content_type, data, "private, max-age=31536000, immutable"))
+    let how = Serve {
+        content_type: files::picture_type(&content_type),
+        disposition: None,
+        access: Access::Private,
+        same_object: true,
+    };
+    state.files.serve(&key, &how).await
 }

@@ -1,8 +1,8 @@
 //! Background work: keeping embeddings up to date, pushes to phones
 //! (`push`), meeting reminders,
 //! folding pages' edits into their snapshots, the new space menu's
-//! clusters, the match emails (with email set up), clearing out channel
-//! files (and their R2 objects), and pruning what's past its time.
+//! clusters, the match emails (with email set up), clearing out uploaded
+//! files (and moving them to R2), and pruning what's past its time.
 //!
 //! Embedding runs in every process that takes part, side by side: its
 //! queue keeps the workers apart (see `embed::worker`), so more processes
@@ -25,7 +25,7 @@ use std::{env, sync::Arc, time::Duration};
 use sqlx::{Connection, PgConnection, PgPool};
 use tokio::task::JoinHandle;
 
-use crate::{Pools, db, embed::{self, Embedder}, files::FileStore, push, space_order};
+use crate::{Pools, db, embed::{self, Embedder}, files::{FileStore, R2}, push, space_order};
 
 /// The advisory lock's key: any number no other lock uses ("antjobs!").
 const LOCK: i64 = 0x616e_746a_6f62_7321;
@@ -125,18 +125,19 @@ fn start(db: &PgPool, direct: &PgPool) -> Vec<JoinHandle<()>> {
         tokio::spawn(every_day(db.clone())),
         tokio::spawn(push::run(db.clone(), direct.clone())),
     ];
-    match FileStore::from_env() {
-        Ok(files) => jobs.push(tokio::spawn(channel_files(db.clone(), files))),
-        Err(err) => tracing::warn!("not clearing out channel files: {err:#}"),
+    match FileStore::from_env(db.clone()) {
+        Ok(files) => jobs.push(tokio::spawn(stored_files(db.clone(), files))),
+        Err(err) => tracing::warn!("not clearing out uploaded files: {err:#}"),
     }
     jobs
 }
 
-/// Files sent in channels, every ten minutes: deletes those uploaded but
-/// never sent within a day, then deletes from R2 the objects of files that
-/// are gone (`stored_files_gone`). One that won't delete stays on the list
-/// for next time.
-async fn channel_files(db: PgPool, files: FileStore) {
+/// Uploaded files, every ten minutes: deletes files uploaded to channels
+/// but never sent within a day; then, with R2, moves there whatever is
+/// still kept in Postgres (files from before R2 was set up), and deletes
+/// there the objects whose rows are gone (`stored_files_gone`). One that
+/// won't move or delete stays for next time.
+async fn stored_files(db: PgPool, files: FileStore) {
     const BATCH: i64 = 200;
     loop {
         match db::channel_files::prune_unsent(&db).await {
@@ -144,13 +145,18 @@ async fn channel_files(db: PgPool, files: FileStore) {
             Ok(count) => tracing::info!(count, "deleted channel files never sent"),
             Err(err) => tracing::warn!("deleting channel files never sent: {err}"),
         }
-        if let FileStore::R2(r2) = &files {
+        if let Some(r2) = files.r2() {
+            match move_to_r2(&db, r2).await {
+                Ok(0) => {}
+                Ok(count) => tracing::info!(count, "moved files from Postgres to R2"),
+                Err(err) => tracing::warn!("moving files from Postgres to R2: {err:#}"),
+            }
             let mut deleted = 0;
-            match db::channel_files::gone(&db, BATCH).await {
+            match db::stored_objects::gone(&db, BATCH).await {
                 Ok(keys) => {
                     for key in keys {
                         match r2.delete(&key).await {
-                            Ok(()) => match db::channel_files::gone_done(&db, &key).await {
+                            Ok(()) => match db::stored_objects::gone_done(&db, &key).await {
                                 Ok(()) => deleted += 1,
                                 Err(err) => tracing::warn!("noting {key} deleted from R2: {err}"),
                             },
@@ -158,13 +164,36 @@ async fn channel_files(db: PgPool, files: FileStore) {
                         }
                     }
                 }
-                Err(err) => tracing::warn!("listing channel files to delete from R2: {err}"),
+                Err(err) => tracing::warn!("listing files to delete from R2: {err}"),
             }
             if deleted > 0 {
-                tracing::info!(count = deleted, "deleted channel files from R2");
+                tracing::info!(count = deleted, "deleted files from R2");
             }
         }
         tokio::time::sleep(Duration::from_secs(10 * 60)).await;
+    }
+}
+
+/// Moves every object kept in Postgres to R2, one at a time, each deleted
+/// from Postgres in the transaction that locked it once R2 has it (see
+/// `db::stored_objects::next_to_move`). One R2 won't take is left for next
+/// time. Returns how many moved.
+async fn move_to_r2(db: &PgPool, r2: &R2) -> sqlx::Result<u64> {
+    let mut moved = 0;
+    let mut failed = Vec::new();
+    loop {
+        let mut tx = db.begin().await?;
+        let Some(object) = db::stored_objects::next_to_move(&mut tx, &failed).await? else {
+            return Ok(moved);
+        };
+        if let Err(err) = r2.put(&object.key, &object.content_type, object.data).await {
+            tracing::warn!("moving {} to R2: {err:#}", object.key);
+            failed.push(object.key);
+            continue;
+        }
+        db::stored_objects::moved(&mut tx, &object.key).await?;
+        tx.commit().await?;
+        moved += 1;
     }
 }
 

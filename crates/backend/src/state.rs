@@ -79,8 +79,8 @@ pub struct AppState {
     pub voice: Arc<VoiceHub>,
     /// Presentations being presented live, and who's following along.
     pub presenting: Arc<PresentHub>,
-    /// Where files sent in channels keep their bytes: R2, or Postgres
-    /// without it (`files`).
+    /// Where uploaded files keep their bytes: R2, or Postgres without it
+    /// (`files`).
     pub files: Arc<FileStore>,
     /// The STUN and TURN servers voice calls use (VOICE_STUN_URLS and
     /// VOICE_TURN_*; see `server::voice::ice_servers_from_env`).

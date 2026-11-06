@@ -35,20 +35,21 @@ pub async fn set_look(
     .await
 }
 
-/// Puts up a board picture, replacing the last one, and returns its URL.
-/// A new background picture becomes the background. Callers check the
-/// board exists.
-pub async fn save_image(db: &PgPool, board: Uuid, kind: BoardImageKind, image: &crate::images::Encoded) -> sqlx::Result<String> {
+/// Puts up a board picture, its bytes already kept as `image.object_key`,
+/// replacing the last one (whose object goes), and returns its URL. A new
+/// background picture becomes the background. Callers check the board
+/// exists.
+pub async fn save_image(db: &PgPool, board: Uuid, kind: BoardImageKind, image: &BoardImage) -> sqlx::Result<String> {
     let mut tx = db.begin().await?;
     let version = sqlx::query_scalar!(
-        r#"INSERT INTO board_images (board_id, kind, content_type, data) VALUES ($1, $2, $3, $4)
+        r#"INSERT INTO board_images (board_id, kind, content_type, object_key) VALUES ($1, $2, $3, $4)
            ON CONFLICT (board_id, kind) DO UPDATE
-           SET content_type = EXCLUDED.content_type, data = EXCLUDED.data, updated_at = now()
+           SET content_type = EXCLUDED.content_type, object_key = EXCLUDED.object_key, updated_at = now()
            RETURNING (extract(epoch FROM updated_at) * 1000)::bigint AS "version!""#,
         board,
         kind.slug(),
         image.content_type,
-        image.data,
+        image.object_key,
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -75,16 +76,18 @@ pub async fn remove_image(db: &PgPool, board: Uuid, kind: BoardImageKind) -> sql
     Ok(removed)
 }
 
+/// A board picture: its type, and the object its bytes are (see
+/// `crate::files`).
 pub struct BoardImage {
     pub content_type: String,
-    pub data: Vec<u8>,
+    pub object_key: String,
 }
 
 /// A board picture, to serve.
 pub async fn image(db: &PgPool, board: Uuid, kind: BoardImageKind) -> sqlx::Result<Option<BoardImage>> {
     sqlx::query_as!(
         BoardImage,
-        "SELECT content_type, data FROM board_images WHERE board_id = $1 AND kind = $2",
+        "SELECT content_type, object_key FROM board_images WHERE board_id = $1 AND kind = $2",
         board,
         kind.slug(),
     )

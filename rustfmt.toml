@@ -1,0 +1,6 @@
+# The house style. Most files were written to it, but not all yet, so
+# don't run `cargo fmt` over the workspace: format the files you changed,
+# `rustfmt <file>` (see AGENTS.md).
+edition = "2024"
+max_width = 120
+use_small_heuristics = "Max"

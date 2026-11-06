@@ -56,6 +56,7 @@ mod sitemap;
 mod space_members;
 mod space_order;
 mod spaces;
+mod stored_objects;
 mod study;
 mod subitems;
 mod trash;

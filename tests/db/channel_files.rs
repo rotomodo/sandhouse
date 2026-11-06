@@ -5,8 +5,8 @@
 //! back (`db::channels::make_members_only`, `make_whole_board`).
 
 use backend::{
-    db::{channel_files, channels},
-    files::{Prepared, object_key},
+    db::{channel_files, channels, stored_objects},
+    files::{Prepared, keys},
 };
 use sqlx::{PgPool, types::Uuid};
 
@@ -25,19 +25,22 @@ fn prepared(name: &str) -> Prepared {
 
 /// A file `uploader` uploaded to `channel`, kept in Postgres.
 async fn upload(pool: &PgPool, channel: Uuid, uploader: Uuid, name: &str) -> Uuid {
-    channel_files::create(pool, Uuid::new_v4(), channel, uploader, &prepared(name), None).await.unwrap().id
+    let id = Uuid::new_v4();
+    let key = keys::channel_file(Uuid::nil(), channel, id);
+    stored_objects::put(pool, &key, "application/octet-stream", b"hello").await.unwrap();
+    channel_files::create(pool, id, channel, uploader, &prepared(name), &key).await.unwrap().id
 }
 
-/// The same, as if it were in R2.
+/// The same, as if it were in R2: its key isn't in Postgres.
 async fn upload_to_r2(pool: &PgPool, channel: Uuid, uploader: Uuid, name: &str) -> (Uuid, String) {
     let id = Uuid::new_v4();
-    let key = object_key(id);
-    channel_files::create(pool, id, channel, uploader, &prepared(name), Some(&key)).await.unwrap();
+    let key = keys::channel_file(Uuid::nil(), channel, id);
+    channel_files::create(pool, id, channel, uploader, &prepared(name), &key).await.unwrap();
     (id, key)
 }
 
 async fn gone(pool: &PgPool) -> Vec<String> {
-    let mut keys = channel_files::gone(pool, 100).await.unwrap();
+    let mut keys = stored_objects::gone(pool, 100).await.unwrap();
     keys.sort();
     keys
 }
@@ -55,7 +58,8 @@ async fn files_go_with_the_message_that_takes_them(pool: PgPool) {
     // Waiting to be sent, only its uploader has it.
     assert!(channel_files::find_for(&pool, plan, maya.id).await.unwrap().is_some());
     assert!(channel_files::find_for(&pool, plan, jonah.id).await.unwrap().is_none());
-    assert_eq!(channel_files::data(&pool, plan).await.unwrap().as_deref(), Some(&b"hello"[..]));
+    let key = channel_files::find_for(&pool, plan, maya.id).await.unwrap().unwrap().object_key;
+    assert_eq!(stored_objects::get(&pool, &key).await.unwrap().as_deref(), Some(&b"hello"[..]));
 
     // Sent with no text, in the order given.
     let sent = channels::send(&pool, general, maya.id, "", &[map, plan]).await.unwrap().unwrap();
@@ -109,10 +113,13 @@ async fn deleting_queues_what_was_in_r2(pool: PgPool) {
     let message = channels::send(&pool, general, maya.id, "look", &[one, kept_here]).await.unwrap().unwrap();
     assert!(gone(&pool).await.is_empty());
 
-    // A message deleted takes its files; only those in R2 need deleting there.
+    let here_key = channel_files::find_for(&pool, kept_here, maya.id).await.unwrap().unwrap().object_key;
+
+    // A message deleted takes its files; only those in R2 need deleting
+    // there, and those in Postgres go at once.
     assert!(channels::delete_message(&pool, general, message.id, maya.id).await.unwrap());
     assert_eq!(gone(&pool).await, std::slice::from_ref(&one_key));
-    assert!(channel_files::data(&pool, kept_here).await.unwrap().is_none());
+    assert!(stored_objects::get(&pool, &here_key).await.unwrap().is_none());
 
     // So does a channel deleted, files never sent included.
     assert!(channels::delete(&pool, board, art).await.unwrap());
@@ -120,7 +127,7 @@ async fn deleting_queues_what_was_in_r2(pool: PgPool) {
     both.sort();
     assert_eq!(gone(&pool).await, both);
 
-    channel_files::gone_done(&pool, &one_key).await.unwrap();
+    stored_objects::gone_done(&pool, &one_key).await.unwrap();
     assert_eq!(gone(&pool).await.len(), 1);
 }
 

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO latex_builds (doc_id, pdf_key, result, built_by, built_at) VALUES ($1, $2, $3, $4, now())\n         ON CONFLICT (doc_id) DO UPDATE\n         SET pdf_key = EXCLUDED.pdf_key, result = EXCLUDED.result, built_by = EXCLUDED.built_by, built_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Jsonb",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "40b0c5ef3b4cd288119373c5b6a668658bd9845d4a96699e7b9a7ed7343f38bb"
+}

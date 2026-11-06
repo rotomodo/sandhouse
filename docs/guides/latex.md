@@ -11,7 +11,7 @@ service, `crates/latex` (`ant-latex`).
 
 | Piece | Where |
 |---|---|
-| Tables | `migrations/20261111000002_latex.sql`: `latex_docs` (a document: title, main file, position, trash), `latex_files` (path, `body` text or `data` bytes, `version`), text files' shared documents are in `docs` and `doc_edits` (`migrations/20261122000001_shared_docs.sql`, kind `latex_file`), `latex_builds` (each document's last compile: PDF and `BuildResult`), `latex_refs` (each space's library). Documents are in the `items` view as `latex`. |
+| Tables | `migrations/20261111000002_latex.sql`: `latex_docs` (a document: title, main file, position, trash), `latex_files` (path, `body` text or an `object_key` and `data_size` for anything else, kept in R2: see [Uploaded files](file-storage.md); `version`), text files' shared documents are in `docs` and `doc_edits` (`migrations/20261122000001_shared_docs.sql`, kind `latex_file`), `latex_builds` (each document's last compile: the PDF's `pdf_key` and `BuildResult`), `latex_refs` (each space's library). Documents are in the `items` view as `latex`. |
 | Wire types | `models::latex`: `LatexDoc`, `LatexFile`, `Build`, `LatexRef`, `FoundRef`, the limits (`MAX_FILES`, `MAX_UPLOAD`, `MAX_TEXT_FILE`, `MAX_PROJECT_BYTES`, `MAX_REFS`), `check_path` (shared with the service), `STARTER` (a new document's `main.tex`) and `excerpt` (what an embed shows). |
 | Queries | `db::latex` (documents, files, builds, the library, the trash) and `db::docs` (editing text files together, as pages are; `Owner::LatexFile`). |
 | Rules | `actions::latex`: who may do what (seeing the space reads; `Edit` writes files, compiles and changes the library; `Delete` trashes), the path and size checks, the rate limits on compiles and lookups, and compiling. |

@@ -252,7 +252,6 @@ async fn the_overview_leaves_out_meetings_until_turned_on(pool: PgPool) {
 #[sqlx::test]
 async fn a_board_can_change_how_it_looks(pool: PgPool) {
     use models::board::{BoardBackground, BoardImageKind, BoardTheme};
-    use backend::images::Encoded;
 
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
@@ -267,16 +266,20 @@ async fn a_board_can_change_how_it_looks(pool: PgPool) {
 
     // A picture background needs a picture; uploading one makes it the background.
     assert!(!boards::set_look(&pool, board, None, BoardTheme::Forest, BoardBackground::Image).await.unwrap());
-    let image = Encoded { content_type: "image/png", data: vec![1, 2, 3], width: 1, height: 1 };
-    let url = boards::save_image(&pool, board, BoardImageKind::Background, &image).await.unwrap();
+    let picture = |kind| boards::BoardImage {
+        content_type: "image/png".into(),
+        object_key: backend::files::keys::board_image(board, kind),
+    };
+    let background = picture(BoardImageKind::Background);
+    let url = boards::save_image(&pool, board, BoardImageKind::Background, &background).await.unwrap();
     assert!(url.starts_with(&format!("/api/board-images/{board}/background?v=")));
     let shown = page(&pool, maya.id, board).await.look;
     assert_eq!(shown.background, BoardBackground::Image);
     assert_eq!(shown.background_url.as_deref(), Some(url.as_str()));
-    assert_eq!(boards::image(&pool, board, BoardImageKind::Background).await.unwrap().unwrap().data, vec![1, 2, 3]);
+    assert_eq!(boards::image(&pool, board, BoardImageKind::Background).await.unwrap().unwrap().object_key, background.object_key);
 
     // The square's picture shows wherever the board does.
-    boards::save_image(&pool, board, BoardImageKind::Icon, &image).await.unwrap();
+    boards::save_image(&pool, board, BoardImageKind::Icon, &picture(BoardImageKind::Icon)).await.unwrap();
     let mine = boards::mine(&pool, maya.id).await.unwrap();
     assert!(mine.boards[0].image_url.as_deref().is_some_and(|url| url.contains("/icon?v=")));
     assert_eq!(mine.boards[0].color, Some(2));

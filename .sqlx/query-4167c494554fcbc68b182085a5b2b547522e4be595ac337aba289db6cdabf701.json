@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id,\n                      (SELECT f.body FROM latex_files f WHERE f.doc_id = d.id AND f.path = d.main_file) AS main,\n                      (SELECT count(*) FROM latex_files f WHERE f.doc_id = d.id) AS \"files!\",\n                      EXISTS (SELECT 1 FROM latex_builds b WHERE b.doc_id = d.id AND b.pdf IS NOT NULL) AS \"compiled!\"\n               FROM latex_docs d WHERE d.id = ANY($1)",
+  "query": "SELECT d.id,\n                      (SELECT f.body FROM latex_files f WHERE f.doc_id = d.id AND f.path = d.main_file) AS main,\n                      (SELECT count(*) FROM latex_files f WHERE f.doc_id = d.id) AS \"files!\",\n                      EXISTS (SELECT 1 FROM latex_builds b WHERE b.doc_id = d.id AND b.pdf_key IS NOT NULL) AS \"compiled!\"\n               FROM latex_docs d WHERE d.id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       null
     ]
   },
-  "hash": "2bde48ccc198c1873d28c47512e257dd21378bb5061b9e4bbf73c7c1c484ac1a"
+  "hash": "4167c494554fcbc68b182085a5b2b547522e4be595ac337aba289db6cdabf701"
 }

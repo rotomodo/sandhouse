@@ -345,8 +345,20 @@ pub async fn upload_board_image(id: Uuid, kind: String, file: FileStream) -> Res
         BoardImageKind::Background => Fit::Within(1920),
     };
     let image = images::accept(file, POST_IMAGE_MAX_BYTES, fit).await?;
-    let url = db::boards::save_image(&state.db, id, kind, &image).await.or_internal()?;
-    tracing::info!(board = %id, kind = kind.slug(), bytes = image.data.len(), "board picture uploaded");
+    let bytes = image.data.len();
+    let stored = db::boards::BoardImage {
+        content_type: image.content_type.to_owned(),
+        object_key: backend::files::keys::board_image(id, kind),
+    };
+    state.files.put(&stored.object_key, &stored.content_type, image.data).await?;
+    let url = match db::boards::save_image(&state.db, id, kind, &stored).await {
+        Ok(url) => url,
+        Err(err) => {
+            state.files.discard(&stored.object_key).await;
+            return Err(backend::error::internal(err));
+        }
+    };
+    tracing::info!(board = %id, kind = kind.slug(), bytes, "board picture uploaded");
     Ok(url)
 }
 

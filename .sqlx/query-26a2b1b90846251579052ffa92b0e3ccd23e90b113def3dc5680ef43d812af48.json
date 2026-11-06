@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, body, data FROM latex_files WHERE doc_id = $1 AND path = $2",
+  "query": "SELECT id, body, object_key, data_size FROM latex_files WHERE doc_id = $1 AND path = $2",
   "describe": {
     "columns": [
       {
@@ -15,8 +15,13 @@
       },
       {
         "ordinal": 2,
-        "name": "data",
-        "type_info": "Bytea"
+        "name": "object_key",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "data_size",
+        "type_info": "Int8"
       }
     ],
     "parameters": {
@@ -28,8 +33,9 @@
     "nullable": [
       false,
       true,
+      true,
       true
     ]
   },
-  "hash": "31b2795e3001fd06e84e4b24bf374a05d1e5194de1288fed4995650ab641dbd4"
+  "hash": "26a2b1b90846251579052ffa92b0e3ccd23e90b113def3dc5680ef43d812af48"
 }

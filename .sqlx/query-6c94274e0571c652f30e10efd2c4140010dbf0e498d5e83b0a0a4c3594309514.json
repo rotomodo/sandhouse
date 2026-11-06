@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT content_type, data FROM user_avatars WHERE user_id = $1",
+  "query": "SELECT content_type, object_key FROM board_images WHERE board_id = $1 AND kind = $2",
   "describe": {
     "columns": [
       {
@@ -10,13 +10,14 @@
       },
       {
         "ordinal": 1,
-        "name": "data",
-        "type_info": "Bytea"
+        "name": "object_key",
+        "type_info": "Text"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Text"
       ]
     },
     "nullable": [
@@ -24,5 +25,5 @@
       false
     ]
   },
-  "hash": "6fb942d5964121bad4603d2b89611eb54a89e6527b293cf1b2262c98becdfb10"
+  "hash": "6c94274e0571c652f30e10efd2c4140010dbf0e498d5e83b0a0a4c3594309514"
 }

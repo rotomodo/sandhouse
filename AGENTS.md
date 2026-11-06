@@ -8,10 +8,15 @@
 - Verify changes on the host instead: `cargo build`, `cargo lint` (clippy,
   server build, every crate), `cargo test --workspace`, and for the wasm
   half `cargo lint-web` (aliases in `.cargo/config.toml`), and for the
-  iOS/macOS apps
+  native apps
   `cargo clippy -p ant -p ant-ui -p ant-api -p ant-models --no-default-features --features desktop`
   (see `docs/guides/native-apps.md`). A bare `cargo test` / `cargo clippy`
   at the root only covers the `ant` package.
+- CI fails on any warning: pass the lints `-- -D warnings`, as it does. It
+  also runs `cargo audit`. It never builds the native apps, so run the
+  desktop clippy above for anything in `crates/ui/src/native/` or behind
+  `#[cfg(target_os)]`, and run `release-apps.yml` by hand before tagging
+  `app-v*`.
   With no database reachable, sqlx checks queries against the committed
   `.sqlx/`; after adding or changing a query, regenerate it on the host with
   the stack up (see step 5 of `docs/guides/model-changes.md`; not
@@ -25,7 +30,8 @@
 
 - A Cargo workspace. The root package `ant` is what `dx` builds (run `dx`
   from the root): `server` feature -> axum binary, `web` -> wasm,
-  `mobile` / `desktop` -> the iOS / macOS apps (`crates/ui/src/native/`).
+  `mobile` / `desktop` -> the iOS / desktop (macOS, Windows, Linux) apps
+  (`crates/ui/src/native/`).
   Its `src/` is only `main.rs` and `site/` (the `/` redirect, robots.txt,
   sitemap.xml: server routes that need the UI's router).
 - `crates/models` (`models`): wire types, server + wasm; must stay
@@ -51,6 +57,41 @@
   migration changes a table it fills.
 - When a change needs a rebuild or restart to take effect (Dockerfile, compose
   file, entrypoint, env files), say so and leave it to the maintainer.
+
+## Code habits
+
+- Formatting: `rustfmt.toml` is the house style, but not every file is in
+  it yet. Format only the files you changed (`rustfmt <file>`); never
+  `cargo fmt` the workspace, which reflows other sessions' uncommitted work.
+- A change both the app and MCP make goes through `backend::actions`,
+  however small (a rename, one card). Whether someone may is `Actor`'s
+  answer, never worked out again beside it (`docs/guides/actions.md`).
+- One change that writes more than once is one transaction: a single `db`
+  function that makes every write, or `db` functions that take the
+  transaction. Never a chain of separate writes in an action or tool.
+- Server functions check, validate, and make one `db` or `actions` call.
+  Anything more goes in `backend`, where tests can reach it.
+- Before writing a component, validator or wire type, look for the same
+  thing in a sibling kind (diagrams, slides and LaTeX each grew their own
+  title field, trash banner and save loop). Once two places need it, lift
+  it into `components/` or `models`. Don't give a local component the name
+  of a shared one.
+- UI: use the blocks in `docs/guides/ui-building-blocks.md`
+  (`use_mutation`, `ConfirmAction`, `TrashedBanner`, `Loading`,
+  `ErrorLine`, ...) rather than hand-rolled busy and error signals. No
+  `alert` / `confirm` / `prompt`: the apps' webviews may not show them. JS
+  given a value gets it through `send` / `dioxus.recv()`, not pasted into
+  the script with `format!`.
+- Input checks live in `models`, beside the type (`validate`); server
+  functions and tools don't trim or compare limits themselves.
+- Renaming a module or crate: grep comments, docs and migrations for the
+  old path too.
+- Server code logs with `tracing`; `println!` only where stdout is the
+  output (the LaTeX service's protocol, CLIs). Every `unsafe` block gets a
+  `// SAFETY:` comment saying why it holds.
+- Commits: one concern each, with a message that says what changed.
+  `[no ci]` only for prose (docs, the blog), never for code or
+  `Cargo.toml` / `Cargo.lock`.
 
 ## Docs
 

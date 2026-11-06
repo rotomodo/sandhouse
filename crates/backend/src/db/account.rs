@@ -72,23 +72,26 @@ pub async fn set_work_items_layout(db: &PgPool, user_id: Uuid, layout: WorkItems
     Ok(())
 }
 
+/// An uploaded avatar: its type, and the object its bytes are (see
+/// `crate::files`).
 pub struct Avatar {
     pub content_type: String,
-    pub data: Vec<u8>,
+    pub object_key: String,
 }
 
-/// Stores an uploaded avatar and points the user at it. The URL carries the
-/// upload time so browsers can cache each version forever.
+/// Points the user at a newly uploaded avatar (the last one's object goes).
+/// The URL carries the upload time so browsers can cache each version
+/// forever.
 pub async fn save_avatar(db: &PgPool, user_id: Uuid, avatar: &Avatar) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
     let updated_at = sqlx::query_scalar!(
-        "INSERT INTO user_avatars (user_id, content_type, data) VALUES ($1, $2, $3)
+        "INSERT INTO user_avatars (user_id, content_type, object_key) VALUES ($1, $2, $3)
          ON CONFLICT (user_id) DO UPDATE
-         SET content_type = EXCLUDED.content_type, data = EXCLUDED.data, updated_at = now()
+         SET content_type = EXCLUDED.content_type, object_key = EXCLUDED.object_key, updated_at = now()
          RETURNING updated_at",
         user_id,
         avatar.content_type,
-        avatar.data,
+        avatar.object_key,
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -116,7 +119,7 @@ pub async fn remove_avatar(db: &PgPool, user_id: Uuid) -> sqlx::Result<()> {
 pub async fn avatar(db: &PgPool, user_id: Uuid) -> sqlx::Result<Option<Avatar>> {
     sqlx::query_as!(
         Avatar,
-        "SELECT content_type, data FROM user_avatars WHERE user_id = $1",
+        "SELECT content_type, object_key FROM user_avatars WHERE user_id = $1",
         user_id,
     )
     .fetch_optional(db)

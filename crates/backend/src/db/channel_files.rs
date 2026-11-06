@@ -1,7 +1,6 @@
 //! Files sent in text channels (`models::channel::ChannelFile`): uploaded
 //! on their own, waiting for the message they go with, and then part of it.
-//! Their bytes are in R2 (`object_key`) or, without it, in
-//! `channel_file_data`; see `crate::files`.
+//! Their bytes are the object `object_key` (see `crate::files`).
 
 use std::collections::HashMap;
 
@@ -17,23 +16,20 @@ pub struct Stored {
     pub name: String,
     pub content_type: String,
     pub is_image: bool,
-    /// In R2 under this; `None` for one kept in Postgres (`data`).
-    pub object_key: Option<String>,
+    pub object_key: String,
 }
 
-/// Records a file `uploader` uploaded to `channel`, not yet sent. With
-/// `object_key`, its bytes are in R2 (or about to be); without, they're
-/// kept here.
+/// Records a file `uploader` uploaded to `channel`, not yet sent, its bytes
+/// already kept as `object_key`.
 pub async fn create(
     db: &PgPool,
     id: Uuid,
     channel: Uuid,
     uploader: Uuid,
     file: &Prepared,
-    object_key: Option<&str>,
+    object_key: &str,
 ) -> sqlx::Result<ChannelFile> {
-    let mut tx = db.begin().await?;
-    let made = sqlx::query_as!(
+    sqlx::query_as!(
         ChannelFile,
         r#"INSERT INTO channel_files (id, channel_id, uploader_id, name, content_type, size, is_image, width, height, object_key)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -49,15 +45,8 @@ pub async fn create(
         file.height,
         object_key,
     )
-    .fetch_one(&mut *tx)
-    .await?;
-    if object_key.is_none() {
-        sqlx::query!("INSERT INTO channel_file_data (file_id, data) VALUES ($1, $2)", id, file.data)
-            .execute(&mut *tx)
-            .await?;
-    }
-    tx.commit().await?;
-    Ok(made)
+    .fetch_one(db)
+    .await
 }
 
 /// How many files `uploader` has uploaded in the past hour.
@@ -156,29 +145,12 @@ pub async fn find_for(db: &PgPool, id: Uuid, viewer: Uuid) -> sqlx::Result<Optio
     .await
 }
 
-/// The bytes of a file kept in Postgres.
-pub async fn data(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Vec<u8>>> {
-    sqlx::query_scalar!("SELECT data FROM channel_file_data WHERE file_id = $1", id).fetch_optional(db).await
-}
-
 /// Deletes files uploaded more than a day ago and never sent (their
-/// objects in R2 are queued to go). Returns how many.
+/// objects go too). Returns how many.
 pub async fn prune_unsent(db: &PgPool) -> sqlx::Result<u64> {
     let done =
         sqlx::query!("DELETE FROM channel_files WHERE message_id IS NULL AND created_at < now() - interval '1 day'")
             .execute(db)
             .await?;
     Ok(done.rows_affected())
-}
-
-/// Up to `limit` objects in R2 whose files are gone, oldest first, to
-/// delete there.
-pub async fn gone(db: &PgPool, limit: i64) -> sqlx::Result<Vec<String>> {
-    sqlx::query_scalar!("SELECT object_key FROM stored_files_gone ORDER BY gone_at LIMIT $1", limit).fetch_all(db).await
-}
-
-/// `key` is deleted from R2: off the list.
-pub async fn gone_done(db: &PgPool, key: &str) -> sqlx::Result<()> {
-    sqlx::query!("DELETE FROM stored_files_gone WHERE object_key = $1", key).execute(db).await?;
-    Ok(())
 }

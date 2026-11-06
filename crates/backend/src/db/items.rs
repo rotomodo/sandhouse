@@ -222,7 +222,7 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
             r#"SELECT d.id,
                       (SELECT f.body FROM latex_files f WHERE f.doc_id = d.id AND f.path = d.main_file) AS main,
                       (SELECT count(*) FROM latex_files f WHERE f.doc_id = d.id) AS "files!",
-                      EXISTS (SELECT 1 FROM latex_builds b WHERE b.doc_id = d.id AND b.pdf IS NOT NULL) AS "compiled!"
+                      EXISTS (SELECT 1 FROM latex_builds b WHERE b.doc_id = d.id AND b.pdf_key IS NOT NULL) AS "compiled!"
                FROM latex_docs d WHERE d.id = ANY($1)"#,
             &latex,
         )

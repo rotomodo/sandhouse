@@ -359,9 +359,11 @@ async fn pictures_in_public_things_show_to_anyone(pool: PgPool) {
     let board = boards::create(&pool, fred.id, "SandHouse").await.unwrap();
     let words = new_space(&pool, board, SpaceKind::Study, fred.id, false).await;
     let deck = study::create_deck(&pool, board, words, fred.id, "Words", "").await.unwrap().unwrap();
-    let image = backend::images::Encoded { content_type: "image/png", data: vec![1, 2, 3], width: 1, height: 1 };
-    let shown = study::save_card_image(&pool, board, fred.id, &image).await.unwrap();
-    let unused = study::save_card_image(&pool, board, fred.id, &image).await.unwrap();
+    let (shown, unused) = (Uuid::new_v4(), Uuid::new_v4());
+    for id in [shown, unused] {
+        let key = backend::files::keys::picture(board, id);
+        study::save_card_image(&pool, id, board, fred.id, "image/png", &key).await.unwrap();
+    }
     let markdown = format!("![a cat]({})", models::study::card_image_url(shown));
     study::add_cards(&pool, board, deck, fred.id, &[card(&markdown, "cat")]).await.unwrap().unwrap();
 

@@ -11,7 +11,12 @@ use axum::{
 };
 use sqlx::types::Uuid;
 
-use crate::{db, error::ApiError, routes::image_response, state::AppState};
+use crate::{
+    db,
+    error::ApiError,
+    files::{self, Access, Serve},
+    state::AppState,
+};
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/api/post-images/{id}", get(serve))
@@ -21,5 +26,12 @@ async fn serve(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Re
     let image = db::post_images::find(&state.db, id)
         .await?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such image"))?;
-    Ok(image_response(&image.content_type, image.data))
+    // Each URL only ever serves one picture, and posts are public.
+    let how = Serve {
+        content_type: files::picture_type(&image.content_type),
+        disposition: None,
+        access: Access::Public,
+        same_object: true,
+    };
+    state.files.serve(&image.object_key, &how).await
 }

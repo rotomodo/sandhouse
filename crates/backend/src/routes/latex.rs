@@ -3,11 +3,13 @@
 //!
 //! - `/api/boards/{board}/latex/{doc}/pdf`: the last compile's PDF, shown
 //!   in the page's PDF pane; `?download` names it after the document for
-//!   saving.
+//!   saving. pdf.js fetches it, so it comes through the app, not as a
+//!   redirect to R2 (which would need CORS on the bucket).
 //! - `/api/boards/{board}/latex/{doc}/raw?path=…`: one of its files as it
-//!   is, for previews of figures and for downloads. Only raster pictures
-//!   and PDFs are shown in the page; anything else downloads, so nothing
-//!   uploaded runs as the site.
+//!   is, for previews of figures and for downloads: text from here, the
+//!   rest from the file store (`files::FileStore::serve`). Only raster
+//!   pictures and PDFs are shown in the page; anything else downloads, so
+//!   nothing uploaded runs as the site.
 //!
 //! Plain routes rather than server functions, since they answer files.
 
@@ -25,8 +27,9 @@ use uuid::Uuid;
 use crate::{
     actions::{self, ActionError, Actor},
     auth::session::BoardUser,
-    db::latex::Contents,
+    db::latex::Stored,
     error::ApiError,
+    files::{Access, Serve},
     state::AppState,
 };
 
@@ -58,17 +61,23 @@ async fn raw(
 ) -> Result<Response, ApiError> {
     let path = query.get("path").ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "which file?"))?;
     let actor = Actor::checking(&state, user.0.id);
-    let contents = actions::latex::read_file(&actor, board, doc, path).await.map_err(refused)?;
+    let stored = actions::latex::read_stored(&actor, board, doc, path).await.map_err(refused)?;
     let name = path.rsplit('/').next().unwrap_or(path);
-    let (bytes, kind, inline) = match contents {
-        Contents::Text(text) => (text.into_bytes(), "text/plain; charset=utf-8", false),
-        Contents::Bytes(bytes) => {
+    match stored {
+        Stored::Text(text) => Ok(file(text.into_bytes(), "text/plain; charset=utf-8", &download_name(name))),
+        Stored::Object { key, .. } => {
             let (kind, inline) = shown_as(name);
-            (bytes, kind, inline)
+            let disposition = if inline { "inline".to_owned() } else { download_name(name) };
+            // The same path can be written over, so it's checked each time.
+            let how = Serve {
+                content_type: kind,
+                disposition: Some(&disposition),
+                access: Access::Private,
+                same_object: false,
+            };
+            state.files.serve(&key, &how).await
         }
-    };
-    let disposition = if inline { "inline".to_owned() } else { download_name(name) };
-    Ok(file(bytes, kind, &disposition))
+    }
 }
 
 /// The content type a file is served as, and whether the page may show it.

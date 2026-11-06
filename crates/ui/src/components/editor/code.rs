@@ -23,6 +23,8 @@
 
 mod menus;
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use dioxus::{document::Eval, html::FileData, prelude::*};
 use serde::{Deserialize, Serialize};
 
@@ -181,7 +183,13 @@ pub(super) fn CodeEditor(
     autofocus: bool,
     on_shown: Option<EventHandler<String>>,
 ) -> Element {
-    let mount = format!("{id}-cm");
+    // The box's id, this editor's own: one closing as another opens with
+    // the same `id` (another page) can still be on the page as this one's
+    // bridge looks for its box, in the apps (see `cm_bridge.js`).
+    let mount = use_hook(|| {
+        static MOUNTS: AtomicU64 = AtomicU64::new(0);
+        format!("{id}-cm{}", MOUNTS.fetch_add(1, Ordering::Relaxed))
+    });
     let mut js = use_signal(|| None::<Eval>);
     let mut ready = use_signal(|| false);
     let mut failed = use_signal(|| None::<String>);

@@ -43,6 +43,7 @@ pub mod sessions;
 pub mod sitemap;
 pub mod space_order;
 pub mod spaces;
+pub mod stored_objects;
 pub mod study;
 pub mod subitems;
 pub(crate) mod trash;

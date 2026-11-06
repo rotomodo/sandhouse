@@ -53,10 +53,11 @@ second doc of a new kind shows up.
   - [The gateway](guides/gateway.md): how pages hear that what they show
     changed (topics, the triggers that announce changes, the bus between
     servers, who may hear what), and how to make something live.
-  - [Files in channels, and R2](guides/file-storage.md): attaching
-    files and pictures to messages, where their bytes go (R2, or Postgres
-    without it), serving them only to the channel's members, clearing out
-    R2, and setting up the bucket.
+  - [Uploaded files, and R2](guides/file-storage.md): where the bytes
+    of avatars, pictures, files sent in messages and LaTeX files go (R2,
+    or Postgres without it), the keys under each board, serving them only
+    to who may see them, moving to R2 and clearing out, attaching files to
+    messages, and setting up the bucket.
   - [Voice channels](guides/voice.md): how calls go browser to browser,
     what the server passes between them, relays, and trying it locally.
   - [Find people](guides/matching.md): onboarding's "How will you use

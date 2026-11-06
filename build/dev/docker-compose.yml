@@ -211,6 +211,10 @@ services:
         condition: service_healthy
     env_file:
       - env/.env
+      # Local secrets: the R2 keys, for clearing out and moving uploaded
+      # files (backend::jobs). Gitignored, optional.
+      - path: env/.env.local
+        required: false
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-ant}:${POSTGRES_PASSWORD:-ant}@db:5432/${POSTGRES_DB:-ant}
       RUST_LOG: ${WORKER_RUST_LOG:-ant=debug,info}

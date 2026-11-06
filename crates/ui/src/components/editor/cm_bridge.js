@@ -37,8 +37,27 @@ try {
   send({ t: "failed", message: String(e && e.message || e) });
   return;
 }
-const el = document.getElementById(init.mount);
-if (!el) return;
+// Its box. In the browser it's on the page before this runs; in the apps
+// Dioxus sends the page's changes by another way than it runs this, and
+// the box can come a moment later. Given up on if it never does (the
+// editor closed first).
+const el = document.getElementById(init.mount) || await new Promise((resolve) => {
+  const done = (found) => {
+    watch.disconnect();
+    clearTimeout(timer);
+    resolve(found);
+  };
+  const watch = new MutationObserver(() => {
+    const found = document.getElementById(init.mount);
+    if (found) done(found);
+  });
+  watch.observe(document, { childList: true, subtree: true });
+  const timer = setTimeout(() => done(null), 10000);
+});
+if (!el) {
+  send({ t: "failed", message: "its box never showed up" });
+  return;
+}
 el.replaceChildren();
 
 // The text Rust last knew the editor to show: what it sent, the last offer

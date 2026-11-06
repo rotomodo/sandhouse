@@ -1,23 +1,25 @@
-//! Pictures attached to posts, stored already re-encoded.
+//! Pictures attached to posts, stored already re-encoded; their bytes are
+//! the object `object_key` (see `crate::files`).
 
 use sqlx::{PgPool, types::Uuid};
 
-use crate::images::Encoded;
-
 pub struct PostImage {
     pub content_type: String,
-    pub data: Vec<u8>,
+    pub object_key: String,
 }
 
-pub async fn create(db: &PgPool, uploader: Uuid, image: &Encoded) -> sqlx::Result<Uuid> {
-    sqlx::query_scalar!(
-        "INSERT INTO post_images (uploader_id, content_type, data) VALUES ($1, $2, $3) RETURNING id",
+/// Records picture `id`, its bytes already kept as `image.object_key`.
+pub async fn create(db: &PgPool, id: Uuid, uploader: Uuid, image: &PostImage) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO post_images (id, uploader_id, content_type, object_key) VALUES ($1, $2, $3, $4)",
+        id,
         uploader,
         image.content_type,
-        image.data,
+        image.object_key,
     )
-    .fetch_one(db)
-    .await
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// How many pictures someone has uploaded in the past hour.
@@ -34,7 +36,7 @@ pub async fn uploaded_last_hour(db: &PgPool, uploader: Uuid) -> sqlx::Result<i64
 pub async fn find(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PostImage>> {
     sqlx::query_as!(
         PostImage,
-        "SELECT content_type, data FROM post_images WHERE id = $1",
+        "SELECT content_type, object_key FROM post_images WHERE id = $1",
         id,
     )
     .fetch_optional(db)

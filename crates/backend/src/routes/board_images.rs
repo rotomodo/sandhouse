@@ -13,7 +13,12 @@ use axum::{
 use sqlx::types::Uuid;
 
 use models::board::BoardImageKind;
-use crate::{db, error::ApiError, routes::image_response, state::AppState};
+use crate::{
+    db,
+    error::ApiError,
+    files::{self, Access, Serve},
+    state::AppState,
+};
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/api/board-images/{board}/{kind}", get(serve))
@@ -23,5 +28,11 @@ async fn serve(State(state): State<AppState>, Path((board, kind)): Path<(Uuid, S
     let not_found = || ApiError::new(StatusCode::NOT_FOUND, "no such picture");
     let kind = BoardImageKind::from_slug(&kind).ok_or_else(not_found)?;
     let image = db::boards::image(&state.db, board, kind).await?.ok_or_else(not_found)?;
-    Ok(image_response(&image.content_type, image.data))
+    let how = Serve {
+        content_type: files::picture_type(&image.content_type),
+        disposition: None,
+        access: Access::Public,
+        same_object: true,
+    };
+    state.files.serve(&image.object_key, &how).await
 }

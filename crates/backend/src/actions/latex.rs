@@ -15,7 +15,12 @@ use uuid::Uuid;
 use super::{ActionError, ActionResult, Actor, Found, Need, invalid};
 use crate::{
     citations::{self, CitationError},
-    db::{self, latex::Contents, spaces::Holder},
+    db::{
+        self,
+        latex::{Contents, Stored},
+        spaces::Holder,
+    },
+    files::keys,
     latex::LatexError,
 };
 use models::{
@@ -124,12 +129,34 @@ pub async fn restore(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<
 
 /// What's in one of a document's files.
 pub async fn read_file(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str) -> ActionResult<Contents> {
+    let stored = read_stored(actor, board, doc, path).await?;
+    read_object(actor, stored).await
+}
+
+/// One of a document's files as kept: its text, or the object its bytes
+/// are, for a route to serve (`FileStore::serve`).
+pub async fn read_stored(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str) -> ActionResult<Stored> {
     actor.within(board, Holder::LatexDoc(doc), Need::Read).await?;
     let path = clean_path(path);
-    let (_, contents) = db::latex::read(&actor.state.db, doc, &path)
+    let (_, stored) = db::latex::read(&actor.state.db, doc, &path)
         .await?
         .ok_or_else(|| ActionError::NotFound(format!("there's no `{path}` in this document").into()))?;
-    Ok(contents)
+    Ok(stored)
+}
+
+/// What's in a file: its text, or its object's bytes.
+async fn read_object(actor: &Actor<'_>, stored: Stored) -> ActionResult<Contents> {
+    match stored {
+        Stored::Text(text) => Ok(Contents::Text(text)),
+        Stored::Object { key, .. } => Ok(Contents::Bytes(object_bytes(actor, &key).await?)),
+    }
+}
+
+/// An object's bytes; one that's missing is an internal error, since its
+/// row says it's there.
+async fn object_bytes(actor: &Actor<'_>, key: &str) -> ActionResult<Vec<u8>> {
+    let found = actor.state.files.get(key).await?;
+    found.ok_or_else(|| ActionError::Internal(sqlx::Error::Protocol(format!("{key} is missing from the file store"))))
 }
 
 /// Writes a file whole, making it if there's none at `path`. Text for
@@ -177,7 +204,20 @@ pub async fn write_file(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str, b
             MAX_PROJECT_BYTES / 1024 / 1024
         )));
     }
-    db::latex::write(db, doc, &path, &contents, actor.user).await?;
+    let stored = match contents {
+        Contents::Text(text) => Stored::Text(text),
+        Contents::Bytes(bytes) => {
+            let key = keys::latex_file(board, doc);
+            actor.state.files.put(&key, "application/octet-stream", bytes).await?;
+            Stored::Object { key, size: size as i64 }
+        }
+    };
+    if let Err(err) = db::latex::write(db, doc, &path, &stored, actor.user).await {
+        if let Stored::Object { key, .. } = &stored {
+            actor.state.files.discard(key).await;
+        }
+        return Err(err.into());
+    }
     Ok(path)
 }
 
@@ -242,17 +282,16 @@ pub async fn compile(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<
     if !db::rate_limits::allow(&state.db, "latex_compile", &actor.user.to_string(), COMPILES_PER_HOUR).await? {
         return Err(ActionError::TooMany("that's a lot of compiles for one hour; try again later".into()));
     }
-    let mut files: Vec<ProjectFile> = db::latex::all_contents(&state.db, doc)
-        .await?
-        .into_iter()
-        .map(|(path, contents)| ProjectFile {
-            path,
-            contents: match contents {
+    let stored = db::latex::all_contents(&state.db, doc).await?;
+    let mut files: Vec<ProjectFile> =
+        futures_util::future::try_join_all(stored.into_iter().map(|(path, stored)| async move {
+            let contents = match read_object(actor, stored).await? {
                 Contents::Text(text) => FileContents::Text(text),
                 Contents::Bytes(bytes) => FileContents::Base64(STANDARD.encode(bytes)),
-            },
-        })
-        .collect();
+            };
+            Ok::<_, ActionError>(ProjectFile { path, contents })
+        }))
+        .await?;
     if !files.iter().any(|file| file.path == LIBRARY_BIB) {
         let refs = db::latex::refs(&state.db, board, found.space_id).await?;
         if !refs.is_empty() {
@@ -278,7 +317,20 @@ pub async fn compile(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<
         output: result.output,
         took_ms: result.took_ms,
     };
-    db::latex::save_build(&state.db, doc, pdf.as_deref(), &kept, actor.user).await?;
+    let pdf_key = match pdf {
+        Some(pdf) => {
+            let key = keys::latex_pdf(board, doc);
+            state.files.put(&key, "application/pdf", pdf).await?;
+            Some(key)
+        }
+        None => None,
+    };
+    if let Err(err) = db::latex::save_build(&state.db, doc, pdf_key.as_deref(), &kept, actor.user).await {
+        if let Some(key) = &pdf_key {
+            state.files.discard(key).await;
+        }
+        return Err(err.into());
+    }
     tracing::info!(doc = %doc, status = ?kept.status, ms = kept.took_ms, "compiled a LaTeX document");
     let build = db::latex::find(&state.db, board, doc).await?.and_then(|found| found.build);
     build.ok_or_else(|| ActionError::Internal(sqlx::Error::Protocol("the compile wasn't kept".into())))
@@ -287,9 +339,10 @@ pub async fn compile(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<
 /// The last compile's PDF. `NotFound` if there isn't one.
 pub async fn pdf(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<Vec<u8>> {
     actor.within(board, Holder::LatexDoc(doc), Need::Read).await?;
-    db::latex::pdf(&actor.state.db, doc)
+    let key = db::latex::pdf(&actor.state.db, doc)
         .await?
-        .ok_or_else(|| ActionError::NotFound("it hasn't been compiled to a PDF yet".into()))
+        .ok_or_else(|| ActionError::NotFound("it hasn't been compiled to a PDF yet".into()))?;
+    object_bytes(actor, &key).await
 }
 
 /// Whether a compile came out with errors: what `CompileStatus` says, for

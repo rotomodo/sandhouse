@@ -234,7 +234,6 @@ async fn one_boards_decks_cant_be_reached_through_another(pool: PgPool) {
 #[sqlx::test]
 async fn cards_keep_their_drawings_and_pictures_stay_on_the_board(pool: PgPool) {
     use models::diagram::{DiagramDoc, Shape, ShapeKind};
-    use backend::images::Encoded;
 
     let maya = user(&pool, "maya").await;
     let (board, _space, deck, ids) = deck_of_three(&pool, maya.id).await;
@@ -260,10 +259,11 @@ async fn cards_keep_their_drawings_and_pictures_stay_on_the_board(pool: PgPool) 
     assert!(study::update_card(&pool, board, ids[0], &CardInput::text("", "back")).await.is_err());
 
     // Pictures: only the board's members see them.
-    let image = Encoded { content_type: "image/png", data: vec![1, 2, 3], width: 1, height: 1 };
-    let picture = study::save_card_image(&pool, board, maya.id, &image).await.unwrap();
+    let picture = Uuid::new_v4();
+    let key = backend::files::keys::picture(board, picture);
+    study::save_card_image(&pool, picture, board, maya.id, "image/png", &key).await.unwrap();
     assert_eq!(study::card_images_last_hour(&pool, maya.id).await.unwrap(), 1);
-    assert_eq!(study::card_image(&pool, picture, Some(maya.id)).await.unwrap(), Some(("image/png".into(), vec![1, 2, 3])));
+    assert_eq!(study::card_image(&pool, picture, Some(maya.id)).await.unwrap(), Some(("image/png".into(), key)));
     let stranger = user(&pool, "stranger").await;
     assert_eq!(study::card_image(&pool, picture, Some(stranger.id)).await.unwrap(), None);
     assert_eq!(study::card_image(&pool, Uuid::nil(), Some(maya.id)).await.unwrap(), None);

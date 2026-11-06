@@ -15,6 +15,7 @@ use models::{
 };
 use crate::{
     db::{self, spaces::Holder},
+    files::keys,
     images::{self, Fit, ImageError},
 };
 
@@ -43,7 +44,14 @@ pub async fn upload(actor: &Actor<'_>, board: Uuid, thing: Holder, upload: Vec<u
         // Already logged by `images`.
         ImageError::Internal => ActionError::Internal(sqlx::Error::Protocol("couldn't process the picture".into())),
     })?;
-    let id = db::study::save_card_image(db, board, actor.user, &image).await?;
-    tracing::info!(board = %board, image_id = %id, bytes = image.data.len(), ?thing, "picture uploaded");
+    let id = Uuid::new_v4();
+    let bytes = image.data.len();
+    let key = keys::picture(board, id);
+    actor.state.files.put(&key, image.content_type, image.data).await?;
+    if let Err(err) = db::study::save_card_image(db, id, board, actor.user, image.content_type, &key).await {
+        actor.state.files.discard(&key).await;
+        return Err(err.into());
+    }
+    tracing::info!(board = %board, image_id = %id, bytes, ?thing, "picture uploaded");
     Ok(card_image_url(id))
 }

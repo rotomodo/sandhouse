@@ -109,7 +109,7 @@ pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Lat
     };
     let files = files(db, id).await?;
     let build = sqlx::query!(
-        r#"SELECT b.result AS "result: Json<BuildResult>", b.pdf IS NOT NULL AS "has_pdf!", b.built_at,
+        r#"SELECT b.result AS "result: Json<BuildResult>", b.pdf_key IS NOT NULL AS "has_pdf!", b.built_at,
                   u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
            FROM latex_builds b LEFT JOIN users u ON u.id = b.built_by
            WHERE b.doc_id = $1"#,
@@ -147,7 +147,7 @@ pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Lat
 pub async fn files(db: &PgPool, doc: Uuid) -> sqlx::Result<Vec<LatexFile>> {
     let rows = sqlx::query!(
         r#"SELECT f.id, f.path, f.body IS NOT NULL AS "text!",
-                  COALESCE(octet_length(f.body), octet_length(f.data), 0)::bigint AS "size!", f.updated_at,
+                  COALESCE(octet_length(f.body), f.data_size, 0)::bigint AS "size!", f.updated_at,
                   u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
            FROM latex_files f LEFT JOIN users u ON u.id = f.updated_by
            WHERE f.doc_id = $1
@@ -182,53 +182,72 @@ pub async fn live(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
     .await
 }
 
-/// A file of a document: its id, and its text, or bytes. `None` if there's
-/// no such file in it.
-pub async fn read(db: &PgPool, doc: Uuid, path: &str) -> sqlx::Result<Option<(Uuid, Contents)>> {
-    let row = sqlx::query!("SELECT id, body, data FROM latex_files WHERE doc_id = $1 AND path = $2", doc, path)
-        .fetch_optional(db)
-        .await?;
-    Ok(row.map(|row| (row.id, Contents::of(row.body, row.data))))
+/// A file of a document: its id, and its text, or the object its bytes
+/// are. `None` if there's no such file in it.
+pub async fn read(db: &PgPool, doc: Uuid, path: &str) -> sqlx::Result<Option<(Uuid, Stored)>> {
+    let row = sqlx::query!(
+        "SELECT id, body, object_key, data_size FROM latex_files WHERE doc_id = $1 AND path = $2",
+        doc,
+        path,
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|row| (row.id, Stored::of(row.body, row.object_key, row.data_size))))
 }
 
-/// A file by id, if it's in `doc`: its path, and its text or bytes.
-pub async fn read_id(db: &PgPool, doc: Uuid, file: Uuid) -> sqlx::Result<Option<(String, Contents)>> {
-    let row = sqlx::query!("SELECT path, body, data FROM latex_files WHERE doc_id = $1 AND id = $2", doc, file)
-        .fetch_optional(db)
-        .await?;
-    Ok(row.map(|row| (row.path, Contents::of(row.body, row.data))))
+/// A file by id, if it's in `doc`: its path, and its text or object.
+pub async fn read_id(db: &PgPool, doc: Uuid, file: Uuid) -> sqlx::Result<Option<(String, Stored)>> {
+    let row = sqlx::query!(
+        "SELECT path, body, object_key, data_size FROM latex_files WHERE doc_id = $1 AND id = $2",
+        doc,
+        file,
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|row| (row.path, Stored::of(row.body, row.object_key, row.data_size))))
 }
 
-/// What's in a file.
+/// What's in a file, read.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Contents {
     Text(String),
     Bytes(Vec<u8>),
 }
 
-impl Contents {
-    fn of(body: Option<String>, data: Option<Vec<u8>>) -> Contents {
-        match (body, data) {
-            (Some(body), _) => Contents::Text(body),
-            (None, data) => Contents::Bytes(data.unwrap_or_default()),
+/// What's in a file, as kept: text here, or anything else as an object
+/// (`crate::files`), `size` bytes long.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Stored {
+    Text(String),
+    Object { key: String, size: i64 },
+}
+
+impl Stored {
+    fn of(body: Option<String>, object_key: Option<String>, size: Option<i64>) -> Stored {
+        match (body, object_key) {
+            (Some(body), _) => Stored::Text(body),
+            // The table's check makes it one or the other.
+            (None, key) => Stored::Object { key: key.unwrap_or_default(), size: size.unwrap_or_default() },
         }
     }
 }
 
-/// Every file of a document with what's in it, by path: what a compile
-/// sends.
-pub async fn all_contents(db: &PgPool, doc: Uuid) -> sqlx::Result<Vec<(String, Contents)>> {
-    let rows = sqlx::query!("SELECT path, body, data FROM latex_files WHERE doc_id = $1 ORDER BY path", doc)
-        .fetch_all(db)
-        .await?;
-    Ok(rows.into_iter().map(|row| (row.path, Contents::of(row.body, row.data))).collect())
+/// Every file of a document, by path: what a compile sends.
+pub async fn all_contents(db: &PgPool, doc: Uuid) -> sqlx::Result<Vec<(String, Stored)>> {
+    let rows = sqlx::query!(
+        "SELECT path, body, object_key, data_size FROM latex_files WHERE doc_id = $1 ORDER BY path",
+        doc,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.path, Stored::of(row.body, row.object_key, row.data_size))).collect())
 }
 
 /// How many bytes a document's files add up to, leaving out `except` (a
 /// file about to be replaced).
 pub async fn total_size(db: &PgPool, doc: Uuid, except: Option<&str>) -> sqlx::Result<i64> {
     sqlx::query_scalar!(
-        r#"SELECT COALESCE(sum(COALESCE(octet_length(body), octet_length(data), 0)), 0)::bigint AS "size!"
+        r#"SELECT COALESCE(sum(COALESCE(octet_length(body), data_size, 0)), 0)::bigint AS "size!"
            FROM latex_files WHERE doc_id = $1 AND path IS DISTINCT FROM $2"#,
         doc,
         except,
@@ -243,22 +262,26 @@ pub async fn file_count(db: &PgPool, doc: Uuid) -> sqlx::Result<i64> {
 }
 
 /// Writes a file whole: makes it if there's none at `path`, else replaces
-/// what's in it (text over bytes or the other way round too). Returns its
-/// id. Callers check the document is live and the path and size.
-pub async fn write(db: &PgPool, doc: Uuid, path: &str, contents: &Contents, by: Uuid) -> sqlx::Result<Uuid> {
-    let (body, data) = match contents {
-        Contents::Text(text) => (Some(text.as_str()), None),
-        Contents::Bytes(bytes) => (None, Some(bytes.as_slice())),
+/// what's in it (text over an object or the other way round too; the
+/// object it had goes). Returns its id. Callers check the document is live
+/// and the path and size, and keep an object's bytes first.
+pub async fn write(db: &PgPool, doc: Uuid, path: &str, contents: &Stored, by: Uuid) -> sqlx::Result<Uuid> {
+    let (body, object_key, size) = match contents {
+        Stored::Text(text) => (Some(text.as_str()), None, None),
+        Stored::Object { key, size } => (None, Some(key.as_str()), Some(*size)),
     };
     let mut tx = db.begin().await?;
     let id = sqlx::query_scalar!(
-        "INSERT INTO latex_files (doc_id, path, body, data, updated_by) VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (doc_id, path) DO UPDATE SET body = EXCLUDED.body, data = EXCLUDED.data, updated_by = EXCLUDED.updated_by
+        "INSERT INTO latex_files (doc_id, path, body, object_key, data_size, updated_by) VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (doc_id, path) DO UPDATE
+         SET body = EXCLUDED.body, object_key = EXCLUDED.object_key, data_size = EXCLUDED.data_size,
+             updated_by = EXCLUDED.updated_by
          RETURNING id",
         doc,
         path,
         body,
-        data,
+        object_key,
+        size,
         by,
     )
     .fetch_one(&mut *tx)
@@ -342,21 +365,22 @@ pub async fn set_main(db: &PgPool, doc: Uuid, path: &str) -> sqlx::Result<bool> 
     .await
 }
 
-/// Keeps a compile's outcome (and its PDF, if it made one) as the
-/// document's last.
+/// Keeps a compile's outcome (and its PDF, if it made one, already kept
+/// as the object `pdf_key`) as the document's last; the last one's PDF
+/// goes.
 pub async fn save_build(
     db: &PgPool,
     doc: Uuid,
-    pdf: Option<&[u8]>,
+    pdf_key: Option<&str>,
     result: &BuildResult,
     by: Uuid,
 ) -> sqlx::Result<()> {
     sqlx::query!(
-        "INSERT INTO latex_builds (doc_id, pdf, result, built_by, built_at) VALUES ($1, $2, $3, $4, now())
+        "INSERT INTO latex_builds (doc_id, pdf_key, result, built_by, built_at) VALUES ($1, $2, $3, $4, now())
          ON CONFLICT (doc_id) DO UPDATE
-         SET pdf = EXCLUDED.pdf, result = EXCLUDED.result, built_by = EXCLUDED.built_by, built_at = now()",
+         SET pdf_key = EXCLUDED.pdf_key, result = EXCLUDED.result, built_by = EXCLUDED.built_by, built_at = now()",
         doc,
-        pdf,
+        pdf_key,
         Json(result) as _,
         by,
     )
@@ -365,9 +389,9 @@ pub async fn save_build(
     Ok(())
 }
 
-/// The last compile's PDF, if it made one.
-pub async fn pdf(db: &PgPool, doc: Uuid) -> sqlx::Result<Option<Vec<u8>>> {
-    Ok(sqlx::query_scalar!("SELECT pdf FROM latex_builds WHERE doc_id = $1", doc).fetch_optional(db).await?.flatten())
+/// The object the last compile's PDF is, if it made one.
+pub async fn pdf(db: &PgPool, doc: Uuid) -> sqlx::Result<Option<String>> {
+    Ok(sqlx::query_scalar!("SELECT pdf_key FROM latex_builds WHERE doc_id = $1", doc).fetch_optional(db).await?.flatten())
 }
 
 trash_ops! { "latex_docs", "id": Uuid;

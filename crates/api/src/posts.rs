@@ -209,8 +209,18 @@ pub async fn upload_post_image(file: FileStream) -> Result<String, HttpError> {
     images::ensure_under_hourly_limit(recent, POST_IMAGE_HOURLY_LIMIT)?;
     let image = images::accept(file, POST_IMAGE_MAX_BYTES, Fit::Within(POST_IMAGE_SIDE)).await?;
 
-    let id = db::post_images::create(&state.db, user.0.id, &image).await.or_internal()?;
-    tracing::info!(user_id = %user.0.id, image_id = %id, bytes = image.data.len(), "post image uploaded");
+    let id = Uuid::new_v4();
+    let bytes = image.data.len();
+    let stored = db::post_images::PostImage {
+        content_type: image.content_type.to_owned(),
+        object_key: backend::files::keys::post_image(user.0.id, id),
+    };
+    state.files.put(&stored.object_key, &stored.content_type, image.data).await?;
+    if let Err(err) = db::post_images::create(&state.db, id, user.0.id, &stored).await {
+        state.files.discard(&stored.object_key).await;
+        return Err(backend::error::internal(err));
+    }
+    tracing::info!(user_id = %user.0.id, image_id = %id, bytes, "post image uploaded");
     Ok(post_image_url(id))
 }
 

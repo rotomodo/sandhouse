@@ -672,7 +672,12 @@ async fn list_boards(ctx: &Ctx<'_>) -> ToolResult {
         };
         let enabled = db::boards::mcp_enabled(db, board.id).await?.unwrap_or(false);
         let can_read = enabled && access.can(Permission::McpRead);
-        let can_write = can_read && access.can(Permission::McpWrite) && ctx.bearer.access == TokenAccess::Write;
+        // The same checks `Actor::allow` makes on each write, so this never
+        // promises a change the write then refuses.
+        let can_write = can_read
+            && access.can(Permission::McpWrite)
+            && ctx.bearer.access == TokenAccess::Write
+            && ctx.bearer.verified;
         // Why not, since each needs a different fix.
         let cant_write_because = if !enabled {
             Some("MCP is off for this board (its owner or an admin turns it on in the board's Settings, under MCP)")
@@ -682,6 +687,8 @@ async fn list_boards(ctx: &Ctx<'_>) -> ToolResult {
             Some("this connection is read only (reconnect with write access)")
         } else if !access.can(Permission::McpWrite) {
             Some("your role on this board can read through MCP but not make changes")
+        } else if !ctx.bearer.verified {
+            Some("verify your email address on SandHouse before making changes")
         } else {
             None
         };

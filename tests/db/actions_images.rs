@@ -44,9 +44,11 @@ async fn members_who_may_edit_add_pictures_from_the_app_and_mcp(pool: PgPool) {
         .await
         .unwrap();
     // Redrawn, and shown to the board's members.
-    let (content_type, data) = db::study::card_image(&pool, image_id(&url), Some(maya.id)).await.unwrap().unwrap();
-    // Without transparency it comes back a JPEG.
+    let (content_type, key) = db::study::card_image(&pool, image_id(&url), Some(maya.id)).await.unwrap().unwrap();
+    // Without transparency it comes back a JPEG, kept under the board.
     assert_eq!(content_type, "image/jpeg");
+    assert!(key.starts_with(&format!("boards/{board}/pictures/")), "{key}");
+    let data = state.files.get(&key).await.unwrap().unwrap();
     assert_ne!(data, PNG.to_vec(), "what's kept is redrawn, not what was sent");
 
     db::boards::set_mcp_enabled(&pool, board, true).await.unwrap();

@@ -1,7 +1,7 @@
 //! Plain axum routes, for the endpoints that aren't server functions: the
 //! container healthcheck (needs a real 503), the sign-in redirects and forms,
-//! avatar uploads, and serving uploaded images (post and board pictures),
-//! files sent in channels (`channel_files`) and link icons, and the MCP endpoint (`backend::mcp`) and OAuth for its
+//! avatar uploads, and serving uploaded images (avatars, post, board and
+//! card pictures), files sent in channels (`channel_files`) and link icons, and the MCP endpoint (`backend::mcp`) and OAuth for its
 //! clients (`backend::oauth`), the logo mail apps show next to our
 //! emails (`/bimi.svg`), pages exported to PDF (`pdf`), and LaTeX
 //! documents' compiled PDFs and files (`latex`).
@@ -59,13 +59,8 @@ async fn bimi_logo() -> Response {
     (headers, include_str!("../../../ui/assets/icons/bimi.svg")).into_response()
 }
 
-/// An image we stored (see `server::images`). Its URL never serves other
-/// bytes, so it can be cached for good.
-fn image_response(content_type: &str, data: Vec<u8>) -> Response {
-    image_response_cached(content_type, data, "public, max-age=31536000, immutable")
-}
-
-/// `image_response` for an image whose URL may serve a newer one later.
+/// An image we keep in Postgres and redrew (see `images`): link icons,
+/// small enough to stay there. Uploads are objects (`files`).
 fn image_response_cached(content_type: &str, data: Vec<u8>, cache_control: &'static str) -> Response {
     // Stored by us, so only ever these two.
     let content_type = if content_type == "image/png" { "image/png" } else { "image/jpeg" };

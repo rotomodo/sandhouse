@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT content_type, data FROM post_images WHERE id = $1",
+  "query": "SELECT content_type, object_key FROM user_avatars WHERE user_id = $1",
   "describe": {
     "columns": [
       {
@@ -10,8 +10,8 @@
       },
       {
         "ordinal": 1,
-        "name": "data",
-        "type_info": "Bytea"
+        "name": "object_key",
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "d71adcbbb0546b7537e7accab2d3a5d45a483a5b314e03e8b9cd0d9d6004b995"
+  "hash": "0188b6bc266022843dd7663c345affb5cdbe58f1599d3b8d984de2a0d21b507b"
 }

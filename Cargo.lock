@@ -166,6 +166,7 @@ dependencies = [
  "dioxus",
  "futures-util",
  "image",
+ "jiff",
  "jsonwebtoken",
  "lettre",
  "openidconnect",

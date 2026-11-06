@@ -6,7 +6,7 @@
 //! reads or hears about either.
 //!
 //! Files go up one at a time (`upload_channel_file`), to R2 or Postgres
-//! (`backend::files`), and wait for the message that takes them
+//! (`backend::files`, under the board's prefix), and wait for the message that takes them
 //! (`send_channel_message_with_files`); they're served at
 //! `ChannelFile::url`, to those who see the channel.
 //!
@@ -276,23 +276,13 @@ pub async fn upload_channel_file(board: Uuid, channel: Uuid, name: String, file:
     let prepared = files::prepare(&name, upload).await?;
 
     let id = Uuid::new_v4();
-    match &*state.files {
-        files::FileStore::R2(r2) => {
-            let key = files::object_key(id);
-            if let Err(err) = r2.put(&key, &prepared.content_type, prepared.data.clone()).await {
-                tracing::error!("storing a channel file in R2: {err:#}");
-                return Err(HttpError::new(axum::http::StatusCode::BAD_GATEWAY, "couldn't store the file; try again"));
-            }
-            let made = db::channel_files::create(&state.db, id, channel, user.0.id, &prepared, Some(&key)).await;
-            if made.is_err() {
-                let _ = r2.delete(&key).await;
-            }
-            made.or_internal()
-        }
-        files::FileStore::Database => {
-            db::channel_files::create(&state.db, id, channel, user.0.id, &prepared, None).await.or_internal()
-        }
+    let key = files::keys::channel_file(board, channel, id);
+    state.files.put(&key, &prepared.content_type, prepared.data.clone()).await?;
+    let made = db::channel_files::create(&state.db, id, channel, user.0.id, &prepared, &key).await;
+    if made.is_err() {
+        state.files.discard(&key).await;
     }
+    made.or_internal()
 }
 
 /// Takes back a file you uploaded here and haven't sent.

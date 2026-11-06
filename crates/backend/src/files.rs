@@ -1,45 +1,79 @@
-//! Files sent in channels (`models::channel::ChannelFile`): getting an
-//! upload ready to keep, and keeping its bytes.
+//! Where uploaded files' bytes are kept: avatars, post and board pictures,
+//! pictures on cards and pages, files sent in channels, and LaTeX
+//! documents' files and PDFs. Their tables keep an `object_key`; the bytes
+//! are an object under that key (`FileStore`).
 //!
-//! The bytes go to Cloudflare R2 (any S3-compatible store will do) when
+//! The objects go to Cloudflare R2 (any S3-compatible store will do) when
 //! `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and either
-//! `R2_ACCOUNT_ID` or `R2_ENDPOINT` are set. Without them (a dev machine)
-//! they go in Postgres instead (`channel_file_data`), so sending files
-//! still works there; the app says so when it starts (`crate::state`).
+//! `R2_ACCOUNT_ID` or `R2_ENDPOINT` are set. Without them (a dev machine,
+//! CI) they go in Postgres instead (`stored_objects`), so uploads still
+//! work there; the app says so when it starts. Bytes kept in Postgres
+//! before R2 was set up move there in the background
+//! (`jobs::stored_files`), and are served from Postgres until they have.
 //!
-//! Serving goes through us either way (`routes::channel_files`), which
-//! checks who's asking. From R2, that's a redirect to a link signed for a
-//! few minutes, so the bytes come from R2, not through the app. Anything
-//! that isn't a picture is served as a download (`Content-Disposition:
-//! attachment`), never shown, so an uploaded HTML or SVG page can't run.
+//! Keys (`keys`) are made from ids, never from anything a person typed, and
+//! never written twice: a new avatar or PDF is a new key, and the old
+//! object is deleted. Everything of a board is under `boards/<id>/`, and a
+//! person's own under `users/<id>/`, so a CDN in front of the bucket can
+//! cache any object for good and let a reader in by prefix.
+//!
+//! Serving goes through us either way: the routes check who's asking, then
+//! `FileStore::serve` redirects to a signed link to the object, so the
+//! bytes come from R2, not through the app. The link is signed at a time
+//! rounded down (`Access`), so it's the same link for a while and the
+//! browser's cache keeps what it read. What JavaScript fetches (pdf.js)
+//! would need CORS on the bucket; that goes through the app instead
+//! (`FileStore::get`).
+//!
+//! Anything that isn't a picture is served as a download
+//! (`Content-Disposition: attachment`), never shown, so an uploaded HTML or
+//! SVG page can't run.
 //!
 //! Pictures are redrawn like every other upload (`images`), which drops
 //! what a photo says about where it was taken. GIFs are kept as sent, to
 //! keep moving: they carry no location.
 
-use std::{env, time::Duration};
+use std::{
+    env,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
+use axum::{
+    http::{HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use dioxus::prelude::HttpError;
 use image::ImageFormat;
 use openidconnect::reqwest;
 use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
-use uuid::Uuid;
+use sqlx::PgPool;
 
-use crate::images::{self, Fit, ImageError};
+use crate::{
+    actions::ActionError,
+    db,
+    error::ApiError,
+    images::{self, Fit, ImageError},
+};
 
-/// How long a signed link to read a file lasts. The browser follows it at
-/// once; it only has to outlast the redirect being cached
-/// (`routes::channel_files`).
-pub const LINK_TTL: Duration = Duration::from_secs(15 * 60);
-/// How long a signed upload or delete lasts: just this request.
+/// How long a signed upload, read or delete the app makes itself lasts:
+/// just this request.
 const REQUEST_TTL: Duration = Duration::from_secs(5 * 60);
-/// Pictures sent are shrunk to fit this many pixels a side.
+/// Pictures sent in channels are shrunk to fit this many pixels a side.
 const IMAGE_SIDE: u32 = 4096;
+/// Objects are never written twice, so whatever reads one may keep it.
+const FOREVER: &str = "max-age=31536000, immutable";
 
-/// Where files' bytes are kept.
-pub enum FileStore {
-    R2(Box<R2>),
-    /// In `channel_file_data`, for servers without R2.
-    Database,
+/// Where uploaded files' bytes are kept: R2, or Postgres without it.
+pub struct FileStore {
+    db: PgPool,
+    r2: Option<R2>,
+    /// With R2: whether some objects may still be in Postgres, waiting to
+    /// move there. Serving looks there first while they may be.
+    waiting: AtomicBool,
 }
 
 pub struct R2 {
@@ -48,42 +82,266 @@ pub struct R2 {
     http: reqwest::Client,
 }
 
+/// An object couldn't be stored, read or deleted. Logged where it's
+/// turned into an answer, as an internal error.
+#[derive(Debug)]
+pub struct StoreError(anyhow::Error);
+
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:#}", self.0)
+    }
+}
+
+impl From<sqlx::Error> for StoreError {
+    fn from(err: sqlx::Error) -> Self {
+        Self(err.into())
+    }
+}
+
+impl From<anyhow::Error> for StoreError {
+    fn from(err: anyhow::Error) -> Self {
+        Self(err)
+    }
+}
+
+impl From<StoreError> for HttpError {
+    fn from(err: StoreError) -> Self {
+        tracing::error!("file store: {err}");
+        HttpError::new(StatusCode::BAD_GATEWAY, "couldn't store the file; try again")
+    }
+}
+
+impl From<StoreError> for ApiError {
+    fn from(err: StoreError) -> Self {
+        tracing::error!("file store: {err}");
+        ApiError::new(StatusCode::BAD_GATEWAY, "couldn't get the file; try again")
+    }
+}
+
+impl From<StoreError> for ActionError {
+    fn from(err: StoreError) -> Self {
+        ActionError::Internal(sqlx::Error::Io(std::io::Error::other(err.to_string())))
+    }
+}
+
+/// Who may have an object, which decides how long a link to it lasts and
+/// who may cache it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// Anyone (avatars, post and board pictures): a link lasts a week,
+    /// signed at the start of the day, and shared caches may keep it.
+    Public,
+    /// Whoever the route lets in, checked on every request: a link lasts
+    /// two hours, signed at the start of the hour, so someone who loses
+    /// access keeps a link they already had for two hours at most.
+    Private,
+}
+
+impl Access {
+    /// How long a link lasts, and how often a new one is signed.
+    fn link_life(self) -> (i64, i64) {
+        match self {
+            // R2 takes links good for up to 7 days.
+            Access::Public => (7 * 24 * 3600, 24 * 3600),
+            Access::Private => (2 * 3600, 3600),
+        }
+    }
+
+    fn cache(self) -> &'static str {
+        match self {
+            Access::Public => "public",
+            Access::Private => "private",
+        }
+    }
+}
+
+/// How an object is answered.
+pub struct Serve<'a> {
+    /// The type it's served as (see `served_type`).
+    pub content_type: &'a str,
+    /// `Content-Disposition`, if any (see `disposition`).
+    pub disposition: Option<&'a str>,
+    pub access: Access,
+    /// The address always answers this same object, so the answer can be
+    /// kept as long as the link lasts. Otherwise (a LaTeX document's PDF,
+    /// whatever the last compile made) it's checked again each time.
+    pub same_object: bool,
+}
+
 impl FileStore {
     /// R2 if it's set up, else the database. A half-done setup (some of the
     /// variables but not all) is an error, so it isn't quietly ignored.
-    pub fn from_env() -> anyhow::Result<Self> {
+    pub fn from_env(db: PgPool) -> anyhow::Result<Self> {
         let var =
             |name: &str| env::var(name).ok().map(|value| value.trim().to_owned()).filter(|value| !value.is_empty());
         let (bucket, key, secret) = (var("R2_BUCKET"), var("R2_ACCESS_KEY_ID"), var("R2_SECRET_ACCESS_KEY"));
         let endpoint = var("R2_ENDPOINT")
             .or_else(|| var("R2_ACCOUNT_ID").map(|id| format!("https://{id}.r2.cloudflarestorage.com")));
-        match (bucket, key, secret, endpoint) {
-            (None, None, None, None) => Ok(Self::Database),
+        let r2 = match (bucket, key, secret, endpoint) {
+            (None, None, None, None) => None,
             (Some(bucket), Some(key), Some(secret), Some(endpoint)) => {
                 let endpoint = endpoint.parse().map_err(|err| anyhow::anyhow!("R2_ENDPOINT isn't a URL: {err}"))?;
-                // R2 has one region, "auto"; path style works for every
-                // bucket name.
-                let bucket = Bucket::new(endpoint, UrlStyle::Path, bucket, "auto")?;
-                let http = reqwest::Client::builder()
-                    .redirect(reqwest::redirect::Policy::none())
-                    .connect_timeout(Duration::from_secs(5))
-                    .timeout(Duration::from_secs(60))
-                    .build()?;
-                Ok(Self::R2(Box::new(R2 { bucket, credentials: Credentials::new(key, secret), http })))
+                Some(R2::new(endpoint, &bucket, Credentials::new(key, secret))?)
             }
             _ => anyhow::bail!(
                 "R2 is only partly set up: set all of R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and \
                  R2_ACCOUNT_ID (or R2_ENDPOINT), or none"
             ),
-        }
+        };
+        // Until `check_waiting` says otherwise.
+        let waiting = AtomicBool::new(r2.is_some());
+        Ok(Self { db, r2, waiting })
+    }
+
+    /// Everything in Postgres: for tests.
+    pub fn database(db: PgPool) -> Self {
+        Self { db, r2: None, waiting: AtomicBool::new(false) }
     }
 
     pub fn is_r2(&self) -> bool {
-        matches!(self, Self::R2(_))
+        self.r2.is_some()
+    }
+
+    pub fn r2(&self) -> Option<&R2> {
+        self.r2.as_ref()
+    }
+
+    /// With R2, keeps checking whether objects still wait in Postgres to
+    /// move there, every minute until none do; serving stops looking there
+    /// then. A no-op without R2.
+    pub fn watch_waiting(self: &Arc<Self>) {
+        if self.r2.is_none() {
+            return;
+        }
+        let store = Arc::clone(self);
+        tokio::spawn(async move {
+            loop {
+                match db::stored_objects::any(&store.db).await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        store.waiting.store(false, Ordering::Relaxed);
+                        return;
+                    }
+                    Err(err) => tracing::warn!("checking for files still to move to R2: {err}"),
+                }
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+        });
+    }
+
+    /// Whether an object may be in Postgres: always without R2, and with it
+    /// until none are left waiting to move.
+    fn may_be_here(&self) -> bool {
+        self.r2.is_none() || self.waiting.load(Ordering::Relaxed)
+    }
+
+    /// Keeps `data` as the object `key` (from `keys`).
+    pub async fn put(&self, key: &str, content_type: &str, data: Vec<u8>) -> Result<(), StoreError> {
+        match &self.r2 {
+            Some(r2) => Ok(r2.put(key, content_type, data).await?),
+            None => Ok(db::stored_objects::put(&self.db, key, content_type, &data).await?),
+        }
+    }
+
+    /// The bytes of `key`, for the app's own use (a compile, an assistant
+    /// reading a file, pdf.js); `None` if there's no such object.
+    pub async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        if self.may_be_here()
+            && let Some(data) = db::stored_objects::get(&self.db, key).await?
+        {
+            return Ok(Some(data));
+        }
+        match &self.r2 {
+            Some(r2) => Ok(r2.get(key).await?),
+            None => Ok(None),
+        }
+    }
+
+    /// Deletes `key` now: an object whose row couldn't be written. Once a
+    /// row has a key, deleting the row deletes the object (see
+    /// `jobs::stored_files`).
+    pub async fn discard(&self, key: &str) {
+        let done = match &self.r2 {
+            Some(r2) => r2.delete(key).await,
+            None => db::stored_objects::delete(&self.db, key).await.map_err(Into::into),
+        };
+        if let Err(err) = done {
+            tracing::warn!("deleting {key}, which nothing uses: {err:#}");
+        }
+    }
+
+    /// The answer to a request for `key`, once the route has checked the
+    /// asker may have it: a redirect to a signed link to it in R2, or its
+    /// bytes from Postgres.
+    pub async fn serve(&self, key: &str, how: &Serve<'_>) -> Result<Response, ApiError> {
+        if self.may_be_here()
+            && let Some(data) = db::stored_objects::get(&self.db, key).await?
+        {
+            return bytes(data, how);
+        }
+        let Some(r2) = &self.r2 else {
+            // Kept in R2 by a server that's since lost its R2 settings.
+            tracing::error!(key, "a file is missing from Postgres, and R2 isn't set up");
+            return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "files aren't available right now"));
+        };
+        let now = jiff::Timestamp::now().as_second();
+        let (link, expires_at) = r2.link(key, how, now);
+        // A minute short of the link's end, so it's never followed once
+        // it's stopped working.
+        let cache = if how.same_object {
+            format!("{}, max-age={}", how.access.cache(), (expires_at - now - 60).max(0))
+        } else {
+            format!("{}, no-cache", how.access.cache())
+        };
+        let headers = [(header::LOCATION, header_value(&link)?), (header::CACHE_CONTROL, header_value(&cache)?)];
+        Ok((StatusCode::FOUND, headers).into_response())
     }
 }
 
+fn header_value(value: &str) -> Result<HeaderValue, ApiError> {
+    HeaderValue::from_str(value).map_err(|_| ApiError::internal())
+}
+
+/// An object's bytes, from Postgres.
+fn bytes(data: Vec<u8>, how: &Serve<'_>) -> Result<Response, ApiError> {
+    let cache = if how.same_object {
+        format!("{}, {FOREVER}", how.access.cache())
+    } else {
+        format!("{}, no-cache", how.access.cache())
+    };
+    let mut response = (
+        [
+            (header::CONTENT_TYPE, header_value(how.content_type)?),
+            (header::CACHE_CONTROL, header_value(&cache)?),
+            (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
+            // Opened on its own, it can't run anything as the site.
+            (
+                header::CONTENT_SECURITY_POLICY,
+                HeaderValue::from_static("sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"),
+            ),
+        ],
+        data,
+    )
+        .into_response();
+    if let Some(disposition) = how.disposition {
+        response.headers_mut().insert(header::CONTENT_DISPOSITION, header_value(disposition)?);
+    }
+    Ok(response)
+}
+
 impl R2 {
+    fn new(endpoint: url::Url, bucket: &str, credentials: Credentials) -> anyhow::Result<Self> {
+        // R2 has one region, "auto"; path style works for every bucket name.
+        let bucket = Bucket::new(endpoint, UrlStyle::Path, bucket.to_owned(), "auto")?;
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(60))
+            .build()?;
+        Ok(Self { bucket, credentials, http })
+    }
+
     /// Stores `data` under `key`.
     pub async fn put(&self, key: &str, content_type: &str, data: Vec<u8>) -> anyhow::Result<()> {
         let url = self.bucket.put_object(Some(&self.credentials), key).sign(REQUEST_TTL);
@@ -92,6 +350,17 @@ impl R2 {
             anyhow::bail!("R2 answered {} to storing {key}", response.status());
         }
         Ok(())
+    }
+
+    /// The bytes of `key`; `None` if there's no such object.
+    pub async fn get(&self, key: &str) -> anyhow::Result<Option<Vec<u8>>> {
+        let url = self.bucket.get_object(Some(&self.credentials), key).sign(REQUEST_TTL);
+        let response = self.http.get(url).send().await?;
+        match response.status() {
+            status if status.is_success() => Ok(Some(response.bytes().await?.to_vec())),
+            reqwest::StatusCode::NOT_FOUND => Ok(None),
+            status => anyhow::bail!("R2 answered {status} to reading {key}"),
+        }
     }
 
     /// Deletes `key`; deleting one that isn't there is fine too.
@@ -104,21 +373,63 @@ impl R2 {
         Ok(())
     }
 
-    /// A link that reads `key` for `LINK_TTL`, served as `content_type`
-    /// with `disposition` (see `disposition`), whatever R2 has on file.
-    pub fn link(&self, key: &str, content_type: &str, disposition: &str) -> String {
+    /// A link that reads `key` as `how` says, whatever R2 has on file, and
+    /// when it stops working. `now` (seconds) is rounded down to when links
+    /// are signed (`Access::link_life`), so every request in that time gets
+    /// the same link.
+    pub fn link(&self, key: &str, how: &Serve<'_>, now: i64) -> (String, i64) {
+        let (life, every) = how.access.link_life();
+        let signed_at = now - now.rem_euclid(every);
         let mut action = self.bucket.get_object(Some(&self.credentials), key);
-        action.query_mut().insert("response-content-type", content_type.to_owned());
-        action.query_mut().insert("response-content-disposition", disposition.to_owned());
-        action.query_mut().insert("response-cache-control", "private, max-age=86400".to_owned());
-        action.sign(LINK_TTL).into()
+        action.query_mut().insert("response-content-type", how.content_type.to_owned());
+        if let Some(disposition) = how.disposition {
+            action.query_mut().insert("response-content-disposition", disposition.to_owned());
+        }
+        action.query_mut().insert("response-cache-control", format!("{}, {FOREVER}", how.access.cache()));
+        let time = jiff::Timestamp::from_second(signed_at).expect("a time from the clock");
+        let link = action.sign_with_time(Duration::from_secs(life as u64), &time);
+        (link.into(), signed_at + life)
     }
 }
 
-/// Where a file's bytes go in R2. Only ever made here, from its id, so
-/// nothing a person sends ends up in a key.
-pub fn object_key(id: Uuid) -> String {
-    format!("channel-files/{id}")
+/// Where each kind of upload goes in the store. Only ever made here, from
+/// ids, so nothing a person sends ends up in a key. The layout is in
+/// `migrations/20261128000001_object_storage.sql`.
+pub mod keys {
+    use models::board::BoardImageKind;
+    use uuid::Uuid;
+
+    pub fn avatar(user: Uuid) -> String {
+        format!("users/{user}/avatar/{}", Uuid::new_v4())
+    }
+
+    pub fn post_image(user: Uuid, id: Uuid) -> String {
+        format!("users/{user}/posts/{id}")
+    }
+
+    pub fn board_image(board: Uuid, kind: BoardImageKind) -> String {
+        format!("boards/{board}/{}/{}", kind.slug(), Uuid::new_v4())
+    }
+
+    /// A picture on a card, page, work item or slide (`card_images`).
+    pub fn picture(board: Uuid, id: Uuid) -> String {
+        format!("boards/{board}/pictures/{id}")
+    }
+
+    pub fn channel_file(board: Uuid, channel: Uuid, id: Uuid) -> String {
+        format!("boards/{board}/channels/{channel}/{id}")
+    }
+
+    /// A LaTeX document's file that isn't text: a new key each time it's
+    /// written.
+    pub fn latex_file(board: Uuid, doc: Uuid) -> String {
+        format!("boards/{board}/latex/{doc}/files/{}", Uuid::new_v4())
+    }
+
+    /// A LaTeX document's compiled PDF: a new key each compile.
+    pub fn latex_pdf(board: Uuid, doc: Uuid) -> String {
+        format!("boards/{board}/latex/{doc}/builds/{}", Uuid::new_v4())
+    }
 }
 
 /// An upload made ready to keep.
@@ -223,8 +534,15 @@ pub fn served_type(content_type: &str, is_image: bool) -> &str {
     }
 }
 
+/// A picture we redrew (`images`): only ever one of these two.
+pub fn picture_type(content_type: &str) -> &'static str {
+    if content_type == "image/png" { "image/png" } else { "image/jpeg" }
+}
+
 #[cfg(test)]
 mod tests {
+    use uuid::Uuid;
+
     use super::*;
 
     #[test]
@@ -246,29 +564,114 @@ mod tests {
         assert_eq!(served_type("image/png", true), "image/png");
     }
 
+    fn r2() -> R2 {
+        R2::new("https://acct.r2.cloudflarestorage.com".parse().unwrap(), "files", Credentials::new("key", "secret"))
+            .unwrap()
+    }
+
+    fn query(link: &str) -> Vec<(String, String)> {
+        let link: url::Url = link.parse().unwrap();
+        link.query_pairs().into_owned().collect()
+    }
+
+    fn get<'a>(query: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        query.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+    }
+
     #[test]
     fn links_read_one_object_as_we_say() {
-        let r2 = R2 {
-            bucket: Bucket::new(
-                "https://acct.r2.cloudflarestorage.com".parse().unwrap(),
-                UrlStyle::Path,
-                "files",
-                "auto",
-            )
-            .unwrap(),
-            credentials: Credentials::new("key", "secret"),
-            http: reqwest::Client::new(),
+        let board = Uuid::nil();
+        let key = keys::channel_file(board, board, board);
+        let disposition = disposition("a.png", true);
+        let how = Serve {
+            content_type: "image/png",
+            disposition: Some(&disposition),
+            access: Access::Private,
+            same_object: true,
         };
-        let id = Uuid::nil();
-        let link: url::Url = r2.link(&object_key(id), "image/png", &disposition("a.png", true)).parse().unwrap();
-        assert_eq!(link.host_str(), Some("acct.r2.cloudflarestorage.com"));
-        assert_eq!(link.path(), format!("/files/channel-files/{id}"));
-        let query: Vec<(String, String)> = link.query_pairs().into_owned().collect();
-        let get = |name: &str| query.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
-        assert_eq!(get("response-content-type"), Some("image/png"));
-        assert!(get("response-content-disposition").is_some_and(|value| value.starts_with("inline;")));
-        assert_eq!(get("X-Amz-Expires"), Some(LINK_TTL.as_secs().to_string().as_str()));
-        assert!(get("X-Amz-Signature").is_some());
+        let (link, _) = r2().link(&key, &how, 1_700_000_000);
+        let parsed: url::Url = link.parse().unwrap();
+        assert_eq!(parsed.host_str(), Some("acct.r2.cloudflarestorage.com"));
+        assert_eq!(parsed.path(), format!("/files/boards/{board}/channels/{board}/{board}"));
+        let query = query(&link);
+        assert_eq!(get(&query, "response-content-type"), Some("image/png"));
+        assert!(get(&query, "response-content-disposition").is_some_and(|value| value.starts_with("inline;")));
+        assert_eq!(get(&query, "response-cache-control"), Some("private, max-age=31536000, immutable"));
+        assert_eq!(get(&query, "X-Amz-Expires"), Some("7200"));
+        assert!(get(&query, "X-Amz-Signature").is_some());
+    }
+
+    #[test]
+    fn links_stay_the_same_for_a_while() {
+        let r2 = r2();
+        let private =
+            Serve { content_type: "image/png", disposition: None, access: Access::Private, same_object: true };
+        let hour = 1_700_000_000 - 1_700_000_000 % 3600;
+        let (first, expires) = r2.link("k", &private, hour + 10);
+        let (later, _) = r2.link("k", &private, hour + 3599);
+        let (next, _) = r2.link("k", &private, hour + 3600);
+        assert_eq!(first, later, "the same link all hour");
+        assert_ne!(first, next, "a new one the next");
+        assert_eq!(expires, hour + 2 * 3600);
+        assert_eq!(get(&query(&first), "response-content-disposition"), None);
+
+        let public = Serve { access: Access::Public, ..private };
+        let day = 1_700_000_000 - 1_700_000_000 % 86400;
+        let (link, expires) = r2.link("k", &public, day + 86399);
+        assert_eq!(expires, day + 7 * 86400);
+        assert_eq!(get(&query(&link), "X-Amz-Expires"), Some("604800"));
+        assert!(get(&query(&link), "response-cache-control").is_some_and(|value| value.starts_with("public,")));
+    }
+
+    #[test]
+    fn keys_keep_each_board_under_its_own_prefix() {
+        let (board, doc, user) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let prefix = format!("boards/{board}/");
+        for key in [
+            keys::board_image(board, models::board::BoardImageKind::Icon),
+            keys::picture(board, Uuid::new_v4()),
+            keys::channel_file(board, Uuid::new_v4(), Uuid::new_v4()),
+            keys::latex_file(board, doc),
+            keys::latex_pdf(board, doc),
+        ] {
+            assert!(key.starts_with(&prefix), "{key}");
+        }
+        assert!(keys::avatar(user).starts_with(&format!("users/{user}/")));
+        assert_ne!(keys::latex_pdf(board, doc), keys::latex_pdf(board, doc), "a new key each time");
+    }
+
+    /// Against a real bucket, with the `R2_*` variables set:
+    /// `cargo test -p ant-backend r2_round_trip -- --ignored`.
+    #[tokio::test]
+    #[ignore = "needs R2 credentials"]
+    async fn r2_round_trip() {
+        let db = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
+        let store = FileStore::from_env(db).unwrap();
+        let r2 = store.r2().expect("the R2_* variables are set");
+        let key = format!("_test/{}", Uuid::new_v4());
+        r2.put(&key, "image/png", b"hello".to_vec()).await.unwrap();
+        assert_eq!(r2.get(&key).await.unwrap().as_deref(), Some(&b"hello"[..]));
+
+        // The signed link reads it, answered as we said.
+        let disposition = disposition("a.png", true);
+        let how = Serve {
+            content_type: "image/png",
+            disposition: Some(&disposition),
+            access: Access::Private,
+            same_object: true,
+        };
+        let (link, _) = r2.link(&key, &how, jiff::Timestamp::now().as_second());
+        let response = r2.http.get(&link).send().await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let header = |name: &str| response.headers()[name].to_str().unwrap().to_owned();
+        assert_eq!(header("content-type"), "image/png");
+        assert_eq!(header("content-disposition"), disposition);
+        assert_eq!(header("cache-control"), "private, max-age=31536000, immutable");
+        assert_eq!(response.bytes().await.unwrap().as_ref(), b"hello");
+
+        r2.delete(&key).await.unwrap();
+        assert_eq!(r2.get(&key).await.unwrap(), None);
+        r2.delete(&key).await.unwrap();
     }
 
     #[test]
