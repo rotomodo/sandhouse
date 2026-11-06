@@ -33,6 +33,7 @@ use super::{
     space_dialog::SpaceActions,
     use_board,
 };
+use menu::{CopyDialog, Copying, StudyMenu, Thing, open_study_menu, start_copy};
 use models::{
     board::Permission,
     page::PageSummary,
@@ -43,8 +44,7 @@ use crate::{
     Route,
     cache::{Key, use_cached},
     components::{
-        EmptyState, ErrorLine, LoadError, Loading, NotHere, ago,
-        PageIcon,
+        EmptyState, ErrorLine, LoadError, Loading, Mutation, NotHere, PageIcon, TitleField, ago,
         icon::{self, Icon},
         not_found, use_mutation,
     },
@@ -53,6 +53,7 @@ use crate::{
 
 mod card;
 mod deck;
+mod menu;
 mod progress;
 mod quiz;
 mod quiz_edit;
@@ -93,6 +94,11 @@ pub fn StudySpace(space: Space) -> Element {
     // background (`use_refreshed`), for new decks and progress.
     let loaded = use_cached((board, space_id), |(_, space)| Key::StudySpace(*space), |_| true, load_space)?;
     let loaded = use_refreshed(&loaded, (board, space_id), |_| false, load_space);
+    let refresh = loaded.refresh;
+    // The decks' ⋯: what goes wrong, what's being copied, and what was.
+    let menu = use_mutation();
+    let copying = use_signal(|| None::<Copying>);
+    let mut copied = use_signal(|| None::<String>);
     let notes: Vec<(PageSummary, usize)> = {
         let nav = ctx.nav.read();
         let mine: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == space_id).cloned().collect();
@@ -122,7 +128,7 @@ pub fn StudySpace(space: Space) -> Element {
         Some(Ok(found)) => rsx! {
             div { class: "st-decks",
                 for deck in found.decks.clone() {
-                    DeckCard { key: "{deck.id}", deck }
+                    DeckCard { key: "{deck.id}", deck, menu, copying, on_change: move |_| refresh.refetch() }
                 }
             }
         },
@@ -210,6 +216,10 @@ pub fn StudySpace(space: Space) -> Element {
                 }
             }
             ErrorLine { error: error(), class: "form-error wk-list-error" }
+            ErrorLine { error: menu.error(), class: "form-error wk-list-error" }
+            if let Some(done) = copied() {
+                p { class: "st-hint st-copied", role: "status", "{done}" }
+            }
             if tab() == Tab::Decks {
                 if adding() {
                     NewDeck { space: space_id, on_cancel: move |_| adding.set(false) }
@@ -219,35 +229,85 @@ pub fn StudySpace(space: Space) -> Element {
                 {notes_body}
             }
         }
+        CopyDialog { copying, on_copied: move |done| copied.set(Some(done)) }
     }
 }
 
 /// One deck on its space's page: what it is, how you're getting on, and
-/// ways in.
+/// ways in. Its title, description and counts are one link to the deck;
+/// its ⋯ (`StudyMenu`, also on right-clicking it) renames it in place,
+/// copies its cards to another deck, or moves it to the trash
+/// (`on_change` then loads the list again).
 #[component]
-fn DeckCard(deck: DeckSummary) -> Element {
+fn DeckCard(deck: DeckSummary, menu: Mutation, copying: Signal<Option<Copying>>, on_change: EventHandler<()>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let id = deck.id;
+    let thing = Thing::Deck(id);
+    let mut renaming = use_signal(|| false);
+    let mut title_now = use_signal(|| None::<String>);
+    let title = title_now().unwrap_or_else(|| deck.title.clone());
     let percent = learned_percent(deck.learned, deck.cards);
     let cards = plural(deck.cards, "card");
+    let rename = move |next: Option<String>| {
+        renaming.set(false);
+        let Some(next) = next else { return };
+        let before = title_now.peek().clone();
+        title_now.set(Some(next.clone()));
+        menu.run_with(api::study::rename_deck(board, id, next), move |()| on_change.call(()), move |err| {
+            title_now.set(before.clone());
+            Some(format!("Couldn't rename it: {}", error_text(&err)))
+        });
+    };
+    let about = rsx! {
+        span { class: "st-deck-title",
+            Icon { paths: icon::DECK, size: 18 }
+            if renaming() {
+                TitleField { title: title.clone(), label: "Deck title", max: MAX_DECK_TITLE, class: "dg-title-input st-rename", on_done: rename }
+            } else {
+                span { "{title}" }
+            }
+        }
+        if !deck.description.is_empty() {
+            p { class: "st-deck-desc", "{deck.description}" }
+        }
+        p { class: "st-deck-meta",
+            "{cards}"
+            if deck.cards > 0 {
+                " · "
+                if deck.due > 0 {
+                    span { class: "st-due", "{deck.due} to study" }
+                } else {
+                    "nothing due"
+                }
+            }
+        }
+    };
     rsx! {
-        article { class: "card st-deck",
-            Link { class: "st-deck-title", to: Route::DeckPage { id: board, deck: deck.id },
-                Icon { paths: icon::DECK, size: 18 }
-                span { "{deck.title}" }
+        article {
+            class: "card st-deck item-card",
+            oncontextmenu: move |event| {
+                event.prevent_default();
+                open_study_menu(thing);
+            },
+            // Not a link while renaming, so clicking in the box stays there.
+            if renaming() {
+                div { class: "st-deck-main", {about} }
+            } else {
+                Link { class: "st-deck-main", to: Route::DeckPage { id: board, deck: id }, {about} }
             }
-            if !deck.description.is_empty() {
-                p { class: "st-deck-desc", "{deck.description}" }
-            }
-            p { class: "st-deck-meta",
-                "{cards}"
-                if deck.cards > 0 {
-                    " · "
-                    if deck.due > 0 {
-                        span { class: "st-due", "{deck.due} to study" }
-                    } else {
-                        "nothing due"
-                    }
+            span { class: "page-actions item-card-actions",
+                StudyMenu {
+                    thing,
+                    space: deck.space_id,
+                    title: title.clone(),
+                    menu,
+                    on_rename: move |_| renaming.set(true),
+                    on_copy: {
+                        let title = title.clone();
+                        move |_| start_copy(copying, thing, title.clone())
+                    },
+                    on_trashed: move |_| on_change.call(()),
                 }
             }
             div {
@@ -262,19 +322,19 @@ fn DeckCard(deck: DeckSummary) -> Element {
             }
             div { class: "st-deck-actions",
                 if deck.cards == 0 {
-                    Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: deck.id }, "Add cards" }
+                    Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: id }, "Add cards" }
                 } else if deck.due > 0 {
-                    Link { class: "button button-primary button-small", to: Route::DeckStudy { id: board, deck: deck.id, mode: String::new() },
+                    Link { class: "button button-primary button-small", to: Route::DeckStudy { id: board, deck: id, mode: String::new() },
                         Icon { paths: icon::FLIP, size: 14 }
                         "Study"
                     }
                 } else {
-                    Link { class: "button button-ghost button-small", to: Route::DeckStudy { id: board, deck: deck.id, mode: "all".into() },
+                    Link { class: "button button-ghost button-small", to: Route::DeckStudy { id: board, deck: id, mode: "all".into() },
                         Icon { paths: icon::FLIP, size: 14 }
                         "Study all"
                     }
                 }
-                Link { class: "button button-ghost button-small", to: Route::DeckQuizzes { id: board, deck: deck.id }, "Quizzes" }
+                Link { class: "button button-ghost button-small", to: Route::DeckQuizzes { id: board, deck: id }, "Quizzes" }
             }
         }
     }

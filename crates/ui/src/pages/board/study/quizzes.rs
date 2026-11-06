@@ -1,5 +1,6 @@
-//! `/boards/<id>/decks/<deck>/quizzes`: a deck's saved quizzes, to take,
-//! change or delete, and the ways to add one: writing it here
+//! `/boards/<id>/decks/<deck>/quizzes`: a deck's saved quizzes, to take or
+//! change, and, from each one's ⋯ (or right-clicking it), to rename, copy
+//! to another deck or move to the trash; and the ways to add one: writing it here
 //! (`quiz_edit::QuizEditor`), importing it (pasted text or JSON,
 //! `models::study::parse_quiz`), or making it from the deck's cards. A
 //! note says an assistant can write them too, over MCP (`create_quiz`).
@@ -10,13 +11,15 @@ use uuid::Uuid;
 
 use super::{
     super::{PaneHeader, pages_space::when_edited, use_board},
-    DeckCrumbs, DeckMissing, capitalized, load_deck, plural,
+    DeckCrumbs, DeckMissing, capitalized, load_deck,
+    menu::{CopyDialog, Copying, StudyMenu, Thing, open_study_menu, start_copy},
+    plural,
     quiz_edit::QuizEditor,
 };
 use crate::{
     Route,
     components::{
-        ConfirmAction, EmptyState, ErrorLine, ago,
+        EmptyState, ErrorLine, Mutation, TitleField, ago,
         icon::{self, Icon},
         not_found, use_mutation,
     },
@@ -24,7 +27,7 @@ use crate::{
 };
 use models::{
     board::Permission,
-    study::{Deck, GENERATED_QUIZ_LENGTH, IMPORTED_QUIZ_TITLE, QuizSummary, parse_quiz},
+    study::{Deck, GENERATED_QUIZ_LENGTH, IMPORTED_QUIZ_TITLE, MAX_QUIZ_TITLE, QuizSummary, parse_quiz},
 };
 
 #[component]
@@ -60,7 +63,10 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
     let board_name = ctx.board.read().name.clone();
     let trashed = deck.trashed_at.is_some();
     let can_edit = ctx.can_in(deck.space_id, Permission::Edit) && !trashed;
-    let can_delete = ctx.can_in(deck.space_id, Permission::Delete) && !trashed;
+    // The quizzes' ⋯: what goes wrong, what's being copied, and what was.
+    let menu = use_mutation();
+    let copying = use_signal(|| None::<Copying>);
+    let mut copied = use_signal(|| None::<String>);
     let mut adding = use_signal(|| None::<Adding>);
     let generating = use_mutation();
     let mut length = use_signal(|| GENERATED_QUIZ_LENGTH);
@@ -188,6 +194,10 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                 AssistantNote {}
                 section { class: "st-section",
                     h2 { "Quizzes" }
+                    ErrorLine { error: menu.error(), class: "form-error st-card-error" }
+                    if let Some(done) = copied() {
+                        p { class: "st-hint st-copied", role: "status", "{done}" }
+                    }
                     if quizzes.is_empty() {
                         EmptyState { icon: icon::DECK, title: "No quizzes yet",
                             if can_edit {
@@ -199,13 +209,24 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                     } else {
                         ul { class: "st-quiz-list",
                             for quiz in quizzes {
-                                QuizRow { key: "{quiz.id}", quiz, can_edit, can_delete, on_deleted: move |_| on_change.call(()) }
+                                QuizRow {
+                                    key: "{quiz.id}",
+                                    quiz,
+                                    space: deck.space_id,
+                                    can_edit,
+                                    // Not in a deck in the trash, which can't change.
+                                    has_menu: !trashed,
+                                    menu,
+                                    copying,
+                                    on_change: move |_| on_change.call(()),
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        CopyDialog { copying, on_copied: move |done| copied.set(Some(done)) }
     }
 }
 
@@ -238,22 +259,64 @@ fn AssistantNote() -> Element {
 }
 
 /// One saved quiz in the list: what it is, your last score, and ways in.
+/// Its title and what's under it are one link to take it; its ⋯
+/// (`StudyMenu`, also on right-clicking it) renames it in place, copies
+/// it to another deck or moves it to the trash (`on_change` then loads the
+/// list again).
 #[component]
-fn QuizRow(quiz: QuizSummary, can_edit: bool, can_delete: bool, on_deleted: EventHandler<()>) -> Element {
+fn QuizRow(
+    quiz: QuizSummary,
+    space: Uuid,
+    can_edit: bool,
+    has_menu: bool,
+    menu: Mutation,
+    copying: Signal<Option<Copying>>,
+    on_change: EventHandler<()>,
+) -> Element {
     let ctx = use_board();
     let board = ctx.id();
-    let delete = use_mutation();
     let (deck, id) = (quiz.deck_id, quiz.id);
+    let thing = Thing::Quiz { id, deck };
+    let mut renaming = use_signal(|| false);
+    let mut title_now = use_signal(|| None::<String>);
+    let title = title_now().unwrap_or_else(|| quiz.title.clone());
+    let rename = move |next: Option<String>| {
+        renaming.set(false);
+        let Some(next) = next else { return };
+        let before = title_now.peek().clone();
+        title_now.set(Some(next.clone()));
+        menu.run_with(api::study::rename_quiz(board, id, next), move |()| on_change.call(()), move |err| {
+            title_now.set(before.clone());
+            Some(format!("Couldn't rename it: {}", error_text(&err)))
+        });
+    };
+    let about = rsx! {
+        if renaming() {
+            TitleField { title: title.clone(), label: "Quiz title", max: MAX_QUIZ_TITLE, class: "dg-title-input st-rename", on_done: rename }
+        } else {
+            span { class: "st-quiz-title", "{title}" }
+        }
+        span { class: "st-hint",
+            "{plural(quiz.questions, \"question\")}"
+            if let Some(by) = &quiz.created_by { " · by {by.display_name()}" }
+            " · changed {when_edited(&ago(quiz.updated_at))}"
+            if quiz.taken > 0 { " · taken {plural(quiz.taken, \"time\")}" }
+        }
+    };
     rsx! {
-        li { class: "st-quiz-row",
-            div { class: "st-quiz-main",
-                Link { class: "st-quiz-title", to: Route::QuizPage { id: board, deck, quiz: id }, "{quiz.title}" }
-                p { class: "st-hint",
-                    "{plural(quiz.questions, \"question\")}"
-                    if let Some(by) = &quiz.created_by { " · by {by.display_name()}" }
-                    " · changed {when_edited(&ago(quiz.updated_at))}"
-                    if quiz.taken > 0 { " · taken {plural(quiz.taken, \"time\")}" }
+        li {
+            class: "st-quiz-row",
+            oncontextmenu: move |event| {
+                if has_menu {
+                    event.prevent_default();
+                    open_study_menu(thing);
                 }
+            },
+            // Not a link while renaming, so clicking in the box stays there.
+            if renaming() {
+                div { class: "st-quiz-main", {about} }
+            } else {
+                Link { class: "st-quiz-main", to: Route::QuizPage { id: board, deck, quiz: id }, {about} }
             }
             if let Some((right, out_of)) = quiz.last_score {
                 span { class: "st-pill", title: "Your latest score", "{right}/{out_of}" }
@@ -261,25 +324,27 @@ fn QuizRow(quiz: QuizSummary, can_edit: bool, can_delete: bool, on_deleted: Even
             div { class: "st-quiz-actions",
                 Link { class: "button button-primary button-small", to: Route::QuizPage { id: board, deck, quiz: id }, "Take it" }
                 if can_edit {
-                    Link { class: "wk-icon-button", to: Route::EditQuiz { id: board, deck, quiz: id }, title: "Edit", "aria-label": "Edit {quiz.title}",
+                    Link { class: "wk-icon-button", to: Route::EditQuiz { id: board, deck, quiz: id }, title: "Edit the questions", "aria-label": "Edit {title}",
                         Icon { paths: icon::PENCIL, size: 14 }
                     }
                 }
-                if can_delete {
-                    ConfirmAction {
-                        mutation: delete,
-                        prompt: "Delete this quiz? Scores on it stay.",
-                        label: "Delete",
-                        cancel: "Keep",
-                        trigger_class: "wk-icon-button wk-delete",
-                        title: "Delete",
-                        aria_label: "Delete {quiz.title}",
-                        on_confirm: move |_| delete.run_as("delete it", api::study::delete_quiz(board, id), move |()| on_deleted.call(())),
-                        Icon { paths: icon::TRASH, size: 14 }
+                if has_menu {
+                    span { class: "page-actions",
+                        StudyMenu {
+                            thing,
+                            space,
+                            title: title.clone(),
+                            menu,
+                            on_rename: move |_| renaming.set(true),
+                            on_copy: {
+                                let title = title.clone();
+                                move |_| start_copy(copying, thing, title.clone())
+                            },
+                            on_trashed: move |_| on_change.call(()),
+                        }
                     }
                 }
             }
-            ErrorLine { error: delete.error(), class: "form-error st-card-error" }
         }
     }
 }

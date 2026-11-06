@@ -4,6 +4,8 @@ A study space holds flash card decks to learn from together, with notes beside t
 
 Click **New deck**, give it a **Title** (like "Cell biology" or "Chapter 3") and, if you like, **What it covers**. Click **New note** to write a note instead. Notes are pages; see [[Pages and wikis]].
 
+Click anywhere on a deck's title or description to open it. Its **⋯** (or right-click the deck) can **Rename** it, **Copy to another deck** (its cards are added to the end of the deck you pick, as copies) or **Move to trash**.
+
 ## Add cards
 
 Each card has a **Front** and a **Back**, written like a page, so lists, code and equations (`$…$`) all work. Each side can also have a **Picture** you upload, or a **Drawing** you sketch with **Draw on this side**.
@@ -30,6 +32,8 @@ SandHouse spaces out your reviews. Cards move up through five boxes as you get t
 - **Write a quiz**: give it a title, then write each question with its choices and pick the right one. A question with only one choice has its answer typed. Add an explanation to show once it's answered.
 - **Import a quiz**: paste one question a paragraph, with the right choice marked by a `*` or an `Answer:` line, or paste JSON.
 - **Make one from the cards**: each card's front, with its back among other cards' backs. Needs at least two cards with different text on the back.
+
+Each quiz's **⋯** (or right-click it) can **Rename** it, **Copy to another deck**, or **Move to trash**, where it can be put back from the board's trash.
 
 While taking a quiz, press 1 to 4 to pick a choice, or **Type the answer instead**. **Quick quiz** asks up to 10 questions from the cards you know least, made fresh each time. Quiz scores are shared with the board.
 

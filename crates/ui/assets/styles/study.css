@@ -17,7 +17,12 @@
 .st-deck-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.9375rem; font-weight: 600; color: var(--text); }
 .st-deck-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-deck-title .icon { flex: none; color: var(--muted); }
-.st-deck-title:hover span { text-decoration: underline; }
+.st-deck-main:hover .st-deck-title span { text-decoration: underline; }
+/* The title, description and counts: one link to the deck, a big target.
+   Room on the right for the ⋯ (item-card-actions). */
+.st-deck-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-right: 32px; color: inherit; text-decoration: none; }
+.st-deck-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--radius-sm); }
+.st-rename { width: 100%; }
 .st-deck-desc {
   margin: 0;
   font-size: 0.8125rem;
@@ -399,10 +404,41 @@ button.st-way:hover { border-color: var(--accent); }
 .st-quiz-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 14px; }
 .st-quiz-row + .st-quiz-row { border-top: 1px solid var(--border); }
 .st-quiz-main { flex: 1; min-width: 0; }
-.st-quiz-title { font-weight: 600; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
-.st-quiz-title:hover { text-decoration: underline; }
+.st-quiz-title { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 .st-quiz-actions { display: flex; align-items: center; gap: 4px; }
 .st-quiz-row .st-card-error { flex-basis: 100%; }
+
+/* The title and what's under it are one link, to take it. */
+a.st-quiz-main, div.st-quiz-main { display: flex; flex-direction: column; gap: 2px; color: inherit; text-decoration: none; }
+a.st-quiz-main:hover .st-quiz-title { text-decoration: underline; }
+.st-quiz-row:is(:hover, :focus-within) .page-actions { opacity: 1; }
+.st-copied { margin: 0 0 8px; color: var(--ok); }
+
+/* Copying to another deck: the board's decks, by space. */
+.st-copy-dialog { width: min(440px, calc(100vw - 32px)); }
+.st-copy-dialog > .st-hint { margin-bottom: 10px; }
+.st-copy-filter { width: 100%; margin-bottom: 8px; }
+.st-copy-list { max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.st-copy-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+}
+.st-copy-choice:hover, .st-copy-choice:focus-visible { background: var(--layer-hover); }
+.st-copy-choice .icon { flex: none; color: var(--muted); }
+.st-copy-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-copy-space { flex: none; font-size: 0.75rem; color: var(--muted); }
+.st-copy-quiet { padding: 8px; font-size: 0.8125rem; color: var(--muted); }
 
 /* Writing one. */
 .st-questions { display: flex; flex-direction: column; gap: 12px; margin: 8px 0 4px; list-style: none; }
