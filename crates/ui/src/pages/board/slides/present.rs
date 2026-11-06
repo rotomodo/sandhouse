@@ -278,7 +278,65 @@ fn Stage(board: Uuid, presentation: Presentation, mode: Mode, start: Option<Uuid
 }
 
 /// Keeps this window on the same slide as the presentation's others (the
+/// presenter view and the room's): through a `BroadcastChannel` in the
+/// browser, and in the desktop app, whose windows are web views of their
+/// own, through `apps::SLIDES`.
+#[cfg(feature = "native")]
+fn use_window_sync(show: Show, on: bool) {
+    // The slide another window last sent, so it isn't sent straight back.
+    let mut heard = use_signal(|| None::<Uuid>);
+    // Which window this is, to skip its own.
+    let me = use_hook(rand::random::<u64>);
+    let presentation = show.presentation;
+    use_future(move || async move {
+        if !on {
+            return;
+        }
+        let mut slides = apps::SLIDES.subscribe();
+        loop {
+            match slides.recv().await {
+                Ok(apps::Moved { presentation: of, slide, from }) if of == presentation && from != me => {
+                    heard.set(Some(slide));
+                    show.go_to(slide);
+                }
+                Ok(_) | Err(apps::RecvError::Lagged(_)) => {}
+                Err(apps::RecvError::Closed) => return,
+            }
+        }
+    });
+    use_effect(move || {
+        let Some(slide) = (show.current)() else { return };
+        if !on || *heard.peek() == Some(slide) {
+            return;
+        }
+        // Nobody listening is fine.
+        let _ = apps::SLIDES.send(apps::Moved { presentation, slide, from: me });
+    });
+}
+
+/// Moves between the app's windows (`use_window_sync`).
+#[cfg(feature = "native")]
+mod apps {
+    use std::sync::LazyLock;
+
+    pub use tokio::sync::broadcast::error::RecvError;
+    use tokio::sync::broadcast::{self, Sender};
+    use uuid::Uuid;
+
+    #[derive(Clone, Copy)]
+    pub struct Moved {
+        pub presentation: Uuid,
+        pub slide: Uuid,
+        /// The window that moved.
+        pub from: u64,
+    }
+
+    pub static SLIDES: LazyLock<Sender<Moved>> = LazyLock::new(|| broadcast::channel(16).0);
+}
+
+/// Keeps this window on the same slide as the presentation's others (the
 /// presenter view and the room's), through a `BroadcastChannel`.
+#[cfg(not(feature = "native"))]
 fn use_window_sync(show: Show, on: bool) {
     // The slide another window last sent, so it isn't sent straight back.
     let mut heard = use_signal(|| None::<Uuid>);
@@ -345,15 +403,16 @@ fn Controls(show: Show, mode: Mode, live: Coroutine<LiveCmd>, live_status: Signa
         span { class: "sl-control-gap" }
         if mode == Mode::Audience {
             LiveButton { live, status: live_status }
-            button { class: "sl-control", r#type: "button", title: "Your notes, the next slide and a timer, in another window",
-                onclick: move |event| {
-                    event.stop_propagation();
-                    let path = presenter.to_string();
-                    let name = format!("sl-presenter-{}", show.presentation);
-                    document::eval(&format!("window.open({path:?}, {name:?}, 'popup,width=1200,height=760');"));
-                },
-                Icon { paths: icon::NOTES, size: 18 }
-                span { class: "sl-control-label", "Presenter view" }
+            // Not on a phone or tablet, which has the one window.
+            if !cfg!(all(feature = "native", not(feature = "desktop"))) {
+                button { class: "sl-control", r#type: "button", title: "Your notes, the next slide and a timer, in another window",
+                    onclick: move |event| {
+                        event.stop_propagation();
+                        open_presenter(presenter.clone(), show.presentation);
+                    },
+                    Icon { paths: icon::NOTES, size: 18 }
+                    span { class: "sl-control-label", "Presenter view" }
+                }
             }
         }
         button { class: "sl-control", r#type: "button",
@@ -373,6 +432,21 @@ fn Controls(show: Show, mode: Mode, live: Coroutine<LiveCmd>, live_status: Signa
             onclick: move |event: MouseEvent| event.stop_propagation(),
             Icon { paths: icon::CLOSE, size: 18 }
         }
+    }
+}
+
+/// The presenter view in a window of its own, named for the presentation
+/// so a second click brings it back rather than opening another. The
+/// desktop app makes the window itself (`native::window::open_window`):
+/// its web views don't open any.
+fn open_presenter(presenter: Route, presentation: Uuid) {
+    let name = format!("sl-presenter-{presentation}");
+    #[cfg(feature = "desktop")]
+    crate::native::window::open_window(name, presenter, 1200.0, 760.0);
+    #[cfg(not(feature = "desktop"))]
+    {
+        let path = presenter.to_string();
+        document::eval(&format!("window.open({path:?}, {name:?}, 'popup,width=1200,height=760');"));
     }
 }
 

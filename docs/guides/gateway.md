@@ -17,8 +17,10 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
 ```
 
 - **Topics** (`models::gateway::Topic`) name what a page shows: a channel's
-  messages, who's typing in it (`ChannelTyping`, kept apart so typing
-  doesn't refetch the messages), a conversation, a board's side panel (`BoardNav`), a space's
+  messages (a direct chat is a channel too), who's typing in it
+  (`ChannelTyping`, kept apart so typing doesn't refetch the messages), a
+  conversation (`Conversation`, a direct chat as apps from before direct
+  chats were channels listen for it), a board's side panel (`BoardNav`), a space's
   contents (work items, app data, a LaTeX space's documents), a user's
   badges (`Inbox`), a page's edits (`Page`), and a LaTeX document's edits,
   files and compiles (`Latex`).

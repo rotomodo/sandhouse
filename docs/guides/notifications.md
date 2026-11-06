@@ -49,10 +49,10 @@ Triggers fill `push_notices`, one row per person to tell, as messages,
 notices and friend requests are written (`migrations/*_push.sql`), so no
 code path that makes one can forget:
 
-- A message: every member of the conversation but its sender, unless
-  they declined it as a request.
 - A channel message: every member of the board who sees the channel, but
-  its author, whose level there is All.
+  its author, whose level there is All. A direct message is a message in a
+  direct chat (a channel on no board, `db::direct`): the other person,
+  unless they declined it as a request or muted the chat.
 - A channel @mention: whoever's mentioned, if their level there is Only
   @mentions (in a thread, if it's above Nothing).
 - A reply in a thread: everyone in the thread but its author, if their
@@ -61,9 +61,10 @@ code path that makes one can forget:
 - A friend request: the person asked.
 
 `backend::push::render` says each one the same way everywhere: a title
-(the sender, the board's name, "Friend request"), a one-line body (the
-message, cut at 180 characters, or what happened), the page it's about
-(`/messages/<id>`, `/boards/<id>/items/<n>`, `/boards/<id>/c/<channel>`,
+(the sender, "Message request from …", the board's name, "Friend
+request"), a one-line body (the message, cut at 180 characters, "sent a
+file", or what happened), the page it's about (`/messages/<id>` for a
+direct chat, a reply in one included, `/boards/<id>/items/<n>`, `/boards/<id>/c/<channel>`,
 `/boards/<id>/c/<channel>/t/<thread>` for a reply…)
 and what to group it under. A row read before it's sent (the conversation
 or channel opened, the inbox opened, the friend request answered) isn't

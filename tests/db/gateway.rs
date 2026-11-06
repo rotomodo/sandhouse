@@ -44,7 +44,11 @@ async fn a_channel_message_reaches_the_channel_and_its_boards_nav(pool: PgPool) 
     let mut listener = listen(&pool).await;
 
     let message = channels::send(&pool, general, maya.id, "Level 3 is done", &[]).await.unwrap().unwrap();
-    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Channel(general), Topic::BoardNav(board)]));
+    // Sending reads the channel for its author, which her inbox shows.
+    assert_eq!(
+        heard(&mut listener).await,
+        HashSet::from([Topic::Channel(general), Topic::BoardNav(board), Topic::Inbox(maya.id)])
+    );
 
     assert!(channels::delete_message(&pool, general, message.id, maya.id).await.unwrap());
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Channel(general), Topic::BoardNav(board)]));

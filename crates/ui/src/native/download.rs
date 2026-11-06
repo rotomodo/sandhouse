@@ -253,7 +253,7 @@ fn file_name_in(header: &str) -> Option<String> {
 }
 
 /// `%xx`s as bytes, read as UTF-8.
-fn percent_decode(text: &str) -> Option<String> {
+pub(super) fn percent_decode(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

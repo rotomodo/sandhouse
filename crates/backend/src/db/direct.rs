@@ -130,7 +130,7 @@ impl Standing {
     /// (the sender their one message, which they may edit or take back;
     /// the other a reply, which accepts it) and read.
     pub fn is_request(&self) -> bool {
-        !self.friends && !(self.accepted && self.other_accepted)
+        !(self.friends || (self.accepted && self.other_accepted))
     }
 
     /// This member's own request, waiting: they can't send more until the

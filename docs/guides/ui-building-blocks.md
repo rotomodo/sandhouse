@@ -97,10 +97,10 @@ Which topic (`models::gateway::Topic`):
 | Showing | Topic |
 |---|---|
 | A text channel's messages | `Channel(channel id)` |
-| A direct message thread | `Conversation(conversation id)` |
+| A direct chat's messages (it's a channel too) | `Channel(chat id)`; `Conversation(chat id)` is announced as well, for apps from before |
 | The board's side panel: channels, spaces, unread, who's in voice | `BoardNav(board id)` |
 | A space's contents: work items, an app's data | `Space(space id)` |
-| Your badge counts, or your list of conversations | `Inbox(your user id)` |
+| Your badge counts, or your list of direct chats | `Inbox(your user id)` |
 
 Something none of them covers needs a new topic, and the server to publish
 it, before its page can stop polling.

@@ -74,6 +74,7 @@ pub mod chrome;
 #[cfg(any(feature = "desktop", target_os = "ios"))]
 pub mod browser_sign_in;
 pub mod download;
+pub mod links;
 #[cfg(target_os = "ios")]
 pub mod haptics;
 #[cfg(target_os = "ios")]
@@ -92,6 +93,15 @@ pub mod webview;
 pub mod window;
 
 pub use gate::Gate;
+
+/// Whether this is a window the app opened for one of its pages
+/// (`window::open_window`) rather than its own. Never on iOS.
+pub fn in_second_window() -> bool {
+    #[cfg(feature = "desktop")]
+    return window::in_second_window();
+    #[cfg(not(feature = "desktop"))]
+    false
+}
 
 /// The session cookie's name (`backend::auth::session::SESSION_COOKIE`,
 /// which only the server build has).

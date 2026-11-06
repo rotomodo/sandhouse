@@ -13,13 +13,25 @@
 //! On the Mac, closing the window (its button, Cmd+W) hides it and the app
 //! keeps running, as Mac apps do, so notifications still come; clicking
 //! the Dock icon brings it back, and Cmd+Q quits. Elsewhere closing quits.
+//!
+//! A page can open another of the app's pages in a window of its own
+//! (`open_window`: the slides' presenter view), where a browser would use
+//! `window.open`, which the web views don't do. That window is the app
+//! again, on that page, but leaves what's the main window's to it
+//! (`in_second_window`): its place, the version check, notifications.
 
-use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    path::PathBuf,
+    rc::{Rc, Weak},
+    time::Duration,
+};
 
 #[cfg(target_os = "macos")]
 use dioxus::desktop::WindowCloseBehaviour;
 use dioxus::desktop::{
-    Config, LogicalSize, WindowBuilder, WindowEvent,
+    Config, DesktopService, LogicalSize, WindowBuilder, WindowEvent,
     tao::{
         dpi::{PhysicalPosition, PhysicalSize},
         event::Event,
@@ -27,8 +39,11 @@ use dioxus::desktop::{
     },
     use_wry_event_handler, window,
 };
+use dioxus::history::{History, MemoryHistory};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
+
+use crate::Route;
 
 /// Where and how big the window was, in the screen's own pixels. When it's
 /// maximized, the size and place are from before, so un-maximizing after
@@ -51,8 +66,22 @@ pub fn config() -> Config {
         .with_min_inner_size(LogicalSize::new(360.0, 480.0));
     #[cfg(target_os = "linux")]
     let window = window.with_decorations(false);
-    // The page's color from last time, so the window doesn't flash white
-    // before it's drawn (`native::webview`).
+    let config = common(window);
+    #[cfg(not(target_os = "macos"))]
+    let config = config.with_menu(None::<dioxus::desktop::muda::Menu>);
+    #[cfg(target_os = "macos")]
+    let config = config.with_close_behaviour(WindowCloseBehaviour::WindowHides);
+    config.with_on_window(|window, _| {
+        restore(&window);
+        #[cfg(target_os = "linux")]
+        super::chrome::read_layout(&window);
+    })
+}
+
+/// What every window of the app gets: the page's color from last time, so
+/// it doesn't flash white before it's drawn (`native::webview`), the drop
+/// handling and the navigation guard.
+fn common(window: WindowBuilder) -> Config {
     let background = super::webview::background();
     let window = match background {
         Some(color) => window.with_background_color(color),
@@ -63,10 +92,6 @@ pub fn config() -> Config {
         Some(color) => config.with_background_color(color),
         None => config,
     };
-    #[cfg(not(target_os = "macos"))]
-    let config = config.with_menu(None::<dioxus::desktop::muda::Menu>);
-    #[cfg(target_os = "macos")]
-    let config = config.with_close_behaviour(WindowCloseBehaviour::WindowHides);
     // On Windows, wry's drop handler replaces the web view's own, which
     // stops the page's drag and drop (cards, the page tree, spaces). Off,
     // the page reads dropped files itself (`native::webview::dropped_files`).
@@ -75,12 +100,80 @@ pub fn config() -> Config {
     // Dioxus lets through what isn't the app or a web link. A file dropped
     // on the page would open in its place with no way back (the page
     // stops that too, in `native::webview`); nothing else uses `file:`.
-    let config = config.with_navigation_handler(|url| !url.starts_with("file:"));
-    config.with_on_window(|window, _| {
-        restore(&window);
-        #[cfg(target_os = "linux")]
-        super::chrome::read_layout(&window);
-    })
+    config.with_navigation_handler(|url| !url.starts_with("file:"))
+}
+
+/// Marks the app in a window `open_window` made.
+#[derive(Clone, Copy)]
+struct SecondWindow;
+
+/// Whether this is a window `open_window` made, rather than the app's own.
+/// The same for as long as the window's open, so it may decide which hooks
+/// run.
+pub fn in_second_window() -> bool {
+    try_consume_context::<SecondWindow>().is_some()
+}
+
+thread_local! {
+    /// The windows `open_window` made, by name, while they're open.
+    static OPENED: RefCell<HashMap<String, Weak<DesktopService>>> = RefCell::new(HashMap::new());
+}
+
+/// Opens `route` in a window of its own, `width` by `height`: the app
+/// again, on that page. `name` says which window, as `window.open`'s does:
+/// while one of that name is open, it's brought forward instead.
+pub(crate) fn open_window(name: String, route: Route, width: f64, height: f64) {
+    let open = OPENED.with(|opened| opened.borrow().get(&name).and_then(Weak::upgrade));
+    if let Some(open) = open {
+        open.window.set_visible(true);
+        open.window.set_minimized(false);
+        open.window.set_focus();
+        return;
+    }
+    let dom = VirtualDom::new_with_props(SecondWindowApp, SecondWindowAppProps { path: route.to_string() });
+    // With its own title bar everywhere (on Linux, the GTK one): the app's
+    // window buttons are the main window's.
+    let window = WindowBuilder::new()
+        .with_title("SandHouse")
+        .with_inner_size(LogicalSize::new(width, height))
+        .with_min_inner_size(LogicalSize::new(360.0, 320.0));
+    // No menu of its own; on the Mac, the app's stays in the menu bar.
+    let config = common(window).with_menu(None::<dioxus::desktop::muda::Menu>);
+    let pending = dioxus::desktop::window().new_window(dom, config);
+    spawn(async move {
+        let opened = pending.resolve().await;
+        OPENED.with(|windows| {
+            let mut windows = windows.borrow_mut();
+            windows.retain(|_, window| window.strong_count() > 0);
+            windows.insert(name, Rc::downgrade(&opened));
+        });
+    });
+}
+
+/// Closes the windows `open_window` made, with the main window they belong
+/// to: left open, the app would run on without it, and launching it again
+/// would find nothing to bring forward (`native::instance`). Not on the
+/// Mac, where closing the main window only hides it.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn close_others() {
+    let open: Vec<_> =
+        OPENED.with(|opened| opened.borrow_mut().drain().filter_map(|(_, window)| window.upgrade()).collect());
+    for window in open {
+        window.close();
+    }
+}
+
+/// The app in a window of `open_window`'s, starting on `path`.
+#[component]
+fn SecondWindowApp(path: String) -> Element {
+    use_hook(|| {
+        provide_context(SecondWindow);
+        let history: Rc<dyn History> = Rc::new(MemoryHistory::with_initial_path(path));
+        provide_context(history);
+    });
+    rsx! {
+        crate::App {}
+    }
 }
 
 /// Runs as the window is made, before it's shown (on Linux, just after).
@@ -135,7 +228,13 @@ pub fn use_remember_window() {
                     memory.latest = Some(now);
                 }
             }
-            WindowEvent::CloseRequested | WindowEvent::Destroyed => memory.flush(),
+            WindowEvent::CloseRequested => {
+                memory.flush();
+                // On the Mac the window only hides, and its others stay.
+                #[cfg(not(target_os = "macos"))]
+                close_others();
+            }
+            WindowEvent::Destroyed => memory.flush(),
             _ => {}
         }
     });

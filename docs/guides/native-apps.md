@@ -415,8 +415,10 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   (`form[aria-busy]` in `native.css`). A new form that posts to the
   server should use `PostForm` too.
 - **`/api/...` URLs in the page** (avatars, post, card and board images,
-  link icons) would resolve inside the app bundle. `use_api_proxy` fetches
-  them from the server, signed in.
+  link icons, the LaTeX PDF pane and its pictures) would resolve inside
+  the app bundle. `use_api_proxy` fetches them from the server, signed
+  in. So the page asks for a path (`/api/...`), never the server's full
+  address, which the web view would fetch without the session.
 - **After signing in or out**, everything under `ui::Session` is rebuilt,
   so every page loads again as the new user.
 - **Downloads** (`components::download`, `native::download`): the web
@@ -491,7 +493,23 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   and so does a new version of the app. See
   [UI building blocks](ui-building-blocks.md#showing-what-was-loaded-before).
 - **Links out of the app** (`http(s)`, `mailto:`) open in the system's
-  browser: Dioxus does that itself.
+  browser: Dioxus does that itself. It does the same with links to the
+  app's own paths, which the browser can't open, so `links::ServerLinks`
+  takes those first: a plain link (rendered Markdown, or any `a` Dioxus
+  made without a click handler) to a page goes through the router, and
+  one to `/api/...` (or the same on the server's address) is downloaded,
+  with any error in the corner. Links to the rest of the website still
+  open in the browser (`WebsiteLink`).
+- **Other windows** (desktop, `window::open_window`): where the website
+  uses `window.open` (the slides' presenter view), which the web views
+  don't do, the app opens a window of its own: the app again, on that
+  page, named so a second click brings it forward. It leaves the main
+  window's jobs to it (`in_second_window`): remembering its place, the
+  version check, being the one copy, the Linux window buttons and
+  notifications. On Windows and Linux they close with the main window
+  (`close_others`), or the app would run on without it. Its windows can't share a `BroadcastChannel`, so the
+  presenter view and the room's keep to the same slide through Rust
+  (`slides::present`). iOS has no presenter view.
 - **No menu in the window** (Windows, Linux): Dioxus's default Window and
   Edit menu is turned off (`window::config`); the web view handles copy,
   paste and undo itself. The Mac keeps it, as the system's menu bar (Quit,

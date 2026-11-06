@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE channel_members m SET declined_at = now()\n         FROM board_channels c\n         WHERE c.id = m.channel_id AND c.board_id IS NULL\n           AND m.channel_id = $1 AND m.user_id = $2 AND m.accepted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2d0f7731e8a42ab32e0908b595a007396fcff8d32dfbbadcfa910bce59613686"
+}

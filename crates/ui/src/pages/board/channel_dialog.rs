@@ -49,8 +49,8 @@ pub(super) fn open(ctx: BoardCtx, what: PeopleFor) {
 /// Where a channel or chat opens.
 pub(super) fn channel_route(channel: &Channel) -> Route {
     match channel.kind {
-        ChannelKind::Text => Route::TextChannel { id: super::board_of(&channel), channel: channel.id },
-        ChannelKind::Voice => Route::VoiceChannel { id: super::board_of(&channel), channel: channel.id },
+        ChannelKind::Text => Route::TextChannel { id: super::board_of(channel), channel: channel.id },
+        ChannelKind::Voice => Route::VoiceChannel { id: super::board_of(channel), channel: channel.id },
     }
 }
 

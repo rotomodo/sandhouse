@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO channel_mentions (message_id, user_id)\n         SELECT $1, u.id FROM users u\n         WHERE lower(u.username) = ANY($3) AND u.id <> $4 AND chat_sees($2, u.id)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TextArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a0c04952f7d493d67f8319f59f200748f33d9f351cccccc1ad5dedc5c157a24"
+}

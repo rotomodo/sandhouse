@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.thread_id,\n                  EXISTS (SELECT 1 FROM channel_messages r WHERE r.thread_id = m.id) AS \"has_replies!\"\n           FROM channel_messages m\n           WHERE m.channel_id = $1 AND m.id = $2 AND m.author_id = $3 AND m.deleted_at IS NULL\n           FOR UPDATE",
+  "query": "SELECT m.thread_id,\n                  EXISTS (SELECT 1 FROM channel_messages r WHERE r.thread_id = m.id) AS \"has_replies!\"\n           FROM channel_messages m\n           WHERE m.id = $1 AND m.deleted_at IS NULL\n             AND ($2::uuid IS NULL OR (m.channel_id = $2 AND m.author_id = $3))\n           FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -26,5 +26,5 @@
       null
     ]
   },
-  "hash": "7de884e75294c31c6892b0ab5eefca8f518c850a19da60b1f7a1ed97631b6d02"
+  "hash": "f37b9631f587f4c24ea968a6d048a2019d5a8dab7e91771b5dec8163a352af97"
 }

@@ -570,20 +570,34 @@ fn use_page_lang() {
 fn Session() -> Element {
     #[cfg(feature = "native")]
     {
+        // A window of the app's own making (the presenter view's) leaves
+        // the main window's jobs to it: its place, being the one copy, the
+        // version check, the window buttons. The same for the window's
+        // whole life, so the hooks below don't change between renders.
+        let second = native::in_second_window();
         native::use_api_proxy();
         #[cfg(feature = "desktop")]
-        native::window::use_remember_window();
-        #[cfg(feature = "desktop")]
-        native::webview::use_desktop_page();
-        #[cfg(feature = "desktop")]
-        native::instance::use_handoff();
-        let epoch = native::use_session_epoch_provider();
-        rsx! {
-            native::Gate {
-                {keyed(rsx! { Themed { key: "{epoch}", Router::<Route> {} } })}
+        {
+            if !second {
+                native::window::use_remember_window();
+                native::instance::use_handoff();
             }
-            // Over every screen, the gate's too.
-            {window_controls()}
+            native::webview::use_desktop_page();
+        }
+        let epoch = native::use_session_epoch_provider();
+        let app = keyed(rsx! { Themed { key: "{epoch}", Router::<Route> {} } });
+        rsx! {
+            if second {
+                {app}
+            } else {
+                native::Gate { {app} }
+            }
+            // Links in what people wrote, and over every screen, the
+            // gate's too, the window buttons.
+            native::links::ServerLinks {}
+            if !second {
+                {window_controls()}
+            }
         }
     }
     #[cfg(not(feature = "native"))]

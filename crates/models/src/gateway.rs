@@ -22,7 +22,8 @@ pub enum Topic {
     Channel(Uuid),
     /// Who's typing in a text channel (`api::channels::channel_typing`).
     ChannelTyping(Uuid),
-    /// A direct message conversation's messages.
+    /// A direct chat's messages, as apps from before direct chats were
+    /// channels listen for them (`Channel` of the same id says the same).
     Conversation(Uuid),
     /// A board's side panel: its channels and spaces, their unread markers,
     /// and who's in voice.

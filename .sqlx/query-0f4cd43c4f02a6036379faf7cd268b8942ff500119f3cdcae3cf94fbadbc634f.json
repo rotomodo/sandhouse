@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT mm.message_id, c.board_id, b.name AS board_name, c.id AS channel_id, c.name AS channel_name,\n                  c.is_chat, a.id AS author_id, a.username, a.avatar_url, m.body, m.created_at,\n                  m.thread_id, mm.kind = 'reply' AS \"reply!\",\n                  COALESCE(CASE WHEN m.thread_id IS NULL THEN r.read_at ELSE tr.read_at END >= m.created_at, false)\n                      AS \"read!\"\n           FROM channel_mentions mm\n           JOIN channel_messages m ON m.id = mm.message_id\n           JOIN users a ON a.id = m.author_id\n           JOIN board_channels c ON c.id = m.channel_id\n           JOIN boards b ON b.id = c.board_id\n           JOIN board_members bm ON bm.board_id = c.board_id AND bm.user_id = mm.user_id AND bm.joined_at IS NOT NULL\n           LEFT JOIN channel_reads r ON r.channel_id = c.id AND r.user_id = mm.user_id\n           LEFT JOIN thread_reads tr ON tr.thread_id = m.thread_id AND tr.user_id = mm.user_id\n           WHERE mm.user_id = $1 AND mm.created_at > now() - make_interval(days => $2)\n             AND channel_visible(c.id, c.members_only, mm.user_id)\n             AND chat_notify_level(mm.user_id, c.id) <> 'nothing'\n           ORDER BY mm.created_at DESC, mm.message_id\n           LIMIT $3",
+  "query": "SELECT mm.message_id, b.id AS board_id, b.name AS board_name, c.id AS channel_id, c.name AS channel_name,\n                  c.is_chat, a.id AS author_id, a.username, a.avatar_url, m.body, m.created_at,\n                  m.thread_id, mm.kind = 'reply' AS \"reply!\",\n                  COALESCE(CASE WHEN m.thread_id IS NULL THEN r.read_at ELSE tr.read_at END >= m.created_at, false)\n                      AS \"read!\"\n           FROM channel_mentions mm\n           JOIN channel_messages m ON m.id = mm.message_id\n           JOIN users a ON a.id = m.author_id\n           JOIN board_channels c ON c.id = m.channel_id\n           JOIN boards b ON b.id = c.board_id\n           JOIN board_members bm ON bm.board_id = c.board_id AND bm.user_id = mm.user_id AND bm.joined_at IS NOT NULL\n           LEFT JOIN channel_reads r ON r.channel_id = c.id AND r.user_id = mm.user_id\n           LEFT JOIN thread_reads tr ON tr.thread_id = m.thread_id AND tr.user_id = mm.user_id\n           WHERE mm.user_id = $1 AND mm.created_at > now() - make_interval(days => $2)\n             AND channel_visible(c.id, c.members_only, mm.user_id)\n             AND chat_notify_level(mm.user_id, c.id) <> 'nothing'\n           ORDER BY mm.created_at DESC, mm.message_id\n           LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -98,5 +98,5 @@
       null
     ]
   },
-  "hash": "d2ee5522116502ff8e885c88dddd6d48e3fc4a1ea7a12a6f983ad469b0b7f5c7"
+  "hash": "0f4cd43c4f02a6036379faf7cd268b8942ff500119f3cdcae3cf94fbadbc634f"
 }

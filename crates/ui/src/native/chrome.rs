@@ -140,6 +140,7 @@ fn WindowButton(button: Button, maximized: bool) -> Element {
             Button::Close => {
                 // Closing from here skips the close event that would save it.
                 super::window::save_now();
+                super::window::close_others();
                 desktop.close();
             }
         }

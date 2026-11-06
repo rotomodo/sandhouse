@@ -53,11 +53,14 @@ UPDATE users SET is_superuser = false, email_verified = false
 
 Each report keeps the reported text as it was (`reports.excerpt`), so what
 was reported can still be judged after the author edits or deletes it.
+A reported message is any chat's (a direct chat's, or a board channel's
+that the reporter sees); removing it empties it as its author deleting it
+would (`db::channels::remove`), so a thread under it stays.
 
 ## What blocking does
 
 `db::blocks` is the single source. A block works both ways for anything that
-reaches the other person: messages (new and existing conversations), friend
+reaches the other person: messages (new and existing direct chats), friend
 requests, comments, responses to posts and asking to join their boards; and
 for seeing each other's posts, comments and profile suggestions. A blocked
 person opening the blocker's profile gets "nobody here". Only the blocker can

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id FROM conversations c\n         JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = $1\n         WHERE c.direct_key = $2",
+  "query": "SELECT c.id FROM board_channels c\n         JOIN channel_members m ON m.channel_id = c.id AND m.user_id = $1\n         WHERE c.direct_key = $2",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       false
     ]
   },
-  "hash": "3540c007d4a272903d161afd81eef0806f80f9a5e90ecaab3b564d74e6f4465e"
+  "hash": "34d96e45c722f5659b21e4fc89e21a6df7ccc9a359b832074765365d63ceeb0a"
 }

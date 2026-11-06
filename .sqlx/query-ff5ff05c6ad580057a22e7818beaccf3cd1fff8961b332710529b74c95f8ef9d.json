@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE channel_members m SET accepted_at = COALESCE(m.accepted_at, now()), declined_at = NULL\n         FROM board_channels c\n         WHERE c.id = m.channel_id AND c.board_id IS NULL AND m.channel_id = $1 AND m.user_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ff5ff05c6ad580057a22e7818beaccf3cd1fff8961b332710529b74c95f8ef9d"
+}

@@ -75,6 +75,12 @@ pub fn set_badge(count: i64) {
 /// new), and goes where a clicked one says. Rendered by the shell, once.
 #[component]
 pub fn Notifications(me: Uuid) -> Element {
+    // The main window's job: a second one (the presenter view's) would show
+    // each one twice. The same for the window's life, so the hooks below
+    // don't change between renders.
+    if super::in_second_window() {
+        return rsx! {};
+    }
     let route = use_route::<Route>();
     use_effect(use_reactive!(|route| {
         *SHOWING.lock().unwrap() = route.to_string();

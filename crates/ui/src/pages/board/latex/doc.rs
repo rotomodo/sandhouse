@@ -122,25 +122,17 @@ enum FromJs {
     Failed { message: String },
 }
 
-/// An address on the server, for the web view to fetch: the site's own
-/// in the browser, the server's in the apps.
-fn on_server(path: String) -> String {
-    #[cfg(feature = "native")]
-    return format!("{}{path}", crate::native::server_url());
-    #[cfg(not(feature = "native"))]
-    path
-}
-
+/// The built PDF, for the PDF pane (pdf.js fetches it). A path on the
+/// server, which in the apps the web view gets through the signed-in proxy
+/// (`native::use_api_proxy`), as it does pictures: the server's full
+/// address would go without the session.
 fn pdf_url(board: Uuid, doc: Uuid, built_at: DateTime<Utc>) -> String {
-    on_server(format!("/api/boards/{board}/latex/{doc}/pdf?v={}", built_at.timestamp_millis()))
+    format!("/api/boards/{board}/latex/{doc}/pdf?v={}", built_at.timestamp_millis())
 }
 
-fn raw_url(board: Uuid, doc: Uuid, path: &str) -> String {
-    on_server(raw_path(board, doc, path))
-}
-
-/// A file's contents, as a path on the server (`components::download`
-/// takes those).
+/// A file's contents, as a path on the server: for a picture's `src` (in
+/// the apps through the signed-in proxy, as `pdf_url`), and for
+/// `components::download`.
 fn raw_path(board: Uuid, doc: Uuid, path: &str) -> String {
     let path: String = url_escape(path);
     format!("/api/boards/{board}/latex/{doc}/raw?path={path}")
@@ -1090,7 +1082,7 @@ fn EditorPane(work: Work, can_edit: bool) -> Element {
             if let Some(file) = file.filter(|file| !file.text) {
                 div { class: "lx-preview",
                     if is_picture(&file.path) {
-                        img { src: raw_url(work.board, work.doc, &file.path), alt: "{file.path}" }
+                        img { src: raw_path(work.board, work.doc, &file.path), alt: "{file.path}" }
                     } else {
                         Icon { paths: icon::DOWNLOAD, size: 28 }
                     }

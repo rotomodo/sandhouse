@@ -1,5 +1,5 @@
 -- Dev-only example data: users (with bios and links), posts, comments,
--- likes, responses, conversations (two from accepted responses, one message
+-- likes, responses, direct chats (two from accepted responses, one message
 -- request), friendships and boards, with what's inside two of them:
 -- channels and their messages, project spaces (a todo board, pages and a
 -- public wiki) and what's in them, with some page history, and meetings.
@@ -18,7 +18,7 @@
 --
 -- Ids are fixed so they're recognisable, and grouped by table:
 --   users 5eed0000-…, posts 5eed0001-…, responses 5eed0002-…,
---   comments 5eed0003-…, conversations 5eed0004-…, messages 5eed0005-…,
+--   comments 5eed0003-…, direct chats 5eed0004-…, their messages 5eed0005-…,
 --   boards 5eed0006-…, channels 5eed0007-…, channel messages 5eed0008-…,
 --   work items 5eed0009-…, board pages 5eed000a-…, notifications 5eed000b-…,
 --   spaces 5eed000c-…, page revisions 5eed000d-…, meetings 5eed0013-…
@@ -209,13 +209,14 @@ INSERT INTO post_responses (id, post_id, responder_id, message, attachment_url, 
      now() - interval '3 days', now() - interval '3 days')
 ON CONFLICT DO NOTHING;
 
--- The conversations the two accepted responses opened: priya and maya about
--- the invoicing app, leo and maya about the EP. direct_key is built the way
--- db::conversations::find_or_create_direct builds it.
-INSERT INTO conversations (id, direct_key, post_id, created_at, last_message_at)
-SELECT c.id::uuid,
+-- Direct chats (channels on no board): the two the accepted responses
+-- opened, priya and maya about the invoicing app, leo and maya about the
+-- EP; and a message request. direct_key is built the way
+-- db::direct::find_or_create builds it.
+INSERT INTO board_channels (id, board_id, kind, name, members_only, is_chat, created_by, direct_key, post_id, created_at)
+SELECT c.id::uuid, NULL, 'text', '', true, true, c.a::uuid,
        least(c.a::uuid, c.b::uuid)::text || ':' || greatest(c.a::uuid, c.b::uuid)::text,
-       c.post_id::uuid, now() - c.age, now() - c.age
+       c.post_id::uuid, now() - c.age
 FROM (VALUES
     ('5eed0004-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000001',
      '5eed0001-0000-4000-8000-000000000003', interval '18 hours'),
@@ -227,7 +228,20 @@ FROM (VALUES
 ) AS c (id, a, b, post_id, age)
 ON CONFLICT DO NOTHING;
 
-INSERT INTO messages (id, conversation_id, sender_id, body, created_at) VALUES
+-- Both sides accepted the response chats; sam's request to maya is
+-- accepted only on sam's side, so it's in maya's Requests.
+INSERT INTO channel_members (channel_id, user_id, added_at, accepted_at) VALUES
+    ('5eed0004-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', now() - interval '18 hours', now() - interval '18 hours'),
+    ('5eed0004-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001', now() - interval '18 hours', now() - interval '18 hours'),
+    ('5eed0004-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000004', now() - interval '14 days', now() - interval '14 days'),
+    ('5eed0004-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000001', now() - interval '14 days', now() - interval '14 days'),
+    ('5eed0004-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000005', now() - interval '5 hours', now() - interval '5 hours'),
+    ('5eed0004-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000001', now() - interval '5 hours', NULL)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO channel_messages (id, channel_id, author_id, body, created_at)
+SELECT m.id::uuid, m.chat::uuid, m.author::uuid, m.body, m.at
+FROM (VALUES
     ('5eed0005-0000-4000-8000-000000000001', '5eed0004-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003',
      'Loved the case study. Want to do a short call this week?', now() - interval '18 hours'),
     ('5eed0005-0000-4000-8000-000000000002', '5eed0004-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001',
@@ -245,27 +259,17 @@ INSERT INTO messages (id, conversation_id, sender_id, body, created_at) VALUES
     ('5eed0005-0000-4000-8000-000000000008', '5eed0004-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000005',
      'Hi Maya! I play a lot of co-op puzzlers and would happily playtest yours. I can also do some level design if you''re still looking.',
      now() - interval '5 hours')
+) AS m (id, chat, author, body, at)
 ON CONFLICT DO NOTHING;
 
 -- Maya hasn't read priya's latest message, so her inbox shows one unread.
--- Both sides accepted the response conversations; sam's request to maya is
--- accepted only on sam's side, so it's in maya's Requests.
-INSERT INTO conversation_members (conversation_id, user_id, joined_at, last_read_at, accepted_at) VALUES
-    ('5eed0004-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', now() - interval '18 hours', now() - interval '2 hours', now() - interval '18 hours'),
-    ('5eed0004-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001', now() - interval '18 hours', now() - interval '15 hours', now() - interval '18 hours'),
-    ('5eed0004-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000004', now() - interval '14 days', now() - interval '6 days', now() - interval '14 days'),
-    ('5eed0004-0000-4000-8000-000000000002', '5eed0000-0000-4000-8000-000000000001', now() - interval '14 days', now() - interval '6 days', now() - interval '14 days'),
-    ('5eed0004-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000005', now() - interval '5 hours', now() - interval '5 hours', now() - interval '5 hours'),
-    ('5eed0004-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000001', now() - interval '5 hours', NULL, NULL)
+INSERT INTO channel_reads (user_id, channel_id, read_at) VALUES
+    ('5eed0000-0000-4000-8000-000000000003', '5eed0004-0000-4000-8000-000000000001', now() - interval '2 hours'),
+    ('5eed0000-0000-4000-8000-000000000001', '5eed0004-0000-4000-8000-000000000001', now() - interval '15 hours'),
+    ('5eed0000-0000-4000-8000-000000000004', '5eed0004-0000-4000-8000-000000000002', now() - interval '6 days'),
+    ('5eed0000-0000-4000-8000-000000000001', '5eed0004-0000-4000-8000-000000000002', now() - interval '6 days'),
+    ('5eed0000-0000-4000-8000-000000000005', '5eed0004-0000-4000-8000-000000000003', now() - interval '5 hours')
 ON CONFLICT DO NOTHING;
-
--- Inbox order follows the newest message, as db::conversations::send keeps it.
-UPDATE conversations c
-SET last_message_at = m.latest
-FROM (SELECT conversation_id, max(created_at) AS latest FROM messages GROUP BY conversation_id) m
-WHERE m.conversation_id = c.id
-  AND c.id::text LIKE '5eed0004-%'
-  AND c.last_message_at IS DISTINCT FROM m.latest;
 
 -- Maya is friends with priya and leo, and jonah has asked her. Pairs go
 -- lower id first, as db::friends keys them.

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.name, f.content_type, f.is_image, f.object_key\n           FROM channel_files f\n           JOIN board_channels c ON c.id = f.channel_id\n           JOIN board_members m ON m.board_id = c.board_id AND m.user_id = $2 AND m.joined_at IS NOT NULL\n           WHERE f.id = $1\n             AND channel_visible(c.id, c.members_only, $2)\n             AND (f.message_id IS NOT NULL OR f.uploader_id = $2)",
+  "query": "SELECT f.name, f.content_type, f.is_image, f.object_key\n           FROM channel_files f\n           WHERE f.id = $1\n             AND chat_sees(f.channel_id, $2)\n             AND (f.message_id IS NOT NULL OR f.uploader_id = $2)",
   "describe": {
     "columns": [
       {
@@ -37,5 +37,5 @@
       false
     ]
   },
-  "hash": "633bdfb3c80fa8f8fe19d7c0d2953869570daa74280648b33d60a5ea94c9624f"
+  "hash": "d35d5536f3c85f6341d9f64ff67008f44e2e65817b4976d5aefca27e616e63ed"
 }
