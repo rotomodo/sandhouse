@@ -20,6 +20,8 @@ use uuid::Uuid;
 pub enum Topic {
     /// A text channel's messages.
     Channel(Uuid),
+    /// Who's typing in a text channel (`api::channels::channel_typing`).
+    ChannelTyping(Uuid),
     /// A direct message conversation's messages.
     Conversation(Uuid),
     /// A board's side panel: its channels and spaces, their unread markers,

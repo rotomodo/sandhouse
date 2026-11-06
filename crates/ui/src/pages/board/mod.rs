@@ -63,6 +63,7 @@ mod channel_dialog;
 mod channel_menu;
 mod channel_thread;
 mod channel_to_item;
+mod channel_typing;
 mod ctx;
 mod diagram;
 mod dnd;

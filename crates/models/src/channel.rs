@@ -174,6 +174,14 @@ pub struct ThreadSummary {
 /// How many of a thread's people show beside its reply count.
 pub const THREAD_FACES: usize = 3;
 
+/// Someone counts as typing for this long after their box last said so,
+/// in seconds.
+pub const TYPING_SECS: i64 = 6;
+
+/// How often the box says you're still typing, in seconds: well within
+/// `TYPING_SECS`.
+pub const TYPING_PING_SECS: i64 = 3;
+
 impl ChannelMessage {
     pub const MAX_BODY: usize = 4000;
     /// The most files one message can carry.

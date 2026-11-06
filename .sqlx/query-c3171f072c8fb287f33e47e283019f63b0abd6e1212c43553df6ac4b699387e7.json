@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO channel_typing (channel_id, user_id) VALUES ($1, $2)\n         ON CONFLICT (channel_id, user_id) DO UPDATE SET at = now()\n         WHERE channel_typing.at < now() - make_interval(secs => 2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c3171f072c8fb287f33e47e283019f63b0abd6e1212c43553df6ac4b699387e7"
+}

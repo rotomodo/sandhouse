@@ -17,6 +17,7 @@ use dioxus::{
 use uuid::Uuid;
 
 use super::{
+    channel_typing,
     mention_suggest::{self, MentionList, Typed},
     use_board,
 };
@@ -76,7 +77,8 @@ impl Attached {
 
 /// The box: for `channel`, or with `thread`, a reply under that message.
 /// `input` is its box's id (the file picker's adds `-file`); `error` is
-/// where it says what went wrong; `onsent` hears each message sent.
+/// where it says what went wrong; `onsent` hears each message sent. With
+/// `typing`, others see when you're writing (`channel_typing`).
 #[component]
 pub(super) fn Composer(
     channel: Channel,
@@ -87,6 +89,7 @@ pub(super) fn Composer(
     error: Signal<Option<String>>,
     onsent: EventHandler<ChannelMessage>,
     onup: EventHandler<()>,
+    #[props(default)] typing: bool,
 ) -> Element {
     let ctx = use_board();
     let (board, id) = (channel.board_id, channel.id);
@@ -102,6 +105,8 @@ pub(super) fn Composer(
     // The @name being typed, and which suggestion is picked.
     let mut typed = use_signal(|| None::<Typed>);
     let mut chosen = use_signal(|| 0usize);
+    // When the box last said you're typing, in milliseconds.
+    let pinged = use_signal(|| 0i64);
 
     use_effect(move || {
         let _ = draft.read();
@@ -192,6 +197,9 @@ pub(super) fn Composer(
             draft.set(String::new());
             attached.set(Vec::new());
             onsent.call(message);
+            // The server stopped it; the next keystroke says so again.
+            let mut pinged = pinged;
+            pinged.set(0);
         });
     };
 
@@ -297,6 +305,9 @@ pub(super) fn Composer(
                     "aria-label": "{placeholder}",
                     value: "{draft}",
                     oninput: move |evt| {
+                        if typing && !evt.value().trim().is_empty() {
+                            channel_typing::ping(board, id, pinged);
+                        }
                         draft.set(evt.value());
                         spawn(async move {
                             let caret = mention_suggest::caret(input).await;

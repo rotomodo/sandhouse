@@ -163,6 +163,38 @@ async fn reactions_stay_in_their_channel_and_have_a_limit(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn whos_typing_is_everyone_lately_but_you_until_they_send(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+
+    channels::typing(&pool, general, maya.id).await.unwrap();
+    channels::typing(&pool, general, jonah.id).await.unwrap();
+    assert_eq!(channels::typing_now(&pool, general, maya.id).await.unwrap(), [jonah.id]);
+    assert_eq!(channels::typing_now(&pool, general, jonah.id).await.unwrap(), [maya.id]);
+
+    // Sending stops it; so does stopping for long enough.
+    channels::send(&pool, general, jonah.id, "Done", &[]).await.unwrap().unwrap();
+    assert!(channels::typing_now(&pool, general, maya.id).await.unwrap().is_empty());
+    sqlx::query("UPDATE channel_typing SET at = now() - interval '1 minute'").execute(&pool).await.unwrap();
+    assert!(channels::typing_now(&pool, general, jonah.id).await.unwrap().is_empty());
+}
+
+#[sqlx::test]
+async fn the_last_read_is_kept_for_the_new_line(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+
+    assert_eq!(channels::read_at(&pool, general, maya.id).await.unwrap(), None);
+    channels::mark_read(&pool, general, maya.id).await.unwrap();
+    let first = channels::read_at(&pool, general, maya.id).await.unwrap().unwrap();
+    channels::mark_read(&pool, general, maya.id).await.unwrap();
+    assert!(channels::read_at(&pool, general, maya.id).await.unwrap().unwrap() >= first);
+}
+
+#[sqlx::test]
 async fn paging_back_doesnt_skip_messages_sent_at_the_same_moment(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();

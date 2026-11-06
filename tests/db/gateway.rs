@@ -67,6 +67,23 @@ async fn reactions_and_edits_reach_the_channel_but_not_its_boards_nav(pool: PgPo
 }
 
 #[sqlx::test]
+async fn typing_reaches_its_own_topic_not_the_channels(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let mut listener = listen(&pool).await;
+
+    channels::typing(&pool, general, maya.id).await.unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::ChannelTyping(general)]));
+    // Again straight away: left be, so nobody's woken.
+    channels::typing(&pool, general, maya.id).await.unwrap();
+    // Sending stops it.
+    channels::send(&pool, general, maya.id, "Done", &[]).await.unwrap().unwrap();
+    let topics = heard(&mut listener).await;
+    assert!(topics.contains(&Topic::ChannelTyping(general)) && topics.contains(&Topic::Channel(general)));
+}
+
+#[sqlx::test]
 async fn a_direct_message_reaches_the_conversation_and_the_others_badges(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;

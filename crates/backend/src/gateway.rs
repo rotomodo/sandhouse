@@ -38,7 +38,7 @@ async fn may_hear(state: &AppState, me: Uuid, topic: Topic) -> bool {
         Topic::BoardNav(board) => actor.reach(board).await.is_ok(),
         // Every member sees the board's channels; a members-only one or a
         // chat, only its members.
-        Topic::Channel(id) => match db::channels::board_of(&state.db, id).await {
+        Topic::Channel(id) | Topic::ChannelTyping(id) => match db::channels::board_of(&state.db, id).await {
             Ok(Some(board)) => {
                 actor.reach(board).await.is_ok() && db::channels::visible(&state.db, id, me).await.unwrap_or(false)
             }

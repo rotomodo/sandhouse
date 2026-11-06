@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
 use models::{
-    channel::{Channel, ChannelKind, ChannelMessage, Reaction, THREAD_FACES, ThreadSummary, VOICE_TIMEOUT_SECS, VoiceMember},
+    channel::{Channel, ChannelKind, ChannelMessage, Reaction, THREAD_FACES, TYPING_SECS, ThreadSummary, VOICE_TIMEOUT_SECS, VoiceMember},
     user::PublicUser,
     voice::MAX_IN_CALL,
 };
@@ -503,6 +503,10 @@ pub async fn send_in(
     }
     super::link_sites::add(&mut *tx, &ChannelMessage::link_domains(body)).await?;
     mention(&mut tx, channel, id, author, body).await?;
+    // Sent: not typing any more.
+    sqlx::query!("DELETE FROM channel_typing WHERE channel_id = $1 AND user_id = $2", channel, author)
+        .execute(&mut *tx)
+        .await?;
     if let Some(thread) = thread {
         follow(&mut tx, channel, thread, id, author).await?;
         mark_thread_read_in(&mut tx, thread, author).await?;
@@ -866,6 +870,44 @@ pub async fn leave_board_voice(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Re
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// When `user` last read `channel`, if ever: where the channel's "New"
+/// line goes.
+pub async fn read_at(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<Option<DateTime<Utc>>> {
+    sqlx::query_scalar!("SELECT read_at FROM channel_reads WHERE channel_id = $1 AND user_id = $2", channel, user)
+        .fetch_optional(db)
+        .await
+}
+
+/// Notes that `user` is typing in `channel`. Within a couple of seconds of
+/// the last time, it's left be, so pinging often doesn't wake everyone.
+pub async fn typing(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO channel_typing (channel_id, user_id) VALUES ($1, $2)
+         ON CONFLICT (channel_id, user_id) DO UPDATE SET at = now()
+         WHERE channel_typing.at < now() - make_interval(secs => 2)",
+        channel,
+        user,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Who's typing in `channel` (in the last `TYPING_SECS`) but `me`, longest
+/// first.
+pub async fn typing_now(db: &PgPool, channel: Uuid, me: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar!(
+        "SELECT user_id FROM channel_typing
+         WHERE channel_id = $1 AND user_id <> $2 AND at > now() - make_interval(secs => $3)
+         ORDER BY at, user_id",
+        channel,
+        me,
+        TYPING_SECS as f64,
+    )
+    .fetch_all(db)
+    .await
 }
 
 /// Notes that `user` has read `channel` up to now, for the inbox's busy

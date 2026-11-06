@@ -233,6 +233,29 @@ pub async fn send_channel_message_with_files(
     send_message(&state, &user, board, channel, None, &body, &files).await
 }
 
+/// When you last read the channel, if ever, before opening it now: where
+/// its "New" line goes. Ask before `list_channel_messages`, which marks it
+/// read.
+#[get("/api/boards/{board}/channels/{channel}/read-at", user: BoardUser, state: Extension<AppState>)]
+pub async fn channel_read_at(board: Uuid, channel: Uuid) -> Result<Option<DateTime<Utc>>, HttpError> {
+    ensure_text_channel(&state, board, channel, user.0.id).await?;
+    db::channels::read_at(&state.db, channel, user.0.id).await.or_internal()
+}
+
+/// Says you're typing in the channel, for `TYPING_SECS`.
+#[post("/api/boards/{board}/channels/{channel}/typing", user: BoardUser, state: Extension<AppState>)]
+pub async fn set_channel_typing(board: Uuid, channel: Uuid) -> Result<(), HttpError> {
+    ensure_text_channel(&state, board, channel, user.0.id).await?;
+    db::channels::typing(&state.db, channel, user.0.id).await.or_internal()
+}
+
+/// Who else is typing in the channel, longest first.
+#[get("/api/boards/{board}/channels/{channel}/typing", user: BoardUser, state: Extension<AppState>)]
+pub async fn channel_typing(board: Uuid, channel: Uuid) -> Result<Vec<Uuid>, HttpError> {
+    ensure_text_channel(&state, board, channel, user.0.id).await?;
+    db::channels::typing_now(&state.db, channel, user.0.id).await.or_internal()
+}
+
 /// A message under `thread`, a message in the channel that isn't a reply
 /// itself, with `files` as `send_channel_message_with_files` takes them.
 /// Those in the thread hear of it, not the whole channel.

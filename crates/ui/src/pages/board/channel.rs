@@ -40,6 +40,7 @@ use super::{
     channel_menu::{self, ChannelMenu},
     channel_thread::ThreadPane,
     channel_to_item::{TO_ITEM, ToWorkItemDialog, can_make_items},
+    channel_typing::TypingLine,
     use_board,
 };
 use api::{self, channels::PAGE_SIZE};
@@ -144,7 +145,8 @@ pub fn ChannelThread(id: Uuid, channel: Uuid, thread: Uuid) -> Element {
 fn ChannelPage(id: Uuid, channel: Uuid, thread: Option<Uuid>) -> Element {
     let ctx = use_board();
     // A channel seen before shows at once, from the cache (its latest
-    // page), and `ChannelView` fetches it again.
+    // page), and `ChannelView` fetches it again. When you'd last read it
+    // comes first: fetching the messages marks it read.
     let loaded = use_cached(
         (id, channel),
         |(_, channel)| CacheKey::Channel(*channel),
@@ -153,10 +155,11 @@ fn ChannelPage(id: Uuid, channel: Uuid, thread: Option<Uuid>) -> Element {
             let Some(me) = api::current_user().await.map_err(|err| err.to_string())? else {
                 return Err("Sign in to read this channel.".to_owned());
             };
+            let read_at = api::channels::channel_read_at(id, channel).await.map_err(|err| error_text(&err))?;
             let messages = api::channels::list_channel_messages(id, channel, None, None)
                 .await
                 .map_err(|err| error_text(&err))?;
-            Ok::<_, String>((me.id, messages))
+            Ok::<_, String>((me.id, messages, read_at))
         },
     )?;
     let stale = loaded.stale;
@@ -167,8 +170,8 @@ fn ChannelPage(id: Uuid, channel: Uuid, thread: Option<Uuid>) -> Element {
 
     match &loaded.result {
         // Keyed, so moving to another channel starts fresh.
-        Some(Ok((me, messages))) => keyed(rsx! {
-            ChannelView { key: "{channel}", channel: found, me: *me, newest_first: messages.clone(), stale, thread }
+        Some(Ok((me, messages, read_at))) => keyed(rsx! {
+            ChannelView { key: "{channel}", channel: found, me: *me, newest_first: messages.clone(), read_at: *read_at, stale, thread }
         }),
         Some(Err(err)) => rsx! {
             ChannelHead { channel: found.clone() }
@@ -304,10 +307,18 @@ impl MessageList {
     }
 }
 
-/// `stale`: shown from the cache, so fetched again at once. `thread`: one
-/// to open beside it from the start (a link to it).
+/// `stale`: shown from the cache, so fetched again at once. `read_at`: when
+/// you'd last read it, for the "New" line (from the cache, asked again).
+/// `thread`: one to open beside it from the start (a link to it).
 #[component]
-fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, stale: bool, thread: Option<Uuid>) -> Element {
+fn ChannelView(
+    channel: Channel,
+    me: Uuid,
+    newest_first: Vec<ChannelMessage>,
+    read_at: Option<DateTime<Utc>>,
+    stale: bool,
+    thread: Option<Uuid>,
+) -> Element {
     let ctx = use_board();
     let (board, id) = (channel.board_id, channel.id);
     let offset = use_local_offset();
@@ -361,9 +372,16 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
         document::eval(KEEP_PLACE);
     });
 
+    // A line above the first message from someone else since you last read
+    // it, until you write.
+    let mut new_since = use_signal(|| if stale { None } else { read_at });
+
     // Shown from the cache: straight away, then when the gateway says.
     let news = use_topic(Topic::Channel(id));
     use_future(move || async move {
+        if stale {
+            new_since.set(api::channels::channel_read_at(board, id).await.ok().flatten());
+        }
         let mut now = stale;
         loop {
             if !std::mem::take(&mut now) {
@@ -394,7 +412,9 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
     let cache = use_cache();
     use_effect(move || {
         let newest_first: Vec<ChannelMessage> = messages.read().iter().rev().take(PAGE_SIZE as usize).cloned().collect();
-        cache.update::<(Uuid, Vec<ChannelMessage>)>(&CacheKey::Channel(id), |kept| kept.1 = newest_first);
+        cache.update::<(Uuid, Vec<ChannelMessage>, Option<DateTime<Utc>>)>(&CacheKey::Channel(id), |kept| {
+            kept.1 = newest_first;
+        });
     });
 
     let load_older = move |_| {
@@ -449,6 +469,9 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
         format!("#{}", channel.name)
     };
     let shown = messages.read();
+    let first_new = new_since().and_then(|since| {
+        shown.iter().position(|message| message.created_at > since && message.author.id != me)
+    });
 
     rsx! {
         ChannelHead { channel: channel.clone() }
@@ -480,6 +503,7 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
                         for (i, message) in shown.iter().enumerate() {
                             MessageRow {
                                 key: "{message.id}",
+                                new: first_new == Some(i),
                                 message: message.clone(),
                                 head: starts_run(i.checked_sub(1).map(|prev| &shown[prev]), message, offset),
                                 day: starts_day(i.checked_sub(1).map(|prev| &shown[prev]), message, offset)
@@ -496,6 +520,7 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
                         }
                     }
                 }
+                TypingLine { board, channel: id }
                 Composer {
                     channel: channel.clone(),
                     me,
@@ -503,8 +528,12 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
                     input: "ch-input",
                     placeholder: "Message {name}",
                     error,
-                    onsent: move |message| list.add(message),
+                    onsent: move |message| {
+                        new_since.set(None);
+                        list.add(message);
+                    },
                     onup: move |_| list.edit_last(),
+                    typing: true,
                 }
             }
             if let Some(root) = open_thread() {
@@ -554,7 +583,8 @@ fn reacted(message: &ChannelMessage, emoji: &str, user: Uuid) -> bool {
 /// compact. Its bar (reactions, making a work item of it (`onitem`),
 /// replying in a thread, and edit and delete for your own) shows on hover, or while it's `active` on a touch screen,
 /// where tapping it is `onselect`. `onpick` hears that the reaction picker
-/// was opened for it. With `onthread`, it can be replied to in a thread,
+/// was opened for it. `new` puts the "New" line above it. With `onthread`,
+/// it can be replied to in a thread,
 /// and its replies, if it has any, show under it (`thread_open` while
 /// they're open beside the channel); a thread's own rows have none.
 #[component]
@@ -570,6 +600,7 @@ pub(super) fn MessageRow(
     onitem: EventHandler<ChannelMessage>,
     onthread: Option<EventHandler<Uuid>>,
     #[props(default)] thread_open: bool,
+    #[props(default)] new: bool,
 ) -> Element {
     let ctx = use_board();
     let mut deleting = use_signal(|| false);
@@ -652,6 +683,11 @@ pub(super) fn MessageRow(
         if let Some(day) = day {
             div { class: "ch-day", role: "separator", "aria-label": "{day}",
                 span { "{day}" }
+            }
+        }
+        if new {
+            div { class: "ch-new", role: "separator", "aria-label": "New messages",
+                span { "New" }
             }
         }
         div { class, onclick: move |_| onselect.call(id),

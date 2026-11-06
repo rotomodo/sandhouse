@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT user_id FROM channel_typing\n         WHERE channel_id = $1 AND user_id <> $2 AND at > now() - make_interval(secs => $3)\n         ORDER BY at, user_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5090a8a2b605519f3bd72414c0735fd2ee50d696208d2fafec131f9c57640710"
+}
