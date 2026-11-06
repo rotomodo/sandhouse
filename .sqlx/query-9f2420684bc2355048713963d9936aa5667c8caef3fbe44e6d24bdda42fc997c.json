@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.pinned_at IS NOT NULL AS \"pinned!\",\n                  (SELECT count(*) FROM channel_messages p WHERE p.channel_id = $1 AND p.pinned_at IS NOT NULL) AS \"pins!\"\n           FROM channel_messages m WHERE m.channel_id = $1 AND m.id = $2 AND m.deleted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pinned!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "pins!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "9f2420684bc2355048713963d9936aa5667c8caef3fbe44e6d24bdda42fc997c"
+}

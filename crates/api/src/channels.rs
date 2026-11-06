@@ -35,7 +35,7 @@ use crate::boards::{ensure_can, ensure_member};
 #[cfg(feature = "server")]
 use models::{
     board::Permission,
-    channel::Reaction,
+    channel::{Reaction, too_many_pins},
     voice::{CALL_TIMEOUT_SECS, MAX_IN_CALL, MAX_SIGNAL_BYTES},
 };
 #[cfg(feature = "server")]
@@ -384,6 +384,26 @@ pub async fn add_channel_reaction(board: Uuid, channel: Uuid, message: Uuid, emo
         .await
         .found_or("no such message")?
         .or_bad_request(Reaction::too_many())
+}
+
+/// Pins a message (or a reply in a thread) to the channel, or with
+/// `pinned` false, takes it off. Anyone who sees the channel may.
+#[post("/api/boards/{board}/channels/{channel}/messages/{message}/pin", user: BoardUser, state: Extension<AppState>)]
+pub async fn pin_channel_message(board: Uuid, channel: Uuid, message: Uuid, pinned: bool) -> Result<(), HttpError> {
+    user.require_verified()?;
+    ensure_text_channel(&state, board, channel, user.0.id).await?;
+    match db::channels::pin(&state.db, channel, message, user.0.id, pinned).await.or_internal()? {
+        db::channels::Pinned::Done => Ok(()),
+        db::channels::Pinned::Missing => false.or_not_found("no such message"),
+        db::channels::Pinned::Full => Err(bad_request(too_many_pins())),
+    }
+}
+
+/// The channel's pinned messages, the last pinned first.
+#[get("/api/boards/{board}/channels/{channel}/pins", user: BoardUser, state: Extension<AppState>)]
+pub async fn list_pinned_messages(board: Uuid, channel: Uuid) -> Result<Vec<ChannelMessage>, HttpError> {
+    ensure_text_channel(&state, board, channel, user.0.id).await?;
+    db::channels::pinned(&state.db, channel).await.or_internal()
 }
 
 /// Takes your `emoji` reaction off a message, if it's on it.

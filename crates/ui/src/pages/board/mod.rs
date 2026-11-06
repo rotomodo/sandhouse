@@ -61,6 +61,7 @@ mod channel;
 mod channel_composer;
 mod channel_dialog;
 mod channel_menu;
+mod channel_pins;
 mod channel_thread;
 mod channel_to_item;
 mod channel_typing;

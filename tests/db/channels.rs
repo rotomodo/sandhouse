@@ -1,11 +1,14 @@
 //! `db::channels`: the channels a board starts with, messages, and who's in
 //! voice.
 
+use backend::db::{
+    boards,
+    channels::{self, Pinned},
+};
 use models::{
-    channel::{ChannelKind, Reaction, VOICE_TIMEOUT_SECS},
+    channel::{ChannelKind, MAX_PINS, Reaction, VOICE_TIMEOUT_SECS},
     voice::MAX_IN_CALL,
 };
-use backend::db::{boards, channels};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::user;
@@ -160,6 +163,43 @@ async fn reactions_stay_in_their_channel_and_have_a_limit(pool: PgPool) {
     assert_eq!(channels::react(&pool, general, message.id, jonah.id, "👍").await.unwrap(), Some(true));
     let page = channels::messages(&pool, general, None, 50).await.unwrap();
     assert_eq!(page[0].reactions.len(), Reaction::MAX_PER_MESSAGE);
+}
+
+#[sqlx::test]
+async fn anyone_pins_messages_up_to_a_limit(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let first = channels::send(&pool, general, maya.id, "Rules", &[]).await.unwrap().unwrap().id;
+    let second = channels::send(&pool, general, maya.id, "Schedule", &[]).await.unwrap().unwrap().id;
+
+    assert_eq!(channels::pin(&pool, general, first, jonah.id, true).await.unwrap(), Pinned::Done);
+    assert_eq!(channels::pin(&pool, general, second, maya.id, true).await.unwrap(), Pinned::Done);
+    assert_eq!(channels::pin(&pool, general, second, maya.id, true).await.unwrap(), Pinned::Done, "again is fine");
+    let pins = channels::pinned(&pool, general).await.unwrap();
+    assert_eq!(
+        pins.iter().map(|pin| (pin.id, pin.pinned_by)).collect::<Vec<_>>(),
+        [(second, Some(maya.id)), (first, Some(jonah.id))]
+    );
+    let shown = channels::messages(&pool, general, None, 50).await.unwrap();
+    assert!(shown.iter().all(|message| message.pinned_at.is_some()));
+
+    // Unpinned; not in another channel; full at the limit.
+    assert_eq!(channels::pin(&pool, general, first, maya.id, false).await.unwrap(), Pinned::Done);
+    assert_eq!(channels::pinned(&pool, general).await.unwrap().len(), 1);
+    let lounge = lounge(&pool, board).await;
+    assert_eq!(channels::pin(&pool, lounge, first, maya.id, true).await.unwrap(), Pinned::Missing);
+    for _ in 0..MAX_PINS {
+        channels::send(&pool, general, maya.id, "More", &[]).await.unwrap().unwrap();
+    }
+    sqlx::query("UPDATE channel_messages SET pinned_at = now() WHERE channel_id = $1")
+        .bind(general)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let newest = channels::send(&pool, general, maya.id, "One too many", &[]).await.unwrap().unwrap().id;
+    assert_eq!(channels::pin(&pool, general, newest, maya.id, true).await.unwrap(), Pinned::Full);
 }
 
 #[sqlx::test]

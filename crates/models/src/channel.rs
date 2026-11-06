@@ -153,6 +153,12 @@ pub struct ChannelMessage {
     /// thread still under it. Its text and files are gone.
     #[serde(default)]
     pub deleted: bool,
+    /// When it was pinned to the channel, if it is.
+    #[serde(default)]
+    pub pinned_at: Option<DateTime<Utc>>,
+    /// Who pinned it, if they still have an account.
+    #[serde(default)]
+    pub pinned_by: Option<Uuid>,
 }
 
 /// A thread: the message it's under, and its replies, oldest first.
@@ -181,6 +187,14 @@ pub const TYPING_SECS: i64 = 6;
 /// How often the box says you're still typing, in seconds: well within
 /// `TYPING_SECS`.
 pub const TYPING_PING_SECS: i64 = 3;
+
+/// The most messages a channel can have pinned.
+pub const MAX_PINS: i64 = 50;
+
+/// What the server says when a channel has `MAX_PINS` already.
+pub fn too_many_pins() -> String {
+    format!("a channel can have at most {MAX_PINS} pinned messages; unpin one first")
+}
 
 impl ChannelMessage {
     pub const MAX_BODY: usize = 4000;
@@ -532,6 +546,8 @@ mod tests {
             thread_id: None,
             thread: None,
             deleted: false,
+            pinned_at: None,
+            pinned_by: None,
         }
     }
 
@@ -634,6 +650,8 @@ mod tests {
             thread_id: None,
             thread: None,
             deleted: false,
+            pinned_at: None,
+            pinned_by: None,
         };
         message.set_reaction("👍", ana, true);
         message.set_reaction("👍", ana, true);

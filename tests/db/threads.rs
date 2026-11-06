@@ -148,6 +148,7 @@ async fn a_message_with_replies_is_emptied_not_deleted(pool: PgPool) {
     assert!(!channels::edit_message(&pool, general, root, maya, "Back").await.unwrap());
     assert_eq!(channels::react(&pool, general, root, jonah, "🎉").await.unwrap(), None);
     assert!(!channels::delete_message(&pool, general, root, maya).await.unwrap());
+    assert_eq!(channels::pin(&pool, general, root, maya, true).await.unwrap(), channels::Pinned::Missing);
     // Still a thread to reply in.
     reply(&pool, general, root, maya, "Oops").await;
 

@@ -19,6 +19,11 @@
 //! replies, who replied last and how many. A message with replies that its
 //! author deletes stays, emptied, for its thread.
 //!
+//! Anyone can pin a message from its bar; the pin in the header lists the
+//! channel's pinned messages (`channel_pins`). Your first unread message
+//! gets a "New" line above it, and the box says who else is typing
+//! (`channel_typing`).
+//!
 //! Reactions, as in Slack and Discord: hovering a message (tapping it, on a
 //! touch screen) shows a bar with a few emoji to react with in one click and
 //! a picker for the rest; under the message, each emoji says how many gave
@@ -38,15 +43,11 @@ use super::{
     channel_composer::{Composer, eval_with},
     channel_dialog::{channel_title, member_name},
     channel_menu::{self, ChannelMenu},
+    channel_pins::{PinsButton, PinsDialog},
     channel_thread::ThreadPane,
     channel_to_item::{TO_ITEM, ToWorkItemDialog, can_make_items},
     channel_typing::TypingLine,
     use_board,
-};
-use api::{self, channels::PAGE_SIZE};
-use models::{
-    channel::{Channel, ChannelFile, ChannelKind, ChannelMessage, Reaction, ThreadSummary},
-    gateway::Topic,
 };
 use crate::{
     Route,
@@ -61,6 +62,11 @@ use crate::{
     gateway::use_topic,
     keyed,
     shell::use_me,
+};
+use api::{self, channels::PAGE_SIZE};
+use models::{
+    channel::{Channel, ChannelFile, ChannelKind, ChannelMessage, Reaction, ThreadSummary},
+    gateway::Topic,
 };
 
 /// How often an open channel checks for new messages while the gateway
@@ -79,8 +85,8 @@ const QUICK_REACTIONS: &[&str] = &["👍", "❤️", "😂"];
 
 /// What the reaction picker suggests before you search.
 const REACTION_CHOICES: &[&str] = &[
-    "👍", "❤️", "😂", "🎉", "😮", "😢", "🙏", "👀", "✅", "🔥", "💯", "🚀", "👏", "🙌", "🤔", "😍",
-    "😅", "🥳", "😎", "💪", "👌", "🤝", "💡", "⭐", "👎", "❌", "⚠️", "🎯", "☕", "🍕", "🤯", "😴",
+    "👍", "❤️", "😂", "🎉", "😮", "😢", "🙏", "👀", "✅", "🔥", "💯", "🚀", "👏", "🙌", "🤔", "😍", "😅", "🥳", "😎",
+    "💪", "👌", "🤝", "💡", "⭐", "👎", "❌", "⚠️", "🎯", "☕", "🍕", "🤯", "😴",
 ];
 
 /// The reaction picker: one for the channel, for whichever message opened it.
@@ -119,6 +125,10 @@ const KEEP_PLACE: &str = scroller_js!(
     });"
 );
 
+/// Brings the message whose element id is sent into view.
+const JUMP_TO: &str =
+    "document.getElementById(await dioxus.recv())?.scrollIntoView({ block: 'center', behavior: 'smooth' });";
+
 /// Focuses the edit box whose id is sent, in view, with the cursor at the
 /// end.
 const FOCUS_EDIT: &str = "const id = await dioxus.recv();
@@ -156,9 +166,8 @@ fn ChannelPage(id: Uuid, channel: Uuid, thread: Option<Uuid>) -> Element {
                 return Err("Sign in to read this channel.".to_owned());
             };
             let read_at = api::channels::channel_read_at(id, channel).await.map_err(|err| error_text(&err))?;
-            let messages = api::channels::list_channel_messages(id, channel, None, None)
-                .await
-                .map_err(|err| error_text(&err))?;
+            let messages =
+                api::channels::list_channel_messages(id, channel, None, None).await.map_err(|err| error_text(&err))?;
             Ok::<_, String>((me.id, messages, read_at))
         },
     )?;
@@ -244,6 +253,28 @@ impl MessageList {
             };
             if let Err(err) = done {
                 self.update(message, |found| found.set_reaction(&emoji, me, !on));
+                self.failed(error_text(&err));
+            }
+        });
+    }
+
+    /// Pins `message` to the channel (`on`), or takes it off.
+    pub fn pin(self, message: Uuid, on: bool) {
+        let me = self.me;
+        let before =
+            self.list.peek().iter().find(|seen| seen.id == message).map(|seen| (seen.pinned_at, seen.pinned_by));
+        self.update(message, |found| {
+            found.pinned_at = on.then(Utc::now);
+            found.pinned_by = on.then_some(me);
+        });
+        spawn(async move {
+            if let Err(err) = api::channels::pin_channel_message(self.board, self.channel, message, on).await {
+                if let Some((at, by)) = before {
+                    self.update(message, |found| {
+                        found.pinned_at = at;
+                        found.pinned_by = by;
+                    });
+                }
                 self.failed(error_text(&err));
             }
         });
@@ -411,7 +442,8 @@ fn ChannelView(
     // the newest page, as the first load has it, not the scrollback.
     let cache = use_cache();
     use_effect(move || {
-        let newest_first: Vec<ChannelMessage> = messages.read().iter().rev().take(PAGE_SIZE as usize).cloned().collect();
+        let newest_first: Vec<ChannelMessage> =
+            messages.read().iter().rev().take(PAGE_SIZE as usize).cloned().collect();
         cache.update::<(Uuid, Vec<ChannelMessage>, Option<DateTime<Utc>>)>(&CacheKey::Channel(id), |kept| {
             kept.1 = newest_first;
         });
@@ -428,7 +460,10 @@ fn ChannelView(
                     has_older.set(page.len() as i64 == PAGE_SIZE);
                     let older: Vec<ChannelMessage> = {
                         let shown = messages.peek();
-                        page.into_iter().rev().filter(|message| !shown.iter().any(|seen| seen.id == message.id)).collect()
+                        page.into_iter()
+                            .rev()
+                            .filter(|message| !shown.iter().any(|seen| seen.id == message.id))
+                            .collect()
                     };
                     if !older.is_empty() {
                         document::eval(NOTE_PLACE);
@@ -451,6 +486,19 @@ fn ChannelView(
         let mine = list.reacted(message, &emoji);
         list.react(message, emoji, !mine);
     };
+    // From the pinned messages: a reply opens its thread; a message is
+    // brought into view, if it's loaded.
+    let pins_opened = use_signal(|| 0u64);
+    let jump = move |message: ChannelMessage| {
+        if let Some(thread) = message.thread_id {
+            open_thread.set(Some(thread));
+        } else if messages.peek().iter().any(|seen| seen.id == message.id) {
+            active.set(Some(message.id));
+            eval_with(JUMP_TO, format!("ch-msg-{}", message.id));
+        } else {
+            error.set(Some("That message is further back: show earlier messages to reach it.".to_owned()));
+        }
+    };
     // Closing a thread opened by its link goes back to the channel's.
     let route = use_route::<Route>();
     let close_thread = move |_| {
@@ -463,18 +511,14 @@ fn ChannelView(
     let offset = offset();
     let today = Utc::now().with_timezone(&offset).date_naive();
     // A channel by its #name; a chat by who's in it.
-    let name = if channel.is_chat {
-        channel_title(ctx, Some(me), &channel)
-    } else {
-        format!("#{}", channel.name)
-    };
+    let name = if channel.is_chat { channel_title(ctx, Some(me), &channel) } else { format!("#{}", channel.name) };
     let shown = messages.read();
-    let first_new = new_since().and_then(|since| {
-        shown.iter().position(|message| message.created_at > since && message.author.id != me)
-    });
+    let first_new = new_since()
+        .and_then(|since| shown.iter().position(|message| message.created_at > since && message.author.id != me));
 
     rsx! {
-        ChannelHead { channel: channel.clone() }
+        ChannelHead { channel: channel.clone(), pins: rsx! { PinsButton { opened: pins_opened } } }
+        PinsDialog { board, channel: id, opened: pins_opened, offset, onjump: jump }
         div { class: if open_thread().is_some() { "ch-wrap ch-wrap-thread" } else { "ch-wrap" },
             div { class: "ch",
                 div { class: "ch-messages", role: "log", "aria-label": "Messages in {name}",
@@ -561,7 +605,7 @@ fn ChannelView(
 /// A message's text as HTML (`to_chat_html`, marking out mentions of
 /// `people`), and if it was `edited` (when, for its tooltip), saying so at
 /// the end of its last paragraph.
-fn body_html(body: &str, edited: Option<&str>, people: Mentionable<'_>) -> String {
+pub(super) fn body_html(body: &str, edited: Option<&str>, people: Mentionable<'_>) -> String {
     let html = to_chat_html(body, people);
     let Some(edited) = edited else {
         return html;
@@ -580,7 +624,7 @@ fn reacted(message: &ChannelMessage, emoji: &str, user: Uuid) -> bool {
 
 /// One message in `list`, with a line above it when it's the first of a
 /// day. The first of a run (`head`) shows who wrote it; the rest are
-/// compact. Its bar (reactions, making a work item of it (`onitem`),
+/// compact. Its bar (reactions, pinning it, making a work item of it (`onitem`),
 /// replying in a thread, and edit and delete for your own) shows on hover, or while it's `active` on a touch screen,
 /// where tapping it is `onselect`. `onpick` hears that the reaction picker
 /// was opened for it. `new` puts the "New" line above it. With `onthread`,
@@ -639,12 +683,23 @@ pub(super) fn MessageRow(
     });
     let people = Mentionable { names: &names, me: my_name.as_deref() };
     let mut class = String::from("ch-msg");
-    for (on, name) in [(head, " ch-msg-head"), (active, " ch-msg-on"), (mentions_me, " ch-msg-me")] {
+    let pinned = message.pinned_at.is_some();
+    let pinned_by =
+        message.pinned_by.and_then(|by| if by == me { Some("you".to_owned()) } else { member_name(ctx, by) });
+    for (on, name) in
+        [(head, " ch-msg-head"), (active, " ch-msg-on"), (mentions_me, " ch-msg-me"), (pinned, " ch-msg-pinned")]
+    {
         if on {
             class.push_str(name);
         }
     }
     let content = rsx! {
+        if pinned {
+            p { class: "ch-msg-pin",
+                Icon { paths: icon::PIN, size: 12 }
+                if let Some(by) = pinned_by.as_deref() { "Pinned by {by}" } else { "Pinned" }
+            }
+        }
         if message.deleted {
             p { class: "ch-msg-deleted", "This message was deleted." }
         } else if editing {
@@ -690,7 +745,11 @@ pub(super) fn MessageRow(
                 span { "New" }
             }
         }
-        div { class, onclick: move |_| onselect.call(id),
+        div {
+            class,
+            // Rows in the channel (not a thread's) can be jumped to.
+            id: if onthread.is_some() { format!("ch-msg-{id}") },
+            onclick: move |_| onselect.call(id),
             if head {
                 // The name is the link for keyboards and screen readers.
                 Link { class: "ch-msg-avatar", to: Route::Profile { handle: author.handle() }, tabindex: "-1", "aria-hidden": "true",
@@ -733,6 +792,17 @@ pub(super) fn MessageRow(
                             "popovertarget": REACTION_PICKER,
                             onclick: move |_| onpick.call(id),
                             Icon { paths: icon::SMILE, size: 18 }
+                        }
+                    }
+                    if !message.deleted {
+                        button {
+                            class: "ch-tool",
+                            r#type: "button",
+                            title: if pinned { "Unpin message" } else { "Pin message" },
+                            "aria-label": if pinned { "Unpin message" } else { "Pin message" },
+                            "aria-pressed": pinned,
+                            onclick: move |_| list.pin(id, !pinned),
+                            Icon { paths: icon::PIN, size: 16 }
                         }
                     }
                     if can_item {
@@ -887,7 +957,7 @@ fn ReactionChip(reaction: Reaction, me: Uuid, message: Uuid, list: MessageList) 
 /// The files on a message: pictures shown (a click opens the full one),
 /// the rest as links to download.
 #[component]
-fn MessageFiles(files: Vec<ChannelFile>) -> Element {
+pub(super) fn MessageFiles(files: Vec<ChannelFile>) -> Element {
     if files.is_empty() {
         return rsx! {};
     }
@@ -940,10 +1010,11 @@ fn image_box(width: Option<i32>, height: Option<i32>) -> String {
 }
 
 /// The bar on top of a channel: its name (a chat's people), how many are
-/// in a members-only channel or chat, and its ⋯ menu (`channel_menu`),
-/// if it has anything for you. Also used by `VoiceChannel`.
+/// in a members-only channel or chat, `pins` (a text channel's), and its ⋯
+/// menu (`channel_menu`), if it has anything for you. Also used by
+/// `VoiceChannel`.
 #[component]
-pub(super) fn ChannelHead(channel: Channel) -> Element {
+pub(super) fn ChannelHead(channel: Channel, pins: Option<Element>) -> Element {
     let ctx = use_board();
     let me = use_me().map(|me| me.id);
     let board = ctx.board.read().name.clone();
@@ -963,6 +1034,7 @@ pub(super) fn ChannelHead(channel: Channel) -> Element {
                 if count == 1 { "1 member" } else { "{count} members" }
             }
         }
+        {pins}
         if channel_menu::has_menu(ctx, &channel) {
             ChannelMenu { channel: channel.clone(), place: "head", align_end: true, onerror: move |err| error.set(Some(err)) }
         }
@@ -1055,8 +1127,9 @@ fn merge_latest(shown: &[ChannelMessage], latest: Vec<ChannelMessage>) -> Option
     let whole = (latest.len() as i64) < PAGE_SIZE;
     let (from, to) = (oldest.created_at, newest.created_at);
     let in_latest = |message: &ChannelMessage| latest.iter().any(|fresh| fresh.id == message.id);
-    let gone =
-        |message: &ChannelMessage| (whole || message.created_at > from) && message.created_at <= to && !in_latest(message);
+    let gone = |message: &ChannelMessage| {
+        (whole || message.created_at > from) && message.created_at <= to && !in_latest(message)
+    };
 
     let fresh_of = |message: &ChannelMessage| latest.iter().find(|fresh| fresh.id == message.id);
     let new: Vec<&ChannelMessage> =
@@ -1094,6 +1167,8 @@ mod tests {
             thread_id: None,
             thread: None,
             deleted: false,
+            pinned_at: None,
+            pinned_by: None,
         }
     }
 

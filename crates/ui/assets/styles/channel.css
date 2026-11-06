@@ -513,6 +513,31 @@
 @keyframes ch-typing { 0%, 60%, 100% { opacity: 0.3; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { .ch-typing-dots span { animation: none; } }
 
+/* Pinned messages (channel_pins): marked in the channel, listed from the
+   header's pin. */
+.ch-msg-pinned { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
+.ch-msg-pin { display: flex; align-items: center; gap: 4px; margin: 0 0 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.ch-pins-button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ch-pins-button:hover { background: var(--layer-hover); color: var(--text); }
+.ch-pins-button:focus-visible { outline: 2px solid var(--accent); }
+.ch-pins-dialog { width: min(520px, calc(100vw - 32px)); }
+.ch-pins { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: min(60vh, 560px); overflow-y: auto; }
+.ch-pin { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.ch-pin-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.ch-pin-foot { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.ch-pin-by { flex: 1; font-size: 12px; color: var(--muted); }
+.ch-pins-empty { margin: 0; font-size: 14px; color: var(--muted); }
+
 /* Making a work item of a message (channel_to_item). */
 .ch-item-made { margin: 0 0 12px; font-size: 14px; }
 

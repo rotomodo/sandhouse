@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE channel_messages SET body = '', edited_at = NULL, deleted_at = now(), pinned_at = NULL, pinned_by = NULL\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8fdc74183269cb0d962e96eb36a55cadbe540b1569755610962b5a41ff24c5c5"
+}

@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
 use models::{
-    channel::{Channel, ChannelKind, ChannelMessage, Reaction, THREAD_FACES, TYPING_SECS, ThreadSummary, VOICE_TIMEOUT_SECS, VoiceMember},
+    channel::{Channel, ChannelKind, ChannelMessage, MAX_PINS, Reaction, THREAD_FACES, TYPING_SECS, ThreadSummary, VOICE_TIMEOUT_SECS, VoiceMember},
     user::PublicUser,
     voice::MAX_IN_CALL,
 };
@@ -317,6 +317,8 @@ struct Row {
     created_at: DateTime<Utc>,
     edited_at: Option<DateTime<Utc>>,
     deleted_at: Option<DateTime<Utc>>,
+    pinned_at: Option<DateTime<Utc>>,
+    pinned_by: Option<Uuid>,
     user_id: Uuid,
     username: Option<String>,
     avatar_url: Option<String>,
@@ -342,6 +344,8 @@ async fn complete(db: &PgPool, rows: Vec<Row>) -> sqlx::Result<Vec<ChannelMessag
             thread_id: row.thread_id,
             thread: threads.remove(&row.id),
             deleted: row.deleted_at.is_some(),
+            pinned_at: row.pinned_at,
+            pinned_by: row.pinned_by,
         })
         .collect())
 }
@@ -359,6 +363,7 @@ pub async fn messages(
     let rows = sqlx::query_as!(
         Row,
         r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
+                  m.pinned_at, m.pinned_by,
                   u.id AS user_id, u.username, u.avatar_url
            FROM channel_messages m JOIN users u ON u.id = m.author_id
            WHERE m.channel_id = $1 AND m.thread_id IS NULL
@@ -389,6 +394,7 @@ pub async fn thread(
     let rows = sqlx::query_as!(
         Row,
         r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
+                  m.pinned_at, m.pinned_by,
                   u.id AS user_id, u.username, u.avatar_url
            FROM channel_messages m JOIN users u ON u.id = m.author_id
            WHERE m.channel_id = $1 AND ((m.id = $2 AND m.thread_id IS NULL) OR m.thread_id = $2)
@@ -515,6 +521,7 @@ pub async fn send_in(
     let row = sqlx::query_as!(
         Row,
         r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
+                  m.pinned_at, m.pinned_by,
                   u.id AS user_id, u.username, u.avatar_url
            FROM channel_messages m JOIN users u ON u.id = m.author_id
            WHERE m.id = $1"#,
@@ -657,9 +664,13 @@ pub async fn delete_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid) 
         return Ok(false);
     };
     if found.has_replies {
-        sqlx::query!("UPDATE channel_messages SET body = '', edited_at = NULL, deleted_at = now() WHERE id = $1", id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query!(
+            "UPDATE channel_messages SET body = '', edited_at = NULL, deleted_at = now(), pinned_at = NULL, pinned_by = NULL
+             WHERE id = $1",
+            id,
+        )
+        .execute(&mut *tx)
+        .await?;
         for table in [Gone::Files, Gone::Reactions, Gone::Mentions] {
             table.clear(&mut tx, id).await?;
         }
@@ -678,6 +689,73 @@ pub async fn delete_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid) 
     }
     tx.commit().await?;
     Ok(true)
+}
+
+/// The channel's pinned messages, the last pinned first.
+pub async fn pinned(db: &PgPool, channel: Uuid) -> sqlx::Result<Vec<ChannelMessage>> {
+    let rows = sqlx::query_as!(
+        Row,
+        r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
+                  m.pinned_at, m.pinned_by, u.id AS user_id, u.username, u.avatar_url
+           FROM channel_messages m JOIN users u ON u.id = m.author_id
+           WHERE m.channel_id = $1 AND m.pinned_at IS NOT NULL
+           ORDER BY m.pinned_at DESC, m.id
+           LIMIT $2"#,
+        channel,
+        MAX_PINS,
+    )
+    .fetch_all(db)
+    .await?;
+    complete(db, rows).await
+}
+
+/// What came of `pin`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pinned {
+    /// Pinned or unpinned (or it was already).
+    Done,
+    /// No such message in the channel, or it was deleted.
+    Missing,
+    /// The channel has `MAX_PINS` already.
+    Full,
+}
+
+/// Pins `message` in `channel` for `user` (`on`), or unpins it.
+pub async fn pin(db: &PgPool, channel: Uuid, message: Uuid, user: Uuid, on: bool) -> sqlx::Result<Pinned> {
+    let mut tx = db.begin().await?;
+    // One pin at a time per channel, so two can't both take the last place.
+    sqlx::query!("SELECT id FROM board_channels WHERE id = $1 FOR UPDATE", channel).fetch_optional(&mut *tx).await?;
+    let found = sqlx::query!(
+        r#"SELECT m.pinned_at IS NOT NULL AS "pinned!",
+                  (SELECT count(*) FROM channel_messages p WHERE p.channel_id = $1 AND p.pinned_at IS NOT NULL) AS "pins!"
+           FROM channel_messages m WHERE m.channel_id = $1 AND m.id = $2 AND m.deleted_at IS NULL"#,
+        channel,
+        message,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(found) = found else {
+        return Ok(Pinned::Missing);
+    };
+    if found.pinned == on {
+        return Ok(Pinned::Done);
+    }
+    if on && found.pins >= MAX_PINS {
+        return Ok(Pinned::Full);
+    }
+    sqlx::query!(
+        "UPDATE channel_messages
+         SET pinned_at = CASE WHEN $3 THEN now() END, pinned_by = CASE WHEN $3 THEN $4::uuid END
+         WHERE id = $1 AND channel_id = $2",
+        message,
+        channel,
+        on,
+        user,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Pinned::Done)
 }
 
 /// What goes from a message deleted while it has replies.

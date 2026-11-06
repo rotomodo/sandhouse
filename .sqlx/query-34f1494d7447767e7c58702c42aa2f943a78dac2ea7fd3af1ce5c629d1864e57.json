@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,\n                  u.id AS user_id, u.username, u.avatar_url\n           FROM channel_messages m JOIN users u ON u.id = m.author_id\n           WHERE m.channel_id = $1 AND ((m.id = $2 AND m.thread_id IS NULL) OR m.thread_id = $2)\n           ORDER BY (m.thread_id IS NOT NULL), m.created_at, m.id\n           LIMIT $3",
+  "query": "SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,\n                  m.pinned_at, m.pinned_by, u.id AS user_id, u.username, u.avatar_url\n           FROM channel_messages m JOIN users u ON u.id = m.author_id\n           WHERE m.channel_id = $1 AND m.pinned_at IS NOT NULL\n           ORDER BY m.pinned_at DESC, m.id\n           LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -40,23 +40,32 @@
       },
       {
         "ordinal": 7,
+        "name": "pinned_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "pinned_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
         "name": "user_id",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 8,
+        "ordinal": 10,
         "name": "username",
         "type_info": "Text"
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "avatar_url",
         "type_info": "Text"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
         "Uuid",
         "Int8"
       ]
@@ -69,10 +78,12 @@
       false,
       true,
       true,
+      true,
+      true,
       false,
       true,
       true
     ]
   },
-  "hash": "0a0e7eac6d9e6276af85b4a840e32a0dfac119136f96c75bbbbc93b5f0aceebd"
+  "hash": "34f1494d7447767e7c58702c42aa2f943a78dac2ea7fd3af1ce5c629d1864e57"
 }
