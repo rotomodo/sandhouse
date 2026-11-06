@@ -317,7 +317,7 @@ pub async fn messages(
 ) -> sqlx::Result<Vec<ChannelMessage>> {
     let (before_at, before_id) = before.unzip();
     let rows = sqlx::query!(
-        r#"SELECT m.id, m.channel_id, m.body, m.created_at, u.id AS user_id, u.username, u.avatar_url
+        r#"SELECT m.id, m.channel_id, m.body, m.created_at, m.edited_at, u.id AS user_id, u.username, u.avatar_url
            FROM channel_messages m JOIN users u ON u.id = m.author_id
            WHERE m.channel_id = $1 AND ($2::timestamptz IS NULL OR (m.created_at, m.id) < ($2, $3::uuid))
            ORDER BY m.created_at DESC, m.id DESC
@@ -342,6 +342,7 @@ pub async fn messages(
             created_at: row.created_at,
             files: files.remove(&row.id).unwrap_or_default(),
             reactions: reactions.remove(&row.id).unwrap_or_default(),
+            edited_at: row.edited_at,
         })
         .collect())
 }
@@ -386,7 +387,25 @@ pub async fn send(
         created_at: row.created_at,
         files: sent.remove(&row.id).unwrap_or_default(),
         reactions: Vec::new(),
+        edited_at: None,
     }))
+}
+
+/// Changes the text of a message of `author`'s in `channel` (already
+/// validated) and notes when. Its text can only be emptied if it has files.
+/// False if there's no such message of theirs, or it would be left empty.
+pub async fn edit_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid, body: &str) -> sqlx::Result<bool> {
+    sqlx::query!(
+        "UPDATE channel_messages m SET body = $4, edited_at = now()
+         WHERE m.channel_id = $1 AND m.id = $2 AND m.author_id = $3
+           AND ($4 <> '' OR EXISTS (SELECT 1 FROM channel_files f WHERE f.message_id = m.id))",
+        channel,
+        id,
+        author,
+        body,
+    )
+    .one(db)
+    .await
 }
 
 /// Deletes a message of `author`'s in `channel`. False if there's no such

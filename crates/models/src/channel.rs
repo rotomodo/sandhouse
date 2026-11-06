@@ -136,6 +136,9 @@ pub struct ChannelMessage {
     /// Its emoji reactions, in the order they were first given.
     #[serde(default)]
     pub reactions: Vec<Reaction>,
+    /// When its author last changed it, if they have.
+    #[serde(default)]
+    pub edited_at: Option<DateTime<Utc>>,
 }
 
 impl ChannelMessage {
@@ -385,6 +388,7 @@ mod tests {
             created_at: DateTime::from_timestamp(0, 0).unwrap(),
             files: Vec::new(),
             reactions: Vec::new(),
+            edited_at: None,
         };
         message.set_reaction("👍", ana, true);
         message.set_reaction("👍", ana, true);

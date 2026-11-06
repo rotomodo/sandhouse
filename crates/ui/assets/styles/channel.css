@@ -63,6 +63,22 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.ch-msg-edited { font-size: 11px; color: var(--placeholder); white-space: nowrap; }
+/* Editing one of yours in place. */
+.ch-edit { margin: 2px 0 4px; }
+.ch-edit-input {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.ch-edit-hint { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.ch-edit-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.ch-edit-link:hover { text-decoration: underline; }
+
 /* Its bar, on hover: a few reactions, the picker, and delete for your own.
    Over the top right corner, as in Discord. */
 .ch-msg-tools {

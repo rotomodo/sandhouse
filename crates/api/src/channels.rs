@@ -294,6 +294,21 @@ pub async fn discard_channel_file(board: Uuid, channel: Uuid, file: Uuid) -> Res
     db::channel_files::discard(&state.db, channel, file, user.0.id).await.found_or("no such file waiting to be sent")
 }
 
+/// Changes the text of one of your own messages; it shows as edited. Its
+/// text may be empty only if it has files.
+#[post("/api/boards/{board}/channels/{channel}/messages/{message}/edit", user: BoardUser, state: Extension<AppState>)]
+pub async fn edit_channel_message(board: Uuid, channel: Uuid, message: Uuid, body: String) -> Result<(), HttpError> {
+    user.require_verified()?;
+    let body = body.trim();
+    if !body.is_empty() {
+        ChannelMessage::validate_body(body).map_err(bad_request)?;
+    }
+    ensure_text_channel(&state, board, channel, user.0.id).await?;
+    db::channels::edit_message(&state.db, channel, message, user.0.id, body)
+        .await
+        .found_or("no such message of yours, or it would be left empty")
+}
+
 /// Deletes one of your own messages.
 #[post("/api/boards/{board}/channels/{channel}/messages/{message}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_channel_message(board: Uuid, channel: Uuid, message: Uuid) -> Result<(), HttpError> {

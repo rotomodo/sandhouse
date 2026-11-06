@@ -57,6 +57,27 @@ async fn messages_page_back_newest_first_and_only_their_author_deletes_them(pool
 }
 
 #[sqlx::test]
+async fn only_the_author_edits_a_message_and_it_says_so(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let art = channels::create(&pool, board, ChannelKind::Text, "art").await.unwrap().id;
+    let message = channels::send(&pool, general, maya.id, "Levle 3 is done", &[]).await.unwrap().unwrap();
+    assert!(message.edited_at.is_none());
+
+    assert!(!channels::edit_message(&pool, general, message.id, jonah.id, "mine now").await.unwrap());
+    assert!(!channels::edit_message(&pool, art, message.id, maya.id, "elsewhere").await.unwrap());
+    // Text alone can't be emptied.
+    assert!(!channels::edit_message(&pool, general, message.id, maya.id, "").await.unwrap());
+    assert!(channels::edit_message(&pool, general, message.id, maya.id, "Level 3 is done").await.unwrap());
+
+    let shown = &channels::messages(&pool, general, None, 50).await.unwrap()[0];
+    assert_eq!(shown.body, "Level 3 is done");
+    assert!(shown.edited_at.is_some());
+}
+
+#[sqlx::test]
 async fn reactions_come_with_their_messages_in_the_order_given(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;

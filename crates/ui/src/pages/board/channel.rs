@@ -210,6 +210,8 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
     let mut picking = use_signal(|| None::<Uuid>);
     // The message last tapped, whose bar a touch screen shows.
     let mut active = use_signal(|| None::<Uuid>);
+    // The message of yours being edited in place.
+    let mut editing = use_signal(|| None::<Uuid>);
 
     // Down to the newest message on open and when you send one; someone
     // else's only if you're already at the end. Older ones added above keep
@@ -423,6 +425,38 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
         react((message, emoji, !mine));
     };
 
+    // An edit shows at once; put back if the server says no.
+    let save_edit = move |(message, body): (Uuid, String)| {
+        editing.set(None);
+        let before = messages.peek().iter().find(|seen| seen.id == message).cloned();
+        let Some(before) = before.filter(|before| before.body != body) else {
+            return;
+        };
+        if let Err(err) = ChannelMessage::validate(&body, before.files.len()) {
+            error.set(Some(capitalized(&err)));
+            return;
+        }
+        if let Some(found) = messages.write().iter_mut().find(|seen| seen.id == message) {
+            found.body = body.clone();
+            found.edited_at = Some(Utc::now());
+        }
+        spawn(async move {
+            if let Err(err) = api::channels::edit_channel_message(board, id, message, body).await {
+                if let Some(found) = messages.write().iter_mut().find(|seen| seen.id == message) {
+                    *found = before;
+                }
+                error.set(Some(capitalized(&error_text(&err))));
+            }
+        });
+    };
+    // Up in an empty box edits your last message, as in Slack and Discord.
+    let mut edit_last = move || {
+        let last = messages.peek().iter().rev().find(|seen| seen.author.id == me).map(|seen| seen.id);
+        if last.is_some() {
+            editing.set(last);
+        }
+    };
+
     let deleted = move |message: Uuid| {
         gone.write().push(message);
         messages.write().retain(|seen| seen.id != message);
@@ -483,6 +517,9 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
                             onreact: react,
                             onpick: move |message| picking.set(Some(message)),
                             onselect: move |message| active.set(Some(message)),
+                            editing: editing() == Some(message.id),
+                            onedit: move |message| editing.set(message),
+                            onsave: save_edit,
                         }
                     }
                 }
@@ -549,6 +586,9 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
                             if evt.key() == Key::Enter && !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing() {
                                 evt.prevent_default();
                                 send();
+                            } else if evt.key() == Key::ArrowUp && draft.read().is_empty() && attached.read().is_empty() {
+                                evt.prevent_default();
+                                edit_last();
                             }
                         },
                     }
@@ -581,7 +621,9 @@ fn reacted(message: &ChannelMessage, emoji: &str, user: Uuid) -> bool {
 /// (reactions, and delete for your own) shows on hover, or while it's
 /// `active` on a touch screen, where tapping it is `onselect`. `onreact`
 /// hears an emoji to add (`true`) or take back; `onpick`, that the picker
-/// was opened for it.
+/// was opened for it. While `editing`, your own shows a box in place of its
+/// text: `onsave` hears the new text, `onedit` starts (`Some`) and stops
+/// editing.
 #[component]
 fn MessageRow(
     message: ChannelMessage,
@@ -595,6 +637,9 @@ fn MessageRow(
     onreact: EventHandler<(Uuid, String, bool)>,
     onpick: EventHandler<Uuid>,
     onselect: EventHandler<Uuid>,
+    editing: bool,
+    onedit: EventHandler<Option<Uuid>>,
+    onsave: EventHandler<(Uuid, String)>,
 ) -> Element {
     let ctx = use_board();
     let mut deleting = use_signal(|| false);
@@ -605,6 +650,7 @@ fn MessageRow(
     let author = message.author.clone();
     let name = author.display_name().to_owned();
     let mine = author.id == me;
+    let edited = message.edited_at.map(|at| at.with_timezone(&offset).format("%A, %B %-d, %Y at %H:%M").to_string());
     let (board, channel, id) = (ctx.id(), message.channel_id, message.id);
 
     let delete = move |_| {
@@ -628,7 +674,16 @@ fn MessageRow(
     };
     let content = rsx! {
         if !message.body.is_empty() {
-            p { class: "ch-msg-body", "{message.body}" }
+            if editing {
+                EditBox { body: message.body.clone(), oncancel: move |_| onedit.call(None), onsave: move |body| onsave.call((id, body)) }
+            } else {
+                p { class: "ch-msg-body",
+                    "{message.body}"
+                    if let Some(edited) = edited.clone() {
+                        span { class: "ch-msg-edited", title: "Edited {edited}", " (edited)" }
+                    }
+                }
+            }
         }
         MessageFiles { files: message.files.clone() }
         if !message.reactions.is_empty() {
@@ -699,6 +754,14 @@ fn MessageRow(
                 }
                 if mine {
                     button {
+                        class: "ch-tool",
+                        r#type: "button",
+                        title: "Edit message",
+                        "aria-label": "Edit message",
+                        onclick: move |_| onedit.call(Some(id)),
+                        Icon { paths: icon::PENCIL, size: 16 }
+                    }
+                    button {
                         class: "ch-tool ch-tool-delete",
                         r#type: "button",
                         title: "Delete message",
@@ -708,6 +771,55 @@ fn MessageRow(
                         Icon { paths: icon::TRASH, size: 16 }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The box a message of yours is edited in, in place of its text: Enter
+/// saves (`onsave`, the trimmed text), Shift+Enter starts a new line, Esc
+/// cancels.
+#[component]
+fn EditBox(body: String, oncancel: EventHandler<()>, onsave: EventHandler<String>) -> Element {
+    let mut text = use_signal(|| body.clone());
+    let save = move || onsave.call(text.peek().trim().to_owned());
+    use_effect(|| {
+        // In view, focused, with the cursor at the end.
+        document::eval(
+            "requestAnimationFrame(() => {
+                const el = document.getElementById('ch-edit');
+                if (!el) return;
+                el.focus();
+                el.setSelectionRange(el.value.length, el.value.length);
+                el.scrollIntoView({ block: 'nearest' });
+            })",
+        );
+    });
+    rsx! {
+        div { class: "ch-edit",
+            textarea {
+                id: "ch-edit",
+                class: "ch-input ch-edit-input",
+                rows: "1",
+                maxlength: "{ChannelMessage::MAX_BODY}",
+                "aria-label": "Edit message",
+                value: "{text}",
+                oninput: move |evt| text.set(evt.value()),
+                onkeydown: move |evt: KeyboardEvent| {
+                    if evt.key() == Key::Escape {
+                        evt.prevent_default();
+                        oncancel.call(());
+                    } else if evt.key() == Key::Enter && !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing() {
+                        evt.prevent_default();
+                        save();
+                    }
+                },
+            }
+            p { class: "ch-edit-hint",
+                "Esc to "
+                button { class: "ch-edit-link", r#type: "button", onclick: move |_| oncancel.call(()), "cancel" }
+                " · Enter to "
+                button { class: "ch-edit-link", r#type: "button", onclick: move |_| save(), "save" }
             }
         }
     }
@@ -974,6 +1086,7 @@ mod tests {
             created_at: DateTime::from_timestamp(1_760_000_000 + minute * 60, 0).unwrap(),
             files: Vec::new(),
             reactions: Vec::new(),
+            edited_at: None,
         }
     }
 

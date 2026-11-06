@@ -51,7 +51,7 @@ async fn a_channel_message_reaches_the_channel_and_its_boards_nav(pool: PgPool) 
 }
 
 #[sqlx::test]
-async fn a_reaction_reaches_the_channel_but_not_its_boards_nav(pool: PgPool) {
+async fn reactions_and_edits_reach_the_channel_but_not_its_boards_nav(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let general = channels::list(&pool, board).await.unwrap()[0].id;
@@ -61,6 +61,8 @@ async fn a_reaction_reaches_the_channel_but_not_its_boards_nav(pool: PgPool) {
     assert_eq!(channels::react(&pool, general, message.id, maya.id, "🎉").await.unwrap(), Some(true));
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Channel(general)]));
     channels::unreact(&pool, general, message.id, maya.id, "🎉").await.unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Channel(general)]));
+    assert!(channels::edit_message(&pool, general, message.id, maya.id, "Level 4 is done").await.unwrap());
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Channel(general)]));
 }
 
