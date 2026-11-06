@@ -100,7 +100,9 @@ after the binary, hence `sandhouse` (`ant` is Apache Ant in Debian and
 Fedora). The rest is in `Dioxus.toml`'s `[bundle]` (dx 0.7 doesn't read
 its newer `[linux]` / `[windows]` sections yet):
 
-- **Icons**: `build/icons/`, rendered from `icon.svg` by `render.sh`.
+- **Icons**: `build/icons/`, rendered from `icon.svg` by `render.sh`. The
+  Mac app's `.icns` is made from `1024x1024.png` by `build/macos/release.sh`,
+  not by dx (whose `.icns` is upscaled from the 32px PNG).
 - **The menu entry**: `build/linux/sandhouse.desktop`, so it says
   "SandHouse"; dx would say "Sandhouse".
 - **Dependencies** (`[linux.deb] depends`): Debian package names. dx puts

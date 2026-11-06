@@ -56,7 +56,7 @@ dx bundle --macos --release --fullstack=false --package-types macos --out-dir "$
 # bundling it, with one of its own that has none of that: no microphone
 # string (voice would get silence), macOS 10.13, the name "Sandhouse".
 # The bundle has the icon, so it's the one to keep, with the build's
-# Info.plist, pointed at the bundle's icon.
+# Info.plist, pointed at the icon.
 built=$(find "$root/target/dx/sandhouse/release/macos" -maxdepth 1 -name '*.app' -type d | head -1)
 bundled=$(find "$work/bundle" -name '*.app' -type d -prune | head -1)
 [[ -n "$built" && -n "$bundled" ]] || { echo "release.sh: dx made no .app" >&2; exit 1; }
@@ -65,10 +65,20 @@ ditto "$bundled" "$app"
 cp "$built/Contents/Info.plist" "$app/Contents/Info.plist"
 # The menu bar's name; dx's is "Sandhouse".
 /usr/libexec/PlistBuddy -c "Set :CFBundleName $name" "$app/Contents/Info.plist"
+# dx 0.7.10 scales every size in its .icns (up to 1024px) from the first PNG
+# in Dioxus.toml's list, the 32px one, so the icon comes out blurry. This
+# one is made from the 1024px render instead (build/icons/render.sh).
 icon=$(cd "$app/Contents/Resources" && ls -- *.icns 2>/dev/null | head -1 || true)
-if [[ -n "$icon" ]]; then
-    /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile $icon" "$app/Contents/Info.plist"
-fi
+icon=${icon:-$name.icns}
+iconset="$work/$name.iconset"
+mkdir -p "$iconset"
+for size in 16 32 128 256 512; do
+    sips -z "$size" "$size" build/icons/1024x1024.png --out "$iconset/icon_${size}x${size}.png" > /dev/null
+    sips -z $((size * 2)) $((size * 2)) build/icons/1024x1024.png --out "$iconset/icon_${size}x${size}@2x.png" > /dev/null
+done
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/$icon"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIconFile $icon" "$app/Contents/Info.plist" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string $icon" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" > /dev/null
 /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$app/Contents/Info.plist" > /dev/null \
     || { echo "release.sh: the Info.plist has no microphone string" >&2; exit 1; }
