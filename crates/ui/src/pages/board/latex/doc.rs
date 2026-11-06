@@ -28,6 +28,7 @@ use super::refs::RefsDialog;
 use crate::{
     Route,
     components::{
+        TitleField,
         ConfirmAction, Dropdown, DropdownAction, DropdownSeparator, ErrorLine, LoadError, Loading, TrashedBanner, ago,
         icon::{self, Icon},
         use_mutation,
@@ -647,7 +648,8 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
             if renaming() {
                 TitleField {
                     title: title.clone(),
-                    class: "dg-title-input",
+                    label: "Document title",
+                    max: MAX_TITLE,
                     on_done: move |next: Option<String>| {
                         renaming.set(false);
                         let Some(next) = next else { return };
@@ -710,46 +712,6 @@ fn DocTrashed(work: Work, at: DateTime<Utc>, can_delete: bool) -> Element {
             },
         }
         ErrorLine { error: action.error(), class: "form-error wk-list-error" }
-    }
-}
-
-/// A box to type a document's new title in: Enter or clicking away saves
-/// (`Some`), Esc doesn't (`None`). Also the list's rename box (`mod.rs`).
-#[component]
-pub(super) fn TitleField(title: String, class: &'static str, on_done: EventHandler<Option<String>>) -> Element {
-    let mut draft = use_signal(|| title.clone());
-    let mut finished = use_signal(|| false);
-    let original = use_signal(|| title.clone());
-    let mut finish = move |save: bool| {
-        if finished() {
-            return;
-        }
-        finished.set(true);
-        let next = draft.peek().trim().to_owned();
-        if save && next != *original.peek() && LatexDoc::validate_title(&next).is_ok() {
-            on_done.call(Some(next));
-        } else {
-            on_done.call(None);
-        }
-    };
-    rsx! {
-        input {
-            class,
-            "aria-label": "Document title",
-            maxlength: MAX_TITLE as i64,
-            value: "{draft}",
-            oninput: move |event| draft.set(event.value()),
-            onkeydown: move |event| match event.key() {
-                Key::Enter => finish(true),
-                Key::Escape => finish(false),
-                _ => {}
-            },
-            onblur: move |_| finish(true),
-            onmounted: move |event| async move {
-                let _ = event.data().set_focus(true).await;
-                document::eval("document.activeElement?.select?.();");
-            },
-        }
     }
 }
 

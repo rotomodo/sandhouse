@@ -1,0 +1,62 @@
+//! Renaming something in place: a box with its title, focused and
+//! selected, where a list or header showed the title.
+
+use dioxus::prelude::*;
+
+use models::space::check_title;
+
+/// A box to type a new title in: Enter or clicking away saves (`Some`, if
+/// it changed and passes `check_title` at `max` characters), Esc doesn't
+/// (`None`).
+#[component]
+pub fn TitleField(
+    title: String,
+    /// What it's the title of, for its label: "Diagram title".
+    label: &'static str,
+    max: usize,
+    #[props(default = "dg-title-input")] class: &'static str,
+    on_done: EventHandler<Option<String>>,
+) -> Element {
+    let mut draft = use_signal(|| title.clone());
+    let mut finished = use_signal(|| false);
+    let original = use_signal(|| title.clone());
+    let mut finish = move |save: bool| {
+        if finished() {
+            return;
+        }
+        finished.set(true);
+        let next = draft.peek().trim().to_owned();
+        if save && next != *original.peek() && check_title(&next, max).is_ok() {
+            on_done.call(Some(next));
+        } else {
+            on_done.call(None);
+        }
+    };
+    rsx! {
+        input {
+            class,
+            "aria-label": label,
+            maxlength: max as i64,
+            value: "{draft}",
+            oninput: move |event| draft.set(event.value()),
+            onkeydown: move |event| match event.key() {
+                Key::Enter => {
+                    event.prevent_default();
+                    finish(true);
+                }
+                Key::Escape => finish(false),
+                _ => {}
+            },
+            onblur: move |_| finish(true),
+            // Inside a link (a card's), typing and clicking stay here.
+            onclick: move |event| {
+                event.prevent_default();
+                event.stop_propagation();
+            },
+            onmounted: move |event| async move {
+                let _ = event.data().set_focus(true).await;
+                document::eval("document.activeElement?.select?.();");
+            },
+        }
+    }
+}
