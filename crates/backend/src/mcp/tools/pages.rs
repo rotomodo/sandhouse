@@ -1,22 +1,115 @@
-//! Pages beyond writing them: copying, moving, the trash and their history.
-//! The changes go through the app's own actions (`actions::pages`); the
-//! reads check access and answer in a shape made for assistants.
+//! Pages, in pages spaces, wikis and study spaces (as notes): listing,
+//! reading and writing them, who sees them, copying, moving, the trash and
+//! their history.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{BoardArgs, Ctx, PageArgs, Tool, ToolResult, board_id, object, page_json, refused, uuid};
+use super::{
+    Ctx, Tool, ToolError, ToolResult, board_id, by, live_space, members_named, object, refused, space_id, uuid,
+};
 use crate::{
     actions::{self, Need},
     db::{self, spaces::Holder},
 };
-use models::{page::DiffKind, space::Visibility, user::PublicUser};
+use models::{
+    board::Permission,
+    page::{DiffKind, Page, PageLimit, Saved},
+    space::{SpaceKind, Visibility, clean_emoji},
+};
 
 /// At most this many revisions in `page_history`, newest first.
 const MAX_REVISIONS: usize = 200;
 
 pub(super) const TOOLS: &[Tool] = &[
+    Tool {
+        name: "list_pages",
+        run: handler!(list_pages),
+        title: "List pages",
+        description: "The pages on a board, or in one space: id, title and parent_id (pages nest), not their text. Use read_page for that. \
+Pages with is_template true are templates: create_page makes new pages from them with `template`.",
+        writes: false,
+        destructive: false,
+        schema: || {
+            object(
+                json!({ "board_id": board_id(), "space_id": space_id("Only pages in this space (a pages space, wiki or study space).") }),
+                &["board_id"],
+            )
+        },
+    },
+    Tool {
+        name: "read_page",
+        run: handler!(read_page),
+        title: "Read a page",
+        description: "A page's title and Markdown body.",
+        writes: false,
+        destructive: false,
+        schema: || {
+            object(json!({ "board_id": board_id(), "page_id": uuid("The page's id.") }), &["board_id", "page_id"])
+        },
+    },
+    Tool {
+        name: "create_page",
+        run: handler!(create_page),
+        title: "Write a new page",
+        description: "Adds a page to a pages space, wiki or study space (as a note), optionally under another page. The body is Markdown; wiki pages link to each other with [[Page title]]. \
+Link to anything on the board by id with [](item:<kind>/<id>), kind one of page, work-item, diagram, slides or deck: it shows that thing's title as it is now, to whoever may see it (put words in the brackets to show those instead). \
+To show it in place instead (a diagram's drawing, a presentation's first slide), embed it: ![](item:<kind>/<id>) on a line of its own. \
+With `template` (a page's id, usually one list_pages marks is_template), the page is made from that page instead: a copy of it and the pages under it, \
+{{date}}, {{time}} (UTC) and {{me}} in them filled in; a title or body given replaces the template's, and emoji and parent_id still apply.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "space_id": space_id("The space to add it to."),
+                    "title": { "type": "string", "maxLength": Page::MAX_TITLE, "description": "Required unless there's a template." },
+                    "template": uuid("A page to make this one from (see list_pages' is_template), on the same board."),
+                    "body": { "type": "string", "maxLength": Page::MAX_BODY, "description": "Markdown." },
+                    "emoji": { "type": "string", "description": "One emoji, shown as the page's icon in place of the page icon." },
+                    "parent_id": uuid("A page in the same space to put it under."),
+                }),
+                &["board_id", "space_id"],
+            )
+        },
+    },
+    Tool {
+        name: "update_page",
+        run: handler!(update_page),
+        title: "Edit a page",
+        description: "Changes a page's title, its icon, whether it's a template, or its body: replaced, or added to the end with mode \"append\". Each edit to the title or body is kept in the page's history. \
+A title change or an append goes onto the page as it is when saved, so it never undoes anyone's typing. With `version` from read_page, it's refused if someone has saved since: read it again and retry.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "page_id": uuid("The page's id."),
+                    "title": { "type": "string", "maxLength": Page::MAX_TITLE },
+                    "body": { "type": "string", "maxLength": Page::MAX_BODY, "description": "Markdown." },
+                    "mode": { "type": "string", "enum": ["replace", "append"], "default": "replace", "description": "Whether body replaces the page's text or is added after it." },
+                    "emoji": { "type": "string", "description": "One emoji for the page's icon, or \"\" for the usual page icon." },
+                    "is_template": { "type": "boolean", "description": "Make it a template (new pages can be made from it), or stop it being one." },
+                    "version": { "type": "integer", "description": "The version read_page gave; leave out to edit whatever's there." },
+                }),
+                &["board_id", "page_id"],
+            )
+        },
+    },
+    Tool {
+        name: "trash_page",
+        run: handler!(trash_page),
+        title: "Move a page to the trash",
+        description: "Moves a page, with the pages under it, to the board's trash, where members can restore it.",
+        writes: true,
+        destructive: true,
+        schema: || {
+            object(json!({ "board_id": board_id(), "page_id": uuid("The page's id.") }), &["board_id", "page_id"])
+        },
+    },
     Tool {
         name: "set_page_visibility",
         run: handler!(set_page_visibility),
@@ -89,16 +182,6 @@ To reorder a page among its siblings, give its current parent_id (from list_page
         },
     },
     Tool {
-        name: "list_trash",
-        run: handler!(list_trash),
-        title: "List the trash",
-        description: "Everything in a board's trash that you can see: pages, work items, study decks, diagrams, presentations and whole spaces, most recently trashed first. \
-Each says its kind, id (a number for work items), title, when and by whom it was trashed, and `restore_with`: the tool that puts it back.",
-        writes: false,
-        destructive: false,
-        schema: || object(json!({ "board_id": board_id() }), &["board_id"]),
-    },
-    Tool {
         name: "page_history",
         run: handler!(page_history),
         title: "A page's history",
@@ -138,12 +221,216 @@ fn revision_fields() -> Value {
     })
 }
 
-/// The page as it is now, for answers after a change.
-async fn page_now(ctx: &Ctx<'_>, board: Uuid, page: Uuid) -> ToolResult {
+#[derive(Deserialize)]
+struct ListPages {
+    board_id: Uuid,
+    space_id: Option<Uuid>,
+}
+
+async fn list_pages(ctx: &Ctx<'_>, args: ListPages) -> ToolResult {
+    ctx.board(args.board_id, Need::Read).await?;
+    let pages = db::pages::list(&ctx.state.db, args.board_id, ctx.user()).await?;
+    let pages: Vec<Value> = pages
+        .iter()
+        .filter(|page| args.space_id.is_none_or(|space| page.space_id == space))
+        .map(|page| {
+            json!({
+                "id": page.id,
+                "space_id": page.space_id,
+                "parent_id": page.parent_id,
+                "title": page.display_title(),
+                "emoji": page.emoji,
+                "is_template": page.is_template,
+                "updated_at": page.updated_at,
+            })
+        })
+        .collect();
+    Ok(json!({ "pages": pages }))
+}
+
+#[derive(Deserialize)]
+struct PageArgs {
+    board_id: Uuid,
+    page_id: Uuid,
+}
+
+async fn read_page(ctx: &Ctx<'_>, args: PageArgs) -> ToolResult {
+    ctx.within(args.board_id, Holder::Page(args.page_id), Need::Read).await?;
+    page_now(ctx, args.board_id, args.page_id).await
+}
+
+fn page_json(ctx: &Ctx<'_>, page: &Page) -> Value {
+    json!({
+        "id": page.id,
+        "space_id": page.space_id,
+        "parent_id": page.parent_id,
+        "title": page.title,
+        "emoji": page.emoji,
+        "is_template": page.is_template,
+        // Its own limit on who sees it (`set_page_visibility`): none,
+        // private, members or board.
+        "limit": page.limit.map_or("none", |limit| match limit {
+            PageLimit::Private => "private",
+            PageLimit::Members => "members",
+            PageLimit::Board => "board",
+        }),
+        "body": page.body,
+        "updated_at": page.updated_at,
+        "updated_by": page.updated_by.as_ref().and_then(|user| user.username.clone()),
+        "in_trash": page.trashed_at.is_some(),
+        "version": page.version,
+        "url": ctx.url(format!("/boards/{}/pages/{}", page.board_id, page.id)),
+    })
+}
+
+/// The page, if it's on the board.
+async fn find_page(ctx: &Ctx<'_>, board: Uuid, page: Uuid) -> Result<Page, ToolError> {
     match db::pages::find(&ctx.state.db, board, page).await? {
-        Some(page) => Ok(page_json(ctx, &page)),
+        Some(page) => Ok(page),
         None => refused("no such page on this board"),
     }
+}
+
+/// The page as it is now, for answers.
+async fn page_now(ctx: &Ctx<'_>, board: Uuid, page: Uuid) -> ToolResult {
+    Ok(page_json(ctx, &find_page(ctx, board, page).await?))
+}
+
+#[derive(Deserialize)]
+struct CreatePage {
+    board_id: Uuid,
+    space_id: Uuid,
+    title: Option<String>,
+    body: Option<String>,
+    emoji: Option<String>,
+    parent_id: Option<Uuid>,
+    template: Option<Uuid>,
+}
+
+async fn create_page(ctx: &Ctx<'_>, args: CreatePage) -> ToolResult {
+    ctx.within(args.board_id, Holder::Space(args.space_id), Need::Write(Permission::Edit)).await?;
+    live_space(ctx, args.board_id, args.space_id, &[SpaceKind::Pages, SpaceKind::Wiki, SpaceKind::Study]).await?;
+    let id = match args.template {
+        Some(template) => {
+            let id = actions::pages::create_from_template(
+                &ctx.actor,
+                args.board_id,
+                template,
+                args.space_id,
+                args.parent_id,
+                None,
+            )
+            .await?;
+            // What was given goes over the template's.
+            if args.title.is_some() || args.body.is_some() {
+                let page = find_page(ctx, args.board_id, id).await?;
+                let title = args.title.as_deref().unwrap_or(&page.title);
+                let body = args.body.as_deref().unwrap_or(&page.body);
+                actions::pages::save(&ctx.actor, args.board_id, id, None, title, body).await?;
+            }
+            id
+        }
+        None => {
+            let Some(title) = args.title.as_deref() else {
+                return refused("give the page a title, or a template to make it from");
+            };
+            let body = args.body.as_deref().unwrap_or_default();
+            actions::pages::create(&ctx.actor, args.board_id, args.space_id, args.parent_id, title, body).await?
+        }
+    };
+    if args.emoji.as_deref().is_some_and(|emoji| !emoji.trim().is_empty()) {
+        actions::pages::set_emoji(&ctx.actor, args.board_id, id, args.emoji.as_deref()).await?;
+    }
+    page_now(ctx, args.board_id, id).await
+}
+
+#[derive(Deserialize)]
+struct UpdatePage {
+    board_id: Uuid,
+    page_id: Uuid,
+    title: Option<String>,
+    body: Option<String>,
+    #[serde(default)]
+    mode: BodyMode,
+    version: Option<i32>,
+    /// `""` for the usual page icon.
+    emoji: Option<String>,
+    is_template: Option<bool>,
+}
+
+#[derive(Deserialize, Default, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum BodyMode {
+    #[default]
+    Replace,
+    Append,
+}
+
+/// A partial edit or an append, made whole and saved by the app's action
+/// over the version it was made from. If someone saved in between, it's
+/// made again from theirs (or, given `version`, refused). The icon and
+/// being a template are set after the text, and only once it's saved, so
+/// a refusal changes nothing.
+async fn update_page(ctx: &Ctx<'_>, args: UpdatePage) -> ToolResult {
+    ctx.within(args.board_id, Holder::Page(args.page_id), Need::Write(Permission::Edit)).await?;
+    if args.title.is_none() && args.body.is_none() && args.emoji.is_none() && args.is_template.is_none() {
+        return refused("give a new title, an emoji, is_template, a body, or any of them");
+    }
+    // Checked before anything is written; `set_emoji` checks it again.
+    if let Some(emoji) = args.emoji.as_deref().map(str::trim).filter(|emoji| !emoji.is_empty()) {
+        clean_emoji(emoji).map_err(ToolError::Refused)?;
+    }
+    if args.title.is_some() || args.body.is_some() {
+        save_page_text(ctx, &args).await?;
+    }
+    if let Some(emoji) = &args.emoji {
+        actions::pages::set_emoji(&ctx.actor, args.board_id, args.page_id, Some(emoji)).await?;
+    }
+    if let Some(template) = args.is_template {
+        actions::pages::set_template(&ctx.actor, args.board_id, args.page_id, template).await?;
+    }
+    page_now(ctx, args.board_id, args.page_id).await
+}
+
+/// `update_page`'s new title and body, saved over the version they were
+/// made from, again from theirs if someone saved in between.
+async fn save_page_text(ctx: &Ctx<'_>, args: &UpdatePage) -> Result<(), ToolError> {
+    /// How many times someone else's save gets in first before giving up.
+    const TRIES: usize = 3;
+    let changed_since =
+        |version: i32| format!("someone has saved this page since version {version}; read it again and retry");
+    for _ in 0..TRIES {
+        let page = find_page(ctx, args.board_id, args.page_id).await?;
+        if page.trashed_at.is_some() {
+            return refused("that page is in the trash; a member can restore it first");
+        }
+        if let Some(version) = args.version
+            && version != page.version
+        {
+            return refused(changed_since(version));
+        }
+        let title = args.title.as_deref().map_or(page.title.as_str(), str::trim).to_owned();
+        let body = match (&args.body, &args.mode) {
+            (None, _) => page.body.clone(),
+            (Some(body), BodyMode::Replace) => body.clone(),
+            (Some(more), BodyMode::Append) if page.body.trim().is_empty() => more.clone(),
+            (Some(more), BodyMode::Append) => format!("{}\n\n{more}", page.body.trim_end()),
+        };
+        match actions::pages::save(&ctx.actor, args.board_id, args.page_id, Some(page.version), &title, &body).await? {
+            Saved::Saved { .. } => return Ok(()),
+            Saved::Behind { .. } => {
+                if let Some(version) = args.version {
+                    return refused(changed_since(version));
+                }
+            }
+        }
+    }
+    refused("the page keeps changing as people edit it; try again in a moment")
+}
+
+async fn trash_page(ctx: &Ctx<'_>, args: PageArgs) -> ToolResult {
+    actions::pages::trash(&ctx.actor, args.board_id, args.page_id).await?;
+    Ok(json!({ "trashed": args.page_id }))
 }
 
 async fn duplicate_page(ctx: &Ctx<'_>, args: PageArgs) -> ToolResult {
@@ -167,114 +454,6 @@ async fn move_page(ctx: &Ctx<'_>, args: MovePage) -> ToolResult {
 async fn restore_page(ctx: &Ctx<'_>, args: PageArgs) -> ToolResult {
     actions::pages::restore(&ctx.actor, args.board_id, args.page_id).await?;
     page_now(ctx, args.board_id, args.page_id).await
-}
-
-/// Who trashed something, by username.
-fn by(user: &Option<PublicUser>) -> Option<String> {
-    user.as_ref().and_then(|user| user.username.clone())
-}
-
-async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
-    let board = args.board_id;
-    ctx.board(board, Need::Read).await?;
-    let db = &ctx.state.db;
-    let user = ctx.user();
-
-    // (when, entry), sorted newest first below.
-    let mut trash = Vec::new();
-    for page in db::pages::trashed(db, board, user).await? {
-        trash.push((
-            page.trashed_at,
-            json!({
-                "kind": "page",
-                "id": page.id,
-                "space_id": page.space_id,
-                "title": page.display_title(),
-                "pages_inside": page.inside,
-                "trashed_at": page.trashed_at,
-                "trashed_by": by(&page.trashed_by),
-                "restore_with": "restore_page",
-            }),
-        ));
-    }
-    for item in db::work_items::trashed(db, board, user).await? {
-        trash.push((
-            item.trashed_at,
-            json!({
-                "kind": "work_item",
-                "number": item.number,
-                "space_id": item.space_id,
-                "title": item.title,
-                "state": item.state.slug(),
-                "trashed_at": item.trashed_at,
-                "trashed_by": by(&item.trashed_by),
-                "restore_with": "restore_work_item",
-            }),
-        ));
-    }
-    for deck in db::study::trashed_decks(db, board, user).await? {
-        trash.push((
-            deck.trashed_at,
-            json!({
-                "kind": "deck",
-                "id": deck.id,
-                "space_id": deck.space_id,
-                "title": deck.title,
-                "cards": deck.cards,
-                "trashed_at": deck.trashed_at,
-                "trashed_by": by(&deck.trashed_by),
-                "restore_with": "restore_deck",
-            }),
-        ));
-    }
-    for diagram in db::diagrams::trashed(db, board, user).await? {
-        trash.push((
-            diagram.trashed_at,
-            json!({
-                "kind": "diagram",
-                "id": diagram.id,
-                "space_id": diagram.space_id,
-                "space_title": diagram.space_title,
-                "title": diagram.title,
-                "trashed_at": diagram.trashed_at,
-                "trashed_by": by(&diagram.trashed_by),
-                "restore_with": "restore_diagram",
-            }),
-        ));
-    }
-    for presentation in db::presentations::trashed(db, board, user).await? {
-        trash.push((
-            presentation.trashed_at,
-            json!({
-                "kind": "presentation",
-                "id": presentation.id,
-                "space_id": presentation.space_id,
-                "space_title": presentation.space_title,
-                "title": presentation.title,
-                "trashed_at": presentation.trashed_at,
-                "trashed_by": by(&presentation.trashed_by),
-                "restore_with": "restore_presentation",
-            }),
-        ));
-    }
-    for space in db::spaces::trashed(db, board, user).await? {
-        trash.push((
-            space.trashed_at,
-            json!({
-                "kind": "space",
-                "id": space.id,
-                "space_kind": space.kind.slug(),
-                "title": space.title,
-                "private": space.private,
-                "trashed_at": space.trashed_at,
-                "trashed_by": by(&space.trashed_by),
-                "restore_with": "restore_space",
-            }),
-        ));
-    }
-    trash.sort_by(|a, b| b.0.cmp(&a.0));
-    let trash: Vec<Value> = trash.into_iter().map(|(_, entry)| entry).collect();
-    Ok(json!({ "trash": trash, "url": ctx.url(format!("/boards/{board}/trash")) }))
 }
 
 async fn page_history(ctx: &Ctx<'_>, args: PageArgs) -> ToolResult {
@@ -364,19 +543,7 @@ async fn set_page_visibility(ctx: &Ctx<'_>, args: SetPageVisibility) -> ToolResu
             if args.members.len() > Visibility::MAX_MEMBERS {
                 return refused(format!("at most {} members", Visibility::MAX_MEMBERS));
             }
-            let on_board = db::boards::settings(&ctx.state.db, args.board_id)
-                .await?
-                .map(|settings| settings.members)
-                .unwrap_or_default();
-            let mut members = Vec::new();
-            for name in &args.members {
-                let name = name.trim().trim_start_matches('@');
-                match on_board.iter().find(|member| member.user.username.as_deref().is_some_and(|it| it.eq_ignore_ascii_case(name))) {
-                    Some(member) => members.push(member.user.id),
-                    None => return refused(format!("{name} isn't a member of this board")),
-                }
-            }
-            Some(Visibility::Members(members))
+            Some(Visibility::Members(members_named(ctx, args.board_id, &args.members).await?))
         }
         _ => return refused("`limit` is one of none, private, members or board"),
     };

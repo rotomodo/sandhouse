@@ -1,14 +1,14 @@
-//! Database tests: the queries in `server::db` run against a real Postgres.
+//! Database tests: the queries in `backend::db` run against a real Postgres.
 //!
 //! Every `#[sqlx::test]` gets a fresh database with all of `migrations/`
 //! applied, made on the server `DATABASE_URL` points at and dropped after,
 //! so tests can't see each other's rows or the dev data. Run them with:
 //!
 //! ```sh
-//! DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests
+//! DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests --test db
 //! ```
 //!
-//! See docs/guides/testing.md. One module per `server::db` module; shared
+//! See docs/guides/testing.md. One module per `backend::db` module; shared
 //! setup lives here.
 
 mod account;
@@ -30,6 +30,7 @@ mod email_verifications;
 mod embed_jobs;
 mod friends;
 mod guests;
+mod history;
 mod identities;
 mod gateway;
 mod inbox;

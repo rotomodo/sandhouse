@@ -34,15 +34,18 @@ pub async fn create(
         typed => typed.to_owned(),
     };
     let (title, emoji) = checked(&title, emoji)?;
-    let mut space = db::spaces::create(db, board, kind, &title, emoji.as_deref(), actor.user, private).await?;
+    // One transaction: a wiki comes with its home page, or not at all.
+    let mut tx = db.begin().await?;
+    let mut space = db::spaces::create(&mut *tx, board, kind, &title, emoji.as_deref(), actor.user, private).await?;
     if kind == SpaceKind::Wiki
-        && let Some(page) = db::pages::create(db, board, space.id, None, actor.user, HOME_TITLE).await?
+        && let Some(page) = db::pages::create(&mut *tx, board, space.id, None, actor.user, HOME_TITLE).await?
     {
-        db::pages::save(db, board, page, actor.user, HOME_TITLE, &home_body(&title)).await?;
-        if db::spaces::set_home(db, board, space.id, Some(page)).await? {
+        db::pages::save(&mut *tx, board, page, actor.user, HOME_TITLE, &home_body(&title)).await?;
+        if db::spaces::set_home(&mut *tx, board, space.id, Some(page)).await? {
             space.home_page = Some(page);
         }
     }
+    tx.commit().await?;
     Ok(space)
 }
 

@@ -15,7 +15,7 @@
 
 use chrono::Utc;
 use sqlx::{
-    PgPool,
+    Acquire, PgExecutor, PgPool, Postgres,
     types::{Json, Uuid},
 };
 
@@ -56,7 +56,7 @@ pub async fn decks(db: &PgPool, board: Uuid, space: Uuid, viewer: Uuid) -> sqlx:
 /// the space isn't one of the board's study spaces, or is in the trash.
 /// Already validated.
 pub async fn create_deck(
-    db: &PgPool,
+    db: impl PgExecutor<'_>,
     board: Uuid,
     space: Uuid,
     by: Uuid,
@@ -246,7 +246,7 @@ pub async fn trashed_decks(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Resu
 /// them. `None` if there's no such deck, or it (or its space) is in the
 /// trash. Already validated.
 pub async fn add_cards(
-    db: &PgPool,
+    db: impl Acquire<'_, Database = Postgres>,
     board: Uuid,
     deck: Uuid,
     by: Uuid,
@@ -317,6 +317,28 @@ pub async fn update_card(db: &PgPool, board: Uuid, id: Uuid, card: &CardInput) -
     }
     tx.commit().await?;
     Ok(deck.is_some())
+}
+
+/// A card's drawings, front and back, to check new text against (a side
+/// may go without text if it has one). `None` if there's no such card, or
+/// its deck (or space) is in the trash.
+pub async fn card_drawings(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+) -> sqlx::Result<Option<(Option<DiagramDoc>, Option<DiagramDoc>)>> {
+    let row = sqlx::query!(
+        r#"SELECT c.front_diagram AS "front_diagram: Json<DiagramDoc>", c.back_diagram AS "back_diagram: Json<DiagramDoc>"
+           FROM study_cards c
+           JOIN study_decks d ON d.id = c.deck_id
+           JOIN spaces s ON s.id = d.space_id
+           WHERE c.id = $2 AND d.board_id = $1 AND d.trashed_at IS NULL AND s.trashed_at IS NULL"#,
+        board,
+        id,
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|row| (row.front_diagram.map(|doc| doc.0), row.back_diagram.map(|doc| doc.0))))
 }
 
 /// A card's new text, leaving any drawings on it be (for MCP, which only

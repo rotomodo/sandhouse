@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO board_snapshot_objects (snapshot_id, object_key) SELECT $1, unnest($2::text[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "90d1afc42bd158f622567f01cfcba3acf49063b2db33df3d49241c0e33abaacf"
+}

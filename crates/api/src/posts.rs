@@ -201,7 +201,7 @@ pub async fn create_post(mut input: PostInput, board: Option<Uuid>) -> Result<Po
 
 /// Uploads a picture for a post being written, and returns the URL to put in
 /// `PostInput::image_url`. The body is the file itself; the server redraws
-/// it (see `server::images`), so what's stored is never what was sent.
+/// it (see `backend::images`), so what's stored is never what was sent.
 #[post("/api/post-images", user: CurrentUser, state: Extension<AppState>)]
 pub async fn upload_post_image(file: FileStream) -> Result<String, HttpError> {
     user.require_verified()?;

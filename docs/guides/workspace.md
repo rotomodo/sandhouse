@@ -2,8 +2,9 @@
 
 The app is a Cargo workspace. The repo root is the `ant` package, the one
 `dx` builds, and four library crates under `crates/` hold nearly all the
-code, with two more binaries beside them: `worker` and `pdf`. They're split so the browser build can't pull in server code by
-accident, and so a change to a page doesn't recompile the database layer.
+code, with three more binaries beside them: `worker`, `pdf` and `latex`.
+They're split so the browser build can't pull in server code by accident,
+and so a change to a page doesn't recompile the database layer.
 
 ## The crates
 
@@ -110,7 +111,7 @@ DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-test
 `cargo lint` and `cargo lint-web` are aliases in `.cargo/config.toml`. A
 bare `cargo test` or `cargo clippy` at the root only covers the `ant`
 package, so keep `--workspace` (or the aliases). The native apps' check is
-in [iOS and macOS apps](native-apps.md).
+in [Native apps](native-apps.md).
 
 `migrations/`, `.sqlx/` and `tests/db/` stay at the repo root. The
 migrations are embedded by `backend` (`sqlx::migrate!("../../migrations")`,

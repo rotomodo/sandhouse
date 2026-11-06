@@ -221,13 +221,7 @@ impl Space {
 
     /// Checks a trimmed title. The browser and the server both run it.
     pub fn validate_title(title: &str) -> Result<(), String> {
-        if title.is_empty() {
-            return Err("give it a title".into());
-        }
-        if title.chars().count() > Self::MAX_TITLE {
-            return Err(format!("titles are at most {} characters", Self::MAX_TITLE));
-        }
-        Ok(())
+        check_title(title, Self::MAX_TITLE)
     }
 
     /// What the overview says is in it.
@@ -356,6 +350,19 @@ pub fn clean_emoji(emoji: &str) -> Result<String, String> {
         return Err("pick a single emoji".into());
     }
     Ok(emoji.to_owned())
+}
+
+/// Checks a trimmed title of a space or something in one (a diagram, a
+/// presentation, a LaTeX document): not empty, at most `max` characters.
+/// Each kind's `validate_title` is this with its own limit.
+pub fn check_title(title: &str, max: usize) -> Result<(), String> {
+    if title.is_empty() {
+        return Err("give it a title".into());
+    }
+    if title.chars().count() > max {
+        return Err(format!("titles are at most {max} characters"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

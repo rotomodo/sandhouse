@@ -63,7 +63,7 @@ const ARTICLES: &[Article] = &[
     Article {
         slug: "boards",
         title: "Boards",
-        summary: "Make a board, decide who can find and join it, and use its channels, meetings and trash.",
+        summary: "Make a board, decide who can find and join it, use its channels, meetings and trash, and go back to an earlier version.",
         section: Section::Start,
         body: include_str!("boards.md"),
     },

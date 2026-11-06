@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO board_history_state (board_id, changed, last_taken_at, last_daily_at)\n             VALUES ($1, false, $2::timestamptz, CASE WHEN $3 THEN $2::timestamptz END)\n             ON CONFLICT (board_id) DO UPDATE\n             SET last_taken_at = EXCLUDED.last_taken_at,\n                 last_daily_at = COALESCE(EXCLUDED.last_daily_at, board_history_state.last_daily_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "82ece283f32ed5e468e424a9ad3d7d72ba39fd5b439bb1b61b9035a9317e1686"
+}

@@ -3,7 +3,7 @@
 //! (`api::slides::present_live`, `follow_live`). The presenter's moves go
 //! straight out to the followers.
 //!
-//! In memory, so it's per process, like voice calls (`server::voice`): a
+//! In memory, so it's per process, like voice calls (`backend::voice`): a
 //! restart drops every live presentation, and the presenter's browser
 //! starts it again. One presentation has one presenter at a time; the same
 //! person presenting from another tab takes over.

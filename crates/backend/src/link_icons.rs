@@ -3,7 +3,7 @@
 //! They come from Google's favicon service, never from the linked sites:
 //! the server only ever talks to Google, so a link can't point it at
 //! anything on our own network. What comes back is redrawn like an upload
-//! (`server::images`) and cached in `link_sites`, so each site is looked up
+//! (`backend::images`) and cached in `link_sites`, so each site is looked up
 //! about once a month however many people link to it, and visitors' browsers
 //! never talk to Google.
 //!

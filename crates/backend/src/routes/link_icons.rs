@@ -1,5 +1,5 @@
 //! Serving the icons of sites linked from profiles (see
-//! `server::link_icons`, which looks them up).
+//! `backend::link_icons`, which looks them up).
 
 use axum::{
     Router,

@@ -101,7 +101,7 @@ async fn a_private_channels_files_stay_with_its_members(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn deleting_queues_what_was_in_r2(pool: PgPool) {
+async fn deleting_queues_their_objects_to_go(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = board_with(&pool, maya.id, &[]).await;
     let general = channels::list(&pool, board).await.unwrap()[0].id;
@@ -115,20 +115,22 @@ async fn deleting_queues_what_was_in_r2(pool: PgPool) {
 
     let here_key = channel_files::find_for(&pool, kept_here, maya.id).await.unwrap().unwrap().object_key;
 
-    // A message deleted takes its files; only those in R2 need deleting
-    // there, and those in Postgres go at once.
+    // A message deleted takes its files: their objects are queued to go,
+    // wherever they are (`FileStore::clear_gone` deletes them).
     assert!(channels::delete_message(&pool, general, message.id, maya.id).await.unwrap());
-    assert_eq!(gone(&pool).await, std::slice::from_ref(&one_key));
-    assert!(stored_objects::get(&pool, &here_key).await.unwrap().is_none());
-
-    // So does a channel deleted, files never sent included.
-    assert!(channels::delete(&pool, board, art).await.unwrap());
-    let mut both = vec![one_key.clone(), two_key];
+    let mut both = vec![one_key.clone(), here_key.clone()];
     both.sort();
     assert_eq!(gone(&pool).await, both);
 
-    stored_objects::gone_done(&pool, &one_key).await.unwrap();
-    assert_eq!(gone(&pool).await.len(), 1);
+    // So does a channel deleted, files never sent included.
+    assert!(channels::delete(&pool, board, art).await.unwrap());
+    assert_eq!(gone(&pool).await.len(), 3);
+    assert!(gone(&pool).await.contains(&two_key));
+
+    let files = backend::files::FileStore::database(pool.clone());
+    files.clear_gone(std::time::Duration::ZERO).await.unwrap();
+    assert!(stored_objects::get(&pool, &here_key).await.unwrap().is_none());
+    assert!(gone(&pool).await.is_empty());
 }
 
 #[sqlx::test]

@@ -1,15 +1,17 @@
 # Testing
 
-Two kinds of tests, both run with `cargo test`. CI runs both on every push
-and pull request, with the embedding model present, so its test runs
-there too (see [CI and deploying](ci-and-deploy.md)).
+Four kinds of tests. Unit and database tests run with `cargo test`, and CI
+runs both on every push to `main` (and when started by hand), with the
+embedding model present, so its test runs there too (see
+[CI and deploying](ci-and-deploy.md)). The end-to-end ones are run by
+hand.
 
 | Kind | Where | Needs | Run |
 |---|---|---|---|
 | Unit | `#[cfg(test)] mod tests` at the bottom of the file they test | Nothing | `cargo test --workspace` |
 | Database | `tests/db/` | A Postgres to make throwaway databases in | see below |
 | MCP end to end | `tests/e2e/mcp.py` | A running server and the dev stack | see [MCP](mcp.md#testing-it-end-to-end) |
-| iOS app end to end | `tests/e2e/ios/` | The dev stack, a booted simulator, Maestro | see [iOS and macOS apps](native-apps.md#usage-tests) |
+| iOS app end to end | `tests/e2e/ios/` | The dev stack, a booted simulator, Maestro | see [Native apps](native-apps.md#usage-tests) |
 
 ## Unit tests
 

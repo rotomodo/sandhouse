@@ -64,13 +64,35 @@ pub async fn moved(tx: &mut sqlx::PgConnection, key: &str) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// Up to `limit` objects in R2 whose rows are gone, oldest first, to delete
-/// there.
+/// Up to `limit` objects whose rows are gone, oldest first.
 pub async fn gone(db: &PgPool, limit: i64) -> sqlx::Result<Vec<String>> {
     sqlx::query_scalar!("SELECT object_key FROM stored_files_gone ORDER BY gone_at LIMIT $1", limit).fetch_all(db).await
 }
 
-/// `key` is deleted from R2: off the list.
+/// An object whose row is gone, and whether something that can come back
+/// (a LaTeX file, a snapshot) still points at it (`object_in_use`).
+pub struct Gone {
+    pub key: String,
+    pub in_use: bool,
+}
+
+/// Up to `limit` objects queued as gone at least `grace_secs` ago, oldest
+/// first, to delete (or, if they're still in use, to take off the queue).
+/// The wait lets a snapshot being written meanwhile note what it needs.
+pub async fn gone_due(db: &PgPool, limit: i64, grace_secs: f64) -> sqlx::Result<Vec<Gone>> {
+    sqlx::query_as!(
+        Gone,
+        r#"SELECT object_key AS key, object_in_use(object_key) AS "in_use!"
+           FROM stored_files_gone WHERE gone_at <= now() - make_interval(secs => $2)
+           ORDER BY gone_at LIMIT $1"#,
+        limit,
+        grace_secs,
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// `key` is deleted, or still in use: off the list.
 pub async fn gone_done(db: &PgPool, key: &str) -> sqlx::Result<()> {
     sqlx::query!("DELETE FROM stored_files_gone WHERE object_key = $1", key).execute(db).await?;
     Ok(())

@@ -1,0 +1,250 @@
+//! Study spaces' flash card decks: listing and reading them, making them,
+//! and adding, changing and deleting cards. Renaming decks and their trash
+//! are in `docs.rs`; study notes are pages.
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::{Ctx, Tool, ToolResult, board_id, live_space, object, refused, space_id, spaces_of, uuid};
+use crate::{
+    actions::{self, Need},
+    db::{self, spaces::Holder},
+};
+use models::{
+    board::Permission,
+    space::SpaceKind,
+    study::{CardInput as StudyCard, MAX_BACK, MAX_BULK, MAX_FRONT},
+};
+
+pub(super) const TOOLS: &[Tool] = &[
+    Tool {
+        name: "list_decks",
+        run: handler!(list_decks),
+        title: "List flash card decks",
+        description: "The flash card decks in a board's study spaces (or one of them), with how many cards each has.",
+        writes: false,
+        destructive: false,
+        schema: || {
+            object(json!({ "board_id": board_id(), "space_id": space_id("Only this study space.") }), &["board_id"])
+        },
+    },
+    Tool {
+        name: "get_deck",
+        run: handler!(get_deck),
+        title: "Get a deck",
+        description: "A flash card deck with all its cards (front and back).",
+        writes: false,
+        destructive: false,
+        schema: || {
+            object(json!({ "board_id": board_id(), "deck_id": uuid("The deck's id.") }), &["board_id", "deck_id"])
+        },
+    },
+    Tool {
+        name: "create_deck",
+        run: handler!(create_deck),
+        title: "Make a flash card deck",
+        description: "Adds a deck to a study space, with cards if given. Each side of a card is Markdown (lists, `code`, $math$).",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "space_id": space_id("The study space."),
+                    "title": { "type": "string" },
+                    "description": { "type": "string" },
+                    "cards": cards_schema(),
+                }),
+                &["board_id", "space_id", "title"],
+            )
+        },
+    },
+    Tool {
+        name: "add_cards",
+        run: handler!(add_cards),
+        title: "Add flash cards",
+        description: "Adds cards to the end of a deck, in order. Each side is Markdown (lists, `code`, $math$).",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({ "board_id": board_id(), "deck_id": uuid("The deck's id."), "cards": cards_schema() }),
+                &["board_id", "deck_id", "cards"],
+            )
+        },
+    },
+    Tool {
+        name: "update_card",
+        run: handler!(update_card),
+        title: "Change a flash card",
+        description: "Gives a card a new front and back.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({ "board_id": board_id(), "card_id": uuid("The card's id."), "front": { "type": "string" }, "back": { "type": "string" } }),
+                &["board_id", "card_id", "front", "back"],
+            )
+        },
+    },
+    Tool {
+        name: "delete_card",
+        run: handler!(delete_card),
+        title: "Delete a flash card",
+        description: "Deletes a card for good, with everyone's progress on it.",
+        writes: true,
+        destructive: true,
+        schema: || {
+            object(json!({ "board_id": board_id(), "card_id": uuid("The card's id.") }), &["board_id", "card_id"])
+        },
+    },
+];
+
+fn cards_schema() -> Value {
+    json!({
+        "type": "array",
+        "maxItems": MAX_BULK,
+        "items": object(
+            json!({
+                "front": { "type": "string", "maxLength": MAX_FRONT, "description": "Markdown." },
+                "back": { "type": "string", "maxLength": MAX_BACK, "description": "Markdown." },
+            }),
+            &["front", "back"],
+        ),
+    })
+}
+
+#[derive(Deserialize)]
+struct ListDecks {
+    board_id: Uuid,
+    space_id: Option<Uuid>,
+}
+
+async fn list_decks(ctx: &Ctx<'_>, args: ListDecks) -> ToolResult {
+    ctx.board(args.board_id, Need::Read).await?;
+    let db = &ctx.state.db;
+    let spaces = spaces_of(ctx, args.board_id, args.space_id, SpaceKind::Study).await?;
+    let mut decks = Vec::new();
+    for space in spaces {
+        for deck in db::study::decks(db, args.board_id, space, ctx.user()).await? {
+            decks.push(json!({
+                "id": deck.id,
+                "space_id": deck.space_id,
+                "title": deck.title,
+                "description": deck.description,
+                "cards": deck.cards,
+            }));
+        }
+    }
+    Ok(json!({ "decks": decks }))
+}
+
+#[derive(Deserialize)]
+pub(super) struct DeckArgs {
+    pub(super) board_id: Uuid,
+    pub(super) deck_id: Uuid,
+}
+
+pub(super) async fn get_deck(ctx: &Ctx<'_>, args: DeckArgs) -> ToolResult {
+    ctx.within(args.board_id, Holder::Deck(args.deck_id), Need::Read).await?;
+    let Some(deck) = db::study::deck(&ctx.state.db, args.board_id, args.deck_id, ctx.user()).await? else {
+        return refused("no such deck on this board");
+    };
+    Ok(json!({
+        "id": deck.id,
+        "space_id": deck.space_id,
+        "title": deck.title,
+        "description": deck.description,
+        "in_trash": deck.trashed_at.is_some(),
+        "cards": deck.cards.iter().map(|card| json!({
+            "id": card.id,
+            "front": card.front,
+            "back": card.back,
+            "front_has_drawing": card.front_diagram.is_some(),
+            "back_has_drawing": card.back_diagram.is_some(),
+        })).collect::<Vec<_>>(),
+        "url": ctx.url(format!("/boards/{}/decks/{}", deck.board_id, deck.id)),
+    }))
+}
+
+#[derive(Deserialize)]
+struct CardInput {
+    front: String,
+    back: String,
+}
+
+/// The cards as the app's `CardInput`, for `actions::study::checked_cards`.
+fn study_cards(cards: &[CardInput]) -> Vec<StudyCard> {
+    cards.iter().map(|card| StudyCard::text(card.front.as_str(), card.back.as_str())).collect()
+}
+
+#[derive(Deserialize)]
+struct CreateDeck {
+    board_id: Uuid,
+    space_id: Uuid,
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    cards: Vec<CardInput>,
+}
+
+async fn create_deck(ctx: &Ctx<'_>, args: CreateDeck) -> ToolResult {
+    ctx.within(args.board_id, Holder::Space(args.space_id), Need::Write(Permission::Edit)).await?;
+    live_space(ctx, args.board_id, args.space_id, &[SpaceKind::Study]).await?;
+    let deck = actions::study::create_deck(
+        &ctx.actor,
+        args.board_id,
+        args.space_id,
+        &args.title,
+        &args.description,
+        &study_cards(&args.cards),
+    )
+    .await?;
+    get_deck(ctx, DeckArgs { board_id: args.board_id, deck_id: deck }).await
+}
+
+#[derive(Deserialize)]
+struct AddCards {
+    board_id: Uuid,
+    deck_id: Uuid,
+    cards: Vec<CardInput>,
+}
+
+async fn add_cards(ctx: &Ctx<'_>, args: AddCards) -> ToolResult {
+    ctx.within(args.board_id, Holder::Deck(args.deck_id), Need::Write(Permission::Edit)).await?;
+    let cards = actions::study::checked_cards(&study_cards(&args.cards))?;
+    if cards.is_empty() {
+        return refused("give at least one card");
+    }
+    let added = actions::study::add_cards(&ctx.actor, args.board_id, args.deck_id, &cards).await?;
+    Ok(
+        json!({ "added": added.iter().map(|card| json!({ "id": card.id, "front": card.front, "back": card.back })).collect::<Vec<_>>() }),
+    )
+}
+
+#[derive(Deserialize)]
+struct UpdateCard {
+    board_id: Uuid,
+    card_id: Uuid,
+    front: String,
+    back: String,
+}
+
+async fn update_card(ctx: &Ctx<'_>, args: UpdateCard) -> ToolResult {
+    let card =
+        actions::study::update_card_text(&ctx.actor, args.board_id, args.card_id, &args.front, &args.back).await?;
+    Ok(json!({ "id": args.card_id, "front": card.front, "back": card.back }))
+}
+
+#[derive(Deserialize)]
+struct CardArgs {
+    board_id: Uuid,
+    card_id: Uuid,
+}
+
+async fn delete_card(ctx: &Ctx<'_>, args: CardArgs) -> ToolResult {
+    actions::study::delete_card(&ctx.actor, args.board_id, args.card_id).await?;
+    Ok(json!({ "deleted": args.card_id }))
+}

@@ -14,7 +14,7 @@
 //! before reaching into it (`sight`, through `actions::Actor::within`).
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{PgExecutor, PgPool, types::Uuid};
 
 use models::{
     order::insert_before,
@@ -111,7 +111,7 @@ pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<(Sp
 /// Adds a space after the others, private to `by` if `private`. Already
 /// validated.
 pub async fn create(
-    db: &PgPool,
+    db: impl PgExecutor<'_>,
     board: Uuid,
     kind: SpaceKind,
     title: &str,
@@ -140,7 +140,7 @@ pub async fn create(
 /// Makes `page` the wiki's home page (`Space::home_page`), or (`None`)
 /// leaves it to open on its first page. False if there's no such wiki, it's
 /// in the trash, or `page` isn't one of its pages out of the trash.
-pub async fn set_home(db: &PgPool, board: Uuid, id: Uuid, page: Option<Uuid>) -> sqlx::Result<bool> {
+pub async fn set_home(db: impl PgExecutor<'_>, board: Uuid, id: Uuid, page: Option<Uuid>) -> sqlx::Result<bool> {
     sqlx::query!(
         "UPDATE spaces s SET home_page_id = $3
          WHERE s.board_id = $1 AND s.id = $2 AND s.kind = 'wiki' AND s.trashed_at IS NULL

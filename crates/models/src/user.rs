@@ -159,7 +159,7 @@ pub fn is_link_domain(domain: &str) -> bool {
         })
 }
 
-/// Where a link's site icon is served (see `server::link_icons`).
+/// Where a link's site icon is served (see `backend::link_icons`).
 pub fn link_icon_url(domain: &str) -> String {
     format!("/api/link-icons/{domain}")
 }

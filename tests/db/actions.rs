@@ -1,4 +1,4 @@
-//! `server::actions`: what the app's server functions and MCP's tools
+//! `backend::actions`: what the app's server functions and MCP's tools
 //! share. The `db` calls under them have their own tests; these check what
 //! the action adds on top (who may, side effects like notices and
 //! revisions), from both ways in.
@@ -156,6 +156,52 @@ async fn a_deck_comes_with_its_cards_checked(pool: PgPool) {
     let result = actions::study::create_deck(&actor, board, space, "French", "", &bad).await;
     assert!(matches!(result, Err(ActionError::BadRequest(message)) if message.starts_with("card 2:")));
     assert_eq!(db::study::decks(&pool, board, space, maya.id).await.unwrap().len(), 1);
+}
+
+#[sqlx::test]
+async fn cards_are_edited_alike_from_the_app_and_mcp(pool: PgPool) {
+    use models::diagram::{DiagramDoc, Shape, ShapeKind};
+
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    db::boards::set_mcp_enabled(&pool, board, true).await.unwrap();
+    let space = space_of(&pool, board, SpaceKind::Study).await;
+    let app = Actor::app(&state, &signed_in(maya.clone()));
+    let token = bearer(maya.id, true);
+    let mcp = Actor::mcp(&state, &token);
+
+    let drawing = DiagramDoc { shapes: vec![Shape::new(ShapeKind::Ellipse, 0.0, 0.0, 80.0, 40.0)], edges: vec![] };
+    let drawn = CardInput { back_diagram: Some(drawing.clone()), ..CardInput::text("What's this cell part?", "") };
+    let deck = actions::study::create_deck(&app, board, space, "Cells", "", &[drawn, CardInput::text("ATP", "energy")])
+        .await
+        .unwrap();
+    let cards = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().cards;
+    let (drawn, plain) = (cards[0].id, cards[1].id);
+    assert_eq!(db::study::card_drawings(&pool, board, drawn).await.unwrap(), Some((None, Some(drawing.clone()))));
+
+    // Through MCP, a side with a drawing may go without text, as in the
+    // app, and the drawing stays.
+    let saved = actions::study::update_card_text(&mcp, board, drawn, " Nucleus? ", "").await.unwrap();
+    assert_eq!((saved.front.as_str(), saved.back_diagram.as_ref()), ("Nucleus?", Some(&drawing)));
+    let cards = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().cards;
+    assert_eq!((cards[0].front.as_str(), cards[0].back_diagram.as_ref()), ("Nucleus?", Some(&drawing)));
+    // A side with neither is refused, either way in.
+    let result = actions::study::update_card_text(&mcp, board, plain, "ATP", " ").await;
+    assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
+    let result = actions::study::update_card(&app, board, plain, CardInput::text("", "energy")).await;
+    assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
+
+    // The app's editor writes drawings too.
+    let input = CardInput { front_diagram: Some(drawing.clone()), ..CardInput::text("", "energy") };
+    let saved = actions::study::update_card(&app, board, plain, input).await.unwrap();
+    assert_eq!(saved.front_diagram.as_ref(), Some(&drawing));
+
+    // Gone with its deck.
+    actions::study::trash_deck(&app, board, deck).await.unwrap();
+    assert_eq!(db::study::card_drawings(&pool, board, drawn).await.unwrap(), None);
+    let result = actions::study::update_card_text(&mcp, board, drawn, "a", "b").await;
+    assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
 }
 
 #[sqlx::test]

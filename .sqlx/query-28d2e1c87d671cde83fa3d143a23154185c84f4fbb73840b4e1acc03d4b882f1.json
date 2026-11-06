@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.kind, s.taken_at, s.row_count, s.restored_to_at,\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM board_snapshots s LEFT JOIN users u ON u.id = s.by_user\n           WHERE s.board_id = $1 AND s.taken_at > now() - make_interval(days => $2)\n           ORDER BY s.taken_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "taken_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "row_count",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "restored_to_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "u_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "u_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "u_avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "28d2e1c87d671cde83fa3d143a23154185c84f4fbb73840b4e1acc03d4b882f1"
+}

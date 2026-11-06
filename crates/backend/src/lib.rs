@@ -16,6 +16,7 @@ pub mod embed;
 pub mod error;
 pub mod files;
 pub mod gateway;
+pub mod history;
 pub mod link_icons;
 pub mod mail;
 pub mod mcp;

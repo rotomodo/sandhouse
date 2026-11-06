@@ -99,6 +99,7 @@ async fn start(state: &AppState, user: &BoardUser, board: Uuid, members: Vec<Uui
     members.sort_unstable();
     members.dedup();
     (!members.is_empty()).or_bad_request("choose who to chat with")?;
+    // `<`, not `<=`: the starter joins too, and isn't in `members`.
     (members.len() < Channel::MAX_MEMBERS).or_bad_request("that's too many people for one chat")?;
     // An unnamed chat among the same people opens again; a named one is
     // always new (`chat_among` only finds unnamed ones).

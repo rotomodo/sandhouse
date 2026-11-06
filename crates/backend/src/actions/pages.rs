@@ -23,16 +23,18 @@ pub async fn create(actor: &Actor<'_>, board: Uuid, space: Uuid, parent: Option<
     if let Some(parent) = parent {
         actor.within(board, Holder::Page(parent), Need::Read).await?;
     }
-    let db = &actor.state.db;
     let title = title.trim();
     Page::validate(title, body).map_err(invalid)?;
-    let id = db::pages::create(db, board, space, parent, actor.user, title).await?.found(actor.say(
+    // One transaction: never a page without the body it was made with.
+    let mut tx = actor.state.db.begin().await?;
+    let id = db::pages::create(&mut *tx, board, space, parent, actor.user, title).await?.found(actor.say(
         "no such space, or page to put it under",
         "parent_id isn't a page in that space, or it's in the trash",
     ))?;
     if !body.is_empty() {
-        db::pages::save(db, board, id, actor.user, title, body).await?;
+        db::pages::save(&mut *tx, board, id, actor.user, title, body).await?;
     }
+    tx.commit().await?;
     Ok(id)
 }
 
@@ -54,6 +56,16 @@ pub async fn save(actor: &Actor<'_>, board: Uuid, page: Uuid, base: Option<i32>,
     db::pages::save(db, board, page, actor.user, title, body).await?.found(gone())?;
     let page = db::pages::find(db, board, page).await?.found(actor.say("no such page", "no such page on this board"))?;
     Ok(Saved::Saved { page })
+}
+
+/// Gives the page a new title, leaving its body be.
+pub async fn rename(actor: &Actor<'_>, board: Uuid, page: Uuid, title: &str) -> ActionResult<()> {
+    actor.within(board, Holder::Page(page), Need::Write(Permission::Edit)).await?;
+    let title = title.trim();
+    Page::validate(title, "").map_err(invalid)?;
+    db::pages::rename(&actor.state.db, board, page, actor.user, title)
+        .await?
+        .found(actor.say("this page has been moved to the trash or deleted", "that page has been moved to the trash or deleted"))
 }
 
 /// Gives the page an icon in place of the page icon, or (with `None`, or

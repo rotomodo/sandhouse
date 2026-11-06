@@ -1,0 +1,295 @@
+//! Board history (`backend::history`, `db::history`): snapshots of a
+//! board's spaces that build on each other, restoring one (and undoing
+//! that), people and parents gone since, LaTeX files kept for snapshots,
+//! which boards are due one, and pruning.
+
+use std::{collections::BTreeMap, time::Duration};
+
+use backend::{
+    actions::{self, Actor},
+    db::{self, latex::Contents, stored_objects},
+    history::{self, HistoryError, format::Rows, scope},
+};
+use models::{history::SnapshotKind, space::SpaceKind};
+use serde_json::Value;
+use sqlx::{PgPool, types::Uuid};
+
+use crate::{
+    actions::{board_with, signed_in, state},
+    notes, space_of, todo, user,
+};
+
+/// The board's space rows as they are now.
+async fn now(pool: &PgPool, board: Uuid) -> Rows {
+    let mut conn = pool.acquire().await.unwrap();
+    let shapes = scope::shapes(&mut conn).await.unwrap();
+    scope::export(&mut conn, &shapes, board).await.unwrap()
+}
+
+/// `rows` without what a restore moves on rather than puts back: `version`
+/// goes up, and `updated_at` is when it was written.
+fn content(rows: &Rows) -> BTreeMap<String, Vec<Value>> {
+    rows.iter()
+        .map(|(table, rows)| {
+            let rows = rows
+                .iter()
+                .map(|row| {
+                    let mut value: Value = serde_json::from_str(&row.json).unwrap();
+                    let object = value.as_object_mut().unwrap();
+                    object.remove("version");
+                    object.remove("updated_at");
+                    value
+                })
+                .collect();
+            (table.clone(), rows)
+        })
+        .collect()
+}
+
+async fn page(pool: &PgPool, board: Uuid, space: Uuid, parent: Option<Uuid>, title: &str, by: Uuid) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO board_pages (board_id, space_id, parent_id, title, body, created_by)
+         VALUES ($1, $2, $3, $4, $4 || ' body', $5) RETURNING id",
+    )
+    .bind(board)
+    .bind(space)
+    .bind(parent)
+    .bind(title)
+    .bind(by)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn exec(pool: &PgPool, sql: &str, board: Uuid) {
+    sqlx::query(sql).bind(board).execute(pool).await.unwrap();
+}
+
+async fn take(pool: &PgPool, board: Uuid, kind: SnapshotKind) -> Option<Uuid> {
+    let state = state(pool);
+    history::take(&state.files, pool, board, kind).await.unwrap()
+}
+
+#[sqlx::test]
+async fn restoring_brings_the_spaces_back_and_can_be_undone(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let pages = notes(&pool, board).await;
+    let top = page(&pool, board, pages, None, "Plan", maya.id).await;
+    page(&pool, board, pages, Some(top), "Details", maya.id).await;
+    let work = todo(&pool, board).await;
+    sqlx::query(
+        "INSERT INTO work_items (board_id, space_id, number, title, created_by) VALUES ($1, $2, 1, 'Ship it', $3)",
+    )
+    .bind(board)
+    .bind(work)
+    .bind(maya.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let study = space_of(&pool, board, SpaceKind::Study).await;
+    let deck: Uuid =
+        sqlx::query_scalar("INSERT INTO study_decks (board_id, space_id, title) VALUES ($1, $2, 'Words') RETURNING id")
+            .bind(board)
+            .bind(study)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    for front in ["hund", "katt"] {
+        sqlx::query("INSERT INTO study_cards (deck_id, front, back) VALUES ($1, $2, 'x')")
+            .bind(deck)
+            .bind(front)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let snapshot = take(&pool, board, SnapshotKind::Daily).await.expect("a first snapshot");
+    let then = now(&pool, board).await;
+
+    // Someone wrecks it: a page tree deleted for good, an item renamed, a
+    // card gone, the study space deleted, a page added.
+    exec(&pool, "DELETE FROM board_pages WHERE board_id = $1 AND parent_id IS NULL", board).await;
+    exec(&pool, "UPDATE work_items SET title = 'lol' WHERE board_id = $1", board).await;
+    exec(&pool, "DELETE FROM spaces WHERE board_id = $1 AND kind = 'study'", board).await;
+    page(&pool, board, pages, None, "Spam", maya.id).await;
+    let wrecked = now(&pool, board).await;
+    assert_ne!(content(&wrecked), content(&then));
+
+    let before = history::restore(&state.files, &pool, board, snapshot, maya.id).await.unwrap();
+    assert_eq!(content(&now(&pool, board).await), content(&then), "back as it was");
+
+    // What it replaced was saved first, and says so, at the top.
+    let list = db::history::list(&pool, board, 7).await.unwrap();
+    assert_eq!(list[0].id, before);
+    assert_eq!(list[0].kind, SnapshotKind::BeforeRestore);
+    assert_eq!(list[0].by.as_ref().map(|by| by.id), Some(maya.id));
+    assert!(list[0].restored_to_at.is_some());
+
+    // Restoring that undoes the restore.
+    history::restore(&state.files, &pool, board, before, maya.id).await.unwrap();
+    assert_eq!(content(&now(&pool, board).await), content(&wrecked));
+}
+
+#[sqlx::test]
+async fn snapshots_only_write_what_changed(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let pages = notes(&pool, board).await;
+    for title in ["One", "Two", "Three"] {
+        page(&pool, board, pages, None, title, maya.id).await;
+    }
+    let first = take(&pool, board, SnapshotKind::Daily).await.unwrap();
+    // Nothing changed: no new recent snapshot.
+    assert_eq!(take(&pool, board, SnapshotKind::Recent).await, None);
+
+    exec(&pool, "UPDATE board_pages SET body = 'changed' WHERE board_id = $1 AND title = 'Two'", board).await;
+    let second = take(&pool, board, SnapshotKind::Recent).await.unwrap();
+    let packs = |id: Uuid| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM board_snapshot_refs WHERE snapshot_id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(packs(first).await, 1);
+    // Its own pack (the one page), and the first's for the rest.
+    assert_eq!(packs(second).await, 2);
+    let (first_bytes, second_bytes): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT added_bytes FROM board_snapshots WHERE id = $1), (SELECT added_bytes FROM board_snapshots WHERE id = $2)",
+    )
+    .bind(first)
+    .bind(second)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(second_bytes < first_bytes, "{second_bytes} < {first_bytes}");
+
+    // And it reads back whole.
+    let key: String = sqlx::query_scalar("SELECT manifest_key FROM board_snapshots WHERE id = $1")
+        .bind(second)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(key.starts_with(&format!("boards/{board}/snapshots/")), "{key}");
+    let manifest = history::load_manifest(&state.files, &key).await.unwrap();
+    assert_eq!(history::load(&state.files, &manifest).await.unwrap(), now(&pool, board).await);
+}
+
+#[sqlx::test]
+async fn people_who_left_are_cleared_and_their_private_spaces_stay_gone(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = board_with(&pool, maya.id, &[jonah.id]).await;
+    let pages = notes(&pool, board).await;
+    let shared = page(&pool, board, pages, None, "Shared", jonah.id).await;
+    let private: Uuid = sqlx::query_scalar(
+        "INSERT INTO spaces (board_id, kind, title, private_to, created_by) VALUES ($1, 'pages', 'Mine', $2, $2) RETURNING id",
+    )
+    .bind(board)
+    .bind(jonah.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    page(&pool, board, private, None, "Diary", jonah.id).await;
+    let snapshot = take(&pool, board, SnapshotKind::Daily).await.unwrap();
+
+    exec(&pool, "DELETE FROM board_pages WHERE board_id = $1", board).await;
+    sqlx::query("DELETE FROM users WHERE id = $1").bind(jonah.id).execute(&pool).await.unwrap();
+    history::restore(&state.files, &pool, board, snapshot, maya.id).await.unwrap();
+
+    let back: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as("SELECT id, created_by FROM board_pages WHERE board_id = $1")
+        .bind(board)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(back, [(shared, None)], "the shared page, its author cleared; not the private space's");
+    let spaces: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM spaces WHERE board_id = $1").bind(board).fetch_all(&pool).await.unwrap();
+    assert!(!spaces.contains(&private));
+}
+
+#[sqlx::test]
+async fn latex_files_stay_while_a_snapshot_needs_them(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let space = space_of(&pool, board, SpaceKind::Latex).await;
+    let owner = Actor::app(&state, &signed_in(maya.clone()));
+    let doc = actions::latex::create(&owner, board, space, "Paper").await.unwrap();
+    actions::latex::write_file(&owner, board, doc.id, "fig.png", vec![1, 2, 3]).await.unwrap();
+    let snapshot = take(&pool, board, SnapshotKind::Daily).await.unwrap();
+
+    actions::latex::delete_file(&owner, board, doc.id, "fig.png").await.unwrap();
+    // Queued to go, but a snapshot needs it: it stays, and leaves the queue.
+    assert_eq!(state.files.clear_gone(Duration::ZERO).await.unwrap(), 0);
+    assert!(stored_objects::gone(&pool, 10).await.unwrap().is_empty());
+
+    history::restore(&state.files, &pool, board, snapshot, maya.id).await.unwrap();
+    assert_eq!(
+        actions::latex::read_file(&owner, board, doc.id, "fig.png").await.unwrap(),
+        Contents::Bytes(vec![1, 2, 3])
+    );
+
+    // Once neither the file nor any snapshot has it, it goes.
+    let key: String =
+        sqlx::query_scalar("SELECT object_key FROM latex_files WHERE path = 'fig.png'").fetch_one(&pool).await.unwrap();
+    exec(&pool, "DELETE FROM board_snapshots WHERE board_id = $1", board).await;
+    actions::latex::delete_file(&owner, board, doc.id, "fig.png").await.unwrap();
+    state.files.clear_gone(Duration::ZERO).await.unwrap();
+    assert_eq!(state.files.get(&key).await.unwrap(), None);
+}
+
+#[sqlx::test]
+async fn changed_boards_are_due_and_old_recent_snapshots_go(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let pages = notes(&pool, board).await;
+    page(&pool, board, pages, None, "One", maya.id).await;
+    let due = db::history::due(&pool, 10).await.unwrap();
+    assert!(due.iter().any(|due| due.board_id == board && due.daily), "changed, and no daily one yet");
+
+    take(&pool, board, SnapshotKind::Daily).await.unwrap();
+    assert!(!db::history::due(&pool, 10).await.unwrap().iter().any(|due| due.board_id == board));
+
+    exec(&pool, "UPDATE board_history_state SET last_taken_at = now() - interval '1 hour' WHERE board_id = $1", board)
+        .await;
+    page(&pool, board, pages, None, "Two", maya.id).await;
+    let due = db::history::due(&pool, 10).await.unwrap();
+    assert!(due.iter().any(|due| due.board_id == board && !due.daily), "changed again, the daily one taken");
+    let recent = take(&pool, board, SnapshotKind::Recent).await.unwrap();
+
+    // Two weeks on, the recent one and the pack only it read go; the
+    // daily one stays.
+    sqlx::query("UPDATE board_snapshots SET taken_at = now() - interval '15 days' WHERE id = $1")
+        .bind(recent)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(db::history::prune(&pool, history::RECENT_DAYS).await.unwrap(), (1, 1));
+    assert_eq!(db::history::list(&pool, board, 30).await.unwrap().len(), 1);
+    // Its manifest and pack are queued to go from the store.
+    let gone = stored_objects::gone(&pool, 10).await.unwrap();
+    assert_eq!(gone.len(), 2, "{gone:?}");
+    assert_eq!(state.files.clear_gone(Duration::ZERO).await.unwrap(), 2);
+
+    // Too old to see is too old to restore.
+    let daily: Uuid = sqlx::query_scalar("SELECT id FROM board_snapshots WHERE board_id = $1")
+        .bind(board)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE board_snapshots SET taken_at = now() - interval '8 days' WHERE id = $1")
+        .bind(daily)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(db::history::list(&pool, board, models::history::HISTORY_DAYS).await.unwrap().is_empty());
+    assert!(matches!(history::restore(&state.files, &pool, board, daily, maya.id).await, Err(HistoryError::NotFound)));
+}

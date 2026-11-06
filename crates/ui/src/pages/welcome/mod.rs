@@ -1,5 +1,5 @@
 //! `/welcome`, where a new account lands after signing up (see
-//! `server::routes::auth::landing`). The first screen asks for a username
+//! `backend::routes::auth::landing`). The first screen asks for a username
 //! and how they'll use SandHouse (`Intent`), which marks onboarding done.
 //! Only people here to find others to build with go on to the Find people
 //! profile: who they are, what they want to work on and are good at, and a

@@ -572,13 +572,7 @@ pub struct TrashedDiagram {
 
 /// A trimmed title, or why it won't do.
 pub fn validate_title(title: &str) -> Result<(), String> {
-    if title.is_empty() {
-        return Err("give it a title".into());
-    }
-    if title.chars().count() > MAX_TITLE {
-        return Err(format!("titles are at most {MAX_TITLE} characters"));
-    }
-    Ok(())
+    crate::space::check_title(title, MAX_TITLE)
 }
 
 #[cfg(test)]

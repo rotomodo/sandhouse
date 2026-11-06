@@ -1,14 +1,15 @@
-//! Meetings: scheduling, changing, skipping, cancelling and answering them.
-//! The changes are the app's own (`actions::meetings`); around them, times
-//! come as RFC 3339 and voice channels by name, and a change is partial:
-//! what isn't given stays as it is.
+//! Meetings: listing those coming up, and scheduling, changing, skipping,
+//! cancelling and answering them. The changes are the app's own
+//! (`actions::meetings`); around them, times come as RFC 3339 and voice
+//! channels by name, and a change is partial: what isn't given stays as it
+//! is.
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Ctx, Tool, ToolError, ToolResult, board_id, enum_schema, object, one_of, refused, uuid};
+use super::{BoardArgs, Ctx, Tool, ToolError, ToolResult, board_id, enum_schema, object, one_of, refused, uuid};
 use crate::{
     actions::{self, Need},
     db,
@@ -20,6 +21,15 @@ use models::{
 };
 
 pub(super) const TOOLS: &[Tool] = &[
+    Tool {
+        name: "list_meetings",
+        run: handler!(list_meetings),
+        title: "List upcoming meetings",
+        description: "A board's meetings on now and coming up, soonest first, with their times in UTC.",
+        writes: false,
+        destructive: false,
+        schema: || object(json!({ "board_id": board_id() }), &["board_id"]),
+    },
     Tool {
         name: "create_meeting",
         run: handler!(create_meeting),
@@ -248,6 +258,32 @@ async fn found(ctx: &Ctx<'_>, board: Uuid, meeting: Uuid) -> Result<Meeting, Too
         Some(meeting) => Ok(meeting),
         None => refused("no such meeting on this board (see list_meetings)"),
     }
+}
+
+async fn list_meetings(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
+    ctx.board(args.board_id, Need::Read).await?;
+    let upcoming = db::meetings::upcoming(&ctx.state.db, args.board_id, 25).await?;
+    let occurrences: Vec<Value> = upcoming
+        .occurrences
+        .iter()
+        .filter_map(|occurrence| {
+            let meeting = upcoming.meeting(occurrence.meeting_id)?;
+            Some(json!({
+                "meeting_id": meeting.id,
+                "title": meeting.title,
+                "notes": meeting.notes,
+                "starts_at": occurrence.occurs_at,
+                "duration_minutes": meeting.duration_minutes,
+                "time_zone": meeting.time_zone,
+                "repeats": meeting.repeat.slug(),
+                "going": occurrence.rsvps.iter()
+                    .filter(|rsvp| rsvp.answer == Answer::Going)
+                    .filter_map(|rsvp| rsvp.user.username.clone())
+                    .collect::<Vec<_>>(),
+            }))
+        })
+        .collect();
+    Ok(json!({ "meetings": occurrences }))
 }
 
 async fn create_meeting(ctx: &Ctx<'_>, args: MeetingFields) -> ToolResult {

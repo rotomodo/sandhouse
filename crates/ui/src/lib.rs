@@ -258,7 +258,7 @@ enum Route {
         #[route("/reset?:token&:error")]
         ResetPassword { token: String, error: String },
         // Where an app connecting over OAuth asks to work in your boards
-        // (`server::oauth`).
+        // (`backend::oauth`).
         #[route("/oauth/consent/:id")]
         OAuthConsent { id: Uuid },
         #[route("/:..segments")]

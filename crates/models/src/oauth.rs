@@ -1,6 +1,6 @@
 //! Apps connected through OAuth: MCP clients like Claude that sent you here
 //! to sign in and say what they may do, instead of you pasting a personal
-//! access token (`models::token`). The server side is `server::oauth`; see
+//! access token (`models::token`). The server side is `backend::oauth`; see
 //! docs/guides/mcp.md.
 
 use chrono::{DateTime, Utc};

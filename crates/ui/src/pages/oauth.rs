@@ -1,6 +1,6 @@
 //! `/oauth/consent/<id>`: where an app connecting over OAuth (an AI
 //! assistant like Claude, usually) asks to work in your boards, and you
-//! pick what it may do. `server::oauth::authorize` sends you here; the form
+//! pick what it may do. `backend::oauth::authorize` sends you here; the form
 //! is a plain one posting to `/api/oauth/consent`, whose redirect takes you
 //! back to the app, so it works before the wasm loads too.
 //!

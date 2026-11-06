@@ -1,4 +1,4 @@
-//! OAuth for MCP clients (`server::oauth`, docs/guides/mcp.md): the clients
+//! OAuth for MCP clients (`backend::oauth`, docs/guides/mcp.md): the clients
 //! that registered, sign-ins in progress, grants (someone saying yes to a
 //! client), and the tokens a grant hands out. Codes and tokens are stored
 //! only as hashes (`auth::session::hash_token`), like sessions.
@@ -43,7 +43,7 @@ pub async fn client(db: &PgPool, id: &str) -> sqlx::Result<Option<Client>> {
         .await
 }
 
-/// A sign-in a client started, once `server::oauth::authorize` has checked
+/// A sign-in a client started, once `backend::oauth::authorize` has checked
 /// it.
 pub struct NewRequest<'a> {
     pub user: Uuid,

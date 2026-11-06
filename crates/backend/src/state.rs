@@ -83,7 +83,7 @@ pub struct AppState {
     /// (`files`).
     pub files: Arc<FileStore>,
     /// The STUN and TURN servers voice calls use (VOICE_STUN_URLS and
-    /// VOICE_TURN_*; see `server::voice::ice_servers_from_env`).
+    /// VOICE_TURN_*; see `backend::voice::ice_servers_from_env`).
     pub ice_servers: Arc<Vec<IceServer>>,
 }
 

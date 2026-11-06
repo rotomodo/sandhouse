@@ -25,3 +25,7 @@ yrs.workspace = true
 serde_json = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true }
 rustrict = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The tests check serde shapes, with or without `server`.
+serde_json.workspace = true

@@ -7,8 +7,12 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    Ctx, DeckArgs, DiagramArgs, PresentationArgs, Tool, ToolResult, board_id, get_deck, get_diagram, get_presentation,
-    object, refused, uuid,
+    Ctx, Tool, ToolResult, board_id,
+    diagrams::{DiagramArgs, get_diagram},
+    object, refused,
+    slides::{PresentationArgs, get_presentation},
+    study::{DeckArgs, get_deck},
+    uuid,
 };
 use crate::actions;
 use models::{

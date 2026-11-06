@@ -10,7 +10,8 @@ tools, adding one, and setting up each assistant. Board permissions are in
 | What | Where |
 |------|-------|
 | Endpoint, JSON-RPC, auth, origin check | `crates/backend/src/mcp/mod.rs` |
-| The tools: schemas, handlers | `crates/backend/src/mcp/tools.rs` |
+| The tools: schemas, handlers | `crates/backend/src/mcp/tools/`, a file per area (`pages.rs`, `work_items.rs`, ...) |
+| What every tool shares: `Tool`, the catalog, `Ctx`, schema helpers, lookups | `crates/backend/src/mcp/tools.rs` |
 | Access checks, and the changes the app makes too | `crates/backend/src/actions/` ([Actions](actions.md)) |
 | Tokens (hash, list, revoke, authenticate) | `crates/backend/src/db/api_tokens.rs`, `crates/models/src/token.rs`, `crates/api/src/tokens.rs` |
 | Making tokens | Account → Access tokens (`ui/pages/account/tokens.rs`, `/account/tokens`) |
@@ -144,11 +145,13 @@ More writes, each the same action as the app's (one file per area in
   `duplicate_diagram`, `rename_presentation`, `duplicate_presentation`,
   `update_deck` (title and description; what's left out stays), and
   `trash_*` / `restore_*` for diagrams, presentations and decks.
-- Work items, spaces, apps (`tools/board.rs`): `move_work_item` (another
-  state's column, or a place in one), `restore_work_item`, `update_space`
-  (title, emoji), `move_space`, `set_space_visibility` (private, chosen
-  members by username, the board, or public), `trash_space`, `restore_space`,
-  `set_app_data` and `delete_app_data` (what a custom app keeps; `Edit`).
+- Work items (`tools/work_items.rs`): `move_work_item` (another state's
+  column, or a place in one), `restore_work_item`.
+- Spaces (`tools/spaces.rs`): `update_space` (title, emoji), `move_space`,
+  `set_space_visibility` (private, chosen members by username, the board,
+  or public), `trash_space`, `restore_space`.
+- Apps (`tools/apps.rs`): `set_app_data` and `delete_app_data` (what a
+  custom app keeps; `Edit`).
 - Sub-items (`tools/subitems.rs`; `Edit` on the item's todo board, and on
   the other item's to move one there): `add_subitems` (several at once,
   all checked before any goes in), `update_subitem` (tick, rename),
@@ -188,7 +191,9 @@ the picture limit plus base64's third (`mcp::router`).
 
 ## Adding a tool
 
-1. A `Tool` in `TOOLS`: a snake_case name, its handler
+1. A `Tool` in its area's `TOOLS`, in `mcp/tools/<area>.rs` (a new area
+   gets a file of its own and an entry in `GROUPS`, in `tools.rs`, which
+   sets the order `tools/list` gives): a snake_case name, its handler
    (`run: handler!(the_fn)`, which parses the arguments into the fn's
    `Deserialize` struct), a title, a description written for the model
    (what it does, what ids it takes and where they come from), `writes`,
@@ -203,7 +208,9 @@ the picture limit plus base64's third (`mcp::router`).
    `Need::Write(<the app's permission>)`. The actor remembers what it
    looked up, so checking first and then calling an action, or checking
    twice (see `create_work_item`), costs no more queries. Refuse with
-   `refused(...)`, worded for the assistant to fix or pass on.
+   `refused(...)`, worded for the assistant to fix or pass on. Lookups
+   more than one area needs (`live_space`, `spaces_of`, `members_named`)
+   are in `tools.rs`.
 3. New queries get a database test (`tests/db/`); see
    [Testing](testing.md).
 4. The list above, and `TokenAccess::description` if what a token can do

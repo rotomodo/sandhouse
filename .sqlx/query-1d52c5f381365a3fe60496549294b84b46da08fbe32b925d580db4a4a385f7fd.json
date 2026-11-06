@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT manifest_key FROM board_snapshots\n         WHERE board_id = $1 AND (NOT $2 OR kind <> 'recent')\n         ORDER BY taken_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "manifest_key",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1d52c5f381365a3fe60496549294b84b46da08fbe32b925d580db4a4a385f7fd"
+}

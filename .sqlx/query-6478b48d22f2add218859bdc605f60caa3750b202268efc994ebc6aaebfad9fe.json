@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT board_id, (last_daily_at IS NULL OR last_daily_at < now() - interval '1 day') AS \"daily!\"\n           FROM board_history_state\n           WHERE changed AND (last_taken_at IS NULL OR last_taken_at < now() - interval '15 minutes')\n           ORDER BY last_taken_at NULLS FIRST\n           LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "daily!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "6478b48d22f2add218859bdc605f60caa3750b202268efc994ebc6aaebfad9fe"
+}

@@ -1,4 +1,4 @@
-//! Apps connected through OAuth (`models::oauth`, `server::oauth`): what
+//! Apps connected through OAuth (`models::oauth`, `backend::oauth`): what
 //! the consent page shows, and the account page's list of connected apps.
 
 use dioxus::prelude::*;

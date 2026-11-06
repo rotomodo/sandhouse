@@ -18,7 +18,8 @@ both the app (jobs on) and a `worker` container, so either alone works.
 | Pushes to phones ([Notifications](notifications.md)) | As messages and notices arrive, and every 30 s | One process at a time |
 | Meeting reminders; folding pages' and LaTeX files' edit logs | Every minute | One process at a time |
 | The embedding queue's sweep | Every 5 minutes | One process at a time |
-| Channel files never sent, moving uploaded files kept in Postgres to R2, and deleting gone ones from R2 ([Uploaded files](file-storage.md#clearing-out)) | Every 10 minutes | One process at a time |
+| Channel files never sent, moving uploaded files kept in Postgres to R2, and deleting those nothing uses ([Uploaded files](file-storage.md#clearing-out)) | Every 10 minutes | One process at a time |
+| Snapshots of boards whose spaces changed; hourly, pruning old ones ([Board history](board-history.md)) | Every 5 minutes | One process at a time |
 | Old meetings, rate limit hits | Hourly | One process at a time |
 | The new space menu's clusters; old events, OAuth rows, guests, space activity | Daily, and at start | One process at a time |
 

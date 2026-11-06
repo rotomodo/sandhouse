@@ -1,5 +1,5 @@
 //! Sites people link to from their profiles, and their cached icons (see
-//! `server::link_icons`).
+//! `backend::link_icons`).
 
 use chrono::{DateTime, Utc};
 use sqlx::{PgExecutor, PgPool};

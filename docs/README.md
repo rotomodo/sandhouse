@@ -58,6 +58,9 @@ second doc of a new kind shows up.
     or Postgres without it), the keys under each board, serving them only
     to who may see them, moving to R2 and clearing out, attaching files to
     messages, and setting up the bucket.
+  - [Board history](guides/board-history.md): snapshots of a board's
+    spaces in R2, what's in them and how they survive schema changes,
+    taking and pruning them, and restoring one (and undoing that).
   - [Voice channels](guides/voice.md): how calls go browser to browser,
     what the server passes between them, relays, and trying it locally.
   - [Find people](guides/matching.md): onboarding's "How will you use

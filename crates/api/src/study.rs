@@ -89,10 +89,12 @@ pub async fn delete_deck(board: Uuid, deck: Uuid) -> Result<(), HttpError> {
 /// Adds a card at the end of the deck, and returns it.
 #[post("/api/boards/{board}/decks/{deck}/cards", user: BoardUser, state: Extension<AppState>)]
 pub async fn add_card(board: Uuid, deck: Uuid, card: CardInput) -> Result<Card, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Deck(deck), Some(Permission::Edit)).await?;
+    // Checked before the card is, as ever; the action's own check is then free.
+    let actor = Actor::app(&state, &user);
+    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Edit)).await?;
     let card = card.trimmed();
     card.validate().map_err(bad_request)?;
-    let added = db::study::add_cards(&state.db, board, deck, user.0.id, &[card]).await.found_or("this deck has been moved to the trash or deleted")?;
+    let added = actions::study::add_cards(&actor, board, deck, &[card]).await?;
     added.into_iter().next().or_internal_server_error("internal error")
 }
 
@@ -111,16 +113,12 @@ pub async fn add_cards(board: Uuid, deck: Uuid, text: String) -> Result<Vec<Card
 /// A card's new front and back, drawings and all, and the card as saved.
 #[post("/api/boards/{board}/cards/{card}", user: BoardUser, state: Extension<AppState>)]
 pub async fn update_card(board: Uuid, card: Uuid, input: CardInput) -> Result<CardInput, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Card(card), Some(Permission::Edit)).await?;
-    let input = input.trimmed();
-    input.validate().map_err(bad_request)?;
-    db::study::update_card(&state.db, board, card, &input).await.found_or("no such card, or its deck is in the trash")?;
-    Ok(input)
+    Ok(actions::study::update_card(&Actor::app(&state, &user), board, card, input).await?)
 }
 
 /// Uploads a picture to put on a card, and returns its address, for the
 /// card's Markdown (`![](…)`). The body is the file itself; the server
-/// redraws it (see `server::images`), so what's stored is never what was
+/// redraws it (see `backend::images`), so what's stored is never what was
 /// sent. Only the board's members can see it. For a card in `deck`, so a
 /// private deck's owner can add them whatever their role.
 #[post("/api/boards/{board}/decks/{deck}/card-images", user: BoardUser, state: Extension<AppState>)]

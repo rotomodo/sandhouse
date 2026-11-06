@@ -2,16 +2,16 @@
 
 Most changes in a board can be made two ways: from the app, through a
 server function in `crates/api/src/`, and by an assistant, through an MCP
-tool in `crates/backend/src/mcp/tools.rs`. Both do the work in one place,
-`crates/backend/src/actions/` (server only), so the access check,
-validation, `db` calls and side effects (revisions, notices) can't drift
-apart.
+tool in `crates/backend/src/mcp/tools/` (a file per area). Both do the
+work in one place, `crates/backend/src/actions/` (server only), so the
+access check, validation, `db` calls and side effects (revisions, notices)
+can't drift apart.
 
 | What | Where |
 |------|-------|
 | Who's asking, and may they (`Actor`, `Need`, `Via`) | `crates/backend/src/actions/actor.rs` |
 | `ActionError`, and how it becomes an HTTP status | `crates/backend/src/actions/mod.rs` |
-| The actions, one module per kind of thing | `crates/backend/src/actions/{spaces,pages,work_items,study,diagrams,slides,apps,meetings,images}.rs` |
+| The actions, one module per kind of thing | `crates/backend/src/actions/{spaces,pages,work_items,study,diagrams,slides,apps,meetings,images,latex}.rs` |
 
 ## Adding a change both the app and MCP make
 
@@ -64,6 +64,16 @@ Write one action and two thin adapters.
 - **What only one way in does stays in its adapter**: MCP's `append` mode,
   `@username` assignees and `YYYY-MM-DD` dates, the app's "Untitled
   diagram" for a blank title.
+- **Every write goes through it, however small.** A rename or one card
+  is still a change both ways make; a server function that writes the
+  `db` itself drifts from the tool that doesn't (they once validated
+  cards differently). Whether someone may is `Actor`'s answer too, even
+  in a summary like MCP's `list_boards`.
+- **One change, one transaction.** An action that writes more than once
+  opens one (`actor.state.db.begin()`) and passes `&mut *tx` to each `db`
+  function, which takes `impl PgExecutor` or `impl Acquire` for that (see
+  `crates/backend/src/db/mod.rs`); a failure halfway then leaves nothing
+  half made. `actions::pages::create` is the pattern.
 - **Reads stay where they are.** They share only the access check and a
   `db` lookup; the app wants the wire type, an assistant a JSON shape made
   for it.

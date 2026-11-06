@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM board_snapshot_packs p\n         WHERE NOT EXISTS (SELECT 1 FROM board_snapshot_refs r WHERE r.pack_key = p.key)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "89eab82c059665a2c8af718228ba186722b74517c97fbd5ba7dc5ce03c39a6bb"
+}

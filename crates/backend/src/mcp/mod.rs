@@ -9,7 +9,7 @@
 //!
 //! Every request carries a token (`Authorization: Bearer …`): a personal
 //! one made on the account page (`sh_pat_…`, `db::api_tokens`), or one an
-//! app got through OAuth (`sh_oat_…`, `server::oauth`), checked the same
+//! app got through OAuth (`sh_oat_…`, `backend::oauth`), checked the same
 //! way. What a call may do is the least of:
 //!
 //! - the token: read only or read and write, all the user's boards or some;
@@ -18,7 +18,8 @@
 //!   change anything, and then the permission the same change needs in the
 //!   app (`Permission::Edit` for a page, and so on).
 //!
-//! The tools themselves are in `tools.rs`; this file is the protocol.
+//! The tools themselves are in `tools/`, a file per area, and what they
+//! share in `tools.rs`; this file is the protocol.
 
 use axum::{
     Router,
@@ -105,7 +106,7 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
 
 /// The token's user, or the 401 that tells a client to sign in. The
 /// challenge points at our OAuth metadata (RFC 9728), which is how clients
-/// like Claude find where to send the user (`server::oauth`).
+/// like Claude find where to send the user (`backend::oauth`).
 async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<Bearer, Response> {
     let metadata = oauth::resource_metadata_url(state);
     let unauthorized = |message: &'static str, sent_one: bool| {

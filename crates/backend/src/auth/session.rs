@@ -122,7 +122,7 @@ pub struct MaybeBoardUser(pub Option<User>);
 /// Whoever the session cookie belongs to, guests included.
 async fn session_user(parts: &Parts) -> Result<Option<User>, ApiError> {
     let state = parts.extensions.get::<AppState>().ok_or_else(|| {
-        tracing::error!("AppState extension missing; is the route behind server::router?");
+        tracing::error!("AppState extension missing; is the route behind backend::router?");
         ApiError::internal()
     })?;
     let jar = CookieJar::from_headers(&parts.headers);
@@ -143,7 +143,7 @@ async fn session_user(parts: &Parts) -> Result<Option<User>, ApiError> {
 
 // Generic over the state because server functions extract with Dioxus's own
 // state type, not ours; the app state comes from the `Extension` layer that
-// `server::router` adds instead.
+// `backend::router` adds instead.
 impl<S: Send + Sync> FromRequestParts<S> for MaybeUser {
     type Rejection = ApiError;
 

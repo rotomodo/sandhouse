@@ -74,7 +74,7 @@ pub mod window;
 
 pub use gate::Gate;
 
-/// The session cookie's name (`server::auth::session::SESSION_COOKIE`,
+/// The session cookie's name (`backend::auth::session::SESSION_COOKIE`,
 /// which only the server build has).
 const SESSION_COOKIE: &str = "ant_session";
 

@@ -16,6 +16,7 @@ name: CI
 #
 #   lint ───────┐
 #   lint-web ───┤
+#   lint-desktop      (on its own: doesn't hold up a release)
 #   test ───────┼──▶ release ──▶ deploy
 #   audit ──────┤
 #   app ──┐     │
@@ -121,6 +122,32 @@ jobs:
 
       - name: Lint (browser build)
         run: cargo lint-web -- -D warnings
+
+  # The native apps' shared code (`crates/ui/src/native/`, the `desktop`
+  # feature), built for Linux: release-apps.yml only runs on an app tag, so
+  # without this a broken app build waits until release day. Not needed
+  # for `release`: it says nothing about the server. Linux only, so the
+  # macOS / Windows / iOS-only code (`#[cfg(target_os)]`) still isn't
+  # checked until release-apps.yml.
+  lint-desktop:
+    name: Lint (desktop apps)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+            libxdo-dev libssl-dev pkg-config
+
+      - name: Rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Lint (desktop apps)
+        run: cargo clippy -p ant -p ant-ui -p ant-api -p ant-models --no-default-features --features desktop -- -D warnings
 
   test:
     name: Unit and database tests

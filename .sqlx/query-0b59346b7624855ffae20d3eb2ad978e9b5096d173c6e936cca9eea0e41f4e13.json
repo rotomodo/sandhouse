@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT object_key AS key, object_in_use(object_key) AS \"in_use!\"\n           FROM stored_files_gone WHERE gone_at <= now() - make_interval(secs => $2)\n           ORDER BY gone_at LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "in_use!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "0b59346b7624855ffae20d3eb2ad978e9b5096d173c6e936cca9eea0e41f4e13"
+}

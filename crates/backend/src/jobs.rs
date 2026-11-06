@@ -2,7 +2,8 @@
 //! (`push`), meeting reminders,
 //! folding pages' edits into their snapshots, the new space menu's
 //! clusters, the match emails (with email set up), clearing out uploaded
-//! files (and moving them to R2), and pruning what's past its time.
+//! files (and moving them to R2), snapshots of boards' spaces (`history`),
+//! and pruning what's past its time.
 //!
 //! Embedding runs in every process that takes part, side by side: its
 //! queue keeps the workers apart (see `embed::worker`), so more processes
@@ -25,7 +26,13 @@ use std::{env, sync::Arc, time::Duration};
 use sqlx::{Connection, PgConnection, PgPool};
 use tokio::task::JoinHandle;
 
-use crate::{Pools, db, embed::{self, Embedder}, files::{FileStore, R2}, push, space_order};
+use crate::{
+    Pools, db,
+    embed::{self, Embedder},
+    files::{FileStore, R2},
+    history, push, space_order,
+};
+use models::history::SnapshotKind;
 
 /// The advisory lock's key: any number no other lock uses ("antjobs!").
 const LOCK: i64 = 0x616e_746a_6f62_7321;
@@ -126,19 +133,58 @@ fn start(db: &PgPool, direct: &PgPool) -> Vec<JoinHandle<()>> {
         tokio::spawn(push::run(db.clone(), direct.clone())),
     ];
     match FileStore::from_env(db.clone()) {
-        Ok(files) => jobs.push(tokio::spawn(stored_files(db.clone(), files))),
-        Err(err) => tracing::warn!("not clearing out uploaded files: {err:#}"),
+        Ok(files) => {
+            let files = Arc::new(files);
+            jobs.push(tokio::spawn(stored_files(db.clone(), files.clone())));
+            jobs.push(tokio::spawn(board_history(db.clone(), files)));
+        }
+        Err(err) => tracing::warn!("not clearing out uploaded files, nor keeping boards' history: {err:#}"),
     }
     jobs
 }
 
+/// Boards' history (`history`), every five minutes: a snapshot of each
+/// board whose spaces changed, at most every 15 minutes a board (its first
+/// of the day kept for good); once an hour, pruning recent ones past two
+/// weeks and the packs nothing reads any more.
+async fn board_history(db: PgPool, files: Arc<FileStore>) {
+    const BATCH: i64 = 50;
+    for pass in 0u64.. {
+        match db::history::due(&db, BATCH).await {
+            Ok(due) => {
+                let mut taken = 0;
+                for board in due {
+                    let kind = if board.daily { SnapshotKind::Daily } else { SnapshotKind::Recent };
+                    match history::take(&files, &db, board.board_id, kind).await {
+                        Ok(Some(_)) => taken += 1,
+                        Ok(None) => {}
+                        Err(err) => tracing::warn!(board = %board.board_id, "taking a snapshot: {err}"),
+                    }
+                }
+                if taken > 0 {
+                    tracing::info!(count = taken, "took snapshots of boards");
+                }
+            }
+            Err(err) => tracing::warn!("finding boards to snapshot: {err}"),
+        }
+        if pass % 12 == 0 {
+            match db::history::prune(&db, history::RECENT_DAYS).await {
+                Ok((0, 0)) => {}
+                Ok((snapshots, packs)) => tracing::info!(snapshots, packs, "pruned boards' history"),
+                Err(err) => tracing::warn!("pruning boards' history: {err}"),
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(5 * 60)).await;
+    }
+}
+
 /// Uploaded files, every ten minutes: deletes files uploaded to channels
-/// but never sent within a day; then, with R2, moves there whatever is
-/// still kept in Postgres (files from before R2 was set up), and deletes
-/// there the objects whose rows are gone (`stored_files_gone`). One that
-/// won't move or delete stays for next time.
-async fn stored_files(db: PgPool, files: FileStore) {
-    const BATCH: i64 = 200;
+/// but never sent within a day; with R2, moves there whatever is still
+/// kept in Postgres (files from before R2 was set up); and deletes the
+/// objects whose rows went over an hour ago and that nothing can bring
+/// back (`FileStore::clear_gone`). One that won't move or delete stays for
+/// next time.
+async fn stored_files(db: PgPool, files: Arc<FileStore>) {
     loop {
         match db::channel_files::prune_unsent(&db).await {
             Ok(0) => {}
@@ -151,24 +197,11 @@ async fn stored_files(db: PgPool, files: FileStore) {
                 Ok(count) => tracing::info!(count, "moved files from Postgres to R2"),
                 Err(err) => tracing::warn!("moving files from Postgres to R2: {err:#}"),
             }
-            let mut deleted = 0;
-            match db::stored_objects::gone(&db, BATCH).await {
-                Ok(keys) => {
-                    for key in keys {
-                        match r2.delete(&key).await {
-                            Ok(()) => match db::stored_objects::gone_done(&db, &key).await {
-                                Ok(()) => deleted += 1,
-                                Err(err) => tracing::warn!("noting {key} deleted from R2: {err}"),
-                            },
-                            Err(err) => tracing::warn!("deleting {key} from R2: {err:#}"),
-                        }
-                    }
-                }
-                Err(err) => tracing::warn!("listing files to delete from R2: {err}"),
-            }
-            if deleted > 0 {
-                tracing::info!(count = deleted, "deleted files from R2");
-            }
+        }
+        match files.clear_gone(Duration::from_secs(60 * 60)).await {
+            Ok(0) => {}
+            Ok(count) => tracing::info!(count, "deleted files nothing uses any more"),
+            Err(err) => tracing::warn!("deleting files nothing uses any more: {err}"),
         }
         tokio::time::sleep(Duration::from_secs(10 * 60)).await;
     }

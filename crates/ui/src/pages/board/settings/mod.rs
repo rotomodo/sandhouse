@@ -15,6 +15,8 @@
 //! - Posts (`posts.rs`): the posts about it on Discover.
 //! - MCP (`mcp.rs`): whether AI assistants and other tools may work in
 //!   it, and which roles they may do it for.
+//! - History (`history.rs`): the owner's, for bringing the board's spaces
+//!   back to how they were.
 //! - Delete (`danger.rs`): the owner's, for deleting the board.
 //!
 //! What's here is loaded once (`BoardSettings`) and shared by the tabs
@@ -31,6 +33,7 @@ mod access;
 mod appearance;
 mod danger;
 mod general;
+mod history;
 mod mcp;
 mod members;
 mod posts;
@@ -58,11 +61,22 @@ pub(super) enum Tab {
     Access,
     Posts,
     Mcp,
+    History,
     Danger,
 }
 
 impl Tab {
-    const ALL: [Tab; 8] = [Tab::General, Tab::Appearance, Tab::Members, Tab::Roles, Tab::Access, Tab::Posts, Tab::Mcp, Tab::Danger];
+    const ALL: [Tab; 9] = [
+        Tab::General,
+        Tab::Appearance,
+        Tab::Members,
+        Tab::Roles,
+        Tab::Access,
+        Tab::Posts,
+        Tab::Mcp,
+        Tab::History,
+        Tab::Danger,
+    ];
 
     fn slug(self) -> &'static str {
         match self {
@@ -73,6 +87,7 @@ impl Tab {
             Tab::Access => "access",
             Tab::Posts => "posts",
             Tab::Mcp => "mcp",
+            Tab::History => "history",
             Tab::Danger => "delete",
         }
     }
@@ -86,6 +101,7 @@ impl Tab {
             Tab::Access => "Access",
             Tab::Posts => "Posts",
             Tab::Mcp => "MCP",
+            Tab::History => "History",
             Tab::Danger => "Delete board",
         }
     }
@@ -99,6 +115,7 @@ impl Tab {
             Tab::Access => icon::GLOBE,
             Tab::Posts => icon::POSTS,
             Tab::Mcp => icon::PLUG,
+            Tab::History => icon::HISTORY,
             Tab::Danger => icon::ALERT,
         }
     }
@@ -106,7 +123,7 @@ impl Tab {
     /// Whether a guest gets it: not the tabs about other people, whose
     /// changes need an account (`api::boards` keeps them `CurrentUser`).
     fn for_guests(self) -> bool {
-        matches!(self, Tab::General | Tab::Appearance | Tab::Danger)
+        matches!(self, Tab::General | Tab::Appearance | Tab::History | Tab::Danger)
     }
 
     /// Whether someone with `access` has anything to see or do in it.
@@ -119,7 +136,7 @@ impl Tab {
             Tab::Access => access.can(Permission::Settings),
             Tab::Posts => access.can(Permission::Settings) || access.can(Permission::Post),
             Tab::Mcp => access.can(Permission::Settings),
-            Tab::Danger => access.is_owner(),
+            Tab::History | Tab::Danger => access.is_owner(),
         }
     }
 }
@@ -234,6 +251,7 @@ fn Tabs(settings: BoardSettings, me: Option<Uuid>, board: Uuid, tab: Tab) -> Ele
         Tab::Access => rsx! { access::Access {} },
         Tab::Posts => rsx! { posts::Posts {} },
         Tab::Mcp => rsx! { mcp::Mcp {} },
+        Tab::History => rsx! { history::History {} },
         Tab::Danger => rsx! { danger::Danger {} },
     }
 }

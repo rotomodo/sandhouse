@@ -1,13 +1,13 @@
 //! OAuth 2.1 for MCP clients, so an assistant like Claude can connect by
 //! the server's address alone: it's told where to sign in, sends the user
 //! here to say yes, and gets short-lived tokens it renews itself. Those
-//! tokens are checked by `/mcp` exactly like personal ones (`server::mcp`,
+//! tokens are checked by `/mcp` exactly like personal ones (`backend::mcp`,
 //! `db::api_tokens::authenticate`). See docs/guides/mcp.md.
 //!
 //! The flow, as the MCP spec has it:
 //!
 //! 1. `/mcp` answers a client without a token `401` with a
-//!    `resource_metadata` link (in `server::mcp`).
+//!    `resource_metadata` link (in `backend::mcp`).
 //! 2. That document (`/.well-known/oauth-protected-resource`, RFC 9728)
 //!    names us as the authorization server, whose own metadata
 //!    (`/.well-known/oauth-authorization-server`, RFC 8414) lists the rest.

@@ -18,7 +18,7 @@
 //! Every change to a title or body is kept in `page_revisions`
 //! (`record`).
 
-use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
+use sqlx::{Acquire, PgPool, Postgres, Transaction, types::Uuid};
 
 use models::{
     order::insert_before,
@@ -115,7 +115,7 @@ pub async fn in_space(db: &PgPool, space: Uuid, viewer: Option<Uuid>) -> sqlx::R
 /// board's that holds pages, or is in the trash, or the parent isn't a
 /// page in it (or is in the trash). `title` is already validated.
 pub async fn create(
-    db: &PgPool,
+    db: impl Acquire<'_, Database = Postgres>,
     board: Uuid,
     space: Uuid,
     parent: Option<Uuid>,
@@ -203,7 +203,14 @@ pub async fn save_over(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, base: i32, 
 /// if there's no such page, or it (or its space) is in the trash. Already
 /// validated. This one doesn't check the version: whatever's there is
 /// replaced (see `save_over`).
-pub async fn save(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, title: &str, body: &str) -> sqlx::Result<bool> {
+pub async fn save(
+    db: impl Acquire<'_, Database = Postgres>,
+    board: Uuid,
+    id: Uuid,
+    by: Uuid,
+    title: &str,
+    body: &str,
+) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     let saved = sqlx::query!(
         "UPDATE board_pages p SET title = $3, body = $4, updated_by = $5

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_history_state SET last_taken_at = now() WHERE board_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a87d2cd5679b564e72d421d9420780765800cf8f6309ab13ac5d9dc796c8c9a8"
+}

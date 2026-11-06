@@ -21,7 +21,10 @@ or a type the browser sees.
    `migrations/<YYYYMMDD><NNNNNN>_<what>.sql`, dated after the last one,
    e.g. `20261011000001_user_profiles.sql`. Never edit a migration that has
    already run anywhere; add another one that alters it. Start the file with a
-   comment saying what it's for, like the others.
+   comment saying what it's for, like the others. If it renames, splits or
+   repurposes a column of a table in a board's spaces
+   (`history::scope::TABLES`), old snapshots need an upgrade step to
+   restore right; see [Board history](board-history.md#whats-in-a-snapshot).
 2. **Apply it to the dev database:**
    `docker exec ant_dev_app sqlx migrate run`. `dx` doesn't do this on a
    change, and the next build checks queries against the live schema, so do
@@ -203,6 +206,10 @@ an exhaustive `match` on `SpaceKind`, not `matches!` or `==` at the call
 site, which a new kind would slip past. What the compiler can't see is SQL
 naming kinds (`kind = 'wiki'`, `kind IN ('pages', 'wiki', 'study')`):
 grep `crates/backend/src/db/` for them, and the MCP tools for `SpaceKind::`.
+A new table for the kind's content also goes in board history's scope
+(`history::scope::TABLES` and its change trigger; see
+[Board history](board-history.md#whats-in-a-snapshot)), or a restore won't
+bring it back.
 
 ## JSON columns (`JSONB`)
 

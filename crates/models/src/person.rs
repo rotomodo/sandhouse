@@ -1,5 +1,5 @@
 //! Discover's People view: others whose profile is near yours (the same
-//! vectors as the feed's ranking; see `server::embed`), to message, friend
+//! vectors as the feed's ranking; see `backend::embed`), to message, friend
 //! or invite onto a board.
 
 use serde::{Deserialize, Serialize};

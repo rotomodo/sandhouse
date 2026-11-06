@@ -1,5 +1,5 @@
 //! `/forgot` and `/reset`: getting back in after forgetting a password.
-//! `/forgot` mails a link (see `server::auth::reset`); the link opens
+//! `/forgot` mails a link (see `backend::auth::reset`); the link opens
 //! `/reset`, which sets a new one. Plain forms posting to `/api/auth/*`, like
 //! sign-in, so they work before the wasm loads.
 

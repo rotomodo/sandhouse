@@ -53,6 +53,12 @@ Everyone answers **Are you going?** with **Going**, **Maybe** or **Can't go**. M
 
 Spaces, pages, decks, diagrams, presentations and work items you move to the trash wait in **Trash** (in the side panel) until someone puts them back with **Restore** or removes them with **Delete for good**. You can also drag something onto **Trash** to move it there. Only roles with **Delete content** (editors and up, by default) see the trash.
 
+## Going back to an earlier version
+
+SandHouse saves what's in a board's spaces (pages, work items, decks, diagrams, slides, LaTeX documents and apps) after they change, every 15 minutes at most, and keeps one save a day. If something goes wrong, say someone deleted things for good, the owner can bring the board back under **Settings → History**: pick a time and **Restore**. Every space goes back to how it was then, for everyone.
+
+What's there before a restore is saved first and shows at the top of the list, so restoring that undoes it. You can go back over the last 7 days. Members, roles, channels and settings aren't part of it.
+
 ## Posting about it
 
 **Settings → Posts** lists the board's posts on Discover. You can **Write a post**, **Close** a post once you've found your people, **Reopen** it, or **Unlink** it from the board.

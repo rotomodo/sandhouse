@@ -27,12 +27,16 @@ pub async fn create_deck(
     let (title, description) = (title.trim(), description.trim());
     validate_deck(title, description).map_err(invalid)?;
     let cards = checked_cards(cards)?;
-    let deck = db::study::create_deck(db, board, space, actor.user, title, description)
+    // One transaction: never a deck without the cards it was made with
+    // (an assistant would retry, and make a second).
+    let mut tx = db.begin().await?;
+    let deck = db::study::create_deck(&mut *tx, board, space, actor.user, title, description)
         .await?
         .found(actor.say("no such study space, or it's in the trash", "that study space is gone or in the trash"))?;
     if !cards.is_empty() {
-        db::study::add_cards(db, board, deck, actor.user, &cards).await?;
+        db::study::add_cards(&mut *tx, board, deck, actor.user, &cards).await?;
     }
+    tx.commit().await?;
     Ok(deck)
 }
 
@@ -75,10 +79,35 @@ pub async fn add_cards(actor: &Actor<'_>, board: Uuid, deck: Uuid, cards: &[Card
         .found(actor.say("this deck has been moved to the trash or deleted", "no such deck, or it's in the trash"))
 }
 
+/// A card's new front and back, drawings and all (the app's card editor),
+/// and the card as saved.
+pub async fn update_card(actor: &Actor<'_>, board: Uuid, card: Uuid, input: CardInput) -> ActionResult<CardInput> {
+    actor.within(board, Holder::Card(card), Need::Write(Permission::Edit)).await?;
+    let input = input.trimmed();
+    input.validate().map_err(invalid)?;
+    db::study::update_card(&actor.state.db, board, card, &input).await?.found(CARD_GONE.into())?;
+    Ok(input)
+}
+
+/// A card's new text, leaving its drawings be (MCP, which only writes
+/// text), and the card as saved. Checked as the app checks a card, so a
+/// side with a drawing may go without text.
+pub async fn update_card_text(actor: &Actor<'_>, board: Uuid, card: Uuid, front: &str, back: &str) -> ActionResult<CardInput> {
+    actor.within(board, Holder::Card(card), Need::Write(Permission::Edit)).await?;
+    let db = &actor.state.db;
+    let (front_diagram, back_diagram) = db::study::card_drawings(db, board, card).await?.found(CARD_GONE.into())?;
+    let input = CardInput { front: front.into(), back: back.into(), front_diagram, back_diagram }.trimmed();
+    input.validate().map_err(invalid)?;
+    db::study::update_card_text(db, board, card, &input.front, &input.back).await?.found(CARD_GONE.into())?;
+    Ok(input)
+}
+
+const CARD_GONE: &str = "no such card, or its deck is in the trash";
+
 /// Deletes a card for good, with everyone's progress on it.
 pub async fn delete_card(actor: &Actor<'_>, board: Uuid, card: Uuid) -> ActionResult<()> {
     actor.within(board, Holder::Card(card), Need::Write(Permission::Delete)).await?;
-    db::study::delete_card(&actor.state.db, board, card).await?.found("no such card, or its deck is in the trash".into())
+    db::study::delete_card(&actor.state.db, board, card).await?.found(CARD_GONE.into())
 }
 
 /// Cards trimmed and checked, at most `MAX_BULK` at once; a bad one is

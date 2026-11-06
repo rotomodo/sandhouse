@@ -24,6 +24,12 @@ async fn gone(pool: &PgPool) -> Vec<String> {
     keys
 }
 
+/// Deletes what's queued to go and nothing uses, as the background job
+/// does.
+async fn clear(pool: &PgPool) {
+    FileStore::database(pool.clone()).clear_gone(std::time::Duration::ZERO).await.unwrap();
+}
+
 async fn kept(pool: &PgPool, key: &str) -> bool {
     stored_objects::get(pool, key).await.unwrap().is_some()
 }
@@ -59,18 +65,20 @@ async fn a_new_avatar_takes_the_old_ones_object_with_it(pool: PgPool) {
     let second = Avatar { content_type: "image/jpeg".into(), object_key: keys::avatar(maya.id) };
     stored_objects::put(&pool, &second.object_key, "image/jpeg", b"two").await.unwrap();
     db::account::save_avatar(&pool, maya.id, &second).await.unwrap();
+    assert_eq!(gone(&pool).await, std::slice::from_ref(&first.object_key), "the old one's queued to go");
+    clear(&pool).await;
     assert!(!kept(&pool, &first.object_key).await, "the old one's bytes went");
     assert!(kept(&pool, &second.object_key).await);
     assert_eq!(db::account::avatar(&pool, maya.id).await.unwrap().unwrap().object_key, second.object_key);
 
     db::account::remove_avatar(&pool, maya.id).await.unwrap();
+    clear(&pool).await;
     assert!(!kept(&pool, &second.object_key).await);
-    // Neither was in R2, so there's nothing to delete there.
     assert!(gone(&pool).await.is_empty());
 }
 
 #[sqlx::test]
-async fn a_board_deleted_takes_its_objects_and_queues_those_in_r2(pool: PgPool) {
+async fn a_board_deleted_takes_its_objects_with_it(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = board_with(&pool, maya.id, &[]).await;
     let (here, there) = (Uuid::new_v4(), Uuid::new_v4());
@@ -81,9 +89,11 @@ async fn a_board_deleted_takes_its_objects_and_queues_those_in_r2(pool: PgPool) 
     db::study::save_card_image(&pool, there, board, maya.id, "image/png", &there_key).await.unwrap();
 
     sqlx::query("DELETE FROM boards WHERE id = $1").bind(board).execute(&pool).await.unwrap();
+    let mut both = vec![here_key.clone(), there_key.clone()];
+    both.sort();
+    assert_eq!(gone(&pool).await, both, "both queued, wherever they are");
+    clear(&pool).await;
     assert!(!kept(&pool, &here_key).await);
-    assert_eq!(gone(&pool).await, std::slice::from_ref(&there_key));
-    stored_objects::gone_done(&pool, &there_key).await.unwrap();
     assert!(gone(&pool).await.is_empty());
 }
 
@@ -111,12 +121,14 @@ async fn latex_files_and_pdfs_get_a_new_object_each_write(pool: PgPool) {
     backend::actions::latex::write_file(&owner, board, doc.id, "fig.png", vec![4, 5]).await.unwrap();
     let second = key_of("fig.png").await.unwrap();
     assert_ne!(first, second);
+    clear(&pool).await;
     assert!(!kept(&pool, &first).await, "the old bytes went");
     let files = db::latex::files(&pool, doc.id).await.unwrap();
     assert_eq!(files.iter().find(|file| file.path == "fig.png").unwrap().size, 2);
     // Text written over it: the object goes too.
     db::latex::write(&pool, doc.id, "fig.png", &Stored::Text("now text".into()), maya.id).await.unwrap();
     assert_eq!(key_of("fig.png").await, None);
+    clear(&pool).await;
     assert!(!kept(&pool, &second).await);
 
     // A compile's PDF, replaced by the next compile's.
@@ -132,6 +144,7 @@ async fn latex_files_and_pdfs_get_a_new_object_each_write(pool: PgPool) {
     db::latex::save_build(&pool, doc.id, Some(&pdf), &result, maya.id).await.unwrap();
     assert_eq!(backend::actions::latex::pdf(&owner, board, doc.id).await.unwrap(), b"%PDF");
     db::latex::save_build(&pool, doc.id, None, &result, maya.id).await.unwrap();
+    clear(&pool).await;
     assert!(!kept(&pool, &pdf).await);
 }
 

@@ -332,7 +332,7 @@ pub async fn set_board_look(id: Uuid, color: Option<i16>, theme: BoardTheme, bac
 
 /// Uploads the board's picture (`icon`, shown in place of its initials) or
 /// background picture (`background`, which becomes the background), and
-/// returns its URL. The server redraws it (see `server::images`).
+/// returns its URL. The server redraws it (see `backend::images`).
 #[post("/api/boards/{id}/images/{kind}", user: BoardUser, state: Extension<AppState>)]
 pub async fn upload_board_image(id: Uuid, kind: String, file: FileStream) -> Result<String, HttpError> {
     use backend::images::{self, Fit};
@@ -443,7 +443,7 @@ pub async fn board_nav(id: Uuid) -> Result<BoardNav, HttpError> {
 
 /// 404 if there's no such board, 403 unless `user` is on it. Everything
 /// inside a board goes through this (or `ensure_can`) first; returns their
-/// role and what it allows. (These are `server::actions::Actor`'s checks,
+/// role and what it allows. (These are `backend::actions::Actor`'s checks,
 /// for server functions with no action of their own.)
 #[cfg(feature = "server")]
 pub(crate) async fn ensure_member(state: &AppState, board: Uuid, user: Uuid) -> Result<Access, HttpError> {

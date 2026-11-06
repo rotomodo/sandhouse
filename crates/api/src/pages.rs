@@ -30,7 +30,7 @@ use backend::{
     actions::{self, Actor},
     auth::session::BoardUser,
     db::{self, spaces::Holder},
-    error::{Found, OrInternal, bad_request},
+    error::{Found, OrInternal},
     state::AppState,
 };
 #[cfg(feature = "server")]
@@ -80,10 +80,7 @@ pub async fn save_page(board: Uuid, page: Uuid, title: String, body: String) -> 
 /// Gives the page a new title, leaving its body be.
 #[post("/api/boards/{board}/pages/{page}/rename", user: BoardUser, state: Extension<AppState>)]
 pub async fn rename_page(board: Uuid, page: Uuid, title: String) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Edit)).await?;
-    let title = title.trim();
-    Page::validate(title, "").map_err(bad_request)?;
-    db::pages::rename(&state.db, board, page, user.0.id, title).await.found_or("this page has been moved to the trash or deleted")
+    Ok(actions::pages::rename(&Actor::app(&state, &user), board, page, &title).await?)
 }
 
 /// Gives the page an emoji for its icon, or (`None`) takes it away.

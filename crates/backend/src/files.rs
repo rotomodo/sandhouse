@@ -259,8 +259,8 @@ impl FileStore {
     }
 
     /// Deletes `key` now: an object whose row couldn't be written. Once a
-    /// row has a key, deleting the row deletes the object (see
-    /// `jobs::stored_files`).
+    /// row has a key, deleting the row queues the object to go
+    /// (`clear_gone`).
     pub async fn discard(&self, key: &str) {
         let done = match &self.r2 {
             Some(r2) => r2.delete(key).await,
@@ -269,6 +269,29 @@ impl FileStore {
         if let Err(err) = done {
             tracing::warn!("deleting {key}, which nothing uses: {err:#}");
         }
+    }
+
+    /// Deletes the objects whose rows went at least `grace` ago and that
+    /// nothing can bring back (`db::stored_objects::gone_due`), from
+    /// Postgres and from R2; those still in use just leave the queue. One
+    /// that won't delete stays for next time. Returns how many it deleted.
+    pub async fn clear_gone(&self, grace: Duration) -> Result<u64, StoreError> {
+        const BATCH: i64 = 200;
+        let mut deleted = 0;
+        for gone in db::stored_objects::gone_due(&self.db, BATCH, grace.as_secs_f64()).await? {
+            if !gone.in_use {
+                db::stored_objects::delete(&self.db, &gone.key).await?;
+                if let Some(r2) = &self.r2
+                    && let Err(err) = r2.delete(&gone.key).await
+                {
+                    tracing::warn!("deleting {} from R2: {err:#}", gone.key);
+                    continue;
+                }
+                deleted += 1;
+            }
+            db::stored_objects::gone_done(&self.db, &gone.key).await?;
+        }
+        Ok(deleted)
     }
 
     /// The answer to a request for `key`, once the route has checked the

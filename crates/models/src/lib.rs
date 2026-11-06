@@ -16,6 +16,7 @@ pub mod event;
 pub mod friend;
 pub mod gateway;
 pub mod health;
+pub mod history;
 pub mod inbox;
 pub mod matching;
 pub mod item;

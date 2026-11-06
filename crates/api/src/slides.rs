@@ -7,7 +7,7 @@
 //! with (`models::slides::SlideDoc::merge`) and try again.
 //!
 //! Presenting live goes over websockets (`present_live`, `follow_live`),
-//! through `server::presenting`.
+//! through `backend::presenting`.
 
 use dioxus::{
     fullstack::{FileStream, WebSocketOptions, Websocket},

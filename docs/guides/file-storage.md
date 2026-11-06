@@ -118,19 +118,22 @@ and ignore the token in its cache key.
 
 ## Clearing out
 
-Postgres can't reach R2, so deletes there go through a queue. A trigger
-(`stored_object_gone`) on every table with a key fires when a row is
-deleted (one at a time, or with its message, channel, document or board)
-or gets a new key:
-
-- if the old key is in `stored_objects`, that row is deleted at once;
-- otherwise the object is in R2, and the key goes in `stored_files_gone`.
+Postgres can't reach R2, and an object whose row is gone may still be
+needed (a restore of the board's history can bring a LaTeX file back, and
+a snapshot keeps the files it saw), so nothing is deleted at once. A
+trigger (`stored_object_gone`) on every table with a key fires when a row
+is deleted (one at a time, or with its message, channel, document or
+board) or gets a new key, and queues the old key in `stored_files_gone`.
 
 The background job `jobs::stored_files`, every 10 minutes, deletes channel
 files uploaded more than a day ago and never sent (`prune_unsent`), moves
-waiting objects to R2, then deletes the queued keys from R2, taking each
-off the list once R2 says it's gone. One that fails stays for next time.
-See [Background jobs](background-jobs.md).
+waiting objects to R2, then clears the queue (`FileStore::clear_gone`):
+each key queued over an hour ago is deleted, from Postgres and R2, unless
+something can still bring it back (`object_in_use`: a LaTeX file or a
+snapshot points at it), in which case it just leaves the queue; it's
+queued again when that goes. The hour lets a snapshot being written note
+the files it needs. One that fails stays for next time. See
+[Background jobs](background-jobs.md) and [Board history](board-history.md).
 
 Pictures for posts and cards that nothing shows any more aren't cleared
 out yet (they have no owner row to delete).

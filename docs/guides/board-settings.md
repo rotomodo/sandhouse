@@ -10,7 +10,7 @@ keep true when adding one. Who may change what is in
 per tab. A tab shows only for those whose role has something to do in it
 (`Tab::visible`), and the page only for those with any
 (`Access::sees_settings`); the side panel's Settings link follows the same
-rule. Everything but the Posts tab loads in one call
+rule. Everything but the Posts and History tabs loads in one call
 (`api::boards::board_settings`, `BoardSettings`), shared through
 `SettingsCtx`; a tab calls `reload()` after a change, and
 `refresh_board()` when the change alters what the board itself says about
@@ -25,6 +25,7 @@ you (your role's permissions, its name or look).
 | Access     | `access.rs`     | `Settings`               | visibility, join policy |
 | Posts      | `posts.rs`      | `Settings` or `Post`     | posts about the board; unlink, close |
 | MCP        | `mcp.rs`        | `Settings`               | whether MCP clients may work in it (`mcp_enabled`); which roles may, and how to connect; see [MCP](mcp.md) |
+| History    | `history.rs`    | the owner                | restoring the board's spaces to an earlier snapshot ([Board history](board-history.md)) |
 | Delete     | `danger.rs`     | the owner                | deleting the board |
 
 ## How a board looks

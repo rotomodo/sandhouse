@@ -12,7 +12,7 @@
 //!
 //! New accounts land on `/welcome` after signing up, which asks for a
 //! username among other things; anyone who skipped it lands on Profile when
-//! a link signs them in (see `server::routes::auth::landing`).
+//! a link signs them in (see `backend::routes::auth::landing`).
 //!
 //! The account is loaded once by the layout and shared with the sections
 //! (see `AccountContext`), so moving between them doesn't reload it, and a
