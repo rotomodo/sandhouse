@@ -3,7 +3,8 @@
 .auth { max-width: 360px; margin: 0 auto; padding: 56px 0 64px; display: flex; flex-direction: column; gap: 16px; }
 .auth .brand { align-self: center; }
 .auth-title { margin: 8px 0; font-size: 26px; text-align: center; }
-.auth-google { width: 100%; padding-block: 10px; }
+.auth-google { width: 100%; padding-block: 10px; gap: 10px; }
+.auth-google svg { flex: none; }
 /* The iOS and macOS apps (ui::native::apple), in Apple's style: black on
    light, white on dark (the app's theme, through light-dark()), its logo
    before the words. */
