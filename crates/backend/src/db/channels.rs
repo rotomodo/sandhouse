@@ -378,6 +378,7 @@ pub async fn send(
         }
     }
     super::link_sites::add(&mut *tx, &ChannelMessage::link_domains(body)).await?;
+    mention(&mut tx, channel, row.id, author, body).await?;
     tx.commit().await?;
     let mut sent = super::channel_files::of_messages(db, &[row.id]).await?;
     Ok(Some(ChannelMessage {
@@ -390,6 +391,38 @@ pub async fn send(
         reactions: Vec::new(),
         edited_at: None,
     }))
+}
+
+/// Notes who `body` @mentions (`ChannelMessage::mentioned`): members of the
+/// board who see `channel`, but `author`. Their inboxes and devices hear of
+/// it (see `migrations/*_channel_mentions.sql`).
+async fn mention(
+    tx: &mut sqlx::PgConnection,
+    channel: Uuid,
+    message: Uuid,
+    author: Uuid,
+    body: &str,
+) -> sqlx::Result<()> {
+    let names = ChannelMessage::mentioned(body);
+    if names.is_empty() {
+        return Ok(());
+    }
+    sqlx::query!(
+        "INSERT INTO channel_mentions (message_id, user_id)
+         SELECT $1, u.id FROM board_channels c
+         JOIN board_members bm ON bm.board_id = c.board_id AND bm.joined_at IS NOT NULL
+         JOIN users u ON u.id = bm.user_id
+         WHERE c.id = $2 AND lower(u.username) = ANY($3) AND u.id <> $4
+           AND channel_visible(c.id, c.members_only, u.id)
+         ON CONFLICT DO NOTHING",
+        message,
+        channel,
+        &names,
+        author,
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
 }
 
 /// Changes the text of a message of `author`'s in `channel` (already

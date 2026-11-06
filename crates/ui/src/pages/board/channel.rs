@@ -14,6 +14,9 @@
 //! each on its own, and the message takes the ones that made it. Pictures
 //! show in the message; other files are links to download.
 //!
+//! Typing `@` suggests who to mention (`mention_suggest`); mentions of the
+//! board's people are marked out, and a message mentioning you stands out.
+//!
 //! Reactions, as in Slack and Discord: hovering a message (tapping it, on a
 //! touch screen) shows a bar with a few emoji to react with in one click and
 //! a picker for the rest; under the message, each emoji says how many gave
@@ -35,6 +38,7 @@ use super::{
     PaneHeader,
     channel_dialog::{channel_title, member_name},
     channel_menu::{self, ChannelMenu},
+    mention_suggest::{self, MentionList, Typed},
     use_board,
 };
 use api::{self, channels::PAGE_SIZE};
@@ -48,7 +52,7 @@ use crate::{
     components::{
         Avatar, EmojiPicker, ErrorLine, LoadError, Loading, Mutation, PopoverDialog, capitalized,
         icon::{self, Icon},
-        markdown::to_chat_html,
+        markdown::{Mentionable, to_chat_html},
         popover,
     },
     error_text,
@@ -213,6 +217,9 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
     let mut active = use_signal(|| None::<Uuid>);
     // The message of yours being edited in place.
     let mut editing = use_signal(|| None::<Uuid>);
+    // The @name being typed, and which suggestion is picked.
+    let mut typed = use_signal(|| None::<Typed>);
+    let mut chosen = use_signal(|| 0usize);
 
     // Down to the newest message on open and when you send one; someone
     // else's only if you're already at the end. Older ones added above keep
@@ -472,6 +479,33 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
     } else {
         format!("#{}", channel.name)
     };
+    // Who can be mentioned: the channel's people (everyone on the board,
+    // for a channel the whole board sees).
+    let people: Vec<_> = ctx
+        .board
+        .read()
+        .members
+        .iter()
+        .filter(|member| channel.members.as_ref().is_none_or(|members| members.contains(&member.id)))
+        .cloned()
+        .collect();
+    let suggested = typed().map(|at| mention_suggest::candidates(&people, &at.query, me)).unwrap_or_default();
+    let picked_now = chosen().min(suggested.len().saturating_sub(1));
+    let mut mention = {
+        let suggested = suggested.clone();
+        move |i: usize| {
+            let (Some(at), Some(person)) = (typed.take(), suggested.get(i)) else {
+                return;
+            };
+            let Some(username) = person.username.as_deref() else {
+                return;
+            };
+            let (text, caret) = mention_suggest::complete(&draft.peek(), &at, username);
+            draft.set(text);
+            mention_suggest::put_caret(caret);
+        }
+    };
+
     let shown = messages.read();
     let list = attached.read().clone();
     let uploading = list.iter().any(Attached::uploading);
@@ -542,6 +576,16 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
                     }
                 },
                 ErrorLine { error: error(), class: "form-error ch-error" }
+                if !suggested.is_empty() {
+                    MentionList {
+                        people: suggested.clone(),
+                        picked: picked_now,
+                        onpick: {
+                            let mut mention = mention.clone();
+                            move |i| mention(i)
+                        },
+                    }
+                }
                 if !list.is_empty() {
                     ul { class: "ch-attached", "aria-label": "Attached files",
                         for item in list {
@@ -582,9 +626,34 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
                         maxlength: "{ChannelMessage::MAX_BODY}",
                         "aria-label": "Message {name}",
                         value: "{draft}",
-                        oninput: move |evt| draft.set(evt.value()),
+                        oninput: move |evt| {
+                            draft.set(evt.value());
+                            spawn(async move {
+                                let caret = document::eval(mention_suggest::CARET).join::<i64>().await.unwrap_or(-1);
+                                let found = mention_suggest::typed(&draft.peek(), caret);
+                                if *typed.peek() != found {
+                                    typed.set(found);
+                                    chosen.set(0);
+                                }
+                            });
+                        },
+                        onblur: move |_| typed.set(None),
                         onkeydown: move |evt: KeyboardEvent| {
-                            if evt.key() == Key::Enter && !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing() {
+                            let choosing = !suggested.is_empty();
+                            let plain = !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing();
+                            if choosing && evt.key() == Key::ArrowDown {
+                                evt.prevent_default();
+                                chosen.set((picked_now + 1) % suggested.len());
+                            } else if choosing && evt.key() == Key::ArrowUp {
+                                evt.prevent_default();
+                                chosen.set((picked_now + suggested.len() - 1) % suggested.len());
+                            } else if choosing && plain && (evt.key() == Key::Enter || evt.key() == Key::Tab) {
+                                evt.prevent_default();
+                                mention(picked_now);
+                            } else if choosing && evt.key() == Key::Escape {
+                                evt.prevent_default();
+                                typed.set(None);
+                            } else if evt.key() == Key::Enter && plain {
                                 evt.prevent_default();
                                 send();
                             } else if evt.key() == Key::ArrowUp && draft.read().is_empty() && attached.read().is_empty() {
@@ -612,10 +681,11 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
     }
 }
 
-/// A message's text as HTML (`to_chat_html`), and if it was `edited` (when,
-/// for its tooltip), saying so at the end of its last paragraph.
-fn body_html(body: &str, edited: Option<&str>) -> String {
-    let html = to_chat_html(body);
+/// A message's text as HTML (`to_chat_html`, marking out mentions of
+/// `people`), and if it was `edited` (when, for its tooltip), saying so at
+/// the end of its last paragraph.
+fn body_html(body: &str, edited: Option<&str>, people: Mentionable<'_>) -> String {
+    let html = to_chat_html(body, people);
     let Some(edited) = edited else {
         return html;
     };
@@ -681,18 +751,25 @@ fn MessageRow(
         });
     };
 
-    let class = match (head, active) {
-        (true, true) => "ch-msg ch-msg-head ch-msg-on",
-        (true, false) => "ch-msg ch-msg-head",
-        (false, true) => "ch-msg ch-msg-on",
-        (false, false) => "ch-msg",
-    };
+    // Usernames on the board, for its mentions; one of yours lights it up.
+    let names: Vec<String> = ctx.board.read().members.iter().filter_map(|member| member.username.clone()).collect();
+    let my_name = use_me().and_then(|me| me.username);
+    let mentions_me = my_name.as_deref().is_some_and(|mine| {
+        ChannelMessage::mentioned(&message.body).iter().any(|name| name.eq_ignore_ascii_case(mine))
+    });
+    let people = Mentionable { names: &names, me: my_name.as_deref() };
+    let mut class = String::from("ch-msg");
+    for (on, name) in [(head, " ch-msg-head"), (active, " ch-msg-on"), (mentions_me, " ch-msg-me")] {
+        if on {
+            class.push_str(name);
+        }
+    }
     let content = rsx! {
         if !message.body.is_empty() {
             if editing {
                 EditBox { body: message.body.clone(), oncancel: move |_| onedit.call(None), onsave: move |body| onsave.call((id, body)) }
             } else {
-                div { class: "ch-msg-body markdown", dangerous_inner_html: body_html(&message.body, edited.as_deref()) }
+                div { class: "ch-msg-body markdown", dangerous_inner_html: body_html(&message.body, edited.as_deref(), people) }
             }
         }
         MessageFiles { files: message.files.clone() }
@@ -1146,11 +1223,12 @@ mod tests {
 
     #[test]
     fn edited_messages_say_so_where_their_text_ends() {
-        assert_eq!(body_html("hi", None), "<p>hi</p>\n");
+        let none = Mentionable::default();
+        assert_eq!(body_html("hi", None, none), "<p>hi</p>\n");
         let label = r#"<span class="ch-msg-edited" title="Edited Monday"> (edited)</span>"#;
-        let edited = body_html("one\n\ntwo", Some("Monday"));
+        let edited = body_html("one\n\ntwo", Some("Monday"), none);
         assert!(edited.ends_with(&format!("two{label}</p>")), "{edited}");
-        let list = body_html("- a", Some("Monday"));
+        let list = body_html("- a", Some("Monday"), none);
         assert!(list.ends_with(&format!("</ul>\n{label}")), "{list}");
     }
 

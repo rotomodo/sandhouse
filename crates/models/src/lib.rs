@@ -22,6 +22,7 @@ pub mod matching;
 pub mod item;
 pub mod latex;
 pub mod meeting;
+pub mod notify;
 pub mod merge;
 pub mod oauth;
 pub mod onboarding;

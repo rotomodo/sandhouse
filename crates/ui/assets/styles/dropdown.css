@@ -91,3 +91,7 @@ a.dropdown-item { text-decoration: none; }
 .dropdown-sub-icon { display: flex; margin-left: 24px; }
 .dropdown-item:disabled { color: var(--muted); cursor: default; background: none; }
 .dropdown-item .avatar-img { border-radius: 50%; }
+
+/* A line of explanation in a menu, under its choices. */
+.dropdown-hint { max-width: 260px; margin: 4px 0 2px; padding: 4px 10px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.dropdown-error { color: var(--down); }

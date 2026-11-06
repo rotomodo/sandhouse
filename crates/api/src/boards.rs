@@ -438,6 +438,7 @@ pub async fn board_nav(id: Uuid) -> Result<BoardNav, HttpError> {
         pages: db::pages::list(&state.db, id, user.0.id).await.or_internal()?,
         active: db::boards::active(&state.db, id).await.or_internal()?,
         space_order: backend::space_order::order(&state.db, id).await.or_internal()?,
+        notify: db::notify::settings(&state.db, id, user.0.id).await.or_internal()?,
     })
 }
 

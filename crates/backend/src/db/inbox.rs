@@ -5,7 +5,7 @@ use sqlx::{PgExecutor, PgPool, types::Uuid};
 
 use models::{
     conversation::InboxCounts,
-    inbox::{BUSY_CHANNEL, BusyChannel, MeetingNotice, Notice, NoticeKind},
+    inbox::{BusyChannel, InboxFeed, MENTION_DAYS, MeetingNotice, Mention, Notice, NoticeKind},
     user::PublicUser,
 };
 
@@ -166,9 +166,10 @@ pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<No
         .collect())
 }
 
-/// Text channels and chats on `user`'s boards that they see, with more than
-/// `BUSY_CHANNEL` messages from others since they last read them (or
-/// joined the board), most first. A chat without a name is "a chat".
+/// Text channels and chats on `user`'s boards that they see and hear all of
+/// (their level there is `NotifyLevel::All`, the default), with messages
+/// from others since they last read them (or joined the board), most first.
+/// A chat without a name is "a chat".
 pub async fn busy_channels(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<BusyChannel>> {
     sqlx::query_as!(
         BusyChannel,
@@ -183,14 +184,66 @@ pub async fn busy_channels(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<BusyChan
                 AND msg.author_id <> m.user_id
                 AND msg.created_at > COALESCE(r.read_at, m.joined_at)
            WHERE m.user_id = $1 AND m.joined_at IS NOT NULL AND channel_visible(c.id, c.members_only, m.user_id)
+             AND chat_notify_level(m.user_id, c.id) = 'all'
            GROUP BY c.board_id, b.name, c.id, c.name
-           HAVING count(msg.id) > $2
            ORDER BY count(msg.id) DESC, c.id"#,
         user,
-        BUSY_CHANNEL,
     )
     .fetch_all(db)
     .await
+}
+
+/// What `user`'s inbox shows: their newest `limit` notices, channels with
+/// unread messages, and recent mentions.
+pub async fn feed(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<InboxFeed> {
+    Ok(InboxFeed {
+        notices: notices(db, user, limit).await?,
+        channels: busy_channels(db, user).await?,
+        mentions: mentions(db, user, limit).await?,
+    })
+}
+
+/// Where `user` was @mentioned in the last `MENTION_DAYS`, newest first, at
+/// most `limit`: in channels and chats they still see, and hear more than
+/// nothing from.
+pub async fn mentions(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<Mention>> {
+    let rows = sqlx::query!(
+        r#"SELECT mm.message_id, c.board_id, b.name AS board_name, c.id AS channel_id, c.name AS channel_name,
+                  c.is_chat, a.id AS author_id, a.username, a.avatar_url, m.body, m.created_at,
+                  COALESCE(r.read_at >= m.created_at, false) AS "read!"
+           FROM channel_mentions mm
+           JOIN channel_messages m ON m.id = mm.message_id
+           JOIN users a ON a.id = m.author_id
+           JOIN board_channels c ON c.id = m.channel_id
+           JOIN boards b ON b.id = c.board_id
+           JOIN board_members bm ON bm.board_id = c.board_id AND bm.user_id = mm.user_id AND bm.joined_at IS NOT NULL
+           LEFT JOIN channel_reads r ON r.channel_id = c.id AND r.user_id = mm.user_id
+           WHERE mm.user_id = $1 AND mm.created_at > now() - make_interval(days => $2)
+             AND channel_visible(c.id, c.members_only, mm.user_id)
+             AND chat_notify_level(mm.user_id, c.id) <> 'nothing'
+           ORDER BY mm.created_at DESC, mm.message_id
+           LIMIT $3"#,
+        user,
+        MENTION_DAYS,
+        limit,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| Mention {
+            message_id: row.message_id,
+            board_id: row.board_id,
+            board_name: row.board_name,
+            channel_id: row.channel_id,
+            channel_name: row.channel_name,
+            is_chat: row.is_chat,
+            author: PublicUser::new(row.author_id, row.username, row.avatar_url),
+            body: row.body,
+            created_at: row.created_at,
+            read: row.read,
+        })
+        .collect())
 }
 
 /// Everything waiting for `user`, as the top bar's dots count it: unread
@@ -200,8 +253,31 @@ pub async fn busy_channels(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<BusyChan
 pub async fn counts(db: &PgPool, user: Uuid) -> sqlx::Result<InboxCounts> {
     let mut counts = super::conversations::counts(db, user).await?;
     counts.friend_requests = super::friends::incoming_count(db, user).await?;
-    counts.inbox = unread(db, user).await? + busy_channels(db, user).await?.len() as i64;
+    counts.inbox =
+        unread(db, user).await? + busy_channels(db, user).await?.len() as i64 + unread_mentions(db, user).await?;
     Ok(counts)
+}
+
+/// `user`'s unread mentions in channels they only hear @mentions from: in
+/// any other channel they hear from, an unread mention means the channel
+/// is unread, and counted already.
+async fn unread_mentions(db: &PgPool, user: Uuid) -> sqlx::Result<i64> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!"
+           FROM channel_mentions mm
+           JOIN channel_messages m ON m.id = mm.message_id
+           JOIN board_channels c ON c.id = m.channel_id
+           JOIN board_members bm ON bm.board_id = c.board_id AND bm.user_id = mm.user_id AND bm.joined_at IS NOT NULL
+           LEFT JOIN channel_reads r ON r.channel_id = c.id AND r.user_id = mm.user_id
+           WHERE mm.user_id = $1 AND mm.created_at > now() - make_interval(days => $2)
+             AND channel_visible(c.id, c.members_only, mm.user_id)
+             AND chat_notify_level(mm.user_id, c.id) = 'mentions'
+             AND NOT COALESCE(r.read_at >= m.created_at, false)"#,
+        user,
+        MENTION_DAYS,
+    )
+    .fetch_one(db)
+    .await
 }
 
 /// How many unread notices `user` has.

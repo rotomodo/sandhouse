@@ -3,7 +3,9 @@
 //! channel and your role: Edit members for a text channel (with the
 //! permission adding channels takes), Add people and Rename for a chat, Leave for a
 //! members-only channel or chat, and Delete channel (same permission). A
-//! channel with none of those for you has no menu (`has_menu`).
+//! text channel or chat starts with how much of it reaches you
+//! (`notify_menu::NotifyChoices`). A voice channel with none of the rest
+//! for you has no menu (`has_menu`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -11,6 +13,7 @@ use uuid::Uuid;
 use super::{
     BoardCtx,
     channel_dialog::{self, PeopleFor},
+    notify_menu::NotifyChoices,
     use_board,
 };
 use crate::{
@@ -33,7 +36,7 @@ pub(super) fn menu_id(place: &str, channel: Uuid) -> String {
 
 /// Whether there's anything in `channel`'s menu for you.
 pub(super) fn has_menu(ctx: BoardCtx, channel: &Channel) -> bool {
-    channel.is_chat || channel.members.is_some() || ctx.can(Permission::Channels)
+    channel.kind == ChannelKind::Text || channel.is_chat || channel.members.is_some() || ctx.can(Permission::Channels)
 }
 
 #[component]
@@ -76,6 +79,12 @@ pub(super) fn ChannelMenu(
             label: format!("More: {name}"),
             align_end,
             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+            if text {
+                NotifyChoices { channel: Some(id) }
+                if channel.is_chat || can_manage || can_leave {
+                    DropdownSeparator {}
+                }
+            }
             if channel.is_chat {
                 DropdownAction {
                     onclick: {

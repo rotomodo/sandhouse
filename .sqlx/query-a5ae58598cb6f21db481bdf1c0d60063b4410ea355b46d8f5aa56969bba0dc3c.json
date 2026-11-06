@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.channel_id, n.level FROM channel_notify_levels n\n         JOIN board_channels c ON c.id = n.channel_id\n         WHERE c.board_id = $1 AND n.user_id = $2\n         ORDER BY c.created_at, c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "channel_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "level",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "a5ae58598cb6f21db481bdf1c0d60063b4410ea355b46d8f5aa56969bba0dc3c"
+}

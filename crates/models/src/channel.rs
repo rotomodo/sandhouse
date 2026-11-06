@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::{
     post::check_len,
-    user::{PublicUser, link_domain},
+    user::{PublicUser, User, link_domain},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,7 +234,40 @@ pub fn bare_urls(text: &str) -> Vec<std::ops::Range<usize>> {
     found
 }
 
+/// Where the @mentions in `text` are (`@` and a username, not inside a
+/// word or an email address), as byte ranges, `@` included.
+pub fn mentions_in(text: &str) -> Vec<std::ops::Range<usize>> {
+    let name_char = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let mut found = Vec::new();
+    for (at, _) in text.match_indices('@') {
+        let before = text[..at].chars().next_back();
+        if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '@' || c == '/') {
+            continue;
+        }
+        let rest = &text[at + 1..];
+        let len = rest.find(|c: char| !name_char(c)).unwrap_or(rest.len());
+        // A username can't end in `-`, but a sentence can ("@ana-").
+        let name = rest[..len].trim_end_matches('-');
+        if (User::MIN_USERNAME..=User::MAX_USERNAME).contains(&name.len()) {
+            found.push(at..at + 1 + name.len());
+        }
+    }
+    found
+}
+
 impl ChannelMessage {
+    /// The usernames `body` @mentions, lowercased, once each.
+    pub fn mentioned(body: &str) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for range in mentions_in(body) {
+            let name = body[range.start + 1..range.end].to_ascii_lowercase();
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    }
+
     /// The sites `body` links to, once each, for their icons
     /// (`user::link_domain`: https only).
     pub fn link_domains(body: &str) -> Vec<String> {
@@ -443,6 +476,15 @@ mod tests {
         assert_eq!(urls("[docs](https://docs.rs/sqlx)"), ["https://docs.rs/sqlx"]);
         assert!(urls("xhttps://nope.com https:// http").is_empty());
         assert_eq!(urls("héhttps://no.com é https://yes.com"), ["https://yes.com"]);
+    }
+
+    #[test]
+    fn mentions_are_usernames_after_an_at_sign() {
+        let found = |text: &str| mentions_in(text).into_iter().map(|range| text[range].to_owned()).collect::<Vec<_>>();
+        assert_eq!(found("@ana, can you and @Ben_2 look?"), ["@ana", "@Ben_2"]);
+        assert_eq!(found("(@ana-) and @x and ana@example.com"), ["@ana"]);
+        assert_eq!(found("https://x.io/@ana @@ben é@chi"), Vec::<String>::new());
+        assert_eq!(ChannelMessage::mentioned("@Ana and @ana and @ben"), ["ana", "ben"]);
     }
 
     #[test]

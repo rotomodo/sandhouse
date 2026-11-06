@@ -15,6 +15,7 @@ use spaces::SpacesSection;
 use super::{
     ctx::{Drag, DropTarget, use_board},
     dnd::{DropArea, Takes},
+    notify_menu::BoardNotifyMenu,
     page_actions, space_dialog,
 };
 use models::{board::Permission, channel::ChannelKind};
@@ -43,6 +44,7 @@ pub(super) fn BoardSidebar() -> Element {
             div { class: "bw-side-head",
                 BoardTile { id, name: name.clone(), size: 28, image: look.image_url.clone(), color: look.color }
                 BoardSwitcher { id, name: name.clone() }
+                BoardNotifyMenu {}
             }
             div { class: "bw-side-scroll",
                 nav { class: "bw-nav",

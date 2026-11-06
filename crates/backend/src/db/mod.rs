@@ -36,6 +36,7 @@ pub mod latex;
 pub mod link_sites;
 pub mod match_profiles;
 pub mod meetings;
+pub mod notify;
 pub mod oauth;
 pub mod pages;
 pub mod password_resets;

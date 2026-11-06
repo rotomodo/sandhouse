@@ -1,5 +1,6 @@
-//! Notifications outside the app: messages, inbox notices and friend
-//! requests, told to people who aren't looking.
+//! Notifications outside the app: messages, inbox notices, friend requests
+//! and messages in boards' channels (as each person's level there says,
+//! `models::notify`), told to people who aren't looking.
 //!
 //! Triggers write a `push_notices` row for each person to tell as those
 //! arrive (`migrations/*_push.sql`), whatever code path made them. Then:
@@ -46,7 +47,19 @@ const KEEP_DAYS: i32 = 3;
 /// (a notice kind this server doesn't know).
 pub fn render(row: &NoticeRow) -> Option<PushNotice> {
     let who = row.who.as_deref().unwrap_or("Someone");
-    let (title, body, path, thread) = if let Some(conversation) = row.conversation_id {
+    let (title, body, path, thread) = if let Some(channel) = row.channel_id {
+        let board = row.board_id?;
+        let board_name = row.board_name.as_deref().unwrap_or("A board");
+        let title = match row.channel_name.as_deref().unwrap_or_default() {
+            "" if row.channel_is_chat => format!("Chat · {board_name}"),
+            name if row.channel_is_chat => format!("{name} · {board_name}"),
+            name => format!("#{name} · {board_name}"),
+        };
+        let text = row.message.as_deref().unwrap_or_default();
+        let text = if text.trim().is_empty() { "sent a file" } else { text };
+        let body = cut(&format!("{who}: {text}"), BODY_CHARS);
+        (title, body, format!("/boards/{board}/c/{channel}"), channel.to_string())
+    } else if let Some(conversation) = row.conversation_id {
         let title = if row.request { format!("Message request from {who}") } else { who.to_owned() };
         let body = cut(row.message.as_deref().unwrap_or_default(), BODY_CHARS);
         (title, body, format!("/messages/{conversation}"), conversation.to_string())
@@ -353,6 +366,29 @@ mod tests {
         assert_eq!(render(&soon).unwrap().body, "Standup starts soon");
         let unknown = NoticeRow { kind: Some("something_new".into()), ..row };
         assert!(render(&unknown).is_none());
+    }
+
+    #[test]
+    fn channel_messages_name_the_channel_and_go_to_it() {
+        let (board, channel) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let row = NoticeRow {
+            who: Some("ada".into()),
+            message: Some("Level 3\nis done".into()),
+            board_id: Some(board),
+            board_name: Some("Rockets".into()),
+            channel_id: Some(channel),
+            channel_name: Some("general".into()),
+            ..Default::default()
+        };
+        let notice = render(&row).unwrap();
+        assert_eq!(notice.title, "#general · Rockets");
+        assert_eq!(notice.body, "ada: Level 3 is done");
+        assert_eq!(notice.path, format!("/boards/{board}/c/{channel}"));
+
+        let chat =
+            NoticeRow { channel_name: Some(String::new()), channel_is_chat: true, message: Some(String::new()), ..row };
+        let notice = render(&chat).unwrap();
+        assert_eq!((notice.title.as_str(), notice.body.as_str()), ("Chat · Rockets", "ada: sent a file"));
     }
 
     #[test]

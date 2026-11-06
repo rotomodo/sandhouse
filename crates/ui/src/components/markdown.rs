@@ -25,8 +25,9 @@
 //! gets a `<colgroup>` setting them.
 //!
 //! Chat messages render with `to_chat_html`: the same, but each line break
-//! kept, bare web addresses made links, and links opening in a new tab with
-//! their site's icon before them (`LinkIcon`'s, from `backend::link_icons`).
+//! kept, bare web addresses made links, links opening in a new tab with
+//! their site's icon before them (`LinkIcon`'s, from `backend::link_icons`),
+//! and @mentions of the board's members marked out.
 //! A picture in a message is a link to it: chat never loads one from
 //! another site.
 //!
@@ -40,7 +41,7 @@ use dioxus::prelude::*;
 use pulldown_cmark::{CowStr, Event, LinkType, Parser, Tag, TagEnd, html};
 
 use models::{
-    channel::bare_urls,
+    channel::{bare_urls, mentions_in},
     item::{ItemRef, MAX_EMBEDS},
     user::{link_domain, link_icon_url},
     wiki::{self, Piece},
@@ -187,20 +188,28 @@ pub fn to_wiki_html(source: &str, links: &[(String, String)], items: Option<&Ite
     wiki_html(source, links, items)
 }
 
+/// Who a chat message can @mention, for `to_chat_html`: the usernames on
+/// the board, and yours, which shows brighter.
+#[derive(Clone, Copy, Default)]
+pub struct Mentionable<'a> {
+    pub names: &'a [String],
+    pub me: Option<&'a str>,
+}
+
 /// A chat message's Markdown (`pages::board::channel`): as `to_html`, but
 /// a line break is a line break, bare `https://` and `http://` addresses
-/// are links, and links to the web (and pictures, which chat shows as
-/// links) open in a new tab with their site's icon. Links to other things
-/// show as their words.
-pub fn to_chat_html(source: &str) -> String {
+/// are links, links to the web (and pictures, which chat shows as links)
+/// open in a new tab with their site's icon, and @mentions of `people`
+/// are marked out. Links to other things show as their words.
+pub fn to_chat_html(source: &str, people: Mentionable<'_>) -> String {
     let events = item_links(parse(source), None);
     let mut out = String::new();
-    html::push_html(&mut out, chat_events(events).into_iter());
+    html::push_html(&mut out, chat_events(events, people).into_iter());
     out
 }
 
 /// What `to_chat_html` does to `to_html`'s events.
-fn chat_events(events: Vec<Event<'_>>) -> Vec<Event<'_>> {
+fn chat_events<'a>(events: Vec<Event<'a>>, people: Mentionable<'_>) -> Vec<Event<'a>> {
     let mut out = Vec::with_capacity(events.len());
     // Text waits here until something else comes, so an address the
     // parser split (it does at some punctuation) arrives whole.
@@ -214,7 +223,7 @@ fn chat_events(events: Vec<Event<'_>>) -> Vec<Event<'_>> {
             text.push_str(piece);
             continue;
         }
-        push_chat_text(&mut out, std::mem::take(&mut text), in_code > 0 || !links.is_empty());
+        push_chat_text(&mut out, std::mem::take(&mut text), in_code > 0 || !links.is_empty(), people);
         match event {
             Event::SoftBreak => out.push(Event::HardBreak),
             Event::Start(Tag::CodeBlock(kind)) => {
@@ -249,13 +258,13 @@ fn chat_events(events: Vec<Event<'_>>) -> Vec<Event<'_>> {
             other => out.push(other),
         }
     }
-    push_chat_text(&mut out, text, in_code > 0 || !links.is_empty());
+    push_chat_text(&mut out, text, in_code > 0 || !links.is_empty(), people);
     out
 }
 
-/// `text`, with its bare web addresses made links unless it's already in
-/// one (or in code).
-fn push_chat_text<'a>(out: &mut Vec<Event<'a>>, text: String, plain: bool) {
+/// `text`, with its bare web addresses made links and its @mentions marked
+/// out, unless it's in a link already (or in code).
+fn push_chat_text<'a>(out: &mut Vec<Event<'a>>, text: String, plain: bool, people: Mentionable<'_>) {
     if text.is_empty() {
         return;
     }
@@ -265,12 +274,29 @@ fn push_chat_text<'a>(out: &mut Vec<Event<'a>>, text: String, plain: bool) {
     }
     let mut from = 0;
     for range in bare_urls(&text) {
-        if range.start > from {
-            out.push(Event::Text(text[from..range.start].to_owned().into()));
-        }
+        push_mentions(out, &text[from..range.start], people);
         let url = &text[range.clone()];
         let shown = url.split_once("://").map_or(url, |(_, rest)| rest);
         out.push(Event::InlineHtml(format!("{}{}</a>", web_link_open(url), escape(shown)).into()));
+        from = range.end;
+    }
+    push_mentions(out, &text[from..], people);
+}
+
+/// `text` with the @mentions of `people` marked out: yours as `mention-me`.
+fn push_mentions<'a>(out: &mut Vec<Event<'a>>, text: &str, people: Mentionable<'_>) {
+    let mut from = 0;
+    for range in mentions_in(text) {
+        let name = &text[range.start + 1..range.end];
+        let Some(known) = people.names.iter().find(|known| known.eq_ignore_ascii_case(name)) else {
+            continue;
+        };
+        if range.start > from {
+            out.push(Event::Text(text[from..range.start].to_owned().into()));
+        }
+        let mine = people.me.is_some_and(|me| me.eq_ignore_ascii_case(name));
+        let class = if mine { "mention mention-me" } else { "mention" };
+        out.push(Event::InlineHtml(format!(r#"<span class="{class}">@{}</span>"#, escape(known)).into()));
         from = range.end;
     }
     if from < text.len() {
@@ -638,29 +664,42 @@ mod tests {
         assert!(!to_html(&format!("![x](/api/card-images/{id}?x=1)"), None).contains("card-images"));
     }
 
+    fn to_chat_html_plain(source: &str) -> String {
+        to_chat_html(source, Mentionable::default())
+    }
+
+    #[test]
+    fn chat_marks_out_mentions_of_people_on_the_board() {
+        let names = ["Ana".to_owned(), "ben".to_owned()];
+        let html = to_chat_html("@ana and @BEN, not @chi or `@ana`", Mentionable { names: &names, me: Some("ben") });
+        let marked = r#"<span class="mention">@Ana</span> and <span class="mention mention-me">@ben</span>, not @chi"#;
+        assert!(html.contains(marked), "{html}");
+        assert!(html.contains("<code>@ana</code>"), "{html}");
+    }
+
     #[test]
     fn chat_keeps_line_breaks_and_links_bare_addresses() {
-        let html = to_chat_html("one\ntwo https://github.com/a/b.");
+        let html = to_chat_html_plain("one\ntwo https://github.com/a/b.");
         assert!(html.contains("one<br />"), "{html}");
         assert!(html.contains(r#"<a class="chat-link" href="https://github.com/a/b" target="_blank""#), "{html}");
         assert!(html.contains(r#"src="/api/link-icons/github.com""#), "{html}");
         assert!(html.contains(">github.com/a/b</a>."), "{html}");
         // Not in code, and not twice in a link.
-        assert!(!to_chat_html("`https://a.io`").contains("<a "));
-        assert!(!to_chat_html("```\nhttps://a.io\n```").contains("<a "));
-        let linked = to_chat_html("[docs](https://docs.rs/x)");
+        assert!(!to_chat_html_plain("`https://a.io`").contains("<a "));
+        assert!(!to_chat_html_plain("```\nhttps://a.io\n```").contains("<a "));
+        let linked = to_chat_html_plain("[docs](https://docs.rs/x)");
         assert_eq!(linked.matches("<a ").count(), 1, "{linked}");
         assert!(linked.contains(">docs</a>"), "{linked}");
     }
 
     #[test]
     fn chat_shows_pictures_as_links_and_escapes_the_rest() {
-        let html = to_chat_html("![cat](https://cats.io/a.png) <b>hi</b> https://x.io/?a=\"1\"");
+        let html = to_chat_html_plain("![cat](https://cats.io/a.png) <b>hi</b> https://x.io/?a=\"1\"");
         assert!(!html.contains("<img src=\"https://cats.io"), "{html}");
         assert!(html.contains(r#"href="https://cats.io/a.png""#), "{html}");
         assert!(html.contains("&lt;b&gt;"), "{html}");
         assert!(!html.contains("javascript"));
-        assert!(!to_chat_html("[x](javascript:alert(1))").contains("javascript"));
+        assert!(!to_chat_html_plain("[x](javascript:alert(1))").contains("javascript"));
     }
 
     #[test]

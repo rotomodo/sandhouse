@@ -1,13 +1,14 @@
 //! `db::inbox` and the board invites in `db::boards`: who's told what, what
-//! still waits on them, and busy channels.
+//! still waits on them, and channels with unread messages.
 
 use models::{
     board::Membership,
     channel::ChannelKind,
-    inbox::{BUSY_CHANNEL, Invited, NoticeKind},
+    inbox::{Invited, NoticeKind},
+    notify::NotifyLevel,
     work_item::{WorkItemInput, WorkItemState},
 };
-use backend::db::{blocks, boards, channels, inbox, work_items};
+use backend::db::{blocks, boards, channels, inbox, notify, work_items};
 use sqlx::PgPool;
 
 use crate::{todo, user};
@@ -117,7 +118,7 @@ async fn new_work_items_tell_the_other_members(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn channels_are_busy_past_the_threshold_until_read(pool: PgPool) {
+async fn unread_channels_show_until_read_unless_turned_down(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
@@ -125,15 +126,78 @@ async fn channels_are_busy_past_the_threshold_until_read(pool: PgPool) {
     boards::accept(&pool, board, maya.id, jonah.id).await.unwrap();
     let general = channels::list(&pool, board).await.unwrap().into_iter().find(|c| c.kind == ChannelKind::Text).unwrap();
 
-    for i in 0..BUSY_CHANNEL {
-        channels::send(&pool, general.id, jonah.id, &format!("message {i}"), &[]).await.unwrap().unwrap();
-    }
-    assert!(inbox::busy_channels(&pool, maya.id).await.unwrap().is_empty(), "not past it yet");
-    channels::send(&pool, general.id, jonah.id, "one more", &[]).await.unwrap().unwrap();
+    channels::send(&pool, general.id, jonah.id, "one", &[]).await.unwrap().unwrap();
+    channels::send(&pool, general.id, jonah.id, "two", &[]).await.unwrap().unwrap();
     let busy = inbox::busy_channels(&pool, maya.id).await.unwrap();
-    assert_eq!(busy.iter().map(|c| (c.channel_id, c.unread)).collect::<Vec<_>>(), [(general.id, BUSY_CHANNEL + 1)]);
+    assert_eq!(busy.iter().map(|c| (c.channel_id, c.unread)).collect::<Vec<_>>(), [(general.id, 2)]);
     assert!(inbox::busy_channels(&pool, jonah.id).await.unwrap().is_empty(), "their own messages don't count");
 
     channels::mark_read(&pool, general.id, maya.id).await.unwrap();
     assert!(inbox::busy_channels(&pool, maya.id).await.unwrap().is_empty());
+
+    // Only mentions, or nothing, from the board or the channel: not shown.
+    channels::send(&pool, general.id, jonah.id, "three", &[]).await.unwrap().unwrap();
+    notify::set_board(&pool, board, maya.id, NotifyLevel::Mentions).await.unwrap();
+    assert!(inbox::busy_channels(&pool, maya.id).await.unwrap().is_empty());
+    assert!(notify::set_channel(&pool, board, general.id, maya.id, Some(NotifyLevel::All)).await.unwrap());
+    assert_eq!(inbox::busy_channels(&pool, maya.id).await.unwrap().len(), 1);
+    assert!(notify::set_channel(&pool, board, general.id, maya.id, Some(NotifyLevel::Nothing)).await.unwrap());
+    assert!(inbox::busy_channels(&pool, maya.id).await.unwrap().is_empty());
+}
+
+#[sqlx::test]
+async fn mentions_reach_people_who_see_the_channel_until_they_read_it(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let priya = user(&pool, "priya").await;
+    let outsider = user(&pool, "olga").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    for who in [jonah.id, priya.id] {
+        boards::request(&pool, board, who).await.unwrap();
+        boards::accept(&pool, board, maya.id, who).await.unwrap();
+    }
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let leads = channels::create_members_only(&pool, board, "leads", maya.id, &[jonah.id], false).await.unwrap().id;
+
+    // Not the author, not someone off the board, not someone who can't see
+    // the channel; any case.
+    channels::send(&pool, general, maya.id, "@JONAH @maya @olga look", &[]).await.unwrap().unwrap();
+    channels::send(&pool, leads, maya.id, "@priya @jonah plan", &[]).await.unwrap().unwrap();
+    let mentioned = |who| {
+        let pool = pool.clone();
+        async move { inbox::mentions(&pool, who, 50).await.unwrap() }
+    };
+    let jonahs = mentioned(jonah.id).await;
+    let bodies: Vec<_> = jonahs.iter().map(|m| m.body.as_str()).collect();
+    assert_eq!(bodies, ["@priya @jonah plan", "@JONAH @maya @olga look"]);
+    assert!(jonahs.iter().all(|m| !m.read && m.author.id == maya.id));
+    assert!(mentioned(maya.id).await.is_empty());
+    assert!(mentioned(priya.id).await.is_empty());
+    assert!(mentioned(outsider.id).await.is_empty());
+
+    // Read: still there, but read. Nothing from the channel: gone.
+    channels::mark_read(&pool, general, jonah.id).await.unwrap();
+    let jonahs = mentioned(jonah.id).await;
+    assert_eq!(jonahs.iter().map(|m| (m.channel_id, m.read)).collect::<Vec<_>>(), [(leads, false), (general, true)]);
+    notify::set_channel(&pool, board, leads, jonah.id, Some(NotifyLevel::Nothing)).await.unwrap();
+    assert_eq!(mentioned(jonah.id).await.len(), 1);
+}
+
+#[sqlx::test]
+async fn unread_mentions_count_once(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    boards::request(&pool, board, jonah.id).await.unwrap();
+    boards::accept(&pool, board, maya.id, jonah.id).await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    channels::send(&pool, general, maya.id, "@jonah look", &[]).await.unwrap().unwrap();
+
+    // Hearing everything, the channel is what counts.
+    assert_eq!(inbox::counts(&pool, jonah.id).await.unwrap().inbox, 1);
+    // Hearing only mentions, the mention does.
+    notify::set_board(&pool, board, jonah.id, NotifyLevel::Mentions).await.unwrap();
+    assert_eq!(inbox::counts(&pool, jonah.id).await.unwrap().inbox, 1);
+    channels::mark_read(&pool, general, jonah.id).await.unwrap();
+    assert_eq!(inbox::counts(&pool, jonah.id).await.unwrap().inbox, 0);
 }

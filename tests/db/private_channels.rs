@@ -6,7 +6,7 @@ use backend::{
     db::{boards, channels, inbox},
     gateway,
 };
-use models::{gateway::Topic, inbox::BUSY_CHANNEL};
+use models::gateway::Topic;
 use sqlx::PgPool;
 
 use crate::{
@@ -35,15 +35,13 @@ async fn only_its_members_find_a_private_channel(pool: PgPool) {
     // The board-wide list leaves it out (meetings' places, MCP).
     assert!(channels::list(&pool, board).await.unwrap().iter().all(|it| it.id != leads.id));
 
-    // Only its members hear about its messages, or see it busy.
+    // Only its members hear about its messages, or see them in the inbox.
     let state = state(&pool);
     assert!(
         gateway::allowed(&state, jonah.id, vec![Topic::Channel(leads.id)]).await.contains(&Topic::Channel(leads.id))
     );
     assert!(gateway::allowed(&state, priya.id, vec![Topic::Channel(leads.id)]).await.is_empty());
-    for n in 0..=BUSY_CHANNEL {
-        channels::send(&pool, leads.id, maya.id, &format!("plan {n}"), &[]).await.unwrap().unwrap();
-    }
+    channels::send(&pool, leads.id, maya.id, "plan", &[]).await.unwrap().unwrap();
     assert!(inbox::busy_channels(&pool, jonah.id).await.unwrap().iter().any(|busy| busy.channel_id == leads.id));
     assert!(inbox::busy_channels(&pool, priya.id).await.unwrap().is_empty());
 

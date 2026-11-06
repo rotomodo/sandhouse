@@ -217,6 +217,11 @@ pub const TRASH: &[&str] = &[
 ];
 
 /// A pencil: edit.
+/// A bell: notifications.
+pub const BELL: &[&str] = &["M5 13.5V9a5 5 0 0 1 10 0v4.5l1.5 1.5h-13Z", "M8.25 17a1.9 1.9 0 0 0 3.5 0"];
+/// A bell struck through: no notifications.
+pub const BELL_OFF: &[&str] =
+    &["M7 4.6A5 5 0 0 1 15 9v4", "M5 8.2V13.5L3.5 15h11.5", "M8.25 17a1.9 1.9 0 0 0 3.5 0", "M3 3l14 14"];
 pub const PENCIL: &[&str] = &["M12.5 4.5l3 3L7 16H4v-3Z", "M10.5 6.5l3 3"];
 
 /// A calendar: due dates.

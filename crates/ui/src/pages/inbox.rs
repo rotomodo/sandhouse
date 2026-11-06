@@ -1,5 +1,7 @@
 //! `/inbox`: what happened on your boards (`models::inbox`), newest first,
-//! with the channels piling up on top. Join requests and invites can be
+//! with channels you have unread messages in on top (those whose
+//! notifications you haven't turned down: `models::notify`), and where
+//! you were @mentioned among the notices, by when. Join requests and invites can be
 //! answered right there. Wide screens open the same list in the side panel
 //! (`ui::panels`) instead.
 //!
@@ -9,7 +11,7 @@
 use chrono::Utc;
 use dioxus::prelude::*;
 
-use models::inbox::{BusyChannel, InboxFeed, Notice, NoticeKind};
+use models::inbox::{BusyChannel, InboxFeed, Mention, Notice, NoticeKind};
 use crate::{
     Route,
     components::{
@@ -67,19 +69,22 @@ pub(crate) fn InboxFeedView(compact: bool) -> Element {
     let body = match &*feed.read() {
         None => rsx! { Loading {} },
         Some(Err(err)) => rsx! { LoadError { what: "load your inbox", err } },
-        Some(Ok(InboxFeed { notices, channels })) if notices.is_empty() && channels.is_empty() => rsx! {
+        Some(Ok(feed)) if feed.notices.is_empty() && feed.channels.is_empty() && feed.mentions.is_empty() => rsx! {
             div { class: "inbox-empty",
                 span { class: "inbox-empty-icon", Icon { paths: icon::INBOX, size: 24 } }
-                p { "Nothing yet. Requests to join your boards, invites, new work items, meetings and busy channels show up here." }
+                p { "Nothing yet. Requests to join your boards, invites, new work items, meetings, @mentions and unread channel messages show up here." }
             }
         },
-        Some(Ok(InboxFeed { notices, channels })) => rsx! {
+        Some(Ok(InboxFeed { notices, channels, mentions })) => rsx! {
             ul { class: "inbox-list",
                 for channel in channels.clone() {
                     BusyChannelRow { key: "{channel.channel_id}", channel }
                 }
-                for notice in notices.clone() {
-                    NoticeRow { key: "{notice.id}", notice, error, on_change }
+                for entry in by_time(notices, mentions) {
+                    match entry {
+                        Entry::Notice(notice) => rsx! { NoticeRow { key: "{notice.id}", notice, error, on_change } },
+                        Entry::Mention(mention) => rsx! { MentionRow { key: "{mention.message_id}", mention } },
+                    }
                 }
             }
         },
@@ -89,6 +94,50 @@ pub(crate) fn InboxFeedView(compact: bool) -> Element {
         div { class: if compact { "inbox inbox-compact" } else { "inbox" },
             ErrorLine { error: error(), class: "form-error inbox-error" }
             {body}
+        }
+    }
+}
+
+/// A notice or a mention, in the one list.
+enum Entry {
+    Notice(Notice),
+    Mention(Mention),
+}
+
+/// Notices and mentions together, newest first.
+fn by_time(notices: &[Notice], mentions: &[Mention]) -> Vec<Entry> {
+    let mut entries: Vec<(chrono::DateTime<Utc>, Entry)> = notices
+        .iter()
+        .map(|notice| (notice.created_at, Entry::Notice(notice.clone())))
+        .chain(mentions.iter().map(|mention| (mention.created_at, Entry::Mention(mention.clone()))))
+        .collect();
+    entries.sort_by(|a, b| b.0.cmp(&a.0));
+    entries.into_iter().map(|(_, entry)| entry).collect()
+}
+
+/// Someone @mentioned you: who, where, and what they said.
+#[component]
+fn MentionRow(mention: Mention) -> Element {
+    let place = match (mention.is_chat, mention.channel_name.as_str()) {
+        (true, "") => "a chat".to_owned(),
+        (true, name) => name.to_owned(),
+        (false, name) => format!("#{name}"),
+    };
+    let text: String = mention.body.split_whitespace().collect::<Vec<_>>().join(" ");
+    rsx! {
+        li { class: if mention.read { "inbox-row" } else { "inbox-row inbox-row-new" },
+            Link { class: "inbox-row-link", to: Route::TextChannel { id: mention.board_id, channel: mention.channel_id },
+                span { class: "inbox-icon", Avatar { user_id: mention.author.id, url: mention.author.avatar_url.clone(), size: 36 } }
+                span { class: "inbox-text",
+                    span { class: "inbox-line",
+                        strong { "{mention.author.display_name()}" }
+                        " mentioned you in "
+                        strong { "{place}" }
+                    }
+                    span { class: "inbox-quote", "{text}" }
+                    span { class: "inbox-meta", "{mention.board_name} · {ago(mention.created_at)}" }
+                }
+            }
         }
     }
 }

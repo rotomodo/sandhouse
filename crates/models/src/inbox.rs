@@ -1,6 +1,6 @@
 //! The inbox: what happened on your boards (someone asked to join, joined,
 //! invited you, added a work item or scheduled a meeting; a meeting about
-//! to start; a channel piling up), as opposed to
+//! to start; a channel with messages you haven't read), as opposed to
 //! Messages, which is people writing to you. See `migrations/*_inbox.sql`.
 
 use chrono::{DateTime, Utc};
@@ -8,9 +8,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{slug::slug_enum, user::PublicUser};
-
-/// A channel shows in the inbox with more than this many unread.
-pub const BUSY_CHANNEL: i64 = 10;
 
 slug_enum! {
     /// What a notice is about. The slugs are the `notifications.kind` values.
@@ -64,7 +61,8 @@ pub struct MeetingNotice {
     pub channel_id: Option<Uuid>,
 }
 
-/// A text channel with more than `BUSY_CHANNEL` messages you haven't read.
+/// A text channel or chat with messages you haven't read, where you hear
+/// about every message (`notify::NotifyLevel::All`, the default).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BusyChannel {
     pub board_id: Uuid,
@@ -75,18 +73,50 @@ pub struct BusyChannel {
     pub latest_at: DateTime<Utc>,
 }
 
+/// Someone @mentioned you in a text channel or chat, lately (the last
+/// `MENTION_DAYS`), where you hear more than nothing (`notify`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Mention {
+    pub message_id: Uuid,
+    pub board_id: Uuid,
+    pub board_name: String,
+    pub channel_id: Uuid,
+    /// Empty for a chat without a name.
+    pub channel_name: String,
+    pub is_chat: bool,
+    pub author: PublicUser,
+    /// The message, as written.
+    pub body: String,
+    pub created_at: DateTime<Utc>,
+    /// You've read the channel since.
+    pub read: bool,
+}
+
+/// How long a mention stays in the inbox, in days.
+pub const MENTION_DAYS: i32 = 14;
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct InboxFeed {
     /// Newest first.
     pub notices: Vec<Notice>,
     /// Most unread first.
     pub channels: Vec<BusyChannel>,
+    /// Newest first.
+    #[serde(default)]
+    pub mentions: Vec<Mention>,
 }
 
 impl InboxFeed {
-    /// What the top bar's dot is for: unread notices and busy channels.
+    /// What the top bar's dot is for: unread notices, channels with unread
+    /// messages, and unread mentions in channels besides those.
     pub fn waiting(&self) -> i64 {
-        self.notices.iter().filter(|notice| !notice.read).count() as i64 + self.channels.len() as i64
+        let notices = self.notices.iter().filter(|notice| !notice.read).count();
+        let mentions = self
+            .mentions
+            .iter()
+            .filter(|mention| !mention.read && !self.channels.iter().any(|busy| busy.channel_id == mention.channel_id))
+            .count();
+        (notices + self.channels.len() + mentions) as i64
     }
 }
 

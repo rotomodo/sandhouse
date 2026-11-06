@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::{
     channel::{Channel, VoiceMember},
+    notify::NotifySettings,
     page::PageSummary,
     slug::slug_enum,
     space::{Space, SpaceKind},
@@ -376,6 +377,9 @@ pub struct BoardNav {
     /// before it, which the menu takes as its usual order.
     #[serde(default)]
     pub space_order: Vec<SpaceKind>,
+    /// How much of the board's chat reaches the one asking.
+    #[serde(default)]
+    pub notify: NotifySettings,
 }
 
 /// How long, in seconds, a member counts as active after their browser last

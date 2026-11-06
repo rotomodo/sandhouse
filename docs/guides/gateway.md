@@ -81,9 +81,11 @@ trigger's `WHEN` lists the column.
   app ([CI and deploying](ci-and-deploy.md#more-than-one-copy)). Moving
   them onto the bus needs more than `NOTIFY`: a call's offers outgrow its
   8000 bytes.
-- **The inbox's busy-channel dot** (`InboxCounts::inbox` counts busy
-  channels) isn't announced per member, as a message would have to notify
-  everyone on the board; it catches up on the safety poll.
+- **The inbox's channel dot** (`InboxCounts::inbox` counts channels with
+  unread messages) is announced to each member a message is pushed to (the
+  `push_channel_message` trigger notifies their `Inbox` topic), and to you
+  when you read a channel; members at Only @mentions or Nothing hear
+  nothing, as their inbox doesn't change.
 - **Being active, and dropping out of voice by timeout**, change nothing in
   the database, so they show on the next nav fetch, not at once.
 - **Voice presence over the gateway**: being in a voice channel is still a

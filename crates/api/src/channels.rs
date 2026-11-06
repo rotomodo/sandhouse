@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use models::{
     channel::{Channel, ChannelFile, ChannelKind, ChannelMessage},
+    notify::NotifyLevel,
     voice::{ToBrowser, ToServer},
 };
 use dioxus::fullstack::{FileStream, WebSocketOptions, Websocket};
@@ -340,6 +341,23 @@ pub async fn remove_channel_reaction(
 ) -> Result<(), HttpError> {
     ensure_text_channel(&state, board, channel, user.0.id).await?;
     db::channels::unreact(&state.db, channel, message, user.0.id, emoji.trim()).await.or_internal()
+}
+
+/// How much of the board's chat reaches you when you're not looking: in
+/// your inbox, and on your devices. Its channels follow it unless set
+/// apart (`set_channel_notify`).
+#[post("/api/boards/{board}/notify", user: BoardUser, state: Extension<AppState>)]
+pub async fn set_board_notify(board: Uuid, level: NotifyLevel) -> Result<(), HttpError> {
+    ensure_member(&state, board, user.0.id).await?;
+    db::notify::set_board(&state.db, board, user.0.id, level).await.or_internal()
+}
+
+/// How much of a text channel or chat reaches you, set apart from its
+/// board; `None` has it follow the board again.
+#[post("/api/boards/{board}/channels/{channel}/notify", user: BoardUser, state: Extension<AppState>)]
+pub async fn set_channel_notify(board: Uuid, channel: Uuid, level: Option<NotifyLevel>) -> Result<(), HttpError> {
+    ensure_text_channel(&state, board, channel, user.0.id).await?;
+    db::notify::set_channel(&state.db, board, channel, user.0.id, level).await.found_or("no such channel")
 }
 
 /// Puts you in a voice channel, and out of any other you're in.

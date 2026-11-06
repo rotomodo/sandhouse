@@ -66,6 +66,8 @@ mod dnd;
 mod history;
 mod latex;
 mod meetings;
+mod mention_suggest;
+mod notify_menu;
 mod overview;
 mod page;
 mod page_actions;

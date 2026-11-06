@@ -8,7 +8,9 @@ use super::super::{
 use models::{
     board::Permission,
     channel::{Channel, ChannelKind},
+    notify::NotifyLevel,
 };
+use uuid::Uuid;
 use crate::{
     Route,
     components::{
@@ -126,6 +128,9 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
                                     Icon { paths: icon::LOCK, size: 12 }
                                 }
                             }
+                            if kind == ChannelKind::Text {
+                                Quiet { channel: channel.id }
+                            }
                             if kind == ChannelKind::Voice && voice.is_in(channel.id) {
                                 span { class: "bw-live", title: "You're in this channel", "aria-label": "You're in this channel" }
                             }
@@ -152,6 +157,25 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
             }
             ErrorLine { error: error(), class: "bw-add-error" }
         }
+    }
+}
+
+/// A bell struck through on a channel or chat you've set to tell you
+/// nothing (`notify_menu`); "@" on one that only tells you of mentions.
+#[component]
+fn Quiet(channel: Uuid) -> Element {
+    let ctx = use_board();
+    let level = ctx.nav.read().notify.for_channel(channel);
+    match level {
+        NotifyLevel::All => rsx! {},
+        NotifyLevel::Mentions => rsx! {
+            span { class: "bw-public bw-quiet", title: "Only @mentions reach you", "aria-label": "Only @mentions reach you", "@" }
+        },
+        NotifyLevel::Nothing => rsx! {
+            span { class: "bw-public bw-quiet", title: "Notifications off", "aria-label": "Notifications off",
+                Icon { paths: icon::BELL_OFF, size: 12 }
+            }
+        },
     }
 }
 
@@ -218,6 +242,7 @@ pub(super) fn ChatSection() -> Element {
                         ChannelRow { channel: chat.clone(), on: open == Some(chat.id), onerror: move |err| error.set(Some(err)),
                             Icon { paths: icon::PEOPLE, size: 16 }
                             span { class: "bw-link-label", "{channel_title(ctx, me, &chat)}" }
+                            Quiet { channel: chat.id }
                         }
                     }
                 }

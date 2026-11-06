@@ -2,8 +2,37 @@
 
 What the apps tell people who aren't looking: new direct messages, inbox
 notices (someone joined, asked to join or invited you; a new work item; a
-meeting scheduled or about to start) and friend requests. iOS gets them as
-pushes, the desktop apps as system notifications. The website doesn't.
+meeting scheduled or about to start), friend requests, and messages in
+boards' text channels and chats. iOS gets them as pushes, the desktop apps
+as system notifications. The website doesn't.
+
+## How much of a board's chat
+
+Each person picks how much of a board's chat reaches them
+(`models::notify::NotifyLevel`): **All messages** (the default), **Only
+@mentions**, or **Nothing**. They set it for the board (the bell beside
+its name in the side panel) and can set any text channel or chat apart
+from it (its ⋯ menu); `ui::pages::board::notify_menu` draws both. The
+levels are rows in `board_notify_levels` and `channel_notify_levels`;
+no row is the default. SQL reads someone's level for a channel with
+`chat_notify_level(person, channel)` (the channel's, else the board's,
+else 'all'), and the board's side panel brings your own
+(`BoardNav::notify`).
+
+The level decides both places a channel shows up:
+
+- **The inbox**: a channel with messages you haven't read, at All
+  (`db::inbox::busy_channels`), until you open it.
+- **Pushes**: one per message, to everyone who sees the channel at All
+  (the `push_channel_message` trigger).
+
+**@mentions** (`@username`, `models::channel::mentions_in`) are noted as
+the message is sent (`channel_mentions`): members of the board who see
+the channel, not its author. They show in the inbox for 14 days, read
+once the channel's read past them, for anyone above Nothing; and are
+pushed to those at Only @mentions (the `push_channel_mention` trigger;
+those at All were pushed the message already). Editing a message adds
+none.
 
 ## What gets told
 
@@ -13,15 +42,20 @@ code path that makes one can forget:
 
 - A message: every member of the conversation but its sender, unless
   they declined it as a request.
+- A channel message: every member of the board who sees the channel, but
+  its author, whose level there is All.
+- A channel @mention: whoever's mentioned, if their level there is Only
+  @mentions.
 - A notice: whoever it's for.
 - A friend request: the person asked.
 
 `backend::push::render` says each one the same way everywhere: a title
 (the sender, the board's name, "Friend request"), a one-line body (the
 message, cut at 180 characters, or what happened), the page it's about
-(`/messages/<id>`, `/boards/<id>/items/<n>`…) and what to group it under.
-A row read before it's sent (the conversation opened, the inbox opened, the
-friend request answered) isn't sent. Rows go after three days.
+(`/messages/<id>`, `/boards/<id>/items/<n>`, `/boards/<id>/c/<channel>`…)
+and what to group it under. A row read before it's sent (the conversation
+or channel opened, the inbox opened, the friend request answered) isn't
+sent. Rows go after three days.
 
 Adding a kind of notice to the inbox: give it a line in `render`'s match,
 and a test there.

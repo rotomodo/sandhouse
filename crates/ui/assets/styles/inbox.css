@@ -48,3 +48,6 @@
 .inbox-empty-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--radius); background: var(--layer); border: 1px solid var(--border); color: var(--muted); }
 
 .inbox-compact .inbox-row { padding: 10px 14px 10px 22px; }
+
+/* What a mention said, on one line. */
+.inbox-quote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-2); }

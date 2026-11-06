@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO board_notify_levels (user_id, board_id, level) VALUES ($1, $2, $3)\n         ON CONFLICT (user_id, board_id) DO UPDATE SET level = EXCLUDED.level",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e8f1707fe74e1989c3f5eb36d901ca808aeee5bd9fb632fb71eb8e6412db3d91"
+}
