@@ -1,15 +1,15 @@
-// Phone swipes (ui::swipes): the screen follows the finger sideways.
+// Phone swipes back (ui::swipes): the screen follows the finger sideways.
 //
 // Inside a board, the nav is a drawer under what's open (board.css), so the
 // finger drags the two directly, and Rust only hears "open" or "close" once
 // they've come to rest. Ionic's menu gesture, more or less: it goes through
 // past half the screen or on a flick, and finishes on iOS's curve.
 //
-// Anywhere else (to Messages, then the inbox), a swipe far or fast enough
-// tells Rust which way the finger went, "left" or "right", for it to move
-// to the next screen, which then slides in after the finger. Rust says
-// which ways lead anywhere from here (`window.shSwipeCan`); the others only
-// give a little and spring back.
+// Anywhere else (Back), a swipe far or fast enough tells Rust which way
+// the finger went, "left" or "right", for it to move to the next screen,
+// which then slides in after the finger. Rust says which ways lead
+// anywhere from here (`window.shSwipeCan`); the others only give a little
+// and spring back.
 //
 // Left alone, so the page gets it: drags that start on something that
 // scrolls or drags sideways itself (kanban columns, wide tables, code,

@@ -1,27 +1,23 @@
-//! Swiping between the phone layout's four screens, left to right:
+//! Swiping on phones, to go back.
 //!
-//! 1. A board's nav: its side panel, showing what's open lit up
-//!    (`PhoneNav`).
-//! 2. What's open in it: the overview, a channel, a space, a page
-//!    (`Route::is_place`), or settings and the like.
-//! 3. Messages.
-//! 4. The inbox.
+//! Inside a board, back is its nav: its side panel, showing what's open lit
+//! up (`PhoneNav`). The nav isn't a page of its own: it's a drawer under
+//! whatever's open (board.css), kept there so it's there at once, and it
+//! closes again when you open something (or the same thing) from it, or
+//! swipe the other way. The finger drags the drawer itself, in `swipes.js`,
+//! which says "open" or "close" once it's at rest.
 //!
-//! The nav isn't a page of its own: it's a drawer under whatever's open
-//! (board.css), so it can show where you are, and it closes again when you
-//! open something (or the same thing) from it. The finger drags the drawer
-//! itself, in `swipes.js`, which says "open" or "close" once it's at rest.
-//!
-//! The finger drags the screens like pages: moving right shows the one to
-//! the left. From what's open that's the board's nav (as its back arrow
-//! does), and moving left goes on to Messages, then the inbox. Same in the
-//! app and the browser at phone width. `swipes.js` moves the screen with the
-//! finger and decides when a swipe goes through; this says which ways lead
-//! anywhere from each screen, and where.
+//! Anywhere else, the finger moving right goes Back, to wherever you came
+//! from (Messages or the inbox from a board's overview: back to the
+//! overview), when Back stays in the app. The page comes back from what's
+//! kept (`ui::cache`), so it's there at once too. Moving left leads nowhere.
+//! Same in the app and the browser at phone width. `swipes.js` moves the
+//! screen with the finger and decides when a swipe goes through; this says
+//! which ways lead anywhere from each screen.
 
 use dioxus::prelude::*;
 
-use crate::{Route, shell::MyBoardsState};
+use crate::{Route, history};
 
 const ENGINE: &str = include_str!("swipes.js");
 
@@ -60,9 +56,10 @@ enum Finger {
 }
 
 /// Where a swipe goes.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Move {
-    To(Route),
+    /// Back in history, when that stays in the app.
+    Back,
     /// Opens (`true`) or closes the board's nav, staying on the same page.
     Nav(bool),
 }
@@ -70,7 +67,7 @@ enum Move {
 /// Listens for swipes for as long as the shell is up, and provides
 /// `PhoneNav`. Phones only, which `swipes.js` checks for itself, so a window
 /// resized to phone width starts swiping without a reload.
-pub(crate) fn use_swipes(boards: MyBoardsState) {
+pub(crate) fn use_swipes() {
     let nav = use_context_provider(|| PhoneNav(Signal::new(false)));
 
     // Installed first, so it's there for the effects below.
@@ -96,17 +93,14 @@ pub(crate) fn use_swipes(boards: MyBoardsState) {
                     _ => continue,
                 };
                 let here = router().current::<Route>();
-                // Read before the match: a borrow in its head would last
-                // through the arms, which write to it.
                 let open = *nav.0.peek();
-                let moved = next(&here, open, finger, || main(boards));
+                let moved = next(&here, open, finger);
                 if moved.is_some() {
                     crate::haptics::play(crate::haptics::Haptic::Selection);
                 }
                 match moved {
-                    Some(Move::To(to)) => {
-                        navigator().push(to);
-                    }
+                    // Only offered when Back stays in the app (below).
+                    Some(Move::Back) => navigator().go_back(),
                     Some(Move::Nav(true)) => nav.open(),
                     Some(Move::Nav(false)) => nav.close(),
                     None => {}
@@ -122,11 +116,16 @@ pub(crate) fn use_swipes(boards: MyBoardsState) {
         nav.close();
     }));
 
-    // On every new screen (and when where you were last changes): tell the
-    // engine which ways lead anywhere, and let a screen swiped to slide in.
+    // On every new screen: tell the engine which ways lead anywhere, and
+    // let a screen swiped to slide in.
     use_effect(use_reactive!(|route| {
         let open = nav.is_open();
-        let way = |finger| next(&route, open, finger, || main(boards)).is_some();
+        // A JS expression: Back's count lives there on the web.
+        let way = |finger| match next(&route, open, finger) {
+            Some(Move::Back) => history::can_go_back_js(),
+            Some(Move::Nav(_)) => "true".to_owned(),
+            None => "false".to_owned(),
+        };
         let (left, right) = (way(Finger::Left), way(Finger::Right));
         document::eval(&format!(
             "window.shSwipeCan = {{ left: {left}, right: {right} }}; window.shSwipeArrived && window.shSwipeArrived();"
@@ -134,33 +133,18 @@ pub(crate) fn use_swipes(boards: MyBoardsState) {
     }));
 }
 
-/// What's open in the last board you were in: the screen to the left of
-/// Messages. `None` when you aren't on a board.
-fn main(boards: MyBoardsState) -> Option<Route> {
-    boards.boards.read().as_ref()?.last_visited?;
-    Some(boards.target())
-}
-
 /// Where a swipe from `here` leads, if anywhere. `nav` is whether the
-/// board's nav is open over it, and `main` what's open in the last board
-/// (see above).
-fn next(here: &Route, nav: bool, finger: Finger, main: impl FnOnce() -> Option<Route>) -> Option<Move> {
+/// board's nav is open over it.
+fn next(here: &Route, nav: bool, finger: Finger) -> Option<Move> {
     use Finger::{Left, Right};
     let in_board = here.board_id().is_some();
-    match (here, finger) {
+    match finger {
         // The nav: back to what's open under it.
         _ if in_board && nav => (finger == Left).then_some(Move::Nav(false)),
-        // What's open in a board: its nav, or on to Messages.
-        (_, Right) if in_board => Some(Move::Nav(true)),
-        (_, Left) if in_board => Some(Move::To(Route::Inbox {})),
-        // Messages: back to the board, or on to the inbox. In a conversation,
-        // back to the list first.
-        (Route::Inbox {} | Route::Requests {}, Right) => main().map(Move::To),
-        (Route::Inbox {} | Route::Requests {}, Left) => Some(Move::To(Route::InboxPage {})),
-        (Route::Thread { .. } | Route::NewMessage { .. }, Right) => Some(Move::To(Route::Inbox {})),
-        // The inbox: back to Messages.
-        (Route::InboxPage {}, Right) => Some(Move::To(Route::Inbox {})),
-        _ => None,
+        // What's open in a board: its nav.
+        Right if in_board => Some(Move::Nav(true)),
+        Right => Some(Move::Back),
+        Left => None,
     }
 }
 
@@ -171,33 +155,24 @@ mod tests {
     use uuid::Uuid;
 
     #[test]
-    fn swipes_move_along_nav_main_messages_inbox() {
+    fn swipes_go_back() {
         let board = Uuid::new_v4();
         let general = Route::TextChannel { id: board, channel: Uuid::new_v4() };
         let overview = Route::BoardPage { id: board };
-        let main = || Some(general.clone());
-        let go = |here: &Route, finger| next(here, false, finger, main);
-        let to = |route: Route| Some(Move::To(route));
 
-        // What's open, the overview included: the nav to the left, Messages
-        // to the right.
+        // What's open in a board, the overview included: its nav to the
+        // left, nothing to the right. The nav, over it: back to it.
         for open in [&general, &overview] {
-            assert_eq!(go(open, Right), Some(Move::Nav(true)));
-            assert_eq!(go(open, Left), to(Route::Inbox {}));
-            // The nav, over it: back to it, and nothing further left.
-            assert_eq!(next(open, true, Left, main), Some(Move::Nav(false)));
-            assert_eq!(next(open, true, Right, main), None);
+            assert_eq!(next(open, false, Right), Some(Move::Nav(true)));
+            assert_eq!(next(open, false, Left), None);
+            assert_eq!(next(open, true, Left), Some(Move::Nav(false)));
+            assert_eq!(next(open, true, Right), None);
         }
-        assert_eq!(go(&Route::Inbox {}, Right), to(general.clone()));
-        assert_eq!(go(&Route::Inbox {}, Left), to(Route::InboxPage {}));
-        assert_eq!(go(&Route::InboxPage {}, Right), to(Route::Inbox {}));
-        assert_eq!(go(&Route::InboxPage {}, Left), None);
-        assert_eq!(go(&Route::Thread { id: Uuid::new_v4() }, Right), to(Route::Inbox {}));
-
-        // Not on a board yet: Messages leads nowhere to the right. And none
-        // of this off the boards and messages (Discover, say).
-        assert_eq!(next(&Route::Inbox {}, false, Right, || None), None);
-        assert_eq!(go(&Route::discover(), Left), None);
-        assert_eq!(go(&Route::discover(), Right), None);
+        // Anywhere else, Messages and the inbox included: Back, and
+        // nothing the other way.
+        for here in [Route::Inbox {}, Route::InboxPage {}, Route::Thread { id: Uuid::new_v4() }, Route::discover()] {
+            assert_eq!(next(&here, false, Right), Some(Move::Back));
+            assert_eq!(next(&here, false, Left), None);
+        }
     }
 }

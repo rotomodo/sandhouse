@@ -69,12 +69,26 @@ fn install() {
     );
 }
 
-/// Whether Back stays on the site.
+/// Whether Back stays on the site. The apps' history is the router's own,
+/// in memory, which knows; the browser's is counted (above).
 pub(crate) async fn can_go_back() -> bool {
+    if cfg!(feature = "native") {
+        return navigator().can_go_back();
+    }
     document::eval("return (window.__shNav?.depth ?? 0) > 0;")
         .join::<bool>()
         .await
         .unwrap_or(false)
+}
+
+/// `can_go_back`, as a JS expression that says so when it's evaluated (for
+/// `ui::swipes`, which hands it to its script).
+pub(crate) fn can_go_back_js() -> String {
+    if cfg!(feature = "native") {
+        navigator().can_go_back().to_string()
+    } else {
+        "((window.__shNav?.depth ?? 0) > 0)".to_owned()
+    }
 }
 
 /// If this page was reached with Back (or Forward), where it was scrolled to

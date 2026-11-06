@@ -157,8 +157,8 @@ fn MessagesShell(me: Uuid, initial: Vec<ConversationSummary>) -> Element {
     };
     // Phones show the list or a conversation, not both.
     let view = if matches!(route, Route::Thread { .. } | Route::NewMessage { .. }) { "thread" } else { "list" };
-    // Phones: the screen to the left of Messages (see `ui::swipes`).
-    let back = use_my_boards().main_screen();
+    // Phones: where back goes when Back would leave the app.
+    let fallback = use_my_boards().main_screen();
 
     rsx! {
         document::Title { "Messages · SandHouse" }
@@ -167,7 +167,7 @@ fn MessagesShell(me: Uuid, initial: Vec<ConversationSummary>) -> Element {
         // header (screen_bar.css).
         TopBar {}
         if view == "list" {
-            ScreenBar { title: "Messages", back, back_label: "Back" }
+            ScreenBar { title: "Messages", fallback }
         }
         div { class: "dm-page",
             div { class: "dm-shell", "data-view": view,

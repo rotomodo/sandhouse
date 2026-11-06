@@ -27,9 +27,8 @@ pub fn InboxPage() -> Element {
     rsx! {
         document::Title { "Inbox · SandHouse" }
         TopBar {}
-        // Phones: instead of the top bar, back to Messages, the screen to its
-        // left (see `ui::swipes`).
-        ScreenBar { title: "Inbox", back: Route::Inbox {}, back_label: "Messages" }
+        // Phones: instead of the top bar, back to wherever you came from.
+        ScreenBar { title: "Inbox", fallback: use_my_boards().main_screen() }
         main { class: "inbox-page",
             h1 { "Inbox" }
             RequireSignIn { InboxFeedView { compact: false } }

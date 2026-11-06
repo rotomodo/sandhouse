@@ -122,9 +122,9 @@ impl MyBoardsState {
         (route.is_place() && route.board_id() == Some(id)).then_some(route)
     }
 
-    /// The screen left of Messages on phones (`components::ScreenBar`, and
-    /// swiping): what's open in your last board, or Discover if you aren't on
-    /// one.
+    /// Where Messages' and the inbox's back arrow goes on phones when Back
+    /// would leave the app (`components::ScreenBar`): what's open in your
+    /// last board, or Discover if you aren't on one.
     pub fn main_screen(self) -> Route {
         let on_a_board = self.boards.read().as_ref().is_some_and(|mine| mine.last_visited.is_some());
         if on_a_board { self.target() } else { Route::discover() }
@@ -242,9 +242,8 @@ pub fn Shell() -> Element {
     // too, so before the panels.
     provide_gateway(me);
     use_voice_provider();
-    // Phones: swiping between a board's nav, what's open, Messages and the
-    // inbox.
-    use_swipes(use_my_boards());
+    // Phones: swiping back, to a board's nav or the page before.
+    use_swipes();
     // Both outlive the page on screen: the feed as you left it, and the
     // page you came from.
     provide_feed_memory();
