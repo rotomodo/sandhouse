@@ -54,6 +54,9 @@ pub struct DeckSummary {
     pub due: i64,
     /// Cards the viewer has in the top box.
     pub learned: i64,
+    /// Decks it includes (see `Deck::includes`) that the viewer can see.
+    #[serde(default)]
+    pub included: i64,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -70,6 +73,11 @@ pub struct Card {
     pub back_diagram: Option<DiagramDoc>,
     /// The viewer's progress: `None` if they haven't studied it.
     pub progress: Option<CardProgress>,
+    /// For a card a deck has from one it includes: that deck (the one it
+    /// includes itself, if the card is further down), where it's changed.
+    /// `None` for a deck's own cards.
+    #[serde(default)]
+    pub from: Option<Uuid>,
 }
 
 /// A card as it's written or changed: both sides, each Markdown and maybe
@@ -127,6 +135,7 @@ impl CardInput {
             front_diagram: self.front_diagram,
             back_diagram: self.back_diagram,
             progress,
+            from: None,
         }
     }
 }
@@ -166,12 +175,31 @@ pub struct Deck {
     pub space_id: Uuid,
     pub title: String,
     pub description: String,
+    /// Its own cards, then those of the decks it includes (each once,
+    /// `Card::from` saying which), as the viewer can see them.
     pub cards: Vec<Card>,
+    /// The decks it includes itself, in order, that the viewer can see.
+    #[serde(default)]
+    pub includes: Vec<IncludedDeck>,
     /// Everyone who's studied it or taken its quiz, most learned first.
     pub members: Vec<MemberProgress>,
     pub created_by: Option<PublicUser>,
     pub updated_at: DateTime<Utc>,
     pub trashed_at: Option<DateTime<Utc>>,
+}
+
+/// A deck another includes, as that one shows it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IncludedDeck {
+    pub id: Uuid,
+    pub space_id: Uuid,
+    pub title: String,
+    /// The cards it brings, its own and those of the decks it includes.
+    /// None while it's in the trash.
+    pub cards: i64,
+    /// In the trash (or in a space that is): its cards are left out until
+    /// it's put back.
+    pub trashed: bool,
 }
 
 /// How one member is getting on with a deck.
@@ -205,6 +233,29 @@ pub struct TrashedDeck {
     pub trashed_by: Option<PublicUser>,
 }
 
+/// A saved quiz in the board's trash (not one in there with its deck).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrashedQuiz {
+    pub id: Uuid,
+    pub deck_id: Uuid,
+    pub deck_title: String,
+    pub space_id: Uuid,
+    pub title: String,
+    pub questions: i64,
+    pub trashed_at: DateTime<Utc>,
+    pub trashed_by: Option<PublicUser>,
+}
+
+/// A deck to pick, copying something into it: what it's called and which
+/// study space it's in.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeckChoice {
+    pub id: Uuid,
+    pub title: String,
+    pub space_id: Uuid,
+    pub space_title: String,
+}
+
 pub const MAX_DECK_TITLE: usize = 120;
 pub const MAX_DECK_DESCRIPTION: usize = 2000;
 pub const MAX_FRONT: usize = 5000;
@@ -222,9 +273,12 @@ pub const CARD_IMAGE_PATH: &str = "/api/card-images/";
 pub fn card_image_url(id: Uuid) -> String {
     format!("{CARD_IMAGE_PATH}{id}")
 }
+/// Decks one deck can include itself, or quizzes one quiz can.
+pub const MAX_INCLUDES: usize = 50;
 /// Cards one paste can add.
 pub const MAX_BULK: usize = 200;
-/// Questions in a quiz, at most.
+/// Questions in a quiz made from the cards (a quick one, or one saved), unless
+/// asked for another number.
 pub const QUIZ_LENGTH: usize = 10;
 
 /// Checks a trimmed deck title and description. Both sides run it.
@@ -326,24 +380,13 @@ pub fn shuffle<T>(items: &mut [T], seed: u64) {
     }
 }
 
-/// One multiple-choice question: a card's front, and its back among up to
-/// three other cards' backs.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Question {
-    pub card: Uuid,
-    pub prompt: String,
-    pub prompt_diagram: Option<DiagramDoc>,
-    pub choices: Vec<String>,
-    /// Which choice is right.
-    pub answer: usize,
-}
-
-/// A quiz from the deck's cards: up to `QUIZ_LENGTH` of them, those the
-/// viewer knows least first, each with up to four choices. Cards whose
-/// back is the same as another's only offer distinct choices; cards whose
-/// back is only a drawing are left out, having no text to choose. `None`
-/// with fewer than two distinct backs, which can't make a question.
-pub fn quiz(cards: &[Card], seed: u64) -> Option<Vec<Question>> {
+/// A quiz from the deck's cards: up to `length` of them, those the viewer
+/// knows least first, each a card's front with its back among up to three
+/// other cards' backs. Cards whose back is the same as another's only
+/// offer distinct choices; cards whose back is only a drawing are left
+/// out, having no text to choose. `None` with fewer than two distinct
+/// backs, which can't make a question.
+pub fn quiz(cards: &[Card], seed: u64, length: usize) -> Option<Vec<QuizQuestion>> {
     let cards: Vec<&Card> = cards.iter().filter(|card| !card.back.is_empty()).collect();
     let mut backs: Vec<&str> = cards.iter().map(|card| card.back.as_str()).collect();
     backs.sort_unstable();
@@ -355,7 +398,7 @@ pub fn quiz(cards: &[Card], seed: u64) -> Option<Vec<Question>> {
     shuffle(&mut picked, seed);
     // Least known first: unseen and box 1 before what's learned.
     picked.sort_by_key(|card| card.progress.map_or(0, |progress| progress.box_));
-    picked.truncate(QUIZ_LENGTH);
+    picked.truncate(length);
 
     let mut questions = Vec::with_capacity(picked.len());
     for (n, card) in picked.into_iter().enumerate() {
@@ -366,15 +409,478 @@ pub fn quiz(cards: &[Card], seed: u64) -> Option<Vec<Question>> {
         choices.push(card.back.clone());
         shuffle(&mut choices, seed.wrapping_mul(31).wrapping_add(n as u64));
         let answer = choices.iter().position(|choice| *choice == card.back).unwrap_or(0);
-        questions.push(Question {
-            card: card.id,
+        questions.push(QuizQuestion {
             prompt: card.front.clone(),
             prompt_diagram: card.front_diagram.clone(),
             choices,
             answer,
+            explanation: String::new(),
         });
     }
     Some(questions)
+}
+
+/// Questions in a saved quiz, at most.
+pub const MAX_QUIZ_QUESTIONS: usize = 100;
+/// Questions taking one quiz asks at most, with those of the quizzes it
+/// includes.
+pub const MAX_QUIZ_RUN: usize = 500;
+pub const MAX_QUIZ_TITLE: usize = 120;
+/// Choices a question offers, at most.
+pub const MAX_CHOICES: usize = 6;
+pub const MAX_CHOICE: usize = 1000;
+pub const MAX_EXPLANATION: usize = 2000;
+/// Questions a saved quiz made from a deck's cards asks, unless asked for
+/// another number.
+pub const GENERATED_QUIZ_LENGTH: usize = 10;
+/// An imported quiz's title, when what's imported doesn't give one.
+pub const IMPORTED_QUIZ_TITLE: &str = "Imported quiz";
+
+/// One question of a quiz. The prompt and each choice are Markdown. With
+/// two or more choices it's multiple choice (or the answer typed, if the
+/// person would rather); with one, that's the answer, to be typed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct QuizQuestion {
+    pub prompt: String,
+    #[serde(default)]
+    pub prompt_diagram: Option<DiagramDoc>,
+    pub choices: Vec<String>,
+    /// Which choice is right.
+    #[serde(default)]
+    pub answer: usize,
+    /// Why, shown once it's answered. May be empty.
+    #[serde(default)]
+    pub explanation: String,
+}
+
+impl QuizQuestion {
+    /// Text trimmed, empty choices dropped (the answer still pointing at
+    /// the same one), and an empty drawing dropped.
+    pub fn trimmed(self) -> Self {
+        let mut answer = self.answer;
+        let mut choices = Vec::with_capacity(self.choices.len());
+        for (n, choice) in self.choices.into_iter().enumerate() {
+            let choice = choice.trim().to_owned();
+            if choice.is_empty() {
+                if n < self.answer {
+                    answer = answer.saturating_sub(1);
+                }
+                continue;
+            }
+            choices.push(choice);
+        }
+        QuizQuestion {
+            prompt: self.prompt.trim().to_owned(),
+            prompt_diagram: self.prompt_diagram.filter(|doc| !doc.shapes.is_empty() || !doc.edges.is_empty()),
+            choices,
+            answer,
+            explanation: self.explanation.trim().to_owned(),
+        }
+    }
+
+    /// Checks a trimmed question.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.prompt.is_empty() && self.prompt_diagram.is_none() {
+            return Err("a question needs something to ask".into());
+        }
+        if self.prompt.chars().count() > MAX_FRONT {
+            return Err(format!("questions are at most {MAX_FRONT} characters"));
+        }
+        if self.choices.is_empty() {
+            return Err("a question needs an answer".into());
+        }
+        if self.choices.len() > MAX_CHOICES {
+            return Err(format!("a question has at most {MAX_CHOICES} choices"));
+        }
+        if self.choices.iter().any(|choice| choice.chars().count() > MAX_CHOICE) {
+            return Err(format!("choices are at most {MAX_CHOICE} characters"));
+        }
+        if self.answer >= self.choices.len() {
+            return Err("say which choice is right".into());
+        }
+        let mut distinct: Vec<&str> = self.choices.iter().map(String::as_str).collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        if distinct.len() < self.choices.len() {
+            return Err("two choices are the same".into());
+        }
+        if self.explanation.chars().count() > MAX_EXPLANATION {
+            return Err(format!("explanations are at most {MAX_EXPLANATION} characters"));
+        }
+        if let Some(doc) = &self.prompt_diagram {
+            if doc.shapes.len() > MAX_CARD_SHAPES {
+                return Err(format!("a question's drawing holds at most {MAX_CARD_SHAPES} shapes"));
+            }
+            doc.validate()?;
+        }
+        Ok(())
+    }
+
+    /// Whether the answer is typed: there's nothing else to choose.
+    pub fn is_typed(&self) -> bool {
+        self.choices.len() < 2
+    }
+
+    /// The right answer's text.
+    pub fn right_answer(&self) -> &str {
+        self.choices.get(self.answer).map_or("", String::as_str)
+    }
+}
+
+/// A quiz as it's written, imported or changed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct QuizInput {
+    pub title: String,
+    pub questions: Vec<QuizQuestion>,
+}
+
+impl QuizInput {
+    pub fn trimmed(self) -> Self {
+        QuizInput {
+            title: self.title.trim().to_owned(),
+            questions: self.questions.into_iter().map(QuizQuestion::trimmed).collect(),
+        }
+    }
+
+    /// Checks a trimmed quiz; a bad question is named by its number. Both
+    /// sides run it.
+    pub fn validate(&self) -> Result<(), String> {
+        self.validate_including(false)
+    }
+
+    /// `validate`, for a quiz that may include others: one that does
+    /// (`includes`) needs no questions of its own.
+    pub fn validate_including(&self, includes: bool) -> Result<(), String> {
+        validate_quiz_title(&self.title)?;
+        if self.questions.is_empty() && !includes {
+            return Err("a quiz needs at least one question".into());
+        }
+        if self.questions.len() > MAX_QUIZ_QUESTIONS {
+            return Err(format!("a quiz has at most {MAX_QUIZ_QUESTIONS} questions"));
+        }
+        for (n, question) in self.questions.iter().enumerate() {
+            question.validate().map_err(|err| format!("question {}: {err}", n + 1))?;
+        }
+        Ok(())
+    }
+}
+
+/// Checks a trimmed quiz title, renaming it or as part of the quiz.
+pub fn validate_quiz_title(title: &str) -> Result<(), String> {
+    if title.is_empty() {
+        return Err("give the quiz a title".into());
+    }
+    if title.chars().count() > MAX_QUIZ_TITLE {
+        return Err(format!("titles are at most {MAX_QUIZ_TITLE} characters"));
+    }
+    Ok(())
+}
+
+/// A quiz, as its deck's Quizzes page lists it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuizSummary {
+    pub id: Uuid,
+    pub deck_id: Uuid,
+    pub title: String,
+    /// All it asks the viewer: its own questions and its included quizzes'.
+    pub questions: i64,
+    /// Quizzes it includes itself that the viewer can see.
+    #[serde(default)]
+    pub included: i64,
+    pub created_by: Option<PublicUser>,
+    pub updated_at: DateTime<Utc>,
+    /// The viewer's latest score on it, as (right, out of).
+    pub last_score: Option<(i16, i16)>,
+    /// How many times anyone has finished it.
+    pub taken: i64,
+}
+
+/// A quiz in full, to take or change.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Quiz {
+    pub id: Uuid,
+    pub board_id: Uuid,
+    pub deck_id: Uuid,
+    pub title: String,
+    /// Its own questions, the ones changed with it.
+    pub questions: Vec<QuizQuestion>,
+    /// The quizzes it includes itself that the viewer can see, in order,
+    /// each with the questions it brings.
+    #[serde(default)]
+    pub includes: Vec<IncludedQuiz>,
+    pub created_by: Option<PublicUser>,
+    pub updated_at: DateTime<Utc>,
+    /// In the trash on its own (not with its deck) since then.
+    #[serde(default)]
+    pub trashed_at: Option<DateTime<Utc>>,
+}
+
+impl Quiz {
+    /// What taking it asks: its own questions, then each included quiz's,
+    /// at most `MAX_QUIZ_RUN`.
+    pub fn all_questions(&self) -> Vec<QuizQuestion> {
+        let included = self.includes.iter().flat_map(|included| included.questions.iter());
+        self.questions.iter().chain(included).take(MAX_QUIZ_RUN).cloned().collect()
+    }
+}
+
+/// A quiz another includes, as that one shows it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IncludedQuiz {
+    pub id: Uuid,
+    pub deck_id: Uuid,
+    pub deck_title: String,
+    pub title: String,
+    /// The questions it brings: its own and its included quizzes'. None
+    /// while it's in the trash.
+    pub questions: Vec<QuizQuestion>,
+    /// In the trash (or on a deck, or in a space, that is): left out until
+    /// it's put back.
+    pub trashed: bool,
+}
+
+/// A saved quiz to pick, to include in another.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuizChoice {
+    pub id: Uuid,
+    pub title: String,
+    pub deck_id: Uuid,
+    pub deck_title: String,
+    pub space_id: Uuid,
+    /// Its own questions.
+    pub questions: i64,
+}
+
+/// A quiz from pasted text or JSON, for importing; `title` when it
+/// doesn't give one. Checked (`QuizInput::validate`).
+///
+/// JSON is `{"title": …, "questions": [{"prompt": …, "choices": […],
+/// "answer": 1, "explanation": …}]}` (or just the list), where `answer` is
+/// the right choice's place (from 0), its letter or its text; `question`
+/// and `options` do for `prompt` and `choices`.
+///
+/// Text is one question a paragraph, blank lines between:
+///
+/// ```text
+/// # Cell biology            (a title, if wanted)
+///
+/// 1. What makes most of a cell's ATP?
+/// a) The nucleus
+/// b) The mitochondria *
+/// c) The ribosome
+/// Explanation: respiration happens there.
+///
+/// Q: What's the powerhouse of the cell?
+/// A: The mitochondria
+/// ```
+///
+/// The right choice is marked with a `*` (before or after it), `[x]`, or an
+/// `Answer: b` line; a question with only an `Answer:` (or `A:`) line has
+/// that answer typed.
+pub fn parse_quiz(text: &str, title: &str) -> Result<QuizInput, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("paste a quiz to import".into());
+    }
+    let mut quiz = if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        parse_quiz_json(trimmed)?
+    } else {
+        parse_quiz_text(trimmed)?
+    };
+    if quiz.title.trim().is_empty() {
+        title.clone_into(&mut quiz.title);
+    }
+    let quiz = quiz.trimmed();
+    quiz.validate()?;
+    Ok(quiz)
+}
+
+fn parse_quiz_json(text: &str) -> Result<QuizInput, String> {
+    use serde_json::Value;
+    const NO_LIST: &str = "the JSON needs a \"questions\" list";
+    let value: Value = serde_json::from_str(text).map_err(|err| format!("that isn't JSON we can read ({err})"))?;
+    let (title, list) = match &value {
+        Value::Array(list) => (String::new(), list.clone()),
+        Value::Object(map) => {
+            let title = map.get("title").and_then(Value::as_str).unwrap_or_default().to_owned();
+            (title, map.get("questions").and_then(Value::as_array).cloned().ok_or(NO_LIST)?)
+        }
+        _ => return Err(NO_LIST.into()),
+    };
+    let text_of = |value: &Value| match value {
+        Value::String(text) => text.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        _ => String::new(),
+    };
+    let mut questions = Vec::with_capacity(list.len());
+    for (n, item) in list.iter().enumerate() {
+        let field = |names: &[&str]| names.iter().find_map(|name| item.get(*name));
+        let prompt = field(&["prompt", "question", "q"]).map(text_of).unwrap_or_default();
+        let mut choices: Vec<String> = field(&["choices", "options"])
+            .and_then(Value::as_array)
+            .map(|list| list.iter().map(text_of).collect())
+            .unwrap_or_default();
+        let answer = match field(&["answer", "correct", "a"]) {
+            Some(Value::Number(n)) => n.as_u64().map(|n| n as usize),
+            Some(Value::String(text)) => match choices.iter().position(|choice| choice.trim() == text.trim()) {
+                Some(at) => Some(at),
+                None if choices.is_empty() => {
+                    choices.push(text.clone());
+                    Some(0)
+                }
+                None => letter_index(text).filter(|at| *at < choices.len()),
+            },
+            _ => None,
+        };
+        let Some(answer) = answer else {
+            return Err(format!("question {}: say which choice is right (\"answer\")", n + 1));
+        };
+        let explanation = field(&["explanation", "why"]).map(text_of).unwrap_or_default();
+        questions.push(QuizQuestion { prompt, prompt_diagram: None, choices, answer, explanation });
+    }
+    Ok(QuizInput { title, questions })
+}
+
+fn parse_quiz_text(text: &str) -> Result<QuizInput, String> {
+    let mut title = String::new();
+    let mut blocks: Vec<Vec<&str>> = vec![Vec::new()];
+    for (n, line) in text.lines().map(str::trim).enumerate() {
+        if line.is_empty() {
+            if blocks.last().is_some_and(|block| !block.is_empty()) {
+                blocks.push(Vec::new());
+            }
+            continue;
+        }
+        // A heading first of all is the title.
+        if n == 0
+            && let Some(heading) = line.strip_prefix("# ")
+        {
+            heading.trim().clone_into(&mut title);
+            continue;
+        }
+        if let Some(block) = blocks.last_mut() {
+            block.push(line);
+        }
+    }
+    let questions = blocks
+        .into_iter()
+        .filter(|block| !block.is_empty())
+        .enumerate()
+        .map(|(n, block)| parse_block(&block).map_err(|err| format!("question {}: {err}", n + 1)))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(QuizInput { title, questions })
+}
+
+/// One question's lines.
+fn parse_block(lines: &[&str]) -> Result<QuizQuestion, String> {
+    let mut prompt: Vec<&str> = Vec::new();
+    let mut choices: Vec<String> = Vec::new();
+    let mut marked: Option<usize> = None;
+    let mut answer_line: Option<&str> = None;
+    let mut explanation: Vec<&str> = Vec::new();
+    for (i, line) in lines.iter().copied().enumerate() {
+        if let Some(rest) = strip_label(line, &["answer:", "a:", "correct:"]) {
+            answer_line = Some(rest);
+        } else if let Some(rest) = strip_label(line, &["explanation:", "why:"]) {
+            explanation.push(rest);
+        } else if !explanation.is_empty() {
+            explanation.push(line);
+        } else if let Some((choice, right)) = (i > 0).then(|| choice_line(line)).flatten() {
+            if right {
+                marked = Some(choices.len());
+            }
+            choices.push(choice);
+        } else if choices.is_empty() {
+            prompt.push(if i == 0 { strip_number(line) } else { line });
+        } else {
+            return Err(format!("\"{line}\" isn't a choice: start choices with a), b), … or -"));
+        }
+    }
+    let answer = match (marked, answer_line) {
+        (Some(at), _) => at,
+        (None, Some(text)) if choices.is_empty() => {
+            choices.push(text.to_owned());
+            0
+        }
+        (None, Some(text)) => choices
+            .iter()
+            .position(|choice| choice.eq_ignore_ascii_case(text))
+            .or_else(|| letter_index(text).filter(|at| *at < choices.len()))
+            .ok_or_else(|| format!("\"{text}\" isn't one of the choices"))?,
+        (None, None) => return Err("mark the right choice with a *, or add an \"Answer:\" line".into()),
+    };
+    Ok(QuizQuestion {
+        prompt: prompt.join("\n"),
+        prompt_diagram: None,
+        choices,
+        answer,
+        explanation: explanation.join("\n"),
+    })
+}
+
+/// The rest of `line` after one of `labels` (any case), trimmed.
+fn strip_label<'a>(line: &'a str, labels: &[&str]) -> Option<&'a str> {
+    labels.iter().find_map(|label| {
+        let head = line.get(..label.len())?;
+        head.eq_ignore_ascii_case(label).then(|| line[label.len()..].trim())
+    })
+}
+
+/// "1. What…", "Q: What…", "Question: What…" → "What…".
+fn strip_number(line: &str) -> &str {
+    if let Some(rest) = strip_label(line, &["q:", "question:"]) {
+        return rest;
+    }
+    let digits = line.chars().take_while(char::is_ascii_digit).count();
+    match line[digits..].strip_prefix(['.', ')']) {
+        Some(rest) if digits > 0 => rest.trim(),
+        _ => line,
+    }
+}
+
+/// A choice's text, and whether it's marked right: `a) …`, `B. …`, `- …`,
+/// `[ ] …`; `* …` and `[x] …` are marked, as is one ending in `*` or
+/// `(correct)`, or `*b) …`.
+fn choice_line(line: &str) -> Option<(String, bool)> {
+    let (line, starred) = match line.strip_prefix('*') {
+        // "*b) …", but not "* …", which is a list item marked right.
+        Some(rest) if !rest.starts_with(' ') => (rest, true),
+        _ => (line, false),
+    };
+    let (rest, mut right) = if let Some(rest) = line.strip_prefix("[x]").or_else(|| line.strip_prefix("[X]")) {
+        (rest, true)
+    } else if let Some(rest) = line.strip_prefix("[ ]") {
+        (rest, false)
+    } else if let Some(rest) = line.strip_prefix("* ") {
+        (rest, true)
+    } else if let Some(rest) = line.strip_prefix("- ") {
+        (rest, false)
+    } else {
+        let mut chars = line.chars();
+        let (letter, mark) = (chars.next()?, chars.next()?);
+        let rest = chars.as_str();
+        if !letter.is_ascii_alphabetic() || !matches!(mark, ')' | '.') || !rest.starts_with(' ') {
+            return None;
+        }
+        (rest, false)
+    };
+    let mut rest = rest.trim();
+    if let Some(before) = rest.strip_suffix("(correct)").or_else(|| rest.strip_suffix('*')) {
+        rest = before.trim_end();
+        right = true;
+    }
+    (!rest.is_empty()).then(|| (rest.to_owned(), right || starred))
+}
+
+/// "b", "B)", "(c)" → its place in the alphabet, from 0.
+fn letter_index(text: &str) -> Option<usize> {
+    let letter = text.trim().trim_matches(['(', ')', '.']);
+    let mut chars = letter.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_ascii_alphabetic() => Some((c.to_ascii_lowercase() as u8 - b'a') as usize),
+        _ => None,
+    }
 }
 
 /// How many cards later a missed card comes back round, studying.
@@ -489,6 +995,7 @@ mod tests {
             front_diagram: None,
             back_diagram: None,
             progress: box_.map(|box_| CardProgress { box_, due_at: Utc::now(), reviews: 1, lapses: 0 }),
+            from: None,
         }
     }
 
@@ -547,17 +1054,17 @@ mod tests {
             card(4, "d", "D", Some(3)),
             card(5, "e", "E", Some(2)),
         ];
-        let questions = quiz(&cards, 7).unwrap();
+        let questions = quiz(&cards, 7, QUIZ_LENGTH).unwrap();
         assert_eq!(questions.len(), 5);
         assert_eq!(questions[0].prompt, "b");
         assert_eq!(questions.last().unwrap().prompt, "a");
         for question in &questions {
             assert_eq!(question.choices.len(), 4);
-            let card = cards.iter().find(|card| card.id == question.card).unwrap();
+            let card = cards.iter().find(|card| card.front == question.prompt).unwrap();
             assert_eq!(question.choices[question.answer], card.back);
         }
-        assert!(quiz(&[card(1, "a", "same", None), card(2, "b", "same", None)], 1).is_none());
-        let two = quiz(&[card(1, "a", "A", None), card(2, "b", "B", None)], 1).unwrap();
+        assert!(quiz(&[card(1, "a", "same", None), card(2, "b", "same", None)], 1, QUIZ_LENGTH).is_none());
+        let two = quiz(&[card(1, "a", "A", None), card(2, "b", "B", None)], 1, QUIZ_LENGTH).unwrap();
         assert_eq!(two[0].choices.len(), 2);
     }
 
@@ -582,9 +1089,86 @@ mod tests {
     fn quizzes_leave_out_cards_with_only_a_drawing_on_the_back() {
         let mut cards = vec![card(1, "a", "A", None), card(2, "b", "B", None), card(3, "c", "", None)];
         cards[2].back_diagram = Some(DiagramDoc::default());
-        let questions = quiz(&cards, 3).unwrap();
+        let questions = quiz(&cards, 3, QUIZ_LENGTH).unwrap();
         assert_eq!(questions.len(), 2);
         assert!(questions.iter().all(|question| question.choices.iter().all(|choice| !choice.is_empty())));
+    }
+
+    #[test]
+    fn quizzes_import_from_text() {
+        let text = "# Cells\n\n1. What makes most of a cell's ATP?\na) The nucleus\nb) The mitochondria *\nc) The ribosome\n\
+                    Explanation: respiration happens there.\n\nQ: Powerhouse of the cell?\nA: Mitochondria\n\n\
+                    Which is a sugar?\n- Glucose\n- Lysine\nAnswer: a\n\nPick one\n[ ] no\n[x] yes\n\nAnd\n*b) starred\na) not";
+        let quiz = parse_quiz(text, "Fallback").unwrap();
+        assert_eq!(quiz.title, "Cells");
+        assert_eq!(quiz.questions.len(), 5);
+        let first = &quiz.questions[0];
+        assert_eq!(first.prompt, "What makes most of a cell's ATP?");
+        assert_eq!(
+            (first.right_answer(), first.explanation.as_str()),
+            ("The mitochondria", "respiration happens there.")
+        );
+        assert_eq!(quiz.questions[1].prompt, "Powerhouse of the cell?");
+        assert!(quiz.questions[1].is_typed());
+        assert_eq!(quiz.questions[1].right_answer(), "Mitochondria");
+        assert_eq!(quiz.questions[2].right_answer(), "Glucose");
+        assert_eq!(quiz.questions[3].right_answer(), "yes");
+        assert_eq!(quiz.questions[4].right_answer(), "starred");
+
+        assert_eq!(
+            parse_quiz("Q?\na) x\nb) y", "T").unwrap_err(),
+            "question 1: mark the right choice with a *, or add an \"Answer:\" line"
+        );
+        assert!(parse_quiz("Q?\na) x *\nstray line", "T").unwrap_err().contains("isn't a choice"));
+        assert_eq!(parse_quiz("Q?\nA: yes", "Untitled").unwrap().title, "Untitled");
+        assert!(parse_quiz("  ", "T").is_err());
+    }
+
+    #[test]
+    fn quizzes_import_from_json() {
+        let json = r#"{"title": "Verbs", "questions": [
+            {"prompt": "ser, yo", "choices": ["soy", "eres"], "answer": 0, "explanation": "irregular"},
+            {"question": "estar, tú", "options": ["estoy", "estás"], "answer": "estás"},
+            {"q": "ir, él", "answer": "va"},
+            {"question": "tener, yo", "options": ["tengo", "tienes"], "answer": "A"}
+        ]}"#;
+        let quiz = parse_quiz(json, "T").unwrap();
+        assert_eq!(quiz.title, "Verbs");
+        let answers: Vec<&str> = quiz.questions.iter().map(QuizQuestion::right_answer).collect();
+        assert_eq!(answers, ["soy", "estás", "va", "tengo"]);
+        assert_eq!(quiz.questions[0].explanation, "irregular");
+        assert!(parse_quiz(r#"[{"prompt": "x", "choices": ["a", "b"]}]"#, "T").unwrap_err().contains("question 1"));
+        assert!(
+            parse_quiz(r#"[{"prompt": "x", "choices": ["a", "b"], "answer": 5}]"#, "T")
+                .unwrap_err()
+                .contains("which choice")
+        );
+        assert!(parse_quiz("{not json", "T").is_err());
+    }
+
+    #[test]
+    fn quiz_questions_are_trimmed_and_checked() {
+        let question = QuizQuestion {
+            prompt: " q ".into(),
+            choices: vec!["".into(), " a ".into(), "b".into()],
+            answer: 2,
+            ..QuizQuestion::default()
+        }
+        .trimmed();
+        assert_eq!((question.choices.len(), question.right_answer()), (2, "b"));
+        assert!(question.validate().is_ok());
+        let same =
+            QuizQuestion { prompt: "q".into(), choices: vec!["a".into(), "a".into()], ..QuizQuestion::default() };
+        assert!(same.validate().unwrap_err().contains("same"));
+        let too_many = QuizQuestion {
+            prompt: "q".into(),
+            choices: (0..=MAX_CHOICES).map(|n| n.to_string()).collect(),
+            ..QuizQuestion::default()
+        };
+        assert!(too_many.validate().is_err());
+        assert!(QuizInput { title: "T".into(), questions: vec![] }.validate().is_err());
+        assert!(QuizInput { title: "".into(), questions: vec![question.clone()] }.validate().is_err());
+        assert!(QuizInput { title: "T".into(), questions: vec![question] }.validate().is_ok());
     }
 
     #[test]

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM study_progress\n         WHERE user_id = $1\n           AND card_id IN (SELECT c.id FROM study_cards c\n                           WHERE c.deck_id IN (SELECT r.deck_id FROM study_deck_reach($2, $1) r))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f3df12407de73cd2f98799db7f1e7697c3e09e1a63797d321074e9fd2a4620a9"
+}

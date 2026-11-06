@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO study_quizzes (board_id, deck_id, title, questions, created_by, position)\n         SELECT $1, d.id, $3, $4, $5,\n                (SELECT COALESCE(max(position), -1) + 1 FROM study_quizzes WHERE deck_id = d.id)\n         FROM study_decks d JOIN spaces s ON s.id = d.space_id\n         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL AND s.trashed_at IS NULL\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Jsonb",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0e09ae61b460eb52e22852c5c35291cdf4415793cfb04d18d516332be593a76d"
+}

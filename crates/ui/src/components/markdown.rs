@@ -317,15 +317,54 @@ fn web_link_open(url: &str) -> String {
 
 /// `source`'s events, made safe (`safe`), with equations as MathML and
 /// each table's column widths, if it gives them, just inside its start.
-fn parse(source: &str) -> impl Iterator<Item = Event<'_>> {
-    Parser::new_ext(source, wiki::MARKDOWN).into_offset_iter().flat_map(move |(event, range)| {
+fn parse(source: &str) -> Vec<Event<'_>> {
+    let events = Parser::new_ext(source, wiki::MARKDOWN).into_offset_iter().flat_map(move |(event, range)| {
         let cols = match &event {
             Event::Start(Tag::Table(_)) => source.get(range).and_then(widths_in).map(colgroup),
             _ => None,
         };
         // After `safe`, which would make it text.
         [Some(equations(safe(event))), cols.map(|cols| Event::Html(cols.into()))].into_iter().flatten()
-    })
+    });
+    picture_names(events)
+}
+
+/// Pictures' alt text and titles as `models::files::picture_alt` has them:
+/// the file's name (and size), never the folders, bucket or key an
+/// assistant or an import may have written there. Not embeds
+/// (`![…](item:…)`), whose words are the thing's title.
+fn picture_names<'a>(events: impl Iterator<Item = Event<'a>>) -> Vec<Event<'a>> {
+    let mut out = Vec::new();
+    // Inside a picture: its alt text so far.
+    let mut alt: Option<String> = None;
+    for event in events {
+        match event {
+            Event::Start(Tag::Image { link_type, dest_url, title, id })
+                if alt.is_none() && ItemRef::parse(&dest_url).is_none() =>
+            {
+                let title = if title.is_empty() { title } else { CowStr::from(models::files::picture_alt(&title)) };
+                out.push(Event::Start(Tag::Image { link_type, dest_url, title, id }));
+                alt = Some(String::new());
+            }
+            Event::End(TagEnd::Image) if alt.is_some() => {
+                let words = models::files::picture_alt(&alt.take().unwrap_or_default());
+                if !words.is_empty() {
+                    out.push(Event::Text(words.into()));
+                }
+                out.push(Event::End(TagEnd::Image));
+            }
+            Event::Text(piece) | Event::Code(piece) if alt.is_some() => {
+                if let Some(alt) = alt.as_mut() {
+                    alt.push_str(&piece);
+                }
+            }
+            // Anything else in the brackets (emphasis, …) only counts for
+            // its words.
+            _ if alt.is_some() => {}
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// Column widths in ch, as a table's `<colgroup>`.
@@ -654,6 +693,22 @@ fn scheme(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_are_named_by_their_file_alone() {
+        let id = "0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f";
+        let html = to_html(
+            &format!(
+                "![Bucket: dropbox-files, Key: users/123/files/photo.jpg, Size: 4.2 MB](/api/card-images/{id} \"users/123/files/photo.jpg\")"
+            ),
+            None,
+        );
+        assert!(html.contains(r#"alt="photo.jpg · 4.2 MB""#), "{html}");
+        assert!(html.contains(r#"title="photo.jpg""#), "{html}");
+        assert!(!html.contains("dropbox") && !html.contains("users/123"), "{html}");
+        // A description with no file in it stays.
+        assert!(to_html("![A *chart* of sales](https://x.io/a.png)", None).contains(r#"alt="A chart of sales""#));
+    }
 
     #[test]
     fn card_pictures_show_but_nothing_else_on_the_site() {

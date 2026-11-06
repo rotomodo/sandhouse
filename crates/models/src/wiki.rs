@@ -282,11 +282,28 @@ pub fn link_table(pages: &[PageSummary], href: impl Fn(&PageSummary) -> String) 
 
 /// The start of what the page says, as plain text on one line, for a
 /// search result's or a link preview's description: at most `max`
-/// characters, ending in "…" when cut.
+/// characters, ending in "…" when cut. A picture is its name
+/// (`files::picture_alt`), never where it's kept.
 pub fn excerpt(source: &str, max: usize) -> String {
     let mut text = String::new();
+    // Inside a picture: its alt text so far.
+    let mut alt: Option<String> = None;
     for event in Parser::new_ext(source, MARKDOWN) {
         let piece = match event {
+            Event::Start(Tag::Image { .. }) => {
+                alt = Some(String::new());
+                continue;
+            }
+            Event::End(TagEnd::Image) => {
+                let name = crate::files::picture_alt(&alt.take().unwrap_or_default());
+                format!(" {name} ").into()
+            }
+            Event::Text(piece) | Event::Code(piece) if alt.is_some() => {
+                if let Some(alt) = alt.as_mut() {
+                    alt.push_str(&piece);
+                }
+                continue;
+            }
             Event::Text(piece) | Event::Code(piece) => piece,
             Event::SoftBreak
             | Event::HardBreak
@@ -393,6 +410,14 @@ mod tests {
         assert_eq!(excerpt("# Rules\n\nOne **sees** the [[Room|room]].\n\n- `two`", 100), "Rules One sees the room. two");
         assert_eq!(excerpt("alpha beta gamma delta", 12), "alpha beta…");
         assert_eq!(excerpt("", 10), "");
+        // A picture is its file's name, not where it's kept.
+        assert_eq!(
+            excerpt(
+                "See ![Bucket: dropbox-files, Key: users/123/files/photo.jpg, Size: 4.2 MB](/api/card-images/x) here",
+                100
+            ),
+            "See photo.jpg · 4.2 MB here"
+        );
     }
 
     #[test]

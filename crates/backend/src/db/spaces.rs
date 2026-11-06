@@ -297,6 +297,8 @@ pub enum Holder {
     WorkItem(i32),
     Deck(Uuid),
     Card(Uuid),
+    /// A deck's saved quiz.
+    Quiz(Uuid),
     Diagram(Uuid),
     Presentation(Uuid),
     /// A LaTeX document.
@@ -421,6 +423,18 @@ async fn space_of(db: &PgPool, board: Uuid, thing: Holder) -> sqlx::Result<Optio
             sqlx::query_scalar!(
                 "SELECT s.id FROM presentations p JOIN spaces s ON s.id = p.space_id
                  WHERE p.board_id = $1 AND p.id = $2",
+                board,
+                id,
+            )
+            .fetch_optional(db)
+            .await?
+        }
+        Holder::Quiz(id) => {
+            sqlx::query_scalar!(
+                "SELECT s.id FROM study_quizzes q
+                 JOIN study_decks d ON d.id = q.deck_id
+                 JOIN spaces s ON s.id = d.space_id
+                 WHERE d.board_id = $1 AND q.id = $2",
                 board,
                 id,
             )

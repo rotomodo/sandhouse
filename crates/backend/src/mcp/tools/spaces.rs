@@ -164,7 +164,7 @@ Links to what's in it from texts that can then no longer see it say \"no longer 
         name: "list_trash",
         run: handler!(list_trash),
         title: "List the trash",
-        description: "Everything in a board's trash that you can see: pages, work items, study decks, diagrams, presentations and whole spaces, most recently trashed first. \
+        description: "Everything in a board's trash that you can see: pages, work items, study decks and quizzes, diagrams, presentations and whole spaces, most recently trashed first. \
 Each says its kind, id (a number for work items), title, when and by whom it was trashed, and `restore_with`: the tool that puts it back.",
         writes: false,
         destructive: false,
@@ -453,6 +453,23 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
                 "trashed_at": deck.trashed_at,
                 "trashed_by": by(&deck.trashed_by),
                 "restore_with": "restore_deck",
+            }),
+        ));
+    }
+    for quiz in db::study::trashed_quizzes(db, board, user).await? {
+        trash.push((
+            quiz.trashed_at,
+            json!({
+                "kind": "quiz",
+                "id": quiz.id,
+                "deck_id": quiz.deck_id,
+                "deck_title": quiz.deck_title,
+                "space_id": quiz.space_id,
+                "title": quiz.title,
+                "questions": quiz.questions,
+                "trashed_at": quiz.trashed_at,
+                "trashed_by": by(&quiz.trashed_by),
+                "restore_with": "restore_quiz",
             }),
         ));
     }

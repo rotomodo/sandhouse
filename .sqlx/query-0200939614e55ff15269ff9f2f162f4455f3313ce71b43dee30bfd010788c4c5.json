@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE study_quizzes q SET title = $3\n         FROM study_decks d JOIN spaces s ON s.id = d.space_id\n         WHERE q.id = $2 AND q.board_id = $1 AND d.id = q.deck_id\n           AND q.trashed_at IS NULL AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0200939614e55ff15269ff9f2f162f4455f3313ce71b43dee30bfd010788c4c5"
+}

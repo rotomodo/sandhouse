@@ -100,7 +100,7 @@ pub use page::PageView;
 pub use settings::BoardSettingsPage;
 pub use slides::{PresentPage, PresentationPage};
 pub use space::{LegacyItems, LegacyPages, SpacePage};
-pub use study::{DeckPage, DeckQuiz, DeckStudy};
+pub use study::{DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, EditQuiz, QuizPage};
 pub use trash::Trash;
 pub use voice::VoiceChannel;
 pub use wiki::WikiReader;

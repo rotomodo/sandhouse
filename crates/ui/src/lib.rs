@@ -23,9 +23,9 @@ use models::{
     theme::Appearance,
 };
 use pages::{
-    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckQuiz, DeckStudy, DiagramPage, DirectThread, Docs,
+    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, DirectThread, Docs, EditQuiz,
     DocsArticle, Download, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
-    ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
+    QuizPage, ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
 use shell::{Home, Shell};
 use uuid::Uuid;
@@ -191,13 +191,23 @@ enum Route {
                 #[route("/wiki/:page")]
                 WikiReader { id: Uuid, page: Uuid },
                 // A study space's deck; studying it (`mode` "all", or
-                // anything else for what's due) and its quiz.
+                // anything else for what's due); everyone's progress; a
+                // quick quiz from its cards; and its saved quizzes, to
+                // take and change.
                 #[route("/decks/:deck")]
                 DeckPage { id: Uuid, deck: Uuid },
                 #[route("/decks/:deck/study?:mode")]
                 DeckStudy { id: Uuid, deck: Uuid, mode: String },
+                #[route("/decks/:deck/progress")]
+                DeckProgress { id: Uuid, deck: Uuid },
                 #[route("/decks/:deck/quiz")]
                 DeckQuiz { id: Uuid, deck: Uuid },
+                #[route("/decks/:deck/quizzes")]
+                DeckQuizzes { id: Uuid, deck: Uuid },
+                #[route("/decks/:deck/quizzes/:quiz")]
+                QuizPage { id: Uuid, deck: Uuid, quiz: Uuid },
+                #[route("/decks/:deck/quizzes/:quiz/edit")]
+                EditQuiz { id: Uuid, deck: Uuid, quiz: Uuid },
                 // A diagram space's diagram, to draw on.
                 #[route("/diagrams/:diagram")]
                 DiagramPage { id: Uuid, diagram: Uuid },
@@ -306,6 +316,8 @@ impl Route {
             | Route::PageView { .. }
             | Route::WikiReader { .. }
             | Route::DeckPage { .. }
+            | Route::DeckProgress { .. }
+            | Route::DeckQuizzes { .. }
             | Route::DiagramPage { .. }
             | Route::PresentationPage { .. }
             | Route::LatexDocPage { .. } => true,
@@ -316,6 +328,8 @@ impl Route {
             | Route::History { .. }
             | Route::DeckStudy { .. }
             | Route::DeckQuiz { .. }
+            | Route::QuizPage { .. }
+            | Route::EditQuiz { .. }
             | Route::PresentPage { .. } => false,
             _ => false,
         }
@@ -334,7 +348,11 @@ impl Route {
                 | Route::WikiReader { .. }
                 | Route::DeckPage { .. }
                 | Route::DeckStudy { .. }
+                | Route::DeckProgress { .. }
                 | Route::DeckQuiz { .. }
+                | Route::DeckQuizzes { .. }
+                | Route::QuizPage { .. }
+                | Route::EditQuiz { .. }
                 | Route::DiagramPage { .. }
                 | Route::PresentationPage { .. }
                 | Route::PresentPage { .. }
@@ -386,7 +404,11 @@ impl Route {
             | Route::WikiReader { id, .. }
             | Route::DeckPage { id, .. }
             | Route::DeckStudy { id, .. }
+            | Route::DeckProgress { id, .. }
             | Route::DeckQuiz { id, .. }
+            | Route::DeckQuizzes { id, .. }
+            | Route::QuizPage { id, .. }
+            | Route::EditQuiz { id, .. }
             | Route::DiagramPage { id, .. }
             | Route::PresentationPage { id, .. }
             | Route::LatexDocPage { id, .. }

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.title, d.space_id, s.title AS space_title\n           FROM study_decks d\n           JOIN spaces s ON s.id = d.space_id\n           WHERE d.board_id = $1 AND d.trashed_at IS NULL AND s.trashed_at IS NULL\n             AND space_visible(s.id, s.private_to, s.members_only, $2)\n           ORDER BY s.position, s.created_at, s.id, d.position, d.created_at, d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "space_title",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "cecf2679924821afcc821a3ef53b15702001f924f40554dcaf92b827f99ab71c"
+}

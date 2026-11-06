@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO study_quiz_includes (board_id, quiz_id, included_id, position, added_by)\n             SELECT board_id, $2, included_id, position, $3 FROM study_quiz_includes WHERE quiz_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5bb90502ee17c05d1b2b57e3e41dc415563eb6e406c07722f5809389081fb2b8"
+}

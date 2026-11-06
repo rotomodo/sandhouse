@@ -1,0 +1,84 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT q.id, q.deck_id, q.title, q.updated_at,\n                  (SELECT coalesce(sum(jsonb_array_length(each.questions)), 0) FROM study_quiz_reach(q.id, $3) r\n                   JOIN study_quizzes each ON each.id = r.quiz_id)::int8 AS \"questions!\",\n                  (SELECT count(*) FROM study_quiz_reach(q.id, $3) r WHERE r.quiz_id = r.via) AS \"included!\",\n                  (SELECT count(*) FROM study_quiz_attempts a WHERE a.quiz_id = q.id) AS \"taken!\",\n                  (SELECT ARRAY[a.correct, a.total] FROM study_quiz_attempts a\n                   WHERE a.quiz_id = q.id AND a.user_id = $3\n                   ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS \"last_score?: Vec<i16>\",\n                  (SELECT u.id FROM users u WHERE u.id = q.created_by) AS \"u_id?\",\n                  (SELECT u.username FROM users u WHERE u.id = q.created_by) AS \"u_username?\",\n                  (SELECT u.avatar_url FROM users u WHERE u.id = q.created_by) AS \"u_avatar_url?\"\n           FROM study_quizzes q\n           WHERE q.board_id = $1 AND q.deck_id = $2 AND q.trashed_at IS NULL\n           ORDER BY q.position, q.created_at, q.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "deck_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "questions!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "included!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 6,
+        "name": "taken!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 7,
+        "name": "last_score?: Vec<i16>",
+        "type_info": "Int2Array"
+      },
+      {
+        "ordinal": 8,
+        "name": "u_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "u_username?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "u_avatar_url?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0081dae1a4339954453257d6f493b4a90cb079a5d1d866afb414c1ae5c7cab7c"
+}

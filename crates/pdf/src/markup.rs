@@ -343,6 +343,8 @@ impl Writer<'_> {
 
     fn end_picture(&mut self) {
         let Some((url, alt)) = self.picture.take() else { return };
+        // Its name, never where it's kept.
+        let alt = models::files::picture_alt(&alt);
         let piece = self.pieces.len();
         let start = self.out.len();
         match self.pictures.get(&url) {

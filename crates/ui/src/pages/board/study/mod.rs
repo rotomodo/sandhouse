@@ -3,16 +3,22 @@
 //! - `/boards/<id>/s/<space>` (`StudySpace`, here): the space's decks, each
 //!   with how you're getting on, and its notes (ordinary pages, opened in
 //!   `page.rs`).
-//! - `/boards/<id>/decks/<deck>` (`deck.rs`): a deck's cards, to add to and
-//!   edit, and everyone's progress.
+//! - `/boards/<id>/decks/<deck>` (`deck.rs`): a deck's cards, to search,
+//!   add to and edit.
 //! - `/boards/<id>/decks/<deck>/study` (`session.rs`): flipping through
 //!   the cards due (or, with `?mode=all`, all of them), saying whether you
 //!   knew each.
-//! - `/boards/<id>/decks/<deck>/quiz` (`quiz.rs`): multiple choice, or
-//!   typing the answer.
+//! - `/boards/<id>/decks/<deck>/progress` (`progress.rs`): how you and
+//!   everyone else are getting on with it.
+//! - `/boards/<id>/decks/<deck>/quizzes` (`quizzes.rs`): its saved
+//!   quizzes, and writing, importing or making one from the cards.
+//! - `/boards/<id>/decks/<deck>/quizzes/<quiz>` (`quiz.rs`): taking one,
+//!   multiple choice or typing the answer; `/quiz` takes a quick one made
+//!   from the cards as you go. `…/<quiz>/edit` (`quiz_edit.rs`) changes it.
 //!
 //! Each member's progress is their own (see `models::study`); viewers can
-//! study too, they just can't change the cards.
+//! study and take quizzes too, they just can't change the cards or
+//! quizzes.
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
@@ -27,6 +33,7 @@ use super::{
     space_dialog::SpaceActions,
     use_board,
 };
+use menu::{CopyDialog, Copying, StudyMenu, Thing, open_study_menu, start_copy};
 use models::{
     board::Permission,
     page::PageSummary,
@@ -37,8 +44,7 @@ use crate::{
     Route,
     cache::{Key, use_cached},
     components::{
-        EmptyState, ErrorLine, LoadError, Loading, NotHere, ago,
-        PageIcon,
+        EmptyState, ErrorLine, LoadError, Loading, Mutation, NotHere, PageIcon, TitleField, ago,
         icon::{self, Icon},
         not_found, use_mutation,
     },
@@ -47,11 +53,18 @@ use crate::{
 
 mod card;
 mod deck;
+mod menu;
+mod progress;
 mod quiz;
+mod quiz_edit;
+mod quizzes;
 mod session;
 
 pub use deck::DeckPage;
-pub use quiz::DeckQuiz;
+pub use progress::DeckProgress;
+pub use quiz::{DeckQuiz, QuizPage};
+pub use quiz_edit::EditQuiz;
+pub use quizzes::DeckQuizzes;
 pub use session::DeckStudy;
 
 /// How far each level of the notes tree is indented, in pixels.
@@ -81,6 +94,11 @@ pub fn StudySpace(space: Space) -> Element {
     // background (`use_refreshed`), for new decks and progress.
     let loaded = use_cached((board, space_id), |(_, space)| Key::StudySpace(*space), |_| true, load_space)?;
     let loaded = use_refreshed(&loaded, (board, space_id), |_| false, load_space);
+    let refresh = loaded.refresh;
+    // The decks' ⋯: what goes wrong, what's being copied, and what was.
+    let menu = use_mutation();
+    let copying = use_signal(|| None::<Copying>);
+    let mut copied = use_signal(|| None::<String>);
     let notes: Vec<(PageSummary, usize)> = {
         let nav = ctx.nav.read();
         let mine: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == space_id).cloned().collect();
@@ -110,7 +128,7 @@ pub fn StudySpace(space: Space) -> Element {
         Some(Ok(found)) => rsx! {
             div { class: "st-decks",
                 for deck in found.decks.clone() {
-                    DeckCard { key: "{deck.id}", deck }
+                    DeckCard { key: "{deck.id}", deck, menu, copying, on_change: move |_| refresh.refetch() }
                 }
             }
         },
@@ -198,6 +216,10 @@ pub fn StudySpace(space: Space) -> Element {
                 }
             }
             ErrorLine { error: error(), class: "form-error wk-list-error" }
+            ErrorLine { error: menu.error(), class: "form-error wk-list-error" }
+            if let Some(done) = copied() {
+                p { class: "st-hint st-copied", role: "status", "{done}" }
+            }
             if tab() == Tab::Decks {
                 if adding() {
                     NewDeck { space: space_id, on_cancel: move |_| adding.set(false) }
@@ -207,35 +229,88 @@ pub fn StudySpace(space: Space) -> Element {
                 {notes_body}
             }
         }
+        CopyDialog { copying, on_copied: move |done| copied.set(Some(done)) }
     }
 }
 
 /// One deck on its space's page: what it is, how you're getting on, and
-/// ways in.
+/// ways in. Its title, description and counts are one link to the deck;
+/// its ⋯ (`StudyMenu`, also on right-clicking it) renames it in place,
+/// copies its cards to another deck, or moves it to the trash
+/// (`on_change` then loads the list again).
 #[component]
-fn DeckCard(deck: DeckSummary) -> Element {
+fn DeckCard(deck: DeckSummary, menu: Mutation, copying: Signal<Option<Copying>>, on_change: EventHandler<()>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let id = deck.id;
+    let thing = Thing::Deck(id);
+    let mut renaming = use_signal(|| false);
+    let mut title_now = use_signal(|| None::<String>);
+    let title = title_now().unwrap_or_else(|| deck.title.clone());
     let percent = learned_percent(deck.learned, deck.cards);
     let cards = plural(deck.cards, "card");
+    let rename = move |next: Option<String>| {
+        renaming.set(false);
+        let Some(next) = next else { return };
+        let before = title_now.peek().clone();
+        title_now.set(Some(next.clone()));
+        menu.run_with(api::study::rename_deck(board, id, next), move |()| on_change.call(()), move |err| {
+            title_now.set(before.clone());
+            Some(format!("Couldn't rename it: {}", error_text(&err)))
+        });
+    };
+    let about = rsx! {
+        span { class: "st-deck-title",
+            Icon { paths: icon::DECK, size: 18 }
+            if renaming() {
+                TitleField { title: title.clone(), label: "Deck title", max: MAX_DECK_TITLE, class: "dg-title-input st-rename", on_done: rename }
+            } else {
+                span { "{title}" }
+            }
+        }
+        if !deck.description.is_empty() {
+            p { class: "st-deck-desc", "{deck.description}" }
+        }
+        p { class: "st-deck-meta",
+            "{cards}"
+            if deck.included > 0 {
+                " · {plural(deck.included, \"deck\")} inside"
+            }
+            if deck.cards > 0 {
+                " · "
+                if deck.due > 0 {
+                    span { class: "st-due", "{deck.due} to study" }
+                } else {
+                    "nothing due"
+                }
+            }
+        }
+    };
     rsx! {
-        article { class: "card st-deck",
-            Link { class: "st-deck-title", to: Route::DeckPage { id: board, deck: deck.id },
-                Icon { paths: icon::DECK, size: 18 }
-                span { "{deck.title}" }
+        article {
+            class: "card st-deck item-card",
+            oncontextmenu: move |event| {
+                event.prevent_default();
+                open_study_menu(thing);
+            },
+            // Not a link while renaming, so clicking in the box stays there.
+            if renaming() {
+                div { class: "st-deck-main", {about} }
+            } else {
+                Link { class: "st-deck-main", to: Route::DeckPage { id: board, deck: id }, {about} }
             }
-            if !deck.description.is_empty() {
-                p { class: "st-deck-desc", "{deck.description}" }
-            }
-            p { class: "st-deck-meta",
-                "{cards}"
-                if deck.cards > 0 {
-                    " · "
-                    if deck.due > 0 {
-                        span { class: "st-due", "{deck.due} to study" }
-                    } else {
-                        "nothing due"
-                    }
+            span { class: "page-actions item-card-actions",
+                StudyMenu {
+                    thing,
+                    space: deck.space_id,
+                    title: title.clone(),
+                    menu,
+                    on_rename: move |_| renaming.set(true),
+                    on_copy: {
+                        let title = title.clone();
+                        move |_| start_copy(copying, thing, title.clone())
+                    },
+                    on_trashed: move |_| on_change.call(()),
                 }
             }
             div {
@@ -250,21 +325,19 @@ fn DeckCard(deck: DeckSummary) -> Element {
             }
             div { class: "st-deck-actions",
                 if deck.cards == 0 {
-                    Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: deck.id }, "Add cards" }
+                    Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: id }, "Add cards" }
                 } else if deck.due > 0 {
-                    Link { class: "button button-primary button-small", to: Route::DeckStudy { id: board, deck: deck.id, mode: String::new() },
+                    Link { class: "button button-primary button-small", to: Route::DeckStudy { id: board, deck: id, mode: String::new() },
                         Icon { paths: icon::FLIP, size: 14 }
                         "Study"
                     }
                 } else {
-                    Link { class: "button button-ghost button-small", to: Route::DeckStudy { id: board, deck: deck.id, mode: "all".into() },
+                    Link { class: "button button-ghost button-small", to: Route::DeckStudy { id: board, deck: id, mode: "all".into() },
                         Icon { paths: icon::FLIP, size: 14 }
                         "Study all"
                     }
                 }
-                if deck.cards >= 2 {
-                    Link { class: "button button-ghost button-small", to: Route::DeckQuiz { id: board, deck: deck.id }, "Quiz" }
-                }
+                Link { class: "button button-ghost button-small", to: Route::DeckQuizzes { id: board, deck: id }, "Quizzes" }
             }
         }
     }
@@ -344,9 +417,14 @@ fn add_note(ctx: BoardCtx, space: Uuid, mut busy: Signal<bool>, mut error: Signa
     });
 }
 
-/// A deck's crumbs: its space, then it (a link, unless `here`).
+/// A deck's crumbs: its space, then it (a link, unless `here`), then
+/// `via` (a page under it, linked), then `here`.
 #[component]
-fn DeckCrumbs(deck: Deck, #[props(default)] here: Option<String>) -> Element {
+fn DeckCrumbs(
+    deck: Deck,
+    #[props(default)] here: Option<String>,
+    #[props(default)] via: Option<(String, Route)>,
+) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     rsx! {
@@ -363,6 +441,10 @@ fn DeckCrumbs(deck: Deck, #[props(default)] here: Option<String>) -> Element {
                 Link { class: "wk-crumb", to: Route::DeckPage { id: board, deck: deck.id },
                     Icon { paths: icon::DECK, size: 16 }
                     span { class: "wk-crumb-label", "{deck.title}" }
+                }
+                if let Some((label, to)) = via {
+                    span { class: "wk-sep", "aria-hidden": "true", "›" }
+                    Link { class: "wk-crumb", to, span { class: "wk-crumb-label", "{label}" } }
                 }
                 span { class: "wk-sep", "aria-hidden": "true", "›" }
                 span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
@@ -428,6 +510,16 @@ fn due_in(at: DateTime<Utc>) -> String {
     }
 }
 
+/// What a box means, for its tooltip.
+fn box_title(box_: i16) -> String {
+    let days = models::study::interval(box_).num_days();
+    if box_ >= models::study::TOP_BOX {
+        format!("Learned: comes back every {days} days")
+    } else {
+        format!("Box {box_}: comes back after {}", plural(days, "day"))
+    }
+}
+
 /// An error message as a sentence: the API's start lower case.
 fn capitalized(message: &str) -> String {
     let mut chars = message.chars();
@@ -456,5 +548,14 @@ mod tests {
         assert_eq!(learned_percent(0, 0), 0);
         assert_eq!(capitalized("give the deck a title"), "Give the deck a title.");
         assert_eq!(capitalized("Done?"), "Done?");
+    }
+
+    #[test]
+    fn boxes_say_how_long_they_wait() {
+        assert_eq!(box_title(1), "Box 1: comes back after 1 day");
+        assert_eq!(box_title(3), "Box 3: comes back after 7 days");
+        assert_eq!(box_title(models::study::TOP_BOX), "Learned: comes back every 35 days");
+        assert_eq!(due_in(Utc::now() + chrono::Duration::hours(50)), "in 2 days");
+        assert_eq!(due_in(Utc::now() + chrono::Duration::minutes(90)), "in 1 hour");
     }
 }

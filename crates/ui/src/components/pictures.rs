@@ -45,22 +45,6 @@ pub fn use_pictures(target: PictureTarget) -> PictureTarget {
     use_context_provider(|| target)
 }
 
-/// The Markdown for a picture at `url`, its alt text the file's name
-/// without its extension (and nothing that would end the brackets).
-pub fn picture_markdown(file_name: &str, url: &str) -> String {
-    let stem = file_name.rsplit_once('.').map_or(file_name, |(stem, _)| stem);
-    let alt: String = stem.chars().map(|c| if matches!(c, '[' | ']') || c.is_control() { ' ' } else { c }).collect();
-    let alt = alt.split_whitespace().collect::<Vec<_>>().join(" ");
-    format!("![{alt}]({url})")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn alt_text_is_the_file_name() {
-        assert_eq!(picture_markdown("Big plan [v2].final.png", "/api/card-images/x"), "![Big plan v2 .final](/api/card-images/x)");
-        assert_eq!(picture_markdown("photo", "/u"), "![photo](/u)");
-    }
-}
+/// The Markdown for a picture at `url`, named by its file
+/// (`models::files::picture_markdown`: `![photo.jpg](…)`).
+pub use models::files::picture_markdown;

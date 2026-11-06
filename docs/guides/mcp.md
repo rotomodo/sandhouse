@@ -110,6 +110,7 @@ work items), `list_pages` (with each page's `is_template`), `read_page`, `page_h
 board's trash you can see, with the tool that restores each),
 `list_work_items` (with each item's sub-items done and total), `get_work_item`
 (with its sub-items and their ids), `list_decks`, `get_deck`,
+`list_quizzes`, `get_quiz`,
 `list_meetings`, `list_diagrams`, `get_diagram`, `list_presentations`,
 `get_presentation`, `get_app` (a custom app's HTML), `get_app_data`.
 
@@ -121,8 +122,13 @@ append never undoes someone's typing; with `version` it's refused if
 someone saved since; `emoji` sets the page's icon and `is_template`
 makes it a template, neither of which is a revision), `trash_page`, `create_work_item` (notifies the
 board, like the app), `update_work_item` (assign by username),
-`trash_work_item`, `create_deck` (with cards), `add_cards`,
-`update_card`, `delete_card`, `create_diagram` and `update_diagram`
+`trash_work_item`, `create_deck` (with cards), `include_deck` and
+`remove_included_deck` (a deck in another: the same cards, never a
+loop), `add_cards`,
+`update_card`, `delete_card`, `create_quiz` and `update_quiz` (a deck's
+saved quizzes: questions with two to six choices, or one to type, and
+which is right), `combine_quizzes`, `include_quiz` and
+`remove_included_quiz` (quizzes in quizzes, as decks), `trash_quiz` and `restore_quiz`, `create_diagram` and `update_diagram`
 (shapes take any id the assistant picks; an update with `version` is
 refused if someone saved since), `create_presentation` and
 `update_presentation` (slides as layout, title and Markdown; keeping a

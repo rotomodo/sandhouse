@@ -18,6 +18,7 @@ use crate::{
     Route,
     cache::{Key, use_cached},
     components::{
+        TitleField,
         Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
         icon::{self, Icon},
         open_menu, use_mutation,
@@ -36,7 +37,6 @@ mod doc;
 mod refs;
 
 pub use doc::LatexDocPage;
-use doc::TitleField;
 use refs::RefsDialog;
 
 
@@ -206,7 +206,7 @@ fn DocRow(
             if renaming() {
                 div { class: "lx-doc",
                     Icon { paths: icon::LATEX, size: 18 }
-                    TitleField { title: title.clone(), class: "lx-doc-title lx-doc-rename", on_done: rename }
+                    TitleField { title: title.clone(), label: "Document title", max: models::latex::MAX_TITLE, class: "lx-doc-title lx-doc-rename", on_done: rename }
                     {meta}
                 }
             } else {

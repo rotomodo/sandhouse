@@ -18,13 +18,14 @@ use uuid::Uuid;
 use super::{PaneHeader, page::SpaceCrumb, pages_space::when_edited, refresh::use_refreshed, space::SpaceIcon, space_dialog::SpaceActions, use_board};
 use models::{
     board::Permission,
-    slides::{LiveSession, MAX_TITLE, Presentation, PresentationSummary, validate_title},
+    slides::{LiveSession, MAX_TITLE, Presentation, PresentationSummary},
     space::Space,
 };
 use crate::{
     Route,
     cache::{Key as CacheKey, use_cache, use_cached},
     components::{
+        TitleField,
         Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
         icon::{self, Icon},
         item_links::use_slides_links,
@@ -191,6 +192,9 @@ fn PresentationCard(
             if renaming() {
                 TitleField {
                     title: title.clone(),
+                    label: "Presentation title",
+                    max: MAX_TITLE,
+                    class: "sl-title-input",
                     on_done: move |next: Option<String>| {
                         renaming.set(false);
                         if let Some(next) = next {
@@ -438,6 +442,9 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
             if renaming() {
                 TitleField {
                     title: title.clone(),
+                    label: "Presentation title",
+                    max: MAX_TITLE,
+                    class: "sl-title-input",
                     on_done: move |next: Option<String>| {
                         renaming.set(false);
                         if let Some(next) = next {
@@ -481,44 +488,5 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
         // Keyed by version too when it's reloaded, so the editor starts
         // over from what was loaded.
         {keyed(rsx! { SlidesEditor { key: "{presentation_id}-{reload}", board: id, presentation: found, can_edit, stale, status_out: status } })}
-    }
-}
-
-/// A box to type a presentation's new title in: Enter or clicking away
-/// saves (`Some`), Esc doesn't (`None`).
-#[component]
-fn TitleField(title: String, on_done: EventHandler<Option<String>>) -> Element {
-    let mut draft = use_signal(|| title.clone());
-    let mut finished = use_signal(|| false);
-    let original = use_signal(|| title.clone());
-    let mut finish = move |save: bool| {
-        if finished() {
-            return;
-        }
-        finished.set(true);
-        let next = draft.peek().trim().to_owned();
-        if save && next != *original.peek() && validate_title(&next).is_ok() {
-            on_done.call(Some(next));
-        } else {
-            on_done.call(None);
-        }
-    };
-    rsx! {
-        input {
-            class: "sl-title-input",
-            "aria-label": "Presentation title",
-            maxlength: MAX_TITLE as i64,
-            value: "{draft}",
-            oninput: move |event| draft.set(event.value()),
-            onkeydown: move |event| match event.key() {
-                Key::Enter => finish(true),
-                Key::Escape => finish(false),
-                _ => {}
-            },
-            onblur: move |_| finish(true),
-            onmounted: move |event| async move {
-                let _ = event.data().set_focus(true).await;
-            },
-        }
     }
 }
