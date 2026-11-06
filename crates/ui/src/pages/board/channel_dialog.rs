@@ -60,7 +60,7 @@ pub(super) fn channel_title(ctx: BoardCtx, me: Option<Uuid>, channel: &Channel) 
 }
 
 /// A board member's name, if they're still on it.
-fn member_name(ctx: BoardCtx, id: Uuid) -> Option<String> {
+pub(super) fn member_name(ctx: BoardCtx, id: Uuid) -> Option<String> {
     let board = ctx.board.read();
     board.members.iter().find(|member| member.id == id).map(|member| member.display_name().to_owned())
 }

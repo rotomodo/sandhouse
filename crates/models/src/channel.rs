@@ -7,7 +7,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::safety::check_text;
+use crate::{safety::check_text, space::clean_emoji};
 use uuid::Uuid;
 
 use super::{post::check_len, user::PublicUser};
@@ -133,6 +133,9 @@ pub struct ChannelMessage {
     /// What was sent with it, in the order it was attached.
     #[serde(default)]
     pub files: Vec<ChannelFile>,
+    /// Its emoji reactions, in the order they were first given.
+    #[serde(default)]
+    pub reactions: Vec<Reaction>,
 }
 
 impl ChannelMessage {
@@ -154,6 +157,89 @@ impl ChannelMessage {
             return Ok(());
         }
         Self::validate_body(body)
+    }
+}
+
+impl ChannelMessage {
+    /// Whether `emoji` can go on the message: it's on it already, or there's
+    /// room for another (`Reaction::MAX_PER_MESSAGE`).
+    pub fn check_reaction(&self, emoji: &str) -> Result<(), String> {
+        let there = self.reactions.iter().any(|reaction| reaction.emoji == emoji);
+        if there || self.reactions.len() < Reaction::MAX_PER_MESSAGE { Ok(()) } else { Err(Reaction::too_many()) }
+    }
+
+    /// Puts `user`'s `emoji` on the message (`on`), or takes it off: what
+    /// the browser shows straight away, before the server has it. An emoji
+    /// nobody's left on goes.
+    pub fn set_reaction(&mut self, emoji: &str, user: Uuid, on: bool) {
+        let at = self.reactions.iter().position(|reaction| reaction.emoji == emoji);
+        match (at, on) {
+            (Some(at), true) => {
+                let users = &mut self.reactions[at].users;
+                if !users.contains(&user) {
+                    users.push(user);
+                }
+            }
+            (None, true) => self.reactions.push(Reaction { emoji: emoji.to_owned(), users: vec![user] }),
+            (Some(at), false) => {
+                self.reactions[at].users.retain(|seen| *seen != user);
+                if self.reactions[at].users.is_empty() {
+                    self.reactions.remove(at);
+                }
+            }
+            (None, false) => {}
+        }
+    }
+}
+
+/// One emoji on a message, and who put it there, in the order they did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reaction {
+    pub emoji: String,
+    pub users: Vec<Uuid>,
+}
+
+impl Reaction {
+    /// The most different emoji one message can have, as in Discord.
+    pub const MAX_PER_MESSAGE: usize = 20;
+
+    /// Why a new emoji can't go on a message that has
+    /// `MAX_PER_MESSAGE` already.
+    pub fn too_many() -> String {
+        format!("a message can have at most {} different reactions", Self::MAX_PER_MESSAGE)
+    }
+
+    /// The emoji, trimmed, or why it won't do: one emoji, as a space's icon
+    /// is (`clean_emoji`).
+    pub fn clean(emoji: &str) -> Result<String, String> {
+        clean_emoji(emoji)
+    }
+
+    /// Who reacted, for its tooltip: "Ana, Ben and you", "Ana and 4
+    /// others". `name_of` names the others; one it can't is "someone who
+    /// left".
+    pub fn who(&self, me: Option<Uuid>, name_of: impl Fn(Uuid) -> Option<String>) -> String {
+        const NAMED: usize = 3;
+        let mine = me.is_some_and(|me| self.users.contains(&me));
+        let others: Vec<String> = self
+            .users
+            .iter()
+            .filter(|id| Some(**id) != me)
+            .map(|id| name_of(*id).unwrap_or_else(|| "someone who left".to_owned()))
+            .collect();
+        let mut names: Vec<String> = others.iter().take(NAMED).cloned().collect();
+        if mine {
+            names.push("you".to_owned());
+        }
+        let rest = others.len().saturating_sub(NAMED);
+        if rest > 0 {
+            names.push(if rest == 1 { "1 other".to_owned() } else { format!("{rest} others") });
+        }
+        match names.split_last() {
+            None => String::new(),
+            Some((last, [])) => last.clone(),
+            Some((last, first)) => format!("{} and {last}", first.join(", ")),
+        }
     }
 }
 
@@ -286,6 +372,49 @@ mod tests {
         assert!(ChannelMessage::validate("", 1).is_ok());
         assert!(ChannelMessage::validate("", ChannelMessage::MAX_FILES + 1).is_err());
         assert!(ChannelMessage::validate(&"x".repeat(ChannelMessage::MAX_BODY + 1), 1).is_err());
+    }
+
+    #[test]
+    fn reactions_go_on_and_come_off() {
+        let (ana, ben) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let mut message = ChannelMessage {
+            id: Uuid::nil(),
+            channel_id: Uuid::nil(),
+            author: PublicUser { id: ana, username: None, avatar_url: None },
+            body: "hi".to_owned(),
+            created_at: DateTime::from_timestamp(0, 0).unwrap(),
+            files: Vec::new(),
+            reactions: Vec::new(),
+        };
+        message.set_reaction("👍", ana, true);
+        message.set_reaction("👍", ana, true);
+        message.set_reaction("🎉", ben, true);
+        message.set_reaction("👍", ben, true);
+        assert_eq!(
+            message.reactions,
+            [
+                Reaction { emoji: "👍".to_owned(), users: vec![ana, ben] },
+                Reaction { emoji: "🎉".to_owned(), users: vec![ben] },
+            ]
+        );
+        message.set_reaction("🎉", ben, false);
+        message.set_reaction("👍", ana, false);
+        message.set_reaction("😀", ana, false);
+        assert_eq!(message.reactions, [Reaction { emoji: "👍".to_owned(), users: vec![ben] }]);
+    }
+
+    #[test]
+    fn reactions_say_who_gave_them() {
+        let id = Uuid::from_u128;
+        let names = ["Ana", "Ben", "Chi", "Dee", "Eve"];
+        let name = |user: Uuid| names.get(user.as_u128() as usize - 1).map(|n| (*n).to_owned());
+        let of = |users: &[u128]| Reaction { emoji: "👍".to_owned(), users: users.iter().map(|u| id(*u)).collect() };
+        assert_eq!(of(&[1]).who(Some(id(9)), name), "Ana");
+        assert_eq!(of(&[9]).who(Some(id(9)), name), "you");
+        assert_eq!(of(&[1, 9, 2]).who(Some(id(9)), name), "Ana, Ben and you");
+        assert_eq!(of(&[1, 2, 3, 4]).who(None, name), "Ana, Ben, Chi and 1 other");
+        assert_eq!(of(&[1, 2, 3, 4, 5, 9]).who(Some(id(9)), name), "Ana, Ben, Chi, you and 2 others");
+        assert_eq!(of(&[7]).who(None, name), "someone who left");
     }
 
     #[test]

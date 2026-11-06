@@ -30,13 +30,18 @@ pub fn PageIcon(emoji: Option<String>, #[props(default = 16)] size: u32) -> Elem
 }
 
 /// Every emoji to choose from: searched by name or shortcode, or by
-/// group on tabs (the first, before any is picked, suggests some for icons),
-/// and, if `current` is an emoji, a button saying `reset` that goes back to
-/// the usual icon. An emoji pasted into the search is offered too, so any
-/// emoji works, even one too new for the list. `onpick` hears the one
-/// chosen, or `None` for the usual icon.
+/// group on tabs (the first, before any is picked, is `suggested`: some for
+/// icons, unless the caller has others), and, if `current` is an emoji, a
+/// button saying `reset` that goes back to the usual icon. An emoji pasted
+/// into the search is offered too, so any emoji works, even one too new for
+/// the list. `onpick` hears the one chosen, or `None` for the usual icon.
 #[component]
-pub fn EmojiPicker(current: Option<String>, reset: String, onpick: EventHandler<Option<String>>) -> Element {
+pub fn EmojiPicker(
+    current: Option<String>,
+    reset: String,
+    onpick: EventHandler<Option<String>>,
+    #[props(default = EMOJI_CHOICES)] suggested: &'static [&'static str],
+) -> Element {
     let mut query = use_signal(String::new);
     // None: the suggestions; Some(i): GROUPS[i].
     let mut tab = use_signal(|| None::<usize>);
@@ -62,7 +67,7 @@ pub fn EmojiPicker(current: Option<String>, reset: String, onpick: EventHandler<
         found
     } else {
         match tab() {
-            None => EMOJI_CHOICES
+            None => suggested
                 .iter()
                 .map(|e| (e.to_string(), emojis::get(e).map(|found| found.name().to_owned()).unwrap_or_default()))
                 .collect(),

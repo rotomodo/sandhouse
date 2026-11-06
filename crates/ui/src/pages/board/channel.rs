@@ -14,6 +14,12 @@
 //! each on its own, and the message takes the ones that made it. Pictures
 //! show in the message; other files are links to download.
 //!
+//! Reactions, as in Slack and Discord: hovering a message (tapping it, on a
+//! touch screen) shows a bar with a few emoji to react with in one click and
+//! a picker for the rest; under the message, each emoji says how many gave
+//! it, and clicking one adds yours or takes it back. They show at once, and
+//! go back if the server says no.
+//!
 //! Also home to what the voice channel page (`voice.rs`) shares with it: the
 //! header with the channel's ⋯ menu, and the page for a channel that isn't
 //! there.
@@ -27,21 +33,22 @@ use uuid::Uuid;
 
 use super::{
     PaneHeader,
-    channel_dialog::channel_title,
+    channel_dialog::{channel_title, member_name},
     channel_menu::{self, ChannelMenu},
     use_board,
 };
 use api::{self, channels::PAGE_SIZE};
 use models::{
-    channel::{Channel, ChannelFile, ChannelKind, ChannelMessage},
+    channel::{Channel, ChannelFile, ChannelKind, ChannelMessage, Reaction},
     gateway::Topic,
 };
 use crate::{
     Route,
     cache::{Key as CacheKey, use_cache, use_cached},
     components::{
-        Avatar, ErrorLine, LoadError, Loading, Mutation,
+        Avatar, EmojiPicker, ErrorLine, LoadError, Loading, Mutation, PopoverDialog, capitalized,
         icon::{self, Icon},
+        popover,
     },
     error_text,
     gateway::use_topic,
@@ -59,6 +66,18 @@ const RUN_GAP: TimeDelta = TimeDelta::minutes(7);
 
 /// The most room a picture takes in a message, in pixels: wide, tall.
 const IMAGE_BOX: (f64, f64) = (360.0, 280.0);
+
+/// What a message's bar offers to react with in one click.
+const QUICK_REACTIONS: &[&str] = &["👍", "❤️", "😂"];
+
+/// What the reaction picker suggests before you search.
+const REACTION_CHOICES: &[&str] = &[
+    "👍", "❤️", "😂", "🎉", "😮", "😢", "🙏", "👀", "✅", "🔥", "💯", "🚀", "👏", "🙌", "🤔", "😍",
+    "😅", "🥳", "😎", "💪", "👌", "🤝", "💡", "⭐", "👎", "❌", "⚠️", "🎯", "☕", "🍕", "🤯", "😴",
+];
+
+/// The reaction picker: one for the channel, for whichever message opened it.
+const REACTION_PICKER: &str = "ch-react";
 
 /// A paper plane: send.
 const SEND: &[&str] = &["M16.5 3.5 3.5 8.5l5.5 2.5 2.5 5.5Z", "M16.5 3.5 9 11"];
@@ -187,6 +206,10 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
     // Messages deleted here, so a check for new ones that set off before
     // the delete can't bring one back.
     let mut gone = use_signal(Vec::<Uuid>::new);
+    // The message the reaction picker is open for.
+    let mut picking = use_signal(|| None::<Uuid>);
+    // The message last tapped, whose bar a touch screen shows.
+    let mut active = use_signal(|| None::<Uuid>);
 
     // Down to the newest message on open and when you send one; someone
     // else's only if you're already at the end. Older ones added above keep
@@ -362,6 +385,44 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
         });
     };
 
+    // Shown straight away; put back if the server says no.
+    let mut set_reaction = move |message: Uuid, emoji: &str, on: bool| {
+        if let Some(found) = messages.write().iter_mut().find(|seen| seen.id == message) {
+            found.set_reaction(emoji, me, on);
+        }
+    };
+    let mut react = move |(message, emoji, on): (Uuid, String, bool)| {
+        if on {
+            let room = messages.peek().iter().find(|seen| seen.id == message).map(|seen| seen.check_reaction(&emoji));
+            if let Some(Err(err)) = room {
+                error.set(Some(capitalized(&err)));
+                return;
+            }
+        }
+        set_reaction(message, &emoji, on);
+        spawn(async move {
+            let done = if on {
+                api::channels::add_channel_reaction(board, id, message, emoji.clone()).await
+            } else {
+                api::channels::remove_channel_reaction(board, id, message, emoji.clone()).await
+            };
+            if let Err(err) = done {
+                set_reaction(message, &emoji, !on);
+                error.set(Some(capitalized(&error_text(&err))));
+            }
+        });
+    };
+    // The picker adds one you haven't given and takes back one you have,
+    // as clicking it under the message would.
+    let picked = move |emoji: Option<String>| {
+        popover::hide(REACTION_PICKER);
+        let (Some(emoji), Some(message)) = (emoji, picking.take()) else {
+            return;
+        };
+        let mine = messages.peek().iter().find(|seen| seen.id == message).is_some_and(|seen| reacted(seen, &emoji, me));
+        react((message, emoji, !mine));
+    };
+
     let deleted = move |message: Uuid| {
         gone.write().push(message);
         messages.write().retain(|seen| seen.id != message);
@@ -414,10 +475,14 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
                             head: starts_run(i.checked_sub(1).map(|prev| &shown[prev]), message, offset),
                             day: starts_day(i.checked_sub(1).map(|prev| &shown[prev]), message, offset)
                                 .then(|| day_label(message.created_at.with_timezone(&offset).date_naive(), today)),
-                            mine: message.author.id == me,
+                            me,
                             offset,
+                            active: active() == Some(message.id),
                             ondelete: deleted,
                             onerror: failed,
+                            onreact: react,
+                            onpick: move |message| picking.set(Some(message)),
+                            onselect: move |message| active.set(Some(message)),
                         }
                     }
                 }
@@ -497,22 +562,41 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
                     }
                 }
             }
+            PopoverDialog { id: REACTION_PICKER, class: "space-dialog", title: "Add a reaction",
+                div { class: "form space-form",
+                    EmojiPicker { current: None, reset: String::new(), suggested: REACTION_CHOICES, onpick: picked }
+                }
+            }
         }
     }
 }
 
+/// Whether `user` gave `emoji` to `message`.
+fn reacted(message: &ChannelMessage, emoji: &str, user: Uuid) -> bool {
+    message.reactions.iter().any(|reaction| reaction.emoji == emoji && reaction.users.contains(&user))
+}
+
 /// One message, with a line above it when it's the first of a day. The
-/// first of a run (`head`) shows who wrote it; the rest are compact.
+/// first of a run (`head`) shows who wrote it; the rest are compact. Its bar
+/// (reactions, and delete for your own) shows on hover, or while it's
+/// `active` on a touch screen, where tapping it is `onselect`. `onreact`
+/// hears an emoji to add (`true`) or take back; `onpick`, that the picker
+/// was opened for it.
 #[component]
 fn MessageRow(
     message: ChannelMessage,
     head: bool,
     day: Option<String>,
-    mine: bool,
+    me: Uuid,
     offset: FixedOffset,
+    active: bool,
     ondelete: EventHandler<Uuid>,
     onerror: EventHandler<String>,
+    onreact: EventHandler<(Uuid, String, bool)>,
+    onpick: EventHandler<Uuid>,
+    onselect: EventHandler<Uuid>,
 ) -> Element {
+    let ctx = use_board();
     let mut deleting = use_signal(|| false);
     let at = message.created_at.with_timezone(&offset);
     let time = at.format("%H:%M").to_string();
@@ -520,7 +604,8 @@ fn MessageRow(
     let stamp = message.created_at.to_rfc3339();
     let author = message.author.clone();
     let name = author.display_name().to_owned();
-    let (board, channel, id) = (use_board().id(), message.channel_id, message.id);
+    let mine = author.id == me;
+    let (board, channel, id) = (ctx.id(), message.channel_id, message.id);
 
     let delete = move |_| {
         deleting.set(true);
@@ -535,13 +620,42 @@ fn MessageRow(
         });
     };
 
+    let class = match (head, active) {
+        (true, true) => "ch-msg ch-msg-head ch-msg-on",
+        (true, false) => "ch-msg ch-msg-head",
+        (false, true) => "ch-msg ch-msg-on",
+        (false, false) => "ch-msg",
+    };
+    let content = rsx! {
+        if !message.body.is_empty() {
+            p { class: "ch-msg-body", "{message.body}" }
+        }
+        MessageFiles { files: message.files.clone() }
+        if !message.reactions.is_empty() {
+            div { class: "ch-reactions",
+                for reaction in message.reactions.clone() {
+                    ReactionChip { key: "{reaction.emoji}", reaction, me, message: id, onreact }
+                }
+                button {
+                    class: "ch-reaction ch-reaction-add",
+                    r#type: "button",
+                    title: "Add a reaction",
+                    "aria-label": "Add a reaction",
+                    "popovertarget": REACTION_PICKER,
+                    onclick: move |_| onpick.call(id),
+                    Icon { paths: icon::SMILE, size: 16 }
+                }
+            }
+        }
+    };
+
     rsx! {
         if let Some(day) = day {
             div { class: "ch-day", role: "separator", "aria-label": "{day}",
                 span { "{day}" }
             }
         }
-        div { class: if head { "ch-msg ch-msg-head" } else { "ch-msg" },
+        div { class, onclick: move |_| onselect.call(id),
             if head {
                 // The name is the link for keyboards and screen readers.
                 Link { class: "ch-msg-avatar", to: Route::Profile { handle: author.handle() }, tabindex: "-1", "aria-hidden": "true",
@@ -552,31 +666,72 @@ fn MessageRow(
                         Link { class: "ch-msg-name", to: Route::Profile { handle: author.handle() }, "{name}" }
                         time { class: "ch-msg-time", datetime: "{stamp}", title: "{full}", "{time}" }
                     }
-                    if !message.body.is_empty() {
-                        p { class: "ch-msg-body", "{message.body}" }
-                    }
-                    MessageFiles { files: message.files.clone() }
+                    {content}
                 }
             } else {
                 time { class: "ch-msg-gutter", datetime: "{stamp}", title: "{full}", "{time}" }
-                div { class: "ch-msg-main",
-                    if !message.body.is_empty() {
-                        p { class: "ch-msg-body", "{message.body}" }
+                div { class: "ch-msg-main", {content} }
+            }
+            div { class: "ch-msg-tools", role: "toolbar", "aria-label": "Message actions",
+                for emoji in QUICK_REACTIONS {
+                    button {
+                        key: "{emoji}",
+                        class: "ch-tool ch-tool-emoji",
+                        r#type: "button",
+                        title: "React with {emoji}",
+                        "aria-label": "React with {emoji}",
+                        "aria-pressed": reacted(&message, emoji, me),
+                        onclick: {
+                            let on = !reacted(&message, emoji, me);
+                            move |_| onreact.call((id, (*emoji).to_owned(), on))
+                        },
+                        "{emoji}"
                     }
-                    MessageFiles { files: message.files.clone() }
                 }
-            }
-            if mine {
                 button {
-                    class: "ch-msg-delete",
+                    class: "ch-tool",
                     r#type: "button",
-                    title: "Delete message",
-                    "aria-label": "Delete message",
-                    disabled: deleting(),
-                    onclick: delete,
-                    Icon { paths: icon::TRASH, size: 16 }
+                    title: "Add a reaction",
+                    "aria-label": "Add a reaction",
+                    "popovertarget": REACTION_PICKER,
+                    onclick: move |_| onpick.call(id),
+                    Icon { paths: icon::SMILE, size: 18 }
+                }
+                if mine {
+                    button {
+                        class: "ch-tool ch-tool-delete",
+                        r#type: "button",
+                        title: "Delete message",
+                        "aria-label": "Delete message",
+                        disabled: deleting(),
+                        onclick: delete,
+                        Icon { paths: icon::TRASH, size: 16 }
+                    }
                 }
             }
+        }
+    }
+}
+
+/// One emoji under a message: how many gave it, who (on hover), and whether
+/// you did; clicking it adds yours or takes it back.
+#[component]
+fn ReactionChip(reaction: Reaction, me: Uuid, message: Uuid, onreact: EventHandler<(Uuid, String, bool)>) -> Element {
+    let ctx = use_board();
+    let mine = reaction.users.contains(&me);
+    let who = reaction.who(Some(me), |id| member_name(ctx, id));
+    let count = reaction.users.len();
+    let emoji = reaction.emoji.clone();
+    rsx! {
+        button {
+            class: if mine { "ch-reaction ch-reaction-mine" } else { "ch-reaction" },
+            r#type: "button",
+            title: "{who} reacted with {emoji}",
+            "aria-label": "{emoji}, {count}: {who}",
+            "aria-pressed": mine,
+            onclick: move |_| onreact.call((message, emoji.clone(), !mine)),
+            span { class: "ch-reaction-emoji", "{reaction.emoji}" }
+            span { class: "ch-reaction-count", "{count}" }
         }
     }
 }
@@ -670,16 +825,6 @@ fn AttachedChip(item: Attached, onremove: EventHandler<u64>) -> Element {
                 Icon { paths: icon::CLOSE, size: 14 }
             }
         }
-    }
-}
-
-/// Errors read as lowercase phrases; on their own, they start with a
-/// capital.
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
     }
 }
 
@@ -781,8 +926,9 @@ fn day_label(day: NaiveDate, today: NaiveDate) -> String {
 }
 
 /// Folds the newest page (`latest`, newest first, as the server sends it)
-/// into what's shown (oldest first): adds what's new, and drops what was
-/// deleted from the span the page covers. `None` if nothing changed.
+/// into what's shown (oldest first): adds what's new, takes the page's
+/// version of what changed (its reactions), and drops what was deleted from
+/// the span the page covers. `None` if nothing changed.
 fn merge_latest(shown: &[ChannelMessage], latest: Vec<ChannelMessage>) -> Option<Vec<ChannelMessage>> {
     let (Some(newest), Some(oldest)) = (latest.first(), latest.last()) else {
         return None;
@@ -796,12 +942,18 @@ fn merge_latest(shown: &[ChannelMessage], latest: Vec<ChannelMessage>) -> Option
     let gone =
         |message: &ChannelMessage| (whole || message.created_at > from) && message.created_at <= to && !in_latest(message);
 
+    let fresh_of = |message: &ChannelMessage| latest.iter().find(|fresh| fresh.id == message.id);
     let new: Vec<&ChannelMessage> =
         latest.iter().filter(|fresh| !shown.iter().any(|seen| seen.id == fresh.id)).collect();
-    if new.is_empty() && !shown.iter().any(gone) {
+    let changed = shown.iter().any(|seen| fresh_of(seen).is_some_and(|fresh| fresh != seen));
+    if new.is_empty() && !changed && !shown.iter().any(gone) {
         return None;
     }
-    let mut merged: Vec<ChannelMessage> = shown.iter().filter(|message| !gone(message)).cloned().collect();
+    let mut merged: Vec<ChannelMessage> = shown
+        .iter()
+        .filter(|message| !gone(message))
+        .map(|message| fresh_of(message).unwrap_or(message).clone())
+        .collect();
     merged.extend(new.into_iter().cloned());
     merged.sort_by_key(|message| message.created_at);
     Some(merged)
@@ -821,6 +973,7 @@ mod tests {
             body: String::new(),
             created_at: DateTime::from_timestamp(1_760_000_000 + minute * 60, 0).unwrap(),
             files: Vec::new(),
+            reactions: Vec::new(),
         }
     }
 
@@ -866,6 +1019,16 @@ mod tests {
         assert_eq!(ids(&merge_latest(&shown, latest).unwrap()), [1, 3, 4]);
         let same = vec![message(3, 2, 2), message(2, 1, 1), message(1, 1, 0)];
         assert!(merge_latest(&shown, same).is_none());
+    }
+
+    #[test]
+    fn merging_takes_new_reactions() {
+        let shown = vec![message(1, 1, 0), message(2, 1, 1)];
+        let mut liked = message(2, 1, 1);
+        liked.set_reaction("👍", Uuid::from_u128(3), true);
+        let merged = merge_latest(&shown, vec![liked.clone(), message(1, 1, 0)]).unwrap();
+        assert_eq!(merged[1], liked);
+        assert!(merge_latest(&merged, vec![liked, message(1, 1, 0)]).is_none());
     }
 
     #[test]

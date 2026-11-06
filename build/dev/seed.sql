@@ -366,6 +366,18 @@ FROM (VALUES
 JOIN board_channels c ON c.board_id = v.board_id AND c.name = v.channel
 ON CONFLICT DO NOTHING;
 
+-- A few reactions, as in Slack and Discord.
+INSERT INTO channel_reactions (message_id, user_id, emoji)
+SELECT v.message_id, v.user_id, v.emoji
+FROM (VALUES
+    ('5eed0008-0000-4000-8000-000000000001'::uuid, '5eed0000-0000-4000-8000-000000000003'::uuid, '👋'),
+    ('5eed0008-0000-4000-8000-000000000002'::uuid, '5eed0000-0000-4000-8000-000000000001'::uuid, '🎉'),
+    ('5eed0008-0000-4000-8000-000000000004'::uuid, '5eed0000-0000-4000-8000-000000000003'::uuid, '👍'),
+    ('5eed0008-0000-4000-8000-000000000005'::uuid, '5eed0000-0000-4000-8000-000000000003'::uuid, '🤯')
+) AS v (message_id, user_id, emoji)
+WHERE EXISTS (SELECT 1 FROM channel_messages m WHERE m.id = v.message_id)
+ON CONFLICT DO NOTHING;
+
 -- Project spaces in maya's and jonah's boards: a todo board and pages in
 -- each, and on maya's a public wiki. The invoicing board has none, to show
 -- a board that's just started. The migration that added spaces gave a

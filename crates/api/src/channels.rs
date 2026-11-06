@@ -34,6 +34,7 @@ use crate::boards::{ensure_can, ensure_member};
 #[cfg(feature = "server")]
 use models::{
     board::Permission,
+    channel::Reaction,
     voice::{CALL_TIMEOUT_SECS, MAX_IN_CALL, MAX_SIGNAL_BYTES},
 };
 #[cfg(feature = "server")]
@@ -298,6 +299,32 @@ pub async fn discard_channel_file(board: Uuid, channel: Uuid, file: Uuid) -> Res
 pub async fn delete_channel_message(board: Uuid, channel: Uuid, message: Uuid) -> Result<(), HttpError> {
     ensure_text_channel(&state, board, channel, user.0.id).await?;
     db::channels::delete_message(&state.db, channel, message, user.0.id).await.found_or("no such message of yours")
+}
+
+/// Reacts to a message with `emoji` (one emoji: `Reaction::clean`), or
+/// again with one it has already: up to `Reaction::MAX_PER_MESSAGE`
+/// different ones a message. Reacting twice is once.
+#[post("/api/boards/{board}/channels/{channel}/messages/{message}/reactions", user: BoardUser, state: Extension<AppState>)]
+pub async fn add_channel_reaction(board: Uuid, channel: Uuid, message: Uuid, emoji: String) -> Result<(), HttpError> {
+    user.require_verified()?;
+    let emoji = Reaction::clean(&emoji).map_err(bad_request)?;
+    ensure_text_channel(&state, board, channel, user.0.id).await?;
+    db::channels::react(&state.db, channel, message, user.0.id, &emoji)
+        .await
+        .found_or("no such message")?
+        .or_bad_request(Reaction::too_many())
+}
+
+/// Takes your `emoji` reaction off a message, if it's on it.
+#[post("/api/boards/{board}/channels/{channel}/messages/{message}/reactions/remove", user: BoardUser, state: Extension<AppState>)]
+pub async fn remove_channel_reaction(
+    board: Uuid,
+    channel: Uuid,
+    message: Uuid,
+    emoji: String,
+) -> Result<(), HttpError> {
+    ensure_text_channel(&state, board, channel, user.0.id).await?;
+    db::channels::unreact(&state.db, channel, message, user.0.id, emoji.trim()).await.or_internal()
 }
 
 /// Puts you in a voice channel, and out of any other you're in.

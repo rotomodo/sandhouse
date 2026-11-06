@@ -4,11 +4,13 @@
 //! on it (`visible`); these only make sure a channel belongs to the board
 //! it's asked about.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
 use models::{
-    channel::{Channel, ChannelKind, ChannelMessage, VOICE_TIMEOUT_SECS, VoiceMember},
+    channel::{Channel, ChannelKind, ChannelMessage, Reaction, VOICE_TIMEOUT_SECS, VoiceMember},
     user::PublicUser,
     voice::MAX_IN_CALL,
 };
@@ -329,6 +331,7 @@ pub async fn messages(
     .await?;
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let mut files = super::channel_files::of_messages(db, &ids).await?;
+    let mut reactions = reactions_of(db, &ids).await?;
     Ok(rows
         .into_iter()
         .map(|row| ChannelMessage {
@@ -338,6 +341,7 @@ pub async fn messages(
             body: row.body,
             created_at: row.created_at,
             files: files.remove(&row.id).unwrap_or_default(),
+            reactions: reactions.remove(&row.id).unwrap_or_default(),
         })
         .collect())
 }
@@ -381,6 +385,7 @@ pub async fn send(
         body: row.body,
         created_at: row.created_at,
         files: sent.remove(&row.id).unwrap_or_default(),
+        reactions: Vec::new(),
     }))
 }
 
@@ -395,6 +400,77 @@ pub async fn delete_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid) 
     )
     .one(db)
     .await
+}
+
+/// The reactions on each of `messages`, each message's in the order its
+/// emoji were first given, each emoji's people in the order they gave it.
+async fn reactions_of(db: &PgPool, messages: &[Uuid]) -> sqlx::Result<HashMap<Uuid, Vec<Reaction>>> {
+    if messages.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = sqlx::query!(
+        r#"SELECT message_id, emoji, array_agg(user_id ORDER BY created_at, user_id) AS "users!"
+           FROM channel_reactions WHERE message_id = ANY($1)
+           GROUP BY message_id, emoji
+           ORDER BY message_id, min(created_at), emoji"#,
+        messages,
+    )
+    .fetch_all(db)
+    .await?;
+    let mut found: HashMap<Uuid, Vec<Reaction>> = HashMap::new();
+    for row in rows {
+        found.entry(row.message_id).or_default().push(Reaction { emoji: row.emoji, users: row.users });
+    }
+    Ok(found)
+}
+
+/// Puts `user`'s `emoji` (already cleaned) on a message in `channel`.
+/// `None` if there's no such message there; `Some(false)`, and nothing
+/// changes, if it's a new emoji on a message that has
+/// `Reaction::MAX_PER_MESSAGE` already. Reacting twice is once.
+pub async fn react(db: &PgPool, channel: Uuid, message: Uuid, user: Uuid, emoji: &str) -> sqlx::Result<Option<bool>> {
+    // The outer SELECT sees the table as it was before the INSERT: `had`
+    // is a reaction that was already there.
+    let row = sqlx::query!(
+        r#"WITH m AS (SELECT id FROM channel_messages WHERE id = $2 AND channel_id = $1),
+           added AS (
+               INSERT INTO channel_reactions (message_id, user_id, emoji)
+               SELECT m.id, $3, $4 FROM m
+               WHERE EXISTS (SELECT 1 FROM channel_reactions r WHERE r.message_id = m.id AND r.emoji = $4)
+                  OR (SELECT count(DISTINCT r.emoji) FROM channel_reactions r WHERE r.message_id = m.id) < $5
+               ON CONFLICT DO NOTHING
+               RETURNING 1
+           )
+           SELECT EXISTS (SELECT 1 FROM m) AS "found!",
+                  EXISTS (SELECT 1 FROM added) AS "added!",
+                  EXISTS (
+                      SELECT 1 FROM channel_reactions r JOIN m ON m.id = r.message_id
+                      WHERE r.user_id = $3 AND r.emoji = $4
+                  ) AS "had!""#,
+        channel,
+        message,
+        user,
+        emoji,
+        Reaction::MAX_PER_MESSAGE as i64,
+    )
+    .fetch_one(db)
+    .await?;
+    Ok(row.found.then_some(row.added || row.had))
+}
+
+/// Takes `user`'s `emoji` off a message in `channel`, if it's on it.
+pub async fn unreact(db: &PgPool, channel: Uuid, message: Uuid, user: Uuid, emoji: &str) -> sqlx::Result<()> {
+    sqlx::query!(
+        "DELETE FROM channel_reactions r USING channel_messages m
+         WHERE r.message_id = $2 AND r.user_id = $3 AND r.emoji = $4 AND m.id = r.message_id AND m.channel_id = $1",
+        channel,
+        message,
+        user,
+        emoji,
+    )
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Everyone in one of the board's voice channels who's checked in lately,

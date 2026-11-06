@@ -10,7 +10,7 @@
 
 /* ---- A text channel ---- */
 .ch { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.ch-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 8px 0 12px; }
+.ch-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 8px 0 16px; }
 /* Few messages sit at the bottom, by the box, as in Discord. */
 .ch-list { margin-top: auto; display: flex; flex-direction: column; }
 .ch-older { align-self: center; margin: 8px 0 12px; }
@@ -63,34 +63,74 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.ch-msg-delete {
+/* Its bar, on hover: a few reactions, the picker, and delete for your own.
+   Over the top right corner, as in Discord. */
+.ch-msg-tools {
   position: absolute;
-  top: -12px;
+  top: -16px;
   right: 16px;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
-  color: var(--muted);
   box-shadow: var(--shadow-raised);
-  cursor: pointer;
   opacity: 0;
   pointer-events: none;
 }
-.ch-msg-head .ch-msg-delete { top: -10px; }
-.ch-msg:hover .ch-msg-delete, .ch-msg:focus-within .ch-msg-delete { opacity: 1; pointer-events: auto; }
-.ch-msg-delete:hover { color: var(--down); border-color: var(--down); }
-.ch-msg-delete:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.ch-msg-delete:disabled { opacity: 0.5; cursor: default; }
+.ch-msg-head .ch-msg-tools { top: -14px; }
+.ch-msg:hover .ch-msg-tools, .ch-msg:focus-within .ch-msg-tools { opacity: 1; pointer-events: auto; }
 /* Not over a day's line. */
-.ch-day + .ch-msg .ch-msg-delete { top: 2px; }
+.ch-day + .ch-msg .ch-msg-tools { top: 2px; }
+.ch-tool {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ch-tool:hover:not(:disabled) { background: var(--layer-hover); color: var(--text); }
+.ch-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ch-tool:disabled { opacity: 0.5; cursor: default; }
+.ch-tool-emoji { font-size: 17px; line-height: 1; }
+.ch-tool-emoji[aria-pressed="true"] { background: var(--accent-soft); }
+.ch-tool-delete:hover:not(:disabled) { color: var(--down); }
+
+/* Reactions under a message: each emoji with its count; yours outlined. */
+.ch-reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 2px; }
+.ch-reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: var(--layer-hover);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ch-reaction:hover { border-color: var(--border-strong); }
+.ch-reaction:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ch-reaction-mine { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.ch-reaction-mine:hover { border-color: var(--accent); }
+.ch-reaction-emoji { font-size: 15px; line-height: 1; }
+.ch-reaction-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+/* "Add a reaction" at the end of the row, once the message is hovered. */
+.ch-reaction-add { padding: 0 6px; color: var(--muted); opacity: 0; }
+.ch-msg:hover .ch-reaction-add, .ch-reaction-add:focus-visible { opacity: 1; }
 
 /* The box along the bottom. */
-.ch-composer { flex: none; padding: 0 20px 16px; background: var(--bg); }
+.ch-composer { flex: none; padding: 0 20px 20px; background: var(--bg); }
 .ch-error { margin: 0 0 8px; font-size: 13px; padding: 8px 12px; }
 .ch-box {
   display: flex;
@@ -333,9 +373,14 @@
 .vc-screen-full:hover { background: var(--layer-hover); color: var(--text); }
 .vc-screen-full:focus-visible { outline: 2px solid var(--accent); }
 
-/* No hover on touch screens: your messages keep a quiet delete button. */
+/* No hover on touch screens: tapping a message shows its bar, and "Add a
+   reaction" stays in its row. */
 @media (hover: none) {
-  .ch-msg-delete { position: static; flex: none; align-self: center; opacity: 0.7; pointer-events: auto; border-color: transparent; background: transparent; box-shadow: none; }
+  .ch-msg:hover .ch-msg-tools { opacity: 0; pointer-events: none; }
+  .ch-msg.ch-msg-on .ch-msg-tools { opacity: 1; pointer-events: auto; }
+  .ch-msg-on { background: var(--layer); }
+  .ch-reaction-add { opacity: 1; }
+  .ch-tool { width: 36px; height: 34px; }
 }
 
 /* Phones: the page scrolls, so the box sticks above the bottom bar. */

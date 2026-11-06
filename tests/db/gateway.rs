@@ -51,6 +51,20 @@ async fn a_channel_message_reaches_the_channel_and_its_boards_nav(pool: PgPool) 
 }
 
 #[sqlx::test]
+async fn a_reaction_reaches_the_channel_but_not_its_boards_nav(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let message = channels::send(&pool, general, maya.id, "Level 3 is done", &[]).await.unwrap().unwrap();
+    let mut listener = listen(&pool).await;
+
+    assert_eq!(channels::react(&pool, general, message.id, maya.id, "🎉").await.unwrap(), Some(true));
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Channel(general)]));
+    channels::unreact(&pool, general, message.id, maya.id, "🎉").await.unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Channel(general)]));
+}
+
+#[sqlx::test]
 async fn a_direct_message_reaches_the_conversation_and_the_others_badges(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;

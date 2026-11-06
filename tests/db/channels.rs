@@ -2,7 +2,7 @@
 //! voice.
 
 use models::{
-    channel::{ChannelKind, VOICE_TIMEOUT_SECS},
+    channel::{ChannelKind, Reaction, VOICE_TIMEOUT_SECS},
     voice::MAX_IN_CALL,
 };
 use backend::db::{boards, channels};
@@ -54,6 +54,77 @@ async fn messages_page_back_newest_first_and_only_their_author_deletes_them(pool
     assert!(!channels::delete_message(&pool, general, first.id, jonah.id).await.unwrap());
     assert!(channels::delete_message(&pool, general, first.id, maya.id).await.unwrap());
     assert_eq!(channels::messages(&pool, general, None, 50).await.unwrap().len(), 1);
+}
+
+#[sqlx::test]
+async fn reactions_come_with_their_messages_in_the_order_given(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let message = channels::send(&pool, general, maya.id, "Level 3 is done", &[]).await.unwrap().unwrap();
+    assert!(message.reactions.is_empty());
+
+    assert_eq!(channels::react(&pool, general, message.id, jonah.id, "🎉").await.unwrap(), Some(true));
+    assert_eq!(channels::react(&pool, general, message.id, maya.id, "👍").await.unwrap(), Some(true));
+    assert_eq!(channels::react(&pool, general, message.id, maya.id, "🎉").await.unwrap(), Some(true));
+    // Twice is once.
+    assert_eq!(channels::react(&pool, general, message.id, maya.id, "🎉").await.unwrap(), Some(true));
+
+    let page = channels::messages(&pool, general, None, 50).await.unwrap();
+    assert_eq!(
+        page[0].reactions,
+        [
+            Reaction { emoji: "🎉".to_owned(), users: vec![jonah.id, maya.id] },
+            Reaction { emoji: "👍".to_owned(), users: vec![maya.id] },
+        ]
+    );
+
+    // Only your own come off.
+    channels::unreact(&pool, general, message.id, maya.id, "🎉").await.unwrap();
+    channels::unreact(&pool, general, message.id, jonah.id, "👍").await.unwrap();
+    let page = channels::messages(&pool, general, None, 50).await.unwrap();
+    assert_eq!(
+        page[0].reactions,
+        [
+            Reaction { emoji: "🎉".to_owned(), users: vec![jonah.id] },
+            Reaction { emoji: "👍".to_owned(), users: vec![maya.id] },
+        ]
+    );
+
+    // They go with the message.
+    assert!(channels::delete_message(&pool, general, message.id, maya.id).await.unwrap());
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM channel_reactions").fetch_one(&pool).await.unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test]
+async fn reactions_stay_in_their_channel_and_have_a_limit(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let general = channels::list(&pool, board).await.unwrap()[0].id;
+    let art = channels::create(&pool, board, ChannelKind::Text, "art").await.unwrap().id;
+    let message = channels::send(&pool, general, maya.id, "Level 3 is done", &[]).await.unwrap().unwrap();
+
+    // Asked about through another channel, there's no such message.
+    assert_eq!(channels::react(&pool, art, message.id, maya.id, "👍").await.unwrap(), None);
+    assert_eq!(channels::react(&pool, general, Uuid::new_v4(), maya.id, "👍").await.unwrap(), None);
+    channels::react(&pool, general, message.id, maya.id, "👍").await.unwrap();
+    channels::unreact(&pool, art, message.id, maya.id, "👍").await.unwrap();
+    assert_eq!(channels::messages(&pool, general, None, 50).await.unwrap()[0].reactions.len(), 1);
+
+    // Full: no new emoji, but more of one it has.
+    let emoji = ["😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃"];
+    let more = ["😉", "😊", "😇", "🥰", "😍", "🤩", "😘", "😗", "😚"];
+    for e in emoji.iter().chain(&more) {
+        assert_eq!(channels::react(&pool, general, message.id, maya.id, e).await.unwrap(), Some(true));
+    }
+    assert_eq!(emoji.len() + more.len() + 1, Reaction::MAX_PER_MESSAGE);
+    let jonah = user(&pool, "jonah").await;
+    assert_eq!(channels::react(&pool, general, message.id, jonah.id, "🚀").await.unwrap(), Some(false));
+    assert_eq!(channels::react(&pool, general, message.id, jonah.id, "👍").await.unwrap(), Some(true));
+    let page = channels::messages(&pool, general, None, 50).await.unwrap();
+    assert_eq!(page[0].reactions.len(), Reaction::MAX_PER_MESSAGE);
 }
 
 #[sqlx::test]

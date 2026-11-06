@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM channel_reactions r USING channel_messages m\n         WHERE r.message_id = $2 AND r.user_id = $3 AND r.emoji = $4 AND m.id = r.message_id AND m.channel_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ebd189d1c05af7577a01b168e2e054376ec4091ce6d6cb8a39413e9544a87bbc"
+}
