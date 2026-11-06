@@ -7,7 +7,9 @@
 use dioxus::{fullstack::FileStream, prelude::*};
 use uuid::Uuid;
 
-use models::study::{Card, CardInput, CardProgress, Deck, Quiz, QuizInput, QuizSummary, StudySpace, TrashedDeck};
+use models::study::{
+    Card, CardInput, CardProgress, Deck, DeckChoice, Quiz, QuizInput, QuizSummary, StudySpace, TrashedDeck, TrashedQuiz,
+};
 
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
@@ -204,10 +206,64 @@ pub async fn update_quiz(board: Uuid, quiz: Uuid, input: QuizInput) -> Result<Qu
     Ok(actions::study::update_quiz(&Actor::app(&state, &user), board, quiz, input).await?)
 }
 
-/// Deletes a quiz for good; scores on it stay.
+/// A quiz's new title.
+#[post("/api/boards/{board}/quizzes/{quiz}/rename", user: BoardUser, state: Extension<AppState>)]
+pub async fn rename_quiz(board: Uuid, quiz: Uuid, title: String) -> Result<(), HttpError> {
+    Ok(actions::study::rename_quiz(&Actor::app(&state, &user), board, quiz, &title).await?)
+}
+
+/// Copies a quiz to the end of another deck's quizzes, and returns the
+/// copy's id.
+#[post("/api/boards/{board}/quizzes/{quiz}/copy", user: BoardUser, state: Extension<AppState>)]
+pub async fn copy_quiz(board: Uuid, quiz: Uuid, to: Uuid) -> Result<Uuid, HttpError> {
+    Ok(actions::study::copy_quiz(&Actor::app(&state, &user), board, quiz, to).await?)
+}
+
+/// Moves a quiz to the trash.
+#[post("/api/boards/{board}/quizzes/{quiz}/trash", user: BoardUser, state: Extension<AppState>)]
+pub async fn trash_quiz(board: Uuid, quiz: Uuid) -> Result<(), HttpError> {
+    Ok(actions::study::trash_quiz(&Actor::app(&state, &user), board, quiz).await?)
+}
+
+#[post("/api/boards/{board}/quizzes/{quiz}/restore", user: BoardUser, state: Extension<AppState>)]
+pub async fn restore_quiz(board: Uuid, quiz: Uuid) -> Result<(), HttpError> {
+    Ok(actions::study::restore_quiz(&Actor::app(&state, &user), board, quiz).await?)
+}
+
+/// Deletes a quiz in the trash for good; scores on it stay.
 #[post("/api/boards/{board}/quizzes/{quiz}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_quiz(board: Uuid, quiz: Uuid) -> Result<(), HttpError> {
     Ok(actions::study::delete_quiz(&Actor::app(&state, &user), board, quiz).await?)
+}
+
+/// The quizzes in the board's trash (not those in it with their deck),
+/// most recently trashed first.
+#[get("/api/boards/{board}/quizzes-trash", user: BoardUser, state: Extension<AppState>)]
+pub async fn trashed_quizzes(board: Uuid) -> Result<Vec<TrashedQuiz>, HttpError> {
+    ensure_member(&state, board, user.0.id).await?;
+    db::study::trashed_quizzes(&state.db, board, user.0.id).await.or_internal()
+}
+
+/// A deck's new title, its description left as it is.
+#[post("/api/boards/{board}/decks/{deck}/rename", user: BoardUser, state: Extension<AppState>)]
+pub async fn rename_deck(board: Uuid, deck: Uuid, title: String) -> Result<(), HttpError> {
+    Ok(actions::study::rename_deck(&Actor::app(&state, &user), board, deck, &title).await?)
+}
+
+/// Copies every card of a deck to the end of another, and returns how
+/// many.
+#[post("/api/boards/{board}/decks/{deck}/copy-cards", user: BoardUser, state: Extension<AppState>)]
+pub async fn copy_cards(board: Uuid, deck: Uuid, to: Uuid) -> Result<i64, HttpError> {
+    Ok(actions::study::copy_cards(&Actor::app(&state, &user), board, deck, to).await?)
+}
+
+/// The board's decks you can see, but those in the trash, by space: what
+/// something can be copied into. Which you may change is up to your role
+/// in each space.
+#[get("/api/boards/{board}/deck-choices", user: BoardUser, state: Extension<AppState>)]
+pub async fn deck_choices(board: Uuid) -> Result<Vec<DeckChoice>, HttpError> {
+    ensure_member(&state, board, user.0.id).await?;
+    db::study::deck_choices(&state.db, board, user.0.id).await.or_internal()
 }
 
 /// Forgets your progress through a deck, so every card is new again.

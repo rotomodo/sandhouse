@@ -1,6 +1,6 @@
 //! Study spaces' flash card decks: listing and reading them, making them,
 //! and adding, changing and deleting cards; and decks' saved quizzes, to
-//! list, read, write, change and delete. Renaming decks and their trash
+//! list, read, write, change, trash and restore. Renaming decks and their trash
 //! are in `docs.rs`; study notes are pages.
 
 use serde::Deserialize;
@@ -169,14 +169,25 @@ Write questions that test understanding, with plausible wrong choices, and an ex
         },
     },
     Tool {
-        name: "delete_quiz",
-        run: handler!(delete_quiz),
-        title: "Delete a quiz",
-        description: "Deletes a saved quiz for good. Scores people got on it stay in the deck's progress.",
+        name: "trash_quiz",
+        run: handler!(trash_quiz),
+        title: "Move a quiz to the trash",
+        description: "Moves a saved quiz to the board's trash, where members can restore it (restore_quiz). Scores people got on it stay in the deck's progress.",
         writes: true,
-        destructive: true,
+        destructive: false,
         schema: || {
             object(json!({ "board_id": board_id(), "quiz_id": uuid("The quiz's id.") }), &["board_id", "quiz_id"])
+        },
+    },
+    Tool {
+        name: "restore_quiz",
+        run: handler!(restore_quiz),
+        title: "Restore a quiz from the trash",
+        description: "Takes a saved quiz out of the board's trash, back onto its deck.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(json!({ "board_id": board_id(), "quiz_id": uuid("The quiz's id, from list_trash.") }), &["board_id", "quiz_id"])
         },
     },
 ];
@@ -402,6 +413,7 @@ async fn get_quiz(ctx: &Ctx<'_>, args: QuizArgs) -> ToolResult {
         "id": quiz.id,
         "deck_id": quiz.deck_id,
         "title": quiz.title,
+        "in_trash": quiz.trashed_at.is_some(),
         "questions": quiz.questions.iter().map(|question| json!({
             "prompt": question.prompt,
             "has_drawing": question.prompt_diagram.is_some(),
@@ -465,7 +477,12 @@ async fn update_quiz(ctx: &Ctx<'_>, args: UpdateQuiz) -> ToolResult {
     get_quiz(ctx, QuizArgs { board_id: args.board_id, quiz_id: args.quiz_id }).await
 }
 
-async fn delete_quiz(ctx: &Ctx<'_>, args: QuizArgs) -> ToolResult {
-    actions::study::delete_quiz(&ctx.actor, args.board_id, args.quiz_id).await?;
-    Ok(json!({ "deleted": args.quiz_id }))
+async fn trash_quiz(ctx: &Ctx<'_>, args: QuizArgs) -> ToolResult {
+    actions::study::trash_quiz(&ctx.actor, args.board_id, args.quiz_id).await?;
+    Ok(json!({ "trashed": args.quiz_id, "restore_with": "restore_quiz" }))
+}
+
+async fn restore_quiz(ctx: &Ctx<'_>, args: QuizArgs) -> ToolResult {
+    actions::study::restore_quiz(&ctx.actor, args.board_id, args.quiz_id).await?;
+    get_quiz(ctx, args).await
 }

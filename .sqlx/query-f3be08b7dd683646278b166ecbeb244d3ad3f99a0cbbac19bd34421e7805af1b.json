@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO study_cards (deck_id, front, back, front_diagram, back_diagram, created_by, position)\n         SELECT $2, c.front, c.back, c.front_diagram, c.back_diagram, $3,\n                (SELECT COALESCE(max(position), -1) FROM study_cards WHERE deck_id = $2)\n                    + row_number() OVER (ORDER BY c.position, c.created_at, c.id)::int\n         FROM study_cards c\n         WHERE c.deck_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f3be08b7dd683646278b166ecbeb244d3ad3f99a0cbbac19bd34421e7805af1b"
+}

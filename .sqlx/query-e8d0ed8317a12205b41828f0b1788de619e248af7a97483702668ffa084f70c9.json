@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT q.id, q.board_id, q.deck_id, q.title, q.updated_at,\n                  q.questions AS \"questions: Json<Vec<QuizQuestion>>\",\n                  (SELECT u.id FROM users u WHERE u.id = q.created_by) AS \"u_id?\",\n                  (SELECT u.username FROM users u WHERE u.id = q.created_by) AS \"u_username?\",\n                  (SELECT u.avatar_url FROM users u WHERE u.id = q.created_by) AS \"u_avatar_url?\"\n           FROM study_quizzes q\n           WHERE q.board_id = $1 AND q.id = $2",
+  "query": "SELECT q.id, q.board_id, q.deck_id, q.title, q.updated_at, q.trashed_at,\n                  q.questions AS \"questions: Json<Vec<QuizQuestion>>\",\n                  (SELECT u.id FROM users u WHERE u.id = q.created_by) AS \"u_id?\",\n                  (SELECT u.username FROM users u WHERE u.id = q.created_by) AS \"u_username?\",\n                  (SELECT u.avatar_url FROM users u WHERE u.id = q.created_by) AS \"u_avatar_url?\"\n           FROM study_quizzes q\n           WHERE q.board_id = $1 AND q.id = $2",
   "describe": {
     "columns": [
       {
@@ -30,21 +30,26 @@
       },
       {
         "ordinal": 5,
+        "name": "trashed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
         "name": "questions: Json<Vec<QuizQuestion>>",
         "type_info": "Jsonb"
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "u_id?",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "u_username?",
         "type_info": "Text"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "u_avatar_url?",
         "type_info": "Text"
       }
@@ -61,11 +66,12 @@
       false,
       false,
       false,
+      true,
       false,
       null,
       null,
       null
     ]
   },
-  "hash": "602f362dc47599b0a4d31dcad4ec60a4d382513ea8f17e60167fb0e0efaae953"
+  "hash": "e8d0ed8317a12205b41828f0b1788de619e248af7a97483702668ffa084f70c9"
 }

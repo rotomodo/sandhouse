@@ -205,6 +205,29 @@ pub struct TrashedDeck {
     pub trashed_by: Option<PublicUser>,
 }
 
+/// A saved quiz in the board's trash (not one in there with its deck).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrashedQuiz {
+    pub id: Uuid,
+    pub deck_id: Uuid,
+    pub deck_title: String,
+    pub space_id: Uuid,
+    pub title: String,
+    pub questions: i64,
+    pub trashed_at: DateTime<Utc>,
+    pub trashed_by: Option<PublicUser>,
+}
+
+/// A deck to pick, copying something into it: what it's called and which
+/// study space it's in.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeckChoice {
+    pub id: Uuid,
+    pub title: String,
+    pub space_id: Uuid,
+    pub space_title: String,
+}
+
 pub const MAX_DECK_TITLE: usize = 120;
 pub const MAX_DECK_DESCRIPTION: usize = 2000;
 pub const MAX_FRONT: usize = 5000;
@@ -489,12 +512,7 @@ impl QuizInput {
     /// Checks a trimmed quiz; a bad question is named by its number. Both
     /// sides run it.
     pub fn validate(&self) -> Result<(), String> {
-        if self.title.is_empty() {
-            return Err("give the quiz a title".into());
-        }
-        if self.title.chars().count() > MAX_QUIZ_TITLE {
-            return Err(format!("titles are at most {MAX_QUIZ_TITLE} characters"));
-        }
+        validate_quiz_title(&self.title)?;
         if self.questions.is_empty() {
             return Err("a quiz needs at least one question".into());
         }
@@ -506,6 +524,17 @@ impl QuizInput {
         }
         Ok(())
     }
+}
+
+/// Checks a trimmed quiz title, renaming it or as part of the quiz.
+pub fn validate_quiz_title(title: &str) -> Result<(), String> {
+    if title.is_empty() {
+        return Err("give the quiz a title".into());
+    }
+    if title.chars().count() > MAX_QUIZ_TITLE {
+        return Err(format!("titles are at most {MAX_QUIZ_TITLE} characters"));
+    }
+    Ok(())
 }
 
 /// A quiz, as its deck's Quizzes page lists it.
@@ -533,6 +562,9 @@ pub struct Quiz {
     pub questions: Vec<QuizQuestion>,
     pub created_by: Option<PublicUser>,
     pub updated_at: DateTime<Utc>,
+    /// In the trash on its own (not with its deck) since then.
+    #[serde(default)]
+    pub trashed_at: Option<DateTime<Utc>>,
 }
 
 /// A quiz from pasted text or JSON, for importing; `title` when it

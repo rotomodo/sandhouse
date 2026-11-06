@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE study_decks d SET title = $3\n         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL\n           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = d.space_id AND s.trashed_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "49850575f4d41a3c3402e20770f0c6569ddfac14ae77b2dd399d4c52b104aa01"
+}

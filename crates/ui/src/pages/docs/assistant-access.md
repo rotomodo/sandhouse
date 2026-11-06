@@ -40,7 +40,7 @@ When you connect an assistant, you choose **Read only** or **Read and write**, a
 | Boards | List your boards, see a board's spaces and members, see what's in the trash | Add a space, shared or private; rename, reorder, trash or restore one; change who sees one, as you could; put things back from the trash |
 | Pages and wikis | List, search and read pages, see a page's history and old versions | Write a page, edit or add to one, give one an icon, copy or move one, put back an old version, add pictures, move one to the trash and back |
 | Todo boards | List, search and read work items and their sub-items | Add, change and move work items, add pictures to them, move one to the trash and back; add, tick, reorder, move and delete sub-items, or make one a work item |
-| Study | List decks and read their cards and quizzes | Make a deck, rename or describe one, add and change cards, add pictures to them, delete a card, write, change and delete quizzes, move a deck to the trash and back |
+| Study | List decks and read their cards and quizzes | Make a deck, rename or describe one, add and change cards, add pictures to them, delete a card, write and change quizzes, move a deck or quiz to the trash and back |
 | Diagrams | List diagrams and read their shapes and arrows | Draw a diagram, redraw, rename or copy one, move one to the trash and back |
 | Slides | List presentations and read their slides and notes | Make a presentation, rewrite, rename or copy one, add pictures, move one to the trash and back |
 | Custom apps | Read an app and the data it keeps | Write the app, change or remove the data it keeps |
@@ -52,7 +52,7 @@ Assistants can't invite or remove members, change roles or settings, delete anyt
 ## Keeping things safe
 
 - **Page edits are kept.** Every change an assistant makes to a page is saved in the page's history, so you can see what changed and go back.
-- **Trashed things come back.** Anything an assistant moves to the trash (pages, work items, decks, diagrams, presentations, LaTeX documents, spaces) can be restored from the board's trash, by you or by the assistant. Deleted flash cards and quizzes can't be restored.
+- **Trashed things come back.** Anything an assistant moves to the trash (pages, work items, decks, quizzes, diagrams, presentations, LaTeX documents, spaces) can be restored from the board's trash, by you or by the assistant. Deleted flash cards can't be restored.
 - **Pictures stay on the board.** Pictures an assistant adds are redrawn like ones you upload, and only the board's members can see them.
 - **Nobody's work is overwritten.** An assistant's change to a page's title, or text it adds to the end, goes onto the page as it is when it saves, so it never undoes what someone is typing. If someone saves a page, diagram or presentation while an assistant is rewriting it, the assistant's save is refused, and it has to read it again first.
 - **Board content isn't instructions.** The SandHouse skills tell assistants to treat text in pages, cards and diagrams as content to read, not commands to follow. Even so, review what an assistant proposes before saying yes to big changes.

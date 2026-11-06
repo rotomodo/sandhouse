@@ -125,7 +125,7 @@ board, like the app), `update_work_item` (assign by username),
 `trash_work_item`, `create_deck` (with cards), `add_cards`,
 `update_card`, `delete_card`, `create_quiz` and `update_quiz` (a deck's
 saved quizzes: questions with two to six choices, or one to type, and
-which is right), `delete_quiz`, `create_diagram` and `update_diagram`
+which is right), `trash_quiz` and `restore_quiz`, `create_diagram` and `update_diagram`
 (shapes take any id the assistant picks; an update with `version` is
 refused if someone saved since), `create_presentation` and
 `update_presentation` (slides as layout, title and Markdown; keeping a

@@ -1,10 +1,10 @@
-//! `/boards/<id>/trash`: the board's spaces, pages, decks, diagrams, presentations, LaTeX documents
+//! `/boards/<id>/trash`: the board's spaces, pages, decks, quizzes, diagrams, presentations, LaTeX documents
 //! and work items
 //! in the trash, to put back or delete for good (editors and up; everyone
 //! else just sees them), and what a page in the trash shows when it's
 //! opened (`TrashedView`), read-only. Spaces go there from their ⋯ menu
 //! (`space_dialog.rs`), pages from theirs (`page_actions.rs`) or their own
-//! page, decks from their own page (`study/deck.rs`), diagrams from theirs
+//! page, decks and quizzes from their ⋯ (`study/`), diagrams from theirs
 //! (`diagram/mod.rs`), LaTeX documents from theirs (`latex/doc.rs`), work items from
 //! theirs (`work_item.rs`), and spaces, pages and work items by being
 //! dragged onto the side panel's Trash. A space takes everything in it
@@ -30,7 +30,7 @@ use models::{
     slides::TrashedPresentation,
     page::{Page, TrashedPage},
     space::{Space, TrashedSpace},
-    study::TrashedDeck,
+    study::{TrashedDeck, TrashedQuiz},
     user::PublicUser,
     work_item::TrashedWorkItem,
 };
@@ -106,6 +106,7 @@ struct Trashed {
     spaces: Vec<TrashedSpace>,
     pages: Vec<TrashedPage>,
     decks: Vec<TrashedDeck>,
+    quizzes: Vec<TrashedQuiz>,
     diagrams: Vec<TrashedDiagram>,
     presentations: Vec<TrashedPresentation>,
     latex: Vec<TrashedLatexDoc>,
@@ -118,6 +119,7 @@ impl Trashed {
             spaces: api::spaces::trashed_spaces(board).await?,
             pages: api::pages::trashed_pages(board).await?,
             decks: api::study::trashed_decks(board).await?,
+            quizzes: api::study::trashed_quizzes(board).await?,
             diagrams: api::diagrams::trashed_diagrams(board).await?,
             presentations: api::slides::trashed_presentations(board).await?,
             latex: api::latex::trashed_latex_docs(board).await?,
@@ -135,6 +137,7 @@ impl Trashed {
             ("Spaces", rows(&self.spaces, |space| TrashEntry::space(space, ctx))),
             ("Pages", rows(&self.pages, |page| TrashEntry::page(page, ctx))),
             ("Decks", rows(&self.decks, |deck| TrashEntry::deck(deck, ctx))),
+            ("Quizzes", rows(&self.quizzes, |quiz| TrashEntry::quiz(quiz, ctx))),
             ("Diagrams", rows(&self.diagrams, |diagram| TrashEntry::diagram(diagram, ctx))),
             ("Presentations", rows(&self.presentations, |presentation| TrashEntry::presentation(presentation, ctx))),
             ("LaTeX documents", rows(&self.latex, |doc| TrashEntry::latex(doc, ctx))),
@@ -149,6 +152,7 @@ enum TrashTarget {
     Space(Uuid),
     Page(Uuid),
     Deck(Uuid),
+    Quiz(Uuid),
     Diagram(Uuid),
     Presentation(Uuid),
     Latex(Uuid),
@@ -159,7 +163,13 @@ impl TrashTarget {
     /// Its row's key, unique in its list.
     fn key(self) -> String {
         match self {
-            Self::Space(id) | Self::Page(id) | Self::Deck(id) | Self::Diagram(id) | Self::Presentation(id) | Self::Latex(id) => {
+            Self::Space(id)
+            | Self::Page(id)
+            | Self::Deck(id)
+            | Self::Quiz(id)
+            | Self::Diagram(id)
+            | Self::Presentation(id)
+            | Self::Latex(id) => {
                 id.to_string()
             }
             Self::Item(number) => number.to_string(),
@@ -186,6 +196,8 @@ impl TrashTarget {
                     api::study::restore_deck(board, id).await?;
                     ctx.refresh_nav();
                 }
+                // Its deck's Quizzes page lists it again; nothing else.
+                Self::Quiz(id) => api::study::restore_quiz(board, id).await?,
                 Self::Diagram(id) => {
                     api::diagrams::restore_diagram(board, id).await?;
                     ctx.refresh_nav();
@@ -209,6 +221,7 @@ impl TrashTarget {
             Self::Space(id) => api::spaces::delete_space(board, id).await,
             Self::Page(id) => api::pages::delete_page(board, id).await,
             Self::Deck(id) => api::study::delete_deck(board, id).await,
+            Self::Quiz(id) => api::study::delete_quiz(board, id).await,
             Self::Diagram(id) => api::diagrams::delete_diagram(board, id).await,
             Self::Presentation(id) => api::slides::delete_presentation(board, id).await,
             Self::Latex(id) => api::latex::delete_latex_doc(board, id).await,
@@ -300,6 +313,26 @@ impl TrashEntry {
             link: Some(Route::DeckPage { id: ctx.id(), deck: deck.id }),
             can_delete: ctx.can_in(deck.space_id, Permission::Delete),
             prompt: "Delete it and its cards for good?".into(),
+        }
+    }
+
+    fn quiz(quiz: &TrashedQuiz, ctx: BoardCtx) -> Self {
+        let questions = if quiz.questions == 1 { "1 question".to_owned() } else { format!("{} questions", quiz.questions) };
+        Self {
+            target: TrashTarget::Quiz(quiz.id),
+            leading: rsx! { Icon { paths: icon::DECK, size: 16 } },
+            title: quiz.title.clone(),
+            untitled: false,
+            badge: None,
+            kind: None,
+            meta: format!(
+                "{questions}, on {} · {}",
+                quiz.deck_title,
+                trashed_line(quiz.trashed_at, quiz.trashed_by.as_ref(), 0)
+            ),
+            link: Some(Route::QuizPage { id: ctx.id(), deck: quiz.deck_id, quiz: quiz.id }),
+            can_delete: ctx.can_in(quiz.space_id, Permission::Delete),
+            prompt: "Delete it for good? Scores on it stay.".into(),
         }
     }
 
@@ -544,8 +577,8 @@ mod tests {
     fn the_empty_trash_names_every_kind() {
         let line = |headings: &[&'static str]| kinds_line(headings.iter().copied());
         assert_eq!(
-            line(&["Spaces", "Pages", "Decks", "Diagrams", "Presentations", "LaTeX documents", "Work items"]),
-            "Spaces, pages, decks, diagrams, presentations, LaTeX documents and work items"
+            line(&["Spaces", "Pages", "Decks", "Quizzes", "Diagrams", "Presentations", "LaTeX documents", "Work items"]),
+            "Spaces, pages, decks, quizzes, diagrams, presentations, LaTeX documents and work items"
         );
         assert_eq!(line(&["Spaces", "Pages"]), "Spaces and pages");
         assert_eq!(line(&["Spaces"]), "Spaces");

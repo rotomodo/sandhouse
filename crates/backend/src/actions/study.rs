@@ -7,7 +7,9 @@ use uuid::Uuid;
 use super::{ActionError, Actor, ActionResult, Found, Need, invalid};
 use models::{
     board::Permission,
-    study::{self, Card, CardInput, MAX_BULK, MAX_QUIZ_QUESTIONS, MAX_QUIZ_TITLE, QuizInput, validate_deck},
+    study::{
+        self, Card, CardInput, MAX_BULK, MAX_QUIZ_QUESTIONS, MAX_QUIZ_TITLE, QuizInput, validate_deck, validate_quiz_title,
+    },
 };
 use crate::db::{self, spaces::Holder};
 
@@ -54,6 +56,29 @@ pub async fn update_deck(
     db::study::update_deck(&actor.state.db, board, deck, title, description)
         .await?
         .found(actor.say("this deck has been moved to the trash or deleted", "no such deck, or it's in the trash"))
+}
+
+/// A deck's new title, its description left as it is.
+pub async fn rename_deck(actor: &Actor<'_>, board: Uuid, deck: Uuid, title: &str) -> ActionResult<()> {
+    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Edit)).await?;
+    let title = title.trim();
+    validate_deck(title, "").map_err(invalid)?;
+    db::study::rename_deck(&actor.state.db, board, deck, title)
+        .await?
+        .found(actor.say("this deck has been moved to the trash or deleted", "no such deck, or it's in the trash"))
+}
+
+/// Copies every card of `from` (which the actor may read) to the end of
+/// `to` (which they may add cards to), and returns how many.
+pub async fn copy_cards(actor: &Actor<'_>, board: Uuid, from: Uuid, to: Uuid) -> ActionResult<i64> {
+    if from == to {
+        return Err(ActionError::BadRequest("pick another deck to copy the cards to".into()));
+    }
+    actor.within(board, Holder::Deck(from), Need::Read).await?;
+    actor.within(board, Holder::Deck(to), Need::Write(Permission::Edit)).await?;
+    db::study::copy_cards(&actor.state.db, board, from, to, actor.user)
+        .await?
+        .found(actor.say("that deck has been moved to the trash or deleted", "no such deck, or it's in the trash"))
 }
 
 /// Moves a deck, with its cards, to the trash.
@@ -158,11 +183,43 @@ pub async fn update_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid, input: Quiz
     Ok(input)
 }
 
-/// Deletes a quiz for good. Scores on it stay in its deck's members'
-/// progress.
+/// A quiz's new title.
+pub async fn rename_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid, title: &str) -> ActionResult<()> {
+    actor.within(board, Holder::Quiz(quiz), Need::Write(Permission::Edit)).await?;
+    let title = title.trim();
+    validate_quiz_title(title).map_err(invalid)?;
+    db::study::rename_quiz(&actor.state.db, board, quiz, title).await?.found(QUIZ_GONE.into())
+}
+
+/// Copies a quiz (which the actor may read) to the end of `to`'s quizzes
+/// (which they may add to), and returns the copy's id.
+pub async fn copy_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid, to: Uuid) -> ActionResult<Uuid> {
+    actor.within(board, Holder::Quiz(quiz), Need::Read).await?;
+    actor.within(board, Holder::Deck(to), Need::Write(Permission::Edit)).await?;
+    db::study::copy_quiz(&actor.state.db, board, quiz, to, actor.user)
+        .await?
+        .found(actor.say("that deck has been moved to the trash or deleted", "no such quiz or deck, or the deck is in the trash"))
+}
+
+/// Moves a quiz to the trash.
+pub async fn trash_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::Quiz(quiz), Need::Write(Permission::Delete)).await?;
+    db::study::trash_quiz(&actor.state.db, board, quiz, actor.user)
+        .await?
+        .found("no such quiz, or it's in the trash already".into())
+}
+
+/// Takes a quiz out of the trash.
+pub async fn restore_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::Quiz(quiz), Need::Write(Permission::Delete)).await?;
+    db::study::restore_quiz(&actor.state.db, board, quiz).await?.found("no such quiz in the trash".into())
+}
+
+/// Deletes a quiz in the trash for good. Scores on it stay in its deck's
+/// members' progress.
 pub async fn delete_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid) -> ActionResult<()> {
     actor.within(board, Holder::Quiz(quiz), Need::Write(Permission::Delete)).await?;
-    db::study::delete_quiz(&actor.state.db, board, quiz).await?.found(QUIZ_GONE.into())
+    db::study::delete_quiz(&actor.state.db, board, quiz).await?.found("no such quiz in the trash".into())
 }
 
 /// Cards trimmed and checked, at most `MAX_BULK` at once; a bad one is
