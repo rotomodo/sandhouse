@@ -19,6 +19,9 @@
 //! migration): what's in the trash, or can't be seen, is left out, with
 //! what's under it. Including never makes a loop (`include_deck`).
 //!
+//! Saved quizzes include others the same way (`study_quiz_includes`,
+//! `study_quiz_reach`), and ask their questions after their own.
+//!
 //! A deck's saved quizzes (`study_quizzes`) go with it, like its cards:
 //! into the trash and out, and deleted with it. They go in the trash on
 //! their own too, as decks do.
@@ -32,8 +35,9 @@ use sqlx::{
 use models::{
     diagram::DiagramDoc,
     study::{
-        Card, CardInput, CardProgress, Deck, DeckChoice, DeckSummary, IncludedDeck, MAX_INCLUDES, MemberProgress, Quiz,
-        QuizInput, QuizQuestion, QuizSummary, TOP_BOX, TrashedDeck, TrashedQuiz, due_after, next_box,
+        Card, CardInput, CardProgress, Deck, DeckChoice, DeckSummary, IncludedDeck, IncludedQuiz, MAX_INCLUDES,
+        MemberProgress, Quiz, QuizChoice, QuizInput, QuizQuestion, QuizSummary, TOP_BOX, TrashedDeck, TrashedQuiz,
+        due_after, next_box,
     },
     user::PublicUser,
 };
@@ -701,7 +705,8 @@ pub async fn record_quiz(
            AND ($6::uuid IS NULL
                 OR EXISTS (SELECT 1 FROM study_quizzes q
                            WHERE q.id = $6 AND q.deck_id = d.id AND q.trashed_at IS NULL
-                             AND jsonb_array_length(q.questions) >= $5::smallint))",
+                             AND (SELECT sum(jsonb_array_length(each.questions)) FROM study_quiz_reach(q.id, $3) r
+                                  JOIN study_quizzes each ON each.id = r.quiz_id) >= $5::smallint))",
         board,
         deck,
         user,
@@ -714,12 +719,15 @@ pub async fn record_quiz(
 }
 
 /// A deck's saved quizzes, but those in the trash, in the order they were
-/// made, with `viewer`'s latest score on each. Empty if there's no such
+/// made, with how many questions each asks `viewer` (its included
+/// quizzes' too) and their latest score on it. Empty if there's no such
 /// deck on the board.
 pub async fn quizzes(db: &PgPool, board: Uuid, deck: Uuid, viewer: Uuid) -> sqlx::Result<Vec<QuizSummary>> {
     let rows = sqlx::query!(
         r#"SELECT q.id, q.deck_id, q.title, q.updated_at,
-                  jsonb_array_length(q.questions)::int8 AS "questions!",
+                  (SELECT coalesce(sum(jsonb_array_length(each.questions)), 0) FROM study_quiz_reach(q.id, $3) r
+                   JOIN study_quizzes each ON each.id = r.quiz_id)::int8 AS "questions!",
+                  (SELECT count(*) FROM study_quiz_reach(q.id, $3) r WHERE r.quiz_id = r.via) AS "included!",
                   (SELECT count(*) FROM study_quiz_attempts a WHERE a.quiz_id = q.id) AS "taken!",
                   (SELECT ARRAY[a.correct, a.total] FROM study_quiz_attempts a
                    WHERE a.quiz_id = q.id AND a.user_id = $3
@@ -743,6 +751,7 @@ pub async fn quizzes(db: &PgPool, board: Uuid, deck: Uuid, viewer: Uuid) -> sqlx
             deck_id: row.deck_id,
             title: row.title,
             questions: row.questions,
+            included: row.included,
             created_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
             updated_at: row.updated_at,
             last_score: match row.last_score.as_deref() {
@@ -755,8 +764,9 @@ pub async fn quizzes(db: &PgPool, board: Uuid, deck: Uuid, viewer: Uuid) -> sqlx
 }
 
 /// A saved quiz, in the trash or not (`trashed_at` says; one in there
-/// with its deck doesn't). `None` if there's no such quiz on the board.
-pub async fn quiz(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Quiz>> {
+/// with its deck doesn't), with the quizzes it includes as `viewer` sees
+/// them. `None` if there's no such quiz on the board.
+pub async fn quiz(db: &PgPool, board: Uuid, id: Uuid, viewer: Uuid) -> sqlx::Result<Option<Quiz>> {
     let row = sqlx::query!(
         r#"SELECT q.id, q.board_id, q.deck_id, q.title, q.updated_at, q.trashed_at,
                   q.questions AS "questions: Json<Vec<QuizQuestion>>",
@@ -770,16 +780,97 @@ pub async fn quiz(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Qui
     )
     .fetch_optional(db)
     .await?;
-    Ok(row.map(|row| Quiz {
+    let Some(row) = row else { return Ok(None) };
+    Ok(Some(Quiz {
         id: row.id,
         board_id: row.board_id,
         deck_id: row.deck_id,
         title: row.title,
         questions: row.questions.0,
+        includes: quiz_includes(db, row.id, viewer).await?,
         created_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         updated_at: row.updated_at,
         trashed_at: row.trashed_at,
     }))
+}
+
+/// The quizzes `quiz` includes itself that `viewer` can see, in order,
+/// each with the questions it brings (none while it's in the trash).
+async fn quiz_includes(db: &PgPool, quiz: Uuid, viewer: Uuid) -> sqlx::Result<Vec<IncludedQuiz>> {
+    let mut includes: Vec<IncludedQuiz> = sqlx::query!(
+        r#"SELECT q.id, q.deck_id, d.title AS deck_title, q.title,
+                  (q.trashed_at IS NOT NULL OR d.trashed_at IS NOT NULL OR s.trashed_at IS NOT NULL) AS "trashed!"
+           FROM study_quiz_includes i
+           JOIN study_quizzes q ON q.id = i.included_id
+           JOIN study_decks d ON d.id = q.deck_id
+           JOIN spaces s ON s.id = d.space_id
+           WHERE i.quiz_id = $1 AND space_visible(s.id, s.private_to, s.members_only, $2)
+           ORDER BY i.position, i.added_at, q.id"#,
+        quiz,
+        viewer,
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .map(|row| IncludedQuiz {
+        id: row.id,
+        deck_id: row.deck_id,
+        deck_title: row.deck_title,
+        title: row.title,
+        questions: Vec::new(),
+        trashed: row.trashed,
+    })
+    .collect();
+    // Each included quiz's own questions, then those under it.
+    let brought = sqlx::query!(
+        r#"SELECT r.via AS "via!", q.questions AS "questions: Json<Vec<QuizQuestion>>"
+           FROM study_quiz_reach($1, $2) r
+           JOIN study_quizzes q ON q.id = r.quiz_id
+           WHERE r.via IS NOT NULL
+           ORDER BY r.via, r.quiz_id <> r.via, q.created_at, q.id"#,
+        quiz,
+        viewer,
+    )
+    .fetch_all(db)
+    .await?;
+    for row in brought {
+        if let Some(included) = includes.iter_mut().find(|included| included.id == row.via) {
+            included.questions.extend(row.questions.0);
+        }
+    }
+    Ok(includes)
+}
+
+/// Whether a quiz includes others (in the trash or not): one that does
+/// needs no questions of its own.
+pub async fn quiz_has_includes(db: &PgPool, quiz: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM study_quiz_includes WHERE quiz_id = $1) AS "has!""#,
+        quiz
+    )
+    .fetch_one(db)
+    .await
+}
+
+/// The board's saved quizzes `viewer` can see, but those in the trash (or
+/// on a deck, or in a space, that is), by space, deck and then in order:
+/// what a quiz can include.
+pub async fn quiz_choices(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<QuizChoice>> {
+    sqlx::query_as!(
+        QuizChoice,
+        r#"SELECT q.id, q.title, q.deck_id, d.title AS deck_title, d.space_id,
+                  jsonb_array_length(q.questions)::int8 AS "questions!"
+           FROM study_quizzes q
+           JOIN study_decks d ON d.id = q.deck_id
+           JOIN spaces s ON s.id = d.space_id
+           WHERE q.board_id = $1 AND q.trashed_at IS NULL AND d.trashed_at IS NULL AND s.trashed_at IS NULL
+             AND space_visible(s.id, s.private_to, s.members_only, $2)
+           ORDER BY s.position, s.created_at, s.id, d.position, d.created_at, d.id, q.position, q.created_at, q.id"#,
+        board,
+        viewer,
+    )
+    .fetch_all(db)
+    .await
 }
 
 /// Adds a quiz after the deck's others, and returns its id. `None` if
@@ -841,11 +932,13 @@ pub async fn rename_quiz(db: &PgPool, board: Uuid, id: Uuid, title: &str) -> sql
     .await
 }
 
-/// Copies a quiz, title and questions (not its scores), after the quizzes
-/// of `to`, and returns the copy's id. `None` if the quiz isn't on the
-/// board, or `to` isn't, or is in the trash (or its space is).
+/// Copies a quiz, title, questions and what it includes (not its scores),
+/// after the quizzes of `to`, and returns the copy's id. `None` if the
+/// quiz isn't on the board, or `to` isn't, or is in the trash (or its
+/// space is).
 pub async fn copy_quiz(db: &PgPool, board: Uuid, id: Uuid, to: Uuid, by: Uuid) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar!(
+    let mut tx = db.begin().await?;
+    let copy = sqlx::query_scalar!(
         "INSERT INTO study_quizzes (board_id, deck_id, title, questions, created_by, position)
          SELECT $1, d.id, q.title, q.questions, $4,
                 (SELECT COALESCE(max(position), -1) + 1 FROM study_quizzes WHERE deck_id = d.id)
@@ -858,8 +951,175 @@ pub async fn copy_quiz(db: &PgPool, board: Uuid, id: Uuid, to: Uuid, by: Uuid) -
         to,
         by,
     )
-    .fetch_optional(db)
-    .await
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(copy) = copy {
+        // Nothing includes the copy yet, so this makes no loop.
+        sqlx::query!(
+            "INSERT INTO study_quiz_includes (board_id, quiz_id, included_id, position, added_by)
+             SELECT board_id, $2, included_id, position, $3 FROM study_quiz_includes WHERE quiz_id = $1",
+            id,
+            copy,
+            by,
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(copy)
+}
+
+/// Includes `included` in `quiz`, after the others it includes, as
+/// `include_deck` does decks. Already allowed.
+pub async fn include_quiz(db: &PgPool, board: Uuid, quiz: Uuid, included: Uuid, by: Uuid) -> sqlx::Result<Included> {
+    if quiz == included {
+        return Ok(Included::Loop);
+    }
+    let mut tx = db.begin().await?;
+    sqlx::query!("SELECT id FROM boards WHERE id = $1 FOR NO KEY UPDATE", board).fetch_optional(&mut *tx).await?;
+    let live = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM study_quizzes q
+           JOIN study_decks d ON d.id = q.deck_id JOIN spaces s ON s.id = d.space_id
+           WHERE q.board_id = $1 AND q.id IN ($2, $3)
+             AND q.trashed_at IS NULL AND d.trashed_at IS NULL AND s.trashed_at IS NULL"#,
+        board,
+        quiz,
+        included,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if live < 2 {
+        return Ok(Included::Missing);
+    }
+    let looped = sqlx::query_scalar!(
+        r#"WITH RECURSIVE under (id) AS (
+               SELECT $1::uuid
+               UNION
+               SELECT i.included_id FROM study_quiz_includes i JOIN under u ON i.quiz_id = u.id
+           )
+           SELECT EXISTS (SELECT 1 FROM under WHERE id = $2) AS "looped!""#,
+        included,
+        quiz,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if looped {
+        return Ok(Included::Loop);
+    }
+    let has = sqlx::query!(
+        r#"SELECT coalesce(bool_or(included_id = $2), false) AS "already!", count(*) AS "count!"
+           FROM study_quiz_includes WHERE quiz_id = $1"#,
+        quiz,
+        included,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if has.already {
+        return Ok(Included::Yes);
+    }
+    if has.count as usize >= MAX_INCLUDES {
+        return Ok(Included::Full);
+    }
+    add_quiz_include(&mut tx, board, quiz, included, by).await?;
+    tx.commit().await?;
+    Ok(Included::Yes)
+}
+
+/// Adds `included` after what `quiz` includes, and marks the quiz changed.
+async fn add_quiz_include(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    board: Uuid,
+    quiz: Uuid,
+    included: Uuid,
+    by: Uuid,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO study_quiz_includes (board_id, quiz_id, included_id, added_by, position)
+         SELECT $1, $2, $3, $4, COALESCE(max(position), -1) + 1 FROM study_quiz_includes WHERE quiz_id = $2",
+        board,
+        quiz,
+        included,
+        by,
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!("UPDATE study_quizzes SET updated_at = now() WHERE id = $1", quiz).execute(&mut **tx).await?;
+    Ok(())
+}
+
+/// Stops `quiz` including `included`. False if it doesn't, or `quiz` (its
+/// deck, or its space) is in the trash.
+pub async fn remove_quiz_include(db: &PgPool, board: Uuid, quiz: Uuid, included: Uuid) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let gone = sqlx::query!(
+        "DELETE FROM study_quiz_includes i
+         USING study_quizzes q, study_decks d, spaces s
+         WHERE i.quiz_id = $2 AND i.included_id = $3 AND i.board_id = $1
+           AND q.id = i.quiz_id AND q.trashed_at IS NULL
+           AND d.id = q.deck_id AND d.trashed_at IS NULL AND s.id = d.space_id AND s.trashed_at IS NULL",
+        board,
+        quiz,
+        included,
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        > 0;
+    if gone {
+        sqlx::query!("UPDATE study_quizzes SET updated_at = now() WHERE id = $1", quiz).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(gone)
+}
+
+/// A new quiz on `deck` of no questions of its own, including `quizzes`
+/// in that order, and its id. `None` if the deck isn't on the board or is
+/// in the trash (or its space is), or one of the quizzes isn't on the
+/// board or is in the trash; nothing's made then. Already allowed, the
+/// title validated and the quizzes told apart.
+pub async fn combine_quizzes(
+    db: &PgPool,
+    board: Uuid,
+    deck: Uuid,
+    by: Uuid,
+    title: &str,
+    quizzes: &[Uuid],
+) -> sqlx::Result<Option<Uuid>> {
+    let mut tx = db.begin().await?;
+    let live = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM study_quizzes q
+           JOIN study_decks d ON d.id = q.deck_id JOIN spaces s ON s.id = d.space_id
+           WHERE q.board_id = $1 AND q.id = ANY($2)
+             AND q.trashed_at IS NULL AND d.trashed_at IS NULL AND s.trashed_at IS NULL"#,
+        board,
+        quizzes,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if live as usize != quizzes.len() {
+        return Ok(None);
+    }
+    let made = sqlx::query_scalar!(
+        "INSERT INTO study_quizzes (board_id, deck_id, title, questions, created_by, position)
+         SELECT $1, d.id, $3, '[]'::jsonb, $4,
+                (SELECT COALESCE(max(position), -1) + 1 FROM study_quizzes WHERE deck_id = d.id)
+         FROM study_decks d JOIN spaces s ON s.id = d.space_id
+         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL AND s.trashed_at IS NULL
+         RETURNING id",
+        board,
+        deck,
+        title,
+        by,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(made) = made else { return Ok(None) };
+    // New, so nothing includes it: no loop to look for.
+    for included in quizzes {
+        add_quiz_include(&mut tx, board, made, *included, by).await?;
+    }
+    tx.commit().await?;
+    Ok(Some(made))
 }
 
 trash_ops! { "study_quizzes", "id": Uuid;

@@ -204,10 +204,73 @@ pub async fn generate_quiz(actor: &Actor<'_>, board: Uuid, deck: Uuid, length: u
 /// A quiz's new title and questions, and the quiz as saved.
 pub async fn update_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid, input: QuizInput) -> ActionResult<QuizInput> {
     actor.within(board, Holder::Quiz(quiz), Need::Write(Permission::Edit)).await?;
+    let db = &actor.state.db;
     let input = input.trimmed();
-    input.validate().map_err(invalid)?;
-    db::study::update_quiz(&actor.state.db, board, quiz, &input).await?.found(QUIZ_GONE.into())?;
+    // One that includes others needs no questions of its own.
+    input.validate_including(db::study::quiz_has_includes(db, quiz).await?).map_err(invalid)?;
+    db::study::update_quiz(db, board, quiz, &input).await?.found(QUIZ_GONE.into())?;
     Ok(input)
+}
+
+/// Includes `included` (which the actor may see) in `quiz` (which they may
+/// change): taking `quiz` asks its questions after its own, as they are
+/// and as they change. Including one already there does nothing.
+pub async fn include_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid, included: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::Quiz(quiz), Need::Write(Permission::Edit)).await?;
+    actor.within(board, Holder::Quiz(included), Need::Read).await?;
+    match db::study::include_quiz(&actor.state.db, board, quiz, included, actor.user).await? {
+        Included::Yes => Ok(()),
+        Included::Missing => Err(ActionError::NotFound(actor.say(
+            "one of the quizzes (or its deck) has been moved to the trash or deleted",
+            "no such quiz, or it (or its deck) is in the trash",
+        ))),
+        Included::Loop if quiz == included => Err(ActionError::BadRequest("a quiz can't include itself".into())),
+        Included::Loop => Err(ActionError::BadRequest(
+            "that quiz includes this one already, so including it here would go round in a loop".into(),
+        )),
+        Included::Full => Err(ActionError::BadRequest(format!("a quiz can include at most {MAX_INCLUDES} quizzes"))),
+    }
+}
+
+/// Stops `quiz` including `included`.
+pub async fn remove_quiz_include(actor: &Actor<'_>, board: Uuid, quiz: Uuid, included: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::Quiz(quiz), Need::Write(Permission::Edit)).await?;
+    db::study::remove_quiz_include(&actor.state.db, board, quiz, included)
+        .await?
+        .found("that quiz isn't included here, or this quiz is in the trash".into())
+}
+
+/// A new quiz on `deck` made of others (which the actor may see), asking
+/// each one's questions in turn, and its id.
+pub async fn combine_quizzes(
+    actor: &Actor<'_>,
+    board: Uuid,
+    deck: Uuid,
+    title: &str,
+    quizzes: &[Uuid],
+) -> ActionResult<Uuid> {
+    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Edit)).await?;
+    let title = title.trim();
+    validate_quiz_title(title).map_err(invalid)?;
+    let mut picked: Vec<Uuid> = Vec::new();
+    for quiz in quizzes {
+        if !picked.contains(quiz) {
+            picked.push(*quiz);
+        }
+    }
+    if picked.is_empty() {
+        return Err(ActionError::BadRequest("pick at least one quiz to combine".into()));
+    }
+    if picked.len() > MAX_INCLUDES {
+        return Err(ActionError::BadRequest(format!("a quiz can include at most {MAX_INCLUDES} quizzes")));
+    }
+    for quiz in &picked {
+        actor.within(board, Holder::Quiz(*quiz), Need::Read).await?;
+    }
+    db::study::combine_quizzes(&actor.state.db, board, deck, actor.user, title, &picked).await?.found(actor.say(
+        "this deck, or one of the quizzes, has been moved to the trash or deleted",
+        "no such deck or quiz, or one is in the trash",
+    ))
 }
 
 /// A quiz's new title.

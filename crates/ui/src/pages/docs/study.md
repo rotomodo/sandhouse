@@ -37,11 +37,14 @@ SandHouse spaces out your reviews. Cards move up through five boxes as you get t
 
 ## Quizzes
 
-**Quizzes**, at the top of the deck, lists the deck's quizzes. Anyone on the board can take them; editors can add them three ways:
+**Quizzes**, at the top of the deck, lists the deck's quizzes. Anyone on the board can take them; editors can add them four ways:
 
 - **Write a quiz**: give it a title, then write each question with its choices and pick the right one. A question with only one choice has its answer typed. Add an explanation to show once it's answered.
 - **Import a quiz**: paste one question a paragraph, with the right choice marked by a `*` or an `Answer:` line, or paste JSON.
 - **Make one from the cards**: each card's front, with its back among other cards' backs. Needs at least two cards with different text on the back.
+- **Combine quizzes**: tick quizzes from any deck, and the new quiz asks each one's questions in turn.
+
+A quiz can include other quizzes, as decks can include decks: it asks their questions after its own, and keeps up as they change. Click a quiz's pencil to see what it includes, **Include a quiz**, or take one out with its **×**. A quiz can never end up inside itself, and one in the trash is left out until it's put back.
 
 Each quiz's **⋯** (or right-click it) can **Rename** it, **Copy to another deck**, or **Move to trash**, where it can be put back from the board's trash.
 

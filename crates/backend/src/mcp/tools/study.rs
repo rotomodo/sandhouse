@@ -1,6 +1,7 @@
 //! Study spaces' flash card decks: listing and reading them, making them,
 //! including one in another, adding, changing and deleting cards; and decks' saved quizzes, to
-//! list, read, write, change, trash and restore. Renaming decks and their trash
+//! list, read, write, combine, include in one another, change, trash and
+//! restore. Renaming decks and their trash
 //! are in `docs.rs`; study notes are pages.
 
 use serde::Deserialize;
@@ -144,7 +145,7 @@ A deck can be in any number of others, but never inside itself, however far down
         name: "list_quizzes",
         run: handler!(list_quizzes),
         title: "List a deck's quizzes",
-        description: "The quizzes saved on a flash card deck (list_decks gives decks' ids), with how many questions each has and how often it's been taken.",
+        description: "The quizzes saved on a flash card deck (list_decks gives decks' ids), with how many questions each asks (its included quizzes' too), how many quizzes it includes, and how often it's been taken.",
         writes: false,
         destructive: false,
         schema: || {
@@ -155,7 +156,7 @@ A deck can be in any number of others, but never inside itself, however far down
         name: "get_quiz",
         run: handler!(get_quiz),
         title: "Get a quiz",
-        description: "A saved quiz with all its questions, their choices and which is right.",
+        description: "A saved quiz with its own questions, their choices and which is right, and the quizzes it includes (`includes`), whose questions are asked after its own.",
         writes: false,
         destructive: false,
         schema: || {
@@ -202,6 +203,62 @@ Write questions that test understanding, with plausible wrong choices, and an ex
                     "questions": questions_schema(),
                 }),
                 &["board_id", "quiz_id"],
+            )
+        },
+    },
+    Tool {
+        name: "combine_quizzes",
+        run: handler!(combine_quizzes),
+        title: "Combine quizzes into one",
+        description: "Makes a new quiz on a deck that includes other saved quizzes on the board (from any deck): taking it asks each one's questions in turn, as they are and as they change. \
+It has no questions of its own; add some with update_quiz.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "deck_id": uuid("The deck to save it on."),
+                    "title": { "type": "string" },
+                    "quiz_ids": { "type": "array", "items": uuid("A quiz to include."), "minItems": 1, "description": "The quizzes, in the order they're asked." },
+                }),
+                &["board_id", "deck_id", "title", "quiz_ids"],
+            )
+        },
+    },
+    Tool {
+        name: "include_quiz",
+        run: handler!(include_quiz),
+        title: "Include a quiz in another",
+        description: "Puts one saved quiz inside another: taking the larger one asks the smaller one's questions after its own. A quiz can be in any number of others, but never inside itself, however far down. Including one already there does nothing.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "quiz_id": uuid("The quiz to include it in."),
+                    "included_quiz_id": uuid("The quiz to include."),
+                }),
+                &["board_id", "quiz_id", "included_quiz_id"],
+            )
+        },
+    },
+    Tool {
+        name: "remove_included_quiz",
+        run: handler!(remove_included_quiz),
+        title: "Stop including a quiz",
+        description: "Takes an included quiz out of another. The included quiz itself is untouched.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "quiz_id": uuid("The quiz it's included in."),
+                    "included_quiz_id": uuid("The included quiz."),
+                }),
+                &["board_id", "quiz_id", "included_quiz_id"],
             )
         },
     },
@@ -465,6 +522,7 @@ async fn list_quizzes(ctx: &Ctx<'_>, args: DeckArgs) -> ToolResult {
             "id": quiz.id,
             "title": quiz.title,
             "questions": quiz.questions,
+            "includes_quizzes": quiz.included,
             "times_taken": quiz.taken,
         })).collect::<Vec<_>>(),
         "url": ctx.url(format!("/boards/{}/decks/{}/quizzes", args.board_id, args.deck_id)),
@@ -473,7 +531,7 @@ async fn list_quizzes(ctx: &Ctx<'_>, args: DeckArgs) -> ToolResult {
 
 async fn get_quiz(ctx: &Ctx<'_>, args: QuizArgs) -> ToolResult {
     ctx.within(args.board_id, Holder::Quiz(args.quiz_id), Need::Read).await?;
-    let Some(quiz) = db::study::quiz(&ctx.state.db, args.board_id, args.quiz_id).await? else {
+    let Some(quiz) = db::study::quiz(&ctx.state.db, args.board_id, args.quiz_id, ctx.user()).await? else {
         return refused("no such quiz on this board");
     };
     Ok(json!({
@@ -481,6 +539,14 @@ async fn get_quiz(ctx: &Ctx<'_>, args: QuizArgs) -> ToolResult {
         "deck_id": quiz.deck_id,
         "title": quiz.title,
         "in_trash": quiz.trashed_at.is_some(),
+        "includes": quiz.includes.iter().map(|included| json!({
+            "quiz_id": included.id,
+            "title": included.title,
+            "deck_id": included.deck_id,
+            "deck_title": included.deck_title,
+            "questions": included.questions.len(),
+            "in_trash": included.trashed,
+        })).collect::<Vec<_>>(),
         "questions": quiz.questions.iter().map(|question| json!({
             "prompt": question.prompt,
             "has_drawing": question.prompt_diagram.is_some(),
@@ -519,7 +585,7 @@ async fn update_quiz(ctx: &Ctx<'_>, args: UpdateQuiz) -> ToolResult {
         return refused("give a new title, new questions, or both");
     }
     ctx.within(args.board_id, Holder::Quiz(args.quiz_id), Need::Write(Permission::Edit)).await?;
-    let Some(now) = db::study::quiz(&ctx.state.db, args.board_id, args.quiz_id).await? else {
+    let Some(now) = db::study::quiz(&ctx.state.db, args.board_id, args.quiz_id, ctx.user()).await? else {
         return refused("no such quiz on this board");
     };
     let questions = match args.questions {
@@ -542,6 +608,36 @@ async fn update_quiz(ctx: &Ctx<'_>, args: UpdateQuiz) -> ToolResult {
     let quiz = QuizInput { title: args.title.unwrap_or(now.title), questions };
     actions::study::update_quiz(&ctx.actor, args.board_id, args.quiz_id, quiz).await?;
     get_quiz(ctx, QuizArgs { board_id: args.board_id, quiz_id: args.quiz_id }).await
+}
+
+#[derive(Deserialize)]
+struct CombineQuizzes {
+    board_id: Uuid,
+    deck_id: Uuid,
+    title: String,
+    quiz_ids: Vec<Uuid>,
+}
+
+async fn combine_quizzes(ctx: &Ctx<'_>, args: CombineQuizzes) -> ToolResult {
+    let id = actions::study::combine_quizzes(&ctx.actor, args.board_id, args.deck_id, &args.title, &args.quiz_ids).await?;
+    get_quiz(ctx, QuizArgs { board_id: args.board_id, quiz_id: id }).await
+}
+
+#[derive(Deserialize)]
+struct IncludeQuizArgs {
+    board_id: Uuid,
+    quiz_id: Uuid,
+    included_quiz_id: Uuid,
+}
+
+async fn include_quiz(ctx: &Ctx<'_>, args: IncludeQuizArgs) -> ToolResult {
+    actions::study::include_quiz(&ctx.actor, args.board_id, args.quiz_id, args.included_quiz_id).await?;
+    get_quiz(ctx, QuizArgs { board_id: args.board_id, quiz_id: args.quiz_id }).await
+}
+
+async fn remove_included_quiz(ctx: &Ctx<'_>, args: IncludeQuizArgs) -> ToolResult {
+    actions::study::remove_quiz_include(&ctx.actor, args.board_id, args.quiz_id, args.included_quiz_id).await?;
+    Ok(json!({ "quiz_id": args.quiz_id, "no_longer_includes": args.included_quiz_id }))
 }
 
 async fn trash_quiz(ctx: &Ctx<'_>, args: QuizArgs) -> ToolResult {

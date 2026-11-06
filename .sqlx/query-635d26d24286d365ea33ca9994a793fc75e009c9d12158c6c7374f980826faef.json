@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(bool_or(included_id = $2), false) AS \"already!\", count(*) AS \"count!\"\n           FROM study_quiz_includes WHERE quiz_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "already!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "635d26d24286d365ea33ca9994a793fc75e009c9d12158c6c7374f980826faef"
+}

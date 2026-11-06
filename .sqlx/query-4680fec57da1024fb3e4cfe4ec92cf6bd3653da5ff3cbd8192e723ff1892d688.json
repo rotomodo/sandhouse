@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT q.id, q.title, q.deck_id, d.title AS deck_title, d.space_id,\n                  jsonb_array_length(q.questions)::int8 AS \"questions!\"\n           FROM study_quizzes q\n           JOIN study_decks d ON d.id = q.deck_id\n           JOIN spaces s ON s.id = d.space_id\n           WHERE q.board_id = $1 AND q.trashed_at IS NULL AND d.trashed_at IS NULL AND s.trashed_at IS NULL\n             AND space_visible(s.id, s.private_to, s.members_only, $2)\n           ORDER BY s.position, s.created_at, s.id, d.position, d.created_at, d.id, q.position, q.created_at, q.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "deck_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "deck_title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "questions!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "4680fec57da1024fb3e4cfe4ec92cf6bd3653da5ff3cbd8192e723ff1892d688"
+}

@@ -474,6 +474,9 @@ a.st-quiz-main:hover .st-quiz-title { text-decoration: underline; }
 .st-copy-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-copy-space { flex: none; font-size: 0.75rem; color: var(--muted); }
 .st-copy-quiet { padding: 8px; font-size: 0.8125rem; color: var(--muted); }
+.st-copy-picked { background: var(--layer-hover); }
+.st-copy-picked .icon { color: var(--accent); }
+.st-quiz-includes { margin: 0 0 20px; }
 
 /* Writing one. */
 .st-questions { display: flex; flex-direction: column; gap: 12px; margin: 8px 0 4px; list-style: none; }

@@ -2,7 +2,8 @@
 //! Quizzes page), also opened by right-clicking them: rename, copy to
 //! another deck, move to the trash. Copying picks the deck in
 //! `CopyDialog`, one per page, opened as a popover; its list of decks
-//! (`DeckList`) is also what picks a deck to include in another.
+//! (`DeckList`) is also what picks a deck to include in another, as
+//! `QuizList` picks quizzes to include or combine.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -18,7 +19,10 @@ use crate::{
     },
     error_text,
 };
-use models::{board::Permission, study::DeckChoice};
+use models::{
+    board::Permission,
+    study::{DeckChoice, QuizChoice},
+};
 
 /// The copy dialog's popover id: one per page.
 const COPY_DIALOG: &str = "st-copy-dialog";
@@ -218,6 +222,75 @@ pub(super) fn DeckList(leave_out: Vec<Uuid>, editable: bool, busy: bool, on_pick
                                         Icon { paths: icon::DECK, size: 14 }
                                         span { class: "st-copy-title", "{deck.title}" }
                                         span { class: "st-copy-space", "{deck.space_title}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The board's saved quizzes you can see, to pick from: but those in
+/// `leave_out`. Those `picked` are ticked (picking several, each click
+/// turning one on or off, as `on_pick` decides). Typing narrows them by
+/// their title or their deck's.
+#[component]
+pub(super) fn QuizList(
+    leave_out: Vec<Uuid>,
+    #[props(default)] picked: Vec<Uuid>,
+    busy: bool,
+    on_pick: EventHandler<QuizChoice>,
+) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    let choices = use_resource(move || async move { api::study::quiz_choices(board).await });
+    let mut filter = use_signal(String::new);
+    let query = filter.read().trim().to_lowercase();
+    rsx! {
+        input {
+            class: "input st-copy-filter",
+            r#type: "search",
+            value: "{filter}",
+            placeholder: "Find a quiz",
+            "aria-label": "Find a quiz",
+            oninput: move |event| filter.set(event.value()),
+        }
+        ul { class: "st-copy-list",
+            match &*choices.read() {
+                None => rsx! { li { class: "st-copy-quiet", "Loading…" } },
+                Some(Err(err)) => rsx! { li { class: "st-copy-quiet", "Couldn't load the quizzes: {error_text(err)}" } },
+                Some(Ok(all)) => {
+                    let found: Vec<QuizChoice> = all
+                        .iter()
+                        .filter(|quiz| !leave_out.contains(&quiz.id))
+                        .filter(|quiz| {
+                            query.is_empty()
+                                || quiz.title.to_lowercase().contains(&query)
+                                || quiz.deck_title.to_lowercase().contains(&query)
+                        })
+                        .cloned()
+                        .collect();
+                    if found.is_empty() {
+                        rsx! { li { class: "st-copy-quiet", "No other quizzes yet." } }
+                    } else {
+                        rsx! {
+                            for quiz in found {
+                                li { key: "{quiz.id}",
+                                    button {
+                                        class: if picked.contains(&quiz.id) { "st-copy-choice st-copy-picked" } else { "st-copy-choice" },
+                                        r#type: "button",
+                                        disabled: busy,
+                                        "aria-pressed": if picked.is_empty() { None } else { Some(picked.contains(&quiz.id).to_string()) },
+                                        onclick: {
+                                            let quiz = quiz.clone();
+                                            move |_| on_pick.call(quiz.clone())
+                                        },
+                                        Icon { paths: if picked.contains(&quiz.id) { icon::CHECK } else { icon::LIST }, size: 14 }
+                                        span { class: "st-copy-title", "{quiz.title}" }
+                                        span { class: "st-copy-space", "{quiz.deck_title} · {plural(quiz.questions, \"question\")}" }
                                     }
                                 }
                             }

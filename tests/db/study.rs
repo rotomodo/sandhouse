@@ -300,7 +300,7 @@ async fn quizzes_are_saved_listed_scored_changed_and_deleted(pool: PgPool) {
     assert_eq!(listed[0].created_by.as_ref().map(|by| by.id), Some(maya.id));
     assert!(study::quizzes(&pool, board, other_deck, maya.id).await.unwrap().is_empty());
 
-    let full = study::quiz(&pool, board, first).await.unwrap().unwrap();
+    let full = study::quiz(&pool, board, first, Uuid::nil()).await.unwrap().unwrap();
     assert_eq!((full.deck_id, full.questions), (deck, quiz_of("Unit 1", 3).questions));
 
     // Scores: the latest one is yours; a score bigger than the quiz, or
@@ -315,17 +315,17 @@ async fn quizzes_are_saved_listed_scored_changed_and_deleted(pool: PgPool) {
     assert_eq!(study::quizzes(&pool, board, deck, jonah.id).await.unwrap()[0].last_score, None);
 
     assert!(study::update_quiz(&pool, board, first, &quiz_of("Unit 1, again", 1)).await.unwrap());
-    let full = study::quiz(&pool, board, first).await.unwrap().unwrap();
+    let full = study::quiz(&pool, board, first, Uuid::nil()).await.unwrap().unwrap();
     assert_eq!((full.title.as_str(), full.questions.len()), ("Unit 1, again", 1));
 
     // Renamed alone, its questions stay.
     assert!(study::rename_quiz(&pool, board, first, "Unit one").await.unwrap());
-    let full = study::quiz(&pool, board, first).await.unwrap().unwrap();
+    let full = study::quiz(&pool, board, first, Uuid::nil()).await.unwrap().unwrap();
     assert_eq!((full.title.as_str(), full.questions.len()), ("Unit one", 1));
 
     // In the trash: off the list, can't be changed or scored.
     assert!(study::trash_quiz(&pool, board, first, maya.id).await.unwrap());
-    assert!(study::quiz(&pool, board, first).await.unwrap().unwrap().trashed_at.is_some());
+    assert!(study::quiz(&pool, board, first, Uuid::nil()).await.unwrap().unwrap().trashed_at.is_some());
     assert_eq!(study::quizzes(&pool, board, deck, maya.id).await.unwrap().len(), 1);
     assert!(!study::rename_quiz(&pool, board, first, "Late").await.unwrap());
     assert!(!study::update_quiz(&pool, board, first, &quiz_of("Late", 1)).await.unwrap());
@@ -336,7 +336,7 @@ async fn quizzes_are_saved_listed_scored_changed_and_deleted(pool: PgPool) {
 
     // Deleted for good, its scores stay in the deck's progress.
     assert!(study::delete_quiz(&pool, board, first).await.unwrap());
-    assert!(study::quiz(&pool, board, first).await.unwrap().is_none());
+    assert!(study::quiz(&pool, board, first, Uuid::nil()).await.unwrap().is_none());
     let members = study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().members;
     assert_eq!(members.iter().map(|m| (m.user.id, m.last_quiz)).collect::<Vec<_>>(), [(maya.id, Some((3, 3)))]);
 }
@@ -350,7 +350,7 @@ async fn quizzes_copy_to_another_deck(pool: PgPool) {
     assert!(study::record_quiz(&pool, board, deck, maya.id, Some(quiz), 2, 3).await.unwrap());
 
     let copy = study::copy_quiz(&pool, board, quiz, other, maya.id).await.unwrap().unwrap();
-    let copied = study::quiz(&pool, board, copy).await.unwrap().unwrap();
+    let copied = study::quiz(&pool, board, copy, Uuid::nil()).await.unwrap().unwrap();
     assert_eq!((copied.deck_id, copied.title.as_str(), copied.questions), (other, "Unit 1", quiz_of("Unit 1", 3).questions));
     // Its scores aren't copied.
     let listed = study::quizzes(&pool, board, other, maya.id).await.unwrap();
@@ -445,7 +445,7 @@ mod quizzes {
             listed
         }
         async fn opened(pool: &PgPool, board: Uuid, id: Uuid) -> Option<bool> {
-            study::quiz(pool, board, id).await.unwrap().map(|q| q.trashed_at.is_some())
+            study::quiz(pool, board, id, Uuid::nil()).await.unwrap().map(|q| q.trashed_at.is_some())
         }
     }
 
@@ -579,7 +579,7 @@ async fn quizzes_go_with_their_deck(pool: PgPool) {
 
     // In the trash: still there to open, but not to change or add to.
     assert!(study::trash_deck(&pool, board, deck, maya.id).await.unwrap());
-    assert!(study::quiz(&pool, board, quiz).await.unwrap().is_some());
+    assert!(study::quiz(&pool, board, quiz, Uuid::nil()).await.unwrap().is_some());
     assert!(study::create_quiz(&pool, board, deck, maya.id, &quiz_of("Late", 1)).await.unwrap().is_none());
     assert!(!study::update_quiz(&pool, board, quiz, &quiz_of("Late", 1)).await.unwrap());
     assert!(!study::delete_quiz(&pool, board, quiz).await.unwrap());
@@ -591,7 +591,7 @@ async fn quizzes_go_with_their_deck(pool: PgPool) {
     // Deleted with the deck.
     assert!(study::trash_deck(&pool, board, deck, maya.id).await.unwrap());
     assert!(study::delete_deck(&pool, board, deck).await.unwrap());
-    assert!(study::quiz(&pool, board, quiz).await.unwrap().is_none());
+    assert!(study::quiz(&pool, board, quiz, Uuid::nil()).await.unwrap().is_none());
 }
 
 #[sqlx::test]
@@ -604,10 +604,10 @@ async fn one_boards_quizzes_cant_be_reached_through_another(pool: PgPool) {
 
     assert!(study::create_quiz(&pool, zine, deck, maya.id, &quiz_of("Sneaky", 1)).await.unwrap().is_none());
     assert!(study::quizzes(&pool, zine, deck, maya.id).await.unwrap().is_empty());
-    assert!(study::quiz(&pool, zine, quiz).await.unwrap().is_none());
+    assert!(study::quiz(&pool, zine, quiz, Uuid::nil()).await.unwrap().is_none());
     assert!(!study::update_quiz(&pool, zine, quiz, &quiz_of("Sneaky", 1)).await.unwrap());
     assert!(!study::delete_quiz(&pool, zine, quiz).await.unwrap());
-    assert!(study::quiz(&pool, board, quiz).await.unwrap().is_some());
+    assert!(study::quiz(&pool, board, quiz, Uuid::nil()).await.unwrap().is_some());
 
     // In a private space, a quiz is its owner's, as its deck is.
     let private = new_space(&pool, board, SpaceKind::Study, maya.id, true).await;
@@ -616,4 +616,66 @@ async fn one_boards_quizzes_cant_be_reached_through_another(pool: PgPool) {
     assert_eq!(spaces::sight(&pool, board, Holder::Quiz(quiz), jonah.id).await.unwrap(), Sight::Shared);
     assert_eq!(spaces::sight(&pool, board, Holder::Quiz(hidden), maya.id).await.unwrap(), Sight::Own);
     assert_eq!(spaces::sight(&pool, board, Holder::Quiz(hidden), jonah.id).await.unwrap(), Sight::Hidden);
+}
+
+#[sqlx::test]
+async fn quizzes_ask_the_questions_of_those_they_include(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let (board, space, deck, _) = deck_of_three(&pool, maya.id).await;
+    let other = study::create_deck(&pool, board, space, maya.id, "Genetics", "").await.unwrap().unwrap();
+    let make = async |on: Uuid, title: &str, n: usize| {
+        study::create_quiz(&pool, board, on, maya.id, &quiz_of(title, n)).await.unwrap().unwrap()
+    };
+    let unit1 = make(deck, "Unit 1", 2).await;
+    let unit2 = make(other, "Unit 2", 3).await;
+
+    // Combined: none of its own, then each one's, in order, from any deck.
+    let both = study::combine_quizzes(&pool, board, deck, maya.id, "Both", &[unit1, unit2]).await.unwrap().unwrap();
+    let full = study::quiz(&pool, board, both, maya.id).await.unwrap().unwrap();
+    assert!(full.questions.is_empty());
+    let includes: Vec<_> = full.includes.iter().map(|i| (i.id, i.deck_title.as_str(), i.questions.len())).collect();
+    assert_eq!(includes, [(unit1, "Cells", 2), (unit2, "Genetics", 3)]);
+    assert_eq!(full.all_questions().len(), 5);
+    let listed = study::quizzes(&pool, board, deck, maya.id).await.unwrap();
+    let both_listed = listed.iter().find(|quiz| quiz.id == both).unwrap();
+    assert_eq!((both_listed.questions, both_listed.included), (5, 2));
+    assert!(study::quiz_has_includes(&pool, both).await.unwrap());
+    assert!(!study::quiz_has_includes(&pool, unit1).await.unwrap());
+    // Scored out of everything it asks, no more.
+    assert!(study::record_quiz(&pool, board, deck, maya.id, Some(both), 4, 5).await.unwrap());
+    assert!(!study::record_quiz(&pool, board, deck, maya.id, Some(both), 6, 6).await.unwrap());
+    // Not made with a quiz that's gone.
+    assert!(study::trash_quiz(&pool, board, unit2, maya.id).await.unwrap());
+    assert!(study::combine_quizzes(&pool, board, deck, maya.id, "Gone", &[unit1, unit2]).await.unwrap().is_none());
+    // One in the trash is left out until it's back.
+    let full = study::quiz(&pool, board, both, maya.id).await.unwrap().unwrap();
+    assert_eq!(full.includes.iter().map(|i| (i.trashed, i.questions.len())).collect::<Vec<_>>(), [(false, 2), (true, 0)]);
+    assert!(study::restore_quiz(&pool, board, unit2).await.unwrap());
+
+    // Nested, each once, never in itself.
+    let outer = make(deck, "Outer", 1).await;
+    let include = async |into: Uuid, what: Uuid| study::include_quiz(&pool, board, into, what, maya.id).await.unwrap();
+    assert_eq!(include(outer, both).await, study::Included::Yes);
+    assert_eq!(include(outer, unit1).await, study::Included::Yes);
+    assert_eq!(study::quiz(&pool, board, outer, maya.id).await.unwrap().unwrap().all_questions().len(), 6);
+    assert_eq!(include(outer, outer).await, study::Included::Loop);
+    assert_eq!(include(unit1, outer).await, study::Included::Loop);
+    assert_eq!(include(unit2, both).await, study::Included::Loop);
+
+    // Copied with what it includes; taken out, the others stay as they are.
+    let copy = study::copy_quiz(&pool, board, both, other, maya.id).await.unwrap().unwrap();
+    let copied = study::quiz(&pool, board, copy, maya.id).await.unwrap().unwrap();
+    assert_eq!(copied.includes.iter().map(|i| i.id).collect::<Vec<_>>(), [unit1, unit2]);
+    assert!(study::remove_quiz_include(&pool, board, both, unit2).await.unwrap());
+    assert!(!study::remove_quiz_include(&pool, board, both, unit2).await.unwrap());
+    assert_eq!(study::quiz(&pool, board, both, maya.id).await.unwrap().unwrap().all_questions().len(), 2);
+    assert_eq!(study::quiz(&pool, board, unit2, maya.id).await.unwrap().unwrap().questions.len(), 3);
+
+    // Not across boards.
+    let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
+    assert_eq!(study::include_quiz(&pool, zine, both, unit2, maya.id).await.unwrap(), study::Included::Missing);
+    assert!(study::combine_quizzes(&pool, zine, deck, maya.id, "Sneaky", &[unit1]).await.unwrap().is_none());
+    let choices = study::quiz_choices(&pool, board, maya.id).await.unwrap();
+    assert_eq!(choices.len(), 5);
+    assert!(study::quiz_choices(&pool, zine, maya.id).await.unwrap().is_empty());
 }

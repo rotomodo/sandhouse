@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE under (id) AS (\n               SELECT $1::uuid\n               UNION\n               SELECT i.included_id FROM study_quiz_includes i JOIN under u ON i.quiz_id = u.id\n           )\n           SELECT EXISTS (SELECT 1 FROM under WHERE id = $2) AS \"looped!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "looped!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9b31dd36bc7bb158023a3a1b8b2a55bae6ac86382e6aabd4f11fd9fb9471e612"
+}

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\" FROM study_quizzes q\n           JOIN study_decks d ON d.id = q.deck_id JOIN spaces s ON s.id = d.space_id\n           WHERE q.board_id = $1 AND q.id IN ($2, $3)\n             AND q.trashed_at IS NULL AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "cdf274698cd231c44427b10e9f928d0055a8fd8365588df6d3d734fbacaa80b2"
+}

@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::{
     super::{PaneHeader, pages_space::when_edited, use_board},
     DeckCrumbs, DeckMissing, capitalized, load_deck,
-    menu::{CopyDialog, Copying, StudyMenu, Thing, open_study_menu, start_copy},
+    menu::{CopyDialog, Copying, QuizList, StudyMenu, Thing, open_study_menu, start_copy},
     plural,
     quiz_edit::QuizEditor,
 };
@@ -27,7 +27,10 @@ use crate::{
 };
 use models::{
     board::Permission,
-    study::{Deck, GENERATED_QUIZ_LENGTH, IMPORTED_QUIZ_TITLE, MAX_QUIZ_TITLE, QuizSummary, parse_quiz},
+    study::{
+        Deck, GENERATED_QUIZ_LENGTH, IMPORTED_QUIZ_TITLE, MAX_INCLUDES, MAX_QUIZ_TITLE, QuizChoice, QuizSummary,
+        parse_quiz, validate_quiz_title,
+    },
 };
 
 #[component]
@@ -53,6 +56,7 @@ async fn load(board: Uuid, deck: Uuid) -> Result<(Deck, Vec<QuizSummary>), (bool
 enum Adding {
     Write,
     Import,
+    Combine,
 }
 
 #[component]
@@ -136,6 +140,14 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                             strong { "Import a quiz" }
                             span { class: "st-hint", "Paste one written elsewhere, as text or JSON." }
                         }
+                        button {
+                            class: if adding() == Some(Adding::Combine) { "st-way st-way-on" } else { "st-way" },
+                            r#type: "button",
+                            onclick: move |_| adding.set(Some(Adding::Combine)),
+                            Icon { paths: icon::LIST, size: 18 }
+                            strong { "Combine quizzes" }
+                            span { class: "st-hint", "One quiz asking the questions of others, from any deck, as they change." }
+                        }
                         div { class: "st-way st-way-static",
                             Icon { paths: icon::DECK, size: 18 }
                             strong { "Make one from the cards" }
@@ -172,6 +184,16 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                                 deck: id,
                                 quiz: None,
                                 on_saved: move |_| {
+                                    adding.set(None);
+                                    on_change.call(());
+                                },
+                                on_cancel: move |_| adding.set(None),
+                            }
+                        },
+                        Some(Adding::Combine) => rsx! {
+                            CombineQuizzes {
+                                deck: id,
+                                on_made: move |_| {
                                     adding.set(None);
                                     on_change.call(());
                                 },
@@ -298,6 +320,7 @@ fn QuizRow(
         }
         span { class: "st-hint",
             "{plural(quiz.questions, \"question\")}"
+            if quiz.included > 0 { " from {plural(quiz.included, \"quiz\")}" }
             if let Some(by) = &quiz.created_by { " · by {by.display_name()}" }
             " · changed {when_edited(&ago(quiz.updated_at))}"
             if quiz.taken > 0 { " · taken {plural(quiz.taken, \"time\")}" }
@@ -344,6 +367,70 @@ fn QuizRow(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Combining quizzes: a title, and the quizzes it asks, in the order
+/// they're ticked.
+#[component]
+fn CombineQuizzes(deck: Uuid, on_made: EventHandler<()>, on_cancel: EventHandler<()>) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    let mut title = use_signal(String::new);
+    let mut picked = use_signal(Vec::<Uuid>::new);
+    let making = use_mutation();
+    let toggle = move |quiz: QuizChoice| {
+        let mut list = picked.write();
+        match list.iter().position(|id| *id == quiz.id) {
+            Some(at) => drop(list.remove(at)),
+            None if list.len() < MAX_INCLUDES => list.push(quiz.id),
+            None => {}
+        }
+    };
+    let make = move |event: FormEvent| {
+        event.prevent_default();
+        let name = title().trim().to_owned();
+        if let Err(err) = validate_quiz_title(&name) {
+            making.fail(capitalized(&err));
+            return;
+        }
+        if picked().is_empty() {
+            making.fail("Tick at least one quiz to combine.");
+            return;
+        }
+        making.run_with(
+            api::study::combine_quizzes(board, deck, name, picked()),
+            move |_| on_made.call(()),
+            |err| Some(capitalized(&error_text(&err))),
+        );
+    };
+    let count = picked.read().len();
+    rsx! {
+        form { class: "card form st-quiz-editor", onsubmit: make,
+            h2 { "Combine quizzes" }
+            label { r#for: "st-combine-title", "Title" }
+            input {
+                id: "st-combine-title",
+                r#type: "text",
+                value: "{title}",
+                placeholder: "Final review, Everything so far…",
+                maxlength: MAX_QUIZ_TITLE as i64,
+                autofocus: true,
+                oninput: move |event| title.set(event.value()),
+            }
+            p { class: "st-hint",
+                "Tick the quizzes it asks, in order. It keeps up with them: change one, and this quiz changes too. "
+                "You can add questions of its own afterwards, from its pencil."
+            }
+            QuizList { leave_out: Vec::new(), picked: picked(), busy: making.busy(), on_pick: toggle }
+            ErrorLine { error: making.error() }
+            div { class: "st-form-actions",
+                button { class: "button button-primary button-small", r#type: "submit", disabled: making.busy() || count == 0,
+                    if making.busy() { "Making…" } else if count == 0 { "Combine" } else { "Combine {plural(count as i64, \"quiz\")}" }
+                }
+                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_cancel.call(()), "Cancel" }
             }
         }
     }

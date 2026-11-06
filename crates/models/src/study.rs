@@ -273,7 +273,7 @@ pub const CARD_IMAGE_PATH: &str = "/api/card-images/";
 pub fn card_image_url(id: Uuid) -> String {
     format!("{CARD_IMAGE_PATH}{id}")
 }
-/// Decks one deck can include itself.
+/// Decks one deck can include itself, or quizzes one quiz can.
 pub const MAX_INCLUDES: usize = 50;
 /// Cards one paste can add.
 pub const MAX_BULK: usize = 200;
@@ -422,6 +422,9 @@ pub fn quiz(cards: &[Card], seed: u64, length: usize) -> Option<Vec<QuizQuestion
 
 /// Questions in a saved quiz, at most.
 pub const MAX_QUIZ_QUESTIONS: usize = 100;
+/// Questions taking one quiz asks at most, with those of the quizzes it
+/// includes.
+pub const MAX_QUIZ_RUN: usize = 500;
 pub const MAX_QUIZ_TITLE: usize = 120;
 /// Choices a question offers, at most.
 pub const MAX_CHOICES: usize = 6;
@@ -542,8 +545,14 @@ impl QuizInput {
     /// Checks a trimmed quiz; a bad question is named by its number. Both
     /// sides run it.
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_including(false)
+    }
+
+    /// `validate`, for a quiz that may include others: one that does
+    /// (`includes`) needs no questions of its own.
+    pub fn validate_including(&self, includes: bool) -> Result<(), String> {
         validate_quiz_title(&self.title)?;
-        if self.questions.is_empty() {
+        if self.questions.is_empty() && !includes {
             return Err("a quiz needs at least one question".into());
         }
         if self.questions.len() > MAX_QUIZ_QUESTIONS {
@@ -573,7 +582,11 @@ pub struct QuizSummary {
     pub id: Uuid,
     pub deck_id: Uuid,
     pub title: String,
+    /// All it asks the viewer: its own questions and its included quizzes'.
     pub questions: i64,
+    /// Quizzes it includes itself that the viewer can see.
+    #[serde(default)]
+    pub included: i64,
     pub created_by: Option<PublicUser>,
     pub updated_at: DateTime<Utc>,
     /// The viewer's latest score on it, as (right, out of).
@@ -589,12 +602,53 @@ pub struct Quiz {
     pub board_id: Uuid,
     pub deck_id: Uuid,
     pub title: String,
+    /// Its own questions, the ones changed with it.
     pub questions: Vec<QuizQuestion>,
+    /// The quizzes it includes itself that the viewer can see, in order,
+    /// each with the questions it brings.
+    #[serde(default)]
+    pub includes: Vec<IncludedQuiz>,
     pub created_by: Option<PublicUser>,
     pub updated_at: DateTime<Utc>,
     /// In the trash on its own (not with its deck) since then.
     #[serde(default)]
     pub trashed_at: Option<DateTime<Utc>>,
+}
+
+impl Quiz {
+    /// What taking it asks: its own questions, then each included quiz's,
+    /// at most `MAX_QUIZ_RUN`.
+    pub fn all_questions(&self) -> Vec<QuizQuestion> {
+        let included = self.includes.iter().flat_map(|included| included.questions.iter());
+        self.questions.iter().chain(included).take(MAX_QUIZ_RUN).cloned().collect()
+    }
+}
+
+/// A quiz another includes, as that one shows it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IncludedQuiz {
+    pub id: Uuid,
+    pub deck_id: Uuid,
+    pub deck_title: String,
+    pub title: String,
+    /// The questions it brings: its own and its included quizzes'. None
+    /// while it's in the trash.
+    pub questions: Vec<QuizQuestion>,
+    /// In the trash (or on a deck, or in a space, that is): left out until
+    /// it's put back.
+    pub trashed: bool,
+}
+
+/// A saved quiz to pick, to include in another.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuizChoice {
+    pub id: Uuid,
+    pub title: String,
+    pub deck_id: Uuid,
+    pub deck_title: String,
+    pub space_id: Uuid,
+    /// Its own questions.
+    pub questions: i64,
 }
 
 /// A quiz from pasted text or JSON, for importing; `title` when it
