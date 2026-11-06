@@ -54,10 +54,9 @@ pub async fn target(db: &PgPool, reporter: Uuid, kind: ReportTarget, id: Uuid) -
         }
         ReportTarget::Message => {
             sqlx::query!(
-                r#"SELECT m.sender_id AS "subject!", left(m.body, 2000) AS "excerpt!"
-                   FROM messages m
-                   JOIN conversation_members me ON me.conversation_id = m.conversation_id AND me.user_id = $2
-                   WHERE m.id = $1"#,
+                r#"SELECT m.author_id AS "subject!", left(m.body, 2000) AS "excerpt!"
+                   FROM channel_messages m
+                   WHERE m.id = $1 AND m.deleted_at IS NULL AND chat_sees(m.channel_id, $2)"#,
                 id,
                 reporter,
             )
@@ -193,7 +192,7 @@ pub async fn remove_content(db: &PgPool, kind: ReportTarget, id: Uuid) -> sqlx::
         ReportTarget::User => Ok(false),
         ReportTarget::Post => sqlx::query!("DELETE FROM posts WHERE id = $1", id).any(db).await,
         ReportTarget::Comment => sqlx::query!("DELETE FROM post_comments WHERE id = $1", id).any(db).await,
-        ReportTarget::Message => sqlx::query!("DELETE FROM messages WHERE id = $1", id).any(db).await,
+        ReportTarget::Message => super::channels::remove(db, id).await,
     }
 }
 

@@ -2,7 +2,7 @@
 //! the iOS devices to tell.
 
 use backend::{
-    db::{boards, channels, conversations, friends, inbox, notify, push, sessions},
+    db::{boards, channels, direct, friends, inbox, notify, push, sessions},
     push::render,
 };
 use models::{inbox::NoticeKind, notify::NotifyLevel};
@@ -14,8 +14,8 @@ use crate::user;
 async fn a_message_is_for_everyone_in_the_conversation_but_its_sender(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
-    let id = conversations::open_direct(&pool, maya.id, jonah.id).await.unwrap();
-    conversations::send(&pool, id, maya.id, "Hi!\nFree later?").await.unwrap();
+    let id = direct::open(&pool, maya.id, jonah.id).await.unwrap();
+    channels::send(&pool, id, maya.id, "Hi!\nFree later?", &[]).await.unwrap().unwrap();
 
     let rows = push::unpushed(&pool, 10).await.unwrap();
     assert_eq!(rows.len(), 1);
@@ -35,16 +35,16 @@ async fn a_message_is_for_everyone_in_the_conversation_but_its_sender(pool: PgPo
 async fn read_and_declined_ones_stay_quiet(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
-    let id = conversations::open_direct(&pool, maya.id, jonah.id).await.unwrap();
-    conversations::send(&pool, id, maya.id, "Hi!").await.unwrap();
-    conversations::mark_read(&pool, id, jonah.id).await.unwrap();
+    let id = direct::open(&pool, maya.id, jonah.id).await.unwrap();
+    channels::send(&pool, id, maya.id, "Hi!", &[]).await.unwrap().unwrap();
+    channels::mark_read(&pool, id, jonah.id).await.unwrap();
     assert!(push::unpushed(&pool, 10).await.unwrap()[0].read);
 
     let cursor = push::latest_id(&pool, jonah.id).await.unwrap();
-    conversations::decline(&pool, id, jonah.id).await.unwrap();
+    direct::decline(&pool, id, jonah.id).await.unwrap();
     // Declined requests don't let maya send more; a row would come from a
     // trigger regardless, so check it directly.
-    sqlx::query("INSERT INTO messages (conversation_id, sender_id, body) VALUES ($1, $2, 'Again?')")
+    sqlx::query("INSERT INTO channel_messages (channel_id, author_id, body) VALUES ($1, $2, 'Again?')")
         .bind(id)
         .bind(maya.id)
         .execute(&pool)
@@ -113,13 +113,13 @@ async fn channel_messages_go_to_whoever_sees_them_and_hears_it_all(pool: PgPool)
 
     // Turned down for the board, or for the channel alone: nothing.
     notify::set_board(&pool, board, jonah.id, NotifyLevel::Mentions).await.unwrap();
-    notify::set_channel(&pool, board, general, priya.id, Some(NotifyLevel::Nothing)).await.unwrap();
+    notify::set_channel(&pool, Some(board), general, priya.id, Some(NotifyLevel::Nothing)).await.unwrap();
     channels::send(&pool, general, maya.id, "Scrubbed", &[]).await.unwrap().unwrap();
     assert!(push::unpushed(&pool, 10).await.unwrap().is_empty());
 
     // A private channel: only its members.
     let ops = channels::create_members_only(&pool, board, "ops", maya.id, &[jonah.id], false).await.unwrap().id;
-    notify::set_channel(&pool, board, ops, jonah.id, Some(NotifyLevel::All)).await.unwrap();
+    notify::set_channel(&pool, Some(board), ops, jonah.id, Some(NotifyLevel::All)).await.unwrap();
     channels::send(&pool, ops, maya.id, "Fuel check", &[]).await.unwrap().unwrap();
     let told: Vec<_> = push::unpushed(&pool, 10).await.unwrap().into_iter().map(|row| row.user_id).collect();
     assert_eq!(told, [jonah.id]);
@@ -156,16 +156,16 @@ async fn levels_are_kept_per_board_and_channel(pool: PgPool) {
 
     notify::set_board(&pool, board, maya.id, NotifyLevel::Mentions).await.unwrap();
     notify::set_board(&pool, board, maya.id, NotifyLevel::Nothing).await.unwrap();
-    assert!(notify::set_channel(&pool, board, general, maya.id, Some(NotifyLevel::All)).await.unwrap());
+    assert!(notify::set_channel(&pool, Some(board), general, maya.id, Some(NotifyLevel::All)).await.unwrap());
     // Not a channel on that board.
-    assert!(!notify::set_channel(&pool, other, general, maya.id, Some(NotifyLevel::All)).await.unwrap());
+    assert!(!notify::set_channel(&pool, Some(other), general, maya.id, Some(NotifyLevel::All)).await.unwrap());
 
     let settings = notify::settings(&pool, board, maya.id).await.unwrap();
     assert_eq!(settings.board, Some(NotifyLevel::Nothing));
     assert_eq!(settings.for_channel(general), NotifyLevel::All);
     assert_eq!(notify::settings(&pool, other, maya.id).await.unwrap(), Default::default());
 
-    assert!(notify::set_channel(&pool, board, general, maya.id, None).await.unwrap());
+    assert!(notify::set_channel(&pool, Some(board), general, maya.id, None).await.unwrap());
     assert_eq!(notify::settings(&pool, board, maya.id).await.unwrap().for_channel(general), NotifyLevel::Nothing);
 }
 
@@ -193,8 +193,8 @@ async fn a_device_goes_with_its_session(pool: PgPool) {
 async fn old_rows_are_pruned(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
-    let id = conversations::open_direct(&pool, maya.id, jonah.id).await.unwrap();
-    conversations::send(&pool, id, maya.id, "Hi!").await.unwrap();
+    let id = direct::open(&pool, maya.id, jonah.id).await.unwrap();
+    channels::send(&pool, id, maya.id, "Hi!", &[]).await.unwrap().unwrap();
     sqlx::query("UPDATE push_notices SET created_at = now() - interval '4 days'").execute(&pool).await.unwrap();
 
     assert_eq!(push::prune(&pool, 3).await.unwrap(), 1);

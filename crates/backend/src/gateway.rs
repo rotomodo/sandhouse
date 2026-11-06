@@ -9,7 +9,7 @@ use models::gateway::{MAX_TOPICS, Topic};
 use uuid::Uuid;
 
 use crate::{
-    actions::{Actor, Need},
+    actions::{Actor, Need, chats::ChatNeed},
     db::{self, spaces::Holder},
     state::AppState,
 };
@@ -34,16 +34,14 @@ async fn may_hear(state: &AppState, me: Uuid, topic: Topic) -> bool {
     let actor = Actor::checking(state, me);
     match topic {
         Topic::Inbox(user) => user == me,
-        Topic::Conversation(id) => db::conversations::is_member(&state.db, id, me).await.unwrap_or(false),
         Topic::BoardNav(board) => actor.reach(board).await.is_ok(),
         // Every member sees the board's channels; a members-only one or a
-        // chat, only its members.
-        Topic::Channel(id) | Topic::ChannelTyping(id) => match db::channels::board_of(&state.db, id).await {
-            Ok(Some(board)) => {
-                actor.reach(board).await.is_ok() && db::channels::visible(&state.db, id, me).await.unwrap_or(false)
-            }
-            _ => false,
-        },
+        // chat, only its members; a direct chat, its two people.
+        // `Conversation` is a direct chat's, for apps from before those
+        // were channels.
+        Topic::Channel(id) | Topic::ChannelTyping(id) | Topic::Conversation(id) => {
+            actor.chat(None, id, ChatNeed::Read).await.is_ok()
+        }
         // Not someone else's private space.
         Topic::Space(id) => match db::spaces::board_of(&state.db, id).await {
             Ok(Some(board)) => actor.within(board, Holder::Space(id), Need::Read).await.is_ok(),

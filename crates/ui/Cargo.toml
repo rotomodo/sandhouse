@@ -43,9 +43,9 @@ native = [
 mobile = ["dioxus/mobile", "native"]
 # Plus where the window was, kept in a file (native::window); Google sign-in
 # through the system's browser (native::browser_sign_in); updating itself
-# (native::update); system notifications on Windows and Linux
-# (native::notify; Apple's are in `native`); and on Linux, the window's own
-# title bar (native::chrome).
+# (native::update); system notifications on Windows and Linux, and the
+# Linux icon's count (native::notify; Apple's are in `native`); and on
+# Linux, the window's own title bar (native::chrome).
 desktop = [
     "dioxus/desktop",
     "native",
@@ -56,6 +56,7 @@ desktop = [
     "dep:tauri-winrt-notification",
     "dep:windows-registry",
     "dep:notify-rust",
+    "dep:zbus",
 ]
 
 [dependencies]
@@ -117,3 +118,4 @@ zbus-secret-service-keyring-store = { workspace = true, optional = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { workspace = true, optional = true }
 notify-rust = { workspace = true, optional = true }
+zbus = { workspace = true, optional = true }

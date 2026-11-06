@@ -22,7 +22,7 @@ use crate::{
     Route,
     cache::{Key as CacheKey, use_cache, use_cached},
     components::{
-        Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
+        Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago, download,
         icon::{self, Icon},
         open_menu, use_mutation,
     },
@@ -219,11 +219,18 @@ fn DiagramMenu(
     };
     let download_name = title.clone();
     let on_download = move |_| {
-        let name = download_name.clone();
+        let name = svg_name(&download_name);
         spawn(async move {
-            let ok = document::eval(&download_svg_script(&name, &editor::canvas_id(diagram))).join::<bool>().await.unwrap_or(false);
-            if !ok {
-                menu.fail("Couldn't make the picture; try again");
+            let script = document::eval(SVG_JS);
+            let svg = match script.send(editor::canvas_id(diagram)) {
+                Ok(()) => script.join::<Option<String>>().await.ok().flatten(),
+                Err(_) => None,
+            };
+            let Some(svg) = svg else {
+                return menu.fail("Couldn't make the picture; try again");
+            };
+            if let Err(err) = download::save_text(&name, "image/svg+xml", svg).await {
+                menu.fail(err);
             }
         });
     };
@@ -462,16 +469,14 @@ fn TitleField(title: String, on_done: EventHandler<Option<String>>) -> Element {
     }
 }
 
-/// A script that saves what's on the canvas as an SVG file named after
-/// the diagram: without handles, fitted to the drawing, with the theme's
-/// colors written in so it looks the same anywhere.
-fn download_svg_script(title: &str, canvas: &str) -> String {
-    let name: String = title.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
-    let name = format!("{}.svg", name.trim());
-    format!(
-        r#"
-const src = document.getElementById({canvas:?});
-if (!src) return false;
+/// A script that answers with what's on the canvas (whose id it's sent) as
+/// an SVG file: without handles, fitted to the drawing, with the theme's
+/// colors written in so it looks the same anywhere. `null` if the canvas
+/// isn't there.
+const SVG_JS: &str = r#"
+const canvas = await dioxus.recv();
+const src = document.getElementById(canvas);
+if (!src) return null;
 const svg = src.cloneNode(true);
 svg.querySelectorAll('.dg-selection,.dg-handle,.dg-quick,.dg-target,.dg-preview,.dg-marquee').forEach(n => n.remove());
 const g = svg.querySelector(':scope > g');
@@ -485,28 +490,25 @@ const box = g.getBBox();
 svg.remove();
 svg.style.cssText = '';
 const pad = 20;
-svg.setAttribute('viewBox', `${{box.x - pad}} ${{box.y - pad}} ${{box.width + 2 * pad}} ${{box.height + 2 * pad}}`);
+svg.setAttribute('viewBox', `${box.x - pad} ${box.y - pad} ${box.width + 2 * pad} ${box.height + 2 * pad}`);
 svg.setAttribute('width', Math.ceil(box.width + 2 * pad));
 svg.setAttribute('height', Math.ceil(box.height + 2 * pad));
 const probe = document.createElement('span');
 document.querySelector('.dg-editor').appendChild(probe);
-const resolve = name => {{ probe.style.color = `var(${{name}})`; return getComputedStyle(probe).color; }};
+const resolve = name => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; };
 let text = new XMLSerializer().serializeToString(svg);
 const names = new Set([...text.matchAll(/var\((--[\w-]+)\)/g)].map(m => m[1]));
 const bg = resolve('--bg');
-for (const n of names) text = text.split(`var(${{n}})`).join(resolve(n));
+for (const n of names) text = text.split(`var(${n})`).join(resolve(n));
 probe.remove();
-const style = `<style>.dg-text{{display:flex;align-items:center;justify-content:center;text-align:center;width:100%;height:100%;padding:6px;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;font-family:system-ui,sans-serif;line-height:1.3}}.dg-text-top{{align-items:flex-start;justify-content:flex-start;text-align:left;padding:10px}}.dg-edge-label-box{{display:flex;align-items:center;justify-content:center;width:100%;height:100%}}.dg-edge-label-box span{{background:${{bg}};padding:1px 4px;font:12px/1.3 system-ui,sans-serif;white-space:pre-wrap;text-align:center}}</style>`;
+const style = `<style>.dg-text{display:flex;align-items:center;justify-content:center;text-align:center;width:100%;height:100%;padding:6px;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;font-family:system-ui,sans-serif;line-height:1.3}.dg-text-top{align-items:flex-start;justify-content:flex-start;text-align:left;padding:10px}.dg-edge-label-box{display:flex;align-items:center;justify-content:center;width:100%;height:100%}.dg-edge-label-box span{background:${bg};padding:1px 4px;font:12px/1.3 system-ui,sans-serif;white-space:pre-wrap;text-align:center}</style>`;
 text = text.replace(/^<svg[^>]*>/, m => m + style);
-const url = URL.createObjectURL(new Blob([text], {{ type: 'image/svg+xml' }}));
-const a = document.createElement('a');
-a.href = url;
-a.download = {name:?};
-document.body.appendChild(a);
-a.click();
-a.remove();
-setTimeout(() => URL.revokeObjectURL(url), 1000);
-return true;
-"#
-    )
+return text;
+"#;
+
+/// The SVG file's name: the diagram's title, kept to what names can hold.
+fn svg_name(title: &str) -> String {
+    let name: String =
+        title.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+    format!("{}.svg", name.trim())
 }

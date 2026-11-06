@@ -1,5 +1,11 @@
 //! Direct messages between two people.
 //!
+//! A conversation is a direct chat: a chat channel on no board (see
+//! `channel`), so its messages are `ChannelMessage`s with all they can do.
+//! What's here is only what's its own: who it's with and the message
+//! request. (`Message` is a direct chat's message as apps from before
+//! direct chats were channels read it.)
+//!
 //! Anyone signed in can message anyone. A conversation sits in one of two
 //! folders for each member: Messages, or Requests while it's from someone who
 //! isn't their friend and they haven't accepted it yet. Whoever sent a
@@ -11,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::safety::check_text;
 use uuid::Uuid;
 
-use super::{post::check_len, user::PublicUser};
+use super::{channel::Channel, post::check_len, user::PublicUser};
 
 /// One row of the inbox.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -39,6 +45,13 @@ impl ConversationSummary {
     pub fn can_send(&self) -> bool {
         !self.request_pending
     }
+}
+
+/// A direct chat, opened: the chat, and where it stands for you.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DirectChat {
+    pub channel: Channel,
+    pub summary: ConversationSummary,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +84,8 @@ impl InboxCounts {
     }
 }
 
+/// A message in a direct chat, for apps from before direct chats were
+/// channels (`api::conversations`): its text alone.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Message {
     pub id: Uuid,

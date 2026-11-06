@@ -49,8 +49,8 @@ pub(super) fn open(ctx: BoardCtx, what: PeopleFor) {
 /// Where a channel or chat opens.
 pub(super) fn channel_route(channel: &Channel) -> Route {
     match channel.kind {
-        ChannelKind::Text => Route::TextChannel { id: channel.board_id, channel: channel.id },
-        ChannelKind::Voice => Route::VoiceChannel { id: channel.board_id, channel: channel.id },
+        ChannelKind::Text => Route::TextChannel { id: super::board_of(&channel), channel: channel.id },
+        ChannelKind::Voice => Route::VoiceChannel { id: super::board_of(&channel), channel: channel.id },
     }
 }
 
@@ -120,7 +120,7 @@ fn DeleteForm(channel: Channel) -> Element {
     let route = use_route::<Route>();
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let (board, id) = (channel.board_id, channel.id);
+    let (board, id) = (super::board_of(&channel), channel.id);
     let open_here = matches!(route,
         Route::TextChannel { channel, .. } | Route::ChannelThread { channel, .. } | Route::VoiceChannel { channel, .. }
             if channel == id);
@@ -349,7 +349,7 @@ fn PeopleForm(what: PeopleFor) -> Element {
 fn RenameForm(channel: Channel) -> Element {
     let ctx = use_board();
     let me = use_me().map(|me| me.id);
-    let (board, id) = (channel.board_id, channel.id);
+    let (board, id) = (super::board_of(&channel), channel.id);
     let mut name = use_signal(|| channel.name.clone());
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);

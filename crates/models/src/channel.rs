@@ -3,6 +3,10 @@
 //! removes them. A text channel can be for chosen members only (`members`),
 //! and a chat is one without a name, among a few members, that any of them
 //! can start (`is_chat`), as in Slack.
+//!
+//! Direct messages are chats too: a chat between two people that isn't on
+//! any board (`board_id` is `None`; see `conversation` for what's only
+//! theirs, the message request). Everything here works the same in both.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -31,7 +35,9 @@ pub enum ChannelKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Channel {
     pub id: Uuid,
-    pub board_id: Uuid,
+    /// `None` for a direct chat. (Apps from before those never see one:
+    /// only a board's channels are listed to them.)
+    pub board_id: Option<Uuid>,
     pub kind: ChannelKind,
     /// For a chat, what its members named it, or empty to go by who's in
     /// it (`Channel::title`).
@@ -50,6 +56,11 @@ pub struct Channel {
 
 impl Channel {
     pub const MAX_NAME: usize = 60;
+
+    /// A direct chat between two people, on no board.
+    pub fn is_direct(&self) -> bool {
+        self.board_id.is_none()
+    }
     /// The most members a members-only channel or chat may have.
     pub const MAX_MEMBERS: usize = 1000;
 

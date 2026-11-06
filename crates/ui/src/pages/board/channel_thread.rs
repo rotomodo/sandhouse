@@ -52,7 +52,7 @@ pub(super) fn ThreadPane(
     onitem: EventHandler<ChannelMessage>,
     onclose: EventHandler<()>,
 ) -> Element {
-    let (board, id) = (channel.board_id, channel.id);
+    let (board, id) = (super::board_of(&channel), channel.id);
     // The message the thread is under, then its replies; `None` while
     // loading, and an error if it couldn't.
     let messages = use_signal(Vec::<ChannelMessage>::new);

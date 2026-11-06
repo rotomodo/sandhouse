@@ -233,10 +233,7 @@ pub fn Missing(title: String) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
-    use models::blog::BlogPostInfo;
-
-    use super::{BLOG_DESCRIPTION, DESCRIPTION_CHARS, absolute, blog_json, blog_post_json, json_string, site_json};
+    use super::{BLOG_DESCRIPTION, DESCRIPTION_CHARS, absolute, json_string, site_json};
 
     #[test]
     fn site_data_is_json_that_cant_end_its_script() {
@@ -249,8 +246,15 @@ mod tests {
         serde_json::from_str::<serde_json::Value>(&json).expect("valid JSON");
     }
 
+    // The blog isn't in the apps (`pages::website`).
+    #[cfg(not(feature = "native"))]
     #[test]
     fn blog_data_is_json_with_dates_and_where_the_post_is() {
+        use chrono::NaiveDate;
+        use models::blog::BlogPostInfo;
+
+        use super::{blog_json, blog_post_json};
+
         let post = BlogPostInfo {
             slug: "how-to".into(),
             title: "How to \"quote\" </script>".into(),
@@ -268,11 +272,15 @@ mod tests {
         assert!(!one.contains("</script>"));
         let all = blog_json("https://sandhouse.app", logo, &[post.clone(), post]);
         assert!(all.contains(r#""@id":"https://sandhouse.app/blog#blog""#));
-        assert!(BLOG_DESCRIPTION.chars().count() <= DESCRIPTION_CHARS);
         #[cfg(feature = "server")]
         for json in [one, all] {
             serde_json::from_str::<serde_json::Value>(&json).expect("valid JSON");
         }
+    }
+
+    #[test]
+    fn the_blogs_description_fits() {
+        assert!(BLOG_DESCRIPTION.chars().count() <= DESCRIPTION_CHARS);
     }
 
     #[test]

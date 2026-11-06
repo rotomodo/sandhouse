@@ -52,7 +52,7 @@ pub(super) fn ToWorkItemDialog(channel: Channel, opened: u64, message: Option<Ch
 fn ToWorkItemForm(channel: Channel, message: ChannelMessage) -> Element {
     let ctx = use_board();
     let me = use_me().map(|me| me.id);
-    let board = channel.board_id;
+    let board = super::board_of(&channel);
     let place = if channel.is_chat { channel_title(ctx, me, &channel) } else { format!("#{}", channel.name) };
     let link = match message.thread_id {
         Some(thread) => Route::ChannelThread { id: board, channel: channel.id, thread },

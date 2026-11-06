@@ -14,6 +14,7 @@
 
 pub mod actor;
 pub mod apps;
+pub mod chats;
 pub mod diagrams;
 pub mod images;
 pub mod latex;

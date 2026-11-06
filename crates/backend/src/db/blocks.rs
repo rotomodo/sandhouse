@@ -61,24 +61,6 @@ pub async fn between(db: &PgPool, a: Uuid, b: Uuid) -> sqlx::Result<bool> {
     .await
 }
 
-/// Whether `user` and anyone else in the conversation have blocked each
-/// other, either way.
-pub async fn in_conversation(db: &PgPool, conversation: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    sqlx::query_scalar!(
-        r#"SELECT EXISTS (
-               SELECT 1 FROM conversation_members m
-               JOIN user_blocks b
-                 ON (b.blocker_id = $2 AND b.blocked_id = m.user_id)
-                 OR (b.blocker_id = m.user_id AND b.blocked_id = $2)
-               WHERE m.conversation_id = $1 AND m.user_id <> $2
-           ) AS "blocked!""#,
-        conversation,
-        user,
-    )
-    .fetch_one(db)
-    .await
-}
-
 /// Whether `user` and the owner of `board` have blocked each other, either
 /// way.
 pub async fn with_board_owner(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<bool> {

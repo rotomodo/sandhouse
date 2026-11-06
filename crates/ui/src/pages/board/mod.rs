@@ -172,6 +172,12 @@ pub fn BoardLayout(id: Uuid) -> Element {
 /// on the page). Instead the future reloads with `id`, and the board's own
 /// frame is keyed on the board (see `keyed`), so a new board gets a fresh
 /// frame and context once it has loaded, not the old board's.
+
+/// The board a channel listed in a board is on. Direct chats (on no board)
+/// aren't listed in one, so this is always there; the nil id never shows.
+pub(super) fn board_of(channel: &models::channel::Channel) -> Uuid {
+    channel.board_id.unwrap_or_default()
+}
 #[component]
 fn BoardLoader(id: Uuid) -> Element {
     // Rendered on the server, so a shared link arrives filled in; a board

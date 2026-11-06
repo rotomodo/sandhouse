@@ -145,3 +145,12 @@ changes, and trimmed to `MAX_BYTES` at launch.
 ## Links
 
 `Route::sign_in()` and `Route::discover()` for the two most linked pages.
+
+## Downloads
+
+`components::download`: `download(href, name)` for a file on the server,
+`save_text(name, mime, text)` for one made in the page, `DownloadLink` for
+a link to a file (or, with `open`, to look at one). Each answers with an
+error sentence to show. Never an `a { download }`, a blob link or
+`window.open`: the apps' web views don't save files, so these save them
+from Rust there (see [Native apps](native-apps.md)).

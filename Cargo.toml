@@ -224,6 +224,9 @@ block2 = "0.6.2"
 tauri-winrt-notification = "0.7.2"
 windows-registry = "0.5.3"
 notify-rust = { version = "4.18.2", default-features = false, features = ["z"] }
+# The Linux app's count on its icon (native::notify::linux): a D-Bus signal,
+# on the zbus the keyring and notify-rust already use.
+zbus = "5.19.0"
 objc2-authentication-services = { version = "0.3.2", default-features = false, features = [
     "std",
     "ASAuthorization",

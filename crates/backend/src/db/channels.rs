@@ -1,8 +1,8 @@
 //! A board's channels, the messages in its text channels, and who's in its
-//! voice channels. Callers check the person is on the board (see
-//! `api::boards::ensure_member`), and for a members-only channel or chat,
-//! on it (`visible`); these only make sure a channel belongs to the board
-//! it's asked about.
+//! voice channels. The messages part is every chat's: direct chats (on no
+//! board, `db::direct`) keep their messages here too. Callers check the
+//! person may (`actions::Actor::chat`); these only make sure a channel
+//! belongs to the board it's asked about.
 
 use std::collections::HashMap;
 
@@ -50,10 +50,21 @@ pub async fn list_for(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Ve
     .await
 }
 
-/// The board a channel is in, if there's such a channel: for checks that
-/// start from the channel alone (the gateway's).
-pub async fn board_of(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar!("SELECT board_id FROM board_channels WHERE id = $1", id).fetch_optional(db).await
+/// The channel or chat, on whichever board or none, whoever may see it:
+/// for checks that start from the channel alone (`Actor::chat`).
+pub async fn find_any(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Channel>> {
+    sqlx::query_as!(
+        Channel,
+        r#"SELECT c.id, c.board_id, c.kind AS "kind: ChannelKind", c.name,
+                  CASE WHEN c.members_only THEN ARRAY(
+                      SELECT m.user_id FROM channel_members m WHERE m.channel_id = c.id ORDER BY m.added_at, m.user_id
+                  ) END AS members,
+                  c.is_chat, c.created_by
+           FROM board_channels c WHERE c.id = $1"#,
+        id,
+    )
+    .fetch_optional(db)
+    .await
 }
 
 /// The channel, if it's on `board`, whoever may see it: callers check
@@ -516,7 +527,22 @@ pub async fn send_in(
     if let Some(thread) = thread {
         follow(&mut tx, channel, thread, id, author).await?;
         mark_thread_read_in(&mut tx, thread, author).await?;
+    } else {
+        // Writing in the channel is reading it.
+        mark_read_in(&mut tx, channel, author).await?;
     }
+    // In a direct chat, writing is wanting it: a reply accepts a request,
+    // and messaging someone again undoes declining theirs.
+    sqlx::query!(
+        "UPDATE channel_members m SET accepted_at = COALESCE(m.accepted_at, now()), declined_at = NULL
+         FROM board_channels c
+         WHERE c.id = m.channel_id AND c.board_id IS NULL AND m.channel_id = $1 AND m.user_id = $2
+           AND (m.accepted_at IS NULL OR m.declined_at IS NOT NULL)",
+        channel,
+        author,
+    )
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     let row = sqlx::query_as!(
         Row,
@@ -534,8 +560,8 @@ pub async fn send_in(
 
 /// Tells those in `thread` (who started it, replied, or were mentioned in
 /// it) of `reply`: a `channel_mentions` row of kind 'reply' each, but its
-/// author's, and theirs if they were mentioned in it already. Only members
-/// of the board who still see the channel.
+/// author's, and theirs if they were mentioned in it already. Only those
+/// who still see the channel (`chat_sees`).
 async fn follow(
     tx: &mut sqlx::PgConnection,
     channel: Uuid,
@@ -552,9 +578,7 @@ async fn follow(
              SELECT mm.user_id FROM channel_mentions mm JOIN channel_messages x ON x.id = mm.message_id
              WHERE (x.id = $2 OR x.thread_id = $2) AND mm.kind = 'mention'
          ) f
-         JOIN board_channels c ON c.id = $3
-         JOIN board_members bm ON bm.board_id = c.board_id AND bm.user_id = f.user_id AND bm.joined_at IS NOT NULL
-         WHERE f.user_id <> $4 AND channel_visible(c.id, c.members_only, f.user_id)
+         WHERE f.user_id <> $4 AND chat_sees($3, f.user_id)
          ON CONFLICT DO NOTHING",
         reply,
         thread,
@@ -585,8 +609,8 @@ async fn mark_thread_read_in(conn: &mut sqlx::PgConnection, thread: Uuid, user: 
     Ok(())
 }
 
-/// Notes who `body` @mentions (`ChannelMessage::mentioned`): members of the
-/// board who see `channel`, but `author`. Their inboxes and devices hear of
+/// Notes who `body` @mentions (`ChannelMessage::mentioned`): those who see
+/// `channel` (`chat_sees`), but `author`. Their inboxes and devices hear of
 /// it (see `migrations/*_channel_mentions.sql`).
 async fn mention(
     tx: &mut sqlx::PgConnection,
@@ -601,11 +625,8 @@ async fn mention(
     }
     sqlx::query!(
         "INSERT INTO channel_mentions (message_id, user_id)
-         SELECT $1, u.id FROM board_channels c
-         JOIN board_members bm ON bm.board_id = c.board_id AND bm.joined_at IS NOT NULL
-         JOIN users u ON u.id = bm.user_id
-         WHERE c.id = $2 AND lower(u.username) = ANY($3) AND u.id <> $4
-           AND channel_visible(c.id, c.members_only, u.id)
+         SELECT $1, u.id FROM users u
+         WHERE lower(u.username) = ANY($3) AND u.id <> $4 AND chat_sees($2, u.id)
          ON CONFLICT DO NOTHING",
         message,
         channel,
@@ -647,15 +668,29 @@ pub async fn edit_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid, bo
 /// stays; it goes with its last reply. False if there's no such message of
 /// theirs.
 pub async fn delete_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid) -> sqlx::Result<bool> {
+    delete_where(db, id, Some((channel, author))).await
+}
+
+/// Deletes any message, whoever wrote it, as `delete_message` does: a
+/// moderator taking down reported content. False if it's already gone.
+pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<bool> {
+    delete_where(db, id, None).await
+}
+
+/// Deletes message `id`; with `by`, only if it's in that channel and by
+/// that author.
+async fn delete_where(db: &PgPool, id: Uuid, by: Option<(Uuid, Uuid)>) -> sqlx::Result<bool> {
+    let (channel, author) = by.unzip();
     let mut tx = db.begin().await?;
     let found = sqlx::query!(
         r#"SELECT m.thread_id,
                   EXISTS (SELECT 1 FROM channel_messages r WHERE r.thread_id = m.id) AS "has_replies!"
            FROM channel_messages m
-           WHERE m.channel_id = $1 AND m.id = $2 AND m.author_id = $3 AND m.deleted_at IS NULL
+           WHERE m.id = $1 AND m.deleted_at IS NULL
+             AND ($2::uuid IS NULL OR (m.channel_id = $2 AND m.author_id = $3))
            FOR UPDATE"#,
-        channel,
         id,
+        channel,
         author,
     )
     .fetch_optional(&mut *tx)
@@ -991,13 +1026,18 @@ pub async fn typing_now(db: &PgPool, channel: Uuid, me: Uuid) -> sqlx::Result<Ve
 /// Notes that `user` has read `channel` up to now, for the inbox's busy
 /// channels (`db::inbox::busy_channels`).
 pub async fn mark_read(db: &PgPool, channel: Uuid, user: Uuid) -> sqlx::Result<()> {
+    let mut conn = db.acquire().await?;
+    mark_read_in(&mut conn, channel, user).await
+}
+
+async fn mark_read_in(conn: &mut sqlx::PgConnection, channel: Uuid, user: Uuid) -> sqlx::Result<()> {
     sqlx::query!(
         "INSERT INTO channel_reads (user_id, channel_id) VALUES ($1, $2)
          ON CONFLICT (user_id, channel_id) DO UPDATE SET read_at = now()",
         user,
         channel,
     )
-    .execute(db)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }

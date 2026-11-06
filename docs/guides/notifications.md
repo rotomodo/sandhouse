@@ -125,7 +125,13 @@ The desktop apps show them themselves while running
 2. Whenever the gateway says the badge counts changed (`Topic::Inbox`), it
    asks for the rows after that, from the last ten minutes, unread.
 3. It shows each, unless the window's in front and on that page already.
-   Clicking one brings the window up on its page.
+   More than three at once shows the first two and one counting the rest
+   ("4 more", opening Messages or the inbox), not a stack. Clicking one
+   brings the window up on its page.
+4. With the window in the background, the Mac's dock icon bounces once
+   and the Windows task bar's button flashes until it's in front. Not on
+   Linux, where GNOME would answer with a "SandHouse is ready" notice of
+   its own.
 
 Per platform:
 
@@ -136,10 +142,18 @@ Per platform:
   `app.sandhouse`, which the app registers for the user
   (`HKCU\Software\Classes\AppUserModelId\app.sandhouse`) before the
   first. Not yet tried on a real Windows machine: if toasts don't show,
-  the installer's Start menu shortcut may need that app id too.
+  the installer's Start menu shortcut may need that app id too. What's
+  waiting is a red dot on the task bar's button (its overlay icon), as
+  an unpackaged app gets no number.
 - **Linux**: the desktop's notification service over D-Bus
   (`notify-rust`, on zbus like the keyring). A click on one goes to its
   page where the service sends "default" (GNOME, KDE, mako and dunst do).
+  Each waits on a thread for that click, at most eight at once; past
+  that they show without one, and a click opens the app from its desktop
+  entry instead, which brings the open window forward. What's waiting is
+  a count on the icon through Unity's launcher entry signal
+  (`application://sandhouse.desktop`), which KDE, Ubuntu's dock and
+  Dash to Dock show; plain GNOME shows nothing.
 
 Closed, the desktop apps hear nothing; the Mac could get APNs pushes too
 (its Developer ID profile grants `aps-environment`), but doesn't yet.

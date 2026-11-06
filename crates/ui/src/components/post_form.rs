@@ -2,7 +2,9 @@
 //! in, sign out, password reset, avatar upload) and lets its redirect
 //! decide what's next. On the web that's the browser's doing, so it works
 //! before the wasm loads. The native apps have no browser to post it, so
-//! they send it from Rust (`ui::native::use_form_submit`).
+//! they send it from Rust (`ui::native::use_form_submit`), and say under
+//! the form when it didn't go through (offline, say), which the browser
+//! would show a page of its own for.
 
 use dioxus::prelude::*;
 
@@ -21,9 +23,14 @@ pub fn PostForm(
     #[cfg(feature = "native")]
     {
         let _ = multipart;
-        let submit = crate::native::use_form_submit(action);
+        let sending = super::use_mutation();
+        let submit = crate::native::use_form_submit(action, sending);
         rsx! {
-            form { class, id, onsubmit: submit, {children} }
+            // `aria-busy` dims its submit button meanwhile (native.css).
+            form { class, id, "aria-busy": sending.busy(), onsubmit: submit,
+                {children}
+                super::ErrorLine { error: sending.error() }
+            }
         }
     }
     #[cfg(not(feature = "native"))]

@@ -53,15 +53,16 @@ async fn blocked_people_disappear_from_each_others_feed(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn blocking_shows_in_the_conversation_check(pool: PgPool) {
+async fn blocking_shows_in_the_direct_chat(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
-    let conversation = db::conversations::open_direct(&pool, maya.id, jonah.id).await.unwrap();
-    assert!(!db::blocks::in_conversation(&pool, conversation, maya.id).await.unwrap());
+    let chat = db::direct::open(&pool, maya.id, jonah.id).await.unwrap();
+    let blocked = |who| db::direct::standing(&pool, chat, who);
+    assert!(!blocked(maya.id).await.unwrap().unwrap().blocked);
 
     db::blocks::block(&pool, jonah.id, maya.id).await.unwrap();
-    assert!(db::blocks::in_conversation(&pool, conversation, maya.id).await.unwrap());
-    assert!(db::blocks::in_conversation(&pool, conversation, jonah.id).await.unwrap());
+    assert!(blocked(maya.id).await.unwrap().unwrap().blocked);
+    assert!(blocked(jonah.id).await.unwrap().unwrap().blocked);
 }
 
 #[sqlx::test]
@@ -101,16 +102,32 @@ async fn reports_keep_the_text_and_resolve_together(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn only_conversation_members_can_report_a_message(pool: PgPool) {
+async fn only_those_in_the_chat_can_report_a_message(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
     let priya = user(&pool, "priya").await;
-    let conversation = db::conversations::open_direct(&pool, jonah.id, maya.id).await.unwrap();
-    let message = db::conversations::send(&pool, conversation, jonah.id, "rude thing").await.unwrap();
+    let conversation = db::direct::open(&pool, jonah.id, maya.id).await.unwrap();
+    let message = db::channels::send(&pool, conversation, jonah.id, "rude thing", &[]).await.unwrap().unwrap();
 
     let target = db::reports::target(&pool, maya.id, ReportTarget::Message, message.id).await.unwrap();
     assert_eq!(target.map(|t| (t.subject, t.excerpt)), Some((jonah.id, "rude thing".to_owned())));
     assert!(db::reports::target(&pool, priya.id, ReportTarget::Message, message.id).await.unwrap().is_none());
+}
+
+#[sqlx::test]
+async fn removing_a_reported_message_keeps_its_thread(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let chat = db::direct::open(&pool, jonah.id, maya.id).await.unwrap();
+    let rude = db::channels::send(&pool, chat, jonah.id, "rude thing", &[]).await.unwrap().unwrap();
+    db::channels::send_in(&pool, chat, Some(rude.id), maya.id, "please don't", &[]).await.unwrap().unwrap();
+
+    assert!(db::reports::remove_content(&pool, ReportTarget::Message, rude.id).await.unwrap());
+    let (root, replies) = db::channels::thread(&pool, chat, rude.id).await.unwrap().unwrap();
+    assert!(root.deleted && root.body.is_empty());
+    assert_eq!(replies.len(), 1);
+    // Gone already: nothing more to remove.
+    assert!(!db::reports::remove_content(&pool, ReportTarget::Message, rude.id).await.unwrap());
 }
 
 #[sqlx::test]

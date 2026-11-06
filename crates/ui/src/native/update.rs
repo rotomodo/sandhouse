@@ -128,6 +128,8 @@ impl Install {
             #[cfg(target_os = "linux")]
             Install::AppImage(path) => {
                 update.install(bytes)?;
+                // Or the new copy would only bring this one forward.
+                super::instance::release();
                 Command::new(path).spawn()?;
             }
             #[cfg(windows)]

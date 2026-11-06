@@ -100,6 +100,9 @@ second doc of a new kind shows up.
     server from a button or form, asking first, loading and empty states,
     popover dialogs, keeping a page up to date (the gateway's topics): the
     shared pieces in `crates/ui/src/components/` and `crates/ui/src/`.
+  - [Themes, text size and screen sizes](guides/themes.md): the color
+    tokens and where themes are declared (Rust), adding a theme, rem for
+    text, and the breakpoints.
 
 When you add a doc, link it here.
 

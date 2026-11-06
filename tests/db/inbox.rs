@@ -139,9 +139,9 @@ async fn unread_channels_show_until_read_unless_turned_down(pool: PgPool) {
     channels::send(&pool, general.id, jonah.id, "three", &[]).await.unwrap().unwrap();
     notify::set_board(&pool, board, maya.id, NotifyLevel::Mentions).await.unwrap();
     assert!(inbox::busy_channels(&pool, maya.id).await.unwrap().is_empty());
-    assert!(notify::set_channel(&pool, board, general.id, maya.id, Some(NotifyLevel::All)).await.unwrap());
+    assert!(notify::set_channel(&pool, Some(board), general.id, maya.id, Some(NotifyLevel::All)).await.unwrap());
     assert_eq!(inbox::busy_channels(&pool, maya.id).await.unwrap().len(), 1);
-    assert!(notify::set_channel(&pool, board, general.id, maya.id, Some(NotifyLevel::Nothing)).await.unwrap());
+    assert!(notify::set_channel(&pool, Some(board), general.id, maya.id, Some(NotifyLevel::Nothing)).await.unwrap());
     assert!(inbox::busy_channels(&pool, maya.id).await.unwrap().is_empty());
 }
 
@@ -179,7 +179,7 @@ async fn mentions_reach_people_who_see_the_channel_until_they_read_it(pool: PgPo
     channels::mark_read(&pool, general, jonah.id).await.unwrap();
     let jonahs = mentioned(jonah.id).await;
     assert_eq!(jonahs.iter().map(|m| (m.channel_id, m.read)).collect::<Vec<_>>(), [(leads, false), (general, true)]);
-    notify::set_channel(&pool, board, leads, jonah.id, Some(NotifyLevel::Nothing)).await.unwrap();
+    notify::set_channel(&pool, Some(board), leads, jonah.id, Some(NotifyLevel::Nothing)).await.unwrap();
     assert_eq!(mentioned(jonah.id).await.len(), 1);
 }
 

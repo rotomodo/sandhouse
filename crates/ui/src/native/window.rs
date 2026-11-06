@@ -9,9 +9,15 @@
 //! Linux no title bar either: the app's top bar is that (`native::chrome`).
 //! The Mac keeps Dioxus's menu: it's the system's menu bar, which has Quit,
 //! Copy and Paste.
+//!
+//! On the Mac, closing the window (its button, Cmd+W) hides it and the app
+//! keeps running, as Mac apps do, so notifications still come; clicking
+//! the Dock icon brings it back, and Cmd+Q quits. Elsewhere closing quits.
 
 use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
 
+#[cfg(target_os = "macos")]
+use dioxus::desktop::WindowCloseBehaviour;
 use dioxus::desktop::{
     Config, LogicalSize, WindowBuilder, WindowEvent,
     tao::{
@@ -45,9 +51,31 @@ pub fn config() -> Config {
         .with_min_inner_size(LogicalSize::new(360.0, 480.0));
     #[cfg(target_os = "linux")]
     let window = window.with_decorations(false);
+    // The page's color from last time, so the window doesn't flash white
+    // before it's drawn (`native::webview`).
+    let background = super::webview::background();
+    let window = match background {
+        Some(color) => window.with_background_color(color),
+        None => window,
+    };
     let config = Config::new().with_window(window);
+    let config = match background {
+        Some(color) => config.with_background_color(color),
+        None => config,
+    };
     #[cfg(not(target_os = "macos"))]
     let config = config.with_menu(None::<dioxus::desktop::muda::Menu>);
+    #[cfg(target_os = "macos")]
+    let config = config.with_close_behaviour(WindowCloseBehaviour::WindowHides);
+    // On Windows, wry's drop handler replaces the web view's own, which
+    // stops the page's drag and drop (cards, the page tree, spaces). Off,
+    // the page reads dropped files itself (`native::webview::dropped_files`).
+    #[cfg(target_os = "windows")]
+    let config = config.with_disable_drag_drop_handler(true);
+    // Dioxus lets through what isn't the app or a web link. A file dropped
+    // on the page would open in its place with no way back (the page
+    // stops that too, in `native::webview`); nothing else uses `file:`.
+    let config = config.with_navigation_handler(|url| !url.starts_with("file:"));
     config.with_on_window(|window, _| {
         restore(&window);
         #[cfg(target_os = "linux")]
@@ -86,10 +114,20 @@ pub fn use_remember_window() {
 
     let on_event = state.clone();
     use_wry_event_handler(move |event, _| {
-        let Event::WindowEvent { window_id, event, .. } = event else { return };
-        if *window_id != desktop.window.id() {
-            return;
-        }
+        let event = match event {
+            Event::WindowEvent { window_id, event, .. } if *window_id == desktop.window.id() => event,
+            // Quitting (Cmd+Q, with the window maybe only hidden).
+            Event::LoopDestroyed => return on_event.borrow_mut().flush(),
+            // The Dock icon, clicked with the window hidden (closed).
+            #[cfg(target_os = "macos")]
+            Event::Reopen { .. } => {
+                desktop.window.set_visible(true);
+                desktop.window.set_minimized(false);
+                desktop.window.set_focus();
+                return;
+            }
+            _ => return,
+        };
         let mut memory = on_event.borrow_mut();
         match event {
             WindowEvent::Moved(_) | WindowEvent::Resized(_) => {

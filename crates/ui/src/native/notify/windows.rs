@@ -5,6 +5,9 @@
 //! current user (`HKCU\Software\Classes\AppUserModelId\app.sandhouse`,
 //! with the name Windows shows) before the first one. Clicking a toast
 //! while the app runs comes back through `on_activated`.
+//!
+//! What's waiting shows as a dot on the task bar's button (its overlay
+//! icon): Windows has no number for an app that isn't packaged.
 
 use std::sync::OnceLock;
 
@@ -52,3 +55,19 @@ pub fn show(notice: &PushNotice) {
         eprintln!("sandhouse: showing a notification: {err}");
     }
 }
+
+/// A dot on the task bar's button while anything's waiting.
+pub fn set_badge(count: i64) {
+    use dioxus::desktop::{
+        DesktopContext,
+        tao::{platform::windows::WindowExtWindows, window::Icon},
+    };
+    use dioxus::prelude::try_consume_context;
+
+    let Some(desktop) = try_consume_context::<DesktopContext>() else { return };
+    let icon = (count > 0).then(|| Icon::from_rgba(super::dot(DOT), DOT, DOT).ok()).flatten();
+    desktop.window.set_overlay_icon(icon.as_ref());
+}
+
+/// The overlay icon's size: Windows shows it at 16 by 16.
+const DOT: u32 = 16;

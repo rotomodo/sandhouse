@@ -4,6 +4,8 @@
 //! as an `NSURL`: the receiving app (Messages, Mail, Notes…) makes its own
 //! preview from the page, which has the board's name and picture.
 //!
+//! On iOS it also shares downloaded files (`show_file`).
+//!
 //! `rect` is where the button is in the web view, in its points (CSS
 //! pixels): the Mac's menu opens under it, and an iPad's sheet points at
 //! it. `None` centers it.
@@ -16,12 +18,29 @@ use super::platform;
 /// The link, as the one item to share.
 fn items(url: &str) -> Result<Retained<NSArray<AnyObject>>, String> {
     let link = NSURL::URLWithString(&NSString::from_str(url)).ok_or_else(|| format!("not a link: {url}"))?;
+    Ok(one(link))
+}
+
+fn one(link: Retained<NSURL>) -> Retained<NSArray<AnyObject>> {
     let link: Retained<AnyObject> = Retained::into_super(Retained::into_super(link));
-    Ok(NSArray::from_retained_slice(&[link]))
+    NSArray::from_retained_slice(&[link])
 }
 
 #[cfg(target_os = "ios")]
 pub fn show(url: &str, _title: &str, rect: Option<[f64; 4]>) -> Result<(), String> {
+    present(items(url)?, rect)
+}
+
+/// A file on the device, as the one item: Save to Files, AirDrop, Mail and
+/// the rest (`native::download`).
+#[cfg(target_os = "ios")]
+pub fn show_file(path: &std::path::Path, rect: Option<[f64; 4]>) -> Result<(), String> {
+    let path = path.to_str().ok_or("not a path")?;
+    present(one(NSURL::fileURLWithPath(&NSString::from_str(path))), rect)
+}
+
+#[cfg(target_os = "ios")]
+fn present(items: Retained<NSArray<AnyObject>>, rect: Option<[f64; 4]>) -> Result<(), String> {
     use objc2::MainThreadOnly;
     use objc2_core_foundation::{CGPoint, CGRect, CGSize};
     use objc2_ui_kit::{UIActivityViewController, UIViewController, UIWindow};
@@ -29,7 +48,6 @@ pub fn show(url: &str, _title: &str, rect: Option<[f64; 4]>) -> Result<(), Strin
 
     // Dioxus runs the UI and its tasks on the main thread, as UIKit wants.
     let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
-    let items = items(url)?;
     let sheet = unsafe {
         UIActivityViewController::initWithActivityItems_applicationActivities(UIActivityViewController::alloc(mtm), &items, None)
     };

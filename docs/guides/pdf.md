@@ -18,12 +18,12 @@ browser ──GET /api/boards/{b}/pages/{p}/pdf──▶ app (backend::routes::p
                                    ant-pdf (crates/pdf): Typst
 ```
 
-- **The button**: `ui::components::PdfButton`. It fetches the file and
-  hands it to the browser as a download, so an error shows beside the page
-  instead of downloading. In the editor it first ends any typing and waits
-  for the save (`Draft::flush` in `pages/board/page.rs`), so the PDF is the
-  page as shown. The native apps don't show it yet: their web view can't
-  save the file.
+- **The button**: `ui::components::PdfButton`. It fetches the file
+  (`components::download`) and hands it to the browser as a download, so
+  an error shows beside the page instead of downloading; the apps save it
+  to Downloads themselves (see [Native apps](native-apps.md)). In the
+  editor it first ends any typing and waits for the save (`Draft::flush`
+  in `pages/board/page.rs`), so the PDF is the page as shown.
 - **The app's routes**: `backend::routes::pdf`.
   `/api/boards/{board}/pages/{page}/pdf` checks access like reading the
   page; `/api/wikis/{space}/pages/{page}/pdf` is a public wiki's page, for

@@ -51,12 +51,22 @@ fn showing(path: &str) -> bool {
     *SHOWING.lock().unwrap() == path
 }
 
-/// The number on the app's icon (the Mac's dock, the iPhone's home screen):
-/// everything waiting, as the top bar's dots count it. Nothing elsewhere.
+/// What's waiting, on the app's icon: everything, as the top bar's dots
+/// count it. A number on the Mac's dock and the iPhone's home screen, and
+/// on Linux in docks and task bars that read the launcher count (KDE's,
+/// Ubuntu's, Dash to Dock); a dot on the Windows task bar.
 pub fn set_badge(count: i64) {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     apple::set_badge(count);
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    #[cfg(all(feature = "desktop", target_os = "linux"))]
+    linux::set_badge(count);
+    #[cfg(all(feature = "desktop", target_os = "windows"))]
+    windows::set_badge(count);
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        all(feature = "desktop", any(target_os = "linux", target_os = "windows"))
+    )))]
     let _ = count;
 }
 
@@ -100,9 +110,10 @@ pub fn Notifications(me: Uuid) -> Element {
     rsx! {}
 }
 
-/// Shows the window, in front, for a clicked notification.
+/// Shows the window, in front: for a clicked notification, or another copy
+/// of the app launched (`native::instance`).
 #[cfg(feature = "desktop")]
-fn bring_to_front() {
+pub(in crate::native) fn bring_to_front() {
     let window = super::platform::window();
     window.window.set_visible(true);
     window.window.set_minimized(false);
@@ -134,19 +145,59 @@ mod desktop {
             news.changed(POLL_MS.max(SAFETY_POLL_MS)).await;
             let Ok(feed) = api::push::recent(Some(cursor)).await else { continue };
             cursor = feed.cursor;
-            for notice in feed.notices {
-                if worth_showing(&notice) {
-                    super::show(&notice);
-                }
+            let window = super::super::platform::window();
+            let focused = window.window.is_focused();
+            let new: Vec<_> = feed.notices.into_iter().filter(|notice| worth_showing(focused, notice)).collect();
+            if new.is_empty() {
+                continue;
+            }
+            for notice in at_once(new) {
+                super::show(&notice);
+            }
+            // The dock's icon bounces once (the Mac), or the task bar's
+            // button flashes until the window's in front (Windows). Not on
+            // Linux: GNOME answers it with a "SandHouse is ready" notice of
+            // its own.
+            #[cfg(not(target_os = "linux"))]
+            if !focused {
+                use dioxus::desktop::tao::window::UserAttentionType;
+                window.window.request_user_attention(Some(UserAttentionType::Informational));
             }
         }
     }
 
     /// Everything while the window's in the background; in front, only
     /// what's about another page.
-    fn worth_showing(notice: &PushNotice) -> bool {
-        let focused = super::super::platform::window().window.is_focused();
+    fn worth_showing(focused: bool, notice: &PushNotice) -> bool {
         !(focused && super::showing(&notice.path))
+    }
+
+    /// The most shown from one check. More than that (back from a
+    /// meeting, or after a while offline) shows the first few and one
+    /// that counts the rest, rather than a stack of them.
+    const AT_ONCE: usize = 3;
+
+    /// What to show of `new`, oldest first: all of it, or the first
+    /// `AT_ONCE - 1` and one for the rest, which opens Messages if they're
+    /// all messages, or else the inbox.
+    pub(super) fn at_once(mut new: Vec<PushNotice>) -> Vec<PushNotice> {
+        if new.len() <= AT_ONCE {
+            return new;
+        }
+        let rest = new.split_off(AT_ONCE - 1);
+        let messages = crate::Route::Inbox {}.to_string();
+        let all_messages = rest.iter().all(|notice| notice.path.starts_with(&format!("{messages}/")));
+        let (path, place) =
+            if all_messages { (messages, "Messages") } else { (crate::Route::InboxPage {}.to_string(), "your inbox") };
+        let last = rest.last().map_or(0, |notice| notice.id);
+        new.push(PushNotice {
+            id: last,
+            title: format!("{} more", rest.len()),
+            body: format!("See them in {place}."),
+            path,
+            thread: "sandhouse.more".to_owned(),
+        });
+        new
     }
 }
 
@@ -173,4 +224,67 @@ fn show(notice: &models::push::PushNotice) {
     windows::show(notice);
     #[cfg(target_os = "linux")]
     linux::show(notice);
+}
+
+/// A filled circle `size` pixels across, as RGBA, for the Windows task
+/// bar's dot: the unread red, with a white ring so it shows on any icon.
+#[cfg(any(all(feature = "desktop", target_os = "windows"), test))]
+fn dot(size: u32) -> Vec<u8> {
+    const RED: [u8; 3] = [0xe5, 0x48, 0x4d];
+    let center = size as f32 / 2.0;
+    let mut pixels = Vec::with_capacity((size * size * 4) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            let (dx, dy) = (x as f32 + 0.5 - center, y as f32 + 0.5 - center);
+            let distance = (dx * dx + dy * dy).sqrt();
+            // Antialiased edges: how much of the pixel is inside.
+            let inside = |radius: f32| (radius - distance + 0.5).clamp(0.0, 1.0);
+            let (ring, fill) = (inside(center), inside(center - 1.5));
+            let [r, g, b] = RED.map(|c| (f32::from(c) * fill + 255.0 * (1.0 - fill)) as u8);
+            pixels.extend([r, g, b, (ring * 255.0) as u8]);
+        }
+    }
+    pixels
+}
+
+#[cfg(all(test, feature = "desktop"))]
+mod tests {
+    use models::push::PushNotice;
+
+    use super::desktop::at_once;
+
+    fn notice(id: i64, path: &str) -> PushNotice {
+        PushNotice { id, title: format!("n{id}"), body: String::new(), path: path.to_owned(), thread: String::new() }
+    }
+
+    #[test]
+    fn the_dot_is_round() {
+        let dot = super::dot(16);
+        assert_eq!(dot.len(), 16 * 16 * 4);
+        let alpha = |x: usize, y: usize| dot[(y * 16 + x) * 4 + 3];
+        assert_eq!(alpha(0, 0), 0);
+        assert_eq!(alpha(8, 8), 255);
+        assert_eq!(&dot[(8 * 16 + 8) * 4..][..3], &[0xe5, 0x48, 0x4d]);
+    }
+
+    #[test]
+    fn a_few_show_as_they_are() {
+        let few = vec![notice(1, "/messages/a"), notice(2, "/boards/x"), notice(3, "/messages/b")];
+        assert_eq!(at_once(few.clone()), few);
+    }
+
+    #[test]
+    fn a_burst_shows_two_and_counts_the_rest() {
+        let burst: Vec<_> = (1..=6).map(|id| notice(id, "/messages/a")).collect();
+        let shown = at_once(burst);
+        assert_eq!(shown.iter().map(|n| n.id).collect::<Vec<_>>(), [1, 2, 6]);
+        assert_eq!(shown[2].title, "4 more");
+        assert_eq!(shown[2].path, "/messages");
+
+        let mixed =
+            vec![notice(1, "/messages/a"), notice(2, "/messages/b"), notice(3, "/messages/c"), notice(4, "/boards/x")];
+        let shown = at_once(mixed);
+        assert_eq!(shown[2].title, "2 more");
+        assert_eq!(shown[2].path, "/inbox");
+    }
 }

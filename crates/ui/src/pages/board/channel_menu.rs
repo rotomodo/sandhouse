@@ -52,7 +52,7 @@ pub(super) fn ChannelMenu(
     let ctx = use_board();
     let route = use_route::<Route>();
     let can_manage = ctx.can(Permission::Channels);
-    let (board, id) = (channel.board_id, channel.id);
+    let (board, id) = (super::board_of(&channel), channel.id);
     let text = channel.kind == ChannelKind::Text;
     let can_leave = channel.is_chat || channel.members.is_some();
     let name = if channel.is_chat { "this chat".to_owned() } else { channel.name.clone() };

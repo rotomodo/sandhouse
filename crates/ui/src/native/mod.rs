@@ -12,7 +12,8 @@
 //! - **Plain forms** (sign in, sign out, password reset, avatar upload; see
 //!   `components::PostForm`). The browser posts them and follows the
 //!   redirect; here `submit_form` posts them from Rust, keeps any new
-//!   session cookie, and follows the redirect inside the app.
+//!   session cookie, and follows the redirect inside the app, or says
+//!   under the form why it couldn't.
 //! - **`/api/...` URLs in the page.** Avatars, post and card images and the
 //!   like are relative URLs, which the web view would look for in the app
 //!   bundle. `use_api_proxy` fetches them from the server instead.
@@ -25,7 +26,11 @@
 //!   installs the new version in place of this one, where the install
 //!   allows it.
 //! - **The window's place** (`window`, desktop only): its size and position
-//!   are kept between launches.
+//!   are kept between launches. On the Mac, closing it hides it.
+//! - **What desktop apps do with their page** (`webview`, desktop only): a
+//!   right-click menu in text fields, zoom, back and forward from the
+//!   keyboard and mouse, files dropped from outside, and the window's
+//!   color at launch.
 //! - **Google sign-in, and Apple's on the Mac** (`browser_sign_in`,
 //!   desktop only): in the system's browser, which hands the app a code to
 //!   sign in with.
@@ -33,8 +38,16 @@
 //!   Apple doesn't allow in the Mac app (a Developer ID app).
 //! - **The home screen icon** (`app_icon`, iOS only): people can switch to
 //!   another of the brand's colors in Preferences.
+//! - **Downloads** (`download`): files are fetched from Rust and saved to
+//!   the Downloads folder (on iOS, offered in the share sheet): the web
+//!   views cancel downloads, and Dioxus has no way to take them.
 //! - **The title bar** (`chrome`, Linux only): the window has no title bar of
 //!   its own; the app's top bar moves it, and its corner has the buttons.
+//! - **One copy at a time** (`instance`, Windows and Linux): launching it
+//!   again brings the open window forward.
+//! - **Notifications** (`notify`): outside the window, with a count (or a
+//!   dot) on the app's icon, and on the desktop a bounce or flash for the
+//!   window's attention.
 
 use std::sync::{LazyLock, Mutex};
 
@@ -43,6 +56,7 @@ use dioxus::fullstack::{
     http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE},
     reqwest::{self, multipart, redirect},
 };
+use dioxus::fullstack::http::StatusCode;
 use dioxus::prelude::*;
 
 #[cfg(feature = "desktop")]
@@ -50,7 +64,7 @@ use dioxus::desktop as platform;
 #[cfg(all(feature = "mobile", not(feature = "desktop")))]
 use dioxus::mobile as platform;
 
-use crate::Route;
+use crate::{Route, components::Mutation};
 
 #[cfg(target_os = "ios")]
 pub mod apple;
@@ -59,16 +73,21 @@ pub mod app_icon;
 pub mod chrome;
 #[cfg(any(feature = "desktop", target_os = "ios"))]
 pub mod browser_sign_in;
+pub mod download;
 #[cfg(target_os = "ios")]
 pub mod haptics;
 #[cfg(target_os = "ios")]
 mod web_auth;
 mod gate;
+#[cfg(feature = "desktop")]
+pub mod instance;
 pub mod notify;
 #[cfg(any(target_os = "ios", all(feature = "desktop", target_os = "macos")))]
 pub mod share;
 #[cfg(feature = "desktop")]
 mod update;
+#[cfg(feature = "desktop")]
+pub mod webview;
 #[cfg(feature = "desktop")]
 pub mod window;
 
@@ -125,20 +144,24 @@ pub fn use_session_epoch_provider() -> Signal<u64> {
 
 /// `onsubmit` for a `PostForm`: posts its fields to `action` on the server
 /// as the browser would (multipart if it has a file), then follows the
-/// server's redirect in the app.
-pub fn use_form_submit(action: &'static str) -> impl FnMut(FormEvent) {
+/// server's redirect in the app. `sending` is busy meanwhile (a second
+/// submit is ignored) and says why, if it didn't go through: the browser
+/// would show its own page for that, the app has none.
+pub fn use_form_submit(action: &'static str, sending: Mutation) -> impl FnMut(FormEvent) {
     let epoch = use_context::<SessionEpoch>().0;
     move |evt: FormEvent| {
         evt.prevent_default();
         let fields = evt.values();
-        spawn(post_and_follow(action, fields, epoch));
+        sending.run(post_and_follow(action, fields, epoch), |()| {});
     }
 }
 
 /// What a `PostForm` does on submit, for forms of the app's own making too
-/// (`google`, `apple`): post `fields`, then go where the server says.
-async fn post_and_follow(action: &str, fields: Vec<(String, FormValue)>, mut epoch: Signal<u64>) {
-    let outcome = submit_form(action, fields).await;
+/// (`google`, `apple`): post `fields`, then go where the server says. An
+/// error when there was nowhere to go: the server couldn't be reached, or
+/// answered with an error of its own.
+async fn post_and_follow(action: &str, fields: Vec<(String, FormValue)>, mut epoch: Signal<u64>) -> Result<(), HttpError> {
+    let outcome = submit_form(action, fields).await?;
     if outcome.session_changed {
         // Nothing kept for whoever was signed in stays on the device.
         crate::cache::wipe();
@@ -147,12 +170,25 @@ async fn post_and_follow(action: &str, fields: Vec<(String, FormValue)>, mut epo
     match outcome.redirect.as_deref().map(str::parse::<Route>) {
         Some(Ok(route)) => {
             navigator().replace(route);
+            Ok(())
         }
         // Somewhere the app doesn't have: stay put rather than show a
         // broken page.
-        Some(Err(_)) => eprintln!("sandhouse: {action} redirected outside the app"),
-        None => eprintln!("sandhouse: {action} failed"),
+        Some(Err(_)) => {
+            eprintln!("sandhouse: {action} redirected outside the app");
+            Err(HttpError::new(StatusCode::BAD_GATEWAY, "SandHouse answered with a page the app doesn't have."))
+        }
+        None if outcome.status.is_success() => Ok(()),
+        None => {
+            eprintln!("sandhouse: {action} failed: {}", outcome.status);
+            Err(HttpError::new(outcome.status, outcome.message.unwrap_or_else(|| failed(outcome.status))))
+        }
     }
+}
+
+/// What to say for a server error with nothing in it.
+fn failed(status: StatusCode) -> String {
+    format!("Something went wrong on SandHouse's side ({status}). Try again in a moment.")
 }
 
 struct Outcome {
@@ -160,6 +196,15 @@ struct Outcome {
     redirect: Option<String>,
     /// Signed in, out, or as someone else.
     session_changed: bool,
+    status: StatusCode,
+    /// The server's own words, when it answered an error without a
+    /// redirect (`{"error": "…"}`, or a line of text).
+    message: Option<String>,
+}
+
+/// The server can't be reached.
+fn unreachable() -> HttpError {
+    HttpError::new(StatusCode::SERVICE_UNAVAILABLE, "Couldn't reach SandHouse. Check that you're online and try again.")
 }
 
 /// Matches reqwest's own, but never follows redirects: those are app pages.
@@ -167,7 +212,7 @@ static FORM_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder().redirect(redirect::Policy::none()).build().expect("reqwest client")
 });
 
-async fn submit_form(action: &str, fields: Vec<(String, FormValue)>) -> Outcome {
+async fn submit_form(action: &str, fields: Vec<(String, FormValue)>) -> Result<Outcome, HttpError> {
     let mut request = FORM_CLIENT.post(format!("{}{action}", server_url()));
     if let Some(token) = TOKEN.lock().unwrap().clone() {
         request = request.header(COOKIE, format!("{SESSION_COOKIE}={token}"));
@@ -181,7 +226,7 @@ async fn submit_form(action: &str, fields: Vec<(String, FormValue)>) -> Outcome 
                 FormValue::Text(text) => form.text(name, text),
                 FormValue::File(Some(file)) => {
                     let Ok(bytes) = file.read_bytes().await else {
-                        return Outcome { redirect: None, session_changed: false };
+                        return Err(HttpError::new(StatusCode::BAD_REQUEST, format!("Couldn't read {}.", file.name())));
                     };
                     let part = || multipart::Part::bytes(bytes.to_vec()).file_name(file.name());
                     // The server sniffs the image anyway; a type it can't
@@ -205,7 +250,7 @@ async fn submit_form(action: &str, fields: Vec<(String, FormValue)>) -> Outcome 
     };
 
     let Ok(response) = request.send().await else {
-        return Outcome { redirect: None, session_changed: false };
+        return Err(unreachable());
     };
 
     // A new session (signed in) or an emptied one (signed out).
@@ -234,7 +279,23 @@ async fn submit_form(action: &str, fields: Vec<(String, FormValue)>) -> Outcome 
         .get(LOCATION)
         .and_then(|value| value.to_str().ok())
         .map(|location| location.strip_prefix(server_url()).unwrap_or(location).to_owned());
-    Outcome { redirect, session_changed }
+    let status = response.status();
+    let message = if redirect.is_none() && !status.is_success() {
+        response.text().await.ok().and_then(|body| error_message(&body))
+    } else {
+        None
+    };
+    Ok(Outcome { redirect, session_changed, status, message })
+}
+
+/// An error body's message: `{"error": "…"}`, or a short line of plain
+/// text (not a whole HTML page from a proxy).
+fn error_message(body: &str) -> Option<String> {
+    if let Ok(json) = serde_json::from_str::<serde_json::Value>(body) {
+        return json.get("error").and_then(|error| error.as_str()).map(str::to_owned);
+    }
+    let line = body.trim();
+    (!line.is_empty() && line.len() <= 200 && !line.contains('<') && !line.contains('\n')).then(|| line.to_owned())
 }
 
 /// The session token a `Set-Cookie` header sets: `Some("")` when it clears
@@ -260,14 +321,20 @@ pub fn use_api_proxy() {
 
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
 
-type ProxyResponse = platform::wry::http::Response<Vec<u8>>;
-
-async fn fetch(path: &str) -> ProxyResponse {
+/// GETs `path` (`/api/...`) from the server, signed in: for the page's
+/// images (`fetch`) and for downloads (`download`).
+async fn get(path: &str) -> reqwest::Result<reqwest::Response> {
     let mut request = CLIENT.get(format!("{}{path}", server_url()));
     if let Some(token) = TOKEN.lock().unwrap().clone() {
         request = request.header(COOKIE, format!("{SESSION_COOKIE}={token}"));
     }
-    let Ok(response) = request.send().await else {
+    request.send().await
+}
+
+type ProxyResponse = platform::wry::http::Response<Vec<u8>>;
+
+async fn fetch(path: &str) -> ProxyResponse {
+    let Ok(response) = get(path).await else {
         return status(502);
     };
     let code = response.status().as_u16();
@@ -371,6 +438,16 @@ const CREDENTIAL_ACCOUNT: &str = "session";
 #[cfg(test)]
 mod tests {
     use super::session_from_set_cookie;
+
+    #[test]
+    fn reads_an_error_body() {
+        use super::error_message;
+        assert_eq!(error_message(r#"{"error":"Too many tries."}"#).as_deref(), Some("Too many tries."));
+        assert_eq!(error_message("Payload too large").as_deref(), Some("Payload too large"));
+        assert_eq!(error_message("<html><body>502 Bad Gateway</body></html>"), None);
+        assert_eq!(error_message(r#"{"other":1}"#), None);
+        assert_eq!(error_message(""), None);
+    }
 
     #[test]
     fn reads_the_session_cookie() {

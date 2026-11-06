@@ -443,6 +443,11 @@ pub mod keys {
         format!("boards/{board}/channels/{channel}/{id}")
     }
 
+    /// A file sent in a direct chat, which is on no board.
+    pub fn chat_file(channel: Uuid, id: Uuid) -> String {
+        format!("chats/{channel}/{id}")
+    }
+
     /// A LaTeX document's file that isn't text: a new key each time it's
     /// written.
     pub fn latex_file(board: Uuid, doc: Uuid) -> String {

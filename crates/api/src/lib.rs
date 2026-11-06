@@ -22,6 +22,7 @@ pub mod blog;
 pub mod admin;
 pub mod boards;
 pub mod channels;
+pub mod chats;
 pub mod contact;
 pub mod conversations;
 pub mod diagrams;

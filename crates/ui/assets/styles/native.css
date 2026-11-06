@@ -105,3 +105,6 @@
     padding-right: var(--window-controls-w);
   }
 }
+
+/* A form the app is posting (components::PostForm): its button waits. */
+form[aria-busy="true"] [type="submit"] { opacity: 0.6; pointer-events: none; }

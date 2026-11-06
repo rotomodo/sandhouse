@@ -38,7 +38,7 @@ pub fn VoiceChannel(id: Uuid, channel: Uuid) -> Element {
     // Which tile is yours.
     let me = use_me().map(PublicUser::from);
 
-    let Some(found) = ctx.channel(channel).filter(|found| found.kind == ChannelKind::Voice && found.board_id == id) else {
+    let Some(found) = ctx.channel(channel).filter(|found| found.kind == ChannelKind::Voice && found.board_id == Some(id)) else {
         return rsx! { MissingChannel {} };
     };
 

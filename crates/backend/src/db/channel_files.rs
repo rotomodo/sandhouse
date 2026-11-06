@@ -125,18 +125,16 @@ pub(super) async fn of_messages(db: &PgPool, messages: &[Uuid]) -> sqlx::Result<
     Ok(by_message)
 }
 
-/// File `id`, if `viewer` may have it: they're on its board and see its
-/// channel, and it's been sent (or it's theirs, waiting to be). `None` for
+/// File `id`, if `viewer` may have it: they see its channel or chat
+/// (`chat_sees`), and it's been sent (or it's theirs, waiting to be). `None` for
 /// a file that isn't there and one they can't see alike.
 pub async fn find_for(db: &PgPool, id: Uuid, viewer: Uuid) -> sqlx::Result<Option<Stored>> {
     sqlx::query_as!(
         Stored,
         r#"SELECT f.name, f.content_type, f.is_image, f.object_key
            FROM channel_files f
-           JOIN board_channels c ON c.id = f.channel_id
-           JOIN board_members m ON m.board_id = c.board_id AND m.user_id = $2 AND m.joined_at IS NOT NULL
            WHERE f.id = $1
-             AND channel_visible(c.id, c.members_only, $2)
+             AND chat_sees(f.channel_id, $2)
              AND (f.message_id IS NOT NULL OR f.uploader_id = $2)"#,
         id,
         viewer,

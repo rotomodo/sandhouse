@@ -29,6 +29,7 @@ use crate::{
     Route,
     components::{
         ConfirmAction, Dropdown, DropdownAction, DropdownSeparator, ErrorLine, LoadError, Loading, TrashedBanner, ago,
+        download,
         icon::{self, Icon},
         use_mutation,
     },
@@ -135,8 +136,14 @@ fn pdf_url(board: Uuid, doc: Uuid, built_at: DateTime<Utc>) -> String {
 }
 
 fn raw_url(board: Uuid, doc: Uuid, path: &str) -> String {
+    on_server(raw_path(board, doc, path))
+}
+
+/// A file's contents, as a path on the server (`components::download`
+/// takes those).
+fn raw_path(board: Uuid, doc: Uuid, path: &str) -> String {
     let path: String = url_escape(path);
-    on_server(format!("/api/boards/{board}/latex/{doc}/raw?path={path}"))
+    format!("/api/boards/{board}/latex/{doc}/raw?path={path}")
 }
 
 fn url_escape(text: &str) -> String {
@@ -569,6 +576,7 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
     let mut renaming = use_signal(|| false);
     let mut library = use_signal(|| false);
     let title = doc.title.clone();
+    let title_pdf = doc.title.clone();
     let has_pdf = doc.build.as_ref().is_some_and(|build| build.has_pdf);
 
     let on_trash = move |_| {
@@ -591,7 +599,15 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
         SyncState::Failed(why) => why,
     };
     let compiling = (work.compiling)();
-    let download = on_server(format!("/api/boards/{board}/latex/{doc_id}/pdf?download"));
+    let download_pdf = move |_| {
+        let (href, name) =
+            (format!("/api/boards/{board}/latex/{doc_id}/pdf?download"), format!("{}.pdf", title_pdf.trim()));
+        spawn(async move {
+            if let Err(err) = download::download(&href, &name).await {
+                menu.fail(err);
+            }
+        });
+    };
 
     rsx! {
         PaneHeader {
@@ -627,8 +643,8 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
                         Icon { paths: icon::BOOK, size: 16 }
                         span { class: "dropdown-item-text", "References" }
                     }
-                    if has_pdf && !cfg!(feature = "native") {
-                        DropdownAction { onclick: move |_| { document::eval(&format!("window.open({download:?}, '_blank', 'noopener')")); },
+                    if has_pdf {
+                        DropdownAction { onclick: download_pdf,
                             Icon { paths: icon::DOWNLOAD, size: 16 }
                             span { class: "dropdown-item-text", "Download PDF" }
                         }
@@ -956,7 +972,15 @@ fn FileRow(
             },
         );
     };
-    let download = raw_url(board, doc, &file.path);
+    let (raw, raw_name) = (raw_path(board, doc, &file.path), name.clone());
+    let download_file = move |_| {
+        let (href, name) = (raw.clone(), raw_name.clone());
+        spawn(async move {
+            if let Err(err) = download::download(&href, &name).await {
+                onerror.call(err);
+            }
+        });
+    };
     let open_this = file.path.clone();
 
     rsx! {
@@ -1018,11 +1042,9 @@ fn FileRow(
                             }
                         }
                     }
-                    if !cfg!(feature = "native") {
-                        DropdownAction { onclick: move |_| { document::eval(&format!("window.open({download:?}, '_blank', 'noopener')")); },
-                            Icon { paths: icon::DOWNLOAD, size: 16 }
-                            span { class: "dropdown-item-text", "Download" }
-                        }
+                    DropdownAction { onclick: download_file,
+                        Icon { paths: icon::DOWNLOAD, size: 16 }
+                        span { class: "dropdown-item-text", "Download" }
                     }
                     if can_edit && !main {
                         DropdownSeparator {}

@@ -43,6 +43,12 @@ fn main() {
 
 #[cfg(not(feature = "server"))]
 fn main() {
+    // One copy of the desktop app at a time: a second launch brings the
+    // first one's window forward and quits (ui::native::instance).
+    #[cfg(feature = "desktop")]
+    if !ui::native::instance::claim() {
+        return;
+    }
     // The iOS and macOS apps talk to a remote server (see ui::native).
     #[cfg(feature = "native")]
     ui::native::init();

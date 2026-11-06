@@ -35,11 +35,11 @@ use crate::boards::{ensure_can, ensure_member};
 #[cfg(feature = "server")]
 use models::{
     board::Permission,
-    channel::{Reaction, too_many_pins},
     voice::{CALL_TIMEOUT_SECS, MAX_IN_CALL, MAX_SIGNAL_BYTES},
 };
 #[cfg(feature = "server")]
 use backend::{
+    actions::{self, Actor, chats::ChatNeed},
     auth::session::{BoardUser, CurrentUser},
     db,
     error::{Found, OrInternal, bad_request},
@@ -50,6 +50,8 @@ use axum::Extension;
 
 /// Messages per page of `list_channel_messages`.
 pub const PAGE_SIZE: i64 = 50;
+#[cfg(feature = "server")]
+const _: () = assert!(PAGE_SIZE == actions::chats::PAGE_SIZE);
 
 /// The owner or an admin adds a channel. Text channel names are lowercased and dashed
 /// (see `Channel::normalize_name`).
@@ -203,21 +205,14 @@ pub async fn list_channel_messages(
     before: Option<DateTime<Utc>>,
     before_id: Option<Uuid>,
 ) -> Result<Vec<ChannelMessage>, HttpError> {
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    let before = before.zip(before_id);
-    // The newest page is what's on screen: read, as far as the inbox's
-    // busy channels go.
-    if before.is_none() {
-        db::channels::mark_read(&state.db, channel, user.0.id).await.or_internal()?;
-    }
-    db::channels::messages(&state.db, channel, before, PAGE_SIZE).await.or_internal()
+    Ok(actions::chats::messages(&Actor::app(&state, &user), Some(board), channel, before.zip(before_id)).await?)
 }
 
 /// A message of text alone. Apps from before files could be sent use this;
 /// `send_channel_message_with_files` is the same with files.
 #[post("/api/boards/{board}/channels/{channel}/messages", user: BoardUser, state: Extension<AppState>)]
 pub async fn send_channel_message(board: Uuid, channel: Uuid, body: String) -> Result<ChannelMessage, HttpError> {
-    send_message(&state, &user, board, channel, None, &body, &[]).await
+    Ok(actions::chats::send(&Actor::app(&state, &user), Some(board), channel, None, &body, &[]).await?)
 }
 
 /// A message with `files` on it, in that order: yours, uploaded to this
@@ -230,7 +225,7 @@ pub async fn send_channel_message_with_files(
     body: String,
     files: Vec<Uuid>,
 ) -> Result<ChannelMessage, HttpError> {
-    send_message(&state, &user, board, channel, None, &body, &files).await
+    Ok(actions::chats::send(&Actor::app(&state, &user), Some(board), channel, None, &body, &files).await?)
 }
 
 /// When you last read the channel, if ever, before opening it now: where
@@ -238,22 +233,19 @@ pub async fn send_channel_message_with_files(
 /// read.
 #[get("/api/boards/{board}/channels/{channel}/read-at", user: BoardUser, state: Extension<AppState>)]
 pub async fn channel_read_at(board: Uuid, channel: Uuid) -> Result<Option<DateTime<Utc>>, HttpError> {
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    db::channels::read_at(&state.db, channel, user.0.id).await.or_internal()
+    Ok(actions::chats::read_at(&Actor::app(&state, &user), Some(board), channel).await?)
 }
 
 /// Says you're typing in the channel, for `TYPING_SECS`.
 #[post("/api/boards/{board}/channels/{channel}/typing", user: BoardUser, state: Extension<AppState>)]
 pub async fn set_channel_typing(board: Uuid, channel: Uuid) -> Result<(), HttpError> {
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    db::channels::typing(&state.db, channel, user.0.id).await.or_internal()
+    Ok(actions::chats::typing(&Actor::app(&state, &user), Some(board), channel).await?)
 }
 
 /// Who else is typing in the channel, longest first.
 #[get("/api/boards/{board}/channels/{channel}/typing", user: BoardUser, state: Extension<AppState>)]
 pub async fn channel_typing(board: Uuid, channel: Uuid) -> Result<Vec<Uuid>, HttpError> {
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    db::channels::typing_now(&state.db, channel, user.0.id).await.or_internal()
+    Ok(actions::chats::typing_now(&Actor::app(&state, &user), Some(board), channel).await?)
 }
 
 /// A message under `thread`, a message in the channel that isn't a reply
@@ -267,49 +259,16 @@ pub async fn send_channel_reply(
     body: String,
     files: Vec<Uuid>,
 ) -> Result<ChannelMessage, HttpError> {
-    send_message(&state, &user, board, channel, Some(thread), &body, &files).await
+    Ok(actions::chats::send(&Actor::app(&state, &user), Some(board), channel, Some(thread), &body, &files).await?)
 }
 
 /// A thread: the message it's under and its replies. Opening it marks it
 /// read, so its replies leave your inbox.
 #[get("/api/boards/{board}/channels/{channel}/threads/{thread}", user: BoardUser, state: Extension<AppState>)]
 pub async fn channel_thread(board: Uuid, channel: Uuid, thread: Uuid) -> Result<ChannelThread, HttpError> {
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    let (root, replies) = db::channels::thread(&state.db, channel, thread).await.found_or("no such thread")?;
-    db::channels::mark_thread_read(&state.db, thread, user.0.id).await.or_internal()?;
-    Ok(ChannelThread { root, replies })
+    Ok(actions::chats::thread(&Actor::app(&state, &user), Some(board), channel, thread).await?)
 }
 
-#[cfg(feature = "server")]
-async fn send_message(
-    state: &AppState,
-    user: &BoardUser,
-    board: Uuid,
-    channel: Uuid,
-    thread: Option<Uuid>,
-    body: &str,
-    files: &[Uuid],
-) -> Result<ChannelMessage, HttpError> {
-    user.require_verified()?;
-    let body = body.trim();
-    let mut files = files.to_vec();
-    let mut seen = std::collections::HashSet::new();
-    files.retain(|file| seen.insert(*file));
-    ChannelMessage::validate(body, files.len()).map_err(bad_request)?;
-    ensure_text_channel(state, board, channel, user.0.id).await?;
-    // Writing in the channel is reading it; a reply marks its thread read
-    // (`send_in`).
-    if thread.is_none() {
-        db::channels::mark_read(&state.db, channel, user.0.id).await.or_internal()?;
-    }
-    match db::channels::send_in(&state.db, channel, thread, user.0.id, body, &files).await.or_internal()? {
-        Ok(sent) => Ok(sent),
-        Err(db::channels::NotSent::Files) => {
-            Err(bad_request("a file is gone or was already sent; attach it again".into()))
-        }
-        Err(db::channels::NotSent::Thread) => Err(bad_request("that message can't be replied to".into())),
-    }
-}
 
 /// Uploads a file (a picture or anything else, up to
 /// `ChannelFile::MAX_BYTES`) to send in this channel: the body is the file
@@ -318,58 +277,26 @@ async fn send_message(
 /// sent within a day goes. Pictures are redrawn (see `backend::files`).
 #[post("/api/boards/{board}/channels/{channel}/files?name", user: BoardUser, state: Extension<AppState>)]
 pub async fn upload_channel_file(board: Uuid, channel: Uuid, name: String, file: FileStream) -> Result<ChannelFile, HttpError> {
-    use backend::{files, images};
-
-    user.require_verified()?;
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    let recent = db::channel_files::uploaded_last_hour(&state.db, user.0.id).await.or_internal()?;
-    if recent >= ChannelFile::HOURLY_LIMIT {
-        return Err(HttpError::new(
-            axum::http::StatusCode::TOO_MANY_REQUESTS,
-            "that's a lot of files for one hour; try again later",
-        ));
-    }
-    let upload = images::read_upload(file, ChannelFile::MAX_BYTES).await?;
-    (!upload.is_empty()).or_bad_request("that file is empty")?;
-    let prepared = files::prepare(&name, upload).await?;
-
-    let id = Uuid::new_v4();
-    let key = files::keys::channel_file(board, channel, id);
-    state.files.put(&key, &prepared.content_type, prepared.data.clone()).await?;
-    let made = db::channel_files::create(&state.db, id, channel, user.0.id, &prepared, &key).await;
-    if made.is_err() {
-        state.files.discard(&key).await;
-    }
-    made.or_internal()
+    upload_file(&state, &user, Some(board), channel, name, file).await
 }
 
 /// Takes back a file you uploaded here and haven't sent.
 #[post("/api/boards/{board}/channels/{channel}/files/{file}/discard", user: BoardUser, state: Extension<AppState>)]
 pub async fn discard_channel_file(board: Uuid, channel: Uuid, file: Uuid) -> Result<(), HttpError> {
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    db::channel_files::discard(&state.db, channel, file, user.0.id).await.found_or("no such file waiting to be sent")
+    Ok(actions::chats::discard_file(&Actor::app(&state, &user), Some(board), channel, file).await?)
 }
 
 /// Changes the text of one of your own messages; it shows as edited. Its
 /// text may be empty only if it has files.
 #[post("/api/boards/{board}/channels/{channel}/messages/{message}/edit", user: BoardUser, state: Extension<AppState>)]
 pub async fn edit_channel_message(board: Uuid, channel: Uuid, message: Uuid, body: String) -> Result<(), HttpError> {
-    user.require_verified()?;
-    let body = body.trim();
-    if !body.is_empty() {
-        ChannelMessage::validate_body(body).map_err(bad_request)?;
-    }
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    db::channels::edit_message(&state.db, channel, message, user.0.id, body)
-        .await
-        .found_or("no such message of yours, or it would be left empty")
+    Ok(actions::chats::edit(&Actor::app(&state, &user), Some(board), channel, message, &body).await?)
 }
 
 /// Deletes one of your own messages.
 #[post("/api/boards/{board}/channels/{channel}/messages/{message}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_channel_message(board: Uuid, channel: Uuid, message: Uuid) -> Result<(), HttpError> {
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    db::channels::delete_message(&state.db, channel, message, user.0.id).await.found_or("no such message of yours")
+    Ok(actions::chats::delete(&Actor::app(&state, &user), Some(board), channel, message).await?)
 }
 
 /// Reacts to a message with `emoji` (one emoji: `Reaction::clean`), or
@@ -377,33 +304,20 @@ pub async fn delete_channel_message(board: Uuid, channel: Uuid, message: Uuid) -
 /// different ones a message. Reacting twice is once.
 #[post("/api/boards/{board}/channels/{channel}/messages/{message}/reactions", user: BoardUser, state: Extension<AppState>)]
 pub async fn add_channel_reaction(board: Uuid, channel: Uuid, message: Uuid, emoji: String) -> Result<(), HttpError> {
-    user.require_verified()?;
-    let emoji = Reaction::clean(&emoji).map_err(bad_request)?;
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    db::channels::react(&state.db, channel, message, user.0.id, &emoji)
-        .await
-        .found_or("no such message")?
-        .or_bad_request(Reaction::too_many())
+    Ok(actions::chats::react(&Actor::app(&state, &user), Some(board), channel, message, &emoji).await?)
 }
 
 /// Pins a message (or a reply in a thread) to the channel, or with
 /// `pinned` false, takes it off. Anyone who sees the channel may.
 #[post("/api/boards/{board}/channels/{channel}/messages/{message}/pin", user: BoardUser, state: Extension<AppState>)]
 pub async fn pin_channel_message(board: Uuid, channel: Uuid, message: Uuid, pinned: bool) -> Result<(), HttpError> {
-    user.require_verified()?;
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    match db::channels::pin(&state.db, channel, message, user.0.id, pinned).await.or_internal()? {
-        db::channels::Pinned::Done => Ok(()),
-        db::channels::Pinned::Missing => false.or_not_found("no such message"),
-        db::channels::Pinned::Full => Err(bad_request(too_many_pins())),
-    }
+    Ok(actions::chats::pin(&Actor::app(&state, &user), Some(board), channel, message, pinned).await?)
 }
 
 /// The channel's pinned messages, the last pinned first.
 #[get("/api/boards/{board}/channels/{channel}/pins", user: BoardUser, state: Extension<AppState>)]
 pub async fn list_pinned_messages(board: Uuid, channel: Uuid) -> Result<Vec<ChannelMessage>, HttpError> {
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    db::channels::pinned(&state.db, channel).await.or_internal()
+    Ok(actions::chats::pins(&Actor::app(&state, &user), Some(board), channel).await?)
 }
 
 /// Takes your `emoji` reaction off a message, if it's on it.
@@ -414,8 +328,7 @@ pub async fn remove_channel_reaction(
     message: Uuid,
     emoji: String,
 ) -> Result<(), HttpError> {
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    db::channels::unreact(&state.db, channel, message, user.0.id, emoji.trim()).await.or_internal()
+    Ok(actions::chats::unreact(&Actor::app(&state, &user), Some(board), channel, message, &emoji).await?)
 }
 
 /// How much of the board's chat reaches you when you're not looking: in
@@ -431,8 +344,7 @@ pub async fn set_board_notify(board: Uuid, level: NotifyLevel) -> Result<(), Htt
 /// board; `None` has it follow the board again.
 #[post("/api/boards/{board}/channels/{channel}/notify", user: BoardUser, state: Extension<AppState>)]
 pub async fn set_channel_notify(board: Uuid, channel: Uuid, level: Option<NotifyLevel>) -> Result<(), HttpError> {
-    ensure_text_channel(&state, board, channel, user.0.id).await?;
-    db::notify::set_channel(&state.db, board, channel, user.0.id, level).await.found_or("no such channel")
+    Ok(actions::chats::set_notify(&Actor::app(&state, &user), Some(board), channel, level).await?)
 }
 
 /// Puts you in a voice channel, and out of any other you're in.
@@ -533,13 +445,46 @@ pub async fn voice_call(
     }))
 }
 
-/// 404 unless `channel` is a text channel on `board` that `user` sees; 403
-/// unless they're on the board.
+/// Uploads a file to a chat, for `upload_channel_file` and
+/// `chats::upload_chat_file`: the check is the chat's (`actions::chats`),
+/// then what only the app does with a stream of bytes. A board's file goes
+/// under the board's prefix, a direct chat's under its own.
 #[cfg(feature = "server")]
-async fn ensure_text_channel(state: &AppState, board: Uuid, channel: Uuid, user: Uuid) -> Result<(), HttpError> {
-    let found = ensure_on(state, board, channel, user).await?;
-    (found.kind == ChannelKind::Text).or_bad_request("that's a voice channel")?;
-    Ok(())
+pub(crate) async fn upload_file(
+    state: &AppState,
+    user: &BoardUser,
+    on: Option<Uuid>,
+    channel: Uuid,
+    name: String,
+    file: FileStream,
+) -> Result<ChannelFile, HttpError> {
+    use backend::{files, images};
+
+    let actor = Actor::app(state, user);
+    actor.require_verified()?;
+    let chat = actor.chat(on, channel, ChatNeed::Act).await?.text()?;
+    let recent = db::channel_files::uploaded_last_hour(&state.db, user.0.id).await.or_internal()?;
+    if recent >= ChannelFile::HOURLY_LIMIT {
+        return Err(HttpError::new(
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            "that's a lot of files for one hour; try again later",
+        ));
+    }
+    let upload = images::read_upload(file, ChannelFile::MAX_BYTES).await?;
+    (!upload.is_empty()).or_bad_request("that file is empty")?;
+    let prepared = files::prepare(&name, upload).await?;
+
+    let id = Uuid::new_v4();
+    let key = match chat.channel.board_id {
+        Some(board) => files::keys::channel_file(board, channel, id),
+        None => files::keys::chat_file(channel, id),
+    };
+    state.files.put(&key, &prepared.content_type, prepared.data.clone()).await?;
+    let made = db::channel_files::create(&state.db, id, channel, user.0.id, &prepared, &key).await;
+    if made.is_err() {
+        state.files.discard(&key).await;
+    }
+    made.or_internal()
 }
 
 /// The channel, if it's on `board` and `user` sees it (the whole board's,

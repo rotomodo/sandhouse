@@ -10,10 +10,7 @@
 //! Two can be on the page at once (the channel's and a thread's), so each
 //! has its own element ids (`input`), which scripts get through `send`.
 
-use dioxus::{
-    html::{FileData, HasFileData},
-    prelude::*,
-};
+use dioxus::{html::FileData, prelude::*};
 use uuid::Uuid;
 
 use super::{
@@ -25,6 +22,7 @@ use crate::{
     components::{
         ErrorLine, Mutation, capitalized,
         icon::{self, Icon},
+        take_dropped_files,
     },
     error_text,
 };
@@ -92,7 +90,7 @@ pub(super) fn Composer(
     #[props(default)] typing: bool,
 ) -> Element {
     let ctx = use_board();
-    let (board, id) = (channel.board_id, channel.id);
+    let (board, id) = (super::board_of(&channel), channel.id);
     let file_input = format!("{input}-file");
     let mut draft = use_signal(String::new);
     let mut attached = use_signal(Vec::<Attached>::new);
@@ -243,13 +241,7 @@ pub(super) fn Composer(
             },
             // Files dropped anywhere on the box are attached.
             ondragover: move |evt: DragEvent| evt.prevent_default(),
-            ondrop: move |evt: DragEvent| {
-                let files = evt.files();
-                if !files.is_empty() {
-                    evt.prevent_default();
-                    attach(files);
-                }
-            },
+            ondrop: move |evt: DragEvent| take_dropped_files(&evt, attach),
             ErrorLine { error: error(), class: "form-error ch-error" }
             if !suggested.is_empty() {
                 MentionList {

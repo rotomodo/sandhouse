@@ -23,7 +23,7 @@ mod apps;
 mod boards;
 mod channel_files;
 mod channels;
-mod conversations;
+mod direct;
 mod diagrams;
 mod docs;
 mod email_verifications;

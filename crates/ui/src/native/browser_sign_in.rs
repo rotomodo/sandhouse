@@ -103,7 +103,11 @@ impl BrowserSignIn {
                         ("code".to_owned(), FormValue::Text(code)),
                         ("verifier".to_owned(), FormValue::Text(verifier)),
                     ];
-                    post_and_follow(&format!("{}/finish", provider.path()), fields, self.epoch).await;
+                    if let Err(err) = post_and_follow(&format!("{}/finish", provider.path()), fields, self.epoch).await
+                    {
+                        eprintln!("sandhouse: browser sign-in: {err:?}");
+                        show(provider.failed());
+                    }
                 }
                 Ok(Answer::Refused(error)) => show(error),
                 Ok(Answer::Cancelled) => {}

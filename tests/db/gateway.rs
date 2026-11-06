@@ -6,7 +6,7 @@ use std::{collections::HashSet, time::Duration};
 
 use backend::{
     bus::{self, Bus, Notice},
-    db::{boards, channels, conversations, pages, spaces, work_items},
+    db::{boards, channels, direct, pages, spaces, work_items},
     gateway,
 };
 use models::{
@@ -87,10 +87,10 @@ async fn typing_reaches_its_own_topic_not_the_channels(pool: PgPool) {
 async fn a_direct_message_reaches_the_conversation_and_the_others_badges(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
-    let id = conversations::open_direct(&pool, maya.id, jonah.id).await.unwrap();
+    let id = direct::open(&pool, maya.id, jonah.id).await.unwrap();
     let mut listener = listen(&pool).await;
 
-    conversations::send(&pool, id, maya.id, "Want to team up?").await.unwrap();
+    channels::send(&pool, id, maya.id, "Want to team up?", &[]).await.unwrap().unwrap();
     let topics = heard(&mut listener).await;
     assert!(topics.contains(&Topic::Conversation(id)));
     assert!(topics.contains(&Topic::Inbox(jonah.id)), "the one it's for gets a badge");
@@ -166,8 +166,8 @@ async fn you_only_hear_about_what_you_could_read(pool: PgPool) {
     let general = channels::list(&pool, board).await.unwrap()[0].id;
     let shared = todo(&pool, board).await;
     let private = spaces::create(&pool, board, SpaceKind::Pages, "Diary", None, maya.id, true).await.unwrap().id;
-    let chat = conversations::open_direct(&pool, maya.id, jonah.id).await.unwrap();
-    let theirs = conversations::open_direct(&pool, jonah.id, user(&pool, "ana").await.id).await.unwrap();
+    let chat = direct::open(&pool, maya.id, jonah.id).await.unwrap();
+    let theirs = direct::open(&pool, jonah.id, user(&pool, "ana").await.id).await.unwrap();
 
     let all = vec![
         Topic::BoardNav(board),

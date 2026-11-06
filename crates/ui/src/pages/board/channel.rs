@@ -53,7 +53,7 @@ use crate::{
     Route,
     cache::{Key as CacheKey, use_cache, use_cached},
     components::{
-        Avatar, EmojiPicker, ErrorLine, LoadError, Loading, PopoverDialog, capitalized,
+        Avatar, DownloadLink, EmojiPicker, ErrorLine, LoadError, Loading, PopoverDialog, capitalized,
         icon::{self, Icon},
         markdown::{Mentionable, to_chat_html},
         popover,
@@ -351,7 +351,7 @@ fn ChannelView(
     thread: Option<Uuid>,
 ) -> Element {
     let ctx = use_board();
-    let (board, id) = (channel.board_id, channel.id);
+    let (board, id) = (super::board_of(&channel), channel.id);
     let offset = use_local_offset();
     // Oldest first, as shown.
     let mut messages = use_signal(|| newest_first.iter().rev().cloned().collect::<Vec<_>>());
@@ -955,23 +955,27 @@ fn ReactionChip(reaction: Reaction, me: Uuid, message: Uuid, list: MessageList) 
 }
 
 /// The files on a message: pictures shown (a click opens the full one),
-/// the rest as links to download.
+/// the rest as links to download (`DownloadLink`, which the apps fetch
+/// themselves).
 #[component]
 pub(super) fn MessageFiles(files: Vec<ChannelFile>) -> Element {
+    let mut error = use_signal(|| None::<String>);
     if files.is_empty() {
         return rsx! {};
     }
+    let onerror = move |err: String| error.set(Some(err));
     rsx! {
         div { class: "ch-files",
             for file in files {
                 if file.is_image {
-                    a {
+                    DownloadLink {
                         key: "{file.id}",
                         class: "ch-image",
                         href: file.url(),
-                        target: "_blank",
-                        rel: "noopener",
-                        title: "{file.name}",
+                        name: file.name.clone(),
+                        open: true,
+                        title: file.name.clone(),
+                        onerror,
                         img {
                             src: file.url(),
                             alt: "{file.name}",
@@ -980,7 +984,7 @@ pub(super) fn MessageFiles(files: Vec<ChannelFile>) -> Element {
                         }
                     }
                 } else {
-                    a { key: "{file.id}", class: "ch-file", href: file.url(), download: "{file.name}",
+                    DownloadLink { key: "{file.id}", class: "ch-file", href: file.url(), name: file.name.clone(), onerror,
                         span { class: "ch-file-icon", Icon { paths: icon::FILE, size: 22 } }
                         span { class: "ch-file-text",
                             span { class: "ch-file-name", "{file.name}" }
@@ -991,6 +995,7 @@ pub(super) fn MessageFiles(files: Vec<ChannelFile>) -> Element {
                 }
             }
         }
+        ErrorLine { error: error() }
     }
 }
 

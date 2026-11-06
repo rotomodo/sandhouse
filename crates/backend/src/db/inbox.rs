@@ -173,7 +173,7 @@ pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<No
 pub async fn busy_channels(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<BusyChannel>> {
     sqlx::query_as!(
         BusyChannel,
-        r#"SELECT c.board_id, b.name AS board_name, c.id AS channel_id,
+        r#"SELECT b.id AS board_id, b.name AS board_name, c.id AS channel_id,
                   CASE WHEN c.name = '' THEN 'a chat' ELSE c.name END AS "channel_name!",
                   count(msg.id) AS "unread!", max(msg.created_at) AS "latest_at!"
            FROM board_members m
@@ -185,7 +185,7 @@ pub async fn busy_channels(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<BusyChan
                 AND msg.created_at > COALESCE(r.read_at, m.joined_at)
            WHERE m.user_id = $1 AND m.joined_at IS NOT NULL AND channel_visible(c.id, c.members_only, m.user_id)
              AND chat_notify_level(m.user_id, c.id) = 'all'
-           GROUP BY c.board_id, b.name, c.id, c.name
+           GROUP BY b.id, b.name, c.id, c.name
            ORDER BY count(msg.id) DESC, c.id"#,
         user,
     )
@@ -210,7 +210,7 @@ pub async fn feed(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<InboxFeed
 /// once they've opened the thread since.
 pub async fn mentions(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<Mention>> {
     let rows = sqlx::query!(
-        r#"SELECT mm.message_id, c.board_id, b.name AS board_name, c.id AS channel_id, c.name AS channel_name,
+        r#"SELECT mm.message_id, b.id AS board_id, b.name AS board_name, c.id AS channel_id, c.name AS channel_name,
                   c.is_chat, a.id AS author_id, a.username, a.avatar_url, m.body, m.created_at,
                   m.thread_id, mm.kind = 'reply' AS "reply!",
                   COALESCE(CASE WHEN m.thread_id IS NULL THEN r.read_at ELSE tr.read_at END >= m.created_at, false)
@@ -254,11 +254,11 @@ pub async fn mentions(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<M
 }
 
 /// Everything waiting for `user`, as the top bar's dots count it: unread
-/// conversations, message and friend requests, and for the inbox, unread
+/// direct chats, message and friend requests, and for the inbox, unread
 /// notices and busy channels. Its total is the app icon's badge
 /// (`push`).
 pub async fn counts(db: &PgPool, user: Uuid) -> sqlx::Result<InboxCounts> {
-    let mut counts = super::conversations::counts(db, user).await?;
+    let mut counts = super::direct::counts(db, user).await?;
     counts.friend_requests = super::friends::incoming_count(db, user).await?;
     counts.inbox =
         unread(db, user).await? + busy_channels(db, user).await?.len() as i64 + unread_mentions(db, user).await?;

@@ -1,0 +1,169 @@
+//! Downloads, the same from every page: a file from the server
+//! (`download`), something made in the page (`save_text`), or a link to a
+//! file (`DownloadLink`).
+//!
+//! The browser fetches the file and hands it over as a download, so a
+//! failure shows beside the button instead of downloading an error. The
+//! apps' web views can't save files, so there it's `native::download`:
+//! fetched from Rust, kept in the Downloads folder and shown in the file
+//! manager (on iOS, the share sheet).
+//!
+//! Errors come back as sentences, ready to show.
+
+use dioxus::prelude::*;
+
+/// Fetches `href` (`/api/...`) and saves it as `name` (in the apps, the
+/// server's name for it comes first).
+pub async fn download(href: &str, name: &str) -> Result<(), String> {
+    #[cfg(feature = "native")]
+    let done = crate::native::download::download(href, name).await;
+    #[cfg(not(feature = "native"))]
+    let done = web::download(href, name).await;
+    done.map_err(|err| sentence(&err))
+}
+
+/// Saves `text`, made in the page, as a file named `name` of type `mime`.
+pub async fn save_text(name: &str, mime: &str, text: String) -> Result<(), String> {
+    #[cfg(feature = "native")]
+    let done = {
+        let _ = mime;
+        crate::native::download::save(name, text.into_bytes()).await
+    };
+    #[cfg(not(feature = "native"))]
+    let done = web::save_text(name, mime, text).await;
+    done.map_err(|err| sentence(&err))
+}
+
+/// A link to a file on the server. In the browser, a plain link: `open`
+/// shows it in a new tab, otherwise it downloads as `name`. In the apps,
+/// where the web view can't follow it, a click fetches it instead: kept
+/// in Downloads, or with `open`, shown in the system's viewer. A failure
+/// goes to `onerror`.
+#[component]
+pub fn DownloadLink(
+    href: String,
+    name: String,
+    class: &'static str,
+    #[props(default)] open: bool,
+    #[props(into, default)] title: Option<String>,
+    onerror: EventHandler<String>,
+    children: Element,
+) -> Element {
+    let (target, rel, save_as) =
+        if open { (Some("_blank"), Some("noopener"), None) } else { (None, None, Some(name.clone())) };
+    #[cfg(feature = "native")]
+    let onclick = {
+        let (href, name) = (href.clone(), name.clone());
+        move |event: MouseEvent| {
+            event.prevent_default();
+            let (href, name) = (href.clone(), name.clone());
+            spawn(async move {
+                let done = if open {
+                    crate::native::download::open(&href, &name).await.map_err(|err| sentence(&err))
+                } else {
+                    download(&href, &name).await
+                };
+                if let Err(err) = done {
+                    onerror.call(err);
+                }
+            });
+        }
+    };
+    #[cfg(not(feature = "native"))]
+    let onclick = {
+        let _ = onerror;
+        move |_: MouseEvent| {}
+    };
+    rsx! {
+        a { class, href, title, target, rel, download: save_as, onclick, {children} }
+    }
+}
+
+/// An error (the server's are lower case) as a sentence.
+pub(crate) fn sentence(message: &str) -> String {
+    let mut chars = message.trim().chars();
+    let mut out: String = chars.next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    out.push_str(chars.as_str());
+    if !out.ends_with(['.', '!', '?']) {
+        out.push('.');
+    }
+    out
+}
+
+#[cfg(not(feature = "native"))]
+mod web {
+    use dioxus::prelude::*;
+
+    /// Fetches the file, and hands it to the browser as a download named
+    /// `name`. The error is the server's, or that it couldn't be reached.
+    const DOWNLOAD_JS: &str = r#"
+const [href, name] = await dioxus.recv();
+let res;
+try {
+  res = await fetch(href, { credentials: "same-origin" });
+} catch (_) {
+  return "Couldn't reach the server. Check your connection and try again.";
+}
+if (!res.ok) {
+  let message = "";
+  try { message = (await res.json()).error || ""; } catch (_) {}
+  return message || `Couldn't download it (${res.status}).`;
+}
+const url = URL.createObjectURL(await res.blob());
+const link = document.createElement("a");
+link.href = url;
+link.download = name;
+document.body.appendChild(link);
+link.click();
+link.remove();
+setTimeout(() => URL.revokeObjectURL(url), 60000);
+return "";
+"#;
+
+    /// Hands `text` to the browser as a download.
+    const SAVE_JS: &str = r#"
+const [name, type, text] = await dioxus.recv();
+const url = URL.createObjectURL(new Blob([text], { type }));
+const link = document.createElement("a");
+link.href = url;
+link.download = name;
+document.body.appendChild(link);
+link.click();
+link.remove();
+setTimeout(() => URL.revokeObjectURL(url), 60000);
+return "";
+"#;
+
+    pub async fn download(href: &str, name: &str) -> Result<(), String> {
+        run(DOWNLOAD_JS, (href, name)).await
+    }
+
+    pub async fn save_text(name: &str, mime: &str, text: String) -> Result<(), String> {
+        run(SAVE_JS, (name, mime, text)).await
+    }
+
+    /// Runs a script that answers "" when it worked, or why not.
+    async fn run(script: &str, args: impl serde::Serialize) -> Result<(), String> {
+        let eval = document::eval(script);
+        eval.send(args).map_err(|_| "Couldn't save it".to_owned())?;
+        match eval.join::<String>().await {
+            Ok(failed) if failed.is_empty() => Ok(()),
+            Ok(failed) => Err(failed),
+            Err(_) => Err("Couldn't save it".to_owned()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sentence;
+
+    #[test]
+    fn errors_read_as_sentences() {
+        assert_eq!(sentence("PDF export isn't set up on this server"), "PDF export isn't set up on this server.");
+        assert_eq!(
+            sentence("couldn't make the PDF; try again in a moment"),
+            "Couldn't make the PDF; try again in a moment."
+        );
+    }
+}

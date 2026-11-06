@@ -64,7 +64,10 @@ impl AppleSignIn {
                         ("authorization_code".to_owned(), FormValue::Text(authorization_code)),
                         ("nonce".to_owned(), FormValue::Text(nonce)),
                     ];
-                    post_and_follow("/api/auth/apple/native", fields, self.epoch).await;
+                    if let Err(err) = post_and_follow("/api/auth/apple/native", fields, self.epoch).await {
+                        eprintln!("sandhouse: Sign in with Apple: {err:?}");
+                        navigator().replace(Route::SignIn { error: AuthError::Apple.slug().to_owned() });
+                    }
                 }
                 Err(Failure::Cancelled) => {}
                 Err(Failure::Other(why)) => {

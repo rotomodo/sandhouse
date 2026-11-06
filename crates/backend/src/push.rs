@@ -47,7 +47,17 @@ const KEEP_DAYS: i32 = 3;
 /// (a notice kind this server doesn't know).
 pub fn render(row: &NoticeRow) -> Option<PushNotice> {
     let who = row.who.as_deref().unwrap_or("Someone");
-    let (title, body, path, thread) = if let Some(channel) = row.channel_id {
+    let (title, body, path, thread) = if let Some(chat) = row.conversation_id {
+        // A direct chat's (a channel on no board).
+        let title = if row.request { format!("Message request from {who}") } else { who.to_owned() };
+        let text = row.message.as_deref().unwrap_or_default();
+        let text = if text.trim().is_empty() { "sent a file" } else { text };
+        let body = match row.channel_thread_id {
+            Some(_) => format!("{who} replied: {text}"),
+            None => text.to_owned(),
+        };
+        (title, cut(&body, BODY_CHARS), format!("/messages/{chat}"), chat.to_string())
+    } else if let Some(channel) = row.channel_id {
         let board = row.board_id?;
         let board_name = row.board_name.as_deref().unwrap_or("A board");
         let title = match row.channel_name.as_deref().unwrap_or_default() {
@@ -62,10 +72,6 @@ pub fn render(row: &NoticeRow) -> Option<PushNotice> {
             None => (format!("{who}: {text}"), format!("/boards/{board}/c/{channel}")),
         };
         (title, cut(&body, BODY_CHARS), path, channel.to_string())
-    } else if let Some(conversation) = row.conversation_id {
-        let title = if row.request { format!("Message request from {who}") } else { who.to_owned() };
-        let body = cut(row.message.as_deref().unwrap_or_default(), BODY_CHARS);
-        (title, body, format!("/messages/{conversation}"), conversation.to_string())
     } else if row.friend {
         ("Friend request".to_owned(), format!("{who} wants to be friends"), "/messages".to_owned(), "friends".to_owned())
     } else {
@@ -346,6 +352,24 @@ mod tests {
         assert_eq!(notice.body, "Hi! Are you free later?");
         assert_eq!(notice.path, format!("/messages/{}", Uuid::nil()));
         assert_eq!(render(&message(true)).unwrap().title, "Message request from ada");
+    }
+
+    #[test]
+    fn direct_chats_go_to_messages_not_a_board() {
+        // As the queries fill it in: the direct chat is a channel too.
+        let chat = Uuid::from_u128(5);
+        let row = NoticeRow {
+            conversation_id: Some(chat),
+            channel_id: Some(chat),
+            channel_is_chat: true,
+            message: Some(String::new()),
+            ..message(false)
+        };
+        let notice = render(&row).unwrap();
+        assert_eq!((notice.title.as_str(), notice.body.as_str()), ("ada", "sent a file"));
+        assert_eq!(notice.path, format!("/messages/{chat}"));
+        let reply = render(&NoticeRow { channel_thread_id: Some(Uuid::from_u128(6)), ..row }).unwrap();
+        assert_eq!(reply.body, "ada replied: sent a file");
     }
 
     #[test]

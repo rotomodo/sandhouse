@@ -10,7 +10,7 @@
 //! - `CardDialog`: adding or changing a card, in a popup about the size of
 //!   the card when studying, one side at a time.
 
-use dioxus::{html::HasFileData, prelude::*};
+use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{super::use_board, capitalized};
@@ -25,7 +25,7 @@ use crate::{
         editor::LiveEditor,
         icon::{self, Icon},
         pictures::{PictureTarget, use_pictures},
-        use_mutation,
+        take_dropped_files, use_mutation,
     },
     error_text, keyed,
     pages::board::diagram::{DiagramCanvas, DiagramState, DiagramThumb, use_diagram_state},
@@ -299,10 +299,11 @@ pub(super) fn CardDialog(deck: Uuid, card: Option<Card>, on_saved: EventHandler<
                         class: "st-side-text",
                         ondragover: move |event| event.prevent_default(),
                         ondrop: move |event| {
-                            if let Some(file) = event.files().into_iter().next() {
-                                event.prevent_default();
-                                add_picture(file);
-                            }
+                            take_dropped_files(&event, move |files| {
+                                if let Some(file) = files.into_iter().next() {
+                                    add_picture(file);
+                                }
+                            });
                         },
                         // Keyed (and so wrapped), so the other side, or new text
                         // from outside, starts a fresh editor.

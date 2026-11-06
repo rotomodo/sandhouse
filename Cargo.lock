@@ -284,6 +284,7 @@ dependencies = [
  "webbrowser",
  "windows-native-keyring-store",
  "windows-registry 0.5.3",
+ "zbus",
  "zbus-secret-service-keyring-store",
 ]
 

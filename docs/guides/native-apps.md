@@ -409,13 +409,26 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   avatar forms post to `/api/...` and rely on the redirect. They're all
   `components::PostForm`: a plain form on the web, posted from Rust in the
   app, which keeps any new session cookie from the response and follows
-  the redirect inside the app. A new form that posts to the server should
-  use `PostForm` too.
+  the redirect inside the app. With no redirect to follow (offline, a
+  server error) it says why under the form, where the browser would have
+  shown a page of its own; the submit button waits meanwhile
+  (`form[aria-busy]` in `native.css`). A new form that posts to the
+  server should use `PostForm` too.
 - **`/api/...` URLs in the page** (avatars, post, card and board images,
   link icons) would resolve inside the app bundle. `use_api_proxy` fetches
   them from the server, signed in.
 - **After signing in or out**, everything under `ui::Session` is rebuilt,
   so every page loads again as the new user.
+- **Downloads** (`components::download`, `native::download`): the web
+  views won't save a file (WKWebView cancels downloads unless the app takes
+  them, Dioxus has no way to, and its navigation guard turns away links to
+  `/api/...`), so the app fetches it from Rust, signed in, and keeps it in
+  the Downloads folder under a free name ("notes (1).pdf"), then shows it
+  in Finder, Explorer or the file manager (`ShowItems` over D-Bus, else
+  the folder). iOS offers it in the share sheet instead. A channel's
+  picture opens at full size in the system's viewer. A new download goes
+  through `download`, `save_text` or `DownloadLink`, never a link with
+  `download`, a blob link or `window.open`.
 - **Share** (`components::share`) shares the website's address for the
   page: the system's share sheet on iOS, its share menu on the Mac
   (`native::share`), the Web Share API or the clipboard elsewhere.
@@ -431,7 +444,38 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
 - **The window** (desktop, `window`): opens where it was left, kept in
   `window.json` in the data folder (`~/.local/share/sandhouse` on Linux;
   on Wayland only the size, as windows can't see where they are). The
-  first launch opens at 1280×840.
+  first launch opens at 1280×840. On the Mac, closing it (its button,
+  Cmd+W) only hides it, so the app keeps running and notifications still
+  come; the Dock icon brings it back and Cmd+Q quits. Elsewhere closing
+  quits.
+- **What desktop apps do with their page** (desktop, `webview`), all in
+  one script put in once, at the root:
+  - the right-click menu in text fields and on selected text (cut, copy,
+    paste, spelling). Release builds of Dioxus block it everywhere, for
+    its Reload and Inspect items; elsewhere it stays blocked, for the
+    board's own menus;
+  - zoom with Ctrl (Cmd) and +, - and 0, kept in `view.json` beside
+    `window.json`, unless the page took the key itself (the diagram
+    editor zooms its canvas with the same keys);
+  - back and forward from the mouse's side buttons and Alt+Left / Right
+    (Cmd+[ / ] on the Mac), outside text fields;
+  - the window opening in the page's background color from last time
+    (also in `view.json`), so a dark theme doesn't flash white.
+- **Files dropped from outside.** A web view opens a file dropped where
+  nothing takes it in place of the app, with no way back: the page
+  (`webview`) and the navigation handler (`window::config`, which turns
+  away `file:`) both stop that. On Windows, wry's drop handler replaces
+  WebView2's own, which stops the page's drag and drop (cards, the page
+  tree, spaces), so it's off there, and Dioxus can't see dropped files:
+  the page reads them instead. A place that takes dropped files uses
+  `components::take_dropped_files`, never `event.files()` alone.
+- **One copy at a time** (Windows and Linux, `instance`): the first copy
+  listens on a local socket (`$XDG_RUNTIME_DIR/sandhouse-<server>.sock`)
+  or named pipe (`\\.\pipe\app.sandhouse.<user>.<server>`); a second
+  launch tells it to bring its window forward, and quits. Named for the
+  server, so a dev build runs beside the installed app. Anything that
+  starts a new copy before this one quits (the AppImage's update) calls
+  `instance::release` first. The Mac's system does this itself.
 - **Kept on the device** (`ui::stored`): small things remembered between
   launches, like which side panel rows are open and edits that haven't
   reached the server yet (see [Editing together](co-editing.md)), are files in the same
@@ -661,7 +705,10 @@ Everything App Review needs, ticked off as it lands, is in the
 - Google and Apple sign-in in the iOS app, tried on a device or
   simulator.
 - **Notifications** are built ([Notifications](notifications.md)); still
-  to try: pushes on a device (with APNs set up), and toasts on Windows.
-  The taskbar has no count on Windows or Linux.
+  to try: pushes on a device (with APNs set up), toasts, the task bar's
+  dot and its flashing on Windows, and the icon's count in a Linux dock.
 - Signing in to another app from SandHouse (the OAuth consent page)
   isn't handled yet.
+- **Drag and drop on Windows**, with Dioxus's drop handler off: the
+  page's own (cards, the page tree) and files dropped from Explorer on
+  the chat composer. Built from the code alone; not tried on Windows yet.

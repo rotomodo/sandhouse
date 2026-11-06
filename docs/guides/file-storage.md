@@ -25,6 +25,7 @@ typed ends up in one:
 | `boards/<board>/<icon\|background>/<uuid>` | `board_images` |
 | `boards/<board>/pictures/<id>` | `card_images` |
 | `boards/<board>/channels/<channel>/<id>` | `channel_files` |
+| `chats/<channel>/<id>` | `channel_files`, in a direct chat (on no board) |
 | `boards/<board>/latex/<doc>/files/<uuid>` | `latex_files` (`object_key`, its size in `data_size`) |
 | `boards/<board>/latex/<doc>/builds/<uuid>` | `latex_builds` (`pdf_key`) |
 
@@ -36,8 +37,9 @@ Two rules make caching easy:
 - **A key is never written twice.** A new avatar, board picture, LaTeX
   file or PDF gets a new key and the old object is deleted, so any copy of
   any object can be kept for good.
-- **Everything of a board is under `boards/<id>/`**, and a person's own
-  under `users/<id>/`. A CDN in front of the bucket can then let a reader
+- **Everything of a board is under `boards/<id>/`**, a person's own
+  under `users/<id>/`, and a direct chat's (two people, no board) under
+  `chats/<id>/`. A CDN in front of the bucket can then let a reader
   into a whole board with one rule or one token, and a board's objects can
   be listed or purged by prefix.
 

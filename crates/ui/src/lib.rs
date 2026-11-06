@@ -573,6 +573,10 @@ fn Session() -> Element {
         native::use_api_proxy();
         #[cfg(feature = "desktop")]
         native::window::use_remember_window();
+        #[cfg(feature = "desktop")]
+        native::webview::use_desktop_page();
+        #[cfg(feature = "desktop")]
+        native::instance::use_handoff();
         let epoch = native::use_session_epoch_provider();
         rsx! {
             native::Gate {

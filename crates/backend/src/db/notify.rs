@@ -50,12 +50,13 @@ pub async fn set_board(db: &PgPool, board: Uuid, user: Uuid, level: NotifyLevel)
     Ok(())
 }
 
-/// Sets `user`'s level for a channel or chat on `board`, or with `None`,
-/// has it follow the board's again. False if there's no such channel on
-/// `board`.
+/// Sets `user`'s level for a channel or chat on `board` (`None`: a direct
+/// chat), or with `None`, has it follow the board's again (for a direct
+/// chat, the default: everything). False if there's no such channel
+/// there.
 pub async fn set_channel(
     db: &PgPool,
-    board: Uuid,
+    board: Option<Uuid>,
     channel: Uuid,
     user: Uuid,
     level: Option<NotifyLevel>,
@@ -63,7 +64,7 @@ pub async fn set_channel(
     let Some(level) = level else {
         sqlx::query!(
             "DELETE FROM channel_notify_levels n USING board_channels c
-             WHERE n.user_id = $3 AND n.channel_id = $2 AND c.id = n.channel_id AND c.board_id = $1",
+             WHERE n.user_id = $3 AND n.channel_id = $2 AND c.id = n.channel_id AND c.board_id IS NOT DISTINCT FROM $1",
             board,
             channel,
             user,
@@ -74,7 +75,7 @@ pub async fn set_channel(
     };
     let set = sqlx::query!(
         "INSERT INTO channel_notify_levels (user_id, channel_id, level)
-         SELECT $3, c.id, $4 FROM board_channels c WHERE c.board_id = $1 AND c.id = $2
+         SELECT $3, c.id, $4 FROM board_channels c WHERE c.board_id IS NOT DISTINCT FROM $1 AND c.id = $2
          ON CONFLICT (user_id, channel_id) DO UPDATE SET level = EXCLUDED.level",
         board,
         channel,

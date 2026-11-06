@@ -50,9 +50,9 @@ pub async fn devices(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Device>> {
 }
 
 /// A `push_notices` row with what it takes to say it (`push::render`).
-/// Exactly one of the four groups of fields is filled in, as the row's
-/// kind is (a channel message also fills in `message`, `board_id` and
-/// `board_name`).
+/// One group of fields is filled in, as the row's kind is (a channel
+/// message also fills in `message`, and on a board `board_id` and
+/// `board_name`; a direct chat's, `conversation_id` and `request`).
 #[derive(Debug, Clone, Default)]
 pub struct NoticeRow {
     pub id: i64,
@@ -64,10 +64,12 @@ pub struct NoticeRow {
     /// Seen already, in the app or on the web: not worth a push.
     pub read: bool,
 
-    // A message.
+    // A message in a direct chat: its id (the channel's), with the
+    // channel's fields below filled in too.
     pub conversation_id: Option<Uuid>,
+    /// A message's text, in a direct chat or a board's channel.
     pub message: Option<String>,
-    /// The conversation is still a message request for them.
+    /// The direct chat is still a message request for them.
     pub request: bool,
 
     // A notice.
@@ -95,27 +97,25 @@ pub async fn unpushed(db: &PgPool, limit: i64) -> sqlx::Result<Vec<NoticeRow>> {
     sqlx::query_as!(
         NoticeRow,
         r#"SELECT p.id, p.user_id, p.created_at,
-                  COALESCE(sender.username, actor.username, friend.username, author.username) AS who,
-                  (n.read_at IS NOT NULL OR (cm.last_read_at IS NOT NULL AND cm.last_read_at >= m.created_at)
+                  COALESCE(actor.username, friend.username, author.username) AS who,
+                  (n.read_at IS NOT NULL
                    OR (p.friend_id IS NOT NULL AND f.accepted_at IS NOT NULL)
                    OR COALESCE(CASE WHEN chm.thread_id IS NULL THEN cr.read_at ELSE tr.read_at END >= chm.created_at, false))
                       AS "read!",
-                  m.conversation_id AS "conversation_id?", COALESCE(m.body, chm.body) AS "message?",
-                  (cm.user_id IS NOT NULL AND cm.accepted_at IS NULL) AS "request!",
+                  (CASE WHEN ch.board_id IS NULL THEN ch.id END) AS "conversation_id?", chm.body AS "message?",
+                  (dm.user_id IS NOT NULL AND dm.accepted_at IS NULL) AS "request!",
                   n.kind AS "kind?", b.id AS "board_id?", b.name AS "board_name?",
                   wi.number AS "work_item_number?", wi.title AS "work_item_title?", mt.title AS "meeting_title?",
                   (p.friend_id IS NOT NULL) AS "friend!",
                   ch.id AS "channel_id?", ch.name AS "channel_name?", COALESCE(ch.is_chat, false) AS "channel_is_chat!",
                   chm.thread_id AS "channel_thread_id?"
            FROM push_notices p
-           LEFT JOIN messages m ON m.id = p.message_id
-           LEFT JOIN users sender ON sender.id = m.sender_id
-           LEFT JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = p.user_id
            LEFT JOIN notifications n ON n.id = p.notification_id
            LEFT JOIN users actor ON actor.id = n.actor_id
            LEFT JOIN channel_messages chm ON chm.id = p.channel_message_id
            LEFT JOIN users author ON author.id = chm.author_id
            LEFT JOIN board_channels ch ON ch.id = chm.channel_id
+           LEFT JOIN channel_members dm ON ch.board_id IS NULL AND dm.channel_id = ch.id AND dm.user_id = p.user_id
            LEFT JOIN channel_reads cr ON cr.channel_id = chm.channel_id AND cr.user_id = p.user_id
            LEFT JOIN thread_reads tr ON tr.thread_id = chm.thread_id AND tr.user_id = p.user_id
            LEFT JOIN boards b ON b.id = COALESCE(n.board_id, ch.board_id)
@@ -139,27 +139,25 @@ pub async fn recent(db: &PgPool, user: Uuid, after: i64, minutes: i32) -> sqlx::
     sqlx::query_as!(
         NoticeRow,
         r#"SELECT p.id, p.user_id, p.created_at,
-                  COALESCE(sender.username, actor.username, friend.username, author.username) AS who,
-                  (n.read_at IS NOT NULL OR (cm.last_read_at IS NOT NULL AND cm.last_read_at >= m.created_at)
+                  COALESCE(actor.username, friend.username, author.username) AS who,
+                  (n.read_at IS NOT NULL
                    OR (p.friend_id IS NOT NULL AND f.accepted_at IS NOT NULL)
                    OR COALESCE(CASE WHEN chm.thread_id IS NULL THEN cr.read_at ELSE tr.read_at END >= chm.created_at, false))
                       AS "read!",
-                  m.conversation_id AS "conversation_id?", COALESCE(m.body, chm.body) AS "message?",
-                  (cm.user_id IS NOT NULL AND cm.accepted_at IS NULL) AS "request!",
+                  (CASE WHEN ch.board_id IS NULL THEN ch.id END) AS "conversation_id?", chm.body AS "message?",
+                  (dm.user_id IS NOT NULL AND dm.accepted_at IS NULL) AS "request!",
                   n.kind AS "kind?", b.id AS "board_id?", b.name AS "board_name?",
                   wi.number AS "work_item_number?", wi.title AS "work_item_title?", mt.title AS "meeting_title?",
                   (p.friend_id IS NOT NULL) AS "friend!",
                   ch.id AS "channel_id?", ch.name AS "channel_name?", COALESCE(ch.is_chat, false) AS "channel_is_chat!",
                   chm.thread_id AS "channel_thread_id?"
            FROM push_notices p
-           LEFT JOIN messages m ON m.id = p.message_id
-           LEFT JOIN users sender ON sender.id = m.sender_id
-           LEFT JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = p.user_id
            LEFT JOIN notifications n ON n.id = p.notification_id
            LEFT JOIN users actor ON actor.id = n.actor_id
            LEFT JOIN channel_messages chm ON chm.id = p.channel_message_id
            LEFT JOIN users author ON author.id = chm.author_id
            LEFT JOIN board_channels ch ON ch.id = chm.channel_id
+           LEFT JOIN channel_members dm ON ch.board_id IS NULL AND dm.channel_id = ch.id AND dm.user_id = p.user_id
            LEFT JOIN channel_reads cr ON cr.channel_id = chm.channel_id AND cr.user_id = p.user_id
            LEFT JOIN thread_reads tr ON tr.thread_id = chm.thread_id AND tr.user_id = p.user_id
            LEFT JOIN boards b ON b.id = COALESCE(n.board_id, ch.board_id)
