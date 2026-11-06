@@ -1,7 +1,8 @@
 //! The ⋯ on a deck's card (the space's page) and on a quiz's row (a deck's
 //! Quizzes page), also opened by right-clicking them: rename, copy to
 //! another deck, move to the trash. Copying picks the deck in
-//! `CopyDialog`, one per page, opened as a popover.
+//! `CopyDialog`, one per page, opened as a popover; its list of decks
+//! (`DeckList`) is also what picks a deck to include in another.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -131,13 +132,10 @@ pub(super) fn StudyMenu(
 pub(super) fn CopyDialog(copying: Signal<Option<Copying>>, on_copied: EventHandler<String>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
-    let choices = use_resource(move || async move { api::study::deck_choices(board).await });
-    let mut filter = use_signal(String::new);
     let copy = use_mutation();
     let Some(Copying { thing, title }) = copying() else {
         return rsx! { PopoverDialog { id: COPY_DIALOG, class: "space-dialog st-copy-dialog", title: "Copy to another deck" } };
     };
-    let query = filter.read().trim().to_lowercase();
     let heading = match thing {
         Thing::Deck(_) => format!("Copy the cards of “{title}” to…"),
         Thing::Quiz { .. } => format!("Copy “{title}” to…"),
@@ -162,47 +160,64 @@ pub(super) fn CopyDialog(copying: Signal<Option<Copying>>, on_copied: EventHandl
             if matches!(thing, Thing::Deck(_)) {
                 p { class: "st-hint", "Its cards are added to the end of the deck you pick, as copies: changing one won't change the other." }
             }
-            input {
-                class: "input st-copy-filter",
-                r#type: "search",
-                value: "{filter}",
-                placeholder: "Find a deck",
-                "aria-label": "Find a deck",
-                oninput: move |event| filter.set(event.value()),
-            }
-            ul { class: "st-copy-list",
-                match &*choices.read() {
-                    None => rsx! { li { class: "st-copy-quiet", "Loading…" } },
-                    Some(Err(err)) => rsx! { li { class: "st-copy-quiet", "Couldn't load the decks: {error_text(err)}" } },
-                    Some(Ok(all)) => {
-                        let found: Vec<DeckChoice> = all
-                            .iter()
-                            .filter(|deck| deck.id != thing.deck() && ctx.can_in(deck.space_id, Permission::Edit))
-                            .filter(|deck| {
-                                query.is_empty()
-                                    || deck.title.to_lowercase().contains(&query)
-                                    || deck.space_title.to_lowercase().contains(&query)
-                            })
-                            .cloned()
-                            .collect();
-                        if found.is_empty() {
-                            rsx! { li { class: "st-copy-quiet", "No other decks you can add to." } }
-                        } else {
-                            rsx! {
-                                for deck in found {
-                                    li { key: "{deck.id}",
-                                        button {
-                                            class: "st-copy-choice",
-                                            r#type: "button",
-                                            disabled: copy.busy(),
-                                            onclick: {
-                                                let deck = deck.clone();
-                                                move |_| pick(deck.clone())
-                                            },
-                                            Icon { paths: icon::DECK, size: 14 }
-                                            span { class: "st-copy-title", "{deck.title}" }
-                                            span { class: "st-copy-space", "{deck.space_title}" }
-                                        }
+            DeckList { leave_out: vec![thing.deck()], editable: true, busy: copy.busy(), on_pick: pick }
+            ErrorLine { error: copy.error().map(|err| capitalized(&err)) }
+        }
+    }
+}
+
+/// The board's decks you can see, to pick one: but those in `leave_out`,
+/// and, if `editable`, those you can't add to. Typing narrows them by
+/// their title or their space's.
+#[component]
+pub(super) fn DeckList(leave_out: Vec<Uuid>, editable: bool, busy: bool, on_pick: EventHandler<DeckChoice>) -> Element {
+    let ctx = use_board();
+    let board = ctx.id();
+    let choices = use_resource(move || async move { api::study::deck_choices(board).await });
+    let mut filter = use_signal(String::new);
+    let query = filter.read().trim().to_lowercase();
+    rsx! {
+        input {
+            class: "input st-copy-filter",
+            r#type: "search",
+            value: "{filter}",
+            placeholder: "Find a deck",
+            "aria-label": "Find a deck",
+            oninput: move |event| filter.set(event.value()),
+        }
+        ul { class: "st-copy-list",
+            match &*choices.read() {
+                None => rsx! { li { class: "st-copy-quiet", "Loading…" } },
+                Some(Err(err)) => rsx! { li { class: "st-copy-quiet", "Couldn't load the decks: {error_text(err)}" } },
+                Some(Ok(all)) => {
+                    let found: Vec<DeckChoice> = all
+                        .iter()
+                        .filter(|deck| !leave_out.contains(&deck.id))
+                        .filter(|deck| !editable || ctx.can_in(deck.space_id, Permission::Edit))
+                        .filter(|deck| {
+                            query.is_empty()
+                                || deck.title.to_lowercase().contains(&query)
+                                || deck.space_title.to_lowercase().contains(&query)
+                        })
+                        .cloned()
+                        .collect();
+                    if found.is_empty() {
+                        rsx! { li { class: "st-copy-quiet", if editable { "No other decks you can add to." } else { "No other decks." } } }
+                    } else {
+                        rsx! {
+                            for deck in found {
+                                li { key: "{deck.id}",
+                                    button {
+                                        class: "st-copy-choice",
+                                        r#type: "button",
+                                        disabled: busy,
+                                        onclick: {
+                                            let deck = deck.clone();
+                                            move |_| on_pick.call(deck.clone())
+                                        },
+                                        Icon { paths: icon::DECK, size: 14 }
+                                        span { class: "st-copy-title", "{deck.title}" }
+                                        span { class: "st-copy-space", "{deck.space_title}" }
                                     }
                                 }
                             }
@@ -210,7 +225,6 @@ pub(super) fn CopyDialog(copying: Signal<Option<Copying>>, on_copied: EventHandl
                     }
                 }
             }
-            ErrorLine { error: copy.error().map(|err| capitalized(&err)) }
         }
     }
 }

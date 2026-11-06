@@ -73,6 +73,41 @@
 @media (max-width: 1100px) { .st-head-more { display: none; } }
 
 .st-section { margin-top: 28px; }
+
+/* The decks a deck includes. */
+.st-includes { margin-top: 20px; }
+.st-includes > .st-hint { margin: 0; }
+.st-include-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.st-include {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 2px 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.st-include-link { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 4px 3px 0; color: var(--text); text-decoration: none; font-size: 0.875rem; }
+.st-include-link .icon { flex: none; color: var(--muted); }
+.st-include-link:hover .st-include-title { text-decoration: underline; }
+.st-include-title { min-width: 0; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.st-include-count { flex: none; font-size: 0.75rem; color: var(--muted); }
+.st-include-trashed .st-include-title { color: var(--muted); text-decoration: line-through; }
+
+/* A card from an included deck: where it's from, and changed. */
+.st-card-from {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 60%;
+  font-size: 0.75rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+.st-card-from span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-card-from:hover { color: var(--text); text-decoration: underline; }
 .st-section h2 { margin-bottom: 10px; font-size: 0.875rem; font-weight: 600; }
 .st-hint { margin: 0; font-size: 0.8125rem; color: var(--muted); line-height: 1.45; }
 

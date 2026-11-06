@@ -54,6 +54,9 @@ pub struct DeckSummary {
     pub due: i64,
     /// Cards the viewer has in the top box.
     pub learned: i64,
+    /// Decks it includes (see `Deck::includes`) that the viewer can see.
+    #[serde(default)]
+    pub included: i64,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -70,6 +73,11 @@ pub struct Card {
     pub back_diagram: Option<DiagramDoc>,
     /// The viewer's progress: `None` if they haven't studied it.
     pub progress: Option<CardProgress>,
+    /// For a card a deck has from one it includes: that deck (the one it
+    /// includes itself, if the card is further down), where it's changed.
+    /// `None` for a deck's own cards.
+    #[serde(default)]
+    pub from: Option<Uuid>,
 }
 
 /// A card as it's written or changed: both sides, each Markdown and maybe
@@ -127,6 +135,7 @@ impl CardInput {
             front_diagram: self.front_diagram,
             back_diagram: self.back_diagram,
             progress,
+            from: None,
         }
     }
 }
@@ -166,12 +175,31 @@ pub struct Deck {
     pub space_id: Uuid,
     pub title: String,
     pub description: String,
+    /// Its own cards, then those of the decks it includes (each once,
+    /// `Card::from` saying which), as the viewer can see them.
     pub cards: Vec<Card>,
+    /// The decks it includes itself, in order, that the viewer can see.
+    #[serde(default)]
+    pub includes: Vec<IncludedDeck>,
     /// Everyone who's studied it or taken its quiz, most learned first.
     pub members: Vec<MemberProgress>,
     pub created_by: Option<PublicUser>,
     pub updated_at: DateTime<Utc>,
     pub trashed_at: Option<DateTime<Utc>>,
+}
+
+/// A deck another includes, as that one shows it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IncludedDeck {
+    pub id: Uuid,
+    pub space_id: Uuid,
+    pub title: String,
+    /// The cards it brings, its own and those of the decks it includes.
+    /// None while it's in the trash.
+    pub cards: i64,
+    /// In the trash (or in a space that is): its cards are left out until
+    /// it's put back.
+    pub trashed: bool,
 }
 
 /// How one member is getting on with a deck.
@@ -245,6 +273,8 @@ pub const CARD_IMAGE_PATH: &str = "/api/card-images/";
 pub fn card_image_url(id: Uuid) -> String {
     format!("{CARD_IMAGE_PATH}{id}")
 }
+/// Decks one deck can include itself.
+pub const MAX_INCLUDES: usize = 50;
 /// Cards one paste can add.
 pub const MAX_BULK: usize = 200;
 /// Questions in a quiz made from the cards (a quick one, or one saved), unless
@@ -911,6 +941,7 @@ mod tests {
             front_diagram: None,
             back_diagram: None,
             progress: box_.map(|box_| CardProgress { box_, due_at: Utc::now(), reviews: 1, lapses: 0 }),
+            from: None,
         }
     }
 

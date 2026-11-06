@@ -35,6 +35,7 @@ pub const TABLES: &[Table] = &[
     Table { name: "study_decks", scope: "t.board_id = $1" },
     Table { name: "study_cards", scope: "t.deck_id IN (SELECT id FROM study_decks WHERE board_id = $1)" },
     Table { name: "study_quizzes", scope: "t.board_id = $1" },
+    Table { name: "study_deck_includes", scope: "t.board_id = $1" },
     Table { name: "diagrams", scope: "t.board_id = $1" },
     Table { name: "presentations", scope: "t.board_id = $1" },
     Table { name: "latex_docs", scope: "t.board_id = $1" },

@@ -13,6 +13,12 @@
 //! you haven't studied. Quizzes don't move cards between boxes; each one
 //! finished is kept (`study_quiz_attempts`) for "your last score".
 //!
+//! A deck can include others (`study_deck_includes`), and has their cards
+//! as well as its own: the same cards, so progress on one is progress on
+//! both. Which it has, for a viewer, is `study_deck_reach` (in its
+//! migration): what's in the trash, or can't be seen, is left out, with
+//! what's under it. Including never makes a loop (`include_deck`).
+//!
 //! A deck's saved quizzes (`study_quizzes`) go with it, like its cards:
 //! into the trash and out, and deleted with it. They go in the trash on
 //! their own too, as decks do.
@@ -26,28 +32,32 @@ use sqlx::{
 use models::{
     diagram::DiagramDoc,
     study::{
-        Card, CardInput, CardProgress, Deck, DeckChoice, DeckSummary, MemberProgress, Quiz, QuizInput, QuizQuestion,
-        QuizSummary, TOP_BOX, TrashedDeck, TrashedQuiz, due_after, next_box,
+        Card, CardInput, CardProgress, Deck, DeckChoice, DeckSummary, IncludedDeck, MAX_INCLUDES, MemberProgress, Quiz,
+        QuizInput, QuizQuestion, QuizSummary, TOP_BOX, TrashedDeck, TrashedQuiz, due_after, next_box,
     },
     user::PublicUser,
 };
 use super::{Affects, trash::trash_ops};
 
 /// The decks in a study space, but those in the trash, in their order,
-/// with `viewer`'s due and learned counts. Empty if the space isn't one of
-/// the board's.
+/// with `viewer`'s due and learned counts over every card each has (its
+/// own and its included decks'). Empty if the space isn't one of the
+/// board's.
 pub async fn decks(db: &PgPool, board: Uuid, space: Uuid, viewer: Uuid) -> sqlx::Result<Vec<DeckSummary>> {
     sqlx::query_as!(
         DeckSummary,
         r#"SELECT d.id, d.space_id, d.title, d.description, d.updated_at,
-                  (SELECT count(*) FROM study_cards c WHERE c.deck_id = d.id) AS "cards!",
-                  (SELECT count(*) FROM study_cards c
-                   LEFT JOIN study_progress p ON p.card_id = c.id AND p.user_id = $3
-                   WHERE c.deck_id = d.id AND (p.card_id IS NULL OR p.due_at <= now())) AS "due!",
-                  (SELECT count(*) FROM study_cards c
-                   JOIN study_progress p ON p.card_id = c.id AND p.user_id = $3
-                   WHERE c.deck_id = d.id AND p.box >= $4) AS "learned!"
+                  counts.cards AS "cards!", counts.due AS "due!", counts.learned AS "learned!",
+                  (SELECT count(*) FROM study_deck_reach(d.id, $3) r WHERE r.deck_id = r.via) AS "included!"
            FROM study_decks d
+           CROSS JOIN LATERAL (
+               SELECT count(*) AS cards,
+                      count(*) FILTER (WHERE p.card_id IS NULL OR p.due_at <= now()) AS due,
+                      count(*) FILTER (WHERE p.box >= $4) AS learned
+               FROM study_cards c
+               LEFT JOIN study_progress p ON p.card_id = c.id AND p.user_id = $3
+               WHERE c.deck_id IN (SELECT r.deck_id FROM study_deck_reach(d.id, $3) r)
+           ) counts
            WHERE d.board_id = $1 AND d.space_id = $2 AND d.trashed_at IS NULL
            ORDER BY d.position, d.created_at, d.id"#,
         board,
@@ -106,14 +116,19 @@ pub async fn deck(db: &PgPool, board: Uuid, id: Uuid, viewer: Uuid) -> sqlx::Res
         return Ok(None);
     };
 
+    // Its own first, then each included deck's in the order it's
+    // included (what's under one coming with it), each deck's in order.
     let cards = sqlx::query!(
-        r#"SELECT c.id, c.front, c.back,
+        r#"SELECT c.id, c.front, c.back, r.via,
                   c.front_diagram AS "front_diagram: Json<DiagramDoc>", c.back_diagram AS "back_diagram: Json<DiagramDoc>",
                   p.box AS "box_?", p.due_at AS "due_at?", p.reviews AS "reviews?", p.lapses AS "lapses?"
-           FROM study_cards c
+           FROM study_deck_reach($1, $2) r
+           JOIN study_cards c ON c.deck_id = r.deck_id
+           JOIN study_decks d ON d.id = c.deck_id
+           LEFT JOIN study_deck_includes top ON top.deck_id = $1 AND top.included_id = r.via
            LEFT JOIN study_progress p ON p.card_id = c.id AND p.user_id = $2
-           WHERE c.deck_id = $1
-           ORDER BY c.position, c.created_at, c.id"#,
+           ORDER BY r.via IS NOT NULL, top.position, top.added_at, r.via, d.created_at, d.id,
+                    c.position, c.created_at, c.id"#,
         id,
         viewer,
     )
@@ -130,6 +145,7 @@ pub async fn deck(db: &PgPool, board: Uuid, id: Uuid, viewer: Uuid) -> sqlx::Res
             (Some(box_), Some(due_at), Some(reviews), Some(lapses)) => Some(CardProgress { box_, due_at, reviews, lapses }),
             _ => None,
         },
+        from: card.via,
     })
     .collect();
 
@@ -140,16 +156,40 @@ pub async fn deck(db: &PgPool, board: Uuid, id: Uuid, viewer: Uuid) -> sqlx::Res
         title: row.title,
         description: row.description,
         cards,
-        members: members(db, board, id).await?,
+        includes: includes(db, id, viewer).await?,
+        members: members(db, board, id, viewer).await?,
         created_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         updated_at: row.updated_at,
         trashed_at: row.trashed_at,
     }))
 }
 
-/// The board's members who've studied the deck or taken its quiz, most
-/// learned first.
-async fn members(db: &PgPool, board: Uuid, deck: Uuid) -> sqlx::Result<Vec<MemberProgress>> {
+/// The decks `deck` includes itself that `viewer` can see, in order, with
+/// how many cards each brings them.
+async fn includes(db: &PgPool, deck: Uuid, viewer: Uuid) -> sqlx::Result<Vec<IncludedDeck>> {
+    sqlx::query_as!(
+        IncludedDeck,
+        r#"SELECT d.id, d.space_id, d.title,
+                  (d.trashed_at IS NOT NULL OR s.trashed_at IS NOT NULL) AS "trashed!",
+                  CASE WHEN d.trashed_at IS NULL AND s.trashed_at IS NULL
+                       THEN (SELECT count(*) FROM study_cards c
+                             WHERE c.deck_id IN (SELECT r.deck_id FROM study_deck_reach(d.id, $2) r))
+                       ELSE 0 END AS "cards!"
+           FROM study_deck_includes i
+           JOIN study_decks d ON d.id = i.included_id
+           JOIN spaces s ON s.id = d.space_id
+           WHERE i.deck_id = $1 AND space_visible(s.id, s.private_to, s.members_only, $2)
+           ORDER BY i.position, i.added_at, d.id"#,
+        deck,
+        viewer,
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// The board's members who've studied the deck (any card it has, as
+/// `viewer` sees them) or taken its quizzes, most learned first.
+async fn members(db: &PgPool, board: Uuid, deck: Uuid, viewer: Uuid) -> sqlx::Result<Vec<MemberProgress>> {
     let rows = sqlx::query!(
         r#"SELECT u.id, u.username, u.avatar_url,
                   count(p.card_id) AS "seen!",
@@ -159,7 +199,9 @@ async fn members(db: &PgPool, board: Uuid, deck: Uuid) -> sqlx::Result<Vec<Membe
            FROM board_members m
            JOIN users u ON u.id = m.user_id
            LEFT JOIN study_progress p
-                  ON p.user_id = m.user_id AND p.card_id IN (SELECT id FROM study_cards WHERE deck_id = $2)
+                  ON p.user_id = m.user_id
+                 AND p.card_id IN (SELECT c.id FROM study_cards c
+                                   WHERE c.deck_id IN (SELECT r.deck_id FROM study_deck_reach($2, $4) r))
            LEFT JOIN LATERAL (
                SELECT a.correct, a.total, a.created_at FROM study_quiz_attempts a
                WHERE a.deck_id = $2 AND a.user_id = m.user_id
@@ -172,6 +214,7 @@ async fn members(db: &PgPool, board: Uuid, deck: Uuid) -> sqlx::Result<Vec<Membe
         board,
         deck,
         TOP_BOX,
+        viewer,
     )
     .fetch_all(db)
     .await?;
@@ -240,9 +283,11 @@ pub async fn deck_choices(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Resul
     .await
 }
 
-/// Copies every card of `from` (text and drawings; not anyone's progress)
-/// to the end of `to`, in order, and returns how many. `None` if either
-/// deck isn't on the board, or `to` (or its space) is in the trash.
+/// Copies every card `from` has for `by` (its own, then its included
+/// decks'; text and drawings, not anyone's progress) to the end of `to`,
+/// in order, but those that are `to`'s already, and returns how many.
+/// `None` if either deck isn't on the board, or `to` (or its space) is in
+/// the trash.
 pub async fn copy_cards(db: &PgPool, board: Uuid, from: Uuid, to: Uuid, by: Uuid) -> sqlx::Result<Option<i64>> {
     let mut tx = db.begin().await?;
     // Locked, as for `add_cards`, so positions aren't shared.
@@ -265,9 +310,10 @@ pub async fn copy_cards(db: &PgPool, board: Uuid, from: Uuid, to: Uuid, by: Uuid
         "INSERT INTO study_cards (deck_id, front, back, front_diagram, back_diagram, created_by, position)
          SELECT $2, c.front, c.back, c.front_diagram, c.back_diagram, $3,
                 (SELECT COALESCE(max(position), -1) FROM study_cards WHERE deck_id = $2)
-                    + row_number() OVER (ORDER BY c.position, c.created_at, c.id)::int
+                    + row_number() OVER (ORDER BY c.deck_id <> $1, d.created_at, d.id, c.position, c.created_at, c.id)::int
          FROM study_cards c
-         WHERE c.deck_id = $1",
+         JOIN study_decks d ON d.id = c.deck_id
+         WHERE c.deck_id IN (SELECT r.deck_id FROM study_deck_reach($1, $3) r) AND c.deck_id <> $2",
         from,
         to,
         by,
@@ -280,6 +326,114 @@ pub async fn copy_cards(db: &PgPool, board: Uuid, from: Uuid, to: Uuid, by: Uuid
     }
     tx.commit().await?;
     Ok(Some(copied as i64))
+}
+
+/// What came of including one deck in another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Included {
+    /// It's included now (or was already).
+    Yes,
+    /// Either deck isn't on the board, or the one including is in the
+    /// trash (or its space is), or the one included is.
+    Missing,
+    /// The one included has the other in it already, however far down
+    /// (or they're the same): including it would make a loop.
+    Loop,
+    /// The deck includes `MAX_INCLUDES` already.
+    Full,
+}
+
+/// Includes `included` in `deck`, after the others it includes. Already
+/// allowed. One at a time per board, so two at once can't make a loop
+/// between them.
+pub async fn include_deck(db: &PgPool, board: Uuid, deck: Uuid, included: Uuid, by: Uuid) -> sqlx::Result<Included> {
+    let mut tx = db.begin().await?;
+    // The board's row, locked: everything that changes its includes waits
+    // its turn, without holding up anything else on the board.
+    sqlx::query!("SELECT id FROM boards WHERE id = $1 FOR NO KEY UPDATE", board).fetch_optional(&mut *tx).await?;
+    let live = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM study_decks d JOIN spaces s ON s.id = d.space_id
+           WHERE d.board_id = $1 AND d.id IN ($2, $3) AND d.trashed_at IS NULL AND s.trashed_at IS NULL"#,
+        board,
+        deck,
+        included,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if deck == included {
+        return Ok(Included::Loop);
+    }
+    if live < 2 {
+        return Ok(Included::Missing);
+    }
+    // Everything under `included`, trash and all (a deck put back brings
+    // its includes back): `deck` mustn't be there.
+    let looped = sqlx::query_scalar!(
+        r#"WITH RECURSIVE under (id) AS (
+               SELECT $1::uuid
+               UNION
+               SELECT i.included_id FROM study_deck_includes i JOIN under u ON i.deck_id = u.id
+           )
+           SELECT EXISTS (SELECT 1 FROM under WHERE id = $2) AS "looped!""#,
+        included,
+        deck,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if looped {
+        return Ok(Included::Loop);
+    }
+    let has = sqlx::query!(
+        r#"SELECT coalesce(bool_or(included_id = $2), false) AS "already!", count(*) AS "count!"
+           FROM study_deck_includes WHERE deck_id = $1"#,
+        deck,
+        included,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if has.already {
+        return Ok(Included::Yes);
+    }
+    if has.count as usize >= MAX_INCLUDES {
+        return Ok(Included::Full);
+    }
+    sqlx::query!(
+        "INSERT INTO study_deck_includes (board_id, deck_id, included_id, added_by, position)
+         SELECT $1, $2, $3, $4, COALESCE(max(position), -1) + 1 FROM study_deck_includes WHERE deck_id = $2",
+        board,
+        deck,
+        included,
+        by,
+    )
+    .execute(&mut *tx)
+    .await?;
+    touch(&mut tx, deck).await?;
+    tx.commit().await?;
+    Ok(Included::Yes)
+}
+
+/// Stops `deck` including `included`; their cards stay where they are.
+/// False if it doesn't, or `deck` (or its space) is in the trash.
+pub async fn remove_include(db: &PgPool, board: Uuid, deck: Uuid, included: Uuid) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let gone = sqlx::query!(
+        "DELETE FROM study_deck_includes i
+         USING study_decks d, spaces s
+         WHERE i.deck_id = $2 AND i.included_id = $3 AND i.board_id = $1
+           AND d.id = i.deck_id AND d.trashed_at IS NULL AND s.id = d.space_id AND s.trashed_at IS NULL",
+        board,
+        deck,
+        included,
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        > 0;
+    if gone {
+        touch(&mut tx, deck).await?;
+    }
+    tx.commit().await?;
+    Ok(gone)
 }
 
 trash_ops! { "study_decks", "id": Uuid;
@@ -767,7 +921,10 @@ pub async fn reset_progress(db: &PgPool, board: Uuid, deck: Uuid, user: Uuid) ->
         return Ok(false);
     }
     sqlx::query!(
-        "DELETE FROM study_progress WHERE user_id = $1 AND card_id IN (SELECT id FROM study_cards WHERE deck_id = $2)",
+        "DELETE FROM study_progress
+         WHERE user_id = $1
+           AND card_id IN (SELECT c.id FROM study_cards c
+                           WHERE c.deck_id IN (SELECT r.deck_id FROM study_deck_reach($2, $1) r))",
         user,
         deck,
     )

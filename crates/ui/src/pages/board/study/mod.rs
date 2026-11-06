@@ -273,6 +273,9 @@ fn DeckCard(deck: DeckSummary, menu: Mutation, copying: Signal<Option<Copying>>,
         }
         p { class: "st-deck-meta",
             "{cards}"
+            if deck.included > 0 {
+                " · {plural(deck.included, \"deck\")} inside"
+            }
             if deck.cards > 0 {
                 " · "
                 if deck.due > 0 {

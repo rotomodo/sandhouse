@@ -14,6 +14,16 @@ Each card has a **Front** and a **Back**, written like a page, so lists, code an
 - **Paste a list** adds many at once, one card a line: the front, then a tab, a dash or a colon, then the back. Up to 200 at a time.
 - **Search cards**, above the cards, shows only those with what you type on the front or back. Press Escape to clear it.
 
+## Decks inside decks
+
+A deck can include other decks: put Python, Rust and Lua in a Programming Languages deck, and it has all their cards as well as any of its own. Open the larger deck and click **Include a deck**, then pick one. To take one out, click its **×**.
+
+- They're the same cards, not copies: studying a Python card in Programming Languages counts in Python too, and a card changed in Python changes everywhere it's included.
+- Included cards show after the deck's own, each with the deck it's from. Change or delete them in that deck.
+- A deck can be in as many others as you like, and included decks can include more, but a deck can never end up inside itself.
+- An included deck in the trash leaves its cards out until it's put back. One in a private space only brings its cards to the people who can see it.
+- **Start over** on the larger deck starts its included cards over too.
+
 ## Study
 
 - **Study** shows the cards that are due. **Study all** goes through every card.

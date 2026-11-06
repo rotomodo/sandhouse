@@ -1,5 +1,5 @@
 //! Study spaces' flash card decks: listing and reading them, making them,
-//! and adding, changing and deleting cards; and decks' saved quizzes, to
+//! including one in another, adding, changing and deleting cards; and decks' saved quizzes, to
 //! list, read, write, change, trash and restore. Renaming decks and their trash
 //! are in `docs.rs`; study notes are pages.
 
@@ -26,7 +26,7 @@ pub(super) const TOOLS: &[Tool] = &[
         name: "list_decks",
         run: handler!(list_decks),
         title: "List flash card decks",
-        description: "The flash card decks in a board's study spaces (or one of them), with how many cards each has.",
+        description: "The flash card decks in a board's study spaces (or one of them), with how many cards each has (its own and those of the decks it includes) and how many decks it includes.",
         writes: false,
         destructive: false,
         schema: || {
@@ -37,7 +37,7 @@ pub(super) const TOOLS: &[Tool] = &[
         name: "get_deck",
         run: handler!(get_deck),
         title: "Get a deck",
-        description: "A flash card deck with all its cards (front and back).",
+        description: "A flash card deck with all its cards (front and back): its own, then those of the decks it includes (`includes`), each of those saying which included deck it comes `from`. Change a card in the deck it comes from.",
         writes: false,
         destructive: false,
         schema: || {
@@ -61,6 +61,43 @@ pub(super) const TOOLS: &[Tool] = &[
                     "cards": cards_schema(),
                 }),
                 &["board_id", "space_id", "title"],
+            )
+        },
+    },
+    Tool {
+        name: "include_deck",
+        run: handler!(include_deck),
+        title: "Include a deck in another",
+        description: "Puts one deck inside another, like Python, Rust and Lua inside Programming Languages: the larger deck then has the smaller one's cards as well as its own, the same cards (studying one counts for both), and keeps up as they change. \
+A deck can be in any number of others, but never inside itself, however far down. Including one already there does nothing.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "deck_id": uuid("The deck to include it in."),
+                    "included_deck_id": uuid("The deck to include."),
+                }),
+                &["board_id", "deck_id", "included_deck_id"],
+            )
+        },
+    },
+    Tool {
+        name: "remove_included_deck",
+        run: handler!(remove_included_deck),
+        title: "Stop including a deck",
+        description: "Takes an included deck out of another. Its cards stay in their own deck; only the larger one stops having them.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "deck_id": uuid("The deck it's included in."),
+                    "included_deck_id": uuid("The included deck."),
+                }),
+                &["board_id", "deck_id", "included_deck_id"],
             )
         },
     },
@@ -248,6 +285,7 @@ async fn list_decks(ctx: &Ctx<'_>, args: ListDecks) -> ToolResult {
                 "title": deck.title,
                 "description": deck.description,
                 "cards": deck.cards,
+                "includes_decks": deck.included,
             }));
         }
     }
@@ -271,15 +309,44 @@ pub(super) async fn get_deck(ctx: &Ctx<'_>, args: DeckArgs) -> ToolResult {
         "title": deck.title,
         "description": deck.description,
         "in_trash": deck.trashed_at.is_some(),
-        "cards": deck.cards.iter().map(|card| json!({
-            "id": card.id,
-            "front": card.front,
-            "back": card.back,
-            "front_has_drawing": card.front_diagram.is_some(),
-            "back_has_drawing": card.back_diagram.is_some(),
+        "includes": deck.includes.iter().map(|included| json!({
+            "deck_id": included.id,
+            "title": included.title,
+            "cards": included.cards,
+            "in_trash": included.trashed,
         })).collect::<Vec<_>>(),
+        "cards": deck.cards.iter().map(|card| {
+            let mut out = json!({
+                "id": card.id,
+                "front": card.front,
+                "back": card.back,
+                "front_has_drawing": card.front_diagram.is_some(),
+                "back_has_drawing": card.back_diagram.is_some(),
+            });
+            if let Some(from) = card.from {
+                out["from"] = json!(from);
+            }
+            out
+        }).collect::<Vec<_>>(),
         "url": ctx.url(format!("/boards/{}/decks/{}", deck.board_id, deck.id)),
     }))
+}
+
+#[derive(Deserialize)]
+struct IncludeArgs {
+    board_id: Uuid,
+    deck_id: Uuid,
+    included_deck_id: Uuid,
+}
+
+async fn include_deck(ctx: &Ctx<'_>, args: IncludeArgs) -> ToolResult {
+    actions::study::include_deck(&ctx.actor, args.board_id, args.deck_id, args.included_deck_id).await?;
+    get_deck(ctx, DeckArgs { board_id: args.board_id, deck_id: args.deck_id }).await
+}
+
+async fn remove_included_deck(ctx: &Ctx<'_>, args: IncludeArgs) -> ToolResult {
+    actions::study::remove_include(&ctx.actor, args.board_id, args.deck_id, args.included_deck_id).await?;
+    Ok(json!({ "deck_id": args.deck_id, "no_longer_includes": args.included_deck_id }))
 }
 
 #[derive(Deserialize)]

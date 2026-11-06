@@ -452,6 +452,125 @@ mod quizzes {
     trash_contract!(Quizzes in a space);
 }
 
+/// The fronts of a deck's cards as `viewer` has them, and where each is
+/// from.
+async fn fronts(pool: &PgPool, board: Uuid, deck: Uuid, viewer: Uuid) -> Vec<(String, Option<Uuid>)> {
+    let deck = study::deck(pool, board, deck, viewer).await.unwrap().unwrap();
+    deck.cards.into_iter().map(|card| (card.front, card.from)).collect()
+}
+
+#[sqlx::test]
+async fn decks_have_the_cards_of_those_they_include(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let (board, space, cells, ids) = deck_of_three(&pool, maya.id).await;
+    let biology = study::create_deck(&pool, board, space, maya.id, "Biology", "").await.unwrap().unwrap();
+    study::add_cards(&pool, board, biology, maya.id, &cards(&[("Gene", "unit of heredity")])).await.unwrap().unwrap();
+    assert_eq!(study::include_deck(&pool, board, biology, cells, maya.id).await.unwrap(), study::Included::Yes);
+    // Twice is still once.
+    assert_eq!(study::include_deck(&pool, board, biology, cells, maya.id).await.unwrap(), study::Included::Yes);
+
+    // Its own first, then the included deck's, saying where they're from.
+    let has = fronts(&pool, board, biology, maya.id).await;
+    let expected = [("Gene", None), ("ATP", Some(cells)), ("Mitosis", Some(cells)), ("Osmosis", Some(cells))];
+    assert_eq!(has, expected.map(|(front, from)| (front.to_owned(), from)));
+    let full = study::deck(&pool, board, biology, maya.id).await.unwrap().unwrap();
+    let includes: Vec<_> = full.includes.iter().map(|i| (i.id, i.title.as_str(), i.cards, i.trashed)).collect();
+    assert_eq!(includes, [(cells, "Cells", 3, false)]);
+
+    // The same cards: studying one counts in both.
+    study::record_answer(&pool, board, ids[0], maya.id, true).await.unwrap().unwrap();
+    let full = study::deck(&pool, board, biology, maya.id).await.unwrap().unwrap();
+    assert!(full.cards.iter().find(|card| card.id == ids[0]).unwrap().progress.is_some());
+    assert_eq!(full.members.iter().map(|m| (m.user.id, m.seen)).collect::<Vec<_>>(), [(maya.id, 1)]);
+    let listed = study::decks(&pool, board, space, maya.id).await.unwrap();
+    let biology_listed = listed.iter().find(|deck| deck.id == biology).unwrap();
+    assert_eq!((biology_listed.cards, biology_listed.due, biology_listed.included), (4, 3, 1));
+    let cells_listed = listed.iter().find(|deck| deck.id == cells).unwrap();
+    assert_eq!((cells_listed.cards, cells_listed.included), (3, 0));
+
+    // Starting the larger deck over starts its included cards over too.
+    assert!(study::reset_progress(&pool, board, biology, maya.id).await.unwrap());
+    let full = study::deck(&pool, board, cells, maya.id).await.unwrap().unwrap();
+    assert!(full.cards.iter().all(|card| card.progress.is_none()));
+
+    // Copying the larger deck copies everything it has.
+    let copy = study::create_deck(&pool, board, space, maya.id, "Copy", "").await.unwrap().unwrap();
+    assert_eq!(study::copy_cards(&pool, board, biology, copy, maya.id).await.unwrap(), Some(4));
+
+    // Left out, the cards stay in their own deck.
+    assert!(study::remove_include(&pool, board, biology, cells).await.unwrap());
+    assert!(!study::remove_include(&pool, board, biology, cells).await.unwrap());
+    assert_eq!(fronts(&pool, board, biology, maya.id).await, [("Gene".to_owned(), None)]);
+    assert_eq!(study::deck(&pool, board, cells, maya.id).await.unwrap().unwrap().cards.len(), 3);
+}
+
+#[sqlx::test]
+async fn included_decks_nest_once_each_and_never_loop(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let (board, space, cells, _) = deck_of_three(&pool, maya.id).await;
+    let mut made = Vec::new();
+    for title in ["Biology", "Science", "Other"] {
+        made.push(study::create_deck(&pool, board, space, maya.id, title, "").await.unwrap().unwrap());
+    }
+    let (biology, science, other) = (made[0], made[1], made[2]);
+    let include = async |into: Uuid, what: Uuid| study::include_deck(&pool, board, into, what, maya.id).await.unwrap();
+    assert_eq!(include(biology, cells).await, study::Included::Yes);
+    assert_eq!(include(science, biology).await, study::Included::Yes);
+    // Reached twice, there once: by the first way in.
+    assert_eq!(include(science, cells).await, study::Included::Yes);
+    let has = fronts(&pool, board, science, maya.id).await;
+    assert_eq!(has.len(), 3);
+    assert!(has.iter().all(|(_, from)| *from == Some(biology)));
+
+    // Never inside itself, however far down.
+    assert_eq!(include(cells, cells).await, study::Included::Loop);
+    assert_eq!(include(cells, science).await, study::Included::Loop);
+    assert_eq!(include(biology, science).await, study::Included::Loop);
+    // Even through a deck in the trash, which could come back.
+    assert!(study::trash_deck(&pool, board, biology, maya.id).await.unwrap());
+    assert_eq!(include(cells, science).await, study::Included::Loop);
+    assert!(study::restore_deck(&pool, board, biology).await.unwrap());
+    // Nor into or from a deck in the trash, or one on another board.
+    assert!(study::trash_deck(&pool, board, other, maya.id).await.unwrap());
+    assert_eq!(include(other, cells).await, study::Included::Missing);
+    assert_eq!(include(cells, other).await, study::Included::Missing);
+    let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
+    assert_eq!(study::include_deck(&pool, zine, biology, cells, maya.id).await.unwrap(), study::Included::Missing);
+    assert!(!study::remove_include(&pool, zine, biology, cells).await.unwrap());
+
+    // An included deck in the trash leaves its cards out until it's back.
+    assert!(study::trash_deck(&pool, board, cells, maya.id).await.unwrap());
+    assert!(fronts(&pool, board, science, maya.id).await.is_empty());
+    let full = study::deck(&pool, board, biology, maya.id).await.unwrap().unwrap();
+    assert_eq!(full.includes.iter().map(|i| (i.cards, i.trashed)).collect::<Vec<_>>(), [(0, true)]);
+    assert!(study::restore_deck(&pool, board, cells).await.unwrap());
+    assert_eq!(fronts(&pool, board, science, maya.id).await.len(), 3);
+
+    // Deleted for good, it's no longer included anywhere.
+    assert!(study::trash_deck(&pool, board, cells, maya.id).await.unwrap());
+    assert!(study::delete_deck(&pool, board, cells).await.unwrap());
+    assert!(study::deck(&pool, board, biology, maya.id).await.unwrap().unwrap().includes.is_empty());
+}
+
+#[sqlx::test]
+async fn an_included_deck_you_cant_see_brings_you_nothing(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let (board, space, biology, _) = deck_of_three(&pool, maya.id).await;
+    assert!(boards::request(&pool, board, jonah.id).await.unwrap());
+    assert!(boards::accept(&pool, board, maya.id, jonah.id).await.unwrap());
+    let private = new_space(&pool, board, SpaceKind::Study, maya.id, true).await;
+    let mine = study::create_deck(&pool, board, private, maya.id, "Mine", "").await.unwrap().unwrap();
+    study::add_cards(&pool, board, mine, maya.id, &cards(&[("Secret", "shh")])).await.unwrap().unwrap();
+    assert_eq!(study::include_deck(&pool, board, biology, mine, maya.id).await.unwrap(), study::Included::Yes);
+
+    assert_eq!(fronts(&pool, board, biology, maya.id).await.len(), 4);
+    let theirs = study::deck(&pool, board, biology, jonah.id).await.unwrap().unwrap();
+    assert_eq!((theirs.cards.len(), theirs.includes.len()), (3, 0));
+    let listed = study::decks(&pool, board, space, jonah.id).await.unwrap();
+    assert_eq!((listed[0].cards, listed[0].included), (3, 0));
+}
+
 #[sqlx::test]
 async fn quizzes_go_with_their_deck(pool: PgPool) {
     let maya = user(&pool, "maya").await;

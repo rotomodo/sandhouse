@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM study_deck_includes i\n         USING study_decks d, spaces s\n         WHERE i.deck_id = $2 AND i.included_id = $3 AND i.board_id = $1\n           AND d.id = i.deck_id AND d.trashed_at IS NULL AND s.id = d.space_id AND s.trashed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "108531412df4448be9dea347235acc5a32509829beb091991da72cc564d4e363"
+}

@@ -478,6 +478,7 @@ pub async fn public_deck(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicDec
         front_diagram: card.front_diagram.map(|doc| doc.0),
         back_diagram: card.back_diagram.map(|doc| doc.0),
         progress: None,
+        from: None,
     })
     .collect();
     Ok(Some(PublicItem { id, place, title, updated_at, content: DeckContent { description, cards } }))

@@ -250,8 +250,20 @@ pub async fn rename_deck(board: Uuid, deck: Uuid, title: String) -> Result<(), H
     Ok(actions::study::rename_deck(&Actor::app(&state, &user), board, deck, &title).await?)
 }
 
-/// Copies every card of a deck to the end of another, and returns how
-/// many.
+/// Includes another deck in this one: its cards are this deck's too.
+#[post("/api/boards/{board}/decks/{deck}/includes", user: BoardUser, state: Extension<AppState>)]
+pub async fn include_deck(board: Uuid, deck: Uuid, included: Uuid) -> Result<(), HttpError> {
+    Ok(actions::study::include_deck(&Actor::app(&state, &user), board, deck, included).await?)
+}
+
+/// Stops this deck including another.
+#[post("/api/boards/{board}/decks/{deck}/includes/remove", user: BoardUser, state: Extension<AppState>)]
+pub async fn remove_include(board: Uuid, deck: Uuid, included: Uuid) -> Result<(), HttpError> {
+    Ok(actions::study::remove_include(&Actor::app(&state, &user), board, deck, included).await?)
+}
+
+/// Copies every card a deck has (its own and its included decks') to the
+/// end of another, and returns how many.
 #[post("/api/boards/{board}/decks/{deck}/copy-cards", user: BoardUser, state: Extension<AppState>)]
 pub async fn copy_cards(board: Uuid, deck: Uuid, to: Uuid) -> Result<i64, HttpError> {
     Ok(actions::study::copy_cards(&Actor::app(&state, &user), board, deck, to).await?)

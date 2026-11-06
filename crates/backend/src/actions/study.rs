@@ -8,10 +8,10 @@ use super::{ActionError, Actor, ActionResult, Found, Need, invalid};
 use models::{
     board::Permission,
     study::{
-        self, Card, CardInput, MAX_BULK, MAX_QUIZ_QUESTIONS, MAX_QUIZ_TITLE, QuizInput, validate_deck, validate_quiz_title,
+        self, Card, CardInput, MAX_BULK, MAX_INCLUDES, MAX_QUIZ_QUESTIONS, MAX_QUIZ_TITLE, QuizInput, validate_deck, validate_quiz_title,
     },
 };
-use crate::db::{self, spaces::Holder};
+use crate::db::{self, spaces::Holder, study::Included};
 
 /// Adds a deck to a study space, after the others, with `cards` (none, from
 /// the app; they're checked with `checked_cards`), and returns its id.
@@ -79,6 +79,33 @@ pub async fn copy_cards(actor: &Actor<'_>, board: Uuid, from: Uuid, to: Uuid) ->
     db::study::copy_cards(&actor.state.db, board, from, to, actor.user)
         .await?
         .found(actor.say("that deck has been moved to the trash or deleted", "no such deck, or it's in the trash"))
+}
+
+/// Includes `included` (which the actor may see) in `deck` (which they may
+/// change): `deck` has its cards, as they are and as they change, besides
+/// its own. Including one already there does nothing.
+pub async fn include_deck(actor: &Actor<'_>, board: Uuid, deck: Uuid, included: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Edit)).await?;
+    actor.within(board, Holder::Deck(included), Need::Read).await?;
+    match db::study::include_deck(&actor.state.db, board, deck, included, actor.user).await? {
+        Included::Yes => Ok(()),
+        Included::Missing => Err(ActionError::NotFound(
+            actor.say("one of the decks has been moved to the trash or deleted", "no such deck, or it's in the trash"),
+        )),
+        Included::Loop if deck == included => Err(ActionError::BadRequest("a deck can't include itself".into())),
+        Included::Loop => Err(ActionError::BadRequest(
+            "that deck includes this one already, so including it here would go round in a loop".into(),
+        )),
+        Included::Full => Err(ActionError::BadRequest(format!("a deck can include at most {MAX_INCLUDES} decks"))),
+    }
+}
+
+/// Stops `deck` including `included`. The cards stay in their own deck.
+pub async fn remove_include(actor: &Actor<'_>, board: Uuid, deck: Uuid, included: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Edit)).await?;
+    db::study::remove_include(&actor.state.db, board, deck, included)
+        .await?
+        .found("that deck isn't included here, or this deck is in the trash".into())
 }
 
 /// Moves a deck, with its cards, to the trash.
