@@ -49,6 +49,7 @@ pub(super) fn ThreadPane(
     root: Uuid,
     offset: FixedOffset,
     onpick: EventHandler<(Uuid, MessageList)>,
+    onitem: EventHandler<ChannelMessage>,
     onclose: EventHandler<()>,
 ) -> Element {
     let (board, id) = (channel.board_id, channel.id);
@@ -124,6 +125,7 @@ pub(super) fn ThreadPane(
                     active: active() == Some(first.id),
                     onpick: move |message| onpick.call((message, list)),
                     onselect: move |message| active.set(Some(message)),
+                    onitem,
                 }
                 div { class: "ch-thread-count-line", role: "separator",
                     span { if count == 1 { "1 reply" } else { "{count} replies" } }
@@ -139,6 +141,7 @@ pub(super) fn ThreadPane(
                         active: active() == Some(message.id),
                         onpick: move |message| onpick.call((message, list)),
                         onselect: move |message| active.set(Some(message)),
+                    onitem,
                     }
                 }
             }

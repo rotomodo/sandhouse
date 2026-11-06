@@ -39,6 +39,7 @@ use super::{
     channel_dialog::{channel_title, member_name},
     channel_menu::{self, ChannelMenu},
     channel_thread::ThreadPane,
+    channel_to_item::{TO_ITEM, ToWorkItemDialog, can_make_items},
     use_board,
 };
 use api::{self, channels::PAGE_SIZE};
@@ -322,6 +323,15 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
     let mut picking = use_signal(|| None::<(Uuid, MessageList)>);
     // The message last tapped, whose bar a touch screen shows.
     let mut active = use_signal(|| None::<Uuid>);
+    // The message the work item dialog is open for, and how many times
+    // it's been opened.
+    let mut to_item = use_signal(|| (0u64, None::<ChannelMessage>));
+    let make_item = move |message: ChannelMessage| {
+        to_item.with_mut(|(opened, shown)| {
+            *opened += 1;
+            *shown = Some(message);
+        });
+    };
     // The thread open beside the channel; a link to another opens that.
     let mut open_thread = use_signal(|| thread);
     use_effect(use_reactive!(|thread| {
@@ -479,6 +489,7 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
                                 active: active() == Some(message.id),
                                 onpick: move |message| picking.set(Some((message, list))),
                                 onselect: move |message| active.set(Some(message)),
+                                onitem: make_item,
                                 onthread: move |message| open_thread.set(Some(message)),
                                 thread_open: open_thread() == Some(message.id),
                             }
@@ -504,9 +515,11 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
                     root,
                     offset,
                     onpick: move |pick| picking.set(Some(pick)),
+                    onitem: make_item,
                     onclose: close_thread,
                 }
             }
+            ToWorkItemDialog { channel: channel.clone(), opened: to_item().0, message: to_item().1 }
             PopoverDialog { id: REACTION_PICKER, class: "space-dialog", title: "Add a reaction",
                 div { class: "form space-form",
                     EmojiPicker { current: None, reset: String::new(), suggested: REACTION_CHOICES, onpick: picked }
@@ -538,8 +551,8 @@ fn reacted(message: &ChannelMessage, emoji: &str, user: Uuid) -> bool {
 
 /// One message in `list`, with a line above it when it's the first of a
 /// day. The first of a run (`head`) shows who wrote it; the rest are
-/// compact. Its bar (reactions, replying in a thread, and edit and delete
-/// for your own) shows on hover, or while it's `active` on a touch screen,
+/// compact. Its bar (reactions, making a work item of it (`onitem`),
+/// replying in a thread, and edit and delete for your own) shows on hover, or while it's `active` on a touch screen,
 /// where tapping it is `onselect`. `onpick` hears that the reaction picker
 /// was opened for it. With `onthread`, it can be replied to in a thread,
 /// and its replies, if it has any, show under it (`thread_open` while
@@ -554,6 +567,7 @@ pub(super) fn MessageRow(
     active: bool,
     onpick: EventHandler<Uuid>,
     onselect: EventHandler<Uuid>,
+    onitem: EventHandler<ChannelMessage>,
     onthread: Option<EventHandler<Uuid>>,
     #[props(default)] thread_open: bool,
 ) -> Element {
@@ -584,6 +598,7 @@ pub(super) fn MessageRow(
         });
     };
     let mut editing_signal = list.editing;
+    let can_item = !message.deleted && can_make_items(ctx);
 
     // Usernames on the board, for its mentions; one of yours lights it up.
     let names: Vec<String> = ctx.board.read().members.iter().filter_map(|member| member.username.clone()).collect();
@@ -682,6 +697,20 @@ pub(super) fn MessageRow(
                             "popovertarget": REACTION_PICKER,
                             onclick: move |_| onpick.call(id),
                             Icon { paths: icon::SMILE, size: 18 }
+                        }
+                    }
+                    if can_item {
+                        button {
+                            class: "ch-tool",
+                            r#type: "button",
+                            title: "Make a work item",
+                            "aria-label": "Make a work item",
+                            "popovertarget": TO_ITEM,
+                            onclick: {
+                                let message = message.clone();
+                                move |_| onitem.call(message.clone())
+                            },
+                            Icon { paths: icon::WORK_ITEMS, size: 16 }
                         }
                     }
                     if let Some(onthread) = onthread {

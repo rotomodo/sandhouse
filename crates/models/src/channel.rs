@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::{
     post::check_len,
     user::{PublicUser, User, link_domain},
+    work_item::{WorkItemInput, WorkItemState},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -297,6 +298,37 @@ impl ChannelMessage {
         names
     }
 
+    /// A work item made from this message, to do: its first line for a
+    /// title (cut to fit), and in the description the message quoted, its
+    /// files, and where it came from (`place`, the channel or chat as it's
+    /// named, at `link`).
+    pub fn to_work_item(&self, place: &str, link: &str) -> WorkItemInput {
+        let who = self.author.display_name();
+        let title = match self.body.lines().map(title_of).find(|line| !line.is_empty()) {
+            Some(line) => cut_title(line),
+            None => format!("Files from {who}"),
+        };
+        let mut description = String::new();
+        for line in self.body.trim().lines() {
+            description.push_str(if line.trim().is_empty() { ">\n" } else { "> " });
+            if !line.trim().is_empty() {
+                description.push_str(line);
+                description.push('\n');
+            }
+        }
+        if !self.files.is_empty() {
+            description.push('\n');
+            for file in &self.files {
+                description.push_str(&format!("- [{}]({})\n", link_text(&file.name), file.url()));
+            }
+        }
+        if !description.is_empty() {
+            description.push('\n');
+        }
+        description.push_str(&format!("From {} in [{}]({link})", link_text(who), link_text(place)));
+        WorkItemInput { description, ..WorkItemInput::new(title, WorkItemState::Todo) }
+    }
+
     /// The sites `body` links to, once each, for their icons
     /// (`user::link_domain`: https only).
     pub fn link_domains(body: &str) -> Vec<String> {
@@ -452,9 +484,66 @@ pub struct VoiceMember {
 /// `ui::shell`'s voice state), so only a tab that's gone drops out.
 pub const VOICE_TIMEOUT_SECS: i64 = 30;
 
+/// A line of a message as a title: without the Markdown that starts a
+/// heading, quote or list item.
+fn title_of(line: &str) -> &str {
+    let line = line.trim();
+    let line = line.trim_start_matches('#').trim_start_matches('>').trim_start();
+    line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).unwrap_or(line).trim()
+}
+
+/// `title` cut to fit a work item's, with an ellipsis if it was.
+fn cut_title(title: &str) -> String {
+    if title.chars().count() <= WorkItemInput::MAX_TITLE {
+        return title.to_owned();
+    }
+    let mut cut: String = title.chars().take(WorkItemInput::MAX_TITLE - 1).collect();
+    cut.push('…');
+    cut
+}
+
+/// `text` safe inside a Markdown link's brackets.
+fn link_text(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('[', "\\[").replace(']', "\\]")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn message(body: &str) -> ChannelMessage {
+        ChannelMessage {
+            id: Uuid::nil(),
+            channel_id: Uuid::nil(),
+            author: PublicUser { id: Uuid::nil(), username: Some("maya".into()), avatar_url: None },
+            body: body.into(),
+            created_at: DateTime::from_timestamp(1_760_000_000, 0).unwrap(),
+            files: Vec::new(),
+            reactions: Vec::new(),
+            edited_at: None,
+            thread_id: None,
+            thread: None,
+            deleted: false,
+        }
+    }
+
+    #[test]
+    fn a_message_becomes_a_work_item_to_do() {
+        let item = message("## Fix the [login] bug\n\nIt fails on Safari.").to_work_item("#bugs", "/boards/b/c/c");
+        assert_eq!(item.title, "Fix the [login] bug");
+        assert_eq!(item.state, WorkItemState::Todo);
+        assert_eq!(
+            item.description,
+            "> ## Fix the [login] bug\n>\n> It fails on Safari.\n\nFrom maya in [#bugs](/boards/b/c/c)"
+        );
+        assert!(item.validate().is_ok());
+
+        let long = message(&"word ".repeat(100)).to_work_item("[team]", "/x");
+        assert_eq!(long.title.chars().count(), WorkItemInput::MAX_TITLE);
+        assert!(long.title.ends_with('…'));
+        assert!(long.description.ends_with("in [\\[team\\]](/x)"));
+        assert_eq!(message("").to_work_item("#a", "/x").title, "Files from maya");
+    }
 
     #[test]
     fn text_channel_names_are_lowercase_and_dashed() {

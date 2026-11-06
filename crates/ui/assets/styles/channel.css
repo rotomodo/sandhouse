@@ -484,6 +484,9 @@
 .ch-thread-count-line::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .ch-thread-gone { margin: 16px 20px; font-size: 14px; color: var(--muted); }
 
+/* Making a work item of a message (channel_to_item). */
+.ch-item-made { margin: 0 0 12px; font-size: 14px; }
+
 /* No hover on touch screens: tapping a message shows its bar, and "Add a
    reaction" stays in its row. */
 @media (hover: none) {
