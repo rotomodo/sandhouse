@@ -3,16 +3,22 @@
 //! - `/boards/<id>/s/<space>` (`StudySpace`, here): the space's decks, each
 //!   with how you're getting on, and its notes (ordinary pages, opened in
 //!   `page.rs`).
-//! - `/boards/<id>/decks/<deck>` (`deck.rs`): a deck's cards, to add to and
-//!   edit, and everyone's progress.
+//! - `/boards/<id>/decks/<deck>` (`deck.rs`): a deck's cards, to search,
+//!   add to and edit.
 //! - `/boards/<id>/decks/<deck>/study` (`session.rs`): flipping through
 //!   the cards due (or, with `?mode=all`, all of them), saying whether you
 //!   knew each.
-//! - `/boards/<id>/decks/<deck>/quiz` (`quiz.rs`): multiple choice, or
-//!   typing the answer.
+//! - `/boards/<id>/decks/<deck>/progress` (`progress.rs`): how you and
+//!   everyone else are getting on with it.
+//! - `/boards/<id>/decks/<deck>/quizzes` (`quizzes.rs`): its saved
+//!   quizzes, and writing, importing or making one from the cards.
+//! - `/boards/<id>/decks/<deck>/quizzes/<quiz>` (`quiz.rs`): taking one,
+//!   multiple choice or typing the answer; `/quiz` takes a quick one made
+//!   from the cards as you go. `…/<quiz>/edit` (`quiz_edit.rs`) changes it.
 //!
 //! Each member's progress is their own (see `models::study`); viewers can
-//! study too, they just can't change the cards.
+//! study and take quizzes too, they just can't change the cards or
+//! quizzes.
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
@@ -47,11 +53,17 @@ use crate::{
 
 mod card;
 mod deck;
+mod progress;
 mod quiz;
+mod quiz_edit;
+mod quizzes;
 mod session;
 
 pub use deck::DeckPage;
-pub use quiz::DeckQuiz;
+pub use progress::DeckProgress;
+pub use quiz::{DeckQuiz, QuizPage};
+pub use quiz_edit::EditQuiz;
+pub use quizzes::DeckQuizzes;
 pub use session::DeckStudy;
 
 /// How far each level of the notes tree is indented, in pixels.
@@ -262,9 +274,7 @@ fn DeckCard(deck: DeckSummary) -> Element {
                         "Study all"
                     }
                 }
-                if deck.cards >= 2 {
-                    Link { class: "button button-ghost button-small", to: Route::DeckQuiz { id: board, deck: deck.id }, "Quiz" }
-                }
+                Link { class: "button button-ghost button-small", to: Route::DeckQuizzes { id: board, deck: deck.id }, "Quizzes" }
             }
         }
     }
@@ -344,9 +354,14 @@ fn add_note(ctx: BoardCtx, space: Uuid, mut busy: Signal<bool>, mut error: Signa
     });
 }
 
-/// A deck's crumbs: its space, then it (a link, unless `here`).
+/// A deck's crumbs: its space, then it (a link, unless `here`), then
+/// `via` (a page under it, linked), then `here`.
 #[component]
-fn DeckCrumbs(deck: Deck, #[props(default)] here: Option<String>) -> Element {
+fn DeckCrumbs(
+    deck: Deck,
+    #[props(default)] here: Option<String>,
+    #[props(default)] via: Option<(String, Route)>,
+) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     rsx! {
@@ -363,6 +378,10 @@ fn DeckCrumbs(deck: Deck, #[props(default)] here: Option<String>) -> Element {
                 Link { class: "wk-crumb", to: Route::DeckPage { id: board, deck: deck.id },
                     Icon { paths: icon::DECK, size: 16 }
                     span { class: "wk-crumb-label", "{deck.title}" }
+                }
+                if let Some((label, to)) = via {
+                    span { class: "wk-sep", "aria-hidden": "true", "›" }
+                    Link { class: "wk-crumb", to, span { class: "wk-crumb-label", "{label}" } }
                 }
                 span { class: "wk-sep", "aria-hidden": "true", "›" }
                 span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
@@ -428,6 +447,16 @@ fn due_in(at: DateTime<Utc>) -> String {
     }
 }
 
+/// What a box means, for its tooltip.
+fn box_title(box_: i16) -> String {
+    let days = models::study::interval(box_).num_days();
+    if box_ >= models::study::TOP_BOX {
+        format!("Learned: comes back every {days} days")
+    } else {
+        format!("Box {box_}: comes back after {}", plural(days, "day"))
+    }
+}
+
 /// An error message as a sentence: the API's start lower case.
 fn capitalized(message: &str) -> String {
     let mut chars = message.chars();
@@ -456,5 +485,14 @@ mod tests {
         assert_eq!(learned_percent(0, 0), 0);
         assert_eq!(capitalized("give the deck a title"), "Give the deck a title.");
         assert_eq!(capitalized("Done?"), "Done?");
+    }
+
+    #[test]
+    fn boxes_say_how_long_they_wait() {
+        assert_eq!(box_title(1), "Box 1: comes back after 1 day");
+        assert_eq!(box_title(3), "Box 3: comes back after 7 days");
+        assert_eq!(box_title(models::study::TOP_BOX), "Learned: comes back every 35 days");
+        assert_eq!(due_in(Utc::now() + chrono::Duration::hours(50)), "in 2 days");
+        assert_eq!(due_in(Utc::now() + chrono::Duration::minutes(90)), "in 1 hour");
     }
 }

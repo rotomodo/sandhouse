@@ -42,8 +42,8 @@ pub use admin::Admin;
 #[cfg(not(feature = "native"))]
 pub use blog::{Blog, BlogArticle};
 pub use board::{
-    BoardLayout, BoardPage, BoardSettingsPage, ChannelThread, DeckPage, DeckQuiz, DeckStudy, DiagramPage, History, LatexDocPage, LegacyItems, LegacyPages, MeetingsPage, PageView,
-    PresentPage, PresentationPage,
+    BoardLayout, BoardPage, BoardSettingsPage, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, EditQuiz, History, LatexDocPage, LegacyItems, LegacyPages, MeetingsPage, PageView,
+    PresentPage, PresentationPage, QuizPage,
     SpacePage, TextChannel, Trash, VoiceChannel, WikiReader, WorkItemPage,
 };
 pub(crate) use board::{DiagramThumb, SlideView};

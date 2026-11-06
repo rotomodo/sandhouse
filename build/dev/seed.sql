@@ -594,7 +594,7 @@ ON CONFLICT DO NOTHING;
 -- learning the engine and the jargon, with priya partway through the
 -- first (a card learned, some waiting, one due now) and a quiz taken.
 -- Fixed ids: 5eed0010 the space, 5eed0011 decks (and, from …101, quiz
--- attempts), 5eed0012 cards.
+-- attempts; from …201, saved quizzes), 5eed0012 cards.
 INSERT INTO spaces (id, board_id, kind, title, emoji, position, created_by, created_at) VALUES
     ('5eed0010-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', 'study',
      'Learning Godot', '🧠', 10, '5eed0000-0000-4000-8000-000000000001', now() - interval '30 hours')
@@ -658,6 +658,27 @@ ON CONFLICT DO NOTHING;
 INSERT INTO study_quiz_attempts (id, deck_id, user_id, correct, total, created_at) VALUES
     ('5eed0011-0000-4000-8000-000000000101', '5eed0011-0000-4000-8000-000000000001',
      '5eed0000-0000-4000-8000-000000000003', 6, 8, now() - interval '4 hours')
+ON CONFLICT DO NOTHING;
+
+-- A saved quiz on Godot 4 basics, written by maya (models::study::
+-- QuizQuestion), and priya's score on it. Fixed ids from …201.
+INSERT INTO study_quizzes (id, board_id, deck_id, title, questions, position, created_by, created_at, updated_at) VALUES
+    ('5eed0011-0000-4000-8000-000000000201', '5eed0006-0000-4000-8000-000000000001',
+     '5eed0011-0000-4000-8000-000000000001', 'Scene tree check',
+     '[{"prompt": "Which runs once a node **and all its children** are in the tree?",
+        "choices": ["`_init()`", "`_ready()`", "`_process(delta)`"], "answer": 1,
+        "explanation": "`_init()` runs when the object is made, before it''s in any tree."},
+       {"prompt": "What does `delta` hold in `_process(delta)`?",
+        "choices": ["The frame number", "Seconds since the last frame", "Milliseconds since the game started"], "answer": 1},
+       {"prompt": "What gives each player their own screen in our split view?",
+        "choices": ["SubViewport"], "answer": 0,
+        "explanation": "Each SubViewport renders its own world."}]',
+     0, '5eed0000-0000-4000-8000-000000000001', now() - interval '6 hours', now() - interval '6 hours')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO study_quiz_attempts (id, deck_id, user_id, quiz_id, correct, total, created_at) VALUES
+    ('5eed0011-0000-4000-8000-000000000102', '5eed0011-0000-4000-8000-000000000001',
+     '5eed0000-0000-4000-8000-000000000003', '5eed0011-0000-4000-8000-000000000201', 2, 3, now() - interval '3 hours')
 ON CONFLICT DO NOTHING;
 
 -- Meetings on maya's board: playtest night every Tuesday evening in the

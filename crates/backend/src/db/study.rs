@@ -12,6 +12,9 @@
 //! Progress is per person per card (`study_progress`): no row is a card
 //! you haven't studied. Quizzes don't move cards between boxes; each one
 //! finished is kept (`study_quiz_attempts`) for "your last score".
+//!
+//! A deck's saved quizzes (`study_quizzes`) go with it, like its cards:
+//! into the trash and out, and deleted with it.
 
 use chrono::Utc;
 use sqlx::{
@@ -21,7 +24,10 @@ use sqlx::{
 
 use models::{
     diagram::DiagramDoc,
-    study::{Card, CardInput, CardProgress, Deck, DeckSummary, MemberProgress, TOP_BOX, TrashedDeck, due_after, next_box},
+    study::{
+        Card, CardInput, CardProgress, Deck, DeckSummary, MemberProgress, Quiz, QuizInput, QuizQuestion, QuizSummary,
+        TOP_BOX, TrashedDeck, due_after, next_box,
+    },
     user::PublicUser,
 };
 use super::{Affects, trash::trash_ops};
@@ -443,19 +449,159 @@ pub async fn record_answer(db: &PgPool, board: Uuid, card: Uuid, user: Uuid, rig
     Ok(Some(CardProgress { box_: row.r#box, due_at: row.due_at, reviews: row.reviews, lapses: row.lapses }))
 }
 
-/// Keeps a finished quiz's score. False if there's no such deck, or it (or
-/// its space) is in the trash. `correct <= total`, and `total > 0`, are
-/// already checked.
-pub async fn record_quiz(db: &PgPool, board: Uuid, deck: Uuid, user: Uuid, correct: i16, total: i16) -> sqlx::Result<bool> {
+/// Keeps a finished quiz's score: one of the deck's saved quizzes (`quiz`),
+/// or a quick one made from its cards (`None`). False if there's no such
+/// deck, or it (or its space) is in the trash, or the quiz isn't the
+/// deck's or has fewer questions than `total`. `correct <= total`, and
+/// `total > 0`, are already checked.
+pub async fn record_quiz(
+    db: &PgPool,
+    board: Uuid,
+    deck: Uuid,
+    user: Uuid,
+    quiz: Option<Uuid>,
+    correct: i16,
+    total: i16,
+) -> sqlx::Result<bool> {
     sqlx::query!(
-        "INSERT INTO study_quiz_attempts (deck_id, user_id, correct, total)
-         SELECT d.id, $3, $4, $5 FROM study_decks d JOIN spaces s ON s.id = d.space_id
-         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
+        "INSERT INTO study_quiz_attempts (deck_id, user_id, quiz_id, correct, total)
+         SELECT d.id, $3, $6, $4, $5 FROM study_decks d JOIN spaces s ON s.id = d.space_id
+         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL AND s.trashed_at IS NULL
+           AND ($6::uuid IS NULL
+                OR EXISTS (SELECT 1 FROM study_quizzes q
+                           WHERE q.id = $6 AND q.deck_id = d.id AND jsonb_array_length(q.questions) >= $5::smallint))",
         board,
         deck,
         user,
         correct,
         total,
+        quiz,
+    )
+    .one(db)
+    .await
+}
+
+/// A deck's saved quizzes, in the order they were made, with `viewer`'s
+/// latest score on each. Empty if there's no such deck on the board.
+pub async fn quizzes(db: &PgPool, board: Uuid, deck: Uuid, viewer: Uuid) -> sqlx::Result<Vec<QuizSummary>> {
+    let rows = sqlx::query!(
+        r#"SELECT q.id, q.deck_id, q.title, q.updated_at,
+                  jsonb_array_length(q.questions)::int8 AS "questions!",
+                  (SELECT count(*) FROM study_quiz_attempts a WHERE a.quiz_id = q.id) AS "taken!",
+                  (SELECT ARRAY[a.correct, a.total] FROM study_quiz_attempts a
+                   WHERE a.quiz_id = q.id AND a.user_id = $3
+                   ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS "last_score?: Vec<i16>",
+                  (SELECT u.id FROM users u WHERE u.id = q.created_by) AS "u_id?",
+                  (SELECT u.username FROM users u WHERE u.id = q.created_by) AS "u_username?",
+                  (SELECT u.avatar_url FROM users u WHERE u.id = q.created_by) AS "u_avatar_url?"
+           FROM study_quizzes q
+           WHERE q.board_id = $1 AND q.deck_id = $2
+           ORDER BY q.position, q.created_at, q.id"#,
+        board,
+        deck,
+        viewer,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| QuizSummary {
+            id: row.id,
+            deck_id: row.deck_id,
+            title: row.title,
+            questions: row.questions,
+            created_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
+            updated_at: row.updated_at,
+            last_score: match row.last_score.as_deref() {
+                Some(&[correct, total]) => Some((correct, total)),
+                _ => None,
+            },
+            taken: row.taken,
+        })
+        .collect())
+}
+
+/// A saved quiz, whether its deck is in the trash or not. `None` if
+/// there's no such quiz on the board.
+pub async fn quiz(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Quiz>> {
+    let row = sqlx::query!(
+        r#"SELECT q.id, q.board_id, q.deck_id, q.title, q.updated_at,
+                  q.questions AS "questions: Json<Vec<QuizQuestion>>",
+                  (SELECT u.id FROM users u WHERE u.id = q.created_by) AS "u_id?",
+                  (SELECT u.username FROM users u WHERE u.id = q.created_by) AS "u_username?",
+                  (SELECT u.avatar_url FROM users u WHERE u.id = q.created_by) AS "u_avatar_url?"
+           FROM study_quizzes q
+           WHERE q.board_id = $1 AND q.id = $2"#,
+        board,
+        id,
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|row| Quiz {
+        id: row.id,
+        board_id: row.board_id,
+        deck_id: row.deck_id,
+        title: row.title,
+        questions: row.questions.0,
+        created_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
+        updated_at: row.updated_at,
+    }))
+}
+
+/// Adds a quiz after the deck's others, and returns its id. `None` if
+/// there's no such deck, or it (or its space) is in the trash. Already
+/// validated.
+pub async fn create_quiz(
+    db: &PgPool,
+    board: Uuid,
+    deck: Uuid,
+    by: Uuid,
+    quiz: &QuizInput,
+) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar!(
+        "INSERT INTO study_quizzes (board_id, deck_id, title, questions, created_by, position)
+         SELECT $1, d.id, $3, $4, $5,
+                (SELECT COALESCE(max(position), -1) + 1 FROM study_quizzes WHERE deck_id = d.id)
+         FROM study_decks d JOIN spaces s ON s.id = d.space_id
+         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL AND s.trashed_at IS NULL
+         RETURNING id",
+        board,
+        deck,
+        quiz.title,
+        Json(&quiz.questions) as _,
+        by,
+    )
+    .fetch_optional(db)
+    .await
+}
+
+/// A quiz's new title and questions. False if there's no such quiz, or
+/// its deck (or space) is in the trash. Already validated.
+pub async fn update_quiz(db: &PgPool, board: Uuid, id: Uuid, quiz: &QuizInput) -> sqlx::Result<bool> {
+    sqlx::query!(
+        "UPDATE study_quizzes q SET title = $3, questions = $4
+         FROM study_decks d JOIN spaces s ON s.id = d.space_id
+         WHERE q.id = $2 AND q.board_id = $1 AND d.id = q.deck_id
+           AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
+        board,
+        id,
+        quiz.title,
+        Json(&quiz.questions) as _,
+    )
+    .one(db)
+    .await
+}
+
+/// Deletes a quiz for good; the scores on it stay, as quick quizzes'. False
+/// if there's no such quiz, or its deck (or space) is in the trash.
+pub async fn delete_quiz(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query!(
+        "DELETE FROM study_quizzes q
+         USING study_decks d JOIN spaces s ON s.id = d.space_id
+         WHERE q.id = $2 AND q.board_id = $1 AND d.id = q.deck_id
+           AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
+        board,
+        id,
     )
     .one(db)
     .await

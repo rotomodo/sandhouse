@@ -1,11 +1,18 @@
-//! `/boards/<id>/decks/<deck>/quiz`: a quiz from a deck. Up to ten of the
-//! cards you know least (`models::study::quiz`), each a front with four
-//! backs to pick from, or, if you'd rather, a box to type the answer in
-//! (`answer_matches`: case and punctuation don't count). The number keys
-//! pick a choice, and Enter goes on once answered. Each answer says
-//! at once whether it was right; the score at the end is kept
-//! (`api::study::finish_quiz`) for you and the deck's "How everyone's
-//! doing". Quizzes don't move cards between boxes; studying does.
+//! Taking a quiz on a deck:
+//!
+//! - `/boards/<id>/decks/<deck>/quizzes/<quiz>` (`QuizPage`): one of the
+//!   deck's saved quizzes, its questions in the order written.
+//! - `/boards/<id>/decks/<deck>/quiz` (`DeckQuiz`): a quick one, made from
+//!   the cards as it's taken: up to ten of those you know least
+//!   (`models::study::quiz`), each a front with four backs to pick from.
+//!
+//! Each question can be answered by picking a choice or, if you'd rather,
+//! typing it (`answer_matches`: case and punctuation don't count); one with
+//! a single choice is typed. The number keys pick a choice, and Enter goes
+//! on once answered. Each answer says at once whether it was right, with
+//! the question's explanation if it has one; the score at the end is kept
+//! (`api::study::finish_quiz`) for you and the deck's progress page.
+//! Quizzes don't move cards between boxes; studying does.
 
 use chrono::Utc;
 use dioxus::prelude::*;
@@ -13,28 +20,55 @@ use uuid::Uuid;
 
 use super::{
     super::{PaneHeader, use_board},
-    DeckCrumbs, DeckMissing, load_deck,
+    DeckCrumbs, DeckMissing,
     card::CardSide,
+    load_deck,
 };
-use models::study::{Deck, answer_matches, quiz};
 use crate::{
     Route,
     components::{
-        EmptyState,
+        EmptyState, Markdown,
         icon::{self, Icon},
         item_links::use_deck_links,
+        not_found,
     },
     error_text, keyed,
 };
+use models::study::{Deck, QUIZ_LENGTH, Quiz, answer_matches, quiz};
 
+/// A quick quiz from the deck's cards.
 #[component]
 pub fn DeckQuiz(id: Uuid, deck: Uuid) -> Element {
     let loaded = use_server_future(use_reactive!(|(id, deck)| load_deck(id, deck)))?;
     match &*loaded.read() {
-        Some(Ok(found)) if found.id == deck => keyed(rsx! { Quiz { key: "{found.id}", deck: found.clone() } }),
+        Some(Ok(found)) if found.id == deck => keyed(rsx! { QuizRun { key: "{found.id}", deck: found.clone() } }),
         None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
         Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
     }
+}
+
+/// One of the deck's saved quizzes, to take.
+#[component]
+pub fn QuizPage(id: Uuid, deck: Uuid, quiz: Uuid) -> Element {
+    let loaded = use_server_future(use_reactive!(|(id, deck, quiz)| load_quiz(id, deck, quiz)))?;
+    match &*loaded.read() {
+        Some(Ok((found, saved))) if saved.id == quiz => keyed(rsx! {
+            QuizRun { key: "{saved.id}", deck: found.clone(), quiz: saved.clone() }
+        }),
+        None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
+        Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
+    }
+}
+
+/// A deck and one of its quizzes: `(not found?, message)` when they can't
+/// be had, or the quiz isn't the deck's.
+pub(super) async fn load_quiz(board: Uuid, deck: Uuid, quiz: Uuid) -> Result<(Deck, Quiz), (bool, String)> {
+    let found = load_deck(board, deck).await?;
+    let saved = api::study::get_quiz(board, quiz).await.map_err(not_found)?;
+    if saved.deck_id != found.id {
+        return Err((true, "no such quiz on this deck".into()));
+    }
+    Ok((found, saved))
 }
 
 /// How a question was answered.
@@ -46,8 +80,10 @@ enum Answered {
     Typed(String),
 }
 
+/// Taking a quiz: `quiz`'s questions, or, without one, a quick quiz from
+/// the deck's cards.
 #[component]
-fn Quiz(deck: Deck) -> Element {
+fn QuizRun(deck: Deck, #[props(default)] quiz: Option<Quiz>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let id = deck.id;
@@ -55,21 +91,30 @@ fn Quiz(deck: Deck) -> Element {
     let mut seed = use_signal(|| Utc::now().timestamp_millis() as u64);
     let cards = deck.cards.clone();
     use_deck_links(board, id, false, &cards);
-    let questions = use_memo(move || quiz(&cards, seed()));
+    let saved_quiz = quiz.clone();
+    let questions = use_memo(move || match &saved_quiz {
+        Some(saved) => Some(saved.questions.clone()).filter(|questions| !questions.is_empty()),
+        None => self::quiz(&cards, seed(), QUIZ_LENGTH),
+    });
     let mut at = use_signal(|| 0usize);
     let mut answered = use_signal(|| None::<Answered>);
     let mut right = use_signal(|| 0usize);
     let mut typing = use_signal(|| false);
     let mut typed = use_signal(String::new);
     let mut saved = use_signal(|| None::<Result<(), String>>);
+    let quiz_id = quiz.as_ref().map(|quiz| quiz.id);
+    let name = quiz.as_ref().map_or_else(|| "Quick quiz".to_owned(), |quiz| quiz.title.clone());
+    let via = quiz.is_some().then(|| ("Quizzes".to_owned(), Route::DeckQuizzes { id: board, deck: id }));
+    let quizzes = Route::DeckQuizzes { id: board, deck: id };
 
     let Some(questions) = questions() else {
         return rsx! {
-            PaneHeader { DeckCrumbs { deck: deck.clone(), here: Some("Quiz".to_owned()) } }
+            PaneHeader { DeckCrumbs { deck: deck.clone(), here: Some(name.clone()), via: via.clone() } }
             div { class: "bw-scroll",
-                EmptyState { icon: icon::DECK, title: "Not enough cards for a quiz",
-                    action: rsx! { Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: id }, "Back to the deck" } },
-                    "A quiz needs at least two cards with different answers, to have something to choose between."
+                EmptyState { icon: icon::DECK, title: "Not enough cards for a quick quiz",
+                    action: rsx! { Link { class: "button button-ghost button-small", to: quizzes, "See the deck's quizzes" } },
+                    "A quick quiz needs at least two cards with different answers, to have something to choose between. "
+                    "You can write a quiz of your own on the deck's Quizzes page."
                 }
             }
         };
@@ -94,7 +139,8 @@ fn Quiz(deck: Deck) -> Element {
         if at() >= total {
             let (correct, total) = (right() as i16, total as i16);
             spawn(async move {
-                let result = api::study::finish_quiz(board, id, correct, total).await.map_err(|err| error_text(&err));
+                let result =
+                    api::study::finish_quiz(board, id, quiz_id, correct, total).await.map_err(|err| error_text(&err));
                 saved.set(Some(result));
             });
         }
@@ -128,13 +174,15 @@ fn Quiz(deck: Deck) -> Element {
                 div { class: "st-form-actions",
                     button { class: "button button-primary button-small", r#type: "button", onclick: again, "Try again" }
                     Link { class: "button button-ghost button-small", to: Route::DeckStudy { id: board, deck: id, mode: String::new() }, "Study the cards" }
-                    Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: id }, "Back to the deck" }
+                    Link { class: "button button-ghost button-small", to: quizzes, "Back to the quizzes" }
                 }
             }
         }
     } else {
         let question = questions[at()].clone();
-        let correct_text = question.choices[question.answer].clone();
+        let correct_text = question.right_answer().to_owned();
+        let typed_only = question.is_typed();
+        let typing_now = typing() || typed_only;
         let shown = answered();
         let number = at() + 1;
         let check_typed = {
@@ -153,13 +201,14 @@ fn Quiz(deck: Deck) -> Element {
         let keys = {
             let count = question.choices.len();
             let right_one = question.answer;
-            let open = shown.is_none() && !typing();
+            let open = shown.is_none() && !typing_now;
             move |event: KeyboardEvent| {
                 if !open {
                     return;
                 }
                 let mods = event.modifiers();
-                if mods.contains(Modifiers::CONTROL) || mods.contains(Modifiers::META) || mods.contains(Modifiers::ALT) {
+                if mods.contains(Modifiers::CONTROL) || mods.contains(Modifiers::META) || mods.contains(Modifiers::ALT)
+                {
                     return;
                 }
                 if let Some(n) = choice_for_key(&event.key(), count) {
@@ -194,7 +243,7 @@ fn Quiz(deck: Deck) -> Element {
                 div { class: "st-flash st-question",
                     CardSide { text: question.prompt.clone(), diagram: question.prompt_diagram.clone(), class: "st-flash-front" }
                 }
-                if typing() {
+                if typing_now {
                     form { class: "st-typed", onsubmit: check_typed,
                         input {
                             class: "st-field",
@@ -244,6 +293,11 @@ fn Quiz(deck: Deck) -> Element {
                     },
                     None => rsx! {},
                 }
+                if shown.is_some() && !question.explanation.is_empty() {
+                    div { class: "st-explanation",
+                        Markdown { source: question.explanation.clone() }
+                    }
+                }
                 div { class: "st-answers",
                     if shown.is_some() {
                         button {
@@ -255,7 +309,7 @@ fn Quiz(deck: Deck) -> Element {
                             onclick: next,
                             if number == total { "See your score" } else { "Next question" }
                         }
-                    } else {
+                    } else if !typed_only {
                         button { class: "st-link-button", r#type: "button",
                             onclick: move |_| typing.toggle(),
                             if typing() { "Pick from choices instead" } else { "Type the answer instead" }
@@ -267,9 +321,9 @@ fn Quiz(deck: Deck) -> Element {
     };
 
     rsx! {
-        document::Title { "Quiz: {deck.title} · {board_name} · SandHouse" }
+        document::Title { "{name}: {deck.title} · {board_name} · SandHouse" }
         PaneHeader {
-            DeckCrumbs { deck: deck.clone(), here: Some("Quiz".to_owned()) }
+            DeckCrumbs { deck: deck.clone(), here: Some(name.clone()), via }
         }
         div { class: "bw-scroll", {body} }
     }

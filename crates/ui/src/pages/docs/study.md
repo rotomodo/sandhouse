@@ -10,6 +10,7 @@ Each card has a **Front** and a **Back**, written like a page, so lists, code an
 
 - **Add card** saves it. **Save and add another** keeps you going, and Ctrl+Enter saves too.
 - **Paste a list** adds many at once, one card a line: the front, then a tab, a dash or a colon, then the back. Up to 200 at a time.
+- **Search cards**, above the cards, shows only those with what you type on the front or back. Press Escape to clear it.
 
 ## Study
 
@@ -20,11 +21,17 @@ Each card has a **Front** and a **Back**, written like a page, so lists, code an
 
 SandHouse spaces out your reviews. Cards move up through five boxes as you get them right, coming back after 1, 3, 7, 16 and then 35 days. A card in the fifth box counts as **Learned**. Getting one wrong sends it back to the first box.
 
-The deck's page shows **Your progress**, how many cards sit in each box, and **How everyone's doing**. **Start over** resets your own progress. Viewers can study too.
+**Progress**, at the top of the deck, shows **Your progress**, how many cards sit in each box, and **How everyone's doing**. **Start over** resets your own progress. Viewers can study too.
 
-## Quiz
+## Quizzes
 
-**Quiz** asks up to 10 multiple-choice questions from the deck's cards, or pick **Type the answer instead**. A quiz needs at least two cards with different text on the back. Quiz scores are shared with the board.
+**Quizzes**, at the top of the deck, lists the deck's quizzes. Anyone on the board can take them; editors can add them three ways:
+
+- **Write a quiz**: give it a title, then write each question with its choices and pick the right one. A question with only one choice has its answer typed. Add an explanation to show once it's answered.
+- **Import a quiz**: paste one question a paragraph, with the right choice marked by a `*` or an `Answer:` line, or paste JSON.
+- **Make one from the cards**: each card's front, with its back among other cards' backs. Needs at least two cards with different text on the back.
+
+While taking a quiz, press 1 to 4 to pick a choice, or **Type the answer instead**. **Quick quiz** asks up to 10 questions from the cards you know least, made fresh each time. Quiz scores are shared with the board.
 
 ## Share it
 
@@ -32,4 +39,4 @@ Make the study space public (**⋯ → Visibility → Public**, see [[Spaces]]) 
 
 ## With an AI assistant
 
-An assistant can make a deck from your notes or a page on the board, with cards that test one thing each. See [[Connect an AI assistant]].
+An assistant can make a deck from your notes or a page on the board, with cards that test one thing each, and write quizzes on a deck. See [[Connect an AI assistant]].

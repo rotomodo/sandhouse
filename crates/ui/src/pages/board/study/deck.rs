@@ -1,14 +1,18 @@
 //! `/boards/<id>/decks/<deck>`: one deck. Its title and what it covers,
-//! ways to study it, how you and everyone else are getting on, and its
-//! cards, to add to (one at a time in a popup the size of the card when
-//! studying, `card::CardDialog`, or several pasted at once) and edit.
-//! Viewers just read the cards; deleting one, or the deck, takes an
-//! editor.
+//! ways to study it, and its cards, to add to (one at a time in a popup
+//! the size of the card when studying, `card::CardDialog`, or several
+//! pasted at once) and edit. Viewers just read the cards; deleting one, or
+//! the deck, takes an editor.
 //!
-//! The cards are a grid of tiles, two across where there's room, with
+//! The header has the ways in: studying what's due or everything, the
+//! deck's quizzes (`quizzes.rs`), and how you and everyone else are getting
+//! on (`progress.rs`); and how many cards there are, who made the deck and
+//! when it last changed.
+//!
+//! The cards are a grid of tiles, as many across as there's room for, with
 //! adding one as the first tile, so it's in reach however long the deck
-//! gets. How many there are, who made the deck and when it last changed sit
-//! in the header, by the study buttons.
+//! gets. A search box above them narrows them to those whose text has
+//! what's typed.
 
 use chrono::Utc;
 use dioxus::prelude::*;
@@ -16,18 +20,18 @@ use uuid::Uuid;
 
 use super::{
     super::{PaneHeader, pages_space::when_edited, refresh::use_refreshed, use_board},
-    DeckCrumbs, DeckMissing, capitalized, due_in, learned_percent, load_deck, plural,
+    DeckCrumbs, DeckMissing, box_title, capitalized, load_deck, plural,
     card::{CardDialog, CardSide},
 };
 use models::{
     board::Permission,
-    study::{Card, Deck, MAX_BULK, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, MemberProgress, TOP_BOX, parse_bulk},
+    study::{Card, Deck, MAX_BULK, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, TOP_BOX, parse_bulk},
 };
 use crate::{
     Route,
     cache::{Key as CacheKey, use_cache, use_cached},
     components::{
-        Avatar, ConfirmAction, ErrorLine, TrashedBanner, ago,
+        ConfirmAction, ErrorLine, TrashedBanner, ago,
         icon::{self, Icon},
         item_links::use_deck_links,
         use_mutation,
@@ -72,6 +76,8 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
     // The card popup: `Some(None)` adding one, `Some(Some(card))` changing
     // it.
     let mut dialog = use_signal(|| None::<Option<Card>>);
+    // What the search box narrows the cards to.
+    let mut search = use_signal(String::new);
     // Links in its cards, as the board sees them.
     use_deck_links(board, id, false, &cards.read());
 
@@ -106,6 +112,11 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
         let cards = cards.read();
         (cards.len(), cards.iter().filter(|card| card.is_due(now)).count())
     };
+    let shown: Vec<Card> = {
+        let query = search();
+        cards.read().iter().filter(|card| card_matches(card, &query)).cloned().collect()
+    };
+    let searching = !search().trim().is_empty();
 
     // The title and description save when you leave them, if changed.
     let save = move || {
@@ -170,9 +181,10 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                     Link { class: "button button-ghost button-small", to: Route::DeckStudy { id: board, deck: id, mode: "all".into() },
                         if due > 0 { "Study all" } else { "Study" }
                     }
-                    if total >= 2 {
-                        Link { class: "button button-ghost button-small", to: Route::DeckQuiz { id: board, deck: id }, "Quiz" }
-                    }
+                }
+                if !trashed {
+                    Link { class: "button button-ghost button-small", to: Route::DeckQuizzes { id: board, deck: id }, "Quizzes" }
+                    Link { class: "button button-ghost button-small", to: Route::DeckProgress { id: board, deck: id }, "Progress" }
                 }
                 if !trashed && can_delete {
                     button {
@@ -212,7 +224,7 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                 }
             }
             ErrorLine { error: action.error(), class: "form-error wk-list-error" }
-            div { class: "st-page",
+            div { class: "st-page st-deck-page",
                 input {
                     class: "wk-title st-title",
                     r#type: "text",
@@ -243,27 +255,37 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                         onblur: move |_| save_description(),
                     }
                 }
-                if total > 0 {
-                    YourProgress { cards: cards(), deck: id, can_reset: !trashed, on_reset: move |_| on_reload.call(()) }
-                }
-                if !deck.members.is_empty() {
-                    section { class: "st-section",
-                        h2 { "How everyone's doing" }
-                        ul { class: "st-members",
-                            for member in deck.members.clone() {
-                                MemberRow { key: "{member.user.id}", member, total }
+                section { class: "st-section",
+                    div { class: "st-cards-head",
+                        h2 { "Cards" }
+                        if total > 0 {
+                            if searching {
+                                span { class: "st-hint", role: "status", "{shown.len()} of {total}" }
+                            }
+                            input {
+                                class: "st-field st-card-search",
+                                r#type: "search",
+                                value: "{search}",
+                                placeholder: "Search cards",
+                                "aria-label": "Search the cards",
+                                oninput: move |event| search.set(event.value()),
+                                onkeydown: move |event| {
+                                    if event.key() == Key::Escape {
+                                        search.set(String::new());
+                                    }
+                                },
                             }
                         }
                     }
-                }
-
-                section { class: "st-section",
-                    h2 { "Cards" }
                     if total == 0 && !can_edit {
                         p { class: "st-hint", "No cards yet." }
                     }
+                    if searching && shown.is_empty() {
+                        p { class: "st-hint", "No cards have “{search().trim()}” on them." }
+                    }
                     div { class: "st-card-grid",
-                        if can_edit {
+                        // Not while searching: the grid is the cards found.
+                        if can_edit && !searching {
                             // New cards go first here, by the tile that made
                             // them, so they're in view; a reload puts them in
                             // the deck's order, at the end.
@@ -274,7 +296,7 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                             }
                         }
                         ol { class: "st-cards",
-                            for card in cards() {
+                            for card in shown {
                                 CardRow {
                                     key: "{card.id}",
                                     card,
@@ -303,97 +325,6 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                     }
                 },
                 on_close: move |_| dialog.set(None),
-            }
-        }
-    }
-}
-
-/// How you're getting on: how many cards you've seen and learned, how
-/// many sit in each box, and starting over.
-#[component]
-fn YourProgress(cards: Vec<Card>, deck: Uuid, can_reset: bool, on_reset: EventHandler<()>) -> Element {
-    let ctx = use_board();
-    let board = ctx.id();
-    let reset = use_mutation();
-    let total = cards.len() as i64;
-    let seen = cards.iter().filter(|card| card.progress.is_some()).count() as i64;
-    let learned = cards.iter().filter(|card| card.progress.is_some_and(|p| p.box_ >= TOP_BOX)).count() as i64;
-    let boxes: Vec<(i16, usize)> = (1..=TOP_BOX)
-        .map(|box_| (box_, cards.iter().filter(|card| card.progress.is_some_and(|p| p.box_ == box_)).count()))
-        .collect();
-    let unseen = (total - seen) as usize;
-    let next_due = cards.iter().filter_map(|card| card.progress.map(|p| p.due_at)).filter(|at| *at > Utc::now()).min();
-    let due_now = cards.iter().filter(|card| card.is_due(Utc::now())).count();
-    let percent = learned_percent(learned, total);
-
-    rsx! {
-        section { class: "st-section st-you",
-            h2 { "Your progress" }
-            p { class: "st-you-line",
-                if seen == 0 {
-                    "You haven't studied this deck yet."
-                } else {
-                    "Seen {seen} of {total} · learned {learned}"
-                    if due_now > 0 {
-                        " · "
-                        span { class: "st-due", "{due_now} to study now" }
-                    } else if let Some(at) = next_due {
-                        " · next due {due_in(at)}"
-                    }
-                }
-            }
-            div { class: "st-bar", title: "{learned} of {total} learned ({percent}%)",
-                span { class: "st-bar-fill", style: "width: {percent}%;" }
-            }
-            if seen > 0 {
-                div { class: "st-boxes", "aria-label": "Cards in each box",
-                    span { class: "st-box st-box-new", title: "Not studied yet",
-                        strong { "{unseen}" }
-                        span { "new" }
-                    }
-                    for (box_, count) in boxes {
-                        span { key: "{box_}", class: "st-box st-box-{box_}", title: "{box_title(box_)}",
-                            strong { "{count}" }
-                            span { if box_ == TOP_BOX { "learned" } else { "box {box_}" } }
-                        }
-                    }
-                }
-                if can_reset {
-                    div { class: "st-you-actions",
-                        ConfirmAction {
-                            mutation: reset,
-                            prompt: "Forget your progress on every card here?",
-                            label: "Start over",
-                            on_confirm: move |_| reset.run_as("start over", api::study::reset_progress(board, deck), move |()| on_reset.call(())),
-                            Icon { paths: icon::RESTORE, size: 14 }
-                            "Start over"
-                        }
-                    }
-                }
-            }
-            ErrorLine { error: reset.error() }
-        }
-    }
-}
-
-/// One member who's studied the deck: how far they've got.
-#[component]
-fn MemberRow(member: MemberProgress, total: usize) -> Element {
-    let name = member.user.display_name().to_owned();
-    let percent = learned_percent(member.learned, total as i64);
-    rsx! {
-        li { class: "st-member",
-            Link { class: "st-member-who", to: Route::Profile { handle: member.user.handle() },
-                Avatar { user_id: member.user.id, url: member.user.avatar_url.clone(), size: 28 }
-                span { class: "st-member-name", "{name}" }
-            }
-            span { class: "st-member-stats",
-                "learned {member.learned} of {total}"
-                if let Some((right, out_of)) = member.last_quiz { " · quiz {right}/{out_of}" }
-                if let Some(at) = member.last_studied { " · {when_edited(&ago(at))}" }
-            }
-            span { class: "st-bar st-bar-small", title: "{percent}% learned",
-                span { class: "st-bar-fill", style: "width: {percent}%;" }
             }
         }
     }
@@ -532,14 +463,11 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<Card>>, on_open: EventHandler
     }
 }
 
-/// What a box means, for its tooltip.
-fn box_title(box_: i16) -> String {
-    let days = models::study::interval(box_).num_days();
-    if box_ >= TOP_BOX {
-        format!("Learned: comes back every {days} days")
-    } else {
-        format!("Box {box_}: comes back after {}", plural(days, "day"))
-    }
+/// Whether a card has `query` in its text, front or back, case aside.
+/// Everything does when it's blank.
+fn card_matches(card: &Card, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    query.is_empty() || [&card.front, &card.back].iter().any(|side| side.to_lowercase().contains(&query))
 }
 
 #[cfg(test)]
@@ -547,11 +475,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn boxes_say_how_long_they_wait() {
-        assert_eq!(box_title(1), "Box 1: comes back after 1 day");
-        assert_eq!(box_title(3), "Box 3: comes back after 7 days");
-        assert_eq!(box_title(TOP_BOX), "Learned: comes back every 35 days");
-        assert_eq!(due_in(Utc::now() + chrono::Duration::hours(50)), "in 2 days");
-        assert_eq!(due_in(Utc::now() + chrono::Duration::minutes(90)), "in 1 hour");
+    fn search_looks_at_both_sides_case_aside() {
+        let card = Card {
+            id: Uuid::nil(),
+            front: "Mitosis".into(),
+            back: "Cell **division**".into(),
+            front_diagram: None,
+            back_diagram: None,
+            progress: None,
+        };
+        assert!(card_matches(&card, ""));
+        assert!(card_matches(&card, "  mito "));
+        assert!(card_matches(&card, "DIVISION"));
+        assert!(!card_matches(&card, "meiosis"));
     }
 }

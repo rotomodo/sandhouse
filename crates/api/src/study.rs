@@ -7,7 +7,7 @@
 use dioxus::{fullstack::FileStream, prelude::*};
 use uuid::Uuid;
 
-use models::study::{Card, CardInput, CardProgress, Deck, StudySpace, TrashedDeck};
+use models::study::{Card, CardInput, CardProgress, Deck, Quiz, QuizInput, QuizSummary, StudySpace, TrashedDeck};
 
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
@@ -15,7 +15,7 @@ use crate::boards::{ensure_in, ensure_member};
 use models::{
     board::Permission,
     space::SpaceKind,
-    study::{QUIZ_LENGTH, parse_bulk},
+    study::{IMPORTED_QUIZ_TITLE, MAX_QUIZ_QUESTIONS, QUIZ_LENGTH, parse_bulk, parse_quiz},
 };
 #[cfg(feature = "server")]
 use backend::{
@@ -141,13 +141,73 @@ pub async fn answer_card(board: Uuid, card: Uuid, right: bool) -> Result<CardPro
     db::study::record_answer(&state.db, board, card, user.0.id, right).await.found_or("no such card, or its deck is in the trash")
 }
 
-/// Keeps your score on a finished quiz.
+/// Keeps your score on a finished quiz: one of the deck's saved quizzes
+/// (`quiz`), or a quick one made from its cards.
 #[post("/api/boards/{board}/decks/{deck}/quiz", user: BoardUser, state: Extension<AppState>)]
-pub async fn finish_quiz(board: Uuid, deck: Uuid, correct: i16, total: i16) -> Result<(), HttpError> {
+pub async fn finish_quiz(
+    board: Uuid,
+    deck: Uuid,
+    quiz: Option<Uuid>,
+    correct: i16,
+    total: i16,
+) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Deck(deck), None).await?;
-    let fits = total > 0 && total as usize <= QUIZ_LENGTH && (0..=total).contains(&correct);
+    let most = if quiz.is_some() { MAX_QUIZ_QUESTIONS } else { QUIZ_LENGTH };
+    let fits = total > 0 && total as usize <= most && (0..=total).contains(&correct);
     fits.or_bad_request("that isn't a score this quiz could have")?;
-    db::study::record_quiz(&state.db, board, deck, user.0.id, correct, total).await.found_or("this deck has been moved to the trash or deleted")
+    db::study::record_quiz(&state.db, board, deck, user.0.id, quiz, correct, total)
+        .await
+        .found_or("this deck or quiz has been moved to the trash or deleted")
+}
+
+/// A deck's saved quizzes, with your latest score on each.
+#[get("/api/boards/{board}/decks/{deck}/quizzes", user: BoardUser, state: Extension<AppState>)]
+pub async fn deck_quizzes(board: Uuid, deck: Uuid) -> Result<Vec<QuizSummary>, HttpError> {
+    ensure_in(&state, board, user.0.id, Holder::Deck(deck), None).await?;
+    db::study::quizzes(&state.db, board, deck, user.0.id).await.or_internal()
+}
+
+/// A saved quiz, to take or change.
+#[get("/api/boards/{board}/quizzes/{quiz}", user: BoardUser, state: Extension<AppState>)]
+pub async fn get_quiz(board: Uuid, quiz: Uuid) -> Result<Quiz, HttpError> {
+    ensure_in(&state, board, user.0.id, Holder::Quiz(quiz), None).await?;
+    db::study::quiz(&state.db, board, quiz).await.found_or("no such quiz")
+}
+
+/// Saves a quiz written in the app on the deck, and returns its id.
+#[post("/api/boards/{board}/decks/{deck}/quizzes", user: BoardUser, state: Extension<AppState>)]
+pub async fn create_quiz(board: Uuid, deck: Uuid, quiz: QuizInput) -> Result<Uuid, HttpError> {
+    Ok(actions::study::create_quiz(&Actor::app(&state, &user), board, deck, quiz).await?)
+}
+
+/// Saves a quiz from pasted text or JSON (`models::study::parse_quiz`) on
+/// the deck, and returns its id.
+#[post("/api/boards/{board}/decks/{deck}/quizzes/import", user: BoardUser, state: Extension<AppState>)]
+pub async fn import_quiz(board: Uuid, deck: Uuid, text: String) -> Result<Uuid, HttpError> {
+    // Checked before the text is, as ever; the action's own check is then free.
+    let actor = Actor::app(&state, &user);
+    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Edit)).await?;
+    let quiz = parse_quiz(&text, IMPORTED_QUIZ_TITLE).map_err(bad_request)?;
+    Ok(actions::study::create_quiz(&actor, board, deck, quiz).await?)
+}
+
+/// Saves a quiz made from the deck's cards, up to `length` questions, and
+/// returns its id.
+#[post("/api/boards/{board}/decks/{deck}/quizzes/generate", user: BoardUser, state: Extension<AppState>)]
+pub async fn generate_quiz(board: Uuid, deck: Uuid, length: u16) -> Result<Uuid, HttpError> {
+    Ok(actions::study::generate_quiz(&Actor::app(&state, &user), board, deck, length.into()).await?)
+}
+
+/// A quiz's new title and questions.
+#[post("/api/boards/{board}/quizzes/{quiz}", user: BoardUser, state: Extension<AppState>)]
+pub async fn update_quiz(board: Uuid, quiz: Uuid, input: QuizInput) -> Result<QuizInput, HttpError> {
+    Ok(actions::study::update_quiz(&Actor::app(&state, &user), board, quiz, input).await?)
+}
+
+/// Deletes a quiz for good; scores on it stay.
+#[post("/api/boards/{board}/quizzes/{quiz}/delete", user: BoardUser, state: Extension<AppState>)]
+pub async fn delete_quiz(board: Uuid, quiz: Uuid) -> Result<(), HttpError> {
+    Ok(actions::study::delete_quiz(&Actor::app(&state, &user), board, quiz).await?)
 }
 
 /// Forgets your progress through a deck, so every card is new again.

@@ -103,10 +103,22 @@
 .st-member-who:hover .st-member-name { text-decoration: underline; }
 .st-member-stats { flex: none; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-/* The cards: tiles, two across where there's room, adding one first. The
-   list itself steps aside (display: contents) so its cards sit in the same
-   grid as the add tile. */
-.st-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+/* The deck page runs wider than the others, so the cards get as many
+   columns as the screen has room for; its title and description stay a
+   line's width. */
+.st-deck-page { max-width: min(1680px, 100%); }
+.st-deck-page > .st-title,
+.st-deck-page > .st-description { max-width: 760px; }
+
+/* "Cards", and the search box that narrows them. */
+.st-cards-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.st-cards-head h2 { margin: 0 auto 0 0; }
+.st-card-search { width: min(260px, 50%); padding: 5px 10px; }
+
+/* The cards: tiles, as many across as there's room for, adding one
+   first. The list itself steps aside (display: contents) so its cards sit
+   in the same grid as the add tile. */
+.st-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; }
 .st-cards { display: contents; list-style: none; }
 .st-card-row {
   display: flex;
@@ -333,6 +345,76 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 
 .st-finished .st-form-actions { justify-content: center; margin-top: 4px; }
 .st-score { font-size: 2.5rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
+/* Why the answer's right, once answered. */
+.st-explanation { padding: 10px 14px; border-left: 3px solid var(--accent); border-radius: var(--radius-sm); background: var(--layer); }
+.st-explanation .markdown { font-size: 0.875rem; line-height: 1.5; }
+
+/* ---- A deck's quizzes ---- */
+
+/* The ways to add one: write, import, make from the cards. */
+.st-quiz-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.st-way {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+}
+button.st-way { cursor: pointer; }
+button.st-way:hover { border-color: var(--accent); }
+.st-way:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-way .icon { color: var(--accent); }
+.st-way-on { border-color: var(--accent); background: var(--accent-soft); }
+.st-way-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.st-gen-length { width: auto; padding: 4px 8px; }
+
+.st-import, .st-quiz-editor { margin-top: 16px; }
+.st-import .st-paste { min-height: 180px; }
+
+/* An assistant can write quizzes too. */
+.st-info {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--layer);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.st-info > .icon { flex: none; margin-top: 2px; color: var(--accent); }
+.st-info strong { display: block; color: var(--text); }
+.st-info p { margin: 2px 0 0; }
+
+.st-quiz-list { list-style: none; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.st-quiz-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 14px; }
+.st-quiz-row + .st-quiz-row { border-top: 1px solid var(--border); }
+.st-quiz-main { flex: 1; min-width: 0; }
+.st-quiz-title { font-weight: 600; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.st-quiz-title:hover { text-decoration: underline; }
+.st-quiz-actions { display: flex; align-items: center; gap: 4px; }
+.st-quiz-row .st-card-error { flex-basis: 100%; }
+
+/* Writing one. */
+.st-questions { display: flex; flex-direction: column; gap: 12px; margin: 8px 0 4px; list-style: none; }
+.st-question-edit { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--layer); }
+.st-question-head { display: flex; align-items: center; justify-content: space-between; }
+.st-question-head h3 { font-size: 0.8125rem; font-weight: 600; }
+.st-choice-edit { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: none; }
+.st-choice-edit legend { margin-bottom: 4px; padding: 0; }
+.st-choice-row { display: flex; align-items: center; gap: 8px; }
+.st-choice-row input[type="radio"] { flex: none; accent-color: var(--ok); }
+.st-choice-edit .st-link-button { align-self: flex-start; }
+.st-add-question { align-self: flex-start; }
 
 /* ---- Phones ---- */
 

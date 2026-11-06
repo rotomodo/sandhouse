@@ -1,5 +1,6 @@
 //! Study spaces' flash card decks: listing and reading them, making them,
-//! and adding, changing and deleting cards. Renaming decks and their trash
+//! and adding, changing and deleting cards; and decks' saved quizzes, to
+//! list, read, write, change and delete. Renaming decks and their trash
 //! are in `docs.rs`; study notes are pages.
 
 use serde::Deserialize;
@@ -14,7 +15,10 @@ use crate::{
 use models::{
     board::Permission,
     space::SpaceKind,
-    study::{CardInput as StudyCard, MAX_BACK, MAX_BULK, MAX_FRONT},
+    study::{
+        CardInput as StudyCard, MAX_BACK, MAX_BULK, MAX_CHOICE, MAX_CHOICES, MAX_EXPLANATION, MAX_FRONT,
+        MAX_QUIZ_QUESTIONS, MAX_QUIZ_TITLE, QuizInput, QuizQuestion,
+    },
 };
 
 pub(super) const TOOLS: &[Tool] = &[
@@ -99,7 +103,106 @@ pub(super) const TOOLS: &[Tool] = &[
             object(json!({ "board_id": board_id(), "card_id": uuid("The card's id.") }), &["board_id", "card_id"])
         },
     },
+    Tool {
+        name: "list_quizzes",
+        run: handler!(list_quizzes),
+        title: "List a deck's quizzes",
+        description: "The quizzes saved on a flash card deck (list_decks gives decks' ids), with how many questions each has and how often it's been taken.",
+        writes: false,
+        destructive: false,
+        schema: || {
+            object(json!({ "board_id": board_id(), "deck_id": uuid("The deck's id.") }), &["board_id", "deck_id"])
+        },
+    },
+    Tool {
+        name: "get_quiz",
+        run: handler!(get_quiz),
+        title: "Get a quiz",
+        description: "A saved quiz with all its questions, their choices and which is right.",
+        writes: false,
+        destructive: false,
+        schema: || {
+            object(
+                json!({ "board_id": board_id(), "quiz_id": uuid("The quiz's id, from list_quizzes.") }),
+                &["board_id", "quiz_id"],
+            )
+        },
+    },
+    Tool {
+        name: "create_quiz",
+        run: handler!(create_quiz),
+        title: "Write a quiz",
+        description: "Saves a quiz on a flash card deck, for the board's members to take on the deck's Quizzes page. \
+Each question is Markdown (lists, `code`, $math$) with its choices: two to six for multiple choice, or just one for an answer to type. \
+Write questions that test understanding, with plausible wrong choices, and an explanation of the right answer where it helps.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "deck_id": uuid("The deck it's for (list_decks gives decks' ids)."),
+                    "title": { "type": "string", "maxLength": MAX_QUIZ_TITLE },
+                    "questions": questions_schema(),
+                }),
+                &["board_id", "deck_id", "title", "questions"],
+            )
+        },
+    },
+    Tool {
+        name: "update_quiz",
+        run: handler!(update_quiz),
+        title: "Change a quiz",
+        description: "Gives a saved quiz a new title, or new questions (the whole list, replacing what's there: get_quiz first to change some), or both.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "quiz_id": uuid("The quiz's id."),
+                    "title": { "type": "string", "maxLength": MAX_QUIZ_TITLE },
+                    "questions": questions_schema(),
+                }),
+                &["board_id", "quiz_id"],
+            )
+        },
+    },
+    Tool {
+        name: "delete_quiz",
+        run: handler!(delete_quiz),
+        title: "Delete a quiz",
+        description: "Deletes a saved quiz for good. Scores people got on it stay in the deck's progress.",
+        writes: true,
+        destructive: true,
+        schema: || {
+            object(json!({ "board_id": board_id(), "quiz_id": uuid("The quiz's id.") }), &["board_id", "quiz_id"])
+        },
+    },
 ];
+
+fn questions_schema() -> Value {
+    json!({
+        "type": "array",
+        "minItems": 1,
+        "maxItems": MAX_QUIZ_QUESTIONS,
+        "items": object(
+            json!({
+                "prompt": { "type": "string", "maxLength": MAX_FRONT, "description": "The question, in Markdown." },
+                "choices": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": MAX_CHOICES,
+                    "items": { "type": "string", "maxLength": MAX_CHOICE },
+                    "description": "Markdown, all different. One alone is the answer, typed by whoever takes the quiz.",
+                },
+                "answer": { "type": "integer", "minimum": 0, "description": "Which choice is right, counting from 0." },
+                "explanation": { "type": "string", "maxLength": MAX_EXPLANATION, "description": "Why it's right, shown once answered (optional)." },
+            }),
+            &["prompt", "choices", "answer"],
+        ),
+    })
+}
 
 fn cards_schema() -> Value {
     json!({
@@ -247,4 +350,122 @@ struct CardArgs {
 async fn delete_card(ctx: &Ctx<'_>, args: CardArgs) -> ToolResult {
     actions::study::delete_card(&ctx.actor, args.board_id, args.card_id).await?;
     Ok(json!({ "deleted": args.card_id }))
+}
+
+#[derive(Deserialize)]
+struct QuestionArgs {
+    prompt: String,
+    choices: Vec<String>,
+    answer: usize,
+    #[serde(default)]
+    explanation: String,
+}
+
+impl From<QuestionArgs> for QuizQuestion {
+    fn from(question: QuestionArgs) -> Self {
+        QuizQuestion {
+            prompt: question.prompt,
+            prompt_diagram: None,
+            choices: question.choices,
+            answer: question.answer,
+            explanation: question.explanation,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct QuizArgs {
+    board_id: Uuid,
+    quiz_id: Uuid,
+}
+
+async fn list_quizzes(ctx: &Ctx<'_>, args: DeckArgs) -> ToolResult {
+    ctx.within(args.board_id, Holder::Deck(args.deck_id), Need::Read).await?;
+    let quizzes = db::study::quizzes(&ctx.state.db, args.board_id, args.deck_id, ctx.user()).await?;
+    Ok(json!({
+        "quizzes": quizzes.iter().map(|quiz| json!({
+            "id": quiz.id,
+            "title": quiz.title,
+            "questions": quiz.questions,
+            "times_taken": quiz.taken,
+        })).collect::<Vec<_>>(),
+        "url": ctx.url(format!("/boards/{}/decks/{}/quizzes", args.board_id, args.deck_id)),
+    }))
+}
+
+async fn get_quiz(ctx: &Ctx<'_>, args: QuizArgs) -> ToolResult {
+    ctx.within(args.board_id, Holder::Quiz(args.quiz_id), Need::Read).await?;
+    let Some(quiz) = db::study::quiz(&ctx.state.db, args.board_id, args.quiz_id).await? else {
+        return refused("no such quiz on this board");
+    };
+    Ok(json!({
+        "id": quiz.id,
+        "deck_id": quiz.deck_id,
+        "title": quiz.title,
+        "questions": quiz.questions.iter().map(|question| json!({
+            "prompt": question.prompt,
+            "has_drawing": question.prompt_diagram.is_some(),
+            "choices": question.choices,
+            "answer": question.answer,
+            "explanation": question.explanation,
+        })).collect::<Vec<_>>(),
+        "url": ctx.url(format!("/boards/{}/decks/{}/quizzes/{}", quiz.board_id, quiz.deck_id, quiz.id)),
+    }))
+}
+
+#[derive(Deserialize)]
+struct CreateQuiz {
+    board_id: Uuid,
+    deck_id: Uuid,
+    title: String,
+    questions: Vec<QuestionArgs>,
+}
+
+async fn create_quiz(ctx: &Ctx<'_>, args: CreateQuiz) -> ToolResult {
+    let quiz = QuizInput { title: args.title, questions: args.questions.into_iter().map(QuizQuestion::from).collect() };
+    let id = actions::study::create_quiz(&ctx.actor, args.board_id, args.deck_id, quiz).await?;
+    get_quiz(ctx, QuizArgs { board_id: args.board_id, quiz_id: id }).await
+}
+
+#[derive(Deserialize)]
+struct UpdateQuiz {
+    board_id: Uuid,
+    quiz_id: Uuid,
+    title: Option<String>,
+    questions: Option<Vec<QuestionArgs>>,
+}
+
+async fn update_quiz(ctx: &Ctx<'_>, args: UpdateQuiz) -> ToolResult {
+    if args.title.is_none() && args.questions.is_none() {
+        return refused("give a new title, new questions, or both");
+    }
+    ctx.within(args.board_id, Holder::Quiz(args.quiz_id), Need::Write(Permission::Edit)).await?;
+    let Some(now) = db::study::quiz(&ctx.state.db, args.board_id, args.quiz_id).await? else {
+        return refused("no such quiz on this board");
+    };
+    let questions = match args.questions {
+        None => now.questions,
+        // A question asked as before keeps its drawing, which MCP can't
+        // write.
+        Some(questions) => questions
+            .into_iter()
+            .map(|question| {
+                let mut question = QuizQuestion::from(question);
+                question.prompt_diagram = now
+                    .questions
+                    .iter()
+                    .find(|old| old.prompt.trim() == question.prompt.trim())
+                    .and_then(|old| old.prompt_diagram.clone());
+                question
+            })
+            .collect(),
+    };
+    let quiz = QuizInput { title: args.title.unwrap_or(now.title), questions };
+    actions::study::update_quiz(&ctx.actor, args.board_id, args.quiz_id, quiz).await?;
+    get_quiz(ctx, QuizArgs { board_id: args.board_id, quiz_id: args.quiz_id }).await
+}
+
+async fn delete_quiz(ctx: &Ctx<'_>, args: QuizArgs) -> ToolResult {
+    actions::study::delete_quiz(&ctx.actor, args.board_id, args.quiz_id).await?;
+    Ok(json!({ "deleted": args.quiz_id }))
 }

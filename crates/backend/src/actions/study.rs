@@ -1,13 +1,13 @@
-//! Study spaces' decks and cards (`api::study`, and MCP's deck tools:
-//! `create_deck`, `add_cards`, `delete_card`, and the ones in
-//! `mcp::tools::docs`).
+//! Study spaces' decks, cards and saved quizzes (`api::study`, and MCP's
+//! deck and quiz tools: `create_deck`, `add_cards`, `delete_card`,
+//! `create_quiz`, …, and the ones in `mcp::tools::docs`).
 
 use uuid::Uuid;
 
 use super::{ActionError, Actor, ActionResult, Found, Need, invalid};
 use models::{
     board::Permission,
-    study::{Card, CardInput, MAX_BULK, validate_deck},
+    study::{self, Card, CardInput, MAX_BULK, MAX_QUIZ_QUESTIONS, MAX_QUIZ_TITLE, QuizInput, validate_deck},
 };
 use crate::db::{self, spaces::Holder};
 
@@ -108,6 +108,61 @@ const CARD_GONE: &str = "no such card, or its deck is in the trash";
 pub async fn delete_card(actor: &Actor<'_>, board: Uuid, card: Uuid) -> ActionResult<()> {
     actor.within(board, Holder::Card(card), Need::Write(Permission::Delete)).await?;
     db::study::delete_card(&actor.state.db, board, card).await?.found(CARD_GONE.into())
+}
+
+const QUIZ_GONE: &str = "no such quiz, or its deck is in the trash";
+const DECK_GONE: (&str, &str) =
+    ("this deck has been moved to the trash or deleted", "no such deck, or it's in the trash");
+
+/// Saves a new quiz on the deck, after its others, and returns its id.
+pub async fn create_quiz(actor: &Actor<'_>, board: Uuid, deck: Uuid, quiz: QuizInput) -> ActionResult<Uuid> {
+    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Edit)).await?;
+    let quiz = quiz.trimmed();
+    quiz.validate().map_err(invalid)?;
+    db::study::create_quiz(&actor.state.db, board, deck, actor.user, &quiz)
+        .await?
+        .found(actor.say(DECK_GONE.0, DECK_GONE.1))
+}
+
+/// Saves a quiz made from the deck's cards (`models::study::quiz`): up to
+/// `length` questions, each a card's front with its back among others'.
+/// Made the same for everyone, so no one's progress decides which cards
+/// it asks. Returns its id.
+pub async fn generate_quiz(actor: &Actor<'_>, board: Uuid, deck: Uuid, length: usize) -> ActionResult<Uuid> {
+    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Edit)).await?;
+    let db = &actor.state.db;
+    let found = db::study::deck(db, board, deck, actor.user).await?.found(actor.say(DECK_GONE.0, DECK_GONE.1))?;
+    let mut cards = found.cards;
+    for card in &mut cards {
+        card.progress = None;
+    }
+    let length = length.clamp(1, MAX_QUIZ_QUESTIONS);
+    let questions = study::quiz(&cards, rand::random(), length).ok_or_else(|| {
+        ActionError::BadRequest("a quiz needs at least two cards with different answers on their backs".into())
+    })?;
+    let taken = db::study::quizzes(db, board, deck, actor.user).await?.len();
+    let title = match taken {
+        0 => format!("{} quiz", found.title),
+        n => format!("{} quiz {}", found.title, n + 1),
+    };
+    let title: String = title.chars().take(MAX_QUIZ_TITLE).collect();
+    create_quiz(actor, board, deck, QuizInput { title, questions }).await
+}
+
+/// A quiz's new title and questions, and the quiz as saved.
+pub async fn update_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid, input: QuizInput) -> ActionResult<QuizInput> {
+    actor.within(board, Holder::Quiz(quiz), Need::Write(Permission::Edit)).await?;
+    let input = input.trimmed();
+    input.validate().map_err(invalid)?;
+    db::study::update_quiz(&actor.state.db, board, quiz, &input).await?.found(QUIZ_GONE.into())?;
+    Ok(input)
+}
+
+/// Deletes a quiz for good. Scores on it stay in its deck's members'
+/// progress.
+pub async fn delete_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::Quiz(quiz), Need::Write(Permission::Delete)).await?;
+    db::study::delete_quiz(&actor.state.db, board, quiz).await?.found(QUIZ_GONE.into())
 }
 
 /// Cards trimmed and checked, at most `MAX_BULK` at once; a bad one is

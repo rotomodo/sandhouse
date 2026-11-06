@@ -11,21 +11,18 @@ publish = false
 [features]
 # sqlx derives, so the server can read and write these straight from
 # postgres; the content filter (`safety::check_text`).
-server = ["dep:sqlx", "dep:serde_json", "dep:rustrict"]
+server = ["dep:sqlx", "dep:rustrict"]
 
 [dependencies]
 base64.workspace = true
 chrono.workspace = true
 pulldown-cmark.workspace = true
 serde.workspace = true
+# Quizzes imported as JSON (`study::parse_quiz`), in the browser too.
+serde_json.workspace = true
 url.workspace = true
 uuid.workspace = true
 yrs.workspace = true
 
-serde_json = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true }
 rustrict = { workspace = true, optional = true }
-
-[dev-dependencies]
-# The tests check serde shapes, with or without `server`.
-serde_json.workspace = true
