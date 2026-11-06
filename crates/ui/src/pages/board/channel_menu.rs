@@ -56,7 +56,8 @@ pub(super) fn ChannelMenu(
     let text = channel.kind == ChannelKind::Text;
     let can_leave = channel.is_chat || channel.members.is_some();
     let name = if channel.is_chat { "this chat".to_owned() } else { channel.name.clone() };
-    let open_here = matches!(route, Route::TextChannel { channel, .. } if channel == id);
+    let open_here = matches!(route,
+        Route::TextChannel { channel, .. } | Route::ChannelThread { channel, .. } if channel == id);
 
     let leave = move |_| {
         spawn(async move {

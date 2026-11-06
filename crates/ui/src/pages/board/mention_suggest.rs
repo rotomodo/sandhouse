@@ -14,17 +14,28 @@ use models::user::PublicUser;
 /// The most names listed at once.
 const LIMIT: usize = 6;
 
-/// Where the message box's cursor is, in UTF-16 units as the browser
-/// counts; -1 without the box.
-pub(super) const CARET: &str = "return document.getElementById('ch-input')?.selectionStart ?? -1;";
+/// Where the cursor is in the box whose id is sent, in UTF-16 units as the
+/// browser counts; -1 without the box.
+const CARET: &str = "return document.getElementById(await dioxus.recv())?.selectionStart ?? -1;";
 
-/// Puts the message box's cursor where it's told (UTF-16 units), once the
-/// new text is in.
-const PUT_CARET: &str = "const at = await dioxus.recv();
+/// Puts the cursor of the box whose id is sent where it's told (UTF-16
+/// units, sent next), once the new text is in.
+const PUT_CARET: &str = "const id = await dioxus.recv();
+const at = await dioxus.recv();
 requestAnimationFrame(() => {
-    const el = document.getElementById('ch-input');
+    const el = document.getElementById(id);
     if (el) { el.focus(); el.setSelectionRange(at, at); }
 });";
+
+/// Where the cursor is in the box `input` (its id), in UTF-16 units; -1
+/// if it can't be told.
+pub(super) async fn caret(input: &str) -> i64 {
+    let eval = document::eval(CARET);
+    if eval.send(input).is_err() {
+        return -1;
+    }
+    eval.join::<i64>().await.unwrap_or(-1)
+}
 
 /// An `@name` being typed: where its `@` is and where the cursor is (byte
 /// offsets into the text), and the name so far.
@@ -82,9 +93,10 @@ pub(super) fn complete(text: &str, typed: &Typed, username: &str) -> (String, us
     (format!("{head}{}", &text[typed.end..]), caret)
 }
 
-/// Moves the message box's cursor to `caret` (UTF-16 units).
-pub(super) fn put_caret(caret: usize) {
+/// Moves the cursor of the box `input` (its id) to `caret` (UTF-16 units).
+pub(super) fn put_caret(input: &str, caret: usize) {
     let eval = document::eval(PUT_CARET);
+    let _ = eval.send(input);
     let _ = eval.send(caret);
 }
 

@@ -50,7 +50,9 @@ pub(super) fn ChannelSection(kind: ChannelKind) -> Element {
         (channels, nav.voice.clone())
     };
     let open = match route {
-        Route::TextChannel { channel, .. } | Route::VoiceChannel { channel, .. } => Some(channel),
+        Route::TextChannel { channel, .. }
+        | Route::ChannelThread { channel, .. }
+        | Route::VoiceChannel { channel, .. } => Some(channel),
         _ => None,
     };
 
@@ -220,7 +222,7 @@ pub(super) fn ChatSection() -> Element {
     let chats: Vec<Channel> = ctx.nav.read().channels.iter().filter(|channel| channel.is_chat).cloned().collect();
     let mut error = use_signal(|| None::<String>);
     let open = match route {
-        Route::TextChannel { channel, .. } => Some(channel),
+        Route::TextChannel { channel, .. } | Route::ChannelThread { channel, .. } => Some(channel),
         _ => None,
     };
     rsx! {

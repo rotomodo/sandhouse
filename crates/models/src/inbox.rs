@@ -73,8 +73,9 @@ pub struct BusyChannel {
     pub latest_at: DateTime<Utc>,
 }
 
-/// Someone @mentioned you in a text channel or chat, lately (the last
-/// `MENTION_DAYS`), where you hear more than nothing (`notify`).
+/// Someone @mentioned you in a text channel or chat, or replied in a thread
+/// you're in, lately (the last `MENTION_DAYS`), where you hear more than
+/// nothing (`notify`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Mention {
     pub message_id: Uuid,
@@ -88,8 +89,14 @@ pub struct Mention {
     /// The message, as written.
     pub body: String,
     pub created_at: DateTime<Utc>,
-    /// You've read the channel since.
+    /// You've read the channel since (for one in a thread, the thread).
     pub read: bool,
+    /// In a thread: the message it's under.
+    #[serde(default)]
+    pub thread_id: Option<Uuid>,
+    /// A reply in a thread you're in, rather than a mention.
+    #[serde(default)]
+    pub reply: bool,
 }
 
 /// How long a mention stays in the inbox, in days.
@@ -111,11 +118,12 @@ impl InboxFeed {
     /// messages, and unread mentions in channels besides those.
     pub fn waiting(&self) -> i64 {
         let notices = self.notices.iter().filter(|notice| !notice.read).count();
-        let mentions = self
-            .mentions
-            .iter()
-            .filter(|mention| !mention.read && !self.channels.iter().any(|busy| busy.channel_id == mention.channel_id))
-            .count();
+        // Outside a thread, one in a channel with unread messages is
+        // counted with the channel.
+        let counted = |mention: &Mention| {
+            mention.thread_id.is_none() && self.channels.iter().any(|busy| busy.channel_id == mention.channel_id)
+        };
+        let mentions = self.mentions.iter().filter(|mention| !mention.read && !counted(mention)).count();
         (notices + self.channels.len() + mentions) as i64
     }
 }

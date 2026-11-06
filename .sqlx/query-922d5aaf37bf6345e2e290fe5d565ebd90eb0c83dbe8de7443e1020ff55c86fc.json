@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO channel_messages (channel_id, author_id, body, thread_id)\n         SELECT $1, $2, $3, $4\n         WHERE $4::uuid IS NULL\n            OR EXISTS (SELECT 1 FROM channel_messages t WHERE t.id = $4 AND t.channel_id = $1 AND t.thread_id IS NULL)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "922d5aaf37bf6345e2e290fe5d565ebd90eb0c83dbe8de7443e1020ff55c86fc"
+}

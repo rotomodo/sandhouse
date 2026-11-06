@@ -34,6 +34,15 @@ pushed to those at Only @mentions (the `push_channel_mention` trigger;
 those at All were pushed the message already). Editing a message adds
 none.
 
+**Threads** (replies under a message, `channel_messages.thread_id`) don't
+make the channel unread or push to those at All. Instead, everyone in the
+thread (who started it, replied, or was @mentioned in it) gets a
+`channel_mentions` row of kind 'reply' for each reply but their own
+(`db::channels::follow`). Those show in the inbox until the thread is
+opened (`thread_reads`; replying opens it too) and are pushed to anyone
+above Nothing, at Only @mentions as well as All. A mention inside a
+thread works the same way.
+
 ## What gets told
 
 Triggers fill `push_notices`, one row per person to tell, as messages,
@@ -45,17 +54,20 @@ code path that makes one can forget:
 - A channel message: every member of the board who sees the channel, but
   its author, whose level there is All.
 - A channel @mention: whoever's mentioned, if their level there is Only
-  @mentions.
+  @mentions (in a thread, if it's above Nothing).
+- A reply in a thread: everyone in the thread but its author, if their
+  level there is above Nothing.
 - A notice: whoever it's for.
 - A friend request: the person asked.
 
 `backend::push::render` says each one the same way everywhere: a title
 (the sender, the board's name, "Friend request"), a one-line body (the
 message, cut at 180 characters, or what happened), the page it's about
-(`/messages/<id>`, `/boards/<id>/items/<n>`, `/boards/<id>/c/<channel>`…)
+(`/messages/<id>`, `/boards/<id>/items/<n>`, `/boards/<id>/c/<channel>`,
+`/boards/<id>/c/<channel>/t/<thread>` for a reply…)
 and what to group it under. A row read before it's sent (the conversation
 or channel opened, the inbox opened, the friend request answered) isn't
-sent. Rows go after three days.
+sent (for a reply, the thread opened). Rows go after three days.
 
 Adding a kind of notice to the inbox: give it a line in `render`'s match,
 and a test there.

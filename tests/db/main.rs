@@ -60,6 +60,7 @@ mod spaces;
 mod stored_objects;
 mod study;
 mod subitems;
+mod threads;
 mod trash;
 mod users;
 mod wiki;

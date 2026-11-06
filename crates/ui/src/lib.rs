@@ -23,7 +23,7 @@ use models::{
     item::{ItemKind, LinkTarget},
 };
 use pages::{
-    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardPage, BoardSettingsPage, Boards, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
+    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckQuiz, DeckStudy, DiagramPage, Docs,
     DocsArticle, Download, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
     ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
@@ -155,6 +155,10 @@ enum Route {
                 BoardSettingsPage { id: Uuid, tab: String },
                 #[route("/c/:channel")]
                 TextChannel { id: Uuid, channel: Uuid },
+                // A text channel with a thread open beside it: where the
+                // inbox and notifications of replies lead.
+                #[route("/c/:channel/t/:thread")]
+                ChannelThread { id: Uuid, channel: Uuid, thread: Uuid },
                 #[route("/v/:channel")]
                 VoiceChannel { id: Uuid, channel: Uuid },
                 // What's on now and coming up, to schedule and answer.
@@ -292,6 +296,7 @@ impl Route {
         match self {
             Route::BoardPage { .. }
             | Route::TextChannel { .. }
+            | Route::ChannelThread { .. }
             | Route::VoiceChannel { .. }
             | Route::MeetingsPage { .. }
             | Route::SpacePage { .. }
@@ -366,6 +371,7 @@ impl Route {
             Route::BoardPage { id }
             | Route::BoardSettingsPage { id, .. }
             | Route::TextChannel { id, .. }
+            | Route::ChannelThread { id, .. }
             | Route::VoiceChannel { id, .. }
             | Route::MeetingsPage { id }
             | Route::SpacePage { id, .. }

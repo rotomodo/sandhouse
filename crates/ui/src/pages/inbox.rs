@@ -115,7 +115,8 @@ fn by_time(notices: &[Notice], mentions: &[Mention]) -> Vec<Entry> {
     entries.into_iter().map(|(_, entry)| entry).collect()
 }
 
-/// Someone @mentioned you: who, where, and what they said.
+/// Someone @mentioned you, or replied in a thread you're in: who, where,
+/// and what they said. One in a thread opens it.
 #[component]
 fn MentionRow(mention: Mention) -> Element {
     let place = match (mention.is_chat, mention.channel_name.as_str()) {
@@ -124,14 +125,24 @@ fn MentionRow(mention: Mention) -> Element {
         (false, name) => format!("#{name}"),
     };
     let text: String = mention.body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (board, channel) = (mention.board_id, mention.channel_id);
+    let to = match mention.thread_id {
+        Some(thread) => Route::ChannelThread { id: board, channel, thread },
+        None => Route::TextChannel { id: board, channel },
+    };
+    let did = match (mention.reply, mention.thread_id.is_some()) {
+        (true, _) => " replied to a thread in ",
+        (false, true) => " mentioned you in a thread in ",
+        (false, false) => " mentioned you in ",
+    };
     rsx! {
         li { class: if mention.read { "inbox-row" } else { "inbox-row inbox-row-new" },
-            Link { class: "inbox-row-link", to: Route::TextChannel { id: mention.board_id, channel: mention.channel_id },
+            Link { class: "inbox-row-link", to,
                 span { class: "inbox-icon", Avatar { user_id: mention.author.id, url: mention.author.avatar_url.clone(), size: 36 } }
                 span { class: "inbox-text",
                     span { class: "inbox-line",
                         strong { "{mention.author.display_name()}" }
-                        " mentioned you in "
+                        "{did}"
                         strong { "{place}" }
                     }
                     span { class: "inbox-quote", "{text}" }

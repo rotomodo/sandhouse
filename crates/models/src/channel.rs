@@ -142,7 +142,36 @@ pub struct ChannelMessage {
     /// When its author last changed it, if they have.
     #[serde(default)]
     pub edited_at: Option<DateTime<Utc>>,
+    /// For a reply in a thread, the message it's under.
+    #[serde(default)]
+    pub thread_id: Option<Uuid>,
+    /// For a message with replies: how many, and the latest.
+    #[serde(default)]
+    pub thread: Option<ThreadSummary>,
+    /// Deleted by its author while it had replies: shown as gone, its
+    /// thread still under it. Its text and files are gone.
+    #[serde(default)]
+    pub deleted: bool,
 }
+
+/// A thread: the message it's under, and its replies, oldest first.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChannelThread {
+    pub root: ChannelMessage,
+    pub replies: Vec<ChannelMessage>,
+}
+
+/// The replies under a message, as the channel shows them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ThreadSummary {
+    pub count: i64,
+    pub last_at: DateTime<Utc>,
+    /// Who replied last, most recent first, at most `THREAD_FACES`.
+    pub people: Vec<PublicUser>,
+}
+
+/// How many of a thread's people show beside its reply count.
+pub const THREAD_FACES: usize = 3;
 
 impl ChannelMessage {
     pub const MAX_BODY: usize = 4000;
@@ -505,6 +534,9 @@ mod tests {
             files: Vec::new(),
             reactions: Vec::new(),
             edited_at: None,
+            thread_id: None,
+            thread: None,
+            deleted: false,
         };
         message.set_reaction("👍", ana, true);
         message.set_reaction("👍", ana, true);

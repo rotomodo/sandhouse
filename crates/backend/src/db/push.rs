@@ -86,6 +86,8 @@ pub struct NoticeRow {
     /// Its name; empty for a chat without one.
     pub channel_name: Option<String>,
     pub channel_is_chat: bool,
+    /// For a reply in a thread, the message it's under.
+    pub channel_thread_id: Option<Uuid>,
 }
 
 /// The rows not pushed yet, oldest first, at most `limit`.
@@ -96,13 +98,15 @@ pub async fn unpushed(db: &PgPool, limit: i64) -> sqlx::Result<Vec<NoticeRow>> {
                   COALESCE(sender.username, actor.username, friend.username, author.username) AS who,
                   (n.read_at IS NOT NULL OR (cm.last_read_at IS NOT NULL AND cm.last_read_at >= m.created_at)
                    OR (p.friend_id IS NOT NULL AND f.accepted_at IS NOT NULL)
-                   OR COALESCE(cr.read_at >= chm.created_at, false)) AS "read!",
+                   OR COALESCE(CASE WHEN chm.thread_id IS NULL THEN cr.read_at ELSE tr.read_at END >= chm.created_at, false))
+                      AS "read!",
                   m.conversation_id AS "conversation_id?", COALESCE(m.body, chm.body) AS "message?",
                   (cm.user_id IS NOT NULL AND cm.accepted_at IS NULL) AS "request!",
                   n.kind AS "kind?", b.id AS "board_id?", b.name AS "board_name?",
                   wi.number AS "work_item_number?", wi.title AS "work_item_title?", mt.title AS "meeting_title?",
                   (p.friend_id IS NOT NULL) AS "friend!",
-                  ch.id AS "channel_id?", ch.name AS "channel_name?", COALESCE(ch.is_chat, false) AS "channel_is_chat!"
+                  ch.id AS "channel_id?", ch.name AS "channel_name?", COALESCE(ch.is_chat, false) AS "channel_is_chat!",
+                  chm.thread_id AS "channel_thread_id?"
            FROM push_notices p
            LEFT JOIN messages m ON m.id = p.message_id
            LEFT JOIN users sender ON sender.id = m.sender_id
@@ -113,6 +117,7 @@ pub async fn unpushed(db: &PgPool, limit: i64) -> sqlx::Result<Vec<NoticeRow>> {
            LEFT JOIN users author ON author.id = chm.author_id
            LEFT JOIN board_channels ch ON ch.id = chm.channel_id
            LEFT JOIN channel_reads cr ON cr.channel_id = chm.channel_id AND cr.user_id = p.user_id
+           LEFT JOIN thread_reads tr ON tr.thread_id = chm.thread_id AND tr.user_id = p.user_id
            LEFT JOIN boards b ON b.id = COALESCE(n.board_id, ch.board_id)
            LEFT JOIN work_items wi ON wi.id = n.work_item_id
            LEFT JOIN board_meetings mt ON mt.id = n.meeting_id
@@ -137,13 +142,15 @@ pub async fn recent(db: &PgPool, user: Uuid, after: i64, minutes: i32) -> sqlx::
                   COALESCE(sender.username, actor.username, friend.username, author.username) AS who,
                   (n.read_at IS NOT NULL OR (cm.last_read_at IS NOT NULL AND cm.last_read_at >= m.created_at)
                    OR (p.friend_id IS NOT NULL AND f.accepted_at IS NOT NULL)
-                   OR COALESCE(cr.read_at >= chm.created_at, false)) AS "read!",
+                   OR COALESCE(CASE WHEN chm.thread_id IS NULL THEN cr.read_at ELSE tr.read_at END >= chm.created_at, false))
+                      AS "read!",
                   m.conversation_id AS "conversation_id?", COALESCE(m.body, chm.body) AS "message?",
                   (cm.user_id IS NOT NULL AND cm.accepted_at IS NULL) AS "request!",
                   n.kind AS "kind?", b.id AS "board_id?", b.name AS "board_name?",
                   wi.number AS "work_item_number?", wi.title AS "work_item_title?", mt.title AS "meeting_title?",
                   (p.friend_id IS NOT NULL) AS "friend!",
-                  ch.id AS "channel_id?", ch.name AS "channel_name?", COALESCE(ch.is_chat, false) AS "channel_is_chat!"
+                  ch.id AS "channel_id?", ch.name AS "channel_name?", COALESCE(ch.is_chat, false) AS "channel_is_chat!",
+                  chm.thread_id AS "channel_thread_id?"
            FROM push_notices p
            LEFT JOIN messages m ON m.id = p.message_id
            LEFT JOIN users sender ON sender.id = m.sender_id
@@ -154,6 +161,7 @@ pub async fn recent(db: &PgPool, user: Uuid, after: i64, minutes: i32) -> sqlx::
            LEFT JOIN users author ON author.id = chm.author_id
            LEFT JOIN board_channels ch ON ch.id = chm.channel_id
            LEFT JOIN channel_reads cr ON cr.channel_id = chm.channel_id AND cr.user_id = p.user_id
+           LEFT JOIN thread_reads tr ON tr.thread_id = chm.thread_id AND tr.user_id = p.user_id
            LEFT JOIN boards b ON b.id = COALESCE(n.board_id, ch.board_id)
            LEFT JOIN work_items wi ON wi.id = n.work_item_id
            LEFT JOIN board_meetings mt ON mt.id = n.meeting_id

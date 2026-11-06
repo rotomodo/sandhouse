@@ -180,7 +180,7 @@ pub async fn busy_channels(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<BusyChan
            JOIN boards b ON b.id = m.board_id
            JOIN board_channels c ON c.board_id = m.board_id AND c.kind = 'text'
            LEFT JOIN channel_reads r ON r.channel_id = c.id AND r.user_id = m.user_id
-           JOIN channel_messages msg ON msg.channel_id = c.id
+           JOIN channel_messages msg ON msg.channel_id = c.id AND msg.thread_id IS NULL
                 AND msg.author_id <> m.user_id
                 AND msg.created_at > COALESCE(r.read_at, m.joined_at)
            WHERE m.user_id = $1 AND m.joined_at IS NOT NULL AND channel_visible(c.id, c.members_only, m.user_id)
@@ -203,14 +203,18 @@ pub async fn feed(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<InboxFeed
     })
 }
 
-/// Where `user` was @mentioned in the last `MENTION_DAYS`, newest first, at
-/// most `limit`: in channels and chats they still see, and hear more than
-/// nothing from.
+/// Where `user` was @mentioned, or replied to in a thread they're in, in
+/// the last `MENTION_DAYS`, newest first, at most `limit`: in channels and
+/// chats they still see, and hear more than nothing from. One outside a
+/// thread is read once they've read the channel past it; one in a thread,
+/// once they've opened the thread since.
 pub async fn mentions(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<Mention>> {
     let rows = sqlx::query!(
         r#"SELECT mm.message_id, c.board_id, b.name AS board_name, c.id AS channel_id, c.name AS channel_name,
                   c.is_chat, a.id AS author_id, a.username, a.avatar_url, m.body, m.created_at,
-                  COALESCE(r.read_at >= m.created_at, false) AS "read!"
+                  m.thread_id, mm.kind = 'reply' AS "reply!",
+                  COALESCE(CASE WHEN m.thread_id IS NULL THEN r.read_at ELSE tr.read_at END >= m.created_at, false)
+                      AS "read!"
            FROM channel_mentions mm
            JOIN channel_messages m ON m.id = mm.message_id
            JOIN users a ON a.id = m.author_id
@@ -218,6 +222,7 @@ pub async fn mentions(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<M
            JOIN boards b ON b.id = c.board_id
            JOIN board_members bm ON bm.board_id = c.board_id AND bm.user_id = mm.user_id AND bm.joined_at IS NOT NULL
            LEFT JOIN channel_reads r ON r.channel_id = c.id AND r.user_id = mm.user_id
+           LEFT JOIN thread_reads tr ON tr.thread_id = m.thread_id AND tr.user_id = mm.user_id
            WHERE mm.user_id = $1 AND mm.created_at > now() - make_interval(days => $2)
              AND channel_visible(c.id, c.members_only, mm.user_id)
              AND chat_notify_level(mm.user_id, c.id) <> 'nothing'
@@ -242,6 +247,8 @@ pub async fn mentions(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<M
             body: row.body,
             created_at: row.created_at,
             read: row.read,
+            thread_id: row.thread_id,
+            reply: row.reply,
         })
         .collect())
 }
@@ -258,9 +265,9 @@ pub async fn counts(db: &PgPool, user: Uuid) -> sqlx::Result<InboxCounts> {
     Ok(counts)
 }
 
-/// `user`'s unread mentions in channels they only hear @mentions from: in
-/// any other channel they hear from, an unread mention means the channel
-/// is unread, and counted already.
+/// `user`'s unread mentions and replies in threads, but those that make a
+/// channel unread (a mention outside a thread, in a channel they hear all
+/// of), which are counted with it.
 async fn unread_mentions(db: &PgPool, user: Uuid) -> sqlx::Result<i64> {
     sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!"
@@ -269,10 +276,12 @@ async fn unread_mentions(db: &PgPool, user: Uuid) -> sqlx::Result<i64> {
            JOIN board_channels c ON c.id = m.channel_id
            JOIN board_members bm ON bm.board_id = c.board_id AND bm.user_id = mm.user_id AND bm.joined_at IS NOT NULL
            LEFT JOIN channel_reads r ON r.channel_id = c.id AND r.user_id = mm.user_id
+           LEFT JOIN thread_reads tr ON tr.thread_id = m.thread_id AND tr.user_id = mm.user_id
            WHERE mm.user_id = $1 AND mm.created_at > now() - make_interval(days => $2)
              AND channel_visible(c.id, c.members_only, mm.user_id)
-             AND chat_notify_level(mm.user_id, c.id) = 'mentions'
-             AND NOT COALESCE(r.read_at >= m.created_at, false)"#,
+             AND (m.thread_id IS NOT NULL OR chat_notify_level(mm.user_id, c.id) = 'mentions')
+             AND chat_notify_level(mm.user_id, c.id) <> 'nothing'
+             AND NOT COALESCE(CASE WHEN m.thread_id IS NULL THEN r.read_at ELSE tr.read_at END >= m.created_at, false)"#,
         user,
         MENTION_DAYS,
     )

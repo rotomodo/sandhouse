@@ -57,8 +57,11 @@ pub fn render(row: &NoticeRow) -> Option<PushNotice> {
         };
         let text = row.message.as_deref().unwrap_or_default();
         let text = if text.trim().is_empty() { "sent a file" } else { text };
-        let body = cut(&format!("{who}: {text}"), BODY_CHARS);
-        (title, body, format!("/boards/{board}/c/{channel}"), channel.to_string())
+        let (body, path) = match row.channel_thread_id {
+            Some(thread) => (format!("{who} replied: {text}"), format!("/boards/{board}/c/{channel}/t/{thread}")),
+            None => (format!("{who}: {text}"), format!("/boards/{board}/c/{channel}")),
+        };
+        (title, cut(&body, BODY_CHARS), path, channel.to_string())
     } else if let Some(conversation) = row.conversation_id {
         let title = if row.request { format!("Message request from {who}") } else { who.to_owned() };
         let body = cut(row.message.as_deref().unwrap_or_default(), BODY_CHARS);
@@ -384,6 +387,12 @@ mod tests {
         assert_eq!(notice.title, "#general · Rockets");
         assert_eq!(notice.body, "ada: Level 3 is done");
         assert_eq!(notice.path, format!("/boards/{board}/c/{channel}"));
+
+        let thread = Uuid::from_u128(3);
+        let reply = NoticeRow { channel_thread_id: Some(thread), ..row.clone() };
+        let notice = render(&reply).unwrap();
+        assert_eq!(notice.body, "ada replied: Level 3 is done");
+        assert_eq!(notice.path, format!("/boards/{board}/c/{channel}/t/{thread}"));
 
         let chat =
             NoticeRow { channel_name: Some(String::new()), channel_is_chat: true, message: Some(String::new()), ..row };

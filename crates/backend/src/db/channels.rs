@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{PgPool, types::Uuid};
 
 use models::{
-    channel::{Channel, ChannelKind, ChannelMessage, Reaction, VOICE_TIMEOUT_SECS, VoiceMember},
+    channel::{Channel, ChannelKind, ChannelMessage, Reaction, THREAD_FACES, ThreadSummary, VOICE_TIMEOUT_SECS, VoiceMember},
     user::PublicUser,
     voice::MAX_IN_CALL,
 };
@@ -307,31 +307,27 @@ pub async fn delete(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
     sqlx::query!("DELETE FROM board_channels WHERE board_id = $1 AND id = $2", board, id).one(db).await
 }
 
-/// Up to `limit` messages, newest first, from before `before` (a message's
-/// `created_at` and id) if given. Both, since messages can share a time.
-pub async fn messages(
-    db: &PgPool,
-    channel: Uuid,
-    before: Option<(DateTime<Utc>, Uuid)>,
-    limit: i64,
-) -> sqlx::Result<Vec<ChannelMessage>> {
-    let (before_at, before_id) = before.unzip();
-    let rows = sqlx::query!(
-        r#"SELECT m.id, m.channel_id, m.body, m.created_at, m.edited_at, u.id AS user_id, u.username, u.avatar_url
-           FROM channel_messages m JOIN users u ON u.id = m.author_id
-           WHERE m.channel_id = $1 AND ($2::timestamptz IS NULL OR (m.created_at, m.id) < ($2, $3::uuid))
-           ORDER BY m.created_at DESC, m.id DESC
-           LIMIT $4"#,
-        channel,
-        before_at,
-        before_id,
-        limit,
-    )
-    .fetch_all(db)
-    .await?;
+/// A message as read from `channel_messages`, before its files, reactions
+/// and thread are added (`complete`).
+struct Row {
+    id: Uuid,
+    channel_id: Uuid,
+    thread_id: Option<Uuid>,
+    body: String,
+    created_at: DateTime<Utc>,
+    edited_at: Option<DateTime<Utc>>,
+    deleted_at: Option<DateTime<Utc>>,
+    user_id: Uuid,
+    username: Option<String>,
+    avatar_url: Option<String>,
+}
+
+/// `rows` as messages, with their files, reactions and replies.
+async fn complete(db: &PgPool, rows: Vec<Row>) -> sqlx::Result<Vec<ChannelMessage>> {
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let mut files = super::channel_files::of_messages(db, &ids).await?;
     let mut reactions = reactions_of(db, &ids).await?;
+    let mut threads = threads_of(db, &ids).await?;
     Ok(rows
         .into_iter()
         .map(|row| ChannelMessage {
@@ -343,13 +339,125 @@ pub async fn messages(
             files: files.remove(&row.id).unwrap_or_default(),
             reactions: reactions.remove(&row.id).unwrap_or_default(),
             edited_at: row.edited_at,
+            thread_id: row.thread_id,
+            thread: threads.remove(&row.id),
+            deleted: row.deleted_at.is_some(),
         })
         .collect())
 }
 
+/// Up to `limit` of the channel's messages (not replies in threads), newest
+/// first, from before `before` (a message's `created_at` and id) if given.
+/// Both, since messages can share a time.
+pub async fn messages(
+    db: &PgPool,
+    channel: Uuid,
+    before: Option<(DateTime<Utc>, Uuid)>,
+    limit: i64,
+) -> sqlx::Result<Vec<ChannelMessage>> {
+    let (before_at, before_id) = before.unzip();
+    let rows = sqlx::query_as!(
+        Row,
+        r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
+                  u.id AS user_id, u.username, u.avatar_url
+           FROM channel_messages m JOIN users u ON u.id = m.author_id
+           WHERE m.channel_id = $1 AND m.thread_id IS NULL
+             AND ($2::timestamptz IS NULL OR (m.created_at, m.id) < ($2, $3::uuid))
+           ORDER BY m.created_at DESC, m.id DESC
+           LIMIT $4"#,
+        channel,
+        before_at,
+        before_id,
+        limit,
+    )
+    .fetch_all(db)
+    .await?;
+    complete(db, rows).await
+}
+
+/// The most replies a thread shows.
+pub const THREAD_LIMIT: i64 = 1000;
+
+/// A message in `channel` that isn't a reply, and the replies under it,
+/// oldest first (at most `THREAD_LIMIT`). `None` if there's no such
+/// message.
+pub async fn thread(
+    db: &PgPool,
+    channel: Uuid,
+    root: Uuid,
+) -> sqlx::Result<Option<(ChannelMessage, Vec<ChannelMessage>)>> {
+    let rows = sqlx::query_as!(
+        Row,
+        r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
+                  u.id AS user_id, u.username, u.avatar_url
+           FROM channel_messages m JOIN users u ON u.id = m.author_id
+           WHERE m.channel_id = $1 AND ((m.id = $2 AND m.thread_id IS NULL) OR m.thread_id = $2)
+           ORDER BY (m.thread_id IS NOT NULL), m.created_at, m.id
+           LIMIT $3"#,
+        channel,
+        root,
+        THREAD_LIMIT + 1,
+    )
+    .fetch_all(db)
+    .await?;
+    let mut all = complete(db, rows).await?.into_iter();
+    match all.next() {
+        Some(first) if first.id == root => Ok(Some((first, all.collect()))),
+        _ => Ok(None),
+    }
+}
+
+/// How many replies each of `messages` has, when the last came, and who
+/// wrote the latest (`THREAD_FACES` of them); only those with any.
+async fn threads_of(db: &PgPool, messages: &[Uuid]) -> sqlx::Result<HashMap<Uuid, ThreadSummary>> {
+    if messages.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = sqlx::query!(
+        r#"SELECT t.thread_id AS "thread_id!", t.count AS "count!", t.last_at AS "last_at!",
+                  u.id AS user_id, u.username, u.avatar_url
+           FROM (
+               SELECT r.thread_id, r.author_id, max(r.created_at) AS authored_at,
+                      (sum(count(*)) OVER (PARTITION BY r.thread_id))::bigint AS count,
+                      max(max(r.created_at)) OVER (PARTITION BY r.thread_id) AS last_at,
+                      row_number() OVER (PARTITION BY r.thread_id ORDER BY max(r.created_at) DESC) AS n
+               FROM channel_messages r
+               WHERE r.thread_id = ANY($1)
+               GROUP BY r.thread_id, r.author_id
+           ) t
+           JOIN users u ON u.id = t.author_id
+           WHERE t.n <= $2
+           ORDER BY t.thread_id, t.n"#,
+        messages,
+        THREAD_FACES as i64,
+    )
+    .fetch_all(db)
+    .await?;
+    let mut found: HashMap<Uuid, ThreadSummary> = HashMap::new();
+    for row in rows {
+        let summary = found.entry(row.thread_id).or_insert_with(|| ThreadSummary {
+            count: row.count,
+            last_at: row.last_at,
+            people: Vec::new(),
+        });
+        summary.people.push(PublicUser::new(row.user_id, row.username, row.avatar_url));
+    }
+    Ok(found)
+}
+
+/// Why a message wasn't sent (`send_in`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotSent {
+    /// A file is someone else's, elsewhere, or sent already.
+    Files,
+    /// There's no such message in the channel to reply to, or it's a reply
+    /// itself.
+    Thread,
+}
+
 /// Sends a message, with `files` (`author`'s, uploaded to `channel` and
 /// not yet sent) on it in that order. `None`, and nothing sent, unless all
-/// of them are.
+/// of them are. For a reply in a thread, `send_in`.
 pub async fn send(
     db: &PgPool,
     channel: Uuid,
@@ -357,40 +465,113 @@ pub async fn send(
     body: &str,
     files: &[Uuid],
 ) -> sqlx::Result<Option<ChannelMessage>> {
+    Ok(send_in(db, channel, None, author, body, files).await?.ok())
+}
+
+/// `send`, or with `thread`, a reply under that message: those in the
+/// thread hear of it (`follow`), and it's read for `author`.
+pub async fn send_in(
+    db: &PgPool,
+    channel: Uuid,
+    thread: Option<Uuid>,
+    author: Uuid,
+    body: &str,
+    files: &[Uuid],
+) -> sqlx::Result<Result<ChannelMessage, NotSent>> {
     let mut tx = db.begin().await?;
-    let row = sqlx::query!(
-        r#"WITH m AS (
-               INSERT INTO channel_messages (channel_id, author_id, body) VALUES ($1, $2, $3)
-               RETURNING id, channel_id, author_id, body, created_at
-           )
-           SELECT m.id, m.channel_id, m.body, m.created_at, u.id AS user_id, u.username, u.avatar_url
-           FROM m JOIN users u ON u.id = m.author_id"#,
+    let id = sqlx::query_scalar!(
+        "INSERT INTO channel_messages (channel_id, author_id, body, thread_id)
+         SELECT $1, $2, $3, $4
+         WHERE $4::uuid IS NULL
+            OR EXISTS (SELECT 1 FROM channel_messages t WHERE t.id = $4 AND t.channel_id = $1 AND t.thread_id IS NULL)
+         RETURNING id",
         channel,
         author,
         body,
+        thread,
     )
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    let Some(id) = id else {
+        return Ok(Err(NotSent::Thread));
+    };
     if !files.is_empty() {
-        let attached = super::channel_files::attach(&mut tx, channel, row.id, author, files).await?;
+        let attached = super::channel_files::attach(&mut tx, channel, id, author, files).await?;
         if attached != files.len() as u64 {
-            return Ok(None);
+            return Ok(Err(NotSent::Files));
         }
     }
     super::link_sites::add(&mut *tx, &ChannelMessage::link_domains(body)).await?;
-    mention(&mut tx, channel, row.id, author, body).await?;
+    mention(&mut tx, channel, id, author, body).await?;
+    if let Some(thread) = thread {
+        follow(&mut tx, channel, thread, id, author).await?;
+        mark_thread_read_in(&mut tx, thread, author).await?;
+    }
     tx.commit().await?;
-    let mut sent = super::channel_files::of_messages(db, &[row.id]).await?;
-    Ok(Some(ChannelMessage {
-        id: row.id,
-        channel_id: row.channel_id,
-        author: PublicUser::new(row.user_id, row.username, row.avatar_url),
-        body: row.body,
-        created_at: row.created_at,
-        files: sent.remove(&row.id).unwrap_or_default(),
-        reactions: Vec::new(),
-        edited_at: None,
-    }))
+    let row = sqlx::query_as!(
+        Row,
+        r#"SELECT m.id, m.channel_id, m.thread_id, m.body, m.created_at, m.edited_at, m.deleted_at,
+                  u.id AS user_id, u.username, u.avatar_url
+           FROM channel_messages m JOIN users u ON u.id = m.author_id
+           WHERE m.id = $1"#,
+        id,
+    )
+    .fetch_one(db)
+    .await?;
+    Ok(complete(db, vec![row]).await?.pop().ok_or(NotSent::Thread))
+}
+
+/// Tells those in `thread` (who started it, replied, or were mentioned in
+/// it) of `reply`: a `channel_mentions` row of kind 'reply' each, but its
+/// author's, and theirs if they were mentioned in it already. Only members
+/// of the board who still see the channel.
+async fn follow(
+    tx: &mut sqlx::PgConnection,
+    channel: Uuid,
+    thread: Uuid,
+    reply: Uuid,
+    author: Uuid,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO channel_mentions (message_id, user_id, kind)
+         SELECT $1, f.user_id, 'reply'
+         FROM (
+             SELECT author_id AS user_id FROM channel_messages WHERE id = $2 OR thread_id = $2
+             UNION
+             SELECT mm.user_id FROM channel_mentions mm JOIN channel_messages x ON x.id = mm.message_id
+             WHERE (x.id = $2 OR x.thread_id = $2) AND mm.kind = 'mention'
+         ) f
+         JOIN board_channels c ON c.id = $3
+         JOIN board_members bm ON bm.board_id = c.board_id AND bm.user_id = f.user_id AND bm.joined_at IS NOT NULL
+         WHERE f.user_id <> $4 AND channel_visible(c.id, c.members_only, f.user_id)
+         ON CONFLICT DO NOTHING",
+        reply,
+        thread,
+        channel,
+        author,
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+/// Notes that `user` has read `thread` up to now: its replies leave their
+/// inbox.
+pub async fn mark_thread_read(db: &PgPool, thread: Uuid, user: Uuid) -> sqlx::Result<()> {
+    let mut conn = db.acquire().await?;
+    mark_thread_read_in(&mut conn, thread, user).await
+}
+
+async fn mark_thread_read_in(conn: &mut sqlx::PgConnection, thread: Uuid, user: Uuid) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO thread_reads (user_id, thread_id) VALUES ($1, $2)
+         ON CONFLICT (user_id, thread_id) DO UPDATE SET read_at = now()",
+        user,
+        thread,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// Notes who `body` @mentions (`ChannelMessage::mentioned`): members of the
@@ -427,13 +608,14 @@ async fn mention(
 
 /// Changes the text of a message of `author`'s in `channel` (already
 /// validated) and notes when. Its text can only be emptied if it has files.
-/// False if there's no such message of theirs, or it would be left empty.
-/// Sites it links to are saved for their icons, as `send` does.
+/// False if there's no such message of theirs, or it would be left empty,
+/// or it was deleted. Sites it links to are saved for their icons, as
+/// `send` does.
 pub async fn edit_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid, body: &str) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     let edited = sqlx::query!(
         "UPDATE channel_messages m SET body = $4, edited_at = now()
-         WHERE m.channel_id = $1 AND m.id = $2 AND m.author_id = $3
+         WHERE m.channel_id = $1 AND m.id = $2 AND m.author_id = $3 AND m.deleted_at IS NULL
            AND ($4 <> '' OR EXISTS (SELECT 1 FROM channel_files f WHERE f.message_id = m.id))",
         channel,
         id,
@@ -449,17 +631,68 @@ pub async fn edit_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid, bo
     Ok(edited)
 }
 
-/// Deletes a message of `author`'s in `channel`. False if there's no such
-/// message of theirs.
+/// Deletes a message of `author`'s in `channel`. One with replies is only
+/// emptied (its text, files, reactions and mentions go), so its thread
+/// stays; it goes with its last reply. False if there's no such message of
+/// theirs.
 pub async fn delete_message(db: &PgPool, channel: Uuid, id: Uuid, author: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "DELETE FROM channel_messages WHERE channel_id = $1 AND id = $2 AND author_id = $3",
+    let mut tx = db.begin().await?;
+    let found = sqlx::query!(
+        r#"SELECT m.thread_id,
+                  EXISTS (SELECT 1 FROM channel_messages r WHERE r.thread_id = m.id) AS "has_replies!"
+           FROM channel_messages m
+           WHERE m.channel_id = $1 AND m.id = $2 AND m.author_id = $3 AND m.deleted_at IS NULL
+           FOR UPDATE"#,
         channel,
         id,
         author,
     )
-    .one(db)
-    .await
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(found) = found else {
+        return Ok(false);
+    };
+    if found.has_replies {
+        sqlx::query!("UPDATE channel_messages SET body = '', edited_at = NULL, deleted_at = now() WHERE id = $1", id)
+            .execute(&mut *tx)
+            .await?;
+        for table in [Gone::Files, Gone::Reactions, Gone::Mentions] {
+            table.clear(&mut tx, id).await?;
+        }
+    } else {
+        sqlx::query!("DELETE FROM channel_messages WHERE id = $1", id).execute(&mut *tx).await?;
+        if let Some(root) = found.thread_id {
+            sqlx::query!(
+                "DELETE FROM channel_messages t
+                 WHERE t.id = $1 AND t.deleted_at IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM channel_messages r WHERE r.thread_id = t.id)",
+                root,
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// What goes from a message deleted while it has replies.
+enum Gone {
+    Files,
+    Reactions,
+    Mentions,
+}
+
+impl Gone {
+    async fn clear(self, tx: &mut sqlx::PgConnection, message: Uuid) -> sqlx::Result<()> {
+        let query = match self {
+            Gone::Files => sqlx::query!("DELETE FROM channel_files WHERE message_id = $1", message),
+            Gone::Reactions => sqlx::query!("DELETE FROM channel_reactions WHERE message_id = $1", message),
+            Gone::Mentions => sqlx::query!("DELETE FROM channel_mentions WHERE message_id = $1", message),
+        };
+        query.execute(&mut *tx).await?;
+        Ok(())
+    }
 }
 
 /// The reactions on each of `messages`, each message's in the order its
@@ -492,7 +725,7 @@ pub async fn react(db: &PgPool, channel: Uuid, message: Uuid, user: Uuid, emoji:
     // The outer SELECT sees the table as it was before the INSERT: `had`
     // is a reaction that was already there.
     let row = sqlx::query!(
-        r#"WITH m AS (SELECT id FROM channel_messages WHERE id = $2 AND channel_id = $1),
+        r#"WITH m AS (SELECT id FROM channel_messages WHERE id = $2 AND channel_id = $1 AND deleted_at IS NULL),
            added AS (
                INSERT INTO channel_reactions (message_id, user_id, emoji)
                SELECT m.id, $3, $4 FROM m

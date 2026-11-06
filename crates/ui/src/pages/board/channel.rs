@@ -10,12 +10,14 @@
 //! doesn't know it, so its render (and the first one in the browser, which
 //! must match) use UTC.
 //!
-//! Files go up as they're attached (the paper clip, or dropped on the box),
-//! each on its own, and the message takes the ones that made it. Pictures
-//! show in the message; other files are links to download.
-//!
-//! Typing `@` suggests who to mention (`mention_suggest`); mentions of the
+//! The box to write in is `channel_composer`, the thread's too. Pictures
+//! show in the message; other files are links to download. Mentions of the
 //! board's people are marked out, and a message mentioning you stands out.
+//!
+//! Threads, as in Slack: any message can be replied to in a thread
+//! (`channel_thread`), a pane beside the channel; under a message with
+//! replies, who replied last and how many. A message with replies that its
+//! author deletes stays, emptied, for its thread.
 //!
 //! Reactions, as in Slack and Discord: hovering a message (tapping it, on a
 //! touch screen) shows a bar with a few emoji to react with in one click and
@@ -28,29 +30,27 @@
 //! there.
 
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, Offset, TimeDelta, Utc};
-use dioxus::{
-    html::{FileData, HasFileData},
-    prelude::*,
-};
+use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
     PaneHeader,
+    channel_composer::{Composer, eval_with},
     channel_dialog::{channel_title, member_name},
     channel_menu::{self, ChannelMenu},
-    mention_suggest::{self, MentionList, Typed},
+    channel_thread::ThreadPane,
     use_board,
 };
 use api::{self, channels::PAGE_SIZE};
 use models::{
-    channel::{Channel, ChannelFile, ChannelKind, ChannelMessage, Reaction},
+    channel::{Channel, ChannelFile, ChannelKind, ChannelMessage, Reaction, ThreadSummary},
     gateway::Topic,
 };
 use crate::{
     Route,
     cache::{Key as CacheKey, use_cache, use_cached},
     components::{
-        Avatar, EmojiPicker, ErrorLine, LoadError, Loading, Mutation, PopoverDialog, capitalized,
+        Avatar, EmojiPicker, ErrorLine, LoadError, Loading, PopoverDialog, capitalized,
         icon::{self, Icon},
         markdown::{Mentionable, to_chat_html},
         popover,
@@ -63,7 +63,7 @@ use crate::{
 
 /// How often an open channel checks for new messages while the gateway
 /// isn't saying, in milliseconds.
-const POLL_MS: u32 = 3_000;
+pub(super) const POLL_MS: u32 = 3_000;
 
 /// Messages from one person at most this far apart run together under one
 /// name.
@@ -83,9 +83,6 @@ const REACTION_CHOICES: &[&str] = &[
 
 /// The reaction picker: one for the channel, for whichever message opened it.
 const REACTION_PICKER: &str = "ch-react";
-
-/// A paper plane: send.
-const SEND: &[&str] = &["M16.5 3.5 3.5 8.5l5.5 2.5 2.5 5.5Z", "M16.5 3.5 9 11"];
 
 /// What scrolls the messages: the list itself on wide screens, the whole
 /// page on phones (see `channel.css`). Each script below starts with it.
@@ -120,16 +117,30 @@ const KEEP_PLACE: &str = scroller_js!(
     });"
 );
 
-/// Grows the message box with what's in it, for browsers without CSS's
-/// `field-sizing: content`.
-const GROW_INPUT: &str = "const el = document.getElementById('ch-input');
-if (el && !CSS.supports('field-sizing', 'content')) {
-    el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight + 2, 200) + 'px';
-}";
+/// Focuses the edit box whose id is sent, in view, with the cursor at the
+/// end.
+const FOCUS_EDIT: &str = "const id = await dioxus.recv();
+requestAnimationFrame(() => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    el.scrollIntoView({ block: 'nearest' });
+});";
 
 #[component]
 pub fn TextChannel(id: Uuid, channel: Uuid) -> Element {
+    rsx! { ChannelPage { id, channel, thread: None } }
+}
+
+/// A text channel with `thread` open beside it.
+#[component]
+pub fn ChannelThread(id: Uuid, channel: Uuid, thread: Uuid) -> Element {
+    rsx! { ChannelPage { id, channel, thread: Some(thread) } }
+}
+
+#[component]
+fn ChannelPage(id: Uuid, channel: Uuid, thread: Option<Uuid>) -> Element {
     let ctx = use_board();
     // A channel seen before shows at once, from the cache (its latest
     // page), and `ChannelView` fetches it again.
@@ -156,7 +167,7 @@ pub fn TextChannel(id: Uuid, channel: Uuid) -> Element {
     match &loaded.result {
         // Keyed, so moving to another channel starts fresh.
         Some(Ok((me, messages))) => keyed(rsx! {
-            ChannelView { key: "{channel}", channel: found, me: *me, newest_first: messages.clone(), stale }
+            ChannelView { key: "{channel}", channel: found, me: *me, newest_first: messages.clone(), stale, thread }
         }),
         Some(Err(err)) => rsx! {
             ChannelHead { channel: found.clone() }
@@ -171,26 +182,131 @@ pub fn TextChannel(id: Uuid, channel: Uuid) -> Element {
     }
 }
 
-/// A file attached to the message being written: going up (`file` and
-/// `error` both `None`), up, or refused.
-#[derive(Clone, PartialEq)]
-struct Attached {
-    /// Tells it apart from the others while it goes up.
-    key: u64,
-    name: String,
-    file: Option<ChannelFile>,
-    error: Option<String>,
+/// The messages one list shows (the channel's, or a thread's) and what can
+/// be done to them, each change showing at once and put back if the server
+/// says no. `Copy`, for rows and closures to hold.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct MessageList {
+    /// Oldest first, as shown.
+    pub list: Signal<Vec<ChannelMessage>>,
+    /// Deleted here, so a fetch that set off before can't bring one back.
+    pub gone: Signal<Vec<Uuid>>,
+    /// The message of yours being edited in place.
+    pub editing: Signal<Option<Uuid>>,
+    /// Where what went wrong shows.
+    pub error: Signal<Option<String>>,
+    pub board: Uuid,
+    pub channel: Uuid,
+    pub me: Uuid,
 }
 
-impl Attached {
-    fn uploading(&self) -> bool {
-        self.file.is_none() && self.error.is_none()
+impl MessageList {
+    /// Puts `message` at the end, unless a fetch brought it in already.
+    pub fn add(self, message: ChannelMessage) {
+        let mut list = self.list;
+        if !list.peek().iter().any(|seen| seen.id == message.id) {
+            list.write().push(message);
+        }
+    }
+
+    fn update(self, message: Uuid, change: impl FnOnce(&mut ChannelMessage)) {
+        let mut list = self.list;
+        if let Some(found) = list.write().iter_mut().find(|seen| seen.id == message) {
+            change(found);
+        }
+    }
+
+    fn failed(self, err: String) {
+        let mut error = self.error;
+        error.set(Some(capitalized(&err)));
+    }
+
+    /// Adds your `emoji` to `message` (`on`), or takes it back.
+    pub fn react(self, message: Uuid, emoji: String, on: bool) {
+        let me = self.me;
+        if on {
+            let room = self.list.peek().iter().find(|seen| seen.id == message).map(|seen| seen.check_reaction(&emoji));
+            if let Some(Err(err)) = room {
+                return self.failed(err);
+            }
+        }
+        self.update(message, |found| found.set_reaction(&emoji, me, on));
+        spawn(async move {
+            let (board, channel) = (self.board, self.channel);
+            let done = if on {
+                api::channels::add_channel_reaction(board, channel, message, emoji.clone()).await
+            } else {
+                api::channels::remove_channel_reaction(board, channel, message, emoji.clone()).await
+            };
+            if let Err(err) = done {
+                self.update(message, |found| found.set_reaction(&emoji, me, !on));
+                self.failed(error_text(&err));
+            }
+        });
+    }
+
+    /// Whether you gave `emoji` to `message`.
+    pub fn reacted(self, message: Uuid, emoji: &str) -> bool {
+        self.list.peek().iter().find(|seen| seen.id == message).is_some_and(|seen| reacted(seen, emoji, self.me))
+    }
+
+    /// Makes `body` the text of `message`, one of yours.
+    pub fn save_edit(self, message: Uuid, body: String) {
+        let mut editing = self.editing;
+        editing.set(None);
+        let before = self.list.peek().iter().find(|seen| seen.id == message).cloned();
+        let Some(before) = before.filter(|before| before.body != body) else {
+            return;
+        };
+        if let Err(err) = ChannelMessage::validate(&body, before.files.len()) {
+            return self.failed(err);
+        }
+        self.update(message, |found| {
+            found.body = body.clone();
+            found.edited_at = Some(Utc::now());
+        });
+        spawn(async move {
+            if let Err(err) = api::channels::edit_channel_message(self.board, self.channel, message, body).await {
+                self.update(message, |found| *found = before);
+                self.failed(error_text(&err));
+            }
+        });
+    }
+
+    /// Edits your last message here, if there is one.
+    pub fn edit_last(self) {
+        let me = self.me;
+        let last = self.list.peek().iter().rev().find(|seen| seen.author.id == me && !seen.deleted).map(|seen| seen.id);
+        if last.is_some() {
+            let mut editing = self.editing;
+            editing.set(last);
+        }
+    }
+
+    /// `message` was deleted: gone, or with replies, left in its place
+    /// emptied, as the server does.
+    pub fn deleted(self, message: Uuid) {
+        let (mut list, mut gone) = (self.list, self.gone);
+        let keeps = list.peek().iter().any(|seen| seen.id == message && seen.thread.is_some());
+        if keeps {
+            self.update(message, |found| {
+                found.body.clear();
+                found.files.clear();
+                found.reactions.clear();
+                found.edited_at = None;
+                found.deleted = true;
+            });
+        } else {
+            gone.write().push(message);
+            list.write().retain(|seen| seen.id != message);
+        }
     }
 }
 
-/// `stale`: shown from the cache, so fetched again at once.
+/// `stale`: shown from the cache, so fetched again at once. `thread`: one
+/// to open beside it from the start (a link to it).
 #[component]
-fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, stale: bool) -> Element {
+fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, stale: bool, thread: Option<Uuid>) -> Element {
     let ctx = use_board();
     let (board, id) = (channel.board_id, channel.id);
     let offset = use_local_offset();
@@ -198,28 +314,21 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
     let mut messages = use_signal(|| newest_first.iter().rev().cloned().collect::<Vec<_>>());
     let mut has_older = use_signal(|| newest_first.len() as i64 == PAGE_SIZE);
     let mut loading_older = use_signal(|| false);
-    let mut draft = use_signal(String::new);
-    let mut attached = use_signal(Vec::<Attached>::new);
-    let mut next_key = use_signal(|| 0u64);
-    let sending = use_signal(|| false);
-    let mut refocus = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    // Before the wasm loads, a submit would reload the page.
-    let mut hydrated = use_signal(|| false);
-    use_effect(move || hydrated.set(true));
-
-    // Messages deleted here, so a check for new ones that set off before
-    // the delete can't bring one back.
-    let mut gone = use_signal(Vec::<Uuid>::new);
-    // The message the reaction picker is open for.
-    let mut picking = use_signal(|| None::<Uuid>);
+    let gone = use_signal(Vec::<Uuid>::new);
+    let editing = use_signal(|| None::<Uuid>);
+    let list = MessageList { list: messages, gone, editing, error, board, channel: id, me };
+    // The message the reaction picker is open for, and the list it's in.
+    let mut picking = use_signal(|| None::<(Uuid, MessageList)>);
     // The message last tapped, whose bar a touch screen shows.
     let mut active = use_signal(|| None::<Uuid>);
-    // The message of yours being edited in place.
-    let mut editing = use_signal(|| None::<Uuid>);
-    // The @name being typed, and which suggestion is picked.
-    let mut typed = use_signal(|| None::<Typed>);
-    let mut chosen = use_signal(|| 0usize);
+    // The thread open beside the channel; a link to another opens that.
+    let mut open_thread = use_signal(|| thread);
+    use_effect(use_reactive!(|thread| {
+        if thread.is_some() {
+            open_thread.set(thread);
+        }
+    }));
 
     // Down to the newest message on open and when you send one; someone
     // else's only if you're already at the end. Older ones added above keep
@@ -240,18 +349,6 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
     use_effect(move || {
         let _ = oldest();
         document::eval(KEEP_PLACE);
-    });
-
-    use_effect(move || {
-        let _ = draft.read();
-        document::eval(GROW_INPUT);
-    });
-    // Sending disables the box, which drops focus; give it back.
-    use_effect(move || {
-        if !sending() && *refocus.peek() {
-            refocus.set(false);
-            document::eval("requestAnimationFrame(() => document.getElementById('ch-input')?.focus())");
-        }
     });
 
     // Shown from the cache: straight away, then when the gateway says.
@@ -314,162 +411,24 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
         });
     };
 
-    let composing = Mutation { busy: sending, error };
-
-    // Each file goes up as it's attached; sending waits for them.
-    let mut attach = move |files: Vec<FileData>| {
-        for file in files {
-            let name = file.name();
-            let key = *next_key.peek();
-            next_key.set(key + 1);
-            let kept = attached.peek().iter().filter(|seen| seen.error.is_none()).count();
-            if kept >= ChannelMessage::MAX_FILES {
-                composing.fail(format!("A message can carry at most {} files", ChannelMessage::MAX_FILES));
-                break;
-            }
-            if file.size() > ChannelFile::MAX_BYTES as u64 {
-                let mb = ChannelFile::MAX_BYTES / (1024 * 1024);
-                attached.write().push(Attached { key, name, file: None, error: Some(format!("Too big: files can be up to {mb} MB")) });
-                continue;
-            }
-            attached.write().push(Attached { key, name: name.clone(), file: None, error: None });
-            spawn(async move {
-                let result = api::channels::upload_channel_file(board, id, name, file.into()).await;
-                let mut list = attached.write();
-                match (list.iter_mut().find(|seen| seen.key == key), result) {
-                    (Some(entry), Ok(file)) => entry.file = Some(file),
-                    (Some(entry), Err(err)) => entry.error = Some(capitalized(&error_text(&err))),
-                    // Taken off while it went up: take it back.
-                    (None, Ok(file)) => {
-                        spawn(async move {
-                            let _ = api::channels::discard_channel_file(board, id, file.id).await;
-                        });
-                    }
-                    (None, Err(_)) => {}
-                }
-            });
-        }
-    };
-    let remove = move |key: u64| {
-        let gone = {
-            let mut list = attached.write();
-            list.iter().position(|seen| seen.key == key).map(|at| list.remove(at))
-        };
-        if let Some(file) = gone.and_then(|gone| gone.file) {
-            spawn(async move {
-                let _ = api::channels::discard_channel_file(board, id, file.id).await;
-            });
-        }
-    };
-
-    let mut send = move || {
-        let body = draft.read().trim().to_owned();
-        let files: Vec<Uuid> = attached.read().iter().filter_map(|seen| seen.file.as_ref().map(|file| file.id)).collect();
-        if (body.is_empty() && files.is_empty()) || sending() {
-            return;
-        }
-        if attached.read().iter().any(Attached::uploading) {
-            composing.fail("Wait for the files to finish uploading".to_owned());
-            return;
-        }
-        if let Err(err) = ChannelMessage::validate(&body, files.len()) {
-            composing.fail(capitalized(&err));
-            return;
-        }
-        refocus.set(true);
-        let call = async move {
-            if files.is_empty() {
-                api::channels::send_channel_message(board, id, body).await
-            } else {
-                api::channels::send_channel_message_with_files(board, id, body, files).await
-            }
-        };
-        composing.run(call, move |message| {
-            crate::haptics::play(crate::haptics::Haptic::Light);
-            // A check for new ones may have brought it in already.
-            if !messages.peek().iter().any(|seen| seen.id == message.id) {
-                messages.write().push(message);
-            }
-            draft.set(String::new());
-            attached.set(Vec::new());
-        });
-    };
-
-    // Shown straight away; put back if the server says no.
-    let mut set_reaction = move |message: Uuid, emoji: &str, on: bool| {
-        if let Some(found) = messages.write().iter_mut().find(|seen| seen.id == message) {
-            found.set_reaction(emoji, me, on);
-        }
-    };
-    let mut react = move |(message, emoji, on): (Uuid, String, bool)| {
-        if on {
-            let room = messages.peek().iter().find(|seen| seen.id == message).map(|seen| seen.check_reaction(&emoji));
-            if let Some(Err(err)) = room {
-                error.set(Some(capitalized(&err)));
-                return;
-            }
-        }
-        set_reaction(message, &emoji, on);
-        spawn(async move {
-            let done = if on {
-                api::channels::add_channel_reaction(board, id, message, emoji.clone()).await
-            } else {
-                api::channels::remove_channel_reaction(board, id, message, emoji.clone()).await
-            };
-            if let Err(err) = done {
-                set_reaction(message, &emoji, !on);
-                error.set(Some(capitalized(&error_text(&err))));
-            }
-        });
-    };
     // The picker adds one you haven't given and takes back one you have,
     // as clicking it under the message would.
     let picked = move |emoji: Option<String>| {
         popover::hide(REACTION_PICKER);
-        let (Some(emoji), Some(message)) = (emoji, picking.take()) else {
+        let (Some(emoji), Some((message, list))) = (emoji, picking.take()) else {
             return;
         };
-        let mine = messages.peek().iter().find(|seen| seen.id == message).is_some_and(|seen| reacted(seen, &emoji, me));
-        react((message, emoji, !mine));
+        let mine = list.reacted(message, &emoji);
+        list.react(message, emoji, !mine);
     };
-
-    // An edit shows at once; put back if the server says no.
-    let save_edit = move |(message, body): (Uuid, String)| {
-        editing.set(None);
-        let before = messages.peek().iter().find(|seen| seen.id == message).cloned();
-        let Some(before) = before.filter(|before| before.body != body) else {
-            return;
-        };
-        if let Err(err) = ChannelMessage::validate(&body, before.files.len()) {
-            error.set(Some(capitalized(&err)));
-            return;
-        }
-        if let Some(found) = messages.write().iter_mut().find(|seen| seen.id == message) {
-            found.body = body.clone();
-            found.edited_at = Some(Utc::now());
-        }
-        spawn(async move {
-            if let Err(err) = api::channels::edit_channel_message(board, id, message, body).await {
-                if let Some(found) = messages.write().iter_mut().find(|seen| seen.id == message) {
-                    *found = before;
-                }
-                error.set(Some(capitalized(&error_text(&err))));
-            }
-        });
-    };
-    // Up in an empty box edits your last message, as in Slack and Discord.
-    let mut edit_last = move || {
-        let last = messages.peek().iter().rev().find(|seen| seen.author.id == me).map(|seen| seen.id);
-        if last.is_some() {
-            editing.set(last);
+    // Closing a thread opened by its link goes back to the channel's.
+    let route = use_route::<Route>();
+    let close_thread = move |_| {
+        open_thread.set(None);
+        if matches!(route, Route::ChannelThread { .. }) {
+            navigator().replace(Route::TextChannel { id: board, channel: id });
         }
     };
-
-    let deleted = move |message: Uuid| {
-        gone.write().push(message);
-        messages.write().retain(|seen| seen.id != message);
-    };
-    let failed = move |err: String| error.set(Some(err));
 
     let offset = offset();
     let today = Utc::now().with_timezone(&offset).date_naive();
@@ -479,197 +438,73 @@ fn ChannelView(channel: Channel, me: Uuid, newest_first: Vec<ChannelMessage>, st
     } else {
         format!("#{}", channel.name)
     };
-    // Who can be mentioned: the channel's people (everyone on the board,
-    // for a channel the whole board sees).
-    let people: Vec<_> = ctx
-        .board
-        .read()
-        .members
-        .iter()
-        .filter(|member| channel.members.as_ref().is_none_or(|members| members.contains(&member.id)))
-        .cloned()
-        .collect();
-    let suggested = typed().map(|at| mention_suggest::candidates(&people, &at.query, me)).unwrap_or_default();
-    let picked_now = chosen().min(suggested.len().saturating_sub(1));
-    let mut mention = {
-        let suggested = suggested.clone();
-        move |i: usize| {
-            let (Some(at), Some(person)) = (typed.take(), suggested.get(i)) else {
-                return;
-            };
-            let Some(username) = person.username.as_deref() else {
-                return;
-            };
-            let (text, caret) = mention_suggest::complete(&draft.peek(), &at, username);
-            draft.set(text);
-            mention_suggest::put_caret(caret);
-        }
-    };
-
     let shown = messages.read();
-    let list = attached.read().clone();
-    let uploading = list.iter().any(Attached::uploading);
-    let empty = draft.read().trim().is_empty() && !list.iter().any(|seen| seen.file.is_some());
 
     rsx! {
         ChannelHead { channel: channel.clone() }
-        div { class: "ch",
-            div { class: "ch-messages", role: "log", "aria-label": "Messages in {name}",
-                div { class: "ch-list",
-                    if has_older() {
-                        button {
-                            class: "button button-ghost button-small ch-older",
-                            r#type: "button",
-                            disabled: loading_older(),
-                            onclick: load_older,
-                            if loading_older() { "Loading…" } else { "Show earlier messages" }
-                        }
-                    } else {
-                        div { class: "ch-start",
-                            span { class: "ch-start-icon", Icon { paths: icon::HASH, size: 32 } }
-                            h2 { "Welcome to {name}" }
-                            p {
-                                if shown.is_empty() {
-                                    "This is the start of the channel. Say something to get it going."
-                                } else {
-                                    "This is the start of the channel."
+        div { class: if open_thread().is_some() { "ch-wrap ch-wrap-thread" } else { "ch-wrap" },
+            div { class: "ch",
+                div { class: "ch-messages", role: "log", "aria-label": "Messages in {name}",
+                    div { class: "ch-list",
+                        if has_older() {
+                            button {
+                                class: "button button-ghost button-small ch-older",
+                                r#type: "button",
+                                disabled: loading_older(),
+                                onclick: load_older,
+                                if loading_older() { "Loading…" } else { "Show earlier messages" }
+                            }
+                        } else {
+                            div { class: "ch-start",
+                                span { class: "ch-start-icon", Icon { paths: icon::HASH, size: 32 } }
+                                h2 { "Welcome to {name}" }
+                                p {
+                                    if shown.is_empty() {
+                                        "This is the start of the channel. Say something to get it going."
+                                    } else {
+                                        "This is the start of the channel."
+                                    }
                                 }
                             }
                         }
-                    }
-                    for (i, message) in shown.iter().enumerate() {
-                        MessageRow {
-                            key: "{message.id}",
-                            message: message.clone(),
-                            head: starts_run(i.checked_sub(1).map(|prev| &shown[prev]), message, offset),
-                            day: starts_day(i.checked_sub(1).map(|prev| &shown[prev]), message, offset)
-                                .then(|| day_label(message.created_at.with_timezone(&offset).date_naive(), today)),
-                            me,
-                            offset,
-                            active: active() == Some(message.id),
-                            ondelete: deleted,
-                            onerror: failed,
-                            onreact: react,
-                            onpick: move |message| picking.set(Some(message)),
-                            onselect: move |message| active.set(Some(message)),
-                            editing: editing() == Some(message.id),
-                            onedit: move |message| editing.set(message),
-                            onsave: save_edit,
+                        for (i, message) in shown.iter().enumerate() {
+                            MessageRow {
+                                key: "{message.id}",
+                                message: message.clone(),
+                                head: starts_run(i.checked_sub(1).map(|prev| &shown[prev]), message, offset),
+                                day: starts_day(i.checked_sub(1).map(|prev| &shown[prev]), message, offset)
+                                    .then(|| day_label(message.created_at.with_timezone(&offset).date_naive(), today)),
+                                offset,
+                                list,
+                                active: active() == Some(message.id),
+                                onpick: move |message| picking.set(Some((message, list))),
+                                onselect: move |message| active.set(Some(message)),
+                                onthread: move |message| open_thread.set(Some(message)),
+                                thread_open: open_thread() == Some(message.id),
+                            }
                         }
                     }
+                }
+                Composer {
+                    channel: channel.clone(),
+                    me,
+                    thread: None,
+                    input: "ch-input",
+                    placeholder: "Message {name}",
+                    error,
+                    onsent: move |message| list.add(message),
+                    onup: move |_| list.edit_last(),
                 }
             }
-
-            form {
-                class: "ch-composer",
-                onsubmit: move |evt: FormEvent| {
-                    evt.prevent_default();
-                    send();
-                },
-                // Files dropped anywhere on the box are attached.
-                ondragover: move |evt: DragEvent| evt.prevent_default(),
-                ondrop: move |evt: DragEvent| {
-                    let files = evt.files();
-                    if !files.is_empty() {
-                        evt.prevent_default();
-                        attach(files);
-                    }
-                },
-                ErrorLine { error: error(), class: "form-error ch-error" }
-                if !suggested.is_empty() {
-                    MentionList {
-                        people: suggested.clone(),
-                        picked: picked_now,
-                        onpick: {
-                            let mut mention = mention.clone();
-                            move |i| mention(i)
-                        },
-                    }
-                }
-                if !list.is_empty() {
-                    ul { class: "ch-attached", "aria-label": "Attached files",
-                        for item in list {
-                            AttachedChip { key: "{item.key}", item: item.clone(), onremove: remove }
-                        }
-                    }
-                }
-                div { class: "ch-box",
-                    button {
-                        class: "ch-attach",
-                        r#type: "button",
-                        title: "Attach files",
-                        "aria-label": "Attach files",
-                        disabled: sending() || !hydrated(),
-                        onclick: move |_| {
-                            document::eval("document.getElementById('ch-file')?.click()");
-                        },
-                        Icon { paths: icon::PAPERCLIP, size: 18 }
-                    }
-                    input {
-                        id: "ch-file",
-                        r#type: "file",
-                        multiple: true,
-                        hidden: true,
-                        tabindex: "-1",
-                        onchange: move |evt: FormEvent| {
-                            attach(evt.files());
-                            // So picking the same file again still counts.
-                            document::eval("const el = document.getElementById('ch-file'); if (el) el.value = '';");
-                        },
-                    }
-                    textarea {
-                        id: "ch-input",
-                        class: "ch-input",
-                        rows: "1",
-                        placeholder: "Message {name}",
-                        disabled: sending(),
-                        maxlength: "{ChannelMessage::MAX_BODY}",
-                        "aria-label": "Message {name}",
-                        value: "{draft}",
-                        oninput: move |evt| {
-                            draft.set(evt.value());
-                            spawn(async move {
-                                let caret = document::eval(mention_suggest::CARET).join::<i64>().await.unwrap_or(-1);
-                                let found = mention_suggest::typed(&draft.peek(), caret);
-                                if *typed.peek() != found {
-                                    typed.set(found);
-                                    chosen.set(0);
-                                }
-                            });
-                        },
-                        onblur: move |_| typed.set(None),
-                        onkeydown: move |evt: KeyboardEvent| {
-                            let choosing = !suggested.is_empty();
-                            let plain = !evt.modifiers().contains(Modifiers::SHIFT) && !evt.is_composing();
-                            if choosing && evt.key() == Key::ArrowDown {
-                                evt.prevent_default();
-                                chosen.set((picked_now + 1) % suggested.len());
-                            } else if choosing && evt.key() == Key::ArrowUp {
-                                evt.prevent_default();
-                                chosen.set((picked_now + suggested.len() - 1) % suggested.len());
-                            } else if choosing && plain && (evt.key() == Key::Enter || evt.key() == Key::Tab) {
-                                evt.prevent_default();
-                                mention(picked_now);
-                            } else if choosing && evt.key() == Key::Escape {
-                                evt.prevent_default();
-                                typed.set(None);
-                            } else if evt.key() == Key::Enter && plain {
-                                evt.prevent_default();
-                                send();
-                            } else if evt.key() == Key::ArrowUp && draft.read().is_empty() && attached.read().is_empty() {
-                                evt.prevent_default();
-                                edit_last();
-                            }
-                        },
-                    }
-                    button {
-                        class: "ch-send",
-                        r#type: "submit",
-                        title: "Send",
-                        "aria-label": "Send",
-                        disabled: sending() || empty || uploading || !hydrated(),
-                        Icon { paths: SEND, size: 18 }
-                    }
+            if let Some(root) = open_thread() {
+                ThreadPane {
+                    key: "{root}",
+                    channel: channel.clone(),
+                    me,
+                    root,
+                    offset,
+                    onpick: move |pick| picking.set(Some(pick)),
+                    onclose: close_thread,
                 }
             }
             PopoverDialog { id: REACTION_PICKER, class: "space-dialog", title: "Add a reaction",
@@ -701,30 +536,26 @@ fn reacted(message: &ChannelMessage, emoji: &str, user: Uuid) -> bool {
     message.reactions.iter().any(|reaction| reaction.emoji == emoji && reaction.users.contains(&user))
 }
 
-/// One message, with a line above it when it's the first of a day. The
-/// first of a run (`head`) shows who wrote it; the rest are compact. Its bar
-/// (reactions, and delete for your own) shows on hover, or while it's
-/// `active` on a touch screen, where tapping it is `onselect`. `onreact`
-/// hears an emoji to add (`true`) or take back; `onpick`, that the picker
-/// was opened for it. While `editing`, your own shows a box in place of its
-/// text: `onsave` hears the new text, `onedit` starts (`Some`) and stops
-/// editing.
+/// One message in `list`, with a line above it when it's the first of a
+/// day. The first of a run (`head`) shows who wrote it; the rest are
+/// compact. Its bar (reactions, replying in a thread, and edit and delete
+/// for your own) shows on hover, or while it's `active` on a touch screen,
+/// where tapping it is `onselect`. `onpick` hears that the reaction picker
+/// was opened for it. With `onthread`, it can be replied to in a thread,
+/// and its replies, if it has any, show under it (`thread_open` while
+/// they're open beside the channel); a thread's own rows have none.
 #[component]
-fn MessageRow(
+pub(super) fn MessageRow(
     message: ChannelMessage,
     head: bool,
     day: Option<String>,
-    me: Uuid,
     offset: FixedOffset,
+    list: MessageList,
     active: bool,
-    ondelete: EventHandler<Uuid>,
-    onerror: EventHandler<String>,
-    onreact: EventHandler<(Uuid, String, bool)>,
     onpick: EventHandler<Uuid>,
     onselect: EventHandler<Uuid>,
-    editing: bool,
-    onedit: EventHandler<Option<Uuid>>,
-    onsave: EventHandler<(Uuid, String)>,
+    onthread: Option<EventHandler<Uuid>>,
+    #[props(default)] thread_open: bool,
 ) -> Element {
     let ctx = use_board();
     let mut deleting = use_signal(|| false);
@@ -734,22 +565,25 @@ fn MessageRow(
     let stamp = message.created_at.to_rfc3339();
     let author = message.author.clone();
     let name = author.display_name().to_owned();
-    let mine = author.id == me;
+    let me = list.me;
+    let mine = author.id == me && !message.deleted;
+    let editing = list.editing.read().is_some_and(|editing| editing == message.id);
     let edited = message.edited_at.map(|at| at.with_timezone(&offset).format("%A, %B %-d, %Y at %H:%M").to_string());
-    let (board, channel, id) = (ctx.id(), message.channel_id, message.id);
+    let (board, channel, id) = (list.board, list.channel, message.id);
 
     let delete = move |_| {
         deleting.set(true);
         spawn(async move {
             match api::channels::delete_channel_message(board, channel, id).await {
-                Ok(()) => ondelete.call(id),
+                Ok(()) => list.deleted(id),
                 Err(err) => {
-                    onerror.call(error_text(&err));
+                    list.failed(error_text(&err));
                     deleting.set(false);
                 }
             }
         });
     };
+    let mut editing_signal = list.editing;
 
     // Usernames on the board, for its mentions; one of yours lights it up.
     let names: Vec<String> = ctx.board.read().members.iter().filter_map(|member| member.username.clone()).collect();
@@ -765,18 +599,23 @@ fn MessageRow(
         }
     }
     let content = rsx! {
-        if !message.body.is_empty() {
-            if editing {
-                EditBox { body: message.body.clone(), oncancel: move |_| onedit.call(None), onsave: move |body| onsave.call((id, body)) }
-            } else {
-                div { class: "ch-msg-body markdown", dangerous_inner_html: body_html(&message.body, edited.as_deref(), people) }
+        if message.deleted {
+            p { class: "ch-msg-deleted", "This message was deleted." }
+        } else if editing {
+            EditBox {
+                id,
+                body: message.body.clone(),
+                oncancel: move |_| editing_signal.set(None),
+                onsave: move |body| list.save_edit(id, body),
             }
+        } else if !message.body.is_empty() {
+            div { class: "ch-msg-body markdown", dangerous_inner_html: body_html(&message.body, edited.as_deref(), people) }
         }
         MessageFiles { files: message.files.clone() }
         if !message.reactions.is_empty() {
             div { class: "ch-reactions",
                 for reaction in message.reactions.clone() {
-                    ReactionChip { key: "{reaction.emoji}", reaction, me, message: id, onreact }
+                    ReactionChip { key: "{reaction.emoji}", reaction, me, message: id, list }
                 }
                 button {
                     class: "ch-reaction ch-reaction-add",
@@ -788,6 +627,9 @@ fn MessageRow(
                     Icon { paths: icon::SMILE, size: 16 }
                 }
             }
+        }
+        if let (Some(summary), Some(onthread)) = (message.thread.clone(), onthread) {
+            ThreadLink { summary, offset, open: thread_open, onclick: move |_| onthread.call(id) }
         }
     };
 
@@ -814,51 +656,98 @@ fn MessageRow(
                 time { class: "ch-msg-gutter", datetime: "{stamp}", title: "{full}", "{time}" }
                 div { class: "ch-msg-main", {content} }
             }
-            div { class: "ch-msg-tools", role: "toolbar", "aria-label": "Message actions",
-                for emoji in QUICK_REACTIONS {
-                    button {
-                        key: "{emoji}",
-                        class: "ch-tool ch-tool-emoji",
-                        r#type: "button",
-                        title: "React with {emoji}",
-                        "aria-label": "React with {emoji}",
-                        "aria-pressed": reacted(&message, emoji, me),
-                        onclick: {
-                            let on = !reacted(&message, emoji, me);
-                            move |_| onreact.call((id, (*emoji).to_owned(), on))
-                        },
-                        "{emoji}"
+            if !message.deleted || onthread.is_some() {
+                div { class: "ch-msg-tools", role: "toolbar", "aria-label": "Message actions",
+                    if !message.deleted {
+                        for emoji in QUICK_REACTIONS {
+                            button {
+                                key: "{emoji}",
+                                class: "ch-tool ch-tool-emoji",
+                                r#type: "button",
+                                title: "React with {emoji}",
+                                "aria-label": "React with {emoji}",
+                                "aria-pressed": reacted(&message, emoji, me),
+                                onclick: {
+                                    let on = !reacted(&message, emoji, me);
+                                    move |_| list.react(id, (*emoji).to_owned(), on)
+                                },
+                                "{emoji}"
+                            }
+                        }
+                        button {
+                            class: "ch-tool",
+                            r#type: "button",
+                            title: "Add a reaction",
+                            "aria-label": "Add a reaction",
+                            "popovertarget": REACTION_PICKER,
+                            onclick: move |_| onpick.call(id),
+                            Icon { paths: icon::SMILE, size: 18 }
+                        }
                     }
-                }
-                button {
-                    class: "ch-tool",
-                    r#type: "button",
-                    title: "Add a reaction",
-                    "aria-label": "Add a reaction",
-                    "popovertarget": REACTION_PICKER,
-                    onclick: move |_| onpick.call(id),
-                    Icon { paths: icon::SMILE, size: 18 }
-                }
-                if mine {
-                    button {
-                        class: "ch-tool",
-                        r#type: "button",
-                        title: "Edit message",
-                        "aria-label": "Edit message",
-                        onclick: move |_| onedit.call(Some(id)),
-                        Icon { paths: icon::PENCIL, size: 16 }
+                    if let Some(onthread) = onthread {
+                        button {
+                            class: "ch-tool",
+                            r#type: "button",
+                            title: "Reply in thread",
+                            "aria-label": "Reply in thread",
+                            onclick: move |_| onthread.call(id),
+                            Icon { paths: icon::CHAT, size: 16 }
+                        }
                     }
-                    button {
-                        class: "ch-tool ch-tool-delete",
-                        r#type: "button",
-                        title: "Delete message",
-                        "aria-label": "Delete message",
-                        disabled: deleting(),
-                        onclick: delete,
-                        Icon { paths: icon::TRASH, size: 16 }
+                    if mine {
+                        button {
+                            class: "ch-tool",
+                            r#type: "button",
+                            title: "Edit message",
+                            "aria-label": "Edit message",
+                            onclick: move |_| editing_signal.set(Some(id)),
+                            Icon { paths: icon::PENCIL, size: 16 }
+                        }
+                        button {
+                            class: "ch-tool ch-tool-delete",
+                            r#type: "button",
+                            title: "Delete message",
+                            "aria-label": "Delete message",
+                            disabled: deleting(),
+                            onclick: delete,
+                            Icon { paths: icon::TRASH, size: 16 }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/// Under a message with replies: who replied last, how many, and when the
+/// last came; opens the thread beside the channel.
+#[component]
+fn ThreadLink(summary: ThreadSummary, offset: FixedOffset, open: bool, onclick: EventHandler<()>) -> Element {
+    let count = if summary.count == 1 { "1 reply".to_owned() } else { format!("{} replies", summary.count) };
+    let at = summary.last_at.with_timezone(&offset);
+    let last = at.format("%A, %B %-d, %Y at %H:%M").to_string();
+    let today = Utc::now().with_timezone(&offset).date_naive();
+    let day = match day_label(at.date_naive(), today) {
+        named if named == "Today" || named == "Yesterday" => named.to_lowercase(),
+        date => format!("on {date}"),
+    };
+    let when = format!("{day} at {}", at.format("%H:%M"));
+    rsx! {
+        button {
+            class: if open { "ch-thread-link ch-thread-link-on" } else { "ch-thread-link" },
+            r#type: "button",
+            "aria-expanded": open,
+            onclick: move |evt| {
+                evt.stop_propagation();
+                onclick.call(());
+            },
+            span { class: "ch-thread-faces",
+                for person in summary.people.clone() {
+                    Avatar { key: "{person.id}", user_id: person.id, url: person.avatar_url.clone(), size: 20 }
+                }
+            }
+            span { class: "ch-thread-count", "{count}" }
+            span { class: "ch-thread-last", title: "{last}", "Last reply {when}" }
         }
     }
 }
@@ -867,25 +756,20 @@ fn MessageRow(
 /// saves (`onsave`, the trimmed text), Shift+Enter starts a new line, Esc
 /// cancels.
 #[component]
-fn EditBox(body: String, oncancel: EventHandler<()>, onsave: EventHandler<String>) -> Element {
+fn EditBox(id: Uuid, body: String, oncancel: EventHandler<()>, onsave: EventHandler<String>) -> Element {
     let mut text = use_signal(|| body.clone());
     let save = move || onsave.call(text.peek().trim().to_owned());
-    use_effect(|| {
-        // In view, focused, with the cursor at the end.
-        document::eval(
-            "requestAnimationFrame(() => {
-                const el = document.getElementById('ch-edit');
-                if (!el) return;
-                el.focus();
-                el.setSelectionRange(el.value.length, el.value.length);
-                el.scrollIntoView({ block: 'nearest' });
-            })",
-        );
+    // Its own id: the same message can be edited in the channel and its
+    // thread at once.
+    let input = format!("ch-edit-{id}");
+    use_effect({
+        let input = input.clone();
+        move || eval_with(FOCUS_EDIT, &input)
     });
     rsx! {
         div { class: "ch-edit",
             textarea {
-                id: "ch-edit",
+                id: "{input}",
                 class: "ch-input ch-edit-input",
                 rows: "1",
                 maxlength: "{ChannelMessage::MAX_BODY}",
@@ -915,7 +799,7 @@ fn EditBox(body: String, oncancel: EventHandler<()>, onsave: EventHandler<String
 /// One emoji under a message: how many gave it, who (on hover), and whether
 /// you did; clicking it adds yours or takes it back.
 #[component]
-fn ReactionChip(reaction: Reaction, me: Uuid, message: Uuid, onreact: EventHandler<(Uuid, String, bool)>) -> Element {
+fn ReactionChip(reaction: Reaction, me: Uuid, message: Uuid, list: MessageList) -> Element {
     let ctx = use_board();
     let mine = reaction.users.contains(&me);
     let who = reaction.who(Some(me), |id| member_name(ctx, id));
@@ -928,7 +812,7 @@ fn ReactionChip(reaction: Reaction, me: Uuid, message: Uuid, onreact: EventHandl
             title: "{who} reacted with {emoji}",
             "aria-label": "{emoji}, {count}: {who}",
             "aria-pressed": mine,
-            onclick: move |_| onreact.call((message, emoji.clone(), !mine)),
+            onclick: move |_| list.react(message, emoji.clone(), !mine),
             span { class: "ch-reaction-emoji", "{reaction.emoji}" }
             span { class: "ch-reaction-count", "{count}" }
         }
@@ -990,43 +874,6 @@ fn image_box(width: Option<i32>, height: Option<i32>) -> String {
     format!("width: {shown}px; aspect-ratio: {width} / {height};")
 }
 
-/// A file attached to the message being written, above the box: its name,
-/// whether it's still going up (or why it couldn't), and × to take it off.
-#[component]
-fn AttachedChip(item: Attached, onremove: EventHandler<u64>) -> Element {
-    let state = match (&item.file, &item.error) {
-        (_, Some(err)) => err.clone(),
-        (Some(file), None) => file.size_label(),
-        (None, None) => "Uploading…".to_owned(),
-    };
-    let class = match (&item.file, &item.error) {
-        (_, Some(_)) => "ch-chip ch-chip-failed",
-        (None, None) => "ch-chip ch-chip-busy",
-        _ => "ch-chip",
-    };
-    let key = item.key;
-    rsx! {
-        li { class,
-            match &item.file {
-                Some(file) if file.is_image => rsx! { img { class: "ch-chip-thumb", src: file.url(), alt: "" } },
-                _ => rsx! { span { class: "ch-chip-icon", Icon { paths: icon::FILE, size: 18 } } },
-            }
-            span { class: "ch-chip-text",
-                span { class: "ch-chip-name", "{item.name}" }
-                span { class: "ch-chip-state", role: if item.error.is_some() { "alert" }, "{state}" }
-            }
-            button {
-                class: "ch-chip-remove",
-                r#type: "button",
-                title: "Remove",
-                "aria-label": "Remove {item.name}",
-                onclick: move |_| onremove.call(key),
-                Icon { paths: icon::CLOSE, size: 14 }
-            }
-        }
-    }
-}
-
 /// The bar on top of a channel: its name (a chat's people), how many are
 /// in a members-only channel or chat, and its ⋯ menu (`channel_menu`),
 /// if it has anything for you. Also used by `VoiceChannel`.
@@ -1084,7 +931,7 @@ pub(super) fn MissingChannel() -> Element {
 }
 
 /// The browser's offset from UTC, once the page is live; UTC until then.
-fn use_local_offset() -> Signal<FixedOffset> {
+pub(super) fn use_local_offset() -> Signal<FixedOffset> {
     let mut offset = use_signal(|| Utc.fix());
     use_effect(move || {
         spawn(async move {
@@ -1099,7 +946,7 @@ fn use_local_offset() -> Signal<FixedOffset> {
 
 /// Whether `message` starts a run: a new author, a long enough gap, or a new
 /// day.
-fn starts_run(prev: Option<&ChannelMessage>, message: &ChannelMessage, offset: FixedOffset) -> bool {
+pub(super) fn starts_run(prev: Option<&ChannelMessage>, message: &ChannelMessage, offset: FixedOffset) -> bool {
     prev.is_none_or(|prev| {
         prev.author.id != message.author.id
             || message.created_at - prev.created_at > RUN_GAP
@@ -1110,6 +957,11 @@ fn starts_run(prev: Option<&ChannelMessage>, message: &ChannelMessage, offset: F
 fn starts_day(prev: Option<&ChannelMessage>, message: &ChannelMessage, offset: FixedOffset) -> bool {
     let day = |at: DateTime<Utc>| at.with_timezone(&offset).date_naive();
     prev.is_none_or(|prev| day(prev.created_at) != day(message.created_at))
+}
+
+/// The day `message` was sent on, as the line above it says it.
+pub(super) fn day_label_of(message: &ChannelMessage, offset: FixedOffset, today: NaiveDate) -> String {
+    day_label(message.created_at.with_timezone(&offset).date_naive(), today)
 }
 
 fn day_label(day: NaiveDate, today: NaiveDate) -> String {
@@ -1174,6 +1026,9 @@ mod tests {
             files: Vec::new(),
             reactions: Vec::new(),
             edited_at: None,
+            thread_id: None,
+            thread: None,
+            deleted: false,
         }
     }
 

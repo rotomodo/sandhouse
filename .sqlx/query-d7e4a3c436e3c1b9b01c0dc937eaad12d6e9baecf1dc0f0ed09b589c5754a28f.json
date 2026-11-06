@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO channel_mentions (message_id, user_id, kind)\n         SELECT $1, f.user_id, 'reply'\n         FROM (\n             SELECT author_id AS user_id FROM channel_messages WHERE id = $2 OR thread_id = $2\n             UNION\n             SELECT mm.user_id FROM channel_mentions mm JOIN channel_messages x ON x.id = mm.message_id\n             WHERE (x.id = $2 OR x.thread_id = $2) AND mm.kind = 'mention'\n         ) f\n         JOIN board_channels c ON c.id = $3\n         JOIN board_members bm ON bm.board_id = c.board_id AND bm.user_id = f.user_id AND bm.joined_at IS NOT NULL\n         WHERE f.user_id <> $4 AND channel_visible(c.id, c.members_only, f.user_id)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d7e4a3c436e3c1b9b01c0dc937eaad12d6e9baecf1dc0f0ed09b589c5754a28f"
+}

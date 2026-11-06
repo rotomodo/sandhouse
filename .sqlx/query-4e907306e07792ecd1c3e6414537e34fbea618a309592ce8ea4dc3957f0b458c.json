@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE channel_messages m SET body = $4, edited_at = now()\n         WHERE m.channel_id = $1 AND m.id = $2 AND m.author_id = $3 AND m.deleted_at IS NULL\n           AND ($4 <> '' OR EXISTS (SELECT 1 FROM channel_files f WHERE f.message_id = m.id))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4e907306e07792ecd1c3e6414537e34fbea618a309592ce8ea4dc3957f0b458c"
+}

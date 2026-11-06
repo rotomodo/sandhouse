@@ -122,7 +122,8 @@ fn DeleteForm(channel: Channel) -> Element {
     let mut error = use_signal(|| None::<String>);
     let (board, id) = (channel.board_id, channel.id);
     let open_here = matches!(route,
-        Route::TextChannel { channel, .. } | Route::VoiceChannel { channel, .. } if channel == id);
+        Route::TextChannel { channel, .. } | Route::ChannelThread { channel, .. } | Route::VoiceChannel { channel, .. }
+            if channel == id);
     let what = match channel.kind {
         ChannelKind::Text => "Its messages and the files sent in it go too. This can't be undone.",
         ChannelKind::Voice => "Anyone in it is disconnected. This can't be undone.",

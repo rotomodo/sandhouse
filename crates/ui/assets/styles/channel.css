@@ -9,7 +9,9 @@
 .ch-delete-error { font-size: 12px; color: var(--down); }
 
 /* ---- A text channel ---- */
-.ch { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* The channel, and a thread open beside it (channel_thread). */
+.ch-wrap { flex: 1; min-height: 0; display: flex; }
+.ch { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .ch-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 8px 0 16px; }
 /* Few messages sit at the bottom, by the box, as in Discord. */
 .ch-list { margin-top: auto; display: flex; flex-direction: column; }
@@ -427,6 +429,61 @@
 .vc-screen-full:hover { background: var(--layer-hover); color: var(--text); }
 .vc-screen-full:focus-visible { outline: 2px solid var(--accent); }
 
+/* ---- Threads ---- */
+/* Under a message with replies: who, how many, and when the last came. */
+.ch-thread-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 3px 8px 3px 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ch-thread-link:hover, .ch-thread-link-on { border-color: var(--border); background: var(--surface); }
+.ch-thread-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ch-thread-faces { display: inline-flex; }
+.ch-thread-faces > * + * { margin-left: -4px; }
+.ch-thread-faces > * { border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); }
+.ch-thread-count { color: var(--accent); font-weight: 600; }
+.ch-msg-deleted { margin: 0; font-size: 14px; font-style: italic; color: var(--placeholder); }
+
+/* The pane beside the channel. */
+.ch-thread {
+  flex: none;
+  width: min(420px, 42%);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+}
+.ch-thread-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--border); }
+.ch-thread-title { margin: 0; font-size: 15px; }
+.ch-thread-place { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+.ch-thread-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ch-thread-close:hover { background: var(--layer-hover); color: var(--text); }
+.ch-thread-close:focus-visible { outline: 2px solid var(--accent); }
+.ch-thread-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 4px 0 16px; }
+.ch-thread-count-line { display: flex; align-items: center; gap: 8px; margin: 8px 20px; font-size: 12px; color: var(--muted); }
+.ch-thread-count-line::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.ch-thread-gone { margin: 16px 20px; font-size: 14px; color: var(--muted); }
+
 /* No hover on touch screens: tapping a message shows its bar, and "Add a
    reaction" stays in its row. */
 @media (hover: none) {
@@ -451,6 +508,12 @@
   .ch-start { padding-left: 12px; padding-right: 12px; }
   .ch-msg { padding-right: 12px; }
   .ch-msg-avatar, .ch-msg-gutter { width: 52px; }
+  /* An open thread takes the channel's place. */
+  .ch-wrap-thread > .ch { display: none; }
+  .ch-thread { width: 100%; border-left: 0; }
+  .ch-thread-scroll { overflow: visible; }
+  .ch-thread-head { position: sticky; top: 0; z-index: 5; padding-left: 12px; }
+  .ch-thread-count-line, .ch-thread-gone { margin-left: 12px; margin-right: 12px; }
   .vc-stage { padding: 24px 12px 32px; }
   .vc-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
 }

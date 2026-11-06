@@ -24,7 +24,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::{
-    channel::{Channel, ChannelFile, ChannelKind, ChannelMessage},
+    channel::{Channel, ChannelFile, ChannelKind, ChannelMessage, ChannelThread},
     notify::NotifyLevel,
     voice::{ToBrowser, ToServer},
 };
@@ -217,7 +217,7 @@ pub async fn list_channel_messages(
 /// `send_channel_message_with_files` is the same with files.
 #[post("/api/boards/{board}/channels/{channel}/messages", user: BoardUser, state: Extension<AppState>)]
 pub async fn send_channel_message(board: Uuid, channel: Uuid, body: String) -> Result<ChannelMessage, HttpError> {
-    send_message(&state, &user, board, channel, &body, &[]).await
+    send_message(&state, &user, board, channel, None, &body, &[]).await
 }
 
 /// A message with `files` on it, in that order: yours, uploaded to this
@@ -230,7 +230,31 @@ pub async fn send_channel_message_with_files(
     body: String,
     files: Vec<Uuid>,
 ) -> Result<ChannelMessage, HttpError> {
-    send_message(&state, &user, board, channel, &body, &files).await
+    send_message(&state, &user, board, channel, None, &body, &files).await
+}
+
+/// A message under `thread`, a message in the channel that isn't a reply
+/// itself, with `files` as `send_channel_message_with_files` takes them.
+/// Those in the thread hear of it, not the whole channel.
+#[post("/api/boards/{board}/channels/{channel}/threads/{thread}/replies", user: BoardUser, state: Extension<AppState>)]
+pub async fn send_channel_reply(
+    board: Uuid,
+    channel: Uuid,
+    thread: Uuid,
+    body: String,
+    files: Vec<Uuid>,
+) -> Result<ChannelMessage, HttpError> {
+    send_message(&state, &user, board, channel, Some(thread), &body, &files).await
+}
+
+/// A thread: the message it's under and its replies. Opening it marks it
+/// read, so its replies leave your inbox.
+#[get("/api/boards/{board}/channels/{channel}/threads/{thread}", user: BoardUser, state: Extension<AppState>)]
+pub async fn channel_thread(board: Uuid, channel: Uuid, thread: Uuid) -> Result<ChannelThread, HttpError> {
+    ensure_text_channel(&state, board, channel, user.0.id).await?;
+    let (root, replies) = db::channels::thread(&state.db, channel, thread).await.found_or("no such thread")?;
+    db::channels::mark_thread_read(&state.db, thread, user.0.id).await.or_internal()?;
+    Ok(ChannelThread { root, replies })
 }
 
 #[cfg(feature = "server")]
@@ -239,6 +263,7 @@ async fn send_message(
     user: &BoardUser,
     board: Uuid,
     channel: Uuid,
+    thread: Option<Uuid>,
     body: &str,
     files: &[Uuid],
 ) -> Result<ChannelMessage, HttpError> {
@@ -249,11 +274,18 @@ async fn send_message(
     files.retain(|file| seen.insert(*file));
     ChannelMessage::validate(body, files.len()).map_err(bad_request)?;
     ensure_text_channel(state, board, channel, user.0.id).await?;
-    db::channels::mark_read(&state.db, channel, user.0.id).await.or_internal()?;
-    db::channels::send(&state.db, channel, user.0.id, body, &files)
-        .await
-        .or_internal()?
-        .or_bad_request("a file is gone or was already sent; attach it again")
+    // Writing in the channel is reading it; a reply marks its thread read
+    // (`send_in`).
+    if thread.is_none() {
+        db::channels::mark_read(&state.db, channel, user.0.id).await.or_internal()?;
+    }
+    match db::channels::send_in(&state.db, channel, thread, user.0.id, body, &files).await.or_internal()? {
+        Ok(sent) => Ok(sent),
+        Err(db::channels::NotSent::Files) => {
+            Err(bad_request("a file is gone or was already sent; attach it again".into()))
+        }
+        Err(db::channels::NotSent::Thread) => Err(bad_request("that message can't be replied to".into())),
+    }
 }
 
 /// Uploads a file (a picture or anything else, up to
