@@ -1,6 +1,6 @@
 //! The ⋯ on a deck's card (the space's page) and on a quiz's row (a deck's
-//! Quizzes page), also opened by right-clicking them: rename, copy to
-//! another deck, move to the trash. Copying picks the deck in
+//! Quizzes page), also opened by right-clicking them: open in a new tab,
+//! rename, copy to another deck, move to the trash. Copying picks the deck in
 //! `CopyDialog`, one per page, opened as a popover.
 
 use dioxus::prelude::*;
@@ -8,8 +8,9 @@ use uuid::Uuid;
 
 use super::{super::use_board, capitalized, plural};
 use crate::{
+    Route,
     components::{
-        Dropdown, DropdownAction, DropdownSeparator, ErrorLine, LoadingInline, Mutation,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, ErrorLine, LoadingInline, Mutation,
         icon::{self, Icon},
         open_menu,
         popover::{self, PopoverDialog},
@@ -34,6 +35,14 @@ impl Thing {
         match self {
             Thing::Deck(id) => format!("st-deck-menu-{id}"),
             Thing::Quiz { id, .. } => format!("st-quiz-menu-{id}"),
+        }
+    }
+
+    /// Where its card or row goes.
+    fn route(self, board: Uuid) -> Route {
+        match self {
+            Thing::Deck(deck) => Route::DeckPage { id: board, deck },
+            Thing::Quiz { id, deck } => Route::QuizPage { id: board, deck, quiz: id },
         }
     }
 
@@ -101,6 +110,8 @@ pub(super) fn StudyMenu(
             label: format!("Rename, copy and more: {title}"),
             align_end: true,
             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+            DropdownNewTab { to: thing.route(board) }
+            DropdownSeparator {}
             if can_edit {
                 DropdownAction { onclick: move |_| on_rename.call(()),
                     Icon { paths: icon::PENCIL, size: 16 }

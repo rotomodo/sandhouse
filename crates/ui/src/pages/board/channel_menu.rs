@@ -4,8 +4,9 @@
 //! permission adding channels takes), Add people and Rename for a chat, Leave for a
 //! members-only channel or chat, and Delete channel (same permission). A
 //! text channel or chat starts with how much of it reaches you
-//! (`notify_menu::NotifyChoices`). A voice channel with none of the rest
-//! for you has no menu (`has_menu`).
+//! (`notify_menu::NotifyChoices`). On its row, Open in new tab comes
+//! first. A voice channel with none of the rest for you has no menu
+//! (`has_menu`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -19,7 +20,7 @@ use super::{
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownSeparator,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator,
         icon::{self, Icon},
     },
     error_text,
@@ -80,6 +81,11 @@ pub(super) fn ChannelMenu(
             label: format!("More: {name}"),
             align_end,
             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+            // Not in its own header, where it's open already.
+            if place != "head" {
+                DropdownNewTab { to: channel_dialog::channel_route(ctx, &channel) }
+                DropdownSeparator {}
+            }
             if text {
                 NotifyChoices { channel: Some(id) }
                 if channel.is_chat || can_manage || can_leave {

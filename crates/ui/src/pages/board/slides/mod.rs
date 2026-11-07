@@ -26,7 +26,7 @@ use crate::{
     cache::{Key as CacheKey, use_cache, use_cached},
     components::{
         TitleField,
-        Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
         icon::{self, Icon},
         item_links::use_slides_links,
         open_menu, use_mutation,
@@ -286,6 +286,14 @@ fn PresentationMenu(
             label: format!("Rename, duplicate and more: {title}"),
             align_end: true,
             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+            // Not in its own header, where it's open already. Trashing
+            // brings its own line.
+            if place != "head" {
+                DropdownNewTab { to: Route::PresentationPage { id: board, presentation } }
+                if can_edit {
+                    DropdownSeparator {}
+                }
+            }
             if can_edit {
                 DropdownAction { onclick: move |_| on_rename.call(()),
                     Icon { paths: icon::PENCIL, size: 16 }

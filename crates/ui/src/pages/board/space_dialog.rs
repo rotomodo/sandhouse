@@ -27,7 +27,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownItem, DropdownSeparator, EmojiPicker, ErrorLine, PopoverDialog, capitalized,
+        Dropdown, DropdownAction, DropdownItem, DropdownNewTab, DropdownSeparator, EmojiPicker, ErrorLine, PopoverDialog, capitalized,
         icon::{self, Icon},
         popover,
         share::{Shared, share},
@@ -383,6 +383,11 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
             class: "page-action",
             label: format!("Settings and more: {title}"),
             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+            // Not in the space's own header, where it's open already.
+            if place != "head" {
+                DropdownNewTab { to: space_route(&space) }
+                DropdownSeparator {}
+            }
             // Stays open, to show the levels under it.
             button {
                 class: "dropdown-item",

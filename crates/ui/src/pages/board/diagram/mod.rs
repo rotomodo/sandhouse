@@ -22,7 +22,7 @@ use crate::{
     Route,
     cache::{Key as CacheKey, use_cache, use_cached},
     components::{
-        Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, TitleField, ago,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, TitleField, ago,
         download,
         icon::{self, Icon},
         open_menu, use_mutation,
@@ -245,6 +245,14 @@ fn DiagramMenu(
             label: format!("Rename, duplicate and more: {title}"),
             align_end: true,
             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+            // Not in its own header, where it's open already. Trashing
+            // brings its own line.
+            if place != "head" {
+                DropdownNewTab { to: Route::DiagramPage { id: board, diagram } }
+                if can_edit || download {
+                    DropdownSeparator {}
+                }
+            }
             if can_edit {
                 DropdownAction { onclick: move |_| on_rename.call(()),
                     Icon { paths: icon::PENCIL, size: 16 }

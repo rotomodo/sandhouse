@@ -19,7 +19,7 @@ use crate::{
     cache::{Key, use_cached},
     components::{
         TitleField,
-        Dropdown, DropdownAction, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
         icon::{self, Icon},
         open_menu, use_mutation,
     },
@@ -223,6 +223,8 @@ fn DocRow(
                             label: format!("Rename and more: {title}"),
                             align_end: true,
                             trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+                            DropdownNewTab { to: Route::LatexDocPage { id: board, doc: id } }
+                            DropdownSeparator {}
                             DropdownAction { onclick: move |_| renaming.set(true),
                                 Icon { paths: icon::PENCIL, size: 16 }
                                 span { class: "dropdown-item-text", "Rename" }

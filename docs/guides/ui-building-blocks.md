@@ -172,6 +172,17 @@ Everything goes through `api::chats`, which takes a chat's id wherever it
 is. Something new for chats goes in `components/chat/`, not in one page,
 and the server half in `backend::actions::chats`.
 
+## Menus
+
+`components::Dropdown` with `DropdownAction`, `DropdownItem`,
+`DropdownLink`, `DropdownLabel` and `DropdownSeparator` inside;
+`open_menu(id)` opens it from a right-click on the row it belongs to. A
+menu on a row or card for something that opens as a page (a space, a
+page, a channel, a deck…) starts with `DropdownNewTab { to }` and a
+separator: a new browser tab on the web, a tab in the desktop app's strip
+(`native::tabs`), nothing in the iOS app or on phone-sized screens. Not in
+the menu in the thing's own header, where it's open already.
+
 ## Links
 
 `Route::sign_in()` and `Route::discover()` for the two most linked pages.

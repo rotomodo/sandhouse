@@ -75,3 +75,11 @@ pub fn use_tabs_provider() {
         provide_context(TabsHandle { history, version: Signal::new(0), arriving: Signal::new(None) });
     });
 }
+
+/// Opens a page in a new tab, behind the open one: what a menu's "Open in
+/// new tab" does (`components::DropdownNewTab`). None where there are no
+/// tabs (another window).
+pub(crate) fn use_open_in_tab() -> Option<impl Fn(Route) + Clone + 'static> {
+    let handle = try_use_context::<TabsHandle>()?;
+    Some(move |route: Route| handle.open_in_background(route.to_string()))
+}

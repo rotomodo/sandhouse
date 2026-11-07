@@ -132,6 +132,58 @@ pub fn DropdownLink(to: Route, #[props(default)] selected: bool, children: Eleme
     }
 }
 
+/// "Open in new tab", for the menu of something that opens as a page (a
+/// space, a page, a channel, a deck…): a new tab in the browser, or one
+/// behind the open one in the desktop app's strip (`native::tabs`). Not in
+/// the iOS app, and hidden on phone-sized screens (dropdown.css), where
+/// there's no tab to see.
+#[component]
+pub fn DropdownNewTab(to: Route) -> Element {
+    #[cfg(feature = "desktop")]
+    return new_tab_in_strip(to);
+    #[cfg(all(feature = "native", not(feature = "desktop")))]
+    return {
+        let _ = to;
+        rsx! {}
+    };
+    // The browser opens it itself; the placing script closes the menu.
+    #[cfg(not(feature = "native"))]
+    rsx! {
+        a {
+            class: "dropdown-item dropdown-new-tab",
+            href: "{to}",
+            target: "_blank",
+            rel: "noopener",
+            role: "menuitem",
+            Icon { paths: icon::LINK_OUT, size: 16 }
+            span { class: "dropdown-item-text", "Open in new tab" }
+        }
+    }
+}
+
+/// `DropdownNewTab` in the desktop app: Dioxus hands its link clicks to the
+/// system's browser, so a button that opens one of the app's own tabs.
+/// Nothing in a window without tabs.
+#[cfg(feature = "desktop")]
+fn new_tab_in_strip(to: Route) -> Element {
+    let MenuId(menu) = use_context::<MenuId>();
+    let Some(open) = crate::native::tabs::use_open_in_tab() else {
+        return rsx! {};
+    };
+    rsx! {
+        button {
+            class: "dropdown-item dropdown-new-tab",
+            r#type: "button",
+            role: "menuitem",
+            "popovertarget": "{menu}",
+            "popovertargetaction": "hide",
+            onclick: move |_| open(to.clone()),
+            Icon { paths: icon::LINK_OUT, size: 16 }
+            span { class: "dropdown-item-text", "Open in new tab" }
+        }
+    }
+}
+
 /// A line between groups of items.
 #[component]
 pub fn DropdownSeparator() -> Element {

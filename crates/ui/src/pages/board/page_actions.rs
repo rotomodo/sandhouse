@@ -25,7 +25,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownSeparator,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator,
         icon::{self, Icon},
     },
     error_text,
@@ -60,6 +60,10 @@ pub(super) fn PageActions(
     let id = page.id;
     let space = page.space_id;
     let title = page.display_title().to_owned();
+    // Where its row goes: a wiki's pages open to read (`sidebar::tree`).
+    let wiki = ctx.space(space).is_some_and(|space| space.kind.reads_as_wiki());
+    let page_route =
+        if wiki { Route::WikiReader { id: ctx.id(), page: id } } else { Route::PageView { id: ctx.id(), page: id } };
     let icon_of = page.clone();
 
     let add = move |_| {
@@ -109,6 +113,8 @@ pub(super) fn PageActions(
                 trigger: rsx! {
                     Icon { paths: icon::DOTS, size: 16 }
                 },
+                DropdownNewTab { to: page_route }
+                DropdownSeparator {}
                 DropdownAction { onclick: move |_| on_rename.call(()),
                     Icon { paths: icon::PENCIL, size: 16 }
                     span { class: "dropdown-item-text", "Rename" }
