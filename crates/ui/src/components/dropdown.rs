@@ -161,9 +161,9 @@ pub fn DropdownNewTab(to: Route) -> Element {
     }
 }
 
-/// `DropdownNewTab` in the desktop app: Dioxus hands its link clicks to the
-/// system's browser, so a button that opens one of the app's own tabs.
-/// Nothing in a window without tabs.
+/// `DropdownNewTab` in the desktop app: a button that opens one of the
+/// app's own tabs, where a link would only be followed in place
+/// (`native::links`). Nothing in a window without tabs.
 #[cfg(feature = "desktop")]
 fn new_tab_in_strip(to: Route) -> Element {
     let MenuId(menu) = use_context::<MenuId>();

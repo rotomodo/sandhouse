@@ -22,7 +22,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, Missing, PageMeta, PagerLink, PdfButton, ReaderFrame, TopBar,
+        DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, LoadingBoundary, Missing, PageMeta, PagerLink, PdfButton, ReaderFrame, TopBar,
         ErrorLine, PageIcon, public_wiki_page_pdf,
         not_found,
         icon::{self, Icon},
@@ -55,6 +55,15 @@ pub fn PublicWikiPage(space: Uuid, page: Uuid) -> Element {
 /// engines alike.
 #[component]
 fn PublicReader(space: Uuid, page: Option<Uuid>) -> Element {
+    rsx! {
+        TopBar {}
+        main { class: "wr-public", LoadingBoundary { ReaderLoader { space, page } } }
+        Footer {}
+    }
+}
+
+#[component]
+fn ReaderLoader(space: Uuid, page: Option<Uuid>) -> Element {
     let loaded = use_server_future(use_reactive!(|(space, page)| async move {
         let wiki = api::spaces::public_wiki(space).await.map_err(not_found)?;
         // A wiki opens at its home page; other spaces at their own.
@@ -67,7 +76,7 @@ fn PublicReader(space: Uuid, page: Option<Uuid>) -> Element {
         Ok::<_, (bool, String)>((wiki, view))
     }))?;
 
-    let body = match &*loaded.read() {
+    match &*loaded.read() {
         None => rsx! { Loading {} },
         // A diagram, slides or study space's own page: what's in it.
         Some(Ok((wiki, None))) if wiki.space.kind != SpaceKind::Wiki => rsx! { PublicSpaceIndex { space: wiki.clone() } },
@@ -80,11 +89,6 @@ fn PublicReader(space: Uuid, page: Option<Uuid>) -> Element {
             }
         },
         Some(Err((false, err))) => rsx! { LoadError { what: "open this wiki", err } },
-    };
-    rsx! {
-        TopBar {}
-        main { class: "wr-public", {body} }
-        Footer {}
     }
 }
 

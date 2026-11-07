@@ -1,7 +1,8 @@
 //! What a page shows instead of its content: while it loads, when it
 //! couldn't, when there's nothing yet, and when what it's for isn't there.
 //! Pages still load with `use_server_future` themselves (how they suspend
-//! and reload differs); these are the arms of the `match` on it.
+//! and reload differs); these are the arms of the `match` on it, and
+//! `LoadingBoundary` is where the page waits for it.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -33,6 +34,23 @@ pub fn Loading(
 pub fn LoadingInline() -> Element {
     rsx! {
         span { class: "loading-inline", role: "status", WalkingInsect { size: 20 } "Loading…" }
+    }
+}
+
+/// Where part of a page waits for its data: `Loading` in its place until
+/// what's inside has loaded, while the rest of the page (the top bar, the
+/// heading, the search) and the app around it stay up. Put it around the
+/// component that calls `use_server_future(..)?`, below the page's own
+/// chrome: a wait with no boundary under it goes up to the root's, which
+/// blanks the whole window.
+///
+/// Swapping a keyed component that's waiting inside one loses track of the
+/// old one's nodes (see `BoardLoader`): put the boundary inside what's
+/// keyed, not around it.
+#[component]
+pub fn LoadingBoundary(children: Element) -> Element {
+    rsx! {
+        SuspenseBoundary { fallback: |_| rsx! { Loading {} }, {children} }
     }
 }
 

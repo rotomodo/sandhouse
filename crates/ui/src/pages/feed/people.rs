@@ -15,15 +15,22 @@ use models::{
 use crate::{
     Route,
     components::{
-        Avatar, BoardTile, Dropdown, DropdownAction, DropdownLabel, DropdownLink, DropdownSeparator, LoadError, Loading,
+        Avatar, BoardTile, Dropdown, DropdownAction, DropdownLabel, DropdownLink, DropdownSeparator, LoadError, Loading, LoadingBoundary,
         icon::{self, Icon},
     },
     error_text,
     shell::use_my_boards,
 };
 
+/// Who's found. Only the list waits for them: the bar and heading above
+/// are up already.
 #[component]
 pub(super) fn PeopleList(query: FeedQuery) -> Element {
+    rsx! { LoadingBoundary { FoundPeople { query } } }
+}
+
+#[component]
+fn FoundPeople(query: FeedQuery) -> Element {
     let loaded = {
         let query = query.clone();
         use_server_future(move || {

@@ -32,7 +32,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, Loading, PageMeta, PostCard, SearchBox, StructuredData, TopBar, WebsiteLink,
+        Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, Loading, LoadingBoundary, PageMeta, PostCard, SearchBox, StructuredData, TopBar, WebsiteLink,
         icon::{self, Icon},
     },
     address, history, keyed,
@@ -189,7 +189,8 @@ fn PostList(query: FeedQuery) -> Element {
         // A moment, while the browser says how we got here.
         (Restore::Checking, _) => rsx! {},
         (Restore::To(y), Some(kept)) => rsx! { Posts { initial: kept, scroll_to: y } },
-        _ => rsx! { FreshPosts { query } },
+        // Only the list waits: the bar and heading above are up already.
+        _ => rsx! { LoadingBoundary { FreshPosts { query } } },
     }
 }
 

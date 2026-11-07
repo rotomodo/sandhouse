@@ -1,5 +1,6 @@
 //! Sharing a link the platform's own way (`share`), and the Share button
-//! the board overview has (`ShareButton`):
+//! the board overview has (`ShareButton`); copying one (`copy_link`), and
+//! the Public button atop a public wiki's pages (`PublicButton`). Sharing:
 //!
 //! - The iOS app: the share sheet (`UIActivityViewController`), with
 //!   Messages, Mail, AirDrop, Copy and the rest.
@@ -81,6 +82,25 @@ async fn web_share(path: &str, title: &str) -> Shared {
     }
 }
 
+/// Copies `route`'s link, the website's, to the clipboard; whether it
+/// could.
+pub async fn copy_link(route: &Route) -> bool {
+    // The app's own pages aren't at a web address; the website's are.
+    #[cfg(feature = "native")]
+    let link = format!("{}{route}", crate::native::server_url());
+    #[cfg(not(feature = "native"))]
+    let link = route.to_string();
+    let eval = document::eval(
+        "const link = await dioxus.recv();
+         try { await navigator.clipboard.writeText(new URL(link, location.href).href); return true; }
+         catch (err) { return false; }",
+    );
+    if eval.send(link).is_err() {
+        return false;
+    }
+    eval.join::<bool>().await.unwrap_or(false)
+}
+
 /// Where `id` is in the page, in CSS pixels (the webview's points):
 /// `[x, y, width, height]` from its top left.
 #[cfg(all(feature = "native", any(target_os = "ios", all(feature = "desktop", target_os = "macos"))))]
@@ -135,6 +155,48 @@ pub fn ShareButton(
             "{text}"
         }
         if state() == Some(Shared::Failed) {
+            span { class: "visually-hidden", role: "status", "{tip}" }
+        }
+    }
+}
+
+/// "Public", atop a page that anyone with the link can read. On the website
+/// it opens `route`, the page as they see it, in a new tab. The apps have
+/// no tabs to open it in, so there it copies the page's link (the
+/// website's) instead, and says so for a moment.
+#[component]
+pub fn PublicButton(route: Route) -> Element {
+    let mut copied = use_signal(|| None::<bool>);
+    let class = "button button-ghost button-small wk-head-button wr-public-badge";
+
+    if !cfg!(feature = "native") {
+        return rsx! {
+            Link { class, to: route, new_tab: true,
+                title: "This wiki is public: read this page as anyone with the link does",
+                Icon { paths: icon::LINK_OUT, size: 14 }
+                span { class: "wk-head-label", "Public" }
+            }
+        };
+    }
+    let onclick = move |_| {
+        let route = route.clone();
+        spawn(async move {
+            copied.set(Some(copy_link(&route).await));
+            sleep(COPIED_MS).await;
+            copied.set(None);
+        });
+    };
+    let (paths, label, tip) = match copied() {
+        Some(true) => (icon::CHECK, "Link copied", "Link copied"),
+        Some(false) => (icon::LINK, "Public", "Couldn't copy the link"),
+        None => (icon::LINK, "Public", "This wiki is public: copy this page's link, for anyone to read"),
+    };
+    rsx! {
+        button { class, r#type: "button", title: tip, onclick,
+            Icon { paths, size: 14 }
+            span { class: "wk-head-label", "{label}" }
+        }
+        if copied().is_some() {
             span { class: "visually-hidden", role: "status", "{tip}" }
         }
     }

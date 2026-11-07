@@ -44,7 +44,21 @@ trash, with Restore and Delete for good.
 ## Loading, empty, not there
 
 Pages still load with `use_server_future` themselves; these are the arms
-of the `match` on it:
+of the `match` on it.
+
+A page shows what it can at once and waits only where the data goes. The
+page component renders its top bar and its own chrome (heading, search,
+back button), and inside them a `LoadingBoundary { Loader {} }`: the
+loader is a component of its own that calls `use_server_future(..)?` and
+matches on it. While it waits, the boundary shows `Loading` in its place.
+A `?` with no boundary below the page goes up to the shell's (the loader
+where the page goes) or, outside the shell, to the root's, which blanks
+the whole window: in the Linux app, a white flash. Keep the boundary
+inside a keyed component, not around one (see `LoadingBoundary`). Board
+panes have theirs already (`BoardFrame`); a screen people come back to
+can skip the wait altogether (see "Showing what was loaded before").
+Something small that loads on a page (a status pill, a count) uses
+`use_resource` instead, so the page never waits on it.
 
 - `Loading {}`, `LoadError { what: "load the meetings", err }`. `Loading`
   is one of the avatar insects, picked at random on the client, walking in
@@ -186,6 +200,11 @@ the menu in the thing's own header, where it's open already.
 ## Links
 
 `Route::sign_in()` and `Route::discover()` for the two most linked pages.
+
+`share::copy_link(route)` copies a page's link, the website's address in
+the apps too. The apps have no tabs, so a `new_tab` link to one of our own
+pages does nothing there: copy its link instead, as `PublicButton` (atop a
+public wiki's pages) does.
 
 ## Downloads
 

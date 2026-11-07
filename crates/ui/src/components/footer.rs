@@ -6,10 +6,11 @@ use crate::Route;
 use super::brand::TAGLINE;
 
 /// Whether the server is up and can reach its database: a pill that's green
-/// when it is.
+/// when it is. Asked in the browser, after the page is up: a page never
+/// waits on it.
 #[component]
 fn BackendStatus() -> Element {
-    let health = use_server_future(api::status)?;
+    let health = use_resource(api::status);
 
     let (class, label) = match &*health.read() {
         None => ("status status-pending", "checking…"),

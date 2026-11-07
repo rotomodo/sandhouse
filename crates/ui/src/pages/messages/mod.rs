@@ -15,7 +15,8 @@
 //! top bar (`MessagesPanel`, in `ui::panels`).
 //!
 //! The list is loaded once by the layout and shared (`InboxState`), so
-//! opening a conversation doesn't reload it. It's fetched again whenever
+//! opening a conversation doesn't reload it; it's kept in the cache too, so
+//! coming back to Messages shows it at once. It's fetched again whenever
 //! the gateway says your inbox changed (`Topic::Inbox`: a message, a read,
 //! an accepted request), and the open conversation follows it.
 
@@ -36,7 +37,8 @@ use models::{
 };
 use crate::{
     Route,
-    components::{Avatar, LoadError, Loading, Redirect, RequireSignIn, ScreenBar, TopBar, ago},
+    cache::{Key as CacheKey, use_cache, use_cached},
+    components::{Avatar, LoadError, Loading, LoadingBoundary, Redirect, RequireSignIn, ScreenBar, TopBar, ago},
     error_text,
     gateway::use_topic,
     shell::{use_me, use_my_boards},
@@ -102,14 +104,32 @@ pub fn MessagesLayout() -> Element {
     }
 }
 
-/// The signed-in user's conversations, then the page.
+/// The signed-in user's conversations, then the page; the top bar
+/// meanwhile.
 #[component]
 fn MessagesLoader(me: Uuid) -> Element {
-    // Resolved during server rendering, like the account pages.
-    let loaded = use_server_future(|| async { api::conversations::list_conversations().await.map_err(|err| error_text(&err)) })?;
+    rsx! {
+        SuspenseBoundary {
+            fallback: |_| rsx! { MessagesPlaceholder { Loading {} } },
+            Conversations { me }
+        }
+    }
+}
 
-    match &*loaded.read() {
-        Some(Ok(list)) => rsx! { MessagesShell { me, initial: list.clone() } },
+/// Loads the list: from the cache when Messages has been open before, so
+/// coming back shows it at once, and the fresh copy follows.
+#[component]
+fn Conversations(me: Uuid) -> Element {
+    // Resolved during server rendering, like the account pages.
+    let loaded = use_cached(
+        me,
+        |_| CacheKey::Conversations,
+        |_| true,
+        |_| async { api::conversations::list_conversations().await.map_err(|err| error_text(&err)) },
+    )?;
+
+    match loaded.result {
+        Some(Ok(list)) => rsx! { MessagesShell { me, initial: list, stale: loaded.stale } },
         Some(Err(err)) => rsx! {
             MessagesPlaceholder { LoadError { what: "load your messages", err } }
         },
@@ -130,16 +150,28 @@ fn MessagesPlaceholder(children: Element) -> Element {
 }
 
 #[component]
-fn MessagesShell(me: Uuid, initial: Vec<ConversationSummary>) -> Element {
+fn MessagesShell(
+    me: Uuid,
+    initial: Vec<ConversationSummary>,
+    /// Shown from the cache: fetched again at once.
+    stale: bool,
+) -> Element {
     let list = use_signal(|| initial);
     let inbox = use_context_provider(|| InboxState { me, list });
     let news = use_topic(Topic::Inbox(me));
     use_future(move || async move {
+        if stale {
+            inbox.refresh();
+        }
         loop {
             news.changed(LIST_POLL_MS).await;
             inbox.refresh();
         }
     });
+
+    // What's shown is what's kept, for next time.
+    let cache = use_cache();
+    use_effect(move || cache.put(CacheKey::Conversations, list()));
 
     let route = use_route::<Route>();
     let folder = match &route {
@@ -170,7 +202,8 @@ fn MessagesShell(me: Uuid, initial: Vec<ConversationSummary>) -> Element {
         div { class: "dm-page",
             div { class: "dm-shell", "data-view": view,
                 InboxList { folder }
-                section { class: "dm-main", Outlet::<Route> {} }
+                // A conversation waits here, the list beside it staying up.
+                section { class: "dm-main", LoadingBoundary { Outlet::<Route> {} } }
             }
         }
     }
