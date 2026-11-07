@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::{Actor, ActionResult, Found, Need, invalid};
 use models::{
     board::Permission,
-    diagram::{DiagramDoc, Saved, validate_title},
+    diagram::{Cursor, DiagramDoc, Saved, validate_title},
 };
 use crate::db::{self, spaces::Holder};
 
@@ -68,4 +68,24 @@ pub async fn trash(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResul
 pub async fn restore(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<()> {
     actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Delete)).await?;
     db::diagrams::restore(&actor.state.db, board, diagram).await?.found("no such diagram in the trash".into())
+}
+
+/// Says where their pointer is on a diagram they can see, for the others
+/// there (`Topic::DiagramCursors`).
+pub async fn point(actor: &Actor<'_>, board: Uuid, diagram: Uuid, x: f64, y: f64) -> ActionResult<()> {
+    actor.within(board, Holder::Diagram(diagram), Need::Read).await?;
+    Cursor::validate(x, y).map_err(invalid)?;
+    Ok(db::diagrams::point(&actor.state.db, diagram, actor.user, x, y).await?)
+}
+
+/// Takes their pointer off a diagram, as they leave it.
+pub async fn unpoint(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::Diagram(diagram), Need::Read).await?;
+    Ok(db::diagrams::unpoint(&actor.state.db, diagram, actor.user).await?)
+}
+
+/// Where everyone else's pointer is on a diagram.
+pub async fn cursors(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<Vec<Cursor>> {
+    actor.within(board, Holder::Diagram(diagram), Need::Read).await?;
+    Ok(db::diagrams::cursors(&actor.state.db, diagram, actor.user).await?)
 }

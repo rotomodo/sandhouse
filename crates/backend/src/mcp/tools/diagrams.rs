@@ -19,8 +19,8 @@ use crate::{
 use models::{
     board::Permission,
     diagram::{
-        Arrow, DiagramDoc, Edge, End, MAX_EDGES, MAX_SHAPES, MAX_TITLE, Routing, Saved, Shape, ShapeKind, TextSize,
-        validate_title,
+        Align, Arrow, DiagramDoc, Edge, End, Head, ICONS, LineWidth, MAX_EDGES, MAX_POINTS, MAX_SHAPES, MAX_TITLE, Routing, Saved,
+        Shape, ShapeKind, Side, TextSize, VAlign, validate_title,
     },
     space::SpaceKind,
 };
@@ -116,6 +116,15 @@ fn shapes_schema() -> Value {
                 "stroke": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
                 "text_size": enum_schema::<TextSize>(),
                 "bold": { "type": "boolean" },
+                "rotation": { "type": "number", "description": "Degrees, clockwise." },
+                "align": enum_schema::<Align>(),
+                "valign": enum_schema::<VAlign>(),
+                "width": enum_schema::<LineWidth>(),
+                "dashed": { "type": "boolean" },
+                "locked": { "type": "boolean" },
+                "link": { "type": "string", "description": "Where clicking it goes: item:<kind>/<id> (as in pages) or an https:// address." },
+                "group": { "type": "string", "description": "Any name; shapes with the same one move and copy together." },
+                "src": { "type": "string", "description": "For kind icon, which icon (see the enum)." , "enum": ICONS },
             },
             "required": ["id", "kind", "x", "y"],
         },
@@ -140,9 +149,19 @@ fn edges_schema() -> Value {
                 "to": end,
                 "label": { "type": "string" },
                 "arrow": enum_schema::<Arrow>(),
+                "start_head": enum_schema::<Head>(),
+                "end_head": enum_schema::<Head>(),
+                "from_side": enum_schema::<Side>(),
+                "to_side": enum_schema::<Side>(),
                 // Elbow, the default, first.
                 "routing": slugs_schema(&[Routing::Elbow, Routing::Straight, Routing::Curved]),
                 "bend": { "type": "number" },
+                "width": enum_schema::<LineWidth>(),
+                "points": {
+                    "type": "array",
+                    "maxItems": MAX_POINTS,
+                    "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                },
                 "dashed": { "type": "boolean" },
                 "stroke": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
             },
@@ -153,9 +172,16 @@ fn edges_schema() -> Value {
 
 const DIAGRAM_GUIDE: &str = "Adds a diagram to a diagram space: boxes and arrows, like draw.io. \
 Shapes: {id, kind, x, y, w, h, text}, where id is any short name you pick (\"api\", \"db\"), kind one of rect, rounded, ellipse, diamond (decisions), \
-parallelogram (input/output), cylinder (databases), note (a sticky note) or text (no outline), and x, y the top left in pixels, y going down; \
-w and h are optional (each kind has a default, about 140 by 70). Optional: fill and stroke as #rrggbb (light fills read best), text_size small, medium or large, bold. \
-Edges (arrows): {from, to, label}, where from and to are shape ids, or {x, y} for a loose end. Optional: arrow none, end (the default) or both; \
+parallelogram (input/output), cylinder (databases), hexagon, triangle, document, cloud, actor (a person, text underneath), note (a sticky note), \
+text (no outline), container (a titled box drawn behind what's in it; what's wholly inside moves with it: for groups, swimlanes, boundaries; \
+list it before what's inside) or icon (src names which: server, database, user, lock, …; text underneath), \
+and x, y the top left in pixels, y going down; w and h are optional (each kind has a default, about 140 by 70). \
+Optional: fill and stroke as #rrggbb (light fills read best), text_size small, medium or large, bold, align and valign, width (thin, normal, thick, heavy), \
+dashed, rotation, link (item:<kind>/<id> or https://…), group. \
+Edges (arrows): {from, to, label}, where from and to are shape ids, or {x, y} for a loose end. Optional: start_head and end_head \
+(none, arrow, open, triangle, diamond, diamond-open, circle, and for database diagrams only-one, zero-one, many, one-many, zero-many; \
+by default no head at the start and an arrow at the end); from_side and to_side (top, right, bottom, left) to fix an end to the middle of that side; \
+points [[x, y], …] for a straight arrow to bend through; width; \
 routing elbow (right angles, the default), straight or curved (a smooth S-curve); \
 bend in pixels: for curved, how far its middle bows sideways (positive is to the right, looking from `from` to `to`), \
 for elbow, how far its middle run moves from halfway (positive is right or down); \
@@ -215,9 +241,14 @@ pub(super) async fn get_diagram(ctx: &Ctx<'_>, args: DiagramArgs) -> ToolResult 
             "from": end(&edge.from),
             "to": end(&edge.to),
             "label": edge.label,
-            "arrow": edge.arrow,
+            "start_head": edge.start_head,
+            "end_head": edge.end_head,
+            "from_side": edge.from.anchor,
+            "to_side": edge.to.anchor,
             "routing": edge.routing,
             "bend": edge.bend,
+            "width": edge.width,
+            "points": edge.points,
             "dashed": edge.dashed,
             "stroke": edge.stroke,
         })).collect::<Vec<_>>(),
@@ -242,6 +273,19 @@ struct ShapeIn {
     text_size: TextSize,
     #[serde(default)]
     bold: bool,
+    #[serde(default)]
+    rotation: f64,
+    align: Option<Align>,
+    valign: Option<VAlign>,
+    #[serde(default)]
+    width: LineWidth,
+    #[serde(default)]
+    dashed: bool,
+    #[serde(default)]
+    locked: bool,
+    link: Option<String>,
+    group: Option<String>,
+    src: Option<String>,
 }
 
 /// An arrow's end as an assistant writes it: a shape's id, or a point.
@@ -264,10 +308,18 @@ struct EdgeIn {
     dashed: bool,
     #[serde(default)]
     arrow: Arrow,
+    start_head: Option<Head>,
+    end_head: Option<Head>,
+    from_side: Option<Side>,
+    to_side: Option<Side>,
     #[serde(default)]
     routing: Routing,
     #[serde(default)]
     bend: f64,
+    #[serde(default)]
+    width: LineWidth,
+    #[serde(default)]
+    points: Vec<(f64, f64)>,
 }
 
 /// The drawing an assistant sent, with its ids made into real ones (kept
@@ -278,37 +330,51 @@ fn diagram_doc(shapes: Vec<ShapeIn>, edges: Vec<EdgeIn>) -> Result<DiagramDoc, T
         |id: &str| *ids.entry(id.to_owned()).or_insert_with(|| Uuid::parse_str(id).unwrap_or_else(|_| Uuid::new_v4()));
     let mut doc = DiagramDoc::default();
     let mut seen = HashSet::new();
+    // Assistants' group names, to ids.
+    let mut groups: HashMap<String, Uuid> = HashMap::new();
     for shape in shapes {
         if !seen.insert(shape.id.clone()) {
             return refused(format!("two shapes have the id {:?}", shape.id));
         }
         let (dw, dh) = shape.kind.default_size();
+        let group = shape.group.filter(|group| !group.is_empty()).map(|group| *groups.entry(group).or_insert_with(Uuid::new_v4));
         doc.shapes.push(Shape {
-            id: real(&shape.id),
-            kind: shape.kind,
-            x: shape.x,
-            y: shape.y,
-            w: shape.w.unwrap_or(dw),
-            h: shape.h.unwrap_or(dh),
             text: shape.text,
             fill: shape.fill.filter(|fill| !fill.is_empty()),
             stroke: shape.stroke.filter(|stroke| !stroke.is_empty()),
             text_size: shape.text_size,
             bold: shape.bold,
+            rotation: shape.rotation,
+            align: shape.align,
+            valign: shape.valign,
+            width: shape.width,
+            dashed: shape.dashed,
+            locked: shape.locked,
+            link: shape.link.filter(|link| !link.is_empty()),
+            group,
+            src: shape.src.filter(|src| !src.is_empty()),
+            id: real(&shape.id),
+            ..Shape::new(shape.kind, shape.x, shape.y, shape.w.unwrap_or(dw), shape.h.unwrap_or(dh))
         });
     }
     for (i, edge) in edges.into_iter().enumerate() {
-        let mut end = |end: EndIn| -> Result<End, ToolError> {
+        let mut end = |end: EndIn, side: Option<Side>| -> Result<End, ToolError> {
             match end {
                 EndIn::Point { x, y } => Ok(End::at(x, y)),
                 EndIn::Shape(id) if seen.contains(&id) => {
                     let shape = doc.shape(real(&id)).expect("added above");
-                    Ok(End::on(shape))
+                    Ok(End { anchor: side, ..End::on(shape) })
                 }
                 EndIn::Shape(id) => refused(format!("edge {}: there's no shape with the id {id:?}", i + 1)),
             }
         };
-        let (from, to) = (end(edge.from)?, end(edge.to)?);
+        let (from, to) = (end(edge.from, edge.from_side)?, end(edge.to, edge.to_side)?);
+        // `arrow` as apps from before wrote it; heads given say more.
+        let (start_head, end_head) = match edge.arrow {
+            Arrow::None => (Head::None, Head::None),
+            Arrow::End => (Head::None, Head::Arrow),
+            Arrow::Both => (Head::Arrow, Head::Arrow),
+        };
         doc.edges.push(Edge {
             id: edge.id.as_deref().map_or_else(Uuid::new_v4, &mut real),
             from,
@@ -316,9 +382,12 @@ fn diagram_doc(shapes: Vec<ShapeIn>, edges: Vec<EdgeIn>) -> Result<DiagramDoc, T
             label: edge.label,
             stroke: edge.stroke.filter(|stroke| !stroke.is_empty()),
             dashed: edge.dashed,
-            arrow: edge.arrow,
+            start_head: edge.start_head.unwrap_or(start_head),
+            end_head: edge.end_head.unwrap_or(end_head),
             routing: edge.routing,
             bend: edge.bend,
+            width: edge.width,
+            points: edge.points,
         });
     }
     doc.validate().map_err(ToolError::Refused)?;
@@ -415,7 +484,7 @@ mod tests {
         assert_eq!(doc.edges[0].from.shape, Some(api.id));
         assert_eq!(doc.edges[0].to.shape, Some(db.id));
         assert_eq!((doc.edges[1].to.shape, doc.edges[1].to.x), (None, 500.0));
-        assert_eq!((doc.edges[1].arrow, doc.edges[1].routing), (Arrow::Both, Routing::Straight));
+        assert_eq!((doc.edges[1].start_head, doc.edges[1].end_head, doc.edges[1].routing), (Head::Arrow, Head::Arrow, Routing::Straight));
         assert_eq!((doc.edges[2].routing, doc.edges[2].bend), (Routing::Curved, 40.0));
         assert_eq!(doc.edges[0].bend, 0.0);
 

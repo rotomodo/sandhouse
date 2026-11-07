@@ -1,5 +1,6 @@
 //! Changing the drawing, so Undo can take it back: selecting, deleting,
-//! copying and pasting, adding shapes, writing in them, restyling.
+//! copying and pasting, adding shapes, writing in them, restyling, lining
+//! them up, grouping, locking, and bringing drawings in.
 
 use std::collections::HashSet;
 
@@ -7,10 +8,21 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{Ed, GRID, Pt, focus_canvas, snap};
-use models::diagram::{DiagramDoc, Edge, MAX_TEXT, Shape, ShapeKind};
+use models::diagram::{DiagramDoc, Edge, Flow, MAX_TEXT, Shape, ShapeKind, arrange};
 
 /// How many steps Undo goes back.
 const UNDO_DEPTH: usize = 100;
+
+/// Lining shapes up, by their edges or middles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Line {
+    Left,
+    Center,
+    Right,
+    Top,
+    Middle,
+    Bottom,
+}
 
 impl Ed {
     /// Makes a change that Undo can take back.
@@ -78,6 +90,17 @@ impl Ed {
         if *selected.peek() != ids {
             selected.set(ids);
         }
+        if matches!(*self.overlay.peek(), Some(super::Overlay::Link)) {
+            self.open(None);
+        }
+    }
+
+    pub(super) fn select_all(self) {
+        let doc = self.doc.peek();
+        let all: Vec<Uuid> =
+            doc.shapes.iter().filter(|s| !s.locked).map(|s| s.id).chain(doc.edges.iter().map(|e| e.id)).collect();
+        drop(doc);
+        self.select(all);
     }
 
     pub(super) fn selected_shapes(self) -> Vec<Uuid> {
@@ -85,8 +108,17 @@ impl Ed {
         self.selected.peek().iter().copied().filter(|id| doc.shape(*id).is_some()).collect()
     }
 
+    /// The selected shapes that can be moved: not locked.
+    pub(super) fn movable(self) -> Vec<Uuid> {
+        let doc = self.doc.peek();
+        self.selected.peek().iter().copied().filter(|id| doc.shape(*id).is_some_and(|s| !s.locked)).collect()
+    }
+
+    /// Deletes what's selected, but not locked shapes.
     pub(super) fn delete_selected(self) {
-        let ids: HashSet<Uuid> = self.selected.peek().iter().copied().collect();
+        let doc = self.doc.peek();
+        let ids: HashSet<Uuid> = self.selected.peek().iter().copied().filter(|id| doc.shape(*id).is_none_or(|s| !s.locked)).collect();
+        drop(doc);
         if ids.is_empty() {
             return;
         }
@@ -110,7 +142,10 @@ impl Ed {
         let DiagramDoc { shapes, edges } = part.copied(offset);
         let fresh: Vec<Uuid> = shapes.iter().map(|shape| shape.id).chain(edges.iter().map(|edge| edge.id)).collect();
         self.change(|doc| {
-            doc.shapes.extend(shapes);
+            // Containers go under everything, so what's in them shows.
+            let (under, over): (Vec<Shape>, Vec<Shape>) = shapes.into_iter().partition(|s| s.kind == ShapeKind::Container);
+            doc.shapes.splice(0..0, under);
+            doc.shapes.extend(over);
             doc.edges.extend(edges);
         });
         self.select(fresh);
@@ -139,13 +174,37 @@ impl Ed {
         clipboard.set(Some(self.selection_doc()));
     }
 
+    /// Brings in a drawing made elsewhere (Mermaid, draw.io): beside
+    /// what's there, or in the middle of the screen on an empty canvas,
+    /// selected, and on screen.
+    pub(super) fn bring_in(self, part: DiagramDoc) {
+        let Some((x, y, _, h)) = part.bounds() else {
+            return;
+        };
+        let to = match self.doc.peek().bounds() {
+            Some((bx, by, bw, _)) => (snap(bx + bw + 80.0), snap(by)),
+            None => {
+                let (cx, cy) = self.view_center();
+                (snap(cx - 100.0), snap(cy - h / 2.0))
+            }
+        };
+        self.add_copy(&part, (to.0 - x, to.1 - y));
+        self.fit_selection();
+    }
+
     /// Adds a shape centred on `at` (or the middle of the screen, nudged
     /// clear of any shape already there), selects it, and returns it.
     pub(super) fn insert(self, kind: ShapeKind, at: Option<Pt>) -> Option<Uuid> {
+        self.insert_shape(Shape::new(kind, 0.0, 0.0, 1.0, 1.0), at)
+    }
+
+    /// `insert`, for a shape set up already (an icon, a picture): its
+    /// size is the kind's.
+    pub(super) fn insert_shape(self, mut shape: Shape, at: Option<Pt>) -> Option<Uuid> {
         if !self.can_edit {
             return None;
         }
-        let (w, h) = kind.default_size();
+        let (w, h) = shape.kind.default_size();
         let (mut cx, mut cy) = at.unwrap_or_else(|| self.view_center());
         if at.is_none() {
             let doc = self.doc.peek();
@@ -154,9 +213,16 @@ impl Ed {
                 cy += GRID * 2.0;
             }
         }
-        let shape = Shape::new(kind, snap(cx - w / 2.0), snap(cy - h / 2.0), w, h);
+        (shape.x, shape.y, shape.w, shape.h) = (snap(cx - w / 2.0), snap(cy - h / 2.0), w, h);
         let id = shape.id;
-        self.change(|doc| doc.shapes.push(shape));
+        self.change(|doc| {
+            // A container goes under what's there, to hold it.
+            if shape.kind == ShapeKind::Container {
+                doc.shapes.insert(0, shape);
+            } else {
+                doc.shapes.push(shape);
+            }
+        });
         self.select(vec![id]);
         Some(id)
     }
@@ -168,6 +234,7 @@ impl Ed {
         }
         let doc = self.doc.peek();
         let text = match (doc.shape(id), doc.edge(id)) {
+            (Some(shape), _) if shape.locked => return,
             (Some(shape), _) => shape.text.clone(),
             (_, Some(edge)) => edge.label.clone(),
             _ => return,
@@ -216,4 +283,122 @@ impl Ed {
         let ids: HashSet<Uuid> = self.selected.peek().iter().copied().collect();
         self.change(|doc| doc.restack(&ids, to_front));
     }
+
+    /// Lines the selected shapes up by `line`, with the box around them all.
+    pub(super) fn align(self, line: Line) {
+        let ids: HashSet<Uuid> = self.movable().into_iter().collect();
+        if ids.len() < 2 {
+            return;
+        }
+        self.change(|doc| {
+            let boxes: Vec<_> = doc.shapes.iter().filter(|s| ids.contains(&s.id)).map(|s| s.aabb()).collect();
+            let x0 = boxes.iter().map(|b| b.0).fold(f64::INFINITY, f64::min);
+            let y0 = boxes.iter().map(|b| b.1).fold(f64::INFINITY, f64::min);
+            let x1 = boxes.iter().map(|b| b.0 + b.2).fold(f64::NEG_INFINITY, f64::max);
+            let y1 = boxes.iter().map(|b| b.1 + b.3).fold(f64::NEG_INFINITY, f64::max);
+            for shape in doc.shapes.iter_mut().filter(|s| ids.contains(&s.id)) {
+                let (bx, by, bw, bh) = shape.aabb();
+                let (dx, dy) = match line {
+                    Line::Left => (x0 - bx, 0.0),
+                    Line::Center => ((x0 + x1) / 2.0 - (bx + bw / 2.0), 0.0),
+                    Line::Right => (x1 - (bx + bw), 0.0),
+                    Line::Top => (0.0, y0 - by),
+                    Line::Middle => (0.0, (y0 + y1) / 2.0 - (by + bh / 2.0)),
+                    Line::Bottom => (0.0, y1 - (by + bh)),
+                };
+                shape.x += dx;
+                shape.y += dy;
+            }
+        });
+    }
+
+    /// Spaces the selected shapes evenly between the outermost two, across
+    /// (`across`) or down.
+    pub(super) fn distribute(self, across: bool) {
+        let ids: HashSet<Uuid> = self.movable().into_iter().collect();
+        if ids.len() < 3 {
+            return;
+        }
+        self.change(|doc| {
+            let mut boxes: Vec<(Uuid, f64, f64)> = doc
+                .shapes
+                .iter()
+                .filter(|s| ids.contains(&s.id))
+                .map(|s| {
+                    let (x, y, w, h) = s.aabb();
+                    if across { (s.id, x, w) } else { (s.id, y, h) }
+                })
+                .collect();
+            boxes.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let start = boxes[0].1;
+            let end = boxes.iter().map(|b| b.1 + b.2).fold(f64::NEG_INFINITY, f64::max);
+            let used: f64 = boxes.iter().map(|b| b.2).sum();
+            let gap = (end - start - used) / (boxes.len() - 1) as f64;
+            let mut at = start;
+            for (id, was, size) in boxes {
+                if let Some(shape) = doc.shape_mut(id) {
+                    if across {
+                        shape.x += at - was;
+                    } else {
+                        shape.y += at - was;
+                    }
+                }
+                at += size + gap;
+            }
+        });
+    }
+
+    /// Lays the selected shapes out by their arrows (all of them, with
+    /// nothing selected).
+    pub(super) fn tidy(self, flow: Flow) {
+        let ids: HashSet<Uuid> = self.selected_shapes().into_iter().collect();
+        self.change(|doc| arrange(doc, &ids, flow));
+    }
+
+    /// Groups the selected shapes, so they're picked and moved together.
+    pub(super) fn group(self) {
+        if self.selected_shapes().len() < 2 {
+            return;
+        }
+        let group = Uuid::new_v4();
+        self.restyle(|shape| shape.group = Some(group), |_| {});
+    }
+
+    pub(super) fn ungroup(self) {
+        self.restyle(|shape| shape.group = None, |_| {});
+    }
+
+    /// Locks the selected shapes, or unlocks them if they all are.
+    pub(super) fn toggle_lock(self) {
+        let doc = self.doc.peek();
+        let shapes: Vec<&Shape> = self.selected.peek().iter().filter_map(|id| doc.shape(*id)).collect();
+        if shapes.is_empty() {
+            return;
+        }
+        let lock = !shapes.iter().all(|s| s.locked);
+        drop(shapes);
+        drop(doc);
+        self.restyle(|shape| shape.locked = lock, |_| {});
+    }
+
+    /// Turns the selected shapes a quarter clockwise.
+    pub(super) fn rotate_quarter(self) {
+        self.restyle(|shape| if !shape.locked { shape.rotation = (shape.rotation + 90.0).rem_euclid(360.0) }, |_| {});
+    }
+
+    /// Whether the selection holds shapes in a group.
+    pub(super) fn grouped(self) -> bool {
+        let doc = self.doc.peek();
+        self.selected.peek().iter().any(|id| doc.shape(*id).is_some_and(|s| s.group.is_some()))
+    }
+
+    /// Picks `id` as a press on it would: its whole group, and if it's a
+    /// container being dragged, that's handled by the drag.
+    pub(super) fn picking(self, id: Uuid) -> Vec<Uuid> {
+        let doc = self.doc.peek();
+        if doc.shape(id).is_some() { doc.group_of(id) } else { vec![id] }
+    }
 }
+
+/// A flow for laying out, by name: for the menus.
+pub(super) const FLOWS: [(Flow, &str); 2] = [(Flow::Down, "Tidy up, top to bottom"), (Flow::Right, "Tidy up, left to right")];

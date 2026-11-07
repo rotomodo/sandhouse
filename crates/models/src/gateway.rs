@@ -40,6 +40,12 @@ pub enum Topic {
     /// A work item, by its id: its description's edits to pull
     /// (`api::docs`), or its other fields changed.
     WorkItem(Uuid),
+    /// A diagram's drawing: someone saved (`api::diagrams`).
+    Diagram(Uuid),
+    /// Where people's pointers are on a diagram
+    /// (`api::diagrams::diagram_cursors`), kept apart so pointers moving
+    /// don't make editors fetch the drawing.
+    DiagramCursors(Uuid),
 }
 
 /// What the client says.

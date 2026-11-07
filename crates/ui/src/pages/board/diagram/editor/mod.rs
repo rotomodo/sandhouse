@@ -11,30 +11,41 @@
 //!
 //! Changes save by themselves a moment after they're made, over the version
 //! they started from. If someone else saved first, theirs comes back and is
-//! merged in (`DiagramDoc::merge`); while nothing's waiting to save, the
-//! editor checks for others' changes every few seconds and takes them in
-//! the same way.
+//! merged in (`DiagramDoc::merge`); the gateway says when someone saves, so
+//! others' changes come in at once, and where everyone's pointer is.
 //!
 //! Its parts, all working on one `Ed` (here, with what's on screen):
 //!
-//! - `save.rs`: `DiagramEditor`, the page's editor, saving as it goes.
+//! - `save.rs`: `DiagramEditor`, the page's editor, saving as it goes, and
+//!   others' pointers.
 //! - `view.rs`: `DiagramCanvas`, the canvas and its bars.
+//! - `overlays.rs`: what's drawn over the canvas: the right-click menu, the
+//!   shortcuts, a shape's link, others' pointers, bringing a drawing in.
 //! - `panels.rs`: the toolbar, style panel and zoom bar.
 //! - `minimap.rs`: the whole drawing small, to move around by; and what
 //!   tells when nothing drawn is on screen (`Back to content`, `view.rs`).
-//! - `ed.rs`: changing the drawing: undo, selecting, copying, writing in.
-//! - `gesture.rs`: what a press lands on, and dragging.
+//! - `ed.rs`: changing the drawing: undo, selecting, copying, writing in,
+//!   lining up, grouping, locking.
+//! - `gesture.rs`: what a press lands on, and dragging; `guides.rs`, what
+//!   a moving shape lines up with.
 //! - `keys.rs`: the keyboard shortcuts.
+
+use std::collections::HashMap;
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::diagram::{DiagramDoc, ShapeKind};
+use models::{
+    diagram::{DiagramDoc, ShapeKind},
+    item::{ItemRef, LinkTarget},
+};
 
 mod ed;
 mod gesture;
+mod guides;
 mod keys;
 mod minimap;
+mod overlays;
 mod panels;
 mod save;
 mod view;
@@ -48,6 +59,8 @@ const MIN_ZOOM: f64 = 0.1;
 const MAX_ZOOM: f64 = 4.0;
 /// How far a shape's blue arrows sit outside it, in screen pixels.
 const ARROW_GAP: f64 = 22.0;
+/// How far above a shape its turning handle sits, in screen pixels.
+const ROTATE_GAP: f64 = 26.0;
 
 type Pt = (f64, f64);
 
@@ -67,6 +80,15 @@ enum Tool {
     Line,
 }
 
+/// Someone else on the diagram: where their pointer is, and who.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Presence {
+    pub x: f64,
+    pub y: f64,
+    pub name: String,
+    pub color: &'static str,
+}
+
 /// A drawing being edited, as whoever holds it sees it: the drawing, its
 /// undo steps, and whether a drag is under way (when it shouldn't be
 /// saved). The diagram page saves it to the server (`DiagramEditor`); a
@@ -77,10 +99,50 @@ pub struct DiagramState {
     pub undo: Signal<Vec<DiagramDoc>>,
     pub redo: Signal<Vec<DiagramDoc>>,
     pub busy: Signal<bool>,
+    /// Where the pointer last was, on the canvas.
+    pub pointer: Signal<Option<(f64, f64)>>,
+    /// Others drawing here, from `DiagramEditor`.
+    pub others: Signal<Vec<Presence>>,
 }
 
 pub fn use_diagram_state(start: impl FnOnce() -> DiagramDoc) -> DiagramState {
-    DiagramState { doc: use_signal(start), undo: use_signal(Vec::new), redo: use_signal(Vec::new), busy: use_signal(|| false) }
+    DiagramState {
+        doc: use_signal(start),
+        undo: use_signal(Vec::new),
+        redo: use_signal(Vec::new),
+        busy: use_signal(|| false),
+        pointer: use_signal(|| None),
+        others: use_signal(Vec::new),
+    }
+}
+
+/// A diagram on a board, for what only a saved diagram can have: links to
+/// look up, pictures to upload.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Home {
+    pub board: Uuid,
+    pub diagram: Uuid,
+}
+
+impl Home {
+    pub fn source(self) -> ItemRef {
+        ItemRef::new(models::item::ItemKind::Diagram, self.diagram)
+    }
+}
+
+/// What's open over the canvas, one at a time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Overlay {
+    /// The right-click menu, at this point in the stage (pixels).
+    Menu(Pt),
+    /// The keyboard shortcuts.
+    Help,
+    /// More shapes, icons and pictures, from the toolbar.
+    Shapes,
+    /// Bringing in Mermaid or a draw.io file.
+    Import,
+    /// Choosing where the selected shape's link goes.
+    Link,
 }
 
 /// The editor's state, shared by its parts.
@@ -89,6 +151,7 @@ struct Ed {
     /// Tells this canvas's elements apart from any other's on the page.
     uid: Uuid,
     can_edit: bool,
+    home: Option<Home>,
     doc: Signal<DiagramDoc>,
     busy: Signal<bool>,
     selected: Signal<Vec<Uuid>>,
@@ -111,6 +174,17 @@ struct Ed {
     dragging_in: Signal<Option<ShapeKind>>,
     /// Space held down: dragging pans.
     space_held: Signal<bool>,
+    /// Fingers on a touch screen, by pointer id, where they are on screen:
+    /// two make a pinch.
+    touches: Signal<Vec<(i32, Pt)>>,
+    /// The lines a moving shape is lining up with (`guides.rs`).
+    guides: Signal<Vec<guides::Guide>>,
+    overlay: Signal<Option<Overlay>>,
+    /// Where the shapes' links to things on the board go, looked up.
+    links: Signal<HashMap<ItemRef, Option<LinkTarget>>>,
+    others: Signal<Vec<Presence>>,
+    /// What went wrong that the canvas should say (an import, an upload).
+    notice: Signal<Option<String>>,
 }
 
 /// Where things are on screen.
@@ -119,6 +193,12 @@ impl Ed {
         let (left, top, _, _) = *self.frame.peek();
         let view = *self.view.peek();
         ((client.0 - left) / view.zoom + view.x, (client.1 - top) / view.zoom + view.y)
+    }
+
+    /// A canvas point, in pixels from the stage's top left.
+    fn to_stage(self, at: Pt) -> Pt {
+        let view = *self.view.peek();
+        ((at.0 - view.x) * view.zoom, (at.1 - view.y) * view.zoom)
     }
 
     /// Rereads where the canvas is on screen, in case the page moved.
@@ -162,9 +242,33 @@ impl Ed {
 
     /// Fits the whole drawing on screen, at most at 100%.
     fn fit(self) {
+        let bounds = self.doc.peek().bounds();
+        self.fit_to(bounds);
+    }
+
+    /// Fits what's selected on screen, or the whole drawing if nothing is.
+    fn fit_selection(self) {
+        let ids: std::collections::HashSet<Uuid> = self.selected.peek().iter().copied().collect();
+        if ids.is_empty() {
+            return self.fit();
+        }
+        let part = self.doc.peek().part(&ids);
+        let bounds = part.bounds().or_else(|| {
+            let doc = self.doc.peek();
+            let routes: Vec<Pt> = doc.edges.iter().filter(|edge| ids.contains(&edge.id)).flat_map(|edge| doc.route(edge)).collect();
+            let first = routes.first()?;
+            let (x0, y0, x1, y1) = routes.iter().fold((first.0, first.1, first.0, first.1), |(a, b, c, d), p| {
+                (a.min(p.0), b.min(p.1), c.max(p.0), d.max(p.1))
+            });
+            Some((x0, y0, x1 - x0, y1 - y0))
+        });
+        self.fit_to(bounds);
+    }
+
+    fn fit_to(self, bounds: Option<models::diagram::Rect>) {
         let (_, _, width, height) = *self.frame.peek();
         let mut view = self.view;
-        let Some((x, y, w, h)) = self.doc.peek().bounds() else {
+        let Some((x, y, w, h)) = bounds else {
             view.set(View { x: -width / 2.0, y: -height / 2.0, zoom: 1.0 });
             return;
         };
@@ -181,6 +285,18 @@ impl Ed {
         let view = *self.view.peek();
         let (sx, sy) = ((at.0 - view.x) * view.zoom, (at.1 - view.y) * view.zoom);
         sx >= 0.0 && sy >= 0.0 && sx <= width && sy <= height
+    }
+
+    fn open(self, overlay: Option<Overlay>) {
+        let mut current = self.overlay;
+        if *current.peek() != overlay {
+            current.set(overlay);
+        }
+    }
+
+    fn say(self, notice: impl Into<String>) {
+        let mut current = self.notice;
+        current.set(Some(notice.into()));
     }
 }
 

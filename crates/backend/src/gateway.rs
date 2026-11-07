@@ -60,6 +60,13 @@ async fn may_hear(state: &AppState, me: Uuid, topic: Topic) -> bool {
             },
             _ => false,
         },
+        // A diagram you may see.
+        Topic::Diagram(id) | Topic::DiagramCursors(id) => {
+            match db::items::find(&state.db, models::item::ItemRef::new(models::item::ItemKind::Diagram, id)).await {
+                Ok(Some(found)) => actor.within(found.target.board_id, Holder::Diagram(id), Need::Read).await.is_ok(),
+                _ => false,
+            }
+        }
         // A page you may read.
         Topic::Page(id) => match db::items::find(&state.db, models::item::ItemRef::new(models::item::ItemKind::Page, id)).await {
             Ok(Some(found)) => actor.within(found.target.board_id, Holder::Page(id), Need::Read).await.is_ok(),
