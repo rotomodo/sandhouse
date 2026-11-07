@@ -10,8 +10,10 @@
   half `cargo lint-web` (aliases in `.cargo/config.toml`), and for the
   native apps
   `cargo clippy -p ant -p ant-ui -p ant-api -p ant-models --no-default-features --features desktop`
-  (see `docs/guides/native-apps.md`). A bare `cargo test` / `cargo clippy`
-  at the root only covers the `ant` package.
+  (see `docs/guides/native-apps.md`), and after touching `backend`'s
+  errors or dependencies `cargo clippy -p ant-worker -- -D warnings`
+  (`backend` without Dioxus; see `docs/guides/workspace.md`). A bare
+  `cargo test` / `cargo clippy` at the root only covers the `ant` package.
 - CI fails on any warning: pass the lints `-- -D warnings`, as it does. It
   also runs `cargo audit`. It never builds the native apps, so run the
   desktop clippy above for anything in `crates/ui/src/native/` or behind

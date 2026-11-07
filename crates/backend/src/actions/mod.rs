@@ -27,8 +27,6 @@ pub mod work_items;
 
 use std::borrow::Cow;
 
-use dioxus::prelude::HttpError;
-use axum::http::StatusCode;
 
 pub use actor::{Actor, Need, Via};
 
@@ -69,21 +67,6 @@ impl From<sqlx::Error> for ActionError {
     }
 }
 
-/// For server functions: the status the app's own checks give
-/// (`bad_request`, `or_not_found`, `or_forbidden`), and a database error
-/// logged and answered as a bare 500, as `or_internal` does.
-impl From<ActionError> for HttpError {
-    fn from(err: ActionError) -> Self {
-        match err {
-            ActionError::BadRequest(message) => HttpError::new(StatusCode::BAD_REQUEST, message),
-            ActionError::NotFound(message) => HttpError::new(StatusCode::NOT_FOUND, message),
-            ActionError::Forbidden(message) => HttpError::new(StatusCode::FORBIDDEN, message),
-            ActionError::TooMany(message) => HttpError::new(StatusCode::TOO_MANY_REQUESTS, message),
-            ActionError::Internal(err) => crate::error::internal(err),
-        }
-    }
-}
-
 /// A validation message (`Page::validate` and friends) as a 400.
 fn invalid(message: String) -> ActionError {
     ActionError::BadRequest(message)
@@ -111,18 +94,6 @@ impl Found<()> for bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn errors_keep_their_status_and_hide_database_details() {
-        let status = |err: ActionError| HttpError::from(err).status;
-        assert_eq!(status(ActionError::BadRequest("x".into())), StatusCode::BAD_REQUEST);
-        assert_eq!(status(ActionError::NotFound("x".into())), StatusCode::NOT_FOUND);
-        assert_eq!(status(ActionError::Forbidden("x".into())), StatusCode::FORBIDDEN);
-        assert_eq!(status(ActionError::TooMany("x".into())), StatusCode::TOO_MANY_REQUESTS);
-        let internal = HttpError::from(ActionError::Internal(sqlx::Error::RowNotFound));
-        assert_eq!(internal.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(internal.message.as_deref(), Some("internal error"));
-    }
 
     #[test]
     fn nothing_found_is_not_found() {

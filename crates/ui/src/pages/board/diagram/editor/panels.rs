@@ -4,11 +4,11 @@
 use dioxus::prelude::*;
 
 use super::{Ed, Tool, focus_canvas};
-use models::diagram::{Arrow, Edge, Routing, Shape, ShapeKind, TextSize};
 use crate::{
     components::icon::{self, Icon},
     pages::board::diagram::canvas::{FILLS, STROKES, ShapeOutline},
 };
+use models::diagram::{Arrow, Edge, Routing, Shape, ShapeKind, TextSize};
 
 /// The shapes to add, and the select and arrow tools, down the left.
 #[component]
@@ -19,7 +19,7 @@ pub(super) fn Toolbar(ed: Ed) -> Element {
             button {
                 class: if tool == Tool::Select { "dg-tool dg-tool-on" } else { "dg-tool" },
                 r#type: "button",
-                title: "Select (V)",
+                title: "Select (V): drag an empty spot to move around, Shift-drag to select an area",
                 "aria-label": "Select",
                 "aria-pressed": tool == Tool::Select,
                 onclick: move |_| {
@@ -104,7 +104,11 @@ pub(super) fn StylePanel(ed: Ed) -> Element {
     drop(selected);
     let first_shape = shapes.first().cloned();
     let first_edge = edges.first().cloned();
-    let stroke_now = first_shape.as_ref().map(|s| s.stroke.clone()).or_else(|| first_edge.as_ref().map(|e| e.stroke.clone())).flatten();
+    let stroke_now = first_shape
+        .as_ref()
+        .map(|s| s.stroke.clone())
+        .or_else(|| first_edge.as_ref().map(|e| e.stroke.clone()))
+        .flatten();
     let fill_now = first_shape.as_ref().and_then(|s| s.fill.clone());
     let size_now = first_shape.as_ref().map(|s| s.text_size);
     let bold_now = first_shape.as_ref().is_some_and(|s| s.bold);
@@ -195,22 +199,6 @@ pub(super) fn StylePanel(ed: Ed) -> Element {
                             }
                         }
                     }
-                }
-                div { class: "dg-segmented",
-                    button {
-                        class: if edge.routing == Routing::Elbow { "dg-seg dg-seg-on" } else { "dg-seg" },
-                        r#type: "button",
-                        title: "Right angles",
-                        onclick: move |_| ed.restyle(|_| {}, |e| e.routing = Routing::Elbow),
-                        "Elbow"
-                    }
-                    button {
-                        class: if edge.routing == Routing::Straight { "dg-seg dg-seg-on" } else { "dg-seg" },
-                        r#type: "button",
-                        title: "Straight line",
-                        onclick: move |_| ed.restyle(|_| {}, |e| e.routing = Routing::Straight),
-                        "Straight"
-                    }
                     button {
                         class: if edge.dashed { "dg-seg dg-seg-on" } else { "dg-seg" },
                         r#type: "button",
@@ -220,6 +208,28 @@ pub(super) fn StylePanel(ed: Ed) -> Element {
                             ed.restyle(|_| {}, move |e| e.dashed = dashed)
                         },
                         "Dashed"
+                    }
+                }
+                div { class: "dg-segmented",
+                    for (routing, name, title) in [
+                        (Routing::Elbow, "Elbow", "Right angles; drag the middle handle to move the bend"),
+                        (Routing::Curved, "Curved", "A smooth curve; drag the middle handle to bend it"),
+                        (Routing::Straight, "Straight", "Straight line"),
+                    ] {
+                        button {
+                            key: "{routing:?}",
+                            class: if edge.routing == routing { "dg-seg dg-seg-on" } else { "dg-seg" },
+                            r#type: "button",
+                            title,
+                            // A bend means something different to each.
+                            onclick: move |_| ed.restyle(|_| {}, |e| {
+                                if e.routing != routing {
+                                    e.routing = routing;
+                                    e.bend = 0.0;
+                                }
+                            }),
+                            "{name}"
+                        }
                     }
                 }
             }

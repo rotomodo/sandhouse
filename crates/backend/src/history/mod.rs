@@ -24,7 +24,6 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
-use dioxus::prelude::HttpError;
 use futures_util::{StreamExt, stream};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -77,20 +76,6 @@ impl From<StoreError> for HistoryError {
 impl From<std::io::Error> for HistoryError {
     fn from(err: std::io::Error) -> Self {
         HistoryError::Broken(err.to_string())
-    }
-}
-
-impl From<HistoryError> for HttpError {
-    fn from(err: HistoryError) -> Self {
-        use axum::http::StatusCode;
-        match err {
-            HistoryError::NotFound => HttpError::new(StatusCode::NOT_FOUND, "no such version of the board"),
-            HistoryError::Store(err) => err.into(),
-            err => {
-                tracing::error!("board history: {err}");
-                HttpError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
-            }
-        }
     }
 }
 

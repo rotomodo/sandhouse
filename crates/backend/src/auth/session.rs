@@ -2,9 +2,8 @@
 
 use axum::{
     extract::FromRequestParts,
-    http::{StatusCode, request::Parts},
+    http::request::Parts,
 };
-use dioxus::prelude::HttpError;
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
@@ -59,26 +58,6 @@ pub fn clear_session_cookie() -> Cookie<'static> {
 /// functions take `BoardUser` to let them in.
 pub struct CurrentUser(pub User);
 
-impl CurrentUser {
-    /// For actions that reach other people (posting, messaging, friending,
-    /// boards and what's on them): only accounts whose email is verified, so
-    /// a throwaway address can't be used to spam. A 403 the browser shows
-    /// as-is otherwise.
-    pub fn require_verified(&self) -> Result<(), HttpError> {
-        require_verified(&self.0)
-    }
-}
-
-fn require_verified(user: &User) -> Result<(), HttpError> {
-    if user.email_verified || user.is_guest {
-        return Ok(());
-    }
-    Err(HttpError::new(
-        StatusCode::FORBIDDEN,
-        "confirm your email first: open the link we sent you, or send a new one from Settings → Account",
-    ))
-}
-
 /// Who a request is from, signed in or a guest. `CurrentUser`,
 /// `BoardUser` and the like, for code that takes any of them.
 pub trait SignedIn {
@@ -107,14 +86,6 @@ pub struct MaybeUser(pub Option<User>);
 /// invites and members stay `CurrentUser`), so what they do there reaches
 /// nobody else.
 pub struct BoardUser(pub User);
-
-impl BoardUser {
-    /// `CurrentUser::require_verified`. Guests pass: their boards are
-    /// theirs alone.
-    pub fn require_verified(&self) -> Result<(), HttpError> {
-        require_verified(&self.0)
-    }
-}
 
 /// `MaybeUser`, guests included.
 pub struct MaybeBoardUser(pub Option<User>);

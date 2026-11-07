@@ -141,7 +141,8 @@ fn edges_schema() -> Value {
                 "label": { "type": "string" },
                 "arrow": enum_schema::<Arrow>(),
                 // Elbow, the default, first.
-                "routing": slugs_schema(&[Routing::Elbow, Routing::Straight]),
+                "routing": slugs_schema(&[Routing::Elbow, Routing::Straight, Routing::Curved]),
+                "bend": { "type": "number" },
                 "dashed": { "type": "boolean" },
                 "stroke": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
             },
@@ -155,7 +156,10 @@ Shapes: {id, kind, x, y, w, h, text}, where id is any short name you pick (\"api
 parallelogram (input/output), cylinder (databases), note (a sticky note) or text (no outline), and x, y the top left in pixels, y going down; \
 w and h are optional (each kind has a default, about 140 by 70). Optional: fill and stroke as #rrggbb (light fills read best), text_size small, medium or large, bold. \
 Edges (arrows): {from, to, label}, where from and to are shape ids, or {x, y} for a loose end. Optional: arrow none, end (the default) or both; \
-routing elbow (right angles, the default) or straight; dashed; stroke. \
+routing elbow (right angles, the default), straight or curved (a smooth S-curve); \
+bend in pixels: for curved, how far its middle bows sideways (positive is to the right, looking from `from` to `to`), \
+for elbow, how far its middle run moves from halfway (positive is right or down); \
+two curved arrows between the same shapes, one each way, read best bent apart (bend 40 on both); dashed; stroke. \
 Lay things out on a grid with room between them (60 to 100 pixels), flowing left to right or top to bottom; the editor snaps to 10.";
 
 #[derive(Deserialize)]
@@ -213,6 +217,7 @@ pub(super) async fn get_diagram(ctx: &Ctx<'_>, args: DiagramArgs) -> ToolResult 
             "label": edge.label,
             "arrow": edge.arrow,
             "routing": edge.routing,
+            "bend": edge.bend,
             "dashed": edge.dashed,
             "stroke": edge.stroke,
         })).collect::<Vec<_>>(),
@@ -261,6 +266,8 @@ struct EdgeIn {
     arrow: Arrow,
     #[serde(default)]
     routing: Routing,
+    #[serde(default)]
+    bend: f64,
 }
 
 /// The drawing an assistant sent, with its ids made into real ones (kept
@@ -311,6 +318,7 @@ fn diagram_doc(shapes: Vec<ShapeIn>, edges: Vec<EdgeIn>) -> Result<DiagramDoc, T
             dashed: edge.dashed,
             arrow: edge.arrow,
             routing: edge.routing,
+            bend: edge.bend,
         });
     }
     doc.validate().map_err(ToolError::Refused)?;
@@ -398,6 +406,7 @@ mod tests {
             "edges": [
                 { "from": "api", "to": "db", "label": "reads" },
                 { "from": "db", "to": { "x": 500, "y": 50 }, "arrow": "both", "routing": "straight" },
+                { "from": "db", "to": "api", "routing": "curved", "bend": 40 },
             ],
         }));
         let doc = diagram_doc(shapes, edges).unwrap();
@@ -407,6 +416,8 @@ mod tests {
         assert_eq!(doc.edges[0].to.shape, Some(db.id));
         assert_eq!((doc.edges[1].to.shape, doc.edges[1].to.x), (None, 500.0));
         assert_eq!((doc.edges[1].arrow, doc.edges[1].routing), (Arrow::Both, Routing::Straight));
+        assert_eq!((doc.edges[2].routing, doc.edges[2].bend), (Routing::Curved, 40.0));
+        assert_eq!(doc.edges[0].bend, 0.0);
 
         // Real ids, as get_diagram gives them, are kept.
         let id = Uuid::new_v4();

@@ -12,8 +12,8 @@ use super::{
     panels::{StylePanel, Toolbar, ZoomBar},
     stage_id,
 };
-use models::diagram::{Edge, Shape, ShapeKind, TextSize};
 use crate::pages::board::diagram::canvas::{EdgeLabel, EdgeLine, Routed, ShapeOutline, ShapeText};
+use models::diagram::{Edge, Shape, ShapeKind, TextSize};
 
 /// The canvas and its bars, editing `state`'s drawing. `uid` keeps its
 /// elements apart from any other canvas's on the page; `compact` fits it
@@ -72,7 +72,7 @@ pub fn DiagramCanvas(uid: Uuid, state: DiagramState, can_edit: bool, #[props(def
         -view.x * zoom,
         -view.y * zoom,
         match (&gesture, tool) {
-            (Some(Gesture::Pan { .. }), _) => "grabbing",
+            (Some(Gesture::Pan { .. } | Gesture::Bend { .. }), _) => "grabbing",
             (Some(Gesture::Move { .. }), _) => "move",
             (Some(Gesture::Connect { .. } | Gesture::Reconnect { .. }), _) => "crosshair",
             _ => *ed.cursor.read(),
@@ -80,14 +80,19 @@ pub fn DiagramCanvas(uid: Uuid, state: DiagramState, can_edit: bool, #[props(def
     );
 
     // Arrows with where they go, worked out once.
-    let edges: Vec<Routed> = doc.edges.iter().map(|edge| (edge.clone(), doc.route(edge), doc.label_point(edge))).collect();
+    let edges: Vec<Routed> =
+        doc.edges.iter().map(|edge| (edge.clone(), doc.route(edge), doc.label_point(edge))).collect();
     let single_shape = match selected.as_slice() {
         [only] => doc.shape(*only).cloned(),
         _ => None,
     };
     let selected_shapes: Vec<Shape> = doc.shapes.iter().filter(|shape| selected.contains(&shape.id)).cloned().collect();
-    let selected_edges: Vec<(Edge, Vec<Pt>)> =
-        edges.iter().filter(|(edge, ..)| selected.contains(&edge.id)).map(|(edge, route, _)| (edge.clone(), route.clone())).collect();
+    // Selected arrows, with where their bend handle sits.
+    let selected_edges: Vec<(Edge, Vec<Pt>, Option<Pt>)> = edges
+        .iter()
+        .filter(|(edge, ..)| selected.contains(&edge.id))
+        .map(|(edge, route, _)| (edge.clone(), route.clone(), doc.bend_point(edge).filter(|_| selected.len() == 1)))
+        .collect();
 
     // While drawing an arrow: from where to where, and the shape it'd end
     // on.
@@ -95,16 +100,19 @@ pub fn DiagramCanvas(uid: Uuid, state: DiagramState, can_edit: bool, #[props(def
         Some(Gesture::Connect { from, at, moved: true, .. }) => {
             let target = doc.shape_at(*at).filter(|shape| Some(shape.id) != from.shape).cloned();
             let source = from.shape.and_then(|id| doc.shape(id));
-            let end = target.as_ref().map_or(*at, |shape| shape.boundary_point(source.map_or((from.x, from.y), Shape::center)));
+            let end = target
+                .as_ref()
+                .map_or(*at, |shape| shape.boundary_point(source.map_or((from.x, from.y), Shape::center)));
             let start = source.map_or((from.x, from.y), |shape| shape.boundary_point(end));
             Some((start, end, target))
         }
         _ => None,
     };
     let reconnect_target = match &gesture {
-        Some(Gesture::Reconnect { edge, start, .. }) => {
-            doc.edge(*edge).and_then(|edge| if *start { edge.from.shape } else { edge.to.shape }).and_then(|id| doc.shape(id).cloned())
-        }
+        Some(Gesture::Reconnect { edge, start, .. }) => doc
+            .edge(*edge)
+            .and_then(|edge| if *start { edge.from.shape } else { edge.to.shape })
+            .and_then(|id| doc.shape(id).cloned()),
         _ => None,
     };
     let marquee = match &gesture {
@@ -230,7 +238,7 @@ pub fn DiagramCanvas(uid: Uuid, state: DiagramState, can_edit: bool, #[props(def
                         let client = event.client_coordinates();
                         let at = ed.to_canvas((client.x, client.y));
                         match ed.hit(at) {
-                            Hit::Shape(id) | Hit::Edge(id) => ed.edit_text(id),
+                            Hit::Shape(id) | Hit::Edge(id) | Hit::Bend(id) => ed.edit_text(id),
                             Hit::Nothing if *ed.tool.peek() == Tool::Select => {
                                 if let Some(id) = ed.insert(ShapeKind::Rounded, Some(at)) {
                                     ed.edit_text(id);
@@ -270,12 +278,15 @@ pub fn DiagramCanvas(uid: Uuid, state: DiagramState, can_edit: bool, #[props(def
                                 stroke_dasharray: "{4.0 / zoom} {3.0 / zoom}",
                             }
                         }
-                        for (edge, route) in selected_edges {
+                        for (edge, route, bend) in selected_edges {
                             g { key: "sel-{edge.id}",
                                 EdgeLine { route: route.clone(), edge: edge.clone(), highlight: true }
                                 if can_edit {
                                     circle { class: "dg-handle", cx: route[0].0, cy: route[0].1, r: 5.0 / zoom, stroke_width: 1.5 / zoom }
                                     circle { class: "dg-handle", cx: route[route.len() - 1].0, cy: route[route.len() - 1].1, r: 5.0 / zoom, stroke_width: 1.5 / zoom }
+                                    if let Some((x, y)) = bend {
+                                        circle { class: "dg-handle dg-bend", cx: x, cy: y, r: 5.0 / zoom, stroke_width: 1.5 / zoom }
+                                    }
                                 }
                             }
                         }
@@ -367,6 +378,7 @@ pub fn DiagramCanvas(uid: Uuid, state: DiagramState, can_edit: bool, #[props(def
                             "or double-click anywhere to add a box."
                         }
                         p { "Select a shape and drag one of its blue arrows to connect it to another." }
+                        p { "Drag an empty spot to move around; Shift-drag to select an area." }
                     }
                 }
                 if empty && !can_edit {

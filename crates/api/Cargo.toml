@@ -14,6 +14,7 @@ publish = false
 server = [
     "dioxus/server",
     "dep:backend",
+    "backend/dioxus",
     "dep:axum",
     "dep:axum-extra",
     "dep:lettre",

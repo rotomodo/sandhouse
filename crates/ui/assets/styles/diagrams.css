@@ -82,6 +82,8 @@ button.dg-title:hover { background: var(--layer-hover); }
 
 .dg-selection { fill: none; stroke: var(--accent); pointer-events: none; }
 .dg-handle { fill: var(--surface); stroke: var(--accent); }
+/* The handle that bends an arrow: filled, to tell it from its ends. */
+.dg-bend { fill: var(--accent); }
 .dg-quick { fill: var(--accent); opacity: 0.55; cursor: crosshair; transition: opacity 0.1s; }
 .dg-quick:hover { opacity: 1; }
 .dg-target { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: var(--accent); pointer-events: none; }

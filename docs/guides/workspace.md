@@ -42,7 +42,9 @@ Code imports them by the short name (`models::board::Board`,
 ## What may depend on what
 
 - `models` depends on none of ours.
-- `backend` depends on `models` only.
+- `backend` depends on `models` only. Of Dioxus it only uses what server
+  functions answer in (`HttpError`, `FileStream`), all of it in
+  `backend::server_fns` behind its `dioxus` feature ([below](#features)).
 - `api` depends on `models`, and on `backend` only with its `server`
   feature.
 - `ui` depends on `models` and `api`, **never** on `backend`. That's what
@@ -76,7 +78,19 @@ The root `ant` package keeps the features `dx` and the docs use: `web`,
 `backend`; `mobile`, `desktop` and `native` turn on the same in `ui`. The
 crates pass them down again: `ui/server` turns on `api/server`, which pulls
 in `backend`, which always builds `models` with its `server` feature.
-`backend` has no features: it's only ever built for the server.
+
+`backend` is only ever built for the server, and has one feature,
+`dioxus`, which `api/server` turns on. It compiles `backend::server_fns`:
+the error helpers server functions use (`OrInternal`, `Found`,
+`bad_request`, `From<ActionError> for HttpError` and the like), the
+`require_verified` checks on `CurrentUser` and `BoardUser`, and reading
+uploads (`images::accept`, `read_upload`). `error` and `images` re-export
+theirs, so server functions name them from there. The rest of `backend`
+answers in its own error types and never names Dioxus, so the worker
+builds without it. Something new that answers a server function in
+Dioxus's types goes in `server_fns` too. Without Dioxus, `backend` also has
+to name the dependency features it uses itself (axum's `multipart`,
+reqwest's `json`): Dioxus used to turn them on for it.
 
 Dependency versions, and the features every crate gets, are set once in
 the root `Cargo.toml`'s `[workspace.dependencies]`; a crate names what it
@@ -106,7 +120,13 @@ cargo lint          # clippy, server build, every crate, tests included
 cargo lint-web      # clippy, browser build (ant, ui, api, models; wasm32)
 cargo test --workspace
 DATABASE_URL=postgres://ant:ant@127.0.0.1:5432/ant cargo test --features db-tests --test db
+cargo clippy -p ant-worker -- -D warnings   # backend without Dioxus
 ```
+
+The last matters after touching `backend`'s errors or dependencies:
+`cargo lint` builds every crate together, so `backend` gets Dioxus there
+through `api` and a stray use of it outside `server_fns` still passes. CI's
+`binaries` job builds the worker on its own, so it would fail there.
 
 `cargo lint` and `cargo lint-web` are aliases in `.cargo/config.toml`. A
 bare `cargo test` or `cargo clippy` at the root only covers the `ant`

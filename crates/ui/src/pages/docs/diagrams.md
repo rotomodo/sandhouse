@@ -15,13 +15,21 @@ Click a shape in the toolbar to drop it in the middle of the view, or drag it to
 | Sticky note (N) | a comment |
 | Text (T) | a label or a title |
 
-Double-click a shape to type in it. **Select** (V) moves and resizes shapes; hold Space and drag to move around the canvas.
+Double-click a shape to type in it. **Select** (V) moves and resizes shapes.
+
+## Move around
+
+Drag an empty spot to move around the canvas (on a touch screen, drag with one finger). Scrolling moves it too, and Ctrl+scroll (or a pinch on a trackpad) zooms. Holding Space, or dragging with the middle mouse button, moves the canvas even over shapes.
+
+To select several things at once, hold **Shift** (or **Ctrl**, **⌘** on a Mac) and drag across them, or Shift-click them one by one. Ctrl+A selects everything, and clicking an empty spot clears the selection.
 
 ## Connect
 
 Use the **Arrow** tool (L) and drag from one shape to another; it goes back to **Select** after each arrow, so the next drag moves shapes again. You can also select a shape and drag one of its blue arrows to the next shape. Arrows stay attached when you move the shapes.
 
-Select an arrow to change how it looks: **Elbow** or **Straight** lines, **Dashed**, and arrowheads at the end, at both ends, or none. Double-click an arrow to label it ("yes", "sends invoice").
+Select an arrow to change how it looks: **Elbow**, **Curved** or **Straight** lines, **Dashed**, and arrowheads at the end, at both ends, or none. Double-click an arrow to label it ("yes", "sends invoice").
+
+A selected elbow or curved arrow has a filled handle in its middle. Drag it to bend the curve, or to move an elbow's middle section; drag it back to the middle to undo the bend. When two arrows run between the same shapes, one each way, bend them apart so they don't sit on top of each other.
 
 ## Style and arrange
 

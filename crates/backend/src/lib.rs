@@ -26,6 +26,8 @@ pub mod pdf;
 pub mod presenting;
 pub mod push;
 pub mod routes;
+#[cfg(feature = "dioxus")]
+mod server_fns;
 pub mod space_order;
 pub mod state;
 pub mod voice;

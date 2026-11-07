@@ -46,7 +46,6 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use dioxus::prelude::HttpError;
 use image::ImageFormat;
 use openidconnect::reqwest;
 use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
@@ -102,13 +101,6 @@ impl From<sqlx::Error> for StoreError {
 impl From<anyhow::Error> for StoreError {
     fn from(err: anyhow::Error) -> Self {
         Self(err)
-    }
-}
-
-impl From<StoreError> for HttpError {
-    fn from(err: StoreError) -> Self {
-        tracing::error!("file store: {err}");
-        HttpError::new(StatusCode::BAD_GATEWAY, "couldn't store the file; try again")
     }
 }
 

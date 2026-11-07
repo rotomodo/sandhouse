@@ -206,6 +206,9 @@ slug_enum! {
         /// Right angles only, like draw.io's default.
         #[default]
         Elbow = "elbow",
+        /// A smooth S-curve, leaving and arriving square to the sides the
+        /// shapes face each other by.
+        Curved = "curved",
     }
 }
 
@@ -224,6 +227,16 @@ pub struct Edge {
     pub arrow: Arrow,
     #[serde(default)]
     pub routing: Routing,
+    /// How far the middle is pulled off its usual place, by dragging its
+    /// handle: an elbow's middle run, along the way it's going (right or
+    /// down when positive); a curve's middle, sideways (to the right,
+    /// looking from start to end). Ignored when straight.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bend: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl Edge {
@@ -237,8 +250,33 @@ impl Edge {
             dashed: false,
             arrow: Arrow::default(),
             routing: Routing::default(),
+            bend: 0.0,
         }
     }
+}
+
+/// Where an elbowed or curved arrow leaves and arrives: the middles of the
+/// sides its shapes (or loose ends) face each other by, along whichever way
+/// they're further apart, and which way that is (`dir`, a unit step from
+/// the first toward the second).
+struct Facing {
+    start: (f64, f64),
+    end: (f64, f64),
+    dir: (f64, f64),
+}
+
+/// A point along the cubic curve through `c` at `t` (0 to 1).
+fn cubic(c: &[(f64, f64); 4], t: f64) -> (f64, f64) {
+    let u = 1.0 - t;
+    let (a, b, d, e) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+    (a * c[0].0 + b * c[1].0 + d * c[2].0 + e * c[3].0, a * c[0].1 + b * c[1].1 + d * c[2].1 + e * c[3].1)
+}
+
+/// A unit step to the right of the line from `a` to `b` (y down), or
+/// nothing if they're the same point.
+fn rightward(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    let length = distance(a, b);
+    if length < 1e-9 { (0.0, 0.0) } else { (-(b.1 - a.1) / length, (b.0 - a.0) / length) }
 }
 
 /// A whole diagram.
@@ -292,43 +330,108 @@ impl DiagramDoc {
 
     /// The points an arrow's line goes through, first to last: where it
     /// leaves the first shape (or its loose end), any corners, and where it
-    /// meets the second.
+    /// meets the second. A curve comes as many points close together, so
+    /// everything that follows a line (drawing it, clicking it, its label)
+    /// follows a curve the same way.
     pub fn route(&self, edge: &Edge) -> Vec<(f64, f64)> {
-        let from = edge.from.shape.and_then(|id| self.shape(id));
-        let to = edge.to.shape.and_then(|id| self.shape(id));
-        let a = from.map_or((edge.from.x, edge.from.y), Shape::center);
-        let b = to.map_or((edge.to.x, edge.to.y), Shape::center);
         match edge.routing {
             Routing::Straight => {
+                let from = edge.from.shape.and_then(|id| self.shape(id));
+                let to = edge.to.shape.and_then(|id| self.shape(id));
+                let a = from.map_or((edge.from.x, edge.from.y), Shape::center);
+                let b = to.map_or((edge.to.x, edge.to.y), Shape::center);
                 let start = from.map_or(a, |shape| shape.boundary_point(b));
                 let end = to.map_or(b, |shape| shape.boundary_point(a));
                 vec![start, end]
             }
             Routing::Elbow => {
-                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-                // Leave and arrive by the sides facing each other, along
-                // whichever way they're further apart.
-                let half = |shape: Option<&Shape>| shape.map_or((0.0, 0.0), |s| (s.w / 2.0, s.h / 2.0));
-                let (ha, hb) = (half(from), half(to));
-                if dx.abs() >= dy.abs() {
-                    let sign = dx.signum();
-                    let start = (a.0 + sign * ha.0, a.1);
-                    let end = (b.0 - sign * hb.0, b.1);
+                let Facing { start, end, dir } = self.facing(edge);
+                if dir.0 != 0.0 {
                     if (start.1 - end.1).abs() < 0.5 {
                         return vec![start, end];
                     }
-                    let mid = (start.0 + end.0) / 2.0;
+                    let mid = (start.0 + end.0) / 2.0 + edge.bend;
                     vec![start, (mid, start.1), (mid, end.1), end]
                 } else {
-                    let sign = dy.signum();
-                    let start = (a.0, a.1 + sign * ha.1);
-                    let end = (b.0, b.1 - sign * hb.1);
                     if (start.0 - end.0).abs() < 0.5 {
                         return vec![start, end];
                     }
-                    let mid = (start.1 + end.1) / 2.0;
+                    let mid = (start.1 + end.1) / 2.0 + edge.bend;
                     vec![start, (start.0, mid), (end.0, mid), end]
                 }
+            }
+            Routing::Curved => {
+                let c = self.curve(edge, edge.bend);
+                // Enough points to look smooth however far it's zoomed.
+                let length = distance(c[0], c[1]) + distance(c[1], c[2]) + distance(c[2], c[3]);
+                let steps = (length / 8.0).clamp(12.0, 64.0) as usize;
+                (0..=steps).map(|i| cubic(&c, i as f64 / steps as f64)).collect()
+            }
+        }
+    }
+
+    fn facing(&self, edge: &Edge) -> Facing {
+        let from = edge.from.shape.and_then(|id| self.shape(id));
+        let to = edge.to.shape.and_then(|id| self.shape(id));
+        let a = from.map_or((edge.from.x, edge.from.y), Shape::center);
+        let b = to.map_or((edge.to.x, edge.to.y), Shape::center);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let half = |shape: Option<&Shape>| shape.map_or((0.0, 0.0), |s| (s.w / 2.0, s.h / 2.0));
+        let (ha, hb) = (half(from), half(to));
+        if dx.abs() >= dy.abs() {
+            let sign = dx.signum();
+            Facing { start: (a.0 + sign * ha.0, a.1), end: (b.0 - sign * hb.0, b.1), dir: (sign, 0.0) }
+        } else {
+            let sign = dy.signum();
+            Facing { start: (a.0, a.1 + sign * ha.1), end: (b.0, b.1 - sign * hb.1), dir: (0.0, sign) }
+        }
+    }
+
+    /// A curved arrow's four control points, bent `bend` sideways.
+    fn curve(&self, edge: &Edge, bend: f64) -> [(f64, f64); 4] {
+        let Facing { start, end, dir } = self.facing(edge);
+        let along = ((end.0 - start.0) * dir.0 + (end.1 - start.1) * dir.1).abs();
+        let reach = (along / 2.0).max(20.0);
+        // Moving both middle points sideways by s moves the curve's middle
+        // by three quarters of s.
+        let (nx, ny) = rightward(start, end);
+        let (sx, sy) = (nx * bend / 0.75, ny * bend / 0.75);
+        [
+            start,
+            (start.0 + dir.0 * reach + sx, start.1 + dir.1 * reach + sy),
+            (end.0 - dir.0 * reach + sx, end.1 - dir.1 * reach + sy),
+            end,
+        ]
+    }
+
+    /// Where the handle that bends an arrow sits: the middle of a curve, or
+    /// of an elbow's middle run. `None` for a straight arrow, or an elbow
+    /// with no corners.
+    pub fn bend_point(&self, edge: &Edge) -> Option<(f64, f64)> {
+        match edge.routing {
+            Routing::Straight => None,
+            Routing::Elbow => {
+                let route = self.route(edge);
+                (route.len() == 4).then(|| ((route[1].0 + route[2].0) / 2.0, (route[1].1 + route[2].1) / 2.0))
+            }
+            Routing::Curved => Some(cubic(&self.curve(edge, edge.bend), 0.5)),
+        }
+    }
+
+    /// The bend that puts an arrow's handle (`bend_point`) as near `at` as
+    /// it can go.
+    pub fn bend_toward(&self, edge: &Edge, at: (f64, f64)) -> f64 {
+        match edge.routing {
+            Routing::Straight => 0.0,
+            Routing::Elbow => {
+                let Facing { start, end, dir } = self.facing(edge);
+                if dir.0 != 0.0 { at.0 - (start.0 + end.0) / 2.0 } else { at.1 - (start.1 + end.1) / 2.0 }
+            }
+            Routing::Curved => {
+                let c = self.curve(edge, 0.0);
+                let middle = cubic(&c, 0.5);
+                let (nx, ny) = rightward(c[0], c[3]);
+                (at.0 - middle.0) * nx + (at.1 - middle.1) * ny
             }
         }
     }
@@ -360,7 +463,8 @@ impl DiagramDoc {
             .edges
             .iter()
             .filter(|edge| {
-                let between = edge.from.shape.is_some_and(|id| inside.contains(&id)) && edge.to.shape.is_some_and(|id| inside.contains(&id));
+                let between = edge.from.shape.is_some_and(|id| inside.contains(&id))
+                    && edge.to.shape.is_some_and(|id| inside.contains(&id));
                 (ids.contains(&edge.id) || between) && ok(&edge.from) && ok(&edge.to)
             })
             .cloned()
@@ -386,8 +490,11 @@ impl DiagramDoc {
             x: end.x + offset.0,
             y: end.y + offset.1,
         };
-        let edges: Vec<Edge> =
-            self.edges.iter().map(|edge| Edge { id: Uuid::new_v4(), from: end(&edge.from), to: end(&edge.to), ..edge.clone() }).collect();
+        let edges: Vec<Edge> = self
+            .edges
+            .iter()
+            .map(|edge| Edge { id: Uuid::new_v4(), from: end(&edge.from), to: end(&edge.to), ..edge.clone() })
+            .collect();
         DiagramDoc { shapes, edges }
     }
 
@@ -395,7 +502,8 @@ impl DiagramDoc {
     /// the bottom, in the order they were.
     pub fn restack(&mut self, ids: &HashSet<Uuid>, to_front: bool) {
         let (picked, rest): (Vec<Shape>, Vec<Shape>) = self.shapes.drain(..).partition(|shape| ids.contains(&shape.id));
-        self.shapes = if to_front { rest.into_iter().chain(picked).collect() } else { picked.into_iter().chain(rest).collect() };
+        self.shapes =
+            if to_front { rest.into_iter().chain(picked).collect() } else { picked.into_iter().chain(rest).collect() };
     }
 
     /// The shapes, then the arrows, wholly inside the box with corners `a`
@@ -404,7 +512,10 @@ impl DiagramDoc {
         let (x0, y0) = (a.0.min(b.0), a.1.min(b.1));
         let (x1, y1) = (a.0.max(b.0), a.1.max(b.1));
         let inside = |p: (f64, f64)| p.0 >= x0 && p.0 <= x1 && p.1 >= y0 && p.1 <= y1;
-        let shapes = self.shapes.iter().filter(|shape| inside((shape.x, shape.y)) && inside((shape.x + shape.w, shape.y + shape.h)));
+        let shapes = self
+            .shapes
+            .iter()
+            .filter(|shape| inside((shape.x, shape.y)) && inside((shape.x + shape.w, shape.y + shape.h)));
         let edges = self.edges.iter().filter(|edge| self.route(edge).iter().all(|p| inside(*p)));
         shapes.map(|shape| shape.id).chain(edges.map(|edge| edge.id)).collect()
     }
@@ -468,6 +579,9 @@ impl DiagramDoc {
                     return Err("an arrow is stuck to a shape that isn't there".into());
                 }
             }
+            if !coord(edge.bend) {
+                return Err("an arrow is bent out of bounds".into());
+            }
             if edge.label.chars().count() > MAX_TEXT {
                 return Err(format!("an arrow's label is at most {MAX_TEXT} characters"));
             }
@@ -504,7 +618,8 @@ pub fn distance_to_route(route: &[(f64, f64)], at: (f64, f64)) -> f64 {
             let (a, b) = (pair[0], pair[1]);
             let (dx, dy) = (b.0 - a.0, b.1 - a.1);
             let length = dx * dx + dy * dy;
-            let t = if length == 0.0 { 0.0 } else { (((at.0 - a.0) * dx + (at.1 - a.1) * dy) / length).clamp(0.0, 1.0) };
+            let t =
+                if length == 0.0 { 0.0 } else { (((at.0 - a.0) * dx + (at.1 - a.1) * dy) / length).clamp(0.0, 1.0) };
             let (px, py) = (a.0 + dx * t, a.1 + dy * t);
             ((at.0 - px).powi(2) + (at.1 - py).powi(2)).sqrt()
         })
@@ -611,6 +726,61 @@ mod tests {
     }
 
     #[test]
+    fn an_elbow_bends_by_moving_its_middle_run() {
+        let (a, b) = (rect(0.0, 0.0), rect(300.0, 200.0));
+        let edge = Edge { bend: -50.0, ..Edge::new(End::on(&a), End::on(&b)) };
+        let doc = DiagramDoc { shapes: vec![a, b], edges: vec![edge.clone()] };
+        assert_eq!(doc.route(&edge), vec![(100.0, 25.0), (150.0, 25.0), (150.0, 225.0), (300.0, 225.0)]);
+        assert_eq!(doc.bend_point(&edge), Some((150.0, 125.0)));
+        assert_eq!(doc.bend_toward(&edge, (230.0, 999.0)), 30.0);
+        // Lined up, there's no middle run to move.
+        let (c, d) = (rect(0.0, 0.0), rect(300.0, 0.0));
+        let flat = Edge::new(End::on(&c), End::on(&d));
+        let doc = DiagramDoc { shapes: vec![c, d], edges: vec![flat.clone()] };
+        assert_eq!(doc.bend_point(&flat), None);
+    }
+
+    #[test]
+    fn curves_leave_square_and_bend_through_their_handle() {
+        let (a, b) = (rect(0.0, 0.0), rect(300.0, 200.0));
+        let edge = Edge { routing: Routing::Curved, ..Edge::new(End::on(&a), End::on(&b)) };
+        let doc = DiagramDoc { shapes: vec![a, b], edges: vec![edge.clone()] };
+        let route = doc.route(&edge);
+        assert!(route.len() > 10, "smooth: many points");
+        assert_eq!(route[0], (100.0, 25.0));
+        assert_eq!(route[route.len() - 1], (300.0, 225.0));
+        // Leaves the right side going right, arrives at the left going right.
+        assert!(route[1].0 > route[0].0 && (route[1].1 - route[0].1).abs() < (route[1].0 - route[0].0));
+        let n = route.len();
+        assert!(route[n - 1].0 > route[n - 2].0);
+        // Unbent, the middle's halfway; dragging the handle anywhere bends
+        // it so the handle lands level with the pointer, sideways.
+        let (mx, my) = doc.bend_point(&edge).unwrap();
+        assert!((mx - 200.0).abs() < 1e-9 && (my - 125.0).abs() < 1e-9);
+        let bend = doc.bend_toward(&edge, (150.0, 175.0));
+        let bent = Edge { bend, ..edge };
+        let (bx, by) = doc.bend_point(&bent).unwrap();
+        assert!((bx - 150.0).abs() < 1e-6 && (by - 175.0).abs() < 1e-6, "{bx},{by}");
+        assert!(bend > 0.0, "below the line going right is to its right");
+        // Two arrows back and forth, bent apart, don't overlap.
+        let back = Edge {
+            bend: 40.0,
+            ..Edge { routing: Routing::Curved, ..Edge::new(End::at(0.0, 0.0), End::at(200.0, 0.0)) }
+        };
+        let doc = DiagramDoc::default();
+        assert!((doc.bend_point(&back).unwrap().1 - 40.0).abs() < 1e-9);
+        assert!(distance_to_route(&doc.route(&back), (100.0, 40.0)) < 1.0);
+    }
+
+    #[test]
+    fn bends_are_checked_and_left_out_when_none() {
+        let edge = Edge::new(End::at(0.0, 0.0), End::at(5.0, 5.0));
+        assert!(!serde_json::to_string(&edge).unwrap().contains("bend"));
+        let wild = DiagramDoc { shapes: vec![], edges: vec![Edge { bend: f64::INFINITY, ..edge }] };
+        assert!(wild.validate().is_err());
+    }
+
+    #[test]
     fn removing_a_shape_takes_its_arrows() {
         let (a, b) = (rect(0.0, 0.0), rect(300.0, 0.0));
         let edge = Edge::new(End::on(&a), End::on(&b));
@@ -709,7 +879,10 @@ mod tests {
         let bc = Edge::new(End::on(&b), End::on(&c));
         let loose = Edge::new(End::at(0.0, 300.0), End::at(50.0, 300.0));
         let half = Edge::new(End::on(&a), End::at(0.0, 400.0));
-        let doc = DiagramDoc { shapes: vec![a.clone(), b.clone(), c], edges: vec![ab.clone(), bc.clone(), loose.clone(), half.clone()] };
+        let doc = DiagramDoc {
+            shapes: vec![a.clone(), b.clone(), c],
+            edges: vec![ab.clone(), bc.clone(), loose.clone(), half.clone()],
+        };
 
         // a and b: the arrow between them comes along, not b's to c, nor
         // a's loose one unless it's picked too.
@@ -778,6 +951,7 @@ mod tests {
         round_trips::<TextSize>();
         round_trips::<Arrow>();
         round_trips::<Routing>();
+        serializes_as(Routing::Curved, "\"curved\"");
         serde_is_slug::<ShapeKind>();
         serde_is_slug::<TextSize>();
         serde_is_slug::<Arrow>();
@@ -789,7 +963,8 @@ mod tests {
 
     #[test]
     fn docs_read_with_defaults() {
-        let json = r#"{"shapes":[{"id":"00000000-0000-0000-0000-000000000001","kind":"rect","x":1,"y":2,"w":30,"h":40}]}"#;
+        let json =
+            r#"{"shapes":[{"id":"00000000-0000-0000-0000-000000000001","kind":"rect","x":1,"y":2,"w":30,"h":40}]}"#;
         let doc: DiagramDoc = serde_json::from_str(json).unwrap();
         assert_eq!(doc.shapes[0].text_size, TextSize::Medium);
         assert!(doc.edges.is_empty());

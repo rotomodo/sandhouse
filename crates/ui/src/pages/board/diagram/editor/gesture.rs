@@ -1,5 +1,9 @@
 //! Pressing and dragging on the canvas: what a press lands on (`Ed::hit`),
 //! what the drag that follows does (`Gesture`), and how it ends.
+//!
+//! Dragging an empty spot moves the screen, as in Miro and on a map, and
+//! as one finger does on a touch screen; with Shift, Ctrl or Cmd held it
+//! draws a box to select what's inside instead.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -24,7 +28,8 @@ pub(super) enum Handle {
 }
 
 impl Handle {
-    pub(super) const ALL: [Handle; 8] = [Handle::N, Handle::Ne, Handle::E, Handle::Se, Handle::S, Handle::Sw, Handle::W, Handle::Nw];
+    pub(super) const ALL: [Handle; 8] =
+        [Handle::N, Handle::Ne, Handle::E, Handle::Se, Handle::S, Handle::Sw, Handle::W, Handle::Nw];
 
     /// Where it sits as a fraction of the shape across and down.
     pub(super) fn at(self) -> (f64, f64) {
@@ -102,6 +107,8 @@ pub(super) enum Hit {
     Resize(Uuid, Handle),
     /// One end of a selected arrow: its start if `true`.
     EdgeEnd(Uuid, bool),
+    /// The handle in the middle of a selected arrow that bends it.
+    Bend(Uuid),
     Edge(Uuid),
     Shape(Uuid),
     Nothing,
@@ -113,6 +120,9 @@ pub(super) enum Gesture {
     Pan {
         from: Pt,
         view: View,
+        /// Started on an empty spot: if it turns out to be a click, it
+        /// clears the selection.
+        clear: bool,
     },
     Move {
         from: Pt,
@@ -142,6 +152,10 @@ pub(super) enum Gesture {
     Reconnect {
         edge: Uuid,
         start: bool,
+        before: DiagramDoc,
+    },
+    Bend {
+        edge: Uuid,
         before: DiagramDoc,
     },
     Marquee {
@@ -182,6 +196,9 @@ impl Ed {
                 if near(route[route.len() - 1], 7.0) {
                     return Hit::EdgeEnd(edge.id, false);
                 }
+                if doc.bend_point(edge).is_some_and(|p| near(p, 7.0)) {
+                    return Hit::Bend(edge.id);
+                }
             }
         }
         for edge in doc.edges.iter().rev() {
@@ -206,6 +223,8 @@ impl Ed {
         let at = self.to_canvas((client.x, client.y));
         let modifiers = event.modifiers();
         let shift = modifiers.shift();
+        // Shift, Ctrl or Cmd: add to the selection, or draw a box.
+        let picking = shift || modifiers.ctrl() || modifiers.meta();
         let middle = matches!(event.trigger_button(), Some(dioxus::html::input_data::MouseButton::Auxiliary));
         if self.editing.peek().is_some() {
             self.finish_text();
@@ -225,7 +244,7 @@ impl Ed {
                     _ => self.select(Vec::new()),
                 }
             }
-            gesture.set(Some(Gesture::Pan { from: (client.x, client.y), view: *self.view.peek() }));
+            gesture.set(Some(Gesture::Pan { from: (client.x, client.y), view: *self.view.peek(), clear: false }));
             return;
         }
 
@@ -257,9 +276,13 @@ impl Ed {
                 let before = self.doc.peek().clone();
                 gesture.set(Some(Gesture::Reconnect { edge, start, before }));
             }
+            Hit::Bend(edge) => {
+                let before = self.doc.peek().clone();
+                gesture.set(Some(Gesture::Bend { edge, before }));
+            }
             Hit::Shape(id) | Hit::Edge(id) => {
                 let mut selected = self.selected.peek().clone();
-                if shift {
+                if picking {
                     if let Some(i) = selected.iter().position(|other| *other == id) {
                         selected.remove(i);
                         self.select(selected);
@@ -271,8 +294,12 @@ impl Ed {
                 }
                 self.select(selected.clone());
                 let doc = self.doc.peek().clone();
-                let shapes: Vec<(Uuid, Pt)> =
-                    doc.shapes.iter().filter(|shape| selected.contains(&shape.id)).map(|shape| (shape.id, (shape.x, shape.y))).collect();
+                let shapes: Vec<(Uuid, Pt)> = doc
+                    .shapes
+                    .iter()
+                    .filter(|shape| selected.contains(&shape.id))
+                    .map(|shape| (shape.id, (shape.x, shape.y)))
+                    .collect();
                 let mut ends = Vec::new();
                 for edge in doc.edges.iter().filter(|edge| selected.contains(&edge.id)) {
                     if edge.from.shape.is_none() {
@@ -284,11 +311,16 @@ impl Ed {
                 }
                 gesture.set(Some(Gesture::Move { from: at, shapes, ends, pressed: id, moved: false, before: doc }));
             }
-            Hit::Nothing => {
+            // Shift adds what the box takes in to the selection; Ctrl or
+            // Cmd starts afresh.
+            Hit::Nothing if picking => {
                 if !shift {
                     self.select(Vec::new());
                 }
                 gesture.set(Some(Gesture::Marquee { from: at, at, add: shift }));
+            }
+            Hit::Nothing => {
+                gesture.set(Some(Gesture::Pan { from: (client.x, client.y), view: *self.view.peek(), clear: true }));
             }
         }
     }
@@ -307,9 +339,13 @@ impl Ed {
         let mut current = self.gesture;
         let mut doc = self.doc;
         match gesture {
-            Gesture::Pan { from, view } => {
+            Gesture::Pan { from, view, .. } => {
                 let mut v = self.view;
-                v.set(View { x: view.x - (client.x - from.0) / view.zoom, y: view.y - (client.y - from.1) / view.zoom, ..view });
+                v.set(View {
+                    x: view.x - (client.x - from.0) / view.zoom,
+                    y: view.y - (client.y - from.1) / view.zoom,
+                    ..view
+                });
             }
             Gesture::Move { from, shapes, ends, pressed, moved, before } => {
                 let (mut dx, mut dy) = (at.0 - from.0, at.1 - from.1);
@@ -384,6 +420,20 @@ impl Ed {
                     *end = End { shape: target, x: at.0, y: at.1 };
                 }
             }
+            Gesture::Bend { edge, .. } => {
+                let bend = {
+                    let doc = self.doc.peek();
+                    doc.edge(edge).map(|e| doc.bend_toward(e, at))
+                };
+                if let Some(bend) = bend {
+                    // Whole pixels, and none at all near the middle, so
+                    // it's easy to put back straight.
+                    let bend = if bend.abs() * self.view.peek().zoom < 4.0 { 0.0 } else { bend.round() };
+                    if let Some(edge) = doc.write().edge_mut(edge) {
+                        edge.bend = bend;
+                    }
+                }
+            }
             Gesture::Marquee { from, add, .. } => {
                 current.set(Some(Gesture::Marquee { from, at, add }));
             }
@@ -399,15 +449,23 @@ impl Ed {
         };
         current.set(None);
         match gesture {
-            Gesture::Pan { .. } => {}
+            Gesture::Pan { from, clear, .. } => {
+                let still = (client.x - from.0).abs() < 3.0 && (client.y - from.1).abs() < 3.0;
+                if clear && still {
+                    self.select(Vec::new());
+                }
+            }
             Gesture::Move { moved, pressed, before, .. } => {
+                let modifiers = event.modifiers();
                 if moved {
                     self.remember(before);
-                } else if !event.modifiers().shift() {
+                } else if !(modifiers.shift() || modifiers.ctrl() || modifiers.meta()) {
                     self.select(vec![pressed]);
                 }
             }
-            Gesture::Resize { before, .. } | Gesture::Reconnect { before, .. } => self.remember(before),
+            Gesture::Resize { before, .. } | Gesture::Reconnect { before, .. } | Gesture::Bend { before, .. } => {
+                self.remember(before)
+            }
             Gesture::Connect { from, side, moved, .. } => {
                 self.connect(from, side, at, moved);
                 // The arrow tool draws one arrow, then it's back to moving
@@ -500,6 +558,7 @@ impl Ed {
             match self.hit(at) {
                 Hit::Resize(_, handle) => handle.cursor(),
                 Hit::Arrow(..) | Hit::EdgeEnd(..) => "crosshair",
+                Hit::Bend(_) => "grab",
                 Hit::Shape(_) | Hit::Edge(_) => "move",
                 Hit::Nothing => "default",
             }
