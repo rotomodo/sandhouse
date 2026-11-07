@@ -1,8 +1,9 @@
 # Testing
 
 Four kinds of tests. Unit and database tests run with `cargo test`, and CI
-runs both on every push to `main` (and when started by hand), with the
-embedding model present, so its test runs there too (see
+runs both on every push to `main` (and when started by hand), from one
+build (`cargo test --workspace --features db-tests`), with the embedding
+model present, so its test runs there too (see
 [CI and deploying](ci-and-deploy.md)). The end-to-end ones are run by
 hand.
 

@@ -4,7 +4,10 @@
 production image that the droplet pulls from GHCR: the droplet doesn't have
 the RAM to compile the app itself. Other branches only run it by hand
 (Actions → CI → Run workflow), to save Actions minutes; run the checks
-locally before merging (docs/guides/testing.md).
+locally before merging (docs/guides/testing.md). A push that only changes
+`docs/` or the Markdown at the root (`README.md`, `AGENTS.md`) skips CI too
+(`paths-ignore`): nothing built reads them. The help pages and blog posts
+the app shows are Markdown under `crates/`, so changing those still runs it.
 
 ## What CI runs
 
@@ -35,15 +38,23 @@ binaries ┴▶ image
 | `release` | Once all of the above pass: tags the candidate `latest` and `sha-<short commit>` (copying its manifest, so seconds) | |
 | `deploy` | Main only, once the repository has the `DEPLOY_HOST` variable: SSHes to the droplet and deploys that `sha-` tag ([below](#deploying-from-ci)) | The deploy stops on a copy that doesn't come up healthy (the other keeps serving the old image) |
 
-The `test` job builds twice (unit tests, then database tests), which with
-full debug info ran the runner out of disk. So it builds with
-`CARGO_PROFILE_DEV_DEBUG=line-tables-only` (panics still give file and line)
-and first deletes SDKs the runner ships with but the tests don't use. If a
-job runs out of disk again, give it the same two.
+The `test` job runs the unit and database tests from one build,
+`cargo test --workspace --features db-tests` (the packages and features
+`cargo lint` checks). Running `--test db` on its own, as locally, resolves
+features for the `ant` package alone and rebuilt much of the workspace a
+second time. With full debug info the test build ran the runner out of
+disk, so it builds with `CARGO_PROFILE_DEV_DEBUG=line-tables-only`
+(backtraces still give file and line) and first deletes SDKs the runner
+ships with but the tests don't use. If a job runs out of disk again, give it
+the same two.
 
 Each job keeps its own Rust cache (rust-cache keys them by job). They share
-the repository's 10 GB of Actions cache with the image's Docker layers; if
-it fills, the oldest are dropped and the next run of that job builds cold.
+the repository's 10 GB of Actions cache with the image's Docker layers and
+the app builds' caches; if it fills, the oldest are dropped and the next run
+of that job builds cold, which costs far more minutes than a warm one. So
+caches are only saved from runs on `main` (`save-if`): a run by hand on a
+branch, or a tag's run of `release-apps.yml`, would save one that only that
+branch or tag can restore. To see what's using it: Actions → Caches.
 
 To see a run fail before you push, run the same things on the host:
 

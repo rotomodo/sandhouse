@@ -258,7 +258,10 @@ workflow runs):
 | `APPLE_NOTARY_ISSUER` | the issuer id |
 
 A tagged release stops without them; a run by hand from the Actions tab
-builds unsigned, to try the build. To try a signed one locally:
+builds unsigned, to try the build. A run by hand asks which platforms to
+build: untick the ones you aren't trying, as macOS runners bill 10x Linux's
+minutes and Windows 2x. A run by hand on `main` also saves the Rust caches
+the next tag's run starts from (a tag's own caches can't be reused). To try a signed one locally:
 
 ```sh
 SANDHOUSE_SIGN_IDENTITY="Developer ID Application: …" \

@@ -3,7 +3,10 @@ name: CI
 # Every push to main: lint both builds, check .sqlx/ is current, run the unit
 # and database tests, and check dependencies for known vulnerabilities. Other
 # branches don't run it on push, to save Actions minutes; run it on one by hand
-# from the Actions tab ("Run workflow"). Pushes to main also build the
+# from the Actions tab ("Run workflow"). A push that only changes docs/ or
+# the Markdown at the root (README.md, AGENTS.md) doesn't run it either:
+# nothing built reads those (the help pages and blog posts compiled into
+# the app live under crates/). Pushes to main also build the
 # production image (build/prod/Dockerfile), smoke test it, and push it to
 # ghcr.io/<owner>/sandhouse, so the server pulls it instead of building: the
 # droplet doesn't have the RAM to compile the app.
@@ -24,6 +27,9 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
   workflow_dispatch:
 
 # A newer push to the same branch makes an older run moot.
@@ -76,6 +82,8 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Plain psql, as the files are plain SQL.
       - name: Apply migrations
@@ -119,6 +127,8 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Lint (browser build)
         run: cargo lint-web -- -D warnings
@@ -145,6 +155,8 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Lint (desktop apps)
         run: cargo clippy -p ant -p ant-ui -p ant-api -p ant-models --no-default-features --features desktop -- -D warnings
@@ -170,9 +182,8 @@ jobs:
           --health-retries 12
     env:
       DATABASE_URL: postgres://ant:ant@localhost:5432/ant
-      # Two test builds (the unit tests, then the database tests) with full
-      # debug info filled the runner's disk. Line tables still give panics
-      # their file and line, as the server-dev profile does.
+      # Full debug info filled the runner's disk. Line tables still give
+      # backtraces their file and line, as the server-dev profile does.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       # The runner comes with SDKs these tests never use (.NET, Android,
@@ -189,6 +200,8 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # So the embedding test runs instead of skipping. Pinned and
       # checksummed by the script, so the cache key is the script itself.
@@ -200,13 +213,13 @@ jobs:
       - name: Fetch the embedding model
         run: build/dev/fetch-model.sh
 
-      # --workspace: a bare `cargo test` at the root only tests the `ant`
-      # package, not the crates under crates/.
-      - name: Unit tests
-        run: cargo test --workspace
-
-      - name: Database tests
-        run: cargo test --features db-tests --test db
+      # Unit and database tests in one build: `--test db` on its own
+      # resolves features for the `ant` package alone, so it rebuilt much of
+      # the workspace a second time. --workspace: a bare `cargo test` at the
+      # root only tests the `ant` package, not the crates under crates/.
+      # The same packages and features as `cargo lint`.
+      - name: Unit and database tests
+        run: cargo test --workspace --features db-tests
 
   audit:
     name: Dependency audit
@@ -236,6 +249,8 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Pinned to the dioxus crate in Cargo.toml, like build/dev/Dockerfile.app.
       - name: Dioxus CLI
@@ -276,6 +291,8 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build
         run: |

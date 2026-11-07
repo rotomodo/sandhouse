@@ -5,8 +5,13 @@ name: Desktop apps
 # repo, which /download (crates/ui/src/pages/download.rs) links to and the
 # Nix flake (Rotomodo/sandhouse-nix-flake) fetches from. The tag must match
 # the version in Cargo.toml, which the packages carry. Run it by hand from
-# the Actions tab to build without publishing. See
+# the Actions tab to build without publishing, ticking only the platforms
+# you need: macOS runners bill 10x Linux's minutes, Windows 2x. See
 # docs/guides/native-apps.md.
+#
+# Rust caches are only saved from runs on main: a tag's cache can only be
+# restored by that same tag, so it would only take room from CI's. A run by
+# hand on main leaves one that the next tag can start from.
 #
 # Needs the SANDHOUSE_RELEASES_TOKEN secret: a fine-grained token with
 # "Contents: read and write" on Rotomodo/sandhouse-releases only. And for
@@ -19,6 +24,19 @@ on:
   push:
     tags: ["app-v*"]
   workflow_dispatch:
+    inputs:
+      linux:
+        description: Build the Linux packages
+        type: boolean
+        default: true
+      windows:
+        description: Build the Windows installers (2x minutes)
+        type: boolean
+        default: true
+      macos:
+        description: Build the Mac app (10x minutes)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -59,6 +77,7 @@ jobs:
   linux:
     name: Linux
     needs: version
+    if: github.event_name != 'workflow_dispatch' || inputs.linux
     # The oldest distro we support: the binary needs a glibc at least as new
     # as the one it was built against (2.35 here).
     runs-on: ubuntu-22.04
@@ -75,6 +94,8 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Pinned to the dioxus crate in Cargo.toml. Built here rather than
       # downloaded: Dioxus's prebuilt Linux dx needs glibc 2.39 and won't
@@ -135,6 +156,7 @@ jobs:
   windows:
     name: Windows
     needs: version
+    if: github.event_name != 'workflow_dispatch' || inputs.windows
     runs-on: windows-2022
     environment: release
     permissions:
@@ -164,6 +186,8 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: taiki-e/install-action@v2
         with:
@@ -268,6 +292,7 @@ jobs:
   macos:
     name: macOS
     needs: version
+    if: github.event_name != 'workflow_dispatch' || inputs.macos
     runs-on: macos-15
     env:
       SANDHOUSE_REQUIRE_SIGNING: ${{ startsWith(github.ref, 'refs/tags/app-v') }}
@@ -278,6 +303,8 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: taiki-e/install-action@v2
         with:
