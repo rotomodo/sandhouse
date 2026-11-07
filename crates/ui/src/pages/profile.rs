@@ -10,6 +10,7 @@ use uuid::Uuid;
 use models::{friend::Friendship, safety::ReportTarget, user::Profile as ProfileData, wiki};
 use crate::{
     Route,
+    cache::use_reloaded,
     components::{
         Avatar, BlockButton, DESCRIPTION_CHARS, Footer, FriendButton, LoadError, Loading, LoadingBoundary, Missing, PageMeta, PostCard, ProfileCard, ProfileLinks,
         ReportButton, TopBar, joined,
@@ -44,7 +45,7 @@ fn ProfileLoader(handle: String) -> Element {
     // Rendered on the server like the feed, so a shared profile link
     // arrives filled in. What's between you and them is asked at once,
     // together, and only when there's a you.
-    let loaded = use_server_future(use_reactive!(|handle, signed_in| async move {
+    let Some(loaded) = use_reloaded(use_reactive!(|handle, signed_in| async move {
         let Some(profile) = api::profiles::profile(handle).await.map_err(|err| error_text(&err))? else {
             return Ok(None);
         };
@@ -57,7 +58,10 @@ fn ProfileLoader(handle: String) -> Element {
             false => (false, None),
         };
         Ok::<_, String>(Some(Loaded { profile, blocked, friendship }))
-    }))?;
+    }))?
+    else {
+        return rsx! { Loading {} };
+    };
 
     match &*loaded.read() {
         None => rsx! { Loading {} },
@@ -160,9 +164,12 @@ fn PublicProfile(loaded: Loaded, mine: bool, signed_in: bool) -> Element {
 
 #[component]
 fn ProfilePosts(author: Uuid) -> Element {
-    let posts = use_server_future(use_reactive!(|author| async move {
+    let Some(posts) = use_reloaded(use_reactive!(|author| async move {
         api::posts::list_posts(None, None, Some(author), None).await.map_err(|err| error_text(&err))
-    }))?;
+    }))?
+    else {
+        return rsx! { Loading {} };
+    };
 
     match &*posts.read() {
         None => rsx! { Loading {} },

@@ -19,6 +19,7 @@ use models::{
 };
 use crate::{
     Route,
+    cache::use_reloaded,
     components::{
         DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, LoadingBoundary, Markdown, Missing, PageIcon, PageMeta, TopBar,
         embed::kind_icon,
@@ -109,9 +110,13 @@ pub fn PublicDiagramPage(diagram: Uuid) -> Element {
 
 #[component]
 fn DiagramLoader(diagram: Uuid) -> Element {
-    let loaded = use_server_future(use_reactive!(|diagram| async move {
-        api::items::public_diagram(diagram).await.map_err(not_found)
-    }))?;
+    let Some(loaded) =
+        use_reloaded(use_reactive!(
+            |diagram| async move { api::items::public_diagram(diagram).await.map_err(not_found) }
+        ))?
+    else {
+        return rsx! { Loading {} };
+    };
     match &*loaded.read() {
         None => rsx! { Loading {} },
         Some(Ok(found)) => {
@@ -140,9 +145,12 @@ pub fn PublicSlidesPage(presentation: Uuid, slide: String) -> Element {
 
 #[component]
 fn SlidesLoader(presentation: Uuid, slide: String) -> Element {
-    let loaded = use_server_future(use_reactive!(|presentation| async move {
+    let Some(loaded) = use_reloaded(use_reactive!(|presentation| async move {
         api::items::public_presentation(presentation).await.map_err(not_found)
-    }))?;
+    }))?
+    else {
+        return rsx! { Loading {} };
+    };
     match &*loaded.read() {
         None => rsx! { Loading {} },
         Some(Ok(found)) => {
@@ -209,7 +217,11 @@ pub fn PublicDeckPage(deck: Uuid) -> Element {
 
 #[component]
 fn DeckLoader(deck: Uuid) -> Element {
-    let loaded = use_server_future(use_reactive!(|deck| async move { api::items::public_deck(deck).await.map_err(not_found) }))?;
+    let Some(loaded) =
+        use_reloaded(use_reactive!(|deck| async move { api::items::public_deck(deck).await.map_err(not_found) }))?
+    else {
+        return rsx! { Loading {} };
+    };
     match &*loaded.read() {
         None => rsx! { Loading {} },
         Some(Ok(found)) => rsx! { Deck { key: "{deck}", found: found.clone() } },

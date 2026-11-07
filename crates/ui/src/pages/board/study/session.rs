@@ -22,6 +22,7 @@ use super::{
 use models::study::{Deck, Session};
 use crate::{
     Route,
+    cache::use_reloaded,
     components::{
         EmptyState, ErrorLine,
         icon::{self, Icon},
@@ -32,7 +33,9 @@ use crate::{
 
 #[component]
 pub fn DeckStudy(id: Uuid, deck: Uuid, mode: String) -> Element {
-    let loaded = use_server_future(use_reactive!(|(id, deck)| load_deck(id, deck)))?;
+    let Some(loaded) = use_reloaded(use_reactive!(|(id, deck)| load_deck(id, deck)))? else {
+        return rsx! { DeckMissing { error: None } };
+    };
     let all = mode == "all";
     match &*loaded.read() {
         // Keyed, so switching between due and all starts a new session.

@@ -325,6 +325,37 @@ impl PartialEq for Cache {
     }
 }
 
+/// `use_server_future` for a loader that loads again while it's on screen
+/// (its `use_reactive!` values change, or it's restarted): it waits
+/// (suspends) only on its first render. After that, while a new load is
+/// out, it gives `None`, and the loader shows its own loading arm in place.
+///
+/// Waiting again is what this avoids. A boundary whose content waits again
+/// takes that content off the page and puts it back once it's loaded, and
+/// Dioxus 0.7 loses track of its nodes on the way if any of them render
+/// meanwhile (`Loading`'s insect picking its bug, a part that loads its
+/// own data): what it later removes stays on the page. Switching boards
+/// left a second top bar that way (`BoardLoader`, through `use_cached`,
+/// which does the same).
+#[track_caller]
+pub(crate) fn use_reloaded<T, F, M>(future: impl FnMut() -> F + 'static) -> Result<Option<Resource<T>>, RenderError>
+where
+    F: Future<Output = T> + 'static,
+    T: dioxus::fullstack::Transportable<M>,
+    M: 'static,
+{
+    let mut shown = use_hook(|| CopyValue::new(false));
+    match use_server_future(future) {
+        Ok(resource) => {
+            shown.set(true);
+            Ok(Some(resource))
+        }
+        // Still waiting for the first: the boundary's fallback is up.
+        Err(err) if !*shown.peek() => Err(err),
+        Err(_) => Ok(None),
+    }
+}
+
 /// `use_server_future` for a screen that loads as a whole, kept in the
 /// cache under `key(&deps)` (when `keep` says it's worth keeping) and
 /// shown from there when it's been loaded before. Loads again when `deps`
@@ -333,6 +364,11 @@ impl PartialEq for Cache {
 /// What's kept is shown during render, without waiting a moment for the
 /// future: that way switching to another board or space you've seen never
 /// flashes the loading screen.
+///
+/// Only the first render waits (suspends) when nothing's kept, as with
+/// `use_reloaded`: after that, new `deps` with nothing kept give
+/// `result: None`, and the component shows its own loading arm until the
+/// fetch is in.
 #[track_caller]
 pub(crate) fn use_cached<D, T, E, F, Fut>(
     deps: D,
@@ -349,6 +385,7 @@ where
 {
     let cache = use_cache();
     let forgotten = cache.forgotten();
+    let mut shown = use_hook(|| CopyValue::new(false));
     let fetch = Rc::new(fetch);
     // Gives back what it was for (the key, and how many forgets in), so a
     // value for the last `deps` isn't shown for new ones, and whether it
@@ -385,13 +422,19 @@ where
         {
             cache.put(key, value.clone());
         }
+        shown.set(true);
         return Ok(Cached { result: Some(result), stale, key: want, cache });
     }
     if let Some(value) = cache.get::<T>(&want) {
+        shown.set(true);
         return Ok(Cached { result: Some(Ok(value)), stale: true, key: want, cache });
     }
-    // Nothing to show: wait for the future, as `use_server_future` would.
-    loaded?;
+    // Nothing to show: the first time, wait for the future, as
+    // `use_server_future` would; after that, the component's loading arm.
+    if !*shown.peek() {
+        loaded?;
+    }
+    shown.set(true);
     Ok(Cached { result: None, stale: false, key: want, cache })
 }
 

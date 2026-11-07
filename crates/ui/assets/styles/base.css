@@ -90,6 +90,33 @@
 
 * { box-sizing: border-box; }
 
+/* Scrollbars, the page's and every panel's: thin, rounded, in the theme's
+   colours, on a clear track, darker under the pointer. Firefox and Chromium
+   (Chrome, Edge, the Windows app) take scrollbar-color; WebKit (Safari, the
+   Mac and Linux apps) doesn't yet, so it gets the same look from its own
+   ::-webkit-scrollbar. A rule hiding a bar (scrollbar-width: none) still
+   wins: * is the weakest selector there is.
+   The colours are worked out on each element, not once on :root, so a
+   board's theme further down colours its own bars. */
+* {
+  --scroll-thumb: color-mix(in srgb, var(--text) 22%, transparent);
+  --scroll-thumb-hover: color-mix(in srgb, var(--text) 40%, transparent);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner { background: transparent; }
+  /* The clear border keeps the thumb off the edges: a slim pill. */
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 10px;
+    background: var(--scroll-thumb) padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }
+}
+
 body {
   margin: 0;
   padding: var(--safe-top) var(--gutter) 0;

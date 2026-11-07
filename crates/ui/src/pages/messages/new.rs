@@ -15,6 +15,7 @@ use models::{
 };
 use crate::{
     Route,
+    cache::use_reloaded,
     components::{
         Avatar, ErrorLine, Loading, Redirect, capitalized,
         icon::{self, Icon},
@@ -25,7 +26,7 @@ use crate::{
 
 #[component]
 pub fn NewMessage(handle: String, about: String) -> Element {
-    let loaded = use_server_future(use_reactive!(|handle| async move {
+    let Some(loaded) = use_reloaded(use_reactive!(|handle| async move {
         let Some(profile) = api::profiles::profile(handle).await.map_err(|err| error_text(&err))? else {
             return Ok(None);
         };
@@ -33,7 +34,10 @@ pub fn NewMessage(handle: String, about: String) -> Element {
         let existing = api::conversations::conversation_with(user.id).await.map_err(|err| error_text(&err))?;
         let friendship = api::friends::friendship(user.id).await.map_err(|err| error_text(&err))?;
         Ok::<_, String>(Some((user, existing, friendship.unwrap_or_default())))
-    }))?;
+    }))?
+    else {
+        return rsx! { Loading {} };
+    };
     let inbox = use_inbox();
 
     match &*loaded.read() {

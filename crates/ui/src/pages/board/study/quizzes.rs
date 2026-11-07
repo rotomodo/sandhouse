@@ -19,6 +19,7 @@ use super::{
 };
 use crate::{
     Route,
+    cache::use_reloaded,
     components::{
         EmptyState, ErrorLine, Mutation, TitleField, ago,
         icon::{self, Icon},
@@ -35,7 +36,9 @@ use models::{
 
 #[component]
 pub fn DeckQuizzes(id: Uuid, deck: Uuid) -> Element {
-    let mut loaded = use_server_future(use_reactive!(|(id, deck)| load(id, deck)))?;
+    let Some(mut loaded) = use_reloaded(use_reactive!(|(id, deck)| load(id, deck)))? else {
+        return rsx! { DeckMissing { error: None } };
+    };
     match &*loaded.read() {
         Some(Ok((found, quizzes))) if found.id == deck => keyed(rsx! {
             QuizzesView { key: "{found.id}", deck: found.clone(), quizzes: quizzes.clone(), on_change: move |_| loaded.restart() }

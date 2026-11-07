@@ -13,6 +13,7 @@ use uuid::Uuid;
 use models::{board::BoardSummary, oauth::ConsentRequest, token::TokenAccess};
 use crate::{
     Route,
+    cache::use_reloaded,
     components::{Brand, LoadingInline},
     error_text,
 };
@@ -21,7 +22,7 @@ use crate::{
 pub fn OAuthConsent(id: Uuid) -> Element {
     // Loaded with the server's render, so the page and its plain form work
     // before the wasm does.
-    let loaded = use_server_future(use_reactive!(|id| async move {
+    let loaded = use_reloaded(use_reactive!(|id| async move {
         let request = api::oauth::consent_request(id).await.map_err(|err| error_text(&err))?;
         let boards: Vec<BoardSummary> = match api::boards::my_boards().await {
             Ok(Some(mine)) => mine.boards.into_iter().filter(|board| board.membership.is_member()).collect(),
@@ -34,7 +35,7 @@ pub fn OAuthConsent(id: Uuid) -> Element {
         document::Title { "Connect an app · SandHouse" }
         main { class: "auth oauth-consent",
             Brand {}
-            match loaded.read().as_ref() {
+            match loaded.and_then(|loaded| loaded.read().clone()).as_ref() {
                 None => rsx! { p { class: "form-hint", LoadingInline {} } },
                 Some(Err(err)) => rsx! {
                     h1 { class: "auth-title", "Couldn't connect the app" }

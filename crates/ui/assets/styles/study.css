@@ -118,7 +118,8 @@
 /* "Cards", and the search box that narrows them. */
 .st-cards-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .st-cards-head h2 { margin: 0 auto 0 0; }
-.st-card-search { width: min(260px, 50%); padding: 5px 10px; }
+/* Under .st-cards-head to beat .st-field's full width, further down. */
+.st-cards-head .st-card-search { width: min(240px, 50%); padding: 5px 10px; }
 
 /* The cards: tiles, as many across as there's room for, adding one
    first. The list itself steps aside (display: contents) so its cards sit

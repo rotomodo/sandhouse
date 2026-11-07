@@ -62,6 +62,38 @@ pub fn Dropdown(
     }
 }
 
+/// A `Dropdown` in a form, in place of a `select`: a field showing the
+/// choice made (`text`), or `placeholder` in grey until there is one, and a
+/// chevron. Its `DropdownItem`s are the choices; the menu is at least as
+/// wide as the field.
+#[component]
+pub fn DropdownField(
+    id: String,
+    /// What's being chosen, for screen readers and the hover title (the
+    /// form's own label is beside it).
+    label: String,
+    text: Option<String>,
+    #[props(default = "Pick one".to_string())] placeholder: String,
+    children: Element,
+) -> Element {
+    let label = match &text {
+        Some(text) => format!("{label}: {text}"),
+        None => label,
+    };
+    rsx! {
+        Dropdown { id, class: "dropdown-field", label,
+            trigger: rsx! {
+                match text {
+                    Some(text) => rsx! { span { class: "dropdown-field-text", "{text}" } },
+                    None => rsx! { span { class: "dropdown-field-text dropdown-field-empty", "{placeholder}" } },
+                }
+                Icon { paths: icon::CHEVRON_DOWN, size: 14 }
+            },
+            {children}
+        }
+    }
+}
+
 /// Opens `Dropdown` `id`'s menu from code, as on right-clicking what it's
 /// the menu of; placed by its button, as when that's clicked. Already open,
 /// it stays so.
@@ -228,6 +260,8 @@ fn install() {
                 const width = document.documentElement.clientWidth;
                 const height = window.innerHeight;
                 menu.style.maxHeight = '';
+                // A form's field (`DropdownField`): no narrower than it.
+                if (anchor.classList.contains('dropdown-field')) menu.style.minWidth = `${at.width}px`;
                 const below = height - at.bottom - GAP - EDGE;
                 const above = at.top - GAP - EDGE;
                 let tall = menu.offsetHeight;

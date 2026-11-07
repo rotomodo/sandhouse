@@ -53,7 +53,8 @@ pub use confirm::{ConfirmAction, TrashedBanner};
 pub use contact::ContactForm;
 pub use download::DownloadLink;
 pub use dropdown::{
-    Dropdown, DropdownAction, DropdownItem, DropdownLabel, DropdownLink, DropdownNewTab, DropdownSeparator, open_menu,
+    Dropdown, DropdownAction, DropdownField, DropdownItem, DropdownLabel, DropdownLink, DropdownNewTab, DropdownSeparator,
+    open_menu,
 };
 pub use dropped_files::take_dropped_files;
 pub use emoji_icon::{EmojiPicker, PageIcon, capitalized};

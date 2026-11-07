@@ -36,6 +36,7 @@ use models::{
 };
 use crate::{
     Route,
+    cache::use_reloaded,
     components::{
         ConfirmAction, EmptyState, ErrorLine, LoadError, Loading, Markdown, Mutation, PageIcon, TrashedBanner, ago,
         icon::{self, Icon},
@@ -49,7 +50,8 @@ pub fn Trash(id: Uuid) -> Element {
     let ctx = use_board();
     // Refetched when something's dropped on the side panel's Trash.
     let thrown = (ctx.trashed)();
-    let mut loaded = use_server_future(use_reactive!(|id, thrown| async move {
+    // `None` while it loads again: the list is swapped for `Loading`.
+    let loaded = use_reloaded(use_reactive!(|id, thrown| async move {
         let _ = thrown;
         Trashed::fetch(id).await.map_err(|err| error_text(&err))
     }))?;
@@ -57,7 +59,7 @@ pub fn Trash(id: Uuid) -> Element {
     let error = use_signal(|| None::<String>);
     let board_name = ctx.board.read().name.clone();
 
-    let body = match &*loaded.read() {
+    let body = match &loaded.and_then(|loaded| loaded.read().clone()) {
         None => rsx! { Loading {} },
         Some(Err(err)) => rsx! { LoadError { what: "open the trash", err: err.clone() } },
         Some(Ok(trashed)) => {
@@ -76,7 +78,7 @@ pub fn Trash(id: Uuid) -> Element {
                         h2 { class: "wk-trash-head", "{heading}" }
                         ul { class: "wk-list", "aria-label": "{heading} in the trash",
                             for entry in entries {
-                                TrashRow { key: "{entry.target.key()}", entry, error, on_change: move |_| loaded.restart() }
+                                TrashRow { key: "{entry.target.key()}", entry, error, on_change: move |_| if let Some(mut loaded) = loaded { loaded.restart() } }
                             }
                         }
                     }

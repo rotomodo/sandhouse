@@ -26,6 +26,7 @@ use super::{
 };
 use crate::{
     Route,
+    cache::use_reloaded,
     components::{
         EmptyState, Markdown,
         icon::{self, Icon},
@@ -39,7 +40,9 @@ use models::study::{Deck, QUIZ_LENGTH, Quiz, answer_matches, quiz};
 /// A quick quiz from the deck's cards.
 #[component]
 pub fn DeckQuiz(id: Uuid, deck: Uuid) -> Element {
-    let loaded = use_server_future(use_reactive!(|(id, deck)| load_deck(id, deck)))?;
+    let Some(loaded) = use_reloaded(use_reactive!(|(id, deck)| load_deck(id, deck)))? else {
+        return rsx! { DeckMissing { error: None } };
+    };
     match &*loaded.read() {
         Some(Ok(found)) if found.id == deck => keyed(rsx! { QuizRun { key: "{found.id}", deck: found.clone() } }),
         None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
@@ -50,7 +53,9 @@ pub fn DeckQuiz(id: Uuid, deck: Uuid) -> Element {
 /// One of the deck's saved quizzes, to take.
 #[component]
 pub fn QuizPage(id: Uuid, deck: Uuid, quiz: Uuid) -> Element {
-    let loaded = use_server_future(use_reactive!(|(id, deck, quiz)| load_quiz(id, deck, quiz)))?;
+    let Some(loaded) = use_reloaded(use_reactive!(|(id, deck, quiz)| load_quiz(id, deck, quiz)))? else {
+        return rsx! { DeckMissing { error: None } };
+    };
     match &*loaded.read() {
         Some(Ok((found, saved))) if saved.id == quiz => keyed(rsx! {
             QuizRun { key: "{saved.id}", deck: found.clone(), quiz: saved.clone() }

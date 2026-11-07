@@ -19,6 +19,7 @@ mod web {
 
     use crate::{
         Route, address,
+        cache::use_reloaded,
         components::{
             BLOG_DESCRIPTION, BlogData, BlogPostData, Footer, LoadError, Loading, LoadingBoundary, Missing, PageMeta,
             TopBar, markdown::WikiMarkdown,
@@ -116,7 +117,9 @@ mod web {
     /// The post itself, once it's loaded.
     #[component]
     fn Article(slug: String) -> Element {
-        let loaded = use_server_future(use_reactive!(|slug| api::blog::blog_post(slug)))?;
+        let Some(loaded) = use_reloaded(use_reactive!(|slug| api::blog::blog_post(slug)))? else {
+            return rsx! { Loading {} };
+        };
         match &*loaded.read() {
             None => rsx! { Loading {} },
             Some(Err(err)) => rsx! { LoadError { what: "open this post", err: err.to_string() } },

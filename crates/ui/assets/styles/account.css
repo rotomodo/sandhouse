@@ -193,7 +193,8 @@
 /* The Matching section (ui::pages::account::matching). */
 .match-settings > .button { margin-bottom: 16px; }
 .match-settings-form h2 { margin: 20px 0 4px; font-size: 0.9375rem; }
-.match-settings-form select { margin-bottom: 12px; }
+.match-field-label { margin: 0 0 6px; font-size: 0.8125rem; font-weight: 500; color: var(--text-2); }
+.match-settings .dropdown-field { margin-bottom: 12px; }
 .match-check { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; font-size: 0.875rem; cursor: pointer; }
 .match-check input { margin-top: 3px; }
 .match-check input:disabled + span { color: var(--muted); }

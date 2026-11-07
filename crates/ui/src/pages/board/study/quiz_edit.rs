@@ -15,6 +15,7 @@ use super::{
 };
 use crate::{
     Route,
+    cache::use_reloaded,
     components::{
         EmptyState, ErrorLine,
         icon::{self, Icon},
@@ -33,7 +34,9 @@ use models::{
 #[component]
 pub fn EditQuiz(id: Uuid, deck: Uuid, quiz: Uuid) -> Element {
     let ctx = use_board();
-    let loaded = use_server_future(use_reactive!(|(id, deck, quiz)| load_quiz(id, deck, quiz)))?;
+    let Some(loaded) = use_reloaded(use_reactive!(|(id, deck, quiz)| load_quiz(id, deck, quiz)))? else {
+        return rsx! { DeckMissing { error: None } };
+    };
     let quizzes = Route::DeckQuizzes { id, deck };
     match &*loaded.read() {
         Some(Ok((found, saved))) if saved.id == quiz => {

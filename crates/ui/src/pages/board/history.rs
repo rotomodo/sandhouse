@@ -16,6 +16,7 @@ use models::{
 };
 use crate::{
     Route,
+    cache::use_reloaded,
     components::{
         Avatar, EmptyState, ErrorLine, LoadError, Loading, Markdown, NotHere, ago,
         icon::{self, Icon},
@@ -29,11 +30,15 @@ const CONTEXT: usize = 3;
 
 #[component]
 pub fn History(id: Uuid, page: Uuid) -> Element {
-    let mut loaded = use_server_future(use_reactive!(|(id, page)| async move {
-        api::pages::page_history(id, page)
-            .await
-            .map_err(not_found)
-    }))?;
+    let Some(mut loaded) = use_reloaded(use_reactive!(|(id, page)| async move {
+        api::pages::page_history(id, page).await.map_err(not_found)
+    }))?
+    else {
+        return rsx! {
+            PaneHeader { span { class: "wk-crumb", "History" } }
+            Loading {}
+        };
+    };
 
     match &*loaded.read() {
         Some(Ok(history)) if history.page.id == page => keyed(rsx! {

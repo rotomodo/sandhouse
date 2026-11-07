@@ -11,7 +11,7 @@ use models::{
 };
 use crate::{
     Route,
-    components::{ErrorLine, LoadError, Loading, use_mutation},
+    components::{DropdownField, DropdownItem, ErrorLine, LoadError, Loading, use_mutation},
     error_text,
 };
 
@@ -50,18 +50,17 @@ fn IntentForm(intent: Option<Intent>) -> Element {
     let mut picked = use_signal(|| intent);
     let save = use_mutation();
     rsx! {
-        label { r#for: "match-intent", "I use SandHouse…" }
-        select { id: "match-intent", disabled: save.busy(),
-            onchange: move |evt| {
-                if let Some(intent) = Intent::from_slug(&evt.value()) {
-                    save.run(api::matching::set_intent(intent), move |_| picked.set(Some(intent)));
-                }
-            },
-            if picked().is_none() {
-                option { value: "", selected: true, disabled: true, "Pick one" }
-            }
+        p { class: "match-field-label", "I use SandHouse…" }
+        DropdownField { id: "match-intent", label: "How you use SandHouse", text: picked().map(|intent| intent.label().to_string()),
             for value in Intent::ALL {
-                option { value: "{value.slug()}", selected: picked() == Some(value), {value.label()} }
+                DropdownItem { key: "{value.slug()}", selected: picked() == Some(value),
+                    onclick: move |_| {
+                        if picked() != Some(value) && !save.busy() {
+                            save.run(api::matching::set_intent(value), move |_| picked.set(Some(value)));
+                        }
+                    },
+                    span { class: "dropdown-item-text", {value.label()} }
+                }
             }
         }
         ErrorLine { error: save.error() }
@@ -119,13 +118,12 @@ fn MatchForm(mine: MyProfile, filters: MatchFilters, verified: bool) -> Element 
                     if has_school { "Only people at {school}" } else { "Only people at my school (add your school to your profile first)" }
                 }
             }
-            label { r#for: "match-gap", "Time zones" }
-            select { id: "match-gap",
-                onchange: move |evt| draft.write().max_gap_hours = evt.value().parse().ok(),
-                option { value: "", selected: current.max_gap_hours.is_none(), "Any time zone" }
-                for gap in MatchFilters::GAPS {
-                    option { value: "{gap}", selected: current.max_gap_hours == Some(gap),
-                        if gap == 0 { "My time zone only" } else { "Within {gap} hours of me" }
+            p { class: "match-field-label", "Time zones" }
+            DropdownField { id: "match-gap", label: "Time zones", text: Some(gap_text(current.max_gap_hours)),
+                for gap in std::iter::once(None).chain(MatchFilters::GAPS.into_iter().map(Some)) {
+                    DropdownItem { key: "{gap:?}", selected: current.max_gap_hours == gap,
+                        onclick: move |_| draft.write().max_gap_hours = gap,
+                        span { class: "dropdown-item-text", {gap_text(gap)} }
                     }
                 }
             }
@@ -149,5 +147,14 @@ fn MatchForm(mine: MyProfile, filters: MatchFilters, verified: bool) -> Element 
                 }
             }
         }
+    }
+}
+
+/// What the Time zones field says for a largest gap of `gap` hours.
+fn gap_text(gap: Option<i16>) -> String {
+    match gap {
+        None => "Any time zone".into(),
+        Some(0) => "My time zone only".into(),
+        Some(gap) => format!("Within {gap} hours of me"),
     }
 }

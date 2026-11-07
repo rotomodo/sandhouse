@@ -46,7 +46,8 @@ pub fn LoadingInline() -> Element {
 ///
 /// Swapping a keyed component that's waiting inside one loses track of the
 /// old one's nodes (see `BoardLoader`): put the boundary inside what's
-/// keyed, not around it.
+/// keyed, not around it. And a loader that loads again while it's on
+/// screen waits here only the first time (`cache::use_reloaded`).
 #[component]
 pub fn LoadingBoundary(children: Element) -> Element {
     rsx! {

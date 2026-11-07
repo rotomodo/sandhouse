@@ -18,6 +18,7 @@ use models::{
 };
 use crate::{
     Route,
+    cache::use_reloaded,
     components::{
         Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, Footer, ErrorLine, JoinButton, LoadError, Loading, LoadingBoundary, Missing, PageMeta, ReportButton, TopBar, ago,
         not_found, use_mutation,
@@ -55,7 +56,7 @@ pub fn PostPage(id: Uuid) -> Element {
 #[component]
 fn PostLoader(id: Uuid) -> Element {
     // Rendered on the server, so a shared link arrives filled in.
-    let loaded = use_server_future(use_reactive!(|id| async move {
+    let Some(loaded) = use_reloaded(use_reactive!(|id| async move {
         let post = api::posts::get_post(id).await.map_err(not_found)?;
         let comments = api::posts::list_comments(id).await.map_err(|err| (false, error_text(&err)))?;
         // The post stands without it.
@@ -64,7 +65,10 @@ fn PostLoader(id: Uuid) -> Element {
             None => None,
         };
         Ok::<_, (bool, String)>(Loaded { post, comments, board })
-    }))?;
+    }))?
+    else {
+        return rsx! { Loading {} };
+    };
 
     match &*loaded.read() {
         None => rsx! { Loading {} },

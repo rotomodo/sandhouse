@@ -166,7 +166,10 @@ pub fn BoardLayout(id: Uuid) -> Element {
 /// handle (it loses track of the old board's nodes, and its top bar stays
 /// on the page). Instead the future reloads with `id`, and the board's own
 /// frame is keyed on the board (see `keyed`), so a new board gets a fresh
-/// frame and context once it has loaded, not the old board's.
+/// frame and context once it has loaded, not the old board's. While it
+/// loads, this shows its own loading arm rather than waiting on the
+/// boundary again (`use_cached`, as `cache::use_reloaded` explains): that
+/// left a second top bar too.
 #[component]
 fn BoardLoader(id: Uuid) -> Element {
     // Rendered on the server, so a shared link arrives filled in; a board

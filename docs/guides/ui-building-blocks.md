@@ -57,6 +57,16 @@ the whole window: in the Linux app, a white flash. Keep the boundary
 inside a keyed component, not around one (see `LoadingBoundary`). Board
 panes have theirs already (`BoardFrame`); a screen people come back to
 can skip the wait altogether (see "Showing what was loaded before").
+
+A loader that loads again while it's on screen (its `use_reactive!`
+values change with the address, or it's restarted) uses
+`cache::use_reloaded` instead of `use_server_future`: `None` while a new
+load is out, for its own loading arm (`let Some(loaded) = use_reloaded(..)?
+else { return rsx! { Loading {} } };`). It waits on the boundary only the
+first time. A boundary whose content has to wait again takes it off the
+page and back, and Dioxus loses nodes on the way if any of them render
+meanwhile (`Loading`'s insect does): what should go stays on the page,
+like a second top bar after switching boards. `use_cached` does the same.
 Something small that loads on a page (a status pill, a count) uses
 `use_resource` instead, so the page never waits on it.
 

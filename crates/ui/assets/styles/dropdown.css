@@ -103,3 +103,29 @@ a.dropdown-item { text-decoration: none; }
   .dropdown-new-tab,
   .dropdown-new-tab + .dropdown-separator { display: none; }
 }
+
+/* A Dropdown in a form, in place of a select (components::DropdownField):
+   a field like the form's inputs, the choice in it, a chevron at its end. */
+.dropdown-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 280px);
+  min-height: 38px;
+  padding: 7px 10px 7px 12px;
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.875rem;
+}
+.dropdown-field:hover { border-color: var(--border-strong); }
+.dropdown-field:focus-visible,
+.dropdown-field[aria-expanded="true"] { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.dropdown-field-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.dropdown-field-empty { color: var(--placeholder); }
+.dropdown-field .icon { flex: none; color: var(--muted); }
+/* 16px on phones, as the form's inputs (forms.css). */
+@media (max-width: 640px) {
+  .dropdown-field { font-size: 1rem; }
+}

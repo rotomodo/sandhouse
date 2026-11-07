@@ -26,6 +26,7 @@ use super::{
 use models::slides::{Presentation, SlideDoc};
 use crate::{
     Route,
+    cache::use_reloaded,
     components::{
         Loading, Markdown,
         icon::{self, Icon},
@@ -66,9 +67,12 @@ impl Mode {
 
 #[component]
 pub fn PresentPage(id: Uuid, presentation: Uuid, view: String, slide: String) -> Element {
-    let loaded = use_server_future(use_reactive!(|(id, presentation)| async move {
+    let Some(loaded) = use_reloaded(use_reactive!(|(id, presentation)| async move {
         api::slides::get_presentation(id, presentation).await.map_err(|err| error_text(&err))
-    }))?;
+    }))?
+    else {
+        return rsx! { div { class: "sl-stage", Loading {} } };
+    };
     let back = Route::PresentationPage { id, presentation };
     let found = loaded.read().clone();
     match found {
