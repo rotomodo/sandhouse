@@ -4,22 +4,22 @@
 //! - Boards opens the board you were last in, or the list of your boards
 //!   (`/boards`) if you aren't on one yet.
 //!
-//! On wide screens it's a rail down the left, Discord style, with a tile per
-//! board you're on and one to start a board. Its top cell meets the top bar
-//! to make a corner, boxed in by both their borders, and holds one button to
-//! the other half: Discover while you're in your boards, Boards everywhere
-//! else. On phones there's no rail: the top bar's `SideSwitch`, in place
-//! of the name beside the logo, is that same button, and the board page's
-//! switcher stands in for the tiles.
-//! Visitors who aren't signed in get neither on pages for reading
+//! The top bar's `SideSwitch`, beside the logo, is the one button to the
+//! other half: Discover while you're in your boards, Boards everywhere
+//! else. Inside a board, the board's name in its side panel opens the
+//! switcher to your other boards (`pages::board::sidebar`).
+//! Visitors who aren't signed in get no switch on pages for reading
 //! (`Route::is_simple`): there it's just the page and its simple top bar.
+//!
+//! (Wide screens used to have a Discord-style rail of board tiles down the
+//! left; it's kept on the `boards-rail` branch.)
 //!
 //! `/` picks between them (see the app's `site::home`): where you were last
 //! in your last board if you're on any, Discover if not. The Boards switch
 //! goes there too.
 //!
 //! The boards you're on are loaded once here and shared (`MyBoardsState`),
-//! for the rail, the board page's switcher and the boards list. So is who's
+//! for the board page's switcher and the boards list. So is who's
 //! signed in (`use_me`), for every top bar, and refreshed as you move
 //! around: top bars come and go with their pages, and one that loaded its
 //! own would suspend each time, which inside a board left the old board's
@@ -40,7 +40,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        BoardTile, NewBoardLink, Redirect, VerifyEmailDialog,
+        Redirect, VerifyEmailDialog,
         icon::{self, Icon},
     },
     cache::{Cache, Key, provide_cache, use_cache, use_cached},
@@ -160,8 +160,7 @@ pub(crate) fn use_me() -> Option<User> {
 enum Side {
     Discover,
     Boards,
-    /// Messages, account pages and the like: the corner (and the phone
-    /// switch) offers Boards.
+    /// Messages, account pages and the like: the switch offers Boards.
     Neither,
 }
 
@@ -192,8 +191,8 @@ pub fn Shell() -> Element {
     // What's been loaded, so boards and spaces seen before show at once;
     // first, as this loads through it too.
     provide_cache();
-    // Resolved during server rendering, so the rail and the top bar arrive
-    // filled in. Signed in, kept (on disk too, in the apps), so the app
+    // Resolved during server rendering, so the top bar arrives filled in.
+    // Signed in, kept (on disk too, in the apps), so the app
     // opens on it and the fresh copy follows.
     let loaded = use_cached(
         (),
@@ -259,16 +258,11 @@ pub fn Shell() -> Element {
             cache.put(Key::Shell, kept);
         }
     });
-    // A visitor on a page for reading: no rail or switch, just the page.
-    let bare = route.is_simple() && me.read().is_none();
     // The apps' notifications, for whoever's signed in (not a guest).
     let notified = me.read().as_ref().filter(|me| !me.is_guest).map(|me| me.id);
 
     rsx! {
         RouteTrail {}
-        if !bare {
-            Rail {}
-        }
         Outlet::<Route> {}
         PanelHost {}
         // What "Start a board" opens until your email is confirmed.
@@ -290,71 +284,10 @@ fn Notifications(me: Uuid) -> Element {
     rsx! {}
 }
 
-/// Wide screens: the corner button, then your boards, then a button to
-/// start one.
-#[component]
-fn Rail() -> Element {
-    let state = use_my_boards();
-    let route = use_route::<Route>();
-    let open = route.board_id();
-    let boards = state.boards.read().as_ref().map(|mine| mine.boards.clone()).unwrap_or_default();
-
-    rsx! {
-        nav { class: "rail", "aria-label": "Discover and your boards",
-            div { class: "rail-corner",
-                if side(&route) == Side::Boards {
-                    Link {
-                        class: "rail-corner-button",
-                        to: Route::discover(),
-                        title: "Discover",
-                        "aria-label": "Discover",
-                        Icon { paths: icon::PEOPLE, size: 24 }
-                    }
-                } else {
-                    Link {
-                        class: "rail-corner-button",
-                        to: state.target(),
-                        title: "Boards",
-                        "aria-label": "Boards",
-                        Icon { paths: icon::BOARDS, size: 24 }
-                    }
-                }
-            }
-            div { class: "rail-list",
-                ul { class: "rail-boards",
-                    for board in boards {
-                        li { key: "{board.id}",
-                            Link {
-                                class: if open == Some(board.id) { "rail-board rail-board-open" } else { "rail-board" },
-                                to: Route::BoardPage { id: board.id },
-                                title: "{board.name}",
-                                "aria-label": "{board.name}",
-                                BoardTile { id: board.id, name: board.name.clone(), size: 44, image: board.image_url.clone(), color: board.color }
-                                if board.pending_count > 0 {
-                                    span { class: "rail-badge", "aria-label": "{board.pending_count} asking to join",
-                                        "{board.pending_count}"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    li {
-                        NewBoardLink {
-                            class: if route == (Route::NewBoard {}) { "rail-new rail-new-open" } else { "rail-new" },
-                            title: "Start a board",
-                            Icon { paths: icon::PLUS }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Phones: the rail's corner button, in the top bar in place of the
-/// name beside the logo (`components::TopBar`, `BoardBar`): Discover while
-/// you're in your boards, Boards everywhere else, with a count of join
-/// requests (the rail shows them per board instead).
+/// The button to the other half, in the top bar beside the logo
+/// (`components::TopBar`, `BoardBar`; on phones in place of the name):
+/// Discover while you're in your boards, Boards everywhere else, with a
+/// count of join requests (the board switcher shows them per board).
 #[component]
 pub(crate) fn SideSwitch() -> Element {
     let state = use_my_boards();
@@ -373,7 +306,7 @@ pub(crate) fn SideSwitch() -> Element {
             Icon { paths: icon::BOARDS, size: 18 }
             span { "Boards" }
             if pending > 0 {
-                span { class: "rail-badge", "aria-label": "{pending} asking to join", "{pending}" }
+                span { class: "side-switch-badge", "aria-label": "{pending} asking to join", "{pending}" }
             }
         }
     }

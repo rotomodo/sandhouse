@@ -95,7 +95,7 @@ pub(super) fn BoardView(board: Board, #[props(default)] in_head: bool) -> Elemen
         if accepted {
             members.write().push(request.user);
         }
-        // The rail's count of who's waiting.
+        // The switchers' counts of who's waiting.
         my_boards.refresh();
     };
 

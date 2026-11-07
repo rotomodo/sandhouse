@@ -62,7 +62,7 @@ literal numbers. Use these:
 
 | Width | What changes |
 | --- | --- |
-| `max-width: 720px` | Phones: one column, the bottom bar, no rail. Most sheets switch here. |
+| `max-width: 720px` | Phones: one column, the bottom bar, the logo's name gives way to the Discover / Boards switch. Most sheets switch here. |
 | `min-width: 1100px` | Laptops: `--doc-width` and `--chat-width` widen. |
 | `min-width: 1800px` | Big screens: they widen again. |
 

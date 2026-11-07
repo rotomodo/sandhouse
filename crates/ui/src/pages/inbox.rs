@@ -266,8 +266,8 @@ fn NoticeRow(notice: Notice, error: Signal<Option<String>>, on_change: EventHand
             }
         };
         answering.run(call, move |()| {
-            // A board joined, or a request answered: the rail's tiles and
-            // counts change.
+            // A board joined, or a request answered: the board switcher's
+            // list and counts change.
             boards.refresh();
             on_change.call(());
             if kind == NoticeKind::BoardInvite && accept {

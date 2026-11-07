@@ -3,9 +3,9 @@
 //! fixed buttons, over the app's top bar) and Dioxus a Window / Edit menu
 //! under it. So the window has no decorations (`window::config`), and here:
 //!
-//! - dragging the top bar (anywhere but its buttons and links) or the rail's
-//!   corner moves the window, and so does the empty page on screens with
-//!   no bar (sign-in, the gate's); double-clicking maximizes it;
+//! - dragging the top bar (anywhere but its buttons and links) moves the
+//!   window, and so does the empty page on screens with no bar (sign-in,
+//!   the gate's); double-clicking maximizes it;
 //! - the window buttons sit in the top right corner (`.window-controls`
 //!   in native.css, which also keeps the bars clear of them), the ones the
 //!   desktop asks for (GTK's `gtk-decoration-layout`: GNOME's is just
@@ -44,7 +44,7 @@ pub fn read_layout(_window: &Window) {
 }
 
 /// The window buttons in a GTK layout ("icon,menu:minimize,close"), in its
-/// order. Both sides go on the right: the rail's corner has the left.
+/// order. Both sides go on the right: the logo has the left.
 fn buttons(layout: &str) -> Vec<Button> {
     layout
         .split([':', ','])
@@ -62,7 +62,7 @@ fn buttons(layout: &str) -> Vec<Button> {
 const DRAG_JS: &str = r#"
 if (!window.__sandhouseDrag) {
   window.__sandhouseDrag = true;
-  const bars = ".topbar, .topbar-board, .screenbar, .rail-corner, .dm-thread-head";
+  const bars = ".topbar, .topbar-board, .screenbar, .dm-thread-head";
   const page = "html, body, .app, .auth, .native-gate";
   const controls = "a, button, input, textarea, select, label, summary, [role], [contenteditable], [tabindex]";
   document.addEventListener("mousedown", (event) => {

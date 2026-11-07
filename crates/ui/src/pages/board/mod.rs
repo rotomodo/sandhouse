@@ -1,6 +1,6 @@
 //! `/boards/<id>/…`: inside a board. Plane's project sidebar crossed with a
-//! Discord server's channel list, down the left beside the rail (see
-//! `ui::shell`), and whatever's open filling the rest:
+//! Discord server's channel list, down the left, and whatever's open
+//! filling the rest:
 //!
 //! - `/boards/<id>`: the overview (`overview.rs`): members, requests, and
 //!   cards to the rest, ending with a + for a new project space.
@@ -147,7 +147,7 @@ const NAV_POLL_MS: u32 = 10_000;
 
 #[component]
 pub fn BoardLayout(id: Uuid) -> Element {
-    // Its own boundary, so the rail stays up while another board loads.
+    // Its own boundary, so the shell stays up while another board loads.
     rsx! {
         SuspenseBoundary {
             fallback: |_| rsx! {

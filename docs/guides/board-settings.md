@@ -31,7 +31,7 @@ you (your role's permissions, its name or look).
 ## How a board looks
 
 `BoardLook` on `Board` (and the picture and color on `BoardSummary`, for
-the rail, lists and posts):
+the board switcher, lists and posts):
 
 - **Picture** and **background picture**: `board_images` rows, one per
   kind, replaced in place (a new object each time; see

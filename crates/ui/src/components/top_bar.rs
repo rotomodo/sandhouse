@@ -1,9 +1,8 @@
 //! The sticky bar on top of every page: the brand, Post, Messages, the
 //! inbox, and who's signed in, whose avatar opens a menu of their settings
 //! pages and Log out. Signed out, Sign in and Join free instead. Search is Discover's own (`pages::feed`); friends are
-//! in Messages. The rail's corner button sits at this bar's left end (see
-//! `ui::shell`); on phones, with no rail, it's in the bar, in place of the
-//! name beside the logo (`SideSwitch`).
+//! in Messages. Beside the logo, the Discover / Boards switch
+//! (`ui::shell::SideSwitch`); on phones it's in place of the logo's name.
 //!
 //! Inside a board (for its members) it's `BoardBar` instead: no
 //! Post, and the board's own things (who's active, an invite link) in their

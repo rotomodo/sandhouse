@@ -342,7 +342,7 @@ button.board-switch-item { width: 100%; border: none; background: none; font: in
 }
 .bw-full:hover { background: var(--layer-hover); color: var(--text); }
 .bw-full:focus-visible { outline: 2px solid var(--accent); }
-/* Full screen: what's open covers the rail, the top bar and the side
+/* Full screen: what's open covers the top bar and the side
    panel (which stay put underneath, so nothing reloads on the way back).
    The bars' heights read as gone, for panes sized by them. */
 @media (min-width: 721px) {

@@ -92,8 +92,8 @@ const STYLESHEETS: &[Asset] = &[
 
 #[derive(Clone, Debug, PartialEq, Routable)]
 enum Route {
-    // Every page sits in the shell: the rail of your boards, or the phone
-    // switch (see `shell`).
+    // Every page sits in the shell: your boards, who you are, the side
+    // panel (see `shell`).
     #[layout(Shell)]
         #[route("/")]
         Home {},
@@ -365,7 +365,7 @@ impl Route {
     /// search, a shared link): About, the policies, the downloads, the help
     /// centre, the blog and public spaces. They get the simple top bar (just the brand
     /// and your account, `components::TopBar`), and visitors who aren't
-    /// signed in don't get the rail or the phone switch (`ui::shell`).
+    /// signed in don't get the Discover / Boards switch (`ui::shell`).
     fn is_simple(&self) -> bool {
         matches!(
             self,

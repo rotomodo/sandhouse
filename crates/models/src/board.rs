@@ -321,7 +321,7 @@ impl Board {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MyBoards {
     /// In the order you joined them (yours from when you made them), so
-    /// they stay put in the rail as you move between them.
+    /// they stay put in the board switcher as you move between them.
     pub boards: Vec<BoardSummary>,
     /// The one you were in last, where the Boards switch takes you; the
     /// newest joined if you haven't opened any.

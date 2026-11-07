@@ -46,8 +46,8 @@
   .nav-account { gap: 4px; }
 }
 
-/* With the rail showing (shell.css), the bar has a fixed height, to line
-   up with the rail's corner and for sticky things to sit under. */
+/* Wide screens: the bar has a fixed height, for sticky things to sit
+   under. */
 @media (min-width: 721px) {
   .topbar { height: var(--topbar-h); padding-block: 0; }
 }

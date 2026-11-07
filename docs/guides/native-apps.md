@@ -517,7 +517,7 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
 - **No title bar on Linux** (`chrome`): on Wayland tao would add a GTK
   header bar above the app, so the window has no decorations and the
   app's top bar stands in. Dragging it (anywhere but its buttons and
-  links) or the rail's corner moves the window, and so does the empty
+  links) moves the window, and so does the empty
   page on screens with no bar (sign-in, the gate's); double-clicking
   maximizes. The window buttons sit in the top right corner, the ones
   GTK's `gtk-decoration-layout` names (GNOME: just close), and the bars

@@ -1,7 +1,7 @@
 //! The Appearance tab: the board's picture (in place of its initials),
 //! its tile color, its accent theme and what's behind its panes, a pattern,
 //! a gradient or a picture of its own. Each pick saves straight away and
-//! shows at once, here and in the rail.
+//! shows at once, here and in the board switcher.
 
 use dioxus::prelude::*;
 
@@ -57,7 +57,7 @@ pub(super) fn Appearance() -> Element {
     rsx! {
         section { class: "card settings-section",
             h2 { "Picture" }
-            p { class: "settings-hint", "Shown in place of the board's initials, in the rail and wherever the board shows up." }
+            p { class: "settings-hint", "Shown in place of the board's initials, wherever the board shows up." }
             div { class: "bs-picture",
                 BoardTile { id: board, name: name.clone(), size: 64, image: current.image_url.clone(), color: current.color }
                 ImageUpload { kind: BoardImageKind::Icon, look, error }

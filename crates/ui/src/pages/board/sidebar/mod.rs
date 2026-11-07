@@ -200,9 +200,9 @@ fn VoiceBar() -> Element {
 }
 
 /// The board's name, which opens a menu of your boards: a `details`, so it
-/// works before the wasm has loaded. The phone's stand-in for the rail:
-/// another board opens where you were last in it (as the Boards button
-/// does), with its nav showing, as this one's is.
+/// works before the wasm has loaded. The way between boards: another
+/// board opens where you were last in it (as the Boards button does),
+/// with its nav showing on phones, as this one's is.
 #[component]
 fn BoardSwitcher(id: Uuid, name: String) -> Element {
     let my_boards = use_my_boards();

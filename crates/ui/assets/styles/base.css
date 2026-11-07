@@ -53,10 +53,8 @@
   /* How far down the top bar's bottom edge is, where the bars under it
      stick: its own 58px, plus the status bar strip above it in the app. */
   --topbar-h: calc(58px + var(--safe-top));
-  /* The rail down the left on wide screens (see shell.css); and what's
-     kept clear along the bottom on phones, the home indicator's strip in
-     the iOS app. */
-  --rail-w: 76px;
+  /* What's kept clear along the bottom on phones, the home indicator's
+     strip in the iOS app (see shell.css). */
   --bottom-h: 0px;
 }
 

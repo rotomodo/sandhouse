@@ -1,121 +1,42 @@
-/* The frame around every page (ui::shell).
-   Wide screens: a rail fixed down the left, with a tile per board, and
-   the page moves over to make room (the top bar still bleeds to the
-   rail's edge). The rail's top cell is the top bar's height and looks
-   like it, and the bar's bottom border and the rail's right border run on
-   through it, crossing to box in the Discover or Boards button. Phones:
-   no rail, and that button in the top bar instead. */
+/* The frame around every page (ui::shell): the Discover / Boards switch
+   in the top bar, beside the logo. On phones it stands in for the name
+   beside the logo. */
 
-.rail {
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 15;
-  width: var(--rail-w);
-  display: flex;
-  flex-direction: column;
-  border-right: 1px solid var(--border);
-}
-body:has(.rail) { padding-left: calc(var(--rail-w) + var(--gutter)); }
-
-/* Matches .topbar (top_bar.css), whose bottom border runs on through it;
-   the rail's right border closes the box. */
-.rail-corner {
+.side-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
-  display: grid;
-  place-items: center;
-  height: var(--topbar-h);
-  /* The iPad app's status bar strip, as the top bar has. */
-  padding-top: var(--safe-top);
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-}
-.rail-corner-button {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  color: var(--muted);
-  background: var(--layer-hover);
+  height: 34px;
+  padding: 0 12px;
   border: 1px solid var(--border);
-}
-.rail-corner-button:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.rail-corner-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-.rail-list {
-  flex: 1;
-  padding: 12px 0 14px;
-  overflow-y: auto;
-  scrollbar-width: none;
+  border-radius: var(--radius-sm);
   background: var(--layer);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
-
-.rail-boards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.rail-board, .rail-new { position: relative; display: grid; place-items: center; width: 44px; height: 44px; }
-/* Discord's marker: a bar against the rail's edge by the open board. */
-.rail-board-open::before,
-.rail-new-open::before {
-  content: "";
-  position: absolute;
-  left: -16px;
-  top: 8px;
-  bottom: 8px;
-  width: 4px;
-  border-radius: 0 4px 4px 0;
-  background: var(--text);
-}
-.rail-board .board-tile { transition: border-radius 0.15s ease; }
-.rail-board:hover .board-tile, .rail-board-open .board-tile { border-radius: 22%; }
-.rail-board:focus-visible, .rail-new:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
-.rail-new { border-radius: 12px; border: 1.5px dashed var(--border-strong); color: var(--muted); }
-/* A button rather than a link until your email is confirmed. */
-button.rail-new { padding: 0; background: none; cursor: pointer; }
-.rail-new:hover, .rail-new-open { color: var(--text); border-color: var(--muted); }
-.rail-badge {
-  position: absolute;
-  top: -4px;
-  right: -6px;
+.side-switch:hover { background: var(--layer-hover); }
+.side-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Join requests waiting, on any of your boards. */
+.side-switch-badge {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  border: 2px solid var(--layer);
   background: var(--down);
   color: var(--on-accent);
   font-size: 0.625rem;
   font-weight: 700;
-  line-height: 0.875rem;
+  line-height: 18px;
   text-align: center;
 }
-/* Phones: no rail. Its corner button moves into the top bar, in place of
-   the name beside the logo (ui::shell::SideSwitch). */
-.side-switch { display: none; }
 
 @media (max-width: 720px) {
   /* The home indicator's strip on iPhones; 0 elsewhere. */
   :root { --bottom-h: var(--safe-bottom); }
-  .rail { display: none; }
-  body:has(.rail) { padding-left: var(--gutter); padding-bottom: var(--bottom-h); }
+  body { padding-bottom: var(--bottom-h); }
 
   .brand:has(+ .side-switch) .brand-name { display: none; }
   .brand:has(+ .side-switch) { margin-right: -6px; }
-  .side-switch {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: none;
-    height: 34px;
-    padding: 0 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--layer);
-    color: var(--text);
-    font-size: 0.8125rem;
-    font-weight: 600;
-  }
-  .side-switch:hover { background: var(--layer-hover); }
-  .side-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .side-switch .rail-badge { position: static; border-color: transparent; }
 }
