@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO study_quizzes (board_id, deck_id, title, questions, created_by, position)\n         SELECT $1, $3, q.title, q.questions, $4,\n                (SELECT COALESCE(max(position), -1) + 1 FROM study_quizzes WHERE deck_id = $3)\n         FROM study_quizzes q\n         WHERE q.board_id = $1 AND q.id = $2\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "017872b46e2f3073184413358fafac229095eaafa014a8cc5e53830258963be3"
+}

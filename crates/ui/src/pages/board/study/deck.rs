@@ -9,11 +9,6 @@
 //! on (`progress.rs`); and how many cards there are, who made the deck and
 //! when it last changed.
 //!
-//! Above the cards, the decks it includes (`Includes`): their cards are
-//! this deck's too, the same cards, shown after its own with where they're
-//! from, and changed in their own deck. Editors include another, picked
-//! from the board's decks, or take one out.
-//!
 //! The cards are a grid of tiles, as many across as there's room for, with
 //! adding one as the first tile, so it's in reach however long the deck
 //! gets. A search box above them narrows them to those whose text has
@@ -25,14 +20,9 @@ use uuid::Uuid;
 
 use super::{
     super::{PaneHeader, pages_space::when_edited, refresh::use_refreshed, use_board},
-    DeckCrumbs, DeckMissing, box_title, capitalized, load_deck,
+    DeckCrumbs, DeckMissing, box_title, capitalized,
     card::{CardDialog, CardSide},
-    menu::DeckList,
-    plural,
-};
-use models::{
-    board::Permission,
-    study::{Card, Deck, DeckChoice, IncludedDeck, MAX_BULK, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, TOP_BOX, parse_bulk},
+    load_deck, plural,
 };
 use crate::{
     Route,
@@ -41,10 +31,13 @@ use crate::{
         ConfirmAction, ErrorLine, TrashedBanner, ago,
         icon::{self, Icon},
         item_links::use_deck_links,
-        popover::{self, PopoverDialog},
         use_mutation,
     },
     error_text, keyed,
+};
+use models::{
+    board::Permission,
+    study::{Card, Deck, MAX_BULK, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, TOP_BOX, parse_bulk},
 };
 
 #[component]
@@ -175,7 +168,6 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                 span { class: "st-head-meta",
                     "{plural(total as i64, \"card\")}"
                     span { class: "st-head-more",
-                        if let Some(by) = &deck.created_by { " · made by {by.display_name()}" }
                         " · changed {when_edited(&ago(deck.updated_at))}"
                     }
                 }
@@ -263,7 +255,6 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                         onblur: move |_| save_description(),
                     }
                 }
-                Includes { deck: id, includes: deck.includes.clone(), can_edit, on_change: move |_| on_reload.call(()) }
                 section { class: "st-section",
                     div { class: "st-cards-head",
                         h2 { "Cards" }
@@ -308,14 +299,9 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                             for card in shown {
                                 CardRow {
                                     key: "{card.id}",
-                                    // An included deck's: changed there, not here.
-                                    from: card.from.map(|from| {
-                                        let title = deck.includes.iter().find(|i| i.id == from).map(|i| i.title.clone());
-                                        (from, title.unwrap_or_default())
-                                    }),
-                                    can_edit: can_edit && card.from.is_none(),
-                                    can_delete: can_delete && !trashed && card.from.is_none(),
                                     card,
+                                    can_edit,
+                                    can_delete: can_delete && !trashed,
                                     on_edit: move |card: Card| dialog.set(Some(Some(card))),
                                     on_delete: move |gone: Uuid| cards.write().retain(|card| card.id != gone),
                                 }
@@ -346,12 +332,9 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
 
 /// One card's tile: its front over its back, which box it's in for you,
 /// and, for those who can, editing it (in the card popup) and deleting it.
-/// One from an included deck says which (`from`: its id and title), and
-/// links there.
 #[component]
 fn CardRow(
     card: Card,
-    from: Option<(Uuid, String)>,
     can_edit: bool,
     can_delete: bool,
     on_edit: EventHandler<Card>,
@@ -374,12 +357,6 @@ fn CardRow(
                         None => "new".to_owned(),
                         Some(p) if p.box_ >= TOP_BOX => "learned".to_owned(),
                         Some(p) => format!("box {}", p.box_),
-                    }
-                }
-                if let Some((from, title)) = from {
-                    Link { class: "st-card-from", to: Route::DeckPage { id: board, deck: from }, title: "From {title}: change it there",
-                        Icon { paths: icon::DECK, size: 12 }
-                        span { "{title}" }
                     }
                 }
                 if can_edit {
@@ -410,95 +387,6 @@ fn CardRow(
                 }
             }
             ErrorLine { error: delete.error(), class: "form-error st-card-error" }
-        }
-    }
-}
-
-/// The included decks' picker's popover id.
-const INCLUDE_DIALOG: &str = "st-include-dialog";
-
-/// The decks this one includes, in order: each a link, with how many cards
-/// it brings (or that it's in the trash, and brings none until it's back),
-/// and, for editors, taking it out; and including another, picked from the
-/// board's decks. Nothing for viewers when it includes none. `on_change`
-/// loads the deck again, cards and all.
-#[component]
-fn Includes(deck: Uuid, includes: Vec<IncludedDeck>, can_edit: bool, on_change: EventHandler<()>) -> Element {
-    let ctx = use_board();
-    let board = ctx.id();
-    let change = use_mutation();
-    if includes.is_empty() && !can_edit {
-        return rsx! {};
-    }
-    // Not itself, nor one it has already. One that has it would loop: the
-    // server says so.
-    let leave_out: Vec<Uuid> = includes.iter().map(|included| included.id).chain([deck]).collect();
-    let include = move |picked: DeckChoice| {
-        change.run_as("include it", api::study::include_deck(board, deck, picked.id), move |()| {
-            popover::hide(INCLUDE_DIALOG);
-            on_change.call(());
-        });
-    };
-    rsx! {
-        section { class: "st-includes",
-            div { class: "st-cards-head",
-                h2 { "Included decks" }
-                if can_edit {
-                    button {
-                        class: "button button-ghost button-small",
-                        r#type: "button",
-                        onclick: move |_| {
-                            change.clear();
-                            popover::show(INCLUDE_DIALOG);
-                        },
-                        Icon { paths: icon::PLUS, size: 14 }
-                        "Include a deck"
-                    }
-                }
-            }
-            if includes.is_empty() {
-                p { class: "st-hint",
-                    "Put other decks in this one, like Python, Rust and Lua in Programming Languages, and it has their cards "
-                    "as well as its own. They're the same cards, so studying them here counts there too."
-                }
-            } else {
-                ul { class: "st-include-list",
-                    for included in includes {
-                        li { key: "{included.id}", class: if included.trashed { "st-include st-include-trashed" } else { "st-include" },
-                            Link { class: "st-include-link", to: Route::DeckPage { id: board, deck: included.id },
-                                Icon { paths: icon::DECK, size: 14 }
-                                span { class: "st-include-title", "{included.title}" }
-                                span { class: "st-include-count",
-                                    if included.trashed { "in the trash" } else { "{plural(included.cards, \"card\")}" }
-                                }
-                            }
-                            if can_edit {
-                                button {
-                                    class: "wk-icon-button",
-                                    r#type: "button",
-                                    title: "Take it out",
-                                    "aria-label": "Stop including {included.title}",
-                                    disabled: change.busy(),
-                                    onclick: move |_| {
-                                        change.run_as("take it out", api::study::remove_include(board, deck, included.id), move |()| on_change.call(()));
-                                    },
-                                    Icon { paths: icon::CLOSE, size: 14 }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            ErrorLine { error: change.error().map(|err| capitalized(&err)), class: "form-error st-card-error" }
-            if can_edit {
-                PopoverDialog { id: INCLUDE_DIALOG, class: "space-dialog st-copy-dialog", title: "Include a deck",
-                    p { class: "st-hint",
-                        "Its cards join this deck's and keep up as they change. They stay in their own deck, and are changed there."
-                    }
-                    DeckList { leave_out, editable: false, busy: change.busy(), on_pick: include }
-                    ErrorLine { error: change.error().map(|err| capitalized(&err)) }
-                }
-            }
         }
     }
 }
@@ -601,7 +489,6 @@ mod tests {
             front_diagram: None,
             back_diagram: None,
             progress: None,
-            from: None,
         };
         assert!(card_matches(&card, ""));
         assert!(card_matches(&card, "  mito "));

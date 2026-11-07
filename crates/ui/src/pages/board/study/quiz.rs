@@ -93,7 +93,7 @@ fn QuizRun(deck: Deck, #[props(default)] quiz: Option<Quiz>) -> Element {
     use_deck_links(board, id, false, &cards);
     let saved_quiz = quiz.clone();
     let questions = use_memo(move || match &saved_quiz {
-        Some(saved) => Some(saved.all_questions()).filter(|questions| !questions.is_empty()),
+        Some(saved) => Some(saved.questions.clone()).filter(|questions| !questions.is_empty()),
         None => self::quiz(&cards, seed(), QUIZ_LENGTH),
     });
     let mut at = use_signal(|| 0usize);

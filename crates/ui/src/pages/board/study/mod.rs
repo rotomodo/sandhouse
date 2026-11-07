@@ -1,8 +1,9 @@
 //! Study spaces: flash card decks and notes, for studying together.
 //!
 //! - `/boards/<id>/s/<space>` (`StudySpace`, here): the space's decks, each
-//!   with how you're getting on, and its notes (ordinary pages, opened in
-//!   `page.rs`).
+//!   with how you're getting on, its notes (ordinary pages, opened in
+//!   `page.rs`), and every deck's quizzes and your progress on each
+//!   (`tabs.rs`).
 //! - `/boards/<id>/decks/<deck>` (`deck.rs`): a deck's cards, to search,
 //!   add to and edit.
 //! - `/boards/<id>/decks/<deck>/study` (`session.rs`): flipping through
@@ -33,13 +34,6 @@ use super::{
     space_dialog::SpaceActions,
     use_board,
 };
-use menu::{CopyDialog, Copying, StudyMenu, Thing, open_study_menu, start_copy};
-use models::{
-    board::Permission,
-    page::PageSummary,
-    space::Space,
-    study::{Deck, DeckSummary, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, validate_deck},
-};
 use crate::{
     Route,
     cache::{Key, use_cached},
@@ -50,6 +44,14 @@ use crate::{
     },
     error_text,
 };
+use menu::{CopyDialog, Copying, StudyMenu, Thing, open_study_menu, start_copy};
+use models::{
+    board::Permission,
+    page::PageSummary,
+    space::Space,
+    study::{Deck, DeckSummary, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, validate_deck},
+};
+use tabs::{SpaceProgress, SpaceQuizzes};
 
 mod card;
 mod deck;
@@ -59,6 +61,7 @@ mod quiz;
 mod quiz_edit;
 mod quizzes;
 mod session;
+mod tabs;
 
 pub use deck::DeckPage;
 pub use progress::DeckProgress;
@@ -70,14 +73,17 @@ pub use session::DeckStudy;
 /// How far each level of the notes tree is indented, in pixels.
 const INDENT_PX: usize = 24;
 
-/// Which half of a study space is showing.
+/// Which tab of a study space is showing.
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
     Decks,
     Notes,
+    Quizzes,
+    Progress,
 }
 
-/// `/boards/<id>/s/<space>` for a study space: its decks and notes.
+/// `/boards/<id>/s/<space>` for a study space: its decks, notes, quizzes
+/// and your progress.
 #[component]
 pub fn StudySpace(space: Space) -> Element {
     let ctx = use_board();
@@ -99,12 +105,16 @@ pub fn StudySpace(space: Space) -> Element {
     let menu = use_mutation();
     let copying = use_signal(|| None::<Copying>);
     let mut copied = use_signal(|| None::<String>);
+    // Bumped when something's copied, for the Quizzes tab to load again.
+    let mut copies = use_signal(|| 0u32);
     let notes: Vec<(PageSummary, usize)> = {
         let nav = ctx.nav.read();
         let mine: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == space_id).cloned().collect();
         tree_rows(&mine).into_iter().map(|(page, depth)| (page.clone(), depth)).collect()
     };
-    let deck_count = loaded.result.as_ref().and_then(|found| found.as_ref().ok()).map_or(0, |found| found.decks.len());
+    let all_decks: Vec<DeckSummary> =
+        loaded.result.as_ref().and_then(|found| found.as_ref().ok()).map_or_else(Vec::new, |found| found.decks.clone());
+    let deck_count = all_decks.len();
     let note_count = notes.len();
 
     let decks = match &loaded.result {
@@ -196,23 +206,22 @@ pub fn StudySpace(space: Space) -> Element {
         }
         div { class: "bw-scroll",
             div { class: "dm-tabs st-tabs", role: "tablist",
-                button {
-                    class: if tab() == Tab::Decks { "dm-tab dm-tab-active" } else { "dm-tab" },
-                    r#type: "button",
-                    role: "tab",
-                    "aria-selected": tab() == Tab::Decks,
-                    onclick: move |_| tab.set(Tab::Decks),
-                    "Decks"
-                    if deck_count > 0 { span { class: "wk-count", "{deck_count}" } }
-                }
-                button {
-                    class: if tab() == Tab::Notes { "dm-tab dm-tab-active" } else { "dm-tab" },
-                    r#type: "button",
-                    role: "tab",
-                    "aria-selected": tab() == Tab::Notes,
-                    onclick: move |_| tab.set(Tab::Notes),
-                    "Notes"
-                    if note_count > 0 { span { class: "wk-count", "{note_count}" } }
+                for (this, label, count) in [
+                    (Tab::Decks, "Decks", deck_count),
+                    (Tab::Notes, "Notes", note_count),
+                    (Tab::Quizzes, "Quizzes", 0),
+                    (Tab::Progress, "Progress", 0),
+                ] {
+                    button {
+                        key: "{label}",
+                        class: if tab() == this { "dm-tab dm-tab-active" } else { "dm-tab" },
+                        r#type: "button",
+                        role: "tab",
+                        "aria-selected": tab() == this,
+                        onclick: move |_| tab.set(this),
+                        "{label}"
+                        if count > 0 { span { class: "wk-count", "{count}" } }
+                    }
                 }
             }
             ErrorLine { error: error(), class: "form-error wk-list-error" }
@@ -220,16 +229,29 @@ pub fn StudySpace(space: Space) -> Element {
             if let Some(done) = copied() {
                 p { class: "st-hint st-copied", role: "status", "{done}" }
             }
-            if tab() == Tab::Decks {
-                if adding() {
-                    NewDeck { space: space_id, on_cancel: move |_| adding.set(false) }
-                }
-                {decks}
-            } else {
-                {notes_body}
+            match tab() {
+                Tab::Decks => rsx! {
+                    if adding() {
+                        NewDeck { space: space_id, on_cancel: move |_| adding.set(false) }
+                    }
+                    {decks}
+                },
+                Tab::Notes => notes_body,
+                Tab::Quizzes => rsx! { SpaceQuizzes { space: space_id, decks: all_decks, menu, copying, version: copies } },
+                Tab::Progress => match &loaded.result {
+                    None => rsx! { Loading {} },
+                    Some(Err(err)) => rsx! { LoadError { what: "open this space", err } },
+                    Some(Ok(_)) => rsx! { SpaceProgress { decks: all_decks } },
+                },
             }
         }
-        CopyDialog { copying, on_copied: move |done| copied.set(Some(done)) }
+        CopyDialog {
+            copying,
+            on_copied: move |done| {
+                copied.set(Some(done));
+                copies += 1;
+            },
+        }
     }
 }
 
@@ -239,7 +261,12 @@ pub fn StudySpace(space: Space) -> Element {
 /// copies its cards to another deck, or moves it to the trash
 /// (`on_change` then loads the list again).
 #[component]
-fn DeckCard(deck: DeckSummary, menu: Mutation, copying: Signal<Option<Copying>>, on_change: EventHandler<()>) -> Element {
+fn DeckCard(
+    deck: DeckSummary,
+    menu: Mutation,
+    copying: Signal<Option<Copying>>,
+    on_change: EventHandler<()>,
+) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let id = deck.id;
@@ -254,10 +281,14 @@ fn DeckCard(deck: DeckSummary, menu: Mutation, copying: Signal<Option<Copying>>,
         let Some(next) = next else { return };
         let before = title_now.peek().clone();
         title_now.set(Some(next.clone()));
-        menu.run_with(api::study::rename_deck(board, id, next), move |()| on_change.call(()), move |err| {
-            title_now.set(before.clone());
-            Some(format!("Couldn't rename it: {}", error_text(&err)))
-        });
+        menu.run_with(
+            api::study::rename_deck(board, id, next),
+            move |()| on_change.call(()),
+            move |err| {
+                title_now.set(before.clone());
+                Some(format!("Couldn't rename it: {}", error_text(&err)))
+            },
+        );
     };
     let about = rsx! {
         span { class: "st-deck-title",
@@ -273,9 +304,6 @@ fn DeckCard(deck: DeckSummary, menu: Mutation, copying: Signal<Option<Copying>>,
         }
         p { class: "st-deck-meta",
             "{cards}"
-            if deck.included > 0 {
-                " · {plural(deck.included, \"deck\")} inside"
-            }
             if deck.cards > 0 {
                 " · "
                 if deck.due > 0 {

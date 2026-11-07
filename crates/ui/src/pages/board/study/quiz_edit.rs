@@ -4,10 +4,6 @@
 //! right one picked (one choice alone is an answer to type), and an
 //! explanation if wanted. Checked as the server checks it
 //! (`QuizInput::validate`) before saving.
-//!
-//! Changing one also shows the quizzes it includes (`QuizIncludes`), whose
-//! questions it asks after its own, to include another or take one out. A
-//! quiz that includes others needs no questions of its own.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -15,8 +11,6 @@ use uuid::Uuid;
 use super::{
     super::{PaneHeader, use_board},
     DeckCrumbs, DeckMissing, capitalized,
-    menu::QuizList,
-    plural,
     quiz::load_quiz,
 };
 use crate::{
@@ -24,7 +18,6 @@ use crate::{
     components::{
         EmptyState, ErrorLine,
         icon::{self, Icon},
-        popover::{self, PopoverDialog},
         use_mutation,
     },
     error_text, keyed,
@@ -32,15 +25,15 @@ use crate::{
 use models::{
     board::Permission,
     study::{
-        IncludedQuiz, MAX_CHOICE, MAX_CHOICES, MAX_EXPLANATION, MAX_FRONT, MAX_QUIZ_QUESTIONS, MAX_QUIZ_TITLE, Quiz,
-        QuizChoice, QuizInput, QuizQuestion,
+        MAX_CHOICE, MAX_CHOICES, MAX_EXPLANATION, MAX_FRONT, MAX_QUIZ_QUESTIONS, MAX_QUIZ_TITLE, Quiz, QuizInput,
+        QuizQuestion,
     },
 };
 
 #[component]
 pub fn EditQuiz(id: Uuid, deck: Uuid, quiz: Uuid) -> Element {
     let ctx = use_board();
-    let mut loaded = use_server_future(use_reactive!(|(id, deck, quiz)| load_quiz(id, deck, quiz)))?;
+    let loaded = use_server_future(use_reactive!(|(id, deck, quiz)| load_quiz(id, deck, quiz)))?;
     let quizzes = Route::DeckQuizzes { id, deck };
     match &*loaded.read() {
         Some(Ok((found, saved))) if saved.id == quiz => {
@@ -53,11 +46,6 @@ pub fn EditQuiz(id: Uuid, deck: Uuid, quiz: Uuid) -> Element {
                 div { class: "bw-scroll",
                     div { key: "{saved.id}", class: "st-page",
                         if can_edit {
-                            QuizIncludes {
-                                quiz: saved.id,
-                                includes: saved.includes.clone(),
-                                on_change: move |_| loaded.restart(),
-                            }
                             QuizEditor {
                                 board: id,
                                 deck,
@@ -86,82 +74,6 @@ pub fn EditQuiz(id: Uuid, deck: Uuid, quiz: Uuid) -> Element {
     }
 }
 
-/// The included quizzes' picker's popover id.
-const INCLUDE_DIALOG: &str = "st-include-quiz-dialog";
-
-/// The quizzes `quiz` includes, in order, whose questions it asks after
-/// its own: each with its deck and how many questions it brings (or that
-/// it's in the trash), to take out; and including another, picked from
-/// the board's quizzes. `on_change` loads the quiz again.
-#[component]
-fn QuizIncludes(quiz: Uuid, includes: Vec<IncludedQuiz>, on_change: EventHandler<()>) -> Element {
-    let ctx = use_board();
-    let board = ctx.id();
-    let change = use_mutation();
-    let leave_out: Vec<Uuid> = includes.iter().map(|included| included.id).chain([quiz]).collect();
-    let include = move |picked: QuizChoice| {
-        change.run_as("include it", api::study::include_quiz(board, quiz, picked.id), move |()| {
-            popover::hide(INCLUDE_DIALOG);
-            on_change.call(());
-        });
-    };
-    rsx! {
-        section { class: "st-includes st-quiz-includes",
-            div { class: "st-cards-head",
-                h2 { "Included quizzes" }
-                button {
-                    class: "button button-ghost button-small",
-                    r#type: "button",
-                    onclick: move |_| {
-                        change.clear();
-                        popover::show(INCLUDE_DIALOG);
-                    },
-                    Icon { paths: icon::PLUS, size: 14 }
-                    "Include a quiz"
-                }
-            }
-            if includes.is_empty() {
-                p { class: "st-hint", "Include other quizzes, from any deck, and this one asks their questions after its own." }
-            } else {
-                ul { class: "st-include-list",
-                    for included in includes {
-                        li { key: "{included.id}", class: if included.trashed { "st-include st-include-trashed" } else { "st-include" },
-                            Link { class: "st-include-link", to: Route::QuizPage { id: board, deck: included.deck_id, quiz: included.id },
-                                Icon { paths: icon::LIST, size: 14 }
-                                span { class: "st-include-title", "{included.title}" }
-                                span { class: "st-include-count",
-                                    if included.trashed {
-                                        "in the trash"
-                                    } else {
-                                        "{included.deck_title} · {plural(included.questions.len() as i64, \"question\")}"
-                                    }
-                                }
-                            }
-                            button {
-                                class: "wk-icon-button",
-                                r#type: "button",
-                                title: "Take it out",
-                                "aria-label": "Stop including {included.title}",
-                                disabled: change.busy(),
-                                onclick: move |_| {
-                                    change.run_as("take it out", api::study::remove_quiz_include(board, quiz, included.id), move |()| on_change.call(()));
-                                },
-                                Icon { paths: icon::CLOSE, size: 14 }
-                            }
-                        }
-                    }
-                }
-            }
-            ErrorLine { error: change.error().map(|err| capitalized(&err)), class: "form-error st-card-error" }
-            PopoverDialog { id: INCLUDE_DIALOG, class: "space-dialog st-copy-dialog", title: "Include a quiz",
-                p { class: "st-hint", "Its questions are asked after this quiz's own, and keep up as it changes." }
-                QuizList { leave_out, busy: change.busy(), on_pick: include }
-                ErrorLine { error: change.error().map(|err| capitalized(&err)) }
-            }
-        }
-    }
-}
-
 /// A question with nothing in it yet: two empty choices, the first right.
 fn blank_question() -> QuizQuestion {
     QuizQuestion { choices: vec![String::new(), String::new()], ..QuizQuestion::default() }
@@ -178,8 +90,6 @@ pub(super) fn QuizEditor(
     on_cancel: EventHandler<()>,
 ) -> Element {
     let existing = quiz.as_ref().map(|quiz| quiz.id);
-    // One that includes others needs no questions of its own.
-    let includes = quiz.as_ref().is_some_and(|quiz| !quiz.includes.is_empty());
     let mut title = use_signal(|| quiz.as_ref().map(|quiz| quiz.title.clone()).unwrap_or_default());
     let mut questions =
         use_signal(|| quiz.as_ref().map_or_else(|| vec![blank_question()], |quiz| quiz.questions.clone()));
@@ -188,7 +98,7 @@ pub(super) fn QuizEditor(
     let save = move |event: FormEvent| {
         event.prevent_default();
         let input = QuizInput { title: title(), questions: questions() }.trimmed();
-        if let Err(err) = input.validate_including(includes) {
+        if let Err(err) = input.validate() {
             saving.fail(capitalized(&err));
             return;
         }

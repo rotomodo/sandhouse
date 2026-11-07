@@ -2,9 +2,10 @@
 //! change, and, from each one's ⋯ (or right-clicking it), to rename, copy
 //! to another deck or move to the trash; and the ways to add one: writing it here
 //! (`quiz_edit::QuizEditor`), importing it (pasted text or JSON,
-//! `models::study::parse_quiz`), or making it from the deck's cards. A
-//! note says an assistant can write them too, over MCP (`create_quiz`).
-//! A quick quiz from the cards, made as it's taken, is a link away.
+//! `models::study::parse_quiz`), making it from the deck's cards, or
+//! copying a prompt for an assistant to write one over MCP
+//! (`create_quiz`). A quick quiz from the cards, made as it's taken, is a
+//! link away.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -12,7 +13,7 @@ use uuid::Uuid;
 use super::{
     super::{PaneHeader, pages_space::when_edited, use_board},
     DeckCrumbs, DeckMissing, capitalized, load_deck,
-    menu::{CopyDialog, Copying, QuizList, StudyMenu, Thing, open_study_menu, start_copy},
+    menu::{CopyDialog, Copying, StudyMenu, Thing, open_study_menu, start_copy},
     plural,
     quiz_edit::QuizEditor,
 };
@@ -28,8 +29,7 @@ use crate::{
 use models::{
     board::Permission,
     study::{
-        Deck, GENERATED_QUIZ_LENGTH, IMPORTED_QUIZ_TITLE, MAX_INCLUDES, MAX_QUIZ_TITLE, QuizChoice, QuizSummary,
-        parse_quiz, validate_quiz_title,
+        Deck, GENERATED_QUIZ_LENGTH, IMPORTED_QUIZ_TITLE, MAX_QUIZ_QUESTIONS, MAX_QUIZ_TITLE, QuizSummary, parse_quiz,
     },
 };
 
@@ -56,7 +56,6 @@ async fn load(board: Uuid, deck: Uuid) -> Result<(Deck, Vec<QuizSummary>), (bool
 enum Adding {
     Write,
     Import,
-    Combine,
 }
 
 #[component]
@@ -73,7 +72,6 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
     let mut copied = use_signal(|| None::<String>);
     let mut adding = use_signal(|| None::<Adding>);
     let generating = use_mutation();
-    let mut length = use_signal(|| GENERATED_QUIZ_LENGTH);
     // Cards a question can be made from: those with text on the back,
     // and at least two different backs between them.
     let backs = {
@@ -85,10 +83,20 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
     };
     let can_generate = backs >= 2;
     let usable = deck.cards.iter().filter(|card| !card.back.is_empty()).count();
+    let most = usable.clamp(1, MAX_QUIZ_QUESTIONS);
+    // As typed: checked when the quiz is made.
+    let mut length = use_signal(move || GENERATED_QUIZ_LENGTH.min(most).to_string());
 
-    let generate = move |_| {
+    let generate = move || {
+        if generating.busy() {
+            return;
+        }
+        let Some(n) = length.peek().trim().parse::<usize>().ok().filter(|n| (1..=most).contains(n)) else {
+            generating.fail(format!("Pick between 1 and {most} questions."));
+            return;
+        };
         generating.run_with(
-            api::study::generate_quiz(board, id, length() as u16),
+            api::study::generate_quiz(board, id, n as u16),
             move |quiz| {
                 on_change.call(());
                 navigator().push(Route::QuizPage { id: board, deck: id, quiz });
@@ -140,42 +148,56 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                             strong { "Import a quiz" }
                             span { class: "st-hint", "Paste one written elsewhere, as text or JSON." }
                         }
-                        button {
-                            class: if adding() == Some(Adding::Combine) { "st-way st-way-on" } else { "st-way" },
-                            r#type: "button",
-                            onclick: move |_| adding.set(Some(Adding::Combine)),
-                            Icon { paths: icon::LIST, size: 18 }
-                            strong { "Combine quizzes" }
-                            span { class: "st-hint", "One quiz asking the questions of others, from any deck, as they change." }
-                        }
-                        div { class: "st-way st-way-static",
-                            Icon { paths: icon::DECK, size: 18 }
-                            strong { "Make one from the cards" }
-                            if can_generate {
-                                span { class: "st-hint", "Each card's front, with its back among others' to choose from." }
+                        if can_generate {
+                            div {
+                                class: "st-way st-way-click",
+                                role: "button",
+                                tabindex: 0,
+                                "aria-disabled": generating.busy(),
+                                onclick: move |_| generate(),
+                                onkeydown: move |event| {
+                                    if matches!(event.key(), Key::Enter) || event.key() == Key::Character(" ".into()) {
+                                        event.prevent_default();
+                                        generate();
+                                    }
+                                },
+                                Icon { paths: icon::DECK, size: 18 }
+                                strong { "Make one from the cards" }
+                                span { class: "st-hint",
+                                    if generating.busy() { "Making it…" } else { "Each card's front, with its back among others' to choose from." }
+                                }
+                                // Typing here doesn't make the quiz; Enter does.
                                 div { class: "st-way-row",
+                                    onclick: move |event| event.stop_propagation(),
                                     label { class: "st-hint", r#for: "st-gen-length", "Questions" }
-                                    select {
+                                    input {
                                         id: "st-gen-length",
                                         class: "st-field st-gen-length",
-                                        onchange: move |event| {
-                                            if let Ok(n) = event.value().parse() {
-                                                length.set(n);
+                                        r#type: "number",
+                                        min: 1,
+                                        max: most as i64,
+                                        value: "{length}",
+                                        oninput: move |event| length.set(event.value()),
+                                        onkeydown: move |event| {
+                                            event.stop_propagation();
+                                            if matches!(event.key(), Key::Enter) {
+                                                event.prevent_default();
+                                                generate();
                                             }
                                         },
-                                        for n in length_choices(usable) {
-                                            option { key: "{n}", value: "{n}", selected: n == length(), "{n}" }
-                                        }
                                     }
-                                    button { class: "button button-ghost button-small", r#type: "button", disabled: generating.busy(), onclick: generate,
-                                        if generating.busy() { "Making…" } else { "Make it" }
-                                    }
+                                    span { class: "st-hint", "of {most}" }
                                 }
                                 ErrorLine { error: generating.error() }
-                            } else {
+                            }
+                        } else {
+                            div { class: "st-way",
+                                Icon { paths: icon::DECK, size: 18 }
+                                strong { "Make one from the cards" }
                                 span { class: "st-hint", "Needs at least two cards with different answers on their backs." }
                             }
                         }
+                        AssistantWay { deck: deck.title.clone() }
                     }
                     match adding() {
                         Some(Adding::Write) => rsx! {
@@ -184,16 +206,6 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                                 deck: id,
                                 quiz: None,
                                 on_saved: move |_| {
-                                    adding.set(None);
-                                    on_change.call(());
-                                },
-                                on_cancel: move |_| adding.set(None),
-                            }
-                        },
-                        Some(Adding::Combine) => rsx! {
-                            CombineQuizzes {
-                                deck: id,
-                                on_made: move |_| {
                                     adding.set(None);
                                     on_change.call(());
                                 },
@@ -213,7 +225,6 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                         None => rsx! {},
                     }
                 }
-                AssistantNote {}
                 section { class: "st-section",
                     h2 { "Quizzes" }
                     ErrorLine { error: menu.error(), class: "form-error st-card-error" }
@@ -252,29 +263,46 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
     }
 }
 
-/// How many questions a quiz from `usable` cards can ask: a few round
-/// numbers, and all of them.
-fn length_choices(usable: usize) -> Vec<usize> {
-    let mut choices: Vec<usize> = [5, 10, 20, 50].into_iter().filter(|n| *n < usable).collect();
-    choices.push(usable.clamp(1, models::study::MAX_QUIZ_QUESTIONS));
-    choices.dedup();
-    choices
-}
-
-/// The note that an assistant can write quizzes too.
+/// Having an assistant write a quiz: copies a prompt to give it, with a
+/// ? to the guide to connecting one.
 #[component]
-fn AssistantNote() -> Element {
+fn AssistantWay(deck: String) -> Element {
+    let board_name = use_board().board.read().name.clone();
+    // Whether the prompt was copied, once it's tried.
+    let mut copied = use_signal(|| None::<bool>);
+    let prompt = format!(
+        "Write a quiz on the deck “{deck}” on my SandHouse board “{board_name}”. Read its cards and the notes beside it first."
+    );
+    let copy = move |_| {
+        let prompt = prompt.clone();
+        spawn(async move {
+            let eval = document::eval(
+                "const text = await dioxus.recv();
+                 try { await navigator.clipboard.writeText(text); return true; } catch (err) { return false; }",
+            );
+            let ok = eval.send(prompt).is_ok() && eval.join::<bool>().await.unwrap_or(false);
+            copied.set(Some(ok));
+        });
+    };
     rsx! {
-        aside { class: "st-info",
-            Icon { paths: icon::PLUG, size: 18 }
-            div {
-                strong { "Have your assistant write one" }
-                p {
-                    "Connect Claude, ChatGPT or another AI assistant to SandHouse over MCP, or install the SandHouse "
-                    "plugin for Claude Code, and ask it to write a quiz on this deck. It can read the cards and your "
-                    "notes, and saves the quiz here for everyone to take. "
-                    Link { to: Route::DocsArticle { slug: "connect-an-assistant".into() }, "How to connect one" }
+        div { class: "st-way-wrap",
+            button { class: "st-way st-way-click", r#type: "button", onclick: copy,
+                Icon { paths: icon::PLUG, size: 18 }
+                strong { "Have an assistant write one" }
+                span { class: "st-hint", role: "status",
+                    match copied() {
+                        None => "Copies a prompt to give it.",
+                        Some(true) => "Copied: paste it to your assistant.",
+                        Some(false) => "Couldn't copy it. Ask your assistant to write a quiz on this deck.",
+                    }
                 }
+            }
+            Link {
+                class: "st-help",
+                to: Route::DocsArticle { slug: "connect-an-assistant".into() },
+                title: "How to connect an assistant",
+                "aria-label": "How to connect an assistant",
+                "?"
             }
         }
     }
@@ -286,7 +314,7 @@ fn AssistantNote() -> Element {
 /// it to another deck or moves it to the trash (`on_change` then loads the
 /// list again).
 #[component]
-fn QuizRow(
+pub(super) fn QuizRow(
     quiz: QuizSummary,
     space: Uuid,
     can_edit: bool,
@@ -307,10 +335,14 @@ fn QuizRow(
         let Some(next) = next else { return };
         let before = title_now.peek().clone();
         title_now.set(Some(next.clone()));
-        menu.run_with(api::study::rename_quiz(board, id, next), move |()| on_change.call(()), move |err| {
-            title_now.set(before.clone());
-            Some(format!("Couldn't rename it: {}", error_text(&err)))
-        });
+        menu.run_with(
+            api::study::rename_quiz(board, id, next),
+            move |()| on_change.call(()),
+            move |err| {
+                title_now.set(before.clone());
+                Some(format!("Couldn't rename it: {}", error_text(&err)))
+            },
+        );
     };
     let about = rsx! {
         if renaming() {
@@ -320,7 +352,6 @@ fn QuizRow(
         }
         span { class: "st-hint",
             "{plural(quiz.questions, \"question\")}"
-            if quiz.included > 0 { " from {plural(quiz.included, \"quiz\")}" }
             if let Some(by) = &quiz.created_by { " · by {by.display_name()}" }
             " · changed {when_edited(&ago(quiz.updated_at))}"
             if quiz.taken > 0 { " · taken {plural(quiz.taken, \"time\")}" }
@@ -367,70 +398,6 @@ fn QuizRow(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-/// Combining quizzes: a title, and the quizzes it asks, in the order
-/// they're ticked.
-#[component]
-fn CombineQuizzes(deck: Uuid, on_made: EventHandler<()>, on_cancel: EventHandler<()>) -> Element {
-    let ctx = use_board();
-    let board = ctx.id();
-    let mut title = use_signal(String::new);
-    let mut picked = use_signal(Vec::<Uuid>::new);
-    let making = use_mutation();
-    let toggle = move |quiz: QuizChoice| {
-        let mut list = picked.write();
-        match list.iter().position(|id| *id == quiz.id) {
-            Some(at) => drop(list.remove(at)),
-            None if list.len() < MAX_INCLUDES => list.push(quiz.id),
-            None => {}
-        }
-    };
-    let make = move |event: FormEvent| {
-        event.prevent_default();
-        let name = title().trim().to_owned();
-        if let Err(err) = validate_quiz_title(&name) {
-            making.fail(capitalized(&err));
-            return;
-        }
-        if picked().is_empty() {
-            making.fail("Tick at least one quiz to combine.");
-            return;
-        }
-        making.run_with(
-            api::study::combine_quizzes(board, deck, name, picked()),
-            move |_| on_made.call(()),
-            |err| Some(capitalized(&error_text(&err))),
-        );
-    };
-    let count = picked.read().len();
-    rsx! {
-        form { class: "card form st-quiz-editor", onsubmit: make,
-            h2 { "Combine quizzes" }
-            label { r#for: "st-combine-title", "Title" }
-            input {
-                id: "st-combine-title",
-                r#type: "text",
-                value: "{title}",
-                placeholder: "Final review, Everything so far…",
-                maxlength: MAX_QUIZ_TITLE as i64,
-                autofocus: true,
-                oninput: move |event| title.set(event.value()),
-            }
-            p { class: "st-hint",
-                "Tick the quizzes it asks, in order. It keeps up with them: change one, and this quiz changes too. "
-                "You can add questions of its own afterwards, from its pencil."
-            }
-            QuizList { leave_out: Vec::new(), picked: picked(), busy: making.busy(), on_pick: toggle }
-            ErrorLine { error: making.error() }
-            div { class: "st-form-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: making.busy() || count == 0,
-                    if making.busy() { "Making…" } else if count == 0 { "Combine" } else { "Combine {plural(count as i64, \"quiz\")}" }
-                }
-                button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_cancel.call(()), "Cancel" }
             }
         }
     }
@@ -487,18 +454,5 @@ fn ImportQuiz(deck: Uuid, on_imported: EventHandler<()>, on_cancel: EventHandler
                 span { class: "st-hint", role: "status", "{ready}" }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn generated_quizzes_offer_round_lengths_and_all() {
-        assert_eq!(length_choices(3), [3]);
-        assert_eq!(length_choices(12), [5, 10, 12]);
-        assert_eq!(length_choices(10), [5, 10]);
-        assert_eq!(length_choices(500), [5, 10, 20, 50, models::study::MAX_QUIZ_QUESTIONS]);
     }
 }

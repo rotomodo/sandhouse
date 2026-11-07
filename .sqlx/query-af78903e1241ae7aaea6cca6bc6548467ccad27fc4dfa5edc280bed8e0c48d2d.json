@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM study_quizzes WHERE deck_id = $1 AND trashed_at IS NULL AND questions = $2\n         ORDER BY position, created_at, id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "af78903e1241ae7aaea6cca6bc6548467ccad27fc4dfa5edc280bed8e0c48d2d"
+}

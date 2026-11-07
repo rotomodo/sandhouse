@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.front, c.back, r.via,\n                  c.front_diagram AS \"front_diagram: Json<DiagramDoc>\", c.back_diagram AS \"back_diagram: Json<DiagramDoc>\",\n                  p.box AS \"box_?\", p.due_at AS \"due_at?\", p.reviews AS \"reviews?\", p.lapses AS \"lapses?\"\n           FROM study_deck_reach($1, $2) r\n           JOIN study_cards c ON c.deck_id = r.deck_id\n           JOIN study_decks d ON d.id = c.deck_id\n           LEFT JOIN study_deck_includes top ON top.deck_id = $1 AND top.included_id = r.via\n           LEFT JOIN study_progress p ON p.card_id = c.id AND p.user_id = $2\n           ORDER BY r.via IS NOT NULL, top.position, top.added_at, r.via, d.created_at, d.id,\n                    c.position, c.created_at, c.id",
+  "query": "SELECT c.id, c.front, c.back,\n                  c.front_diagram AS \"front_diagram: Json<DiagramDoc>\", c.back_diagram AS \"back_diagram: Json<DiagramDoc>\",\n                  p.box AS \"box_?\", p.due_at AS \"due_at?\", p.reviews AS \"reviews?\", p.lapses AS \"lapses?\"\n           FROM study_cards c\n           LEFT JOIN study_progress p ON p.card_id = c.id AND p.user_id = $2\n           WHERE c.deck_id = $1\n           ORDER BY c.position, c.created_at, c.id",
   "describe": {
     "columns": [
       {
@@ -20,36 +20,31 @@
       },
       {
         "ordinal": 3,
-        "name": "via",
-        "type_info": "Uuid"
-      },
-      {
-        "ordinal": 4,
         "name": "front_diagram: Json<DiagramDoc>",
         "type_info": "Jsonb"
       },
       {
-        "ordinal": 5,
+        "ordinal": 4,
         "name": "back_diagram: Json<DiagramDoc>",
         "type_info": "Jsonb"
       },
       {
-        "ordinal": 6,
+        "ordinal": 5,
         "name": "box_?",
         "type_info": "Int2"
       },
       {
-        "ordinal": 7,
+        "ordinal": 6,
         "name": "due_at?",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 8,
+        "ordinal": 7,
         "name": "reviews?",
         "type_info": "Int4"
       },
       {
-        "ordinal": 9,
+        "ordinal": 8,
         "name": "lapses?",
         "type_info": "Int4"
       }
@@ -64,7 +59,6 @@
       false,
       false,
       false,
-      null,
       true,
       true,
       false,
@@ -73,5 +67,5 @@
       false
     ]
   },
-  "hash": "26eb49824b9c5c3603cff194fc878604f93343433ec5387ca7bab9c5ce149a6a"
+  "hash": "2c649a9b133056a2432f2601748b1ca8b923905c64ece4edcdd48ec658a9526e"
 }

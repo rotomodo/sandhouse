@@ -136,11 +136,7 @@ fn YourProgress(cards: Vec<Card>, deck: Uuid, can_reset: bool, on_reset: EventHa
                     div { class: "st-you-actions",
                         ConfirmAction {
                             mutation: reset,
-                            prompt: if cards.iter().any(|card| card.from.is_some()) {
-                                "Forget your progress on every card here, those in its included decks too?"
-                            } else {
-                                "Forget your progress on every card here?"
-                            },
+                            prompt: "Forget your progress on every card here?",
                             label: "Start over",
                             on_confirm: move |_| reset.run_as("start over", api::study::reset_progress(board, deck), move |()| on_reset.call(())),
                             Icon { paths: icon::RESTORE, size: 14 }

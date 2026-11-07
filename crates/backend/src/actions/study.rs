@@ -4,14 +4,15 @@
 
 use uuid::Uuid;
 
-use super::{ActionError, Actor, ActionResult, Found, Need, invalid};
+use super::{ActionError, ActionResult, Actor, Found, Need, invalid};
+use crate::db::{self, spaces::Holder};
 use models::{
     board::Permission,
     study::{
-        self, Card, CardInput, MAX_BULK, MAX_INCLUDES, MAX_QUIZ_QUESTIONS, MAX_QUIZ_TITLE, QuizInput, validate_deck, validate_quiz_title,
+        self, Card, CardInput, MAX_BULK, MAX_QUIZ_QUESTIONS, MAX_QUIZ_TITLE, QuizInput, validate_deck,
+        validate_quiz_title,
     },
 };
-use crate::db::{self, spaces::Holder, study::Included};
 
 /// Adds a deck to a study space, after the others, with `cards` (none, from
 /// the app; they're checked with `checked_cards`), and returns its id.
@@ -81,33 +82,6 @@ pub async fn copy_cards(actor: &Actor<'_>, board: Uuid, from: Uuid, to: Uuid) ->
         .found(actor.say("that deck has been moved to the trash or deleted", "no such deck, or it's in the trash"))
 }
 
-/// Includes `included` (which the actor may see) in `deck` (which they may
-/// change): `deck` has its cards, as they are and as they change, besides
-/// its own. Including one already there does nothing.
-pub async fn include_deck(actor: &Actor<'_>, board: Uuid, deck: Uuid, included: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Edit)).await?;
-    actor.within(board, Holder::Deck(included), Need::Read).await?;
-    match db::study::include_deck(&actor.state.db, board, deck, included, actor.user).await? {
-        Included::Yes => Ok(()),
-        Included::Missing => Err(ActionError::NotFound(
-            actor.say("one of the decks has been moved to the trash or deleted", "no such deck, or it's in the trash"),
-        )),
-        Included::Loop if deck == included => Err(ActionError::BadRequest("a deck can't include itself".into())),
-        Included::Loop => Err(ActionError::BadRequest(
-            "that deck includes this one already, so including it here would go round in a loop".into(),
-        )),
-        Included::Full => Err(ActionError::BadRequest(format!("a deck can include at most {MAX_INCLUDES} decks"))),
-    }
-}
-
-/// Stops `deck` including `included`. The cards stay in their own deck.
-pub async fn remove_include(actor: &Actor<'_>, board: Uuid, deck: Uuid, included: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Edit)).await?;
-    db::study::remove_include(&actor.state.db, board, deck, included)
-        .await?
-        .found("that deck isn't included here, or this deck is in the trash".into())
-}
-
 /// Moves a deck, with its cards, to the trash.
 pub async fn trash_deck(actor: &Actor<'_>, board: Uuid, deck: Uuid) -> ActionResult<()> {
     actor.within(board, Holder::Deck(deck), Need::Write(Permission::Delete)).await?;
@@ -144,7 +118,13 @@ pub async fn update_card(actor: &Actor<'_>, board: Uuid, card: Uuid, input: Card
 /// A card's new text, leaving its drawings be (MCP, which only writes
 /// text), and the card as saved. Checked as the app checks a card, so a
 /// side with a drawing may go without text.
-pub async fn update_card_text(actor: &Actor<'_>, board: Uuid, card: Uuid, front: &str, back: &str) -> ActionResult<CardInput> {
+pub async fn update_card_text(
+    actor: &Actor<'_>,
+    board: Uuid,
+    card: Uuid,
+    front: &str,
+    back: &str,
+) -> ActionResult<CardInput> {
     actor.within(board, Holder::Card(card), Need::Write(Permission::Edit)).await?;
     let db = &actor.state.db;
     let (front_diagram, back_diagram) = db::study::card_drawings(db, board, card).await?.found(CARD_GONE.into())?;
@@ -204,73 +184,10 @@ pub async fn generate_quiz(actor: &Actor<'_>, board: Uuid, deck: Uuid, length: u
 /// A quiz's new title and questions, and the quiz as saved.
 pub async fn update_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid, input: QuizInput) -> ActionResult<QuizInput> {
     actor.within(board, Holder::Quiz(quiz), Need::Write(Permission::Edit)).await?;
-    let db = &actor.state.db;
     let input = input.trimmed();
-    // One that includes others needs no questions of its own.
-    input.validate_including(db::study::quiz_has_includes(db, quiz).await?).map_err(invalid)?;
-    db::study::update_quiz(db, board, quiz, &input).await?.found(QUIZ_GONE.into())?;
+    input.validate().map_err(invalid)?;
+    db::study::update_quiz(&actor.state.db, board, quiz, &input).await?.found(QUIZ_GONE.into())?;
     Ok(input)
-}
-
-/// Includes `included` (which the actor may see) in `quiz` (which they may
-/// change): taking `quiz` asks its questions after its own, as they are
-/// and as they change. Including one already there does nothing.
-pub async fn include_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid, included: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::Quiz(quiz), Need::Write(Permission::Edit)).await?;
-    actor.within(board, Holder::Quiz(included), Need::Read).await?;
-    match db::study::include_quiz(&actor.state.db, board, quiz, included, actor.user).await? {
-        Included::Yes => Ok(()),
-        Included::Missing => Err(ActionError::NotFound(actor.say(
-            "one of the quizzes (or its deck) has been moved to the trash or deleted",
-            "no such quiz, or it (or its deck) is in the trash",
-        ))),
-        Included::Loop if quiz == included => Err(ActionError::BadRequest("a quiz can't include itself".into())),
-        Included::Loop => Err(ActionError::BadRequest(
-            "that quiz includes this one already, so including it here would go round in a loop".into(),
-        )),
-        Included::Full => Err(ActionError::BadRequest(format!("a quiz can include at most {MAX_INCLUDES} quizzes"))),
-    }
-}
-
-/// Stops `quiz` including `included`.
-pub async fn remove_quiz_include(actor: &Actor<'_>, board: Uuid, quiz: Uuid, included: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::Quiz(quiz), Need::Write(Permission::Edit)).await?;
-    db::study::remove_quiz_include(&actor.state.db, board, quiz, included)
-        .await?
-        .found("that quiz isn't included here, or this quiz is in the trash".into())
-}
-
-/// A new quiz on `deck` made of others (which the actor may see), asking
-/// each one's questions in turn, and its id.
-pub async fn combine_quizzes(
-    actor: &Actor<'_>,
-    board: Uuid,
-    deck: Uuid,
-    title: &str,
-    quizzes: &[Uuid],
-) -> ActionResult<Uuid> {
-    actor.within(board, Holder::Deck(deck), Need::Write(Permission::Edit)).await?;
-    let title = title.trim();
-    validate_quiz_title(title).map_err(invalid)?;
-    let mut picked: Vec<Uuid> = Vec::new();
-    for quiz in quizzes {
-        if !picked.contains(quiz) {
-            picked.push(*quiz);
-        }
-    }
-    if picked.is_empty() {
-        return Err(ActionError::BadRequest("pick at least one quiz to combine".into()));
-    }
-    if picked.len() > MAX_INCLUDES {
-        return Err(ActionError::BadRequest(format!("a quiz can include at most {MAX_INCLUDES} quizzes")));
-    }
-    for quiz in &picked {
-        actor.within(board, Holder::Quiz(*quiz), Need::Read).await?;
-    }
-    db::study::combine_quizzes(&actor.state.db, board, deck, actor.user, title, &picked).await?.found(actor.say(
-        "this deck, or one of the quizzes, has been moved to the trash or deleted",
-        "no such deck or quiz, or one is in the trash",
-    ))
 }
 
 /// A quiz's new title.
@@ -282,13 +199,17 @@ pub async fn rename_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid, title: &str
 }
 
 /// Copies a quiz (which the actor may read) to the end of `to`'s quizzes
-/// (which they may add to), and returns the copy's id.
-pub async fn copy_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid, to: Uuid) -> ActionResult<Uuid> {
+/// (which they may add to), unless `to` has the same quiz already: the
+/// copy's id and true, or that one's and false.
+pub async fn copy_quiz(actor: &Actor<'_>, board: Uuid, quiz: Uuid, to: Uuid) -> ActionResult<(Uuid, bool)> {
     actor.within(board, Holder::Quiz(quiz), Need::Read).await?;
     actor.within(board, Holder::Deck(to), Need::Write(Permission::Edit)).await?;
-    db::study::copy_quiz(&actor.state.db, board, quiz, to, actor.user)
-        .await?
-        .found(actor.say("that deck has been moved to the trash or deleted", "no such quiz or deck, or the deck is in the trash"))
+    db::study::copy_quiz(&actor.state.db, board, quiz, to, actor.user).await?.found(
+        actor.say(
+            "that deck has been moved to the trash or deleted",
+            "no such quiz or deck, or the deck is in the trash",
+        ),
+    )
 }
 
 /// Moves a quiz to the trash.

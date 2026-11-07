@@ -8,18 +8,13 @@ use dioxus::{fullstack::FileStream, prelude::*};
 use uuid::Uuid;
 
 use models::study::{
-    Card, CardInput, CardProgress, Deck, DeckChoice, Quiz, QuizChoice, QuizInput, QuizSummary, StudySpace, TrashedDeck,
-    TrashedQuiz,
+    Card, CardInput, CardProgress, Deck, DeckChoice, Quiz, QuizInput, QuizSummary, StudySpace, TrashedDeck, TrashedQuiz,
 };
 
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
 #[cfg(feature = "server")]
-use models::{
-    board::Permission,
-    space::SpaceKind,
-    study::{IMPORTED_QUIZ_TITLE, MAX_QUIZ_RUN, QUIZ_LENGTH, parse_bulk, parse_quiz},
-};
+use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor, Need},
@@ -29,7 +24,11 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
+use models::{
+    board::Permission,
+    space::SpaceKind,
+    study::{IMPORTED_QUIZ_TITLE, MAX_QUIZ_QUESTIONS, QUIZ_LENGTH, parse_bulk, parse_quiz},
+};
 
 /// A study space's decks, with your progress, and its notes.
 #[get("/api/boards/{board}/spaces/{space}/study", user: BoardUser, state: Extension<AppState>)]
@@ -141,7 +140,9 @@ pub async fn delete_card(board: Uuid, card: Uuid) -> Result<(), HttpError> {
 #[post("/api/boards/{board}/cards/{card}/answer", user: BoardUser, state: Extension<AppState>)]
 pub async fn answer_card(board: Uuid, card: Uuid, right: bool) -> Result<CardProgress, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Card(card), None).await?;
-    db::study::record_answer(&state.db, board, card, user.0.id, right).await.found_or("no such card, or its deck is in the trash")
+    db::study::record_answer(&state.db, board, card, user.0.id, right)
+        .await
+        .found_or("no such card, or its deck is in the trash")
 }
 
 /// Keeps your score on a finished quiz: one of the deck's saved quizzes
@@ -155,7 +156,7 @@ pub async fn finish_quiz(
     total: i16,
 ) -> Result<(), HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Deck(deck), None).await?;
-    let most = if quiz.is_some() { MAX_QUIZ_RUN } else { QUIZ_LENGTH };
+    let most = if quiz.is_some() { MAX_QUIZ_QUESTIONS } else { QUIZ_LENGTH };
     let fits = total > 0 && total as usize <= most && (0..=total).contains(&correct);
     fits.or_bad_request("that isn't a score this quiz could have")?;
     db::study::record_quiz(&state.db, board, deck, user.0.id, quiz, correct, total)
@@ -170,11 +171,19 @@ pub async fn deck_quizzes(board: Uuid, deck: Uuid) -> Result<Vec<QuizSummary>, H
     db::study::quizzes(&state.db, board, deck, user.0.id).await.or_internal()
 }
 
+/// The saved quizzes of a study space's decks, with your latest score on
+/// each.
+#[get("/api/boards/{board}/spaces/{space}/quizzes", user: BoardUser, state: Extension<AppState>)]
+pub async fn space_quizzes(board: Uuid, space: Uuid) -> Result<Vec<QuizSummary>, HttpError> {
+    ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
+    db::study::space_quizzes(&state.db, board, space, user.0.id).await.or_internal()
+}
+
 /// A saved quiz, to take or change.
 #[get("/api/boards/{board}/quizzes/{quiz}", user: BoardUser, state: Extension<AppState>)]
 pub async fn get_quiz(board: Uuid, quiz: Uuid) -> Result<Quiz, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Quiz(quiz), None).await?;
-    db::study::quiz(&state.db, board, quiz, user.0.id).await.found_or("no such quiz")
+    db::study::quiz(&state.db, board, quiz).await.found_or("no such quiz")
 }
 
 /// Saves a quiz written in the app on the deck, and returns its id.
@@ -207,44 +216,17 @@ pub async fn update_quiz(board: Uuid, quiz: Uuid, input: QuizInput) -> Result<Qu
     Ok(actions::study::update_quiz(&Actor::app(&state, &user), board, quiz, input).await?)
 }
 
-/// Includes another quiz in this one: taking it asks that one's questions
-/// too.
-#[post("/api/boards/{board}/quizzes/{quiz}/includes", user: BoardUser, state: Extension<AppState>)]
-pub async fn include_quiz(board: Uuid, quiz: Uuid, included: Uuid) -> Result<(), HttpError> {
-    Ok(actions::study::include_quiz(&Actor::app(&state, &user), board, quiz, included).await?)
-}
-
-/// Stops this quiz including another.
-#[post("/api/boards/{board}/quizzes/{quiz}/includes/remove", user: BoardUser, state: Extension<AppState>)]
-pub async fn remove_quiz_include(board: Uuid, quiz: Uuid, included: Uuid) -> Result<(), HttpError> {
-    Ok(actions::study::remove_quiz_include(&Actor::app(&state, &user), board, quiz, included).await?)
-}
-
-/// A new quiz on the deck made of others, and its id.
-#[post("/api/boards/{board}/decks/{deck}/quizzes/combine", user: BoardUser, state: Extension<AppState>)]
-pub async fn combine_quizzes(board: Uuid, deck: Uuid, title: String, quizzes: Vec<Uuid>) -> Result<Uuid, HttpError> {
-    Ok(actions::study::combine_quizzes(&Actor::app(&state, &user), board, deck, &title, &quizzes).await?)
-}
-
-/// The board's saved quizzes you can see, but those in the trash: what a
-/// quiz can include.
-#[get("/api/boards/{board}/quiz-choices", user: BoardUser, state: Extension<AppState>)]
-pub async fn quiz_choices(board: Uuid) -> Result<Vec<QuizChoice>, HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
-    db::study::quiz_choices(&state.db, board, user.0.id).await.or_internal()
-}
-
 /// A quiz's new title.
 #[post("/api/boards/{board}/quizzes/{quiz}/rename", user: BoardUser, state: Extension<AppState>)]
 pub async fn rename_quiz(board: Uuid, quiz: Uuid, title: String) -> Result<(), HttpError> {
     Ok(actions::study::rename_quiz(&Actor::app(&state, &user), board, quiz, &title).await?)
 }
 
-/// Copies a quiz to the end of another deck's quizzes, and returns the
-/// copy's id.
+/// Copies a quiz to the end of another deck's quizzes, unless that deck
+/// has the same quiz already. True if it was copied.
 #[post("/api/boards/{board}/quizzes/{quiz}/copy", user: BoardUser, state: Extension<AppState>)]
-pub async fn copy_quiz(board: Uuid, quiz: Uuid, to: Uuid) -> Result<Uuid, HttpError> {
-    Ok(actions::study::copy_quiz(&Actor::app(&state, &user), board, quiz, to).await?)
+pub async fn copy_quiz(board: Uuid, quiz: Uuid, to: Uuid) -> Result<bool, HttpError> {
+    Ok(actions::study::copy_quiz(&Actor::app(&state, &user), board, quiz, to).await?.1)
 }
 
 /// Moves a quiz to the trash.
@@ -278,20 +260,8 @@ pub async fn rename_deck(board: Uuid, deck: Uuid, title: String) -> Result<(), H
     Ok(actions::study::rename_deck(&Actor::app(&state, &user), board, deck, &title).await?)
 }
 
-/// Includes another deck in this one: its cards are this deck's too.
-#[post("/api/boards/{board}/decks/{deck}/includes", user: BoardUser, state: Extension<AppState>)]
-pub async fn include_deck(board: Uuid, deck: Uuid, included: Uuid) -> Result<(), HttpError> {
-    Ok(actions::study::include_deck(&Actor::app(&state, &user), board, deck, included).await?)
-}
-
-/// Stops this deck including another.
-#[post("/api/boards/{board}/decks/{deck}/includes/remove", user: BoardUser, state: Extension<AppState>)]
-pub async fn remove_include(board: Uuid, deck: Uuid, included: Uuid) -> Result<(), HttpError> {
-    Ok(actions::study::remove_include(&Actor::app(&state, &user), board, deck, included).await?)
-}
-
-/// Copies every card a deck has (its own and its included decks') to the
-/// end of another, and returns how many.
+/// Copies the cards of a deck that another doesn't have already to the
+/// end of it, and returns how many.
 #[post("/api/boards/{board}/decks/{deck}/copy-cards", user: BoardUser, state: Extension<AppState>)]
 pub async fn copy_cards(board: Uuid, deck: Uuid, to: Uuid) -> Result<i64, HttpError> {
     Ok(actions::study::copy_cards(&Actor::app(&state, &user), board, deck, to).await?)
