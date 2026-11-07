@@ -14,8 +14,32 @@
 //!   its backslash).
 //! - `\mu`: Greek mu (`μ`), not the micro sign (`µ`), which isn't set in
 //!   italic.
+//!
+//! `in_markdown` lists a page's equations, for the app to have LaTeX set
+//! them for its PDF (`backend::equations`) and the service to find them
+//! again.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashSet};
+
+use pulldown_cmark::{Event, Parser};
+
+/// A page's equations, each once, in order: the LaTeX, and whether it's on
+/// a line of its own (`$$…$$`). Blank ones are left out.
+pub fn in_markdown(body: &str) -> Vec<(String, bool)> {
+    let mut found = Vec::new();
+    let mut seen = HashSet::new();
+    for event in Parser::new_ext(body, crate::wiki::MARKDOWN) {
+        let (tex, display) = match event {
+            Event::InlineMath(tex) => (tex, false),
+            Event::DisplayMath(tex) => (tex, true),
+            _ => continue,
+        };
+        if !tex.trim().is_empty() && seen.insert((tex.clone(), display)) {
+            found.push((tex.into_string(), display));
+        }
+    }
+    found
+}
 
 /// A thin space (U+2009), what `\,` is between the words of an operator.
 const THIN: char = '\u{2009}';
@@ -139,6 +163,13 @@ mod tests {
     fn mu_is_greek() {
         assert_eq!(prepare(r"\mu + \mu_0 + \mathbf{\mu}"), "μ + μ_0 + \\mathbf{μ}");
         assert_eq!(prepare(r"\mul"), r"\mul");
+    }
+
+    #[test]
+    fn a_pages_equations_each_once() {
+        let body = "$a$ and $$b$$ and $a$, `$c$` and $$a$$\n\n$ $ | x |\n|---|\n| $d$ |";
+        let found = in_markdown(body);
+        assert_eq!(found, [("a".into(), false), ("b".into(), true), ("a".into(), true), ("d".into(), false)]);
     }
 
     #[test]

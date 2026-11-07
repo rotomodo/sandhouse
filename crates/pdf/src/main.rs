@@ -25,7 +25,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use models::{page::Page, pdf::PdfRequest};
+use models::{
+    page::Page,
+    pdf::{MAX_EQUATIONS_PDF, PdfRequest},
+};
 use tokio::sync::Semaphore;
 
 struct Service {
@@ -51,8 +54,12 @@ fn main() -> anyhow::Result<()> {
         let app = Router::new()
             .route("/pdf", post(pdf))
             .route("/health", get(|| async { "ok" }))
-            // A page's body and title, as JSON, with room to spare.
-            .layer(DefaultBodyLimit::max(4 * (Page::MAX_BODY + Page::MAX_TITLE) + 64 * 1024))
+            // A page's body and title, as JSON, with room to spare; and its
+            // equations LaTeX set: their PDF in base64, and their LaTeX
+            // again.
+            .layer(DefaultBodyLimit::max(
+                4 * (Page::MAX_BODY + Page::MAX_TITLE) + 64 * 1024 + MAX_EQUATIONS_PDF / 3 * 4 + 2 * Page::MAX_BODY,
+            ))
             .with_state(service);
         let listener = tokio::net::TcpListener::bind(&addr).await?;
         tracing::info!(%addr, jobs, "PDF service listening");

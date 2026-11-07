@@ -1,20 +1,24 @@
 //! Compiling a page's Typst (`markup`) into a PDF.
 //!
-//! Typst only sees what's given here: the page's source and its fetched
-//! pictures, with the fonts bundled in `typst-assets`. No files, no
-//! packages, no network.
+//! Typst only sees what's given here: the page's source, its fetched
+//! pictures and the PDF of its equations LaTeX set, if the app sent one,
+//! with the fonts bundled in `typst-assets`. No files, no packages, no
+//! network.
 //!
 //! If Typst fails on an equation or a picture (one it can't decode, an
 //! equation it won't lay out), that one is turned off, shown as its LaTeX
-//! or alt text, and the page compiled again; failing that, all of them.
+//! or alt text, and the page compiled again; failing that, all of them. An
+//! equation placed from LaTeX's PDF is set by Typst instead, first.
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::LazyLock,
 };
 
 use anyhow::anyhow;
-use models::pdf::PdfRequest;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use models::pdf::{MAX_EQUATIONS_PDF, PdfRequest};
 use typst::{
     Library, LibraryExt, World,
     diag::{FileError, FileResult, SourceDiagnostic},
@@ -48,12 +52,24 @@ pub fn warm_up() {
 pub fn render(request: &PdfRequest, pictures: Vec<(String, Bytes)>) -> anyhow::Result<Vec<u8>> {
     let by_url: HashMap<String, usize> = pictures.iter().enumerate().map(|(i, (url, _))| (url.clone(), i)).collect();
     let files: Vec<Bytes> = pictures.into_iter().map(|(_, data)| data).collect();
+    // The equations LaTeX set, if their PDF is one; else they're set here.
+    let set = request
+        .equations
+        .as_ref()
+        .and_then(|set| STANDARD.decode(&set.pdf).ok())
+        .filter(|pdf| pdf.len() <= MAX_EQUATIONS_PDF && pdf.starts_with(b"%PDF-"))
+        .map(Bytes::new);
+    let mut request = Cow::Borrowed(request);
+    if set.is_none() && request.equations.is_some() {
+        request.to_mut().equations = None;
+    }
 
     let mut off = HashSet::new();
     for _ in 0..ATTEMPTS {
-        let document = markup::document(request, &by_url, &off);
+        let document = markup::document(&request, &by_url, &off);
         let pieces = document.pieces.clone();
-        let page = Page::new(document, &files);
+        let placed = document.placed.clone();
+        let page = Page::new(document, &files, set.as_ref());
         match compile(&page) {
             Ok(pdf) => return Ok(pdf),
             Err(errors) => {
@@ -73,15 +89,23 @@ pub fn render(request: &PdfRequest, pictures: Vec<(String, Bytes)>) -> anyhow::R
                 if failed.is_empty() {
                     break;
                 }
-                off.extend(failed);
+                // An equation placed from LaTeX's PDF is set here instead;
+                // anything else is turned off.
+                let pages: HashSet<u32> = failed.iter().filter_map(|i| placed.get(i)).copied().collect();
+                if !pages.is_empty()
+                    && let Some(set) = request.to_mut().equations.as_mut()
+                {
+                    set.boxes.retain(|set| !pages.contains(&set.page));
+                }
+                off.extend(failed.into_iter().filter(|i| !placed.contains_key(i)));
             }
         }
     }
 
     // Everything that could fail, off.
-    let document = markup::document(request, &by_url, &HashSet::new());
+    let document = markup::document(&request, &by_url, &HashSet::new());
     let all = (0..document.pieces.len()).collect();
-    let page = Page::new(markup::document(request, &by_url, &all), &files);
+    let page = Page::new(markup::document(&request, &by_url, &all), &files, None);
     compile(&page).map_err(|errors| anyhow!("Typst failed: {:?}", messages(&errors)))
 }
 
@@ -101,12 +125,13 @@ fn messages(errors: &[SourceDiagnostic]) -> Vec<String> {
 struct Page<'a> {
     main: Source,
     pictures: &'a [Bytes],
+    equations: Option<&'a Bytes>,
 }
 
 impl<'a> Page<'a> {
-    fn new(document: Document, pictures: &'a [Bytes]) -> Self {
+    fn new(document: Document, pictures: &'a [Bytes], equations: Option<&'a Bytes>) -> Self {
         let id = FileId::new(None, VirtualPath::new("/page.typ"));
-        Self { main: Source::new(id, document.source), pictures }
+        Self { main: Source::new(id, document.source), pictures, equations }
     }
 }
 
@@ -127,9 +152,13 @@ impl World for Page<'_> {
         if id == self.main.id() { Ok(self.main.clone()) } else { Err(not_found(id)) }
     }
 
-    /// The pictures, at `/pictures/<n>`.
+    /// The pictures, at `/pictures/<n>`, and the equations LaTeX set, at
+    /// `/equations.pdf`.
     fn file(&self, id: FileId) -> FileResult<Bytes> {
         let path = id.vpath().as_rooted_path();
+        if path == std::path::Path::new("/equations.pdf") && id.package().is_none() {
+            return self.equations.cloned().ok_or_else(|| not_found(id));
+        }
         path.strip_prefix("/pictures")
             .ok()
             .and_then(|n| n.to_str()?.parse::<usize>().ok())
@@ -163,6 +192,7 @@ mod tests {
             wiki_links: Some(vec![("home".into(), "https://sandhouse.app/w/1/2".into())]),
             site: "https://sandhouse.app".into(),
             item_links: Vec::new(),
+            equations: None,
         }
     }
 
@@ -205,7 +235,7 @@ A bad one: $\frac{$ and a picture ![a cat](https://example.com/cat.png).
 "#;
         // On the first try: nothing turned off.
         let document = markup::document(&request(body), &HashMap::new(), &HashSet::new());
-        let pdf = compile(&Page::new(document, &[])).map_err(|errors| messages(&errors)).expect("compiles");
+        let pdf = compile(&Page::new(document, &[], None)).map_err(|errors| messages(&errors)).expect("compiles");
         assert!(pdf.starts_with(b"%PDF"));
     }
 
@@ -221,5 +251,53 @@ A bad one: $\frac{$ and a picture ![a cat](https://example.com/cat.png).
     #[test]
     fn an_empty_page_compiles() {
         assert!(render(&request(""), Vec::new()).is_ok());
+    }
+
+    /// `request(body)` with `$a$` and `$$b$$` set in `pdf`, pages 1 and 2.
+    fn with_set(body: &str, pdf: &[u8]) -> PdfRequest {
+        let set = |tex: &str, display, page| models::pdf::EquationBox {
+            tex: tex.into(),
+            display,
+            page,
+            width: 20.0,
+            height: 8.0,
+            depth: 2.0,
+        };
+        PdfRequest {
+            equations: Some(models::pdf::SetEquations {
+                pdf: STANDARD.encode(pdf),
+                boxes: vec![set("a", false, 1), set("b", true, 2)],
+            }),
+            ..request(body)
+        }
+    }
+
+    #[test]
+    fn equations_latex_set_are_placed() {
+        // Two pages cut to an equation's size, as LaTeX's would be: made
+        // with Typst here, there being no LaTeX in tests.
+        let source = "#set page(width: 20pt, height: 10pt, margin: 0pt)\n$a$\n#pagebreak()\n$b$";
+        let maker = Page {
+            main: Source::new(FileId::new(None, VirtualPath::new("/page.typ")), source.into()),
+            pictures: &[],
+            equations: None,
+        };
+        let equations = compile(&maker).map_err(|errors| messages(&errors)).expect("equations compile");
+        let request = with_set("In a line $a$, and on its own:\n\n$$b$$\n\nand $c$, set here.", &equations);
+        let set = Bytes::new(equations);
+        let document = markup::document(&request, &HashMap::new(), &HashSet::new());
+        assert_eq!(document.placed.len(), 2);
+        let pdf = compile(&Page::new(document, &[], Some(&set))).map_err(|errors| messages(&errors)).expect("compiles");
+        assert!(pdf.starts_with(b"%PDF"));
+    }
+
+    #[test]
+    fn equations_whose_pdf_typst_cant_read_are_set_here() {
+        // Says it's a PDF, but isn't one: each placed equation fails, and
+        // Typst sets it instead.
+        let pdf = render(&with_set("$a$ and $$b$$", b"%PDF-1.7 not really"), Vec::new()).expect("renders");
+        assert!(pdf.starts_with(b"%PDF"));
+        // Not even that: as if none had been sent.
+        assert!(render(&with_set("$a$", b"junk"), Vec::new()).is_ok());
     }
 }
