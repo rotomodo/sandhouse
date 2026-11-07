@@ -27,6 +27,9 @@
 //!   allows it.
 //! - **The window's place** (`window`, desktop only): its size and position
 //!   are kept between launches. On the Mac, closing it hides it.
+//! - **Tabs** (`tabs`, desktop only): a strip down the window's right edge
+//!   to keep several pages open in the one window, each with its own Back
+//!   and Forward.
 //! - **What desktop apps do with their page** (`webview`, desktop only): a
 //!   right-click menu in text fields, zoom, back and forward from the
 //!   keyboard and mouse, files dropped from outside, and the window's
@@ -85,6 +88,8 @@ pub mod instance;
 pub mod notify;
 #[cfg(any(target_os = "ios", all(feature = "desktop", target_os = "macos")))]
 pub mod share;
+#[cfg(feature = "desktop")]
+pub mod tabs;
 #[cfg(feature = "desktop")]
 mod update;
 #[cfg(feature = "desktop")]

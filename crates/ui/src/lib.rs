@@ -604,6 +604,8 @@ fn Session() -> Element {
         #[cfg(feature = "desktop")]
         {
             if !second {
+                // The router's history: one per tab (`native::tabs`).
+                native::tabs::use_tabs_provider();
                 native::window::use_remember_window();
                 native::instance::use_handoff();
             }

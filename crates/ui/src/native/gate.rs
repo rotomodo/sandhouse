@@ -28,6 +28,8 @@ const RETRY: Duration = Duration::from_secs(5);
 const RECHECK: Duration = Duration::from_secs(6 * 60 * 60);
 
 const NATIVE_CSS: Asset = asset!("/assets/styles/native.css");
+/// The desktop app's tabs (`native::tabs`); nothing uses it on iOS.
+const TABS_CSS: Asset = asset!("/assets/styles/tabs.css");
 
 #[derive(Clone, PartialEq)]
 enum Check {
@@ -147,6 +149,7 @@ pub fn Gate(children: Element) -> Element {
     // again when the answer comes.
     rsx! {
         document::Stylesheet { href: NATIVE_CSS }
+        document::Stylesheet { href: TABS_CSS }
         if app {
             {children}
         }

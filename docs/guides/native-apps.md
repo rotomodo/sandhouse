@@ -510,6 +510,22 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   (`close_others`), or the app would run on without it. Its windows can't share a `BroadcastChannel`, so the
   presenter view and the room's keep to the same slide through Rust
   (`slides::present`). iOS has no presenter view.
+- **Tabs** (desktop, `tabs`): a strip down the main window's right edge,
+  for whoever's signed in, to keep several pages open and flip between
+  them. The router's history is `tabs::TabbedHistory`, one Back / Forward
+  stack per tab, so Back and the back arrows stay inside a tab;
+  switching points the router at another tab's page, which is drawn
+  afresh (from `ui::cache`, so at once) and scrolled back to where it
+  was. Only one page is ever in the document: pages look things up in
+  the whole document and listen for keys on the window, so a hidden copy
+  would answer too. Ctrl+Tab goes back to the last tab (held, further
+  back), Ctrl+1–9, Ctrl+T and Ctrl+W, and Ctrl+click or a middle click
+  on a link opens it in a new tab (Cmd on the Mac, except Ctrl+Tab).
+  Names show beside the icons on wide windows if you ask; narrower ones
+  get icons only, and phone-sized ones no strip (`tabs.css`). Kept in
+  `tabs.json` beside `window.json`, with whose they are: the app opens
+  on the tab that was open. Things pinned to the window's right edge
+  make room with `--tabs-w` (the side panel, the update banner).
 - **No menu in the window** (Windows, Linux): Dioxus's default Window and
   Edit menu is turned off (`window::config`); the web view handles copy,
   paste and undo itself. The Mac keeps it, as the system's menu bar (Quit,
@@ -727,6 +743,10 @@ Everything App Review needs, ticked off as it lands, is in the
   dot and its flashing on Windows, and the icon's count in a Linux dock.
 - Signing in to another app from SandHouse (the OAuth consent page)
   isn't handled yet.
+- **Tabs**: built and tried only as far as compiling and the model's
+  tests. On the Mac, Cmd+W is still the menu's Close Window (it hides
+  the window) rather than closing the tab: that needs a menu of our own
+  in place of Dioxus's. Ctrl+Tab under GTK and WebView2 to try.
 - **Drag and drop on Windows**, with Dioxus's drop handler off: the
   page's own (cards, the page tree) and files dropped from Explorer on
   the chat composer. Built from the code alone; not tried on Windows yet.

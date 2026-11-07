@@ -1,0 +1,218 @@
+/* The desktop app's tabs (ui::native::tabs): a strip down the window's
+   right edge, under the top bar, which runs on over it. The page makes
+   room for it (--tabs-w), as do the bars and the side panel.
+
+   Wide windows: icons, or icons and names (the strip's own button).
+   Narrower: icons only. Phone-sized: no strip. */
+
+:root { --tabs-w: 0px; }
+:root:has(.tab-strip) { --tabs-w: 56px; }
+@media (min-width: 1100px) {
+  :root:has(.tab-strip-wide) { --tabs-w: 220px; }
+}
+
+body:has(.tab-strip) { padding-right: calc(var(--gutter) + var(--tabs-w)); }
+/* The top bar spans the strip too: the window buttons (Linux) and your
+   avatar stay in the corner. */
+body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(--gutter) + var(--tabs-w))); }
+
+.tab-strip {
+  position: fixed;
+  top: var(--topbar-h);
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  width: var(--tabs-w);
+  display: flex;
+  flex-direction: column;
+  background: var(--layer);
+  border-left: 1px solid var(--border);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tab-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 6px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.tab:hover { background: var(--layer-hover); }
+.tab-open,
+.tab-open:hover {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-raised);
+}
+/* A bar against the window's edge by the open tab. */
+.tab-open::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  right: -6px;
+  width: 3px;
+  border-radius: 3px 0 0 3px;
+  background: var(--accent);
+}
+.tab-dragged { opacity: 0.5; }
+.tab-arriving { animation: tab-arrive 0.18s ease-out; }
+@keyframes tab-arrive { from { opacity: 0; transform: translateX(10px); } }
+@media (prefers-reduced-motion: reduce) { .tab-arriving { animation: none; } }
+
+/* The board's tile, with a badge for what's open in its corner. */
+.tab-icon { position: relative; flex: none; width: 32px; height: 32px; }
+.tab-icon .board-tile { border-radius: 8px; }
+.tab-kind {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text-2);
+  box-shadow: 0 0 0 1.5px var(--layer);
+}
+.tab-open .tab-kind { box-shadow: 0 0 0 1.5px var(--surface); }
+/* Outside boards: just an icon. */
+.tab-glyph {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--layer-hover);
+  color: var(--text-2);
+}
+.tab-open .tab-glyph { background: var(--accent-soft); color: var(--accent); }
+
+.tab-text { display: none; flex: 1; min-width: 0; line-height: 1.25; }
+.tab-name,
+.tab-place { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-name { font-size: 0.8125rem; font-weight: 500; }
+.tab-place { font-size: 0.6875rem; color: var(--muted); }
+
+.tab-close {
+  display: none;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.tab-close:hover { background: var(--layer-hover); color: var(--text); }
+.tab-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.tab-foot { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-top: 1px solid var(--border); }
+.tab-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.tab-button:hover { background: var(--layer-hover); color: var(--text); }
+.tab-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tab-button span { display: none; }
+.tab-new { border: 1.5px dashed var(--border-strong); }
+/* Names only fit on wide windows. */
+.tab-widen { display: none; }
+
+@media (min-width: 1100px) {
+  .tab-widen { display: flex; }
+  .tab-strip-wide .tab-text { display: block; }
+  .tab-strip-wide .tab:hover .tab-close,
+  .tab-strip-wide .tab-open .tab-close { display: grid; }
+  .tab-strip-wide .tab-button { justify-content: flex-start; padding: 0 10px; }
+  .tab-strip-wide .tab-button span { display: inline; }
+}
+
+/* The hovered tab's name, beside the strip, while names are hidden. */
+.tab-tip {
+  position: fixed;
+  right: calc(var(--tabs-w) + 8px);
+  z-index: 40;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: var(--shadow-raised);
+  pointer-events: none;
+}
+.tab-tip .tab-text { display: block; }
+.tab-tip .tab-place { color: inherit; opacity: 0.7; }
+@media (min-width: 1100px) {
+  :root:has(.tab-strip-wide) .tab-tip { display: none; }
+}
+
+/* Ctrl+Tab held: the tabs, most recent first, and where it's got to. */
+.tab-switcher {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--bg) 40%, transparent);
+}
+.tab-switcher-box {
+  min-width: 320px;
+  max-width: min(480px, 90vw);
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 18px 40px -10px var(--shadow-tint), var(--shadow-raised);
+}
+.tab-switcher-label {
+  margin: 4px 8px 8px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--placeholder);
+}
+.tab-switcher-item { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 8px; }
+.tab-switcher-item .tab-text { display: block; }
+.tab-switcher-item-on { background: var(--accent-soft); }
+
+/* Phone-sized windows: no strip, and nothing makes room for it. */
+@media (max-width: 720px) {
+  .tab-strip,
+  .tab-tip { display: none; }
+  :root:has(.tab-strip) { --tabs-w: 0px; }
+}

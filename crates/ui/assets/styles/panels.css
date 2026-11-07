@@ -6,7 +6,8 @@
   .side-panel {
     position: fixed;
     top: var(--topbar-h);
-    right: 0;
+    /* Beside the desktop app's tabs (tabs.css), not over them. */
+    right: var(--tabs-w, 0px);
     bottom: 0;
     z-index: 30;
     width: 400px;

@@ -30,7 +30,8 @@
 /* A new version: a small card in the corner, over the app. */
 .native-update {
   position: fixed;
-  right: 16px;
+  /* Clear of the desktop app's tabs (tabs.css). */
+  right: calc(var(--tabs-w, 0px) + 16px);
   bottom: calc(var(--safe-bottom) + 16px);
   z-index: 1000;
   display: flex;

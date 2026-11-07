@@ -26,8 +26,9 @@
 //! bar on the page (see `BoardLoader`). So is the
 //! voice channel you're in (`ui::voice`), so you stay in it as you move
 //! around, the side panel Messages and the inbox open in on wide
-//! screens (`ui::panels`), and the gateway that says when what's on screen
-//! has changed (`ui::gateway`).
+//! screens (`ui::panels`), the gateway that says when what's on screen
+//! has changed (`ui::gateway`), and in the desktop app the strip of tabs
+//! down the right (`native::tabs`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -270,7 +271,22 @@ pub fn Shell() -> Element {
         if let Some(id) = notified {
             Notifications { key: "{id}", me: id }
         }
+        // The desktop app's tabs, for whoever's signed in.
+        if let Some(id) = me.read().as_ref().map(|me| me.id) {
+            TabStrip { key: "{id}", me: id }
+        }
     }
+}
+
+#[cfg(feature = "desktop")]
+use crate::native::tabs::TabStrip;
+
+/// Tabs are the desktop app's (`native::tabs`).
+#[cfg(not(feature = "desktop"))]
+#[component]
+fn TabStrip(me: Uuid) -> Element {
+    let _ = me;
+    rsx! {}
 }
 
 #[cfg(feature = "native")]
