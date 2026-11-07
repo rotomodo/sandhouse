@@ -347,6 +347,12 @@ pub const POSTS: &[&str] = &[
 /// A magnifying glass: search.
 pub const SEARCH: &[&str] = &["M9 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z", "M16.5 16.5 13.3 13.3"];
 
+/// Two links of a chain: a link, to copy.
+pub const LINK: &[&str] = &[
+    "M8.5 11.5a3.5 3.5 0 0 0 5 .3l2.5-2.5a3.5 3.5 0 0 0-5-5l-1.4 1.4",
+    "M11.5 8.5a3.5 3.5 0 0 0-5-.3L4 10.7a3.5 3.5 0 0 0 5 5l1.4-1.4",
+];
+
 /// An arrow out of a box: open in its own page.
 pub const LINK_OUT: &[&str] = &["M11.5 3.5h5v5", "M16.5 3.5 9.5 10.5", "M14.5 11.5v4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h4"];
 

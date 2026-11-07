@@ -67,7 +67,7 @@ pub use post_form::PostForm;
 pub use popover::PopoverDialog;
 pub use pdf_button::{PdfButton, board_page_pdf, public_wiki_page_pdf};
 pub use profile_card::{ProfileCard, ProfileLinks, joined};
-pub use share::ShareButton;
+pub use share::{PublicButton, ShareButton};
 pub use website::WebsiteLink;
 pub use seo::{BLOG_DESCRIPTION, DESCRIPTION_CHARS, Missing, PageMeta, StructuredData, use_site_url_provider};
 // The blog is on the website only (`pages::blog`).
@@ -78,7 +78,7 @@ pub use redirect::{Redirect, RequireSignIn};
 pub use report_button::ReportButton;
 pub use screen_bar::ScreenBar;
 pub use search_box::SearchBox;
-pub use state::{EmptyState, LoadError, Loading, LoadingInline, NotHere, not_found};
+pub use state::{EmptyState, LoadError, Loading, LoadingBoundary, LoadingInline, NotHere, not_found};
 pub use tag_field::{TagField, finish_tag_draft};
 pub use title_field::TitleField;
 pub use top_bar::{BoardBar, InboxLinks, TopBar};

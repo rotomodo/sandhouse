@@ -11,10 +11,12 @@ use crate::{
 /// "Friends" tag. Unfriending is on the friends page, out of the way of
 /// accidental clicks. Signed out, it links to sign in.
 #[component]
-pub fn FriendButton(user_id: Uuid, signed_in: bool) -> Element {
-    let loaded = use_server_future(use_reactive!(|user_id| async move {
-        api::friends::friendship(user_id).await.ok().flatten()
-    }))?;
+pub fn FriendButton(
+    user_id: Uuid,
+    signed_in: bool,
+    /// Where you stand, loaded with the profile (`api::friends::friendship`).
+    status: Option<Friendship>,
+) -> Element {
     // What the last click left it at; until then, what was loaded.
     let mut changed = use_signal(|| None::<Friendship>);
     let action = use_mutation();
@@ -24,7 +26,7 @@ pub fn FriendButton(user_id: Uuid, signed_in: bool) -> Element {
             Link { class: "button button-ghost button-small", to: Route::sign_in(), "Add friend" }
         };
     }
-    let Some(status) = changed().or_else(|| loaded.read().flatten()) else {
+    let Some(status) = changed().or(status) else {
         return rsx! {};
     };
 

@@ -43,7 +43,7 @@ use crate::{
     Route,
     cache::{Key as CacheKey, Restart, use_cache, use_cached},
     components::{
-        EmojiPicker, ErrorLine, LoadError, Loading, NotHere, PageIcon, PdfButton, PopoverDialog, ago, board_page_pdf,
+        EmojiPicker, ErrorLine, LoadError, Loading, NotHere, PageIcon, PdfButton, PopoverDialog, PublicButton, ago, board_page_pdf,
         not_found,
         editor::LiveEditor,
         icon::{self, Icon},
@@ -584,16 +584,10 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
         PaneHeader {
             actions: rsx! {
                 // A public wiki's page: how anyone with the link (and search
-                // engines) reads it, in a new tab so the editing stays put.
+                // engines) reads it, in a new tab so the editing stays put;
+                // in the apps, its link to copy.
                 if is_public_wiki {
-                    Link {
-                        class: "button button-ghost button-small wk-head-button wr-public-badge",
-                        to: Route::PublicWikiPage { space: space_id, page: page_id },
-                        new_tab: true,
-                        title: "This wiki is public: read this page as anyone with the link does",
-                        Icon { paths: icon::LINK_OUT, size: 14 }
-                        span { class: "wk-head-label", "Public" }
-                    }
+                    PublicButton { route: Route::PublicWikiPage { space: space_id, page: page_id } }
                 }
                 if can_edit {
                     button {

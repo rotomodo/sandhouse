@@ -3,13 +3,15 @@
 //! `PublicUser::handle`).
 
 use dioxus::prelude::*;
+use futures_util::future::join;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use models::{safety::ReportTarget, user::Profile as ProfileData, wiki};
+use models::{friend::Friendship, safety::ReportTarget, user::Profile as ProfileData, wiki};
 use crate::{
     Route,
     components::{
-        Avatar, BlockButton, DESCRIPTION_CHARS, Footer, FriendButton, LoadError, Loading, Missing, PageMeta, PostCard, ProfileCard, ProfileLinks,
+        Avatar, BlockButton, DESCRIPTION_CHARS, Footer, FriendButton, LoadError, Loading, LoadingBoundary, Missing, PageMeta, PostCard, ProfileCard, ProfileLinks,
         ReportButton, TopBar, joined,
     },
     address, error_text,
@@ -18,14 +20,46 @@ use crate::{
 
 #[component]
 pub fn Profile(handle: String) -> Element {
-    // Rendered on the server like the feed, so a shared profile link
-    // arrives filled in.
-    let profile = use_server_future(use_reactive!(|handle| async move {
-        api::profiles::profile(handle).await.map_err(|err| error_text(&err))
-    }))?;
-    let my_id = use_me().map(|user| user.id);
+    rsx! {
+        TopBar {}
+        main { class: "profile-page", LoadingBoundary { ProfileLoader { handle } } }
+        Footer {}
+    }
+}
 
-    let body = match &*profile.read() {
+/// Everything the profile card needs, loaded together.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct Loaded {
+    profile: ProfileData,
+    /// Whether you've blocked them.
+    blocked: bool,
+    /// Where you and they stand, signed in and not looking at yourself.
+    friendship: Option<Friendship>,
+}
+
+#[component]
+fn ProfileLoader(handle: String) -> Element {
+    let my_id = use_me().map(|user| user.id);
+    let signed_in = my_id.is_some();
+    // Rendered on the server like the feed, so a shared profile link
+    // arrives filled in. What's between you and them is asked at once,
+    // together, and only when there's a you.
+    let loaded = use_server_future(use_reactive!(|handle, signed_in| async move {
+        let Some(profile) = api::profiles::profile(handle).await.map_err(|err| error_text(&err))? else {
+            return Ok(None);
+        };
+        let (blocked, friendship) = match signed_in {
+            true => {
+                let id = profile.user.id;
+                let (blocked, friendship) = join(api::safety::has_blocked(id), api::friends::friendship(id)).await;
+                (blocked.unwrap_or(false), friendship.ok().flatten())
+            }
+            false => (false, None),
+        };
+        Ok::<_, String>(Some(Loaded { profile, blocked, friendship }))
+    }))?;
+
+    match &*loaded.read() {
         None => rsx! { Loading {} },
         Some(Err(err)) => rsx! { LoadError { what: "load this profile", err } },
         Some(Ok(None)) => rsx! {
@@ -35,29 +69,27 @@ pub fn Profile(handle: String) -> Element {
                 Link { to: Route::discover(), "Back to the feed" }
             }
         },
-        Some(Ok(Some(profile))) => rsx! {
-            PublicProfile { profile: profile.clone(), mine: my_id == Some(profile.user.id), signed_in: my_id.is_some() }
+        // Keyed, so another profile doesn't keep this one's Block clicks.
+        Some(Ok(Some(loaded))) => rsx! {
+            PublicProfile {
+                key: "{loaded.profile.user.id}",
+                loaded: loaded.clone(),
+                mine: my_id == Some(loaded.profile.user.id),
+                signed_in,
+            }
         },
-    };
-
-    rsx! {
-        TopBar {}
-        main { class: "profile-page", {body} }
-        Footer {}
     }
 }
 
 #[component]
-fn PublicProfile(profile: ProfileData, mine: bool, signed_in: bool) -> Element {
+fn PublicProfile(loaded: Loaded, mine: bool, signed_in: bool) -> Element {
+    let Loaded { profile, blocked: loaded_blocked, friendship } = loaded;
     let name = profile.user.display_name().to_owned();
     let user_id = profile.user.id;
-    // Whether you've blocked them: loaded with the page, then whatever the
-    // Block button last set.
-    let loaded = use_server_future(use_reactive!(|user_id| async move {
-        api::safety::has_blocked(user_id).await.unwrap_or(false)
-    }))?;
+    // Whether you've blocked them: as loaded, then whatever the Block
+    // button last set.
     let mut changed = use_signal(|| None::<bool>);
-    let blocked = changed().or_else(|| *loaded.read()).unwrap_or(false);
+    let blocked = changed().unwrap_or(loaded_blocked);
 
     let description = match profile.bio.as_deref().map(str::trim) {
         Some(bio) if !bio.is_empty() => wiki::excerpt(bio, DESCRIPTION_CHARS),
@@ -96,7 +128,7 @@ fn PublicProfile(profile: ProfileData, mine: bool, signed_in: bool) -> Element {
                     } else {
                         Link { class: "button button-primary button-small", to: Route::sign_in(), "Message" }
                     }
-                    FriendButton { user_id: profile.user.id, signed_in }
+                    FriendButton { user_id: profile.user.id, signed_in, status: friendship }
                     // Where inviting will go; shown now so the page has its
                     // final shape.
                     button { class: "button button-ghost button-small", r#type: "button", disabled: true,
@@ -119,7 +151,8 @@ fn PublicProfile(profile: ProfileData, mine: bool, signed_in: bool) -> Element {
         } else {
             section { class: "profile-posts", "aria-labelledby": "profile-posts-heading",
                 h2 { id: "profile-posts-heading", if mine { "Your posts" } else { "Posts" } }
-                ProfilePosts { author: profile.user.id }
+                // The card's up meanwhile.
+                LoadingBoundary { ProfilePosts { author: profile.user.id } }
             }
         }
     }

@@ -23,7 +23,7 @@ use models::{
 };
 use crate::{
     Route,
-    components::{Brand, ErrorLine, LoadError, Loading, Redirect, use_mutation},
+    components::{Brand, ErrorLine, LoadError, Loading, LoadingBoundary, Redirect, use_mutation},
     error_text,
     pages::{FeedQuery, FeedView},
 };
@@ -32,16 +32,6 @@ use crate::{
 pub fn Welcome(notice: String) -> Element {
     // Only the confirm-email link's notice is shown here.
     let notice = EmailNotice::from_slug(&notice).filter(|notice| *notice == EmailNotice::Verified);
-    let status = use_server_future(|| async {
-        api::onboarding::onboarding_status().await.map_err(|err| error_text(&err))
-    })?;
-
-    let body = match &*status.read() {
-        None => rsx! { Loading {} },
-        Some(Ok(None)) => rsx! { Redirect { to: Route::sign_in() } },
-        Some(Ok(Some(status))) => rsx! { Wizard { status: status.clone() } },
-        Some(Err(err)) => rsx! { LoadError { what: "load this page", err } },
-    };
 
     rsx! {
         document::Title { "Welcome · SandHouse" }
@@ -50,8 +40,23 @@ pub fn Welcome(notice: String) -> Element {
             if let Some(notice) = notice {
                 p { class: "welcome-notice", role: "status", "{notice.message()}" }
             }
-            {body}
+            LoadingBoundary { WelcomeLoader {} }
         }
+    }
+}
+
+/// Where you are in setting up, then the screen for it.
+#[component]
+fn WelcomeLoader() -> Element {
+    let status = use_server_future(|| async {
+        api::onboarding::onboarding_status().await.map_err(|err| error_text(&err))
+    })?;
+
+    match &*status.read() {
+        None => rsx! { Loading {} },
+        Some(Ok(None)) => rsx! { Redirect { to: Route::sign_in() } },
+        Some(Ok(Some(status))) => rsx! { Wizard { status: status.clone() } },
+        Some(Err(err)) => rsx! { LoadError { what: "load this page", err } },
     }
 }
 

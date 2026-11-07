@@ -40,7 +40,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        BoardTile, NewBoardLink, Redirect, VerifyEmailDialog,
+        BoardTile, Loading, NewBoardLink, Redirect, VerifyEmailDialog,
         icon::{self, Icon},
     },
     cache::{Cache, Key, provide_cache, use_cache, use_cached},
@@ -269,7 +269,13 @@ pub fn Shell() -> Element {
         if !bare {
             Rail {}
         }
-        Outlet::<Route> {}
+        // Pages wait for their data below their own top bar and heading
+        // (`LoadingBoundary`); this is for one that doesn't, so its wait
+        // shows the loader, not a blank window.
+        SuspenseBoundary {
+            fallback: |_| rsx! { Loading {} },
+            Outlet::<Route> {}
+        }
         PanelHost {}
         // What "Start a board" opens until your email is confirmed.
         VerifyEmailDialog {}

@@ -35,6 +35,9 @@ const FLUSH_MS: u32 = 1_000;
 pub(crate) enum Key {
     /// Your boards, who you are and your badge counts (`Shell`).
     Shell,
+    /// Your direct chats, the list beside them (`Conversations`, in
+    /// `pages::messages`).
+    Conversations,
     /// A board and its side panel (`BoardLoader`).
     Board(Uuid),
     /// A todo board's items, the layout last picked and its cycles

@@ -19,7 +19,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, Footer, ErrorLine, JoinButton, LoadError, Loading, Missing, PageMeta, ReportButton, TopBar, ago,
+        Avatar, BackButton, BoardTile, DESCRIPTION_CHARS, Footer, ErrorLine, JoinButton, LoadError, Loading, LoadingBoundary, Missing, PageMeta, ReportButton, TopBar, ago,
         not_found, use_mutation,
         icon::{self, Icon},
     },
@@ -42,6 +42,18 @@ struct Loaded {
 
 #[component]
 pub fn PostPage(id: Uuid) -> Element {
+    rsx! {
+        TopBar {}
+        main { class: "post-page",
+            BackButton { fallback: Route::discover() }
+            LoadingBoundary { PostLoader { id } }
+        }
+        Footer {}
+    }
+}
+
+#[component]
+fn PostLoader(id: Uuid) -> Element {
     // Rendered on the server, so a shared link arrives filled in.
     let loaded = use_server_future(use_reactive!(|id| async move {
         let post = api::posts::get_post(id).await.map_err(not_found)?;
@@ -54,7 +66,7 @@ pub fn PostPage(id: Uuid) -> Element {
         Ok::<_, (bool, String)>(Loaded { post, comments, board })
     }))?;
 
-    let body = match &*loaded.read() {
+    match &*loaded.read() {
         None => rsx! { Loading {} },
         Some(Err((true, _))) => rsx! {
             Missing { title: "Post not found · SandHouse" }
@@ -65,15 +77,6 @@ pub fn PostPage(id: Uuid) -> Element {
         Some(Err((_, err))) => rsx! { LoadError { what: "load this post", err } },
         // Keyed, so going from one post to another starts fresh.
         Some(Ok(loaded)) => rsx! { PostDetail { key: "{loaded.post.id}", loaded: loaded.clone() } },
-    };
-
-    rsx! {
-        TopBar {}
-        main { class: "post-page",
-            BackButton { fallback: Route::discover() }
-            {body}
-        }
-        Footer {}
     }
 }
 

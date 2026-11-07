@@ -23,7 +23,7 @@ use crate::{
     Route,
     cache::{Key, use_cached},
     components::{
-        ErrorLine, LoadError, Loading, NotHere, PdfButton, Redirect, ago, board_page_pdf,
+        ErrorLine, LoadError, Loading, NotHere, PdfButton, PublicButton, Redirect, ago, board_page_pdf,
         icon::{self, Icon},
         not_found,
     },
@@ -187,14 +187,7 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
             actions: rsx! {
                 if let Some(space) = space.clone() {
                     if space.is_public {
-                        Link {
-                            class: "button button-ghost button-small wk-head-button wr-public-badge",
-                            to: Route::PublicWikiPage { space: space.id, page: page_id },
-                            new_tab: true,
-                            title: "This wiki is public: read this page as anyone with the link does",
-                            Icon { paths: icon::LINK_OUT, size: 14 }
-                            span { class: "wk-head-label", "Public" }
-                        }
+                        PublicButton { route: Route::PublicWikiPage { space: space.id, page: page_id } }
                     }
                     SpaceActions { space, place: "head", onerror: move |err| error.set(Some(err)) }
                 }

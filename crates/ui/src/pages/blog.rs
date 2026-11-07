@@ -20,8 +20,8 @@ mod web {
     use crate::{
         Route, address,
         components::{
-            BLOG_DESCRIPTION, BlogData, BlogPostData, Footer, LoadError, Loading, Missing, PageMeta, TopBar,
-            markdown::WikiMarkdown,
+            BLOG_DESCRIPTION, BlogData, BlogPostData, Footer, LoadError, Loading, LoadingBoundary, Missing, PageMeta,
+            TopBar, markdown::WikiMarkdown,
         },
     };
 
@@ -49,19 +49,6 @@ mod web {
     /// `/blog`: every post, newest first.
     #[component]
     pub fn Blog() -> Element {
-        let loaded = use_server_future(api::blog::blog_posts)?;
-        let body = match &*loaded.read() {
-            None => rsx! { Loading {} },
-            Some(Err(err)) => rsx! { LoadError { what: "load the blog", err: err.to_string() } },
-            Some(Ok(posts)) => rsx! {
-                BlogData { posts: posts.clone() }
-                ul { class: "blog-list",
-                    for post in posts.iter() {
-                        li { key: "{post.slug}", PostCard { post: post.clone(), heading: true } }
-                    }
-                }
-            },
-        };
         rsx! {
             PageMeta { title: "Blog · SandHouse", description: BLOG_DESCRIPTION, path: address(&Route::Blog {}) }
             FeedLink {}
@@ -74,9 +61,27 @@ mod web {
                         "."
                     }
                 }
-                {body}
+                LoadingBoundary { BlogList {} }
             }
             Footer {}
+        }
+    }
+
+    /// Every post, newest first.
+    #[component]
+    fn BlogList() -> Element {
+        let loaded = use_server_future(api::blog::blog_posts)?;
+        match &*loaded.read() {
+            None => rsx! { Loading {} },
+            Some(Err(err)) => rsx! { LoadError { what: "load the blog", err: err.to_string() } },
+            Some(Ok(posts)) => rsx! {
+                BlogData { posts: posts.clone() }
+                ul { class: "blog-list",
+                    for post in posts.iter() {
+                        li { key: "{post.slug}", PostCard { post: post.clone(), heading: true } }
+                    }
+                }
+            },
         }
     }
 
@@ -100,8 +105,19 @@ mod web {
     /// `/blog/<slug>`: one post.
     #[component]
     pub fn BlogArticle(slug: String) -> Element {
+        rsx! {
+            FeedLink {}
+            TopBar {}
+            main { class: "blog-page", LoadingBoundary { Article { slug } } }
+            Footer {}
+        }
+    }
+
+    /// The post itself, once it's loaded.
+    #[component]
+    fn Article(slug: String) -> Element {
         let loaded = use_server_future(use_reactive!(|slug| api::blog::blog_post(slug)))?;
-        let body = match &*loaded.read() {
+        match &*loaded.read() {
             None => rsx! { Loading {} },
             Some(Err(err)) => rsx! { LoadError { what: "open this post", err: err.to_string() } },
             Some(Ok(None)) => rsx! {
@@ -165,12 +181,6 @@ mod web {
                     }
                 }
             }
-        };
-        rsx! {
-            FeedLink {}
-            TopBar {}
-            main { class: "blog-page", {body} }
-            Footer {}
         }
     }
 }

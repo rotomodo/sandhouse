@@ -20,7 +20,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, Markdown, Missing, PageIcon, PageMeta, TopBar,
+        DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, LoadingBoundary, Markdown, Missing, PageIcon, PageMeta, TopBar,
         embed::kind_icon,
         icon::{self, Icon},
         item_links::{use_deck_links, use_slides_links},
@@ -104,10 +104,15 @@ fn updated(at: chrono::DateTime<chrono::Utc>) -> String {
 /// `/diagrams/<id>`: a diagram, as big as the page.
 #[component]
 pub fn PublicDiagramPage(diagram: Uuid) -> Element {
+    rsx! { Frame { LoadingBoundary { DiagramLoader { diagram } } } }
+}
+
+#[component]
+fn DiagramLoader(diagram: Uuid) -> Element {
     let loaded = use_server_future(use_reactive!(|diagram| async move {
         api::items::public_diagram(diagram).await.map_err(not_found)
     }))?;
-    let body = match &*loaded.read() {
+    match &*loaded.read() {
         None => rsx! { Loading {} },
         Some(Ok(found)) => {
             let path = address(&Route::PublicDiagramPage { diagram });
@@ -123,18 +128,22 @@ pub fn PublicDiagramPage(diagram: Uuid) -> Element {
         }
         Some(Err((true, _))) => rsx! { Gone { what: "diagram" } },
         Some(Err((false, err))) => rsx! { LoadError { what: "open this diagram", err } },
-    };
-    rsx! { Frame { {body} } }
+    }
 }
 
 /// `/slides/<id>?slide=<n>`: a presentation, a slide at a time, with the
 /// arrow keys or the buttons.
 #[component]
 pub fn PublicSlidesPage(presentation: Uuid, slide: String) -> Element {
+    rsx! { Frame { LoadingBoundary { SlidesLoader { presentation, slide } } } }
+}
+
+#[component]
+fn SlidesLoader(presentation: Uuid, slide: String) -> Element {
     let loaded = use_server_future(use_reactive!(|presentation| async move {
         api::items::public_presentation(presentation).await.map_err(not_found)
     }))?;
-    let body = match &*loaded.read() {
+    match &*loaded.read() {
         None => rsx! { Loading {} },
         Some(Ok(found)) => {
             let at = slide.parse::<usize>().unwrap_or(1).max(1);
@@ -142,8 +151,7 @@ pub fn PublicSlidesPage(presentation: Uuid, slide: String) -> Element {
         }
         Some(Err((true, _))) => rsx! { Gone { what: "presentation" } },
         Some(Err((false, err))) => rsx! { LoadError { what: "open this presentation", err } },
-    };
-    rsx! { Frame { {body} } }
+    }
 }
 
 #[component]
@@ -196,14 +204,18 @@ fn Slides(found: models::item::PublicPresentation, at: usize) -> Element {
 /// `/decks/<id>`: a deck's cards, each turned over by a click.
 #[component]
 pub fn PublicDeckPage(deck: Uuid) -> Element {
+    rsx! { Frame { LoadingBoundary { DeckLoader { deck } } } }
+}
+
+#[component]
+fn DeckLoader(deck: Uuid) -> Element {
     let loaded = use_server_future(use_reactive!(|deck| async move { api::items::public_deck(deck).await.map_err(not_found) }))?;
-    let body = match &*loaded.read() {
+    match &*loaded.read() {
         None => rsx! { Loading {} },
         Some(Ok(found)) => rsx! { Deck { key: "{deck}", found: found.clone() } },
         Some(Err((true, _))) => rsx! { Gone { what: "deck" } },
         Some(Err((false, err))) => rsx! { LoadError { what: "open this deck", err } },
-    };
-    rsx! { Frame { {body} } }
+    }
 }
 
 #[component]

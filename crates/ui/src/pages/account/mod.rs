@@ -36,7 +36,7 @@ pub use tokens::AccessTokens;
 use models::{account::AccountDetails, user::User};
 use crate::{
     Route,
-    components::{LoadError, Loading, Redirect, TopBar},
+    components::{LoadError, Loading, LoadingBoundary, Redirect, TopBar},
     error_text,
 };
 
@@ -56,23 +56,26 @@ fn use_account() -> AccountContext {
 /// Wraps every `/account/…` page: the top bar, the sidebar, and the section.
 #[component]
 pub fn AccountLayout() -> Element {
+    rsx! {
+        document::Title { "Your account · SandHouse" }
+        TopBar {}
+        div { class: "account-page", LoadingBoundary { AccountLoader {} } }
+    }
+}
+
+#[component]
+fn AccountLoader() -> Element {
     // Resolved during server rendering, like the nav, so a signed-out visit
     // knows to redirect as soon as the wasm runs.
     let details = use_server_future(|| async {
         api::account::account_details().await.map_err(|err| error_text(&err))
     })?;
 
-    let body = match &*details.read() {
+    match &*details.read() {
         None => rsx! { Loading {} },
         Some(Ok(Some(details))) => rsx! { AccountShell { details: details.clone() } },
         Some(Ok(None)) => rsx! { Redirect { to: Route::sign_in() } },
         Some(Err(err)) => rsx! { LoadError { what: "load your account", err } },
-    };
-
-    rsx! {
-        document::Title { "Your account · SandHouse" }
-        TopBar {}
-        div { class: "account-page", {body} }
     }
 }
 
@@ -90,7 +93,7 @@ fn AccountShell(details: AccountDetails) -> Element {
     rsx! {
         div { class: "account-shell",
             AccountNav {}
-            main { class: "account-main", Outlet::<Route> {} }
+            main { class: "account-main", LoadingBoundary { Outlet::<Route> {} } }
         }
     }
 }
