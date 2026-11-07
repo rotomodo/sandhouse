@@ -6,10 +6,12 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 mod channels;
+mod resize;
 mod spaces;
 mod tree;
 
 use channels::{ChannelSection, ChatSection};
+use resize::{SideResizer, use_side_width};
 use spaces::SpacesSection;
 
 use super::{
@@ -38,9 +40,11 @@ pub(super) fn BoardSidebar() -> Element {
         let board = ctx.board.read();
         (board.id, board.name.clone(), board.look.clone())
     };
+    let width = use_side_width();
 
     rsx! {
-        aside { class: "bw-side", "aria-label": "{name}",
+        aside { class: "bw-side", "aria-label": "{name}", style: "--bw-side-w: {width}px",
+            SideResizer { width }
             div { class: "bw-side-head",
                 BoardTile { id, name: name.clone(), size: 28, image: look.image_url.clone(), color: look.color }
                 BoardSwitcher { id, name: name.clone() }
