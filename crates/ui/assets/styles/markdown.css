@@ -64,7 +64,9 @@
 
 /* Equations (components::markdown::math): MathML, laid out by the browser.
    The table rules follow pulldown-latex's styles.css (MIT). */
-.markdown math { font-family: "Latin Modern Math", "STIX Two Math", "Cambria Math", math; font-size: 1.1em; }
+/* 1.2em: Latin Modern is small for its size beside Inter (KaTeX sets
+   its own fonts 1.21em up for the same reason). */
+.markdown math { font-family: "Latin Modern Math", "STIX Two Math", "Cambria Math", math; font-size: 1.2em; }
 .markdown math[display="block"] { margin: 12px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
 .markdown mtext { font-family: inherit; }
 .markdown mtd { padding-left: 0; padding-right: 0; }
