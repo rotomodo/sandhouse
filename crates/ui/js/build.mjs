@@ -1,6 +1,7 @@
 // Builds what's committed in crates/ui/assets/: latex/ (editor.js, pdf.js
 // and pdf.worker.js) and markdown/ (editor.js, reader.js and the chunks
-// they load when they need them: each code language, the diagram drawer).
+// they load when they need them: each code language, the diagram drawer,
+// KaTeX, whose fonts go in markdown/katex/).
 // Run with `npm ci && npm run build` from this folder.
 import { build } from "esbuild";
 import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
@@ -35,7 +36,16 @@ await build({
   outdir: md,
   splitting: true,
   chunkNames: "chunks/[name]-[hash]",
+  // KaTeX's CSS, which math.js puts in the page itself.
+  loader: { ".css": "text" },
 });
+// KaTeX's fonts, where math.js points its CSS: the woff2s only.
+const katex = join(here, "node_modules/katex");
+mkdirSync(join(md, "katex"));
+for (const f of readdirSync(join(katex, "dist/fonts")).filter((f) => f.endsWith(".woff2"))) {
+  copyFileSync(join(katex, "dist/fonts", f), join(md, "katex", f));
+}
+copyFileSync(join(katex, "LICENSE"), join(md, "katex", "LICENSE"));
 // pdf.js's worker is already a minified ES module; it's loaded as-is from the
 // URL the app passes to mountPdf.
 copyFileSync(join(here, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs"), join(out, "pdf.worker.js"));

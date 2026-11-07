@@ -1,11 +1,14 @@
 // Code blocks on pages being read (rendered Markdown, `.markdown`, from
 // components::markdown): highlighted like the editor highlights them
-// (code.js), and Mermaid diagrams drawn (mermaid.js). The app calls
-// `watchCode()` once (lib.rs); from then on code blocks are done as they
-// appear, wherever rendered Markdown shows. Each language, and the diagram
-// drawer, is only fetched once a page has one.
+// (code.js), Mermaid diagrams drawn (mermaid.js), and equations set by
+// KaTeX (typeset.js). The app calls `watchCode()` once (lib.rs); from then
+// on they're done as they appear, wherever rendered Markdown shows. Each
+// language, the diagram drawer and KaTeX are only fetched once a page has
+// one.
 //
 // Bundled to crates/ui/assets/markdown/reader.js.
+
+import { typesetWithin } from "./typeset.js";
 
 // pulldown-cmark writes a fenced block as <pre><code class="language-x">.
 const BLOCKS = ".markdown pre > code[class*='language-']:not([data-md-code])";
@@ -56,7 +59,8 @@ function doBlocks(root) {
 
 let watching = false;
 
-// Does every code block there is, and every one that shows up later.
+// Does every code block and equation there is, and every one that shows up
+// later.
 export function watchCode() {
   if (watching) return;
   watching = true;
@@ -64,6 +68,7 @@ export function watchCode() {
   const run = () => {
     queued = false;
     doBlocks(document);
+    typesetWithin(document);
   };
   new MutationObserver((records) => {
     if (queued) return;

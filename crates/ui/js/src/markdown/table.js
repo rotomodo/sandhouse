@@ -23,6 +23,7 @@ import { WidgetType } from "@codemirror/view";
 import { undo, redo } from "@codemirror/commands";
 import { cellTarget, toBox, fromBox } from "./menu.js";
 import { FOLLOWS, followRendered } from "./links.js";
+import { typesetWithin } from "./typeset.js";
 
 // --------------------------------------------------------------- reading
 
@@ -482,8 +483,10 @@ function fillCell(wrap, el, text) {
   }
   // Only what has Markdown in it goes to the app to render.
   const html = /[*_`$\[\]!~<&\\]/.test(text) ? wrap._grid.store.rendered(text) : null;
-  if (html != null) box.innerHTML = html;
-  else box.textContent = text;
+  if (html != null) {
+    box.innerHTML = html;
+    typesetWithin(box, () => wrap._grid.view.requestMeasure());
+  } else box.textContent = text;
 }
 
 // A box's text while it's typed in. A break at the very end needs an

@@ -34,6 +34,7 @@ import { TableWidget, applyTableOp, focusCell, readTable } from "./table.js";
 import { createMenus, docTarget, isLiteralAt } from "./menu.js";
 import { findLanguage } from "./code.js";
 import { FOLLOWS, coarse, follows, followRendered } from "./links.js";
+import { typesetWithin } from "./typeset.js";
 
 // ---------------------------------------------------------------- language
 
@@ -208,6 +209,9 @@ class RenderedWidget extends WidgetType {
     el.className = `${this.block ? "cm-md-render cm-md-render-block" : "cm-md-render"} ${FOLLOWS}`;
     // Made safe by the app's renderer, as on a page being read.
     el.innerHTML = this.html;
+    // An equation, set by KaTeX as on a page being read; its height may
+    // change.
+    typesetWithin(el, () => view.requestMeasure());
     el.addEventListener("mousedown", (event) => {
       event.preventDefault();
       if (followRendered(event, this.store)) return;

@@ -45,6 +45,15 @@ the app needs no Node), sharing one set of CodeMirror packages:
   anything else stays code, with a note why. The official `mermaid`
   package draws every kind but is ~5 MB over 100 chunks; it could replace
   `drawMermaid` if those kinds are wanted.
+- Equations: the app renders each as MathML in a `span.md-math` carrying
+  its LaTeX (`components::markdown::math`); `src/markdown/typeset.js`
+  has KaTeX (MIT, `src/markdown/math.js`) set them again from the LaTeX,
+  on pages being read (reader.js), in the editor's previews and in table
+  cells, as Notion does. KaTeX is a chunk of its own (~290 KB, ~80 KB
+  compressed), fetched once a page has an equation; its CSS goes in the
+  page from math.js, and `build.mjs` copies its woff2 fonts (and licence)
+  to `markdown/katex/`. Untrusted input: `trust` is off, so no links,
+  pictures or HTML attributes. One KaTeX can't read keeps its MathML.
 - `src/shared/`: what the editors share, like turning a whole new text into
   the smallest changes (co-editing).
 

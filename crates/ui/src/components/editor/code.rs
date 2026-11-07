@@ -537,7 +537,7 @@ mod tests {
     #[test]
     fn pieces_render_as_a_page_does_without_their_paragraph() {
         let math = render_piece("$x^2$", None);
-        assert!(math.starts_with("<math") && !math.contains("<p>"), "{math}");
+        assert!(math.starts_with(r#"<span class="md-math""#) && !math.contains("<p>"), "{math}");
         let display = render_piece("$$\\frac{a}{b}$$", None);
         assert!(display.contains(r#"display="block""#), "{display}");
         let picture = render_piece("![A cat](https://example.com/cat.png)", None);
