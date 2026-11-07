@@ -18,11 +18,13 @@ server = ["dioxus/server", "api/server", "dep:serde_json"]
 # The native apps: timers, the session token in the OS's credential store
 # (each platform only gets its own; see the target tables below), Apple's
 # APIs (the share sheet, notifications, and Sign in with Apple's sheet on
-# iOS, whose nonce is made and hashed like Google's PKCE secret), and the
-# data folder, where what's kept on the device lives (ui::stored).
+# iOS, whose nonce is made and hashed like Google's PKCE secret), the
+# data folder, where what's kept on the device lives (ui::stored), and the
+# system's browser, for links to other sites (native::links).
 native = [
     "dep:tokio",
     "dep:dirs",
+    "dep:webbrowser",
     "dep:serde_json",
     "dep:rand",
     "dep:sha2",
@@ -50,7 +52,6 @@ desktop = [
     "dioxus/desktop",
     "native",
     "dep:serde_json",
-    "dep:webbrowser",
     "dep:cargo-packager-updater",
     "dep:gtk",
     "dep:tauri-winrt-notification",

@@ -11,11 +11,24 @@
 //! - a file on the server (`/api/…`, or the same on the server's full
 //!   address) is downloaded (`components::download`), with any error shown
 //!   in the corner;
-//! - anything else (other sites, `mailto:`) is left to Dioxus, which opens
-//!   it in the system's browser, and so is the rest of the server's own
-//!   website (`components::WebsiteLink` opens it there on purpose).
+//! - a page on another site (`http`, `https`) opens in the system's
+//!   browser, and so does the rest of the server's own website
+//!   (`components::WebsiteLink` sends it there on purpose), whoever made
+//!   the link. Dioxus does that itself only for a click that reaches its
+//!   own listeners and isn't stopped on the way, and never for
+//!   `window.open`, so it's done here, and Dioxus's own is switched off:
+//!   one click, one tab;
+//! - anything else (`mailto:`) goes where the web view sends it, the
+//!   system's handler.
 //!
-//! Links Dioxus made with a handler (`Link`, `DownloadLink`) are theirs.
+//! Other links Dioxus made with a handler (`Link`, `DownloadLink`) are
+//! theirs.
+//!
+//! `window.open` goes nowhere in a web view either, and the Markdown
+//! editor opens a link to another site with it (`js/src/markdown/editor.js`),
+//! so in the apps it's taken over too: another site's page goes to the
+//! system's browser, and the rest (the presenter view's window) to the
+//! real one.
 
 use dioxus::prelude::*;
 use serde::Deserialize;
@@ -29,24 +42,47 @@ const LINKS_JS: &str = r##"
 if (!window.__sandhouseLinks) {
   window.__sandhouseLinks = true;
   const server = await dioxus.recv();
+  // Dioxus opens a link whose click it hears in the system's browser too
+  // (its interpreter's `intercept_link_redirects`): with both, one click
+  // would open it twice. This is the one place that does.
+  if (window.interpreter) window.interpreter.intercept_link_redirects = false;
+  // A file on the server, to download.
+  const serverFile = (url) => url.origin === server && url.pathname.startsWith("/api/");
+  // A page on another site (or the website), for the system's browser.
+  const outside = (url) =>
+    (url.protocol === "http:" || url.protocol === "https:") && url.host !== location.host && !serverFile(url);
   window.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const target = event.target instanceof Element ? event.target : event.target?.parentElement;
     const link = target?.closest("a[href]");
-    if (!link || link.hasAttribute("data-dioxus-id")) return;
+    if (!link) return;
     const href = link.getAttribute("href") ?? "";
     if (href === "" || href.startsWith("#")) return;
     let url;
     try { url = new URL(href, location.href); } catch (_) { return; }
-    const path = url.pathname + url.search + url.hash;
+    if (outside(url)) {
+      event.preventDefault();
+      dioxus.send({ path: url.href, outside: true });
+      return;
+    }
+    if (link.hasAttribute("data-dioxus-id")) return;
     // Not by origin: the app's own scheme's is "null", as any other's is.
     const here = url.protocol === location.protocol && url.host === location.host;
-    const file = url.pathname.startsWith("/api/");
-    if (!(here || (url.origin === server && file))) return;
+    const file = serverFile(url) || (here && url.pathname.startsWith("/api/"));
+    if (!(here || file)) return;
     event.preventDefault();
+    const path = url.pathname + url.search + url.hash;
     dioxus.send({ path, file, name: link.getAttribute("download") ?? "" });
   }, true);
+  const open = window.open.bind(window);
+  window.open = (target, ...rest) => {
+    let url;
+    try { url = new URL(String(target ?? ""), location.href); } catch (_) { return open(target, ...rest); }
+    if (!outside(url)) return open(target, ...rest);
+    dioxus.send({ path: url.href, outside: true });
+    return null;
+  };
 }
 await new Promise(() => {});
 "##;
@@ -54,14 +90,20 @@ await new Promise(() => {});
 /// A link the page handed over.
 #[derive(Deserialize)]
 struct Clicked {
+    /// The path, or for a page on another site, the whole address.
     path: String,
+    /// On another site: for the system's browser.
+    #[serde(default)]
+    outside: bool,
     /// On the server, under `/api/`.
+    #[serde(default)]
     file: bool,
     /// Its `download` name, if it has one.
+    #[serde(default)]
     name: String,
 }
 
-/// Follows those links, and says when a download fails. Once, at the
+/// Follows those links, and says when a download (or the browser) fails. Once, at the
 /// app's root, over every screen.
 #[component]
 pub fn ServerLinks() -> Element {
@@ -72,7 +114,12 @@ pub fn ServerLinks() -> Element {
             return;
         }
         while let Ok(clicked) = page.recv::<Clicked>().await {
-            if clicked.file {
+            if clicked.outside {
+                match webbrowser::open(&clicked.path) {
+                    Ok(()) => error.set(None),
+                    Err(_) => error.set(Some(format!("Couldn't open {} in your browser", clicked.path))),
+                }
+            } else if clicked.file {
                 let name = if clicked.name.is_empty() { file_name(&clicked.path) } else { clicked.name };
                 spawn(async move {
                     match crate::components::download::download(&clicked.path, &name).await {
