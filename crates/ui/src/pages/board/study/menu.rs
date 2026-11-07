@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::{super::use_board, capitalized, plural};
 use crate::{
     components::{
-        Dropdown, DropdownAction, DropdownSeparator, ErrorLine, Mutation,
+        Dropdown, DropdownAction, DropdownSeparator, ErrorLine, LoadingInline, Mutation,
         icon::{self, Icon},
         open_menu,
         popover::{self, PopoverDialog},
@@ -181,7 +181,7 @@ pub(super) fn CopyDialog(copying: Signal<Option<Copying>>, on_copied: EventHandl
             }
             ul { class: "st-copy-list",
                 match &*choices.read() {
-                    None => rsx! { li { class: "st-copy-quiet", "Loading…" } },
+                    None => rsx! { li { class: "st-copy-quiet", LoadingInline {} } },
                     Some(Err(err)) => rsx! { li { class: "st-copy-quiet", "Couldn't load the decks: {error_text(err)}" } },
                     Some(Ok(all)) => {
                         let found: Vec<DeckChoice> = all

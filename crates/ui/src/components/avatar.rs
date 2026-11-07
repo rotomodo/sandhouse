@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 /// For users without a photo; each user always gets the same one.
-const INSECTS: [Asset; 16] = [
+pub(super) const INSECTS: [Asset; 16] = [
     asset!("/assets/avatars/ant.svg"),
     asset!("/assets/avatars/bee.svg"),
     asset!("/assets/avatars/blue-moth.svg"),
@@ -19,6 +19,28 @@ const INSECTS: [Asset; 16] = [
     asset!("/assets/avatars/wasp.svg"),
     asset!("/assets/avatars/weevil.svg"),
     asset!("/assets/avatars/yellow-butterfly.svg"),
+];
+
+/// The same insects, in the same order, walking in place (or flapping, the
+/// ones drawn without legs), for `Loading`. Made from these by
+/// `build/walkers/rig.py`.
+pub(super) const WALKERS: [Asset; 16] = [
+    asset!("/assets/walkers/ant.svg"),
+    asset!("/assets/walkers/bee.svg"),
+    asset!("/assets/walkers/blue-moth.svg"),
+    asset!("/assets/walkers/chafer-beetle.svg"),
+    asset!("/assets/walkers/dragonfly.svg"),
+    asset!("/assets/walkers/fly.svg"),
+    asset!("/assets/walkers/grasshopper.svg"),
+    asset!("/assets/walkers/ladybug.svg"),
+    asset!("/assets/walkers/longhorn-beetle.svg"),
+    asset!("/assets/walkers/red-butterfly.svg"),
+    asset!("/assets/walkers/rhinoceros-beetle.svg"),
+    asset!("/assets/walkers/stag-beetle.svg"),
+    asset!("/assets/walkers/swallowtail-butterfly.svg"),
+    asset!("/assets/walkers/wasp.svg"),
+    asset!("/assets/walkers/weevil.svg"),
+    asset!("/assets/walkers/yellow-butterfly.svg"),
 ];
 
 fn insect(user_id: Uuid) -> Asset {

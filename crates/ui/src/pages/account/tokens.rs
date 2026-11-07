@@ -14,7 +14,7 @@ use models::{
     token::{ApiToken, CreatedToken, NewToken, TokenAccess, TokenBoard, expiry_label},
 };
 use crate::{
-    components::{ConfirmAction, ErrorLine, Mutation, ago, use_mutation},
+    components::{ConfirmAction, ErrorLine, LoadingInline, Mutation, ago, use_mutation},
     error_text,
 };
 
@@ -56,7 +56,7 @@ pub fn AccessTokens() -> Element {
             if let Some(err) = error() {
                 p { class: "form-error", role: "alert", "Couldn't load your tokens: {err}" }
             } else if !loaded() {
-                p { class: "form-hint", "Loading…" }
+                p { class: "form-hint", LoadingInline {} }
             } else if tokens.read().is_empty() {
                 p { class: "form-hint", "None yet." }
             } else {
@@ -317,7 +317,7 @@ fn ConnectedApps() -> Element {
             if let Some(err) = error() {
                 p { class: "form-error", role: "alert", "Couldn't load your apps: {err}" }
             } else if !loaded() {
-                p { class: "form-hint", "Loading…" }
+                p { class: "form-hint", LoadingInline {} }
             } else if apps.read().is_empty() {
                 p { class: "form-hint", "None yet. Apps you connect by signing in show here." }
             } else {

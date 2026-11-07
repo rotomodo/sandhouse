@@ -13,7 +13,7 @@ use models::{
 };
 use crate::{
     Route,
-    components::{Avatar, ErrorLine, ago, use_mutation},
+    components::{Avatar, ErrorLine, LoadingInline, ago, use_mutation},
     error_text,
     pages::board::use_board,
 };
@@ -25,7 +25,7 @@ pub(super) fn Posts() -> Element {
     let mut posts = use_resource(move || async move { api::boards::board_posts(board).await.map_err(|err| error_text(&err)) });
 
     let list = match &*posts.read() {
-        None => rsx! { p { class: "settings-hint", "Loading…" } },
+        None => rsx! { p { class: "settings-hint", LoadingInline {} } },
         Some(Err(err)) => rsx! { p { class: "form-error", "Couldn't load the posts: {err}" } },
         Some(Ok(list)) if list.is_empty() => rsx! {
             p { class: "settings-hint", "Nobody has posted about the board yet." }

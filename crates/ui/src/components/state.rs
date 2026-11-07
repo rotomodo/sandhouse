@@ -4,14 +4,58 @@
 //! and reload differs); these are the arms of the `match` on it.
 
 use dioxus::prelude::*;
+use uuid::Uuid;
 
+use super::avatar::{INSECTS, WALKERS};
 use super::icon::Icon;
 use crate::{Route, error_text};
 
-/// "Loading…", quietly.
+/// "Loading…", for a page or a panel: one of the avatar insects walking
+/// in place on sand that slides past underneath. It fades in after a
+/// moment, so a quick load shows nothing.
 #[component]
-pub fn Loading() -> Element {
-    rsx! { p { class: "feed-note", "Loading…" } }
+pub fn Loading(
+    /// The insect's width and height, in px; the sand is wider.
+    #[props(default = 56)]
+    size: u32,
+) -> Element {
+    rsx! {
+        div { class: "loading", role: "status",
+            span { class: "loading-sand", style: "--size: {size}px", WalkingInsect { size } }
+            p { "Loading…" }
+        }
+    }
+}
+
+/// "Loading…" in a line of text: a hint, a menu row. A small insect walks
+/// beside it.
+#[component]
+pub fn LoadingInline() -> Element {
+    rsx! {
+        span { class: "loading-inline", role: "status", WalkingInsect { size: 20 } "Loading…" }
+    }
+}
+
+/// One of the avatar insects walking in place (the ones drawn without legs
+/// flap), a different one each time; standing still for those who'd rather
+/// nothing moved.
+#[component]
+fn WalkingInsect(size: u32) -> Element {
+    // Picked in an effect, which only runs on the client: the server's page
+    // and the client's first render, which hydrates it, both have none yet.
+    let mut insect = use_signal(|| None::<usize>);
+    use_effect(move || insect.set(Some((Uuid::new_v4().as_u128() % WALKERS.len() as u128) as usize)));
+
+    rsx! {
+        span { class: "walking-insect", style: "width: {size}px; height: {size}px",
+            if let Some(i) = insect() {
+                picture {
+                    source { "media": "(prefers-reduced-motion: reduce)", "srcset": "{INSECTS[i]}" }
+                    img { src: "{WALKERS[i]}", alt: "", width: "{size}", height: "{size}" }
+                }
+            }
+        }
+    }
 }
 
 /// "Couldn't {what}: {err}", where the page would be: `what` is "load

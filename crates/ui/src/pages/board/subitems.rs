@@ -25,7 +25,7 @@ use models::{
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownSeparator, ErrorLine, PopoverDialog,
+        Dropdown, DropdownAction, DropdownSeparator, ErrorLine, LoadingInline, PopoverDialog,
         icon::{self, Icon},
         popover,
     },
@@ -574,7 +574,7 @@ fn MoveDialog(state: SubItemsState, space: Uuid, subitem: Option<Uuid>) -> Eleme
             }
             ul { class: "wi-move-list",
                 match &*items.read() {
-                    None => rsx! { li { class: "wi-move-quiet", "Loading…" } },
+                    None => rsx! { li { class: "wi-move-quiet", LoadingInline {} } },
                     Some(Err(err)) => rsx! { li { class: "wi-move-quiet", "Couldn't load them: {error_text(err)}" } },
                     Some(Ok(items)) => {
                         let found: Vec<WorkItem> = items

@@ -46,7 +46,14 @@ trash, with Restore and Delete for good.
 Pages still load with `use_server_future` themselves; these are the arms
 of the `match` on it:
 
-- `Loading {}`, `LoadError { what: "load the meetings", err }`.
+- `Loading {}`, `LoadError { what: "load the meetings", err }`. `Loading`
+  is one of the avatar insects, picked at random on the client, walking in
+  place on sliding sand over "Loading…" (`size` for other than 56px). In a
+  line of text (a hint, a menu row), `LoadingInline {}` instead: a small
+  insect beside "Loading…". The walking insects are
+  `crates/ui/assets/walkers/`, made from the avatars by
+  `build/walkers/rig.py`: change it (which shapes are legs, how fast they
+  step) and run it again, rather than editing them.
 - `EmptyState { icon, title, action, "the line" }`: `div.wk-empty`, or
   another `class` with its `{class}-icon`.
 - `NotHere { icon, noun, hint, back }`: "This {noun} isn't here", for a

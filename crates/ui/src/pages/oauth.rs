@@ -11,7 +11,11 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::{board::BoardSummary, oauth::ConsentRequest, token::TokenAccess};
-use crate::{Route, components::Brand, error_text};
+use crate::{
+    Route,
+    components::{Brand, LoadingInline},
+    error_text,
+};
 
 #[component]
 pub fn OAuthConsent(id: Uuid) -> Element {
@@ -31,7 +35,7 @@ pub fn OAuthConsent(id: Uuid) -> Element {
         main { class: "auth oauth-consent",
             Brand {}
             match loaded.read().as_ref() {
-                None => rsx! { p { class: "form-hint", "Loading…" } },
+                None => rsx! { p { class: "form-hint", LoadingInline {} } },
                 Some(Err(err)) => rsx! {
                     h1 { class: "auth-title", "Couldn't connect the app" }
                     p { class: "form-error", role: "alert", "{err}" }

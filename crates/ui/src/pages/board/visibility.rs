@@ -12,7 +12,7 @@ use super::{BoardCtx, use_board};
 use crate::{
     Route,
     components::{
-        Avatar, ErrorLine, PopoverDialog,
+        Avatar, ErrorLine, LoadingInline, PopoverDialog,
         icon::{self, Icon},
         popover,
     },
@@ -393,7 +393,7 @@ fn PageVisibilityLoader(page: PageSummary) -> Element {
     let id = page.id;
     let found = use_resource(move || async move { api::pages::page_visibility(board, id).await });
     match &*found.read() {
-        None => rsx! { p { class: "form-hint", "Loading…" } },
+        None => rsx! { p { class: "form-hint", LoadingInline {} } },
         Some(Err(err)) => rsx! { ErrorLine { error: Some(error_text(err)) } },
         Some(Ok(found)) => rsx! { PageVisibilityForm { page: page.clone(), found: found.clone() } },
     }

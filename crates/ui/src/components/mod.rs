@@ -78,7 +78,7 @@ pub use redirect::{Redirect, RequireSignIn};
 pub use report_button::ReportButton;
 pub use screen_bar::ScreenBar;
 pub use search_box::SearchBox;
-pub use state::{EmptyState, LoadError, Loading, NotHere, not_found};
+pub use state::{EmptyState, LoadError, Loading, LoadingInline, NotHere, not_found};
 pub use tag_field::{TagField, finish_tag_draft};
 pub use title_field::TitleField;
 pub use top_bar::{BoardBar, InboxLinks, TopBar};

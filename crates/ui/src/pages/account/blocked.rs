@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 use models::user::PublicUser;
 use crate::{
     Route,
-    components::{Avatar, ErrorLine, use_mutation},
+    components::{Avatar, ErrorLine, LoadingInline, use_mutation},
     error_text,
 };
 
@@ -14,7 +14,7 @@ pub fn BlockedSection() -> Element {
     let mut loaded = use_resource(|| async { api::safety::blocked_users().await.map_err(|err| error_text(&err)) });
 
     let body = match &*loaded.read() {
-        None => rsx! { p { class: "form-hint", "Loading…" } },
+        None => rsx! { p { class: "form-hint", LoadingInline {} } },
         Some(Err(err)) => rsx! { p { class: "form-error", "Couldn't load them: {err}" } },
         Some(Ok(people)) if people.is_empty() => rsx! {
             p { class: "form-hint", "Nobody. You can block someone from their profile." }

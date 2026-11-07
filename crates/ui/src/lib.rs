@@ -41,6 +41,7 @@ const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/buttons.css"),
     asset!("/assets/styles/forms.css"),
     asset!("/assets/styles/avatar.css"),
+    asset!("/assets/styles/state.css"),
     asset!("/assets/styles/back_button.css"),
     asset!("/assets/styles/board_tile.css"),
     asset!("/assets/styles/shell.css"),

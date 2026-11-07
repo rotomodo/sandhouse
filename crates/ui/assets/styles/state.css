@@ -1,0 +1,57 @@
+/* What a page shows instead of its content (components/state.rs). */
+
+/* Loading: one of the avatar insects walking in place. Both kinds fade in
+   after a moment, so a quick load never flashes them. */
+.loading,
+.loading-inline { animation: loading-in 0.3s 0.25s both; }
+@keyframes loading-in { from { opacity: 0; } }
+
+.walking-insect { display: block; flex: none; }
+.walking-insect img { display: block; width: 100%; height: 100%; }
+
+/* For a page or panel: the insect on a round patch of sand that slides
+   past underneath, so it reads as walking. The insects are drawn for a
+   light ground (as the avatars are), so the sand is light in both themes:
+   its colors are its own, not the theme's. */
+.loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 32px 0;
+  color: var(--muted);
+}
+.loading p { margin: 0; }
+.loading-sand {
+  --sand: oklch(0.93 0.03 85);
+  --grain: oklch(0.8 0.05 75);
+  --grain-light: oklch(0.86 0.04 80);
+  display: grid;
+  place-items: center;
+  width: calc(var(--size) * 1.4);
+  height: calc(var(--size) * 1.4);
+  border-radius: 50%;
+  background-color: var(--sand);
+  /* Two layers of grains, one tile tall, so a step of one tile loops. */
+  background-image:
+    radial-gradient(circle, var(--grain) 1.2px, transparent 1.6px),
+    radial-gradient(circle, var(--grain-light) 1px, transparent 1.4px);
+  background-size: 14px 14px, 10px 14px;
+  background-position: 0 0, 4px 7px;
+  animation: loading-sand 0.9s linear infinite;
+}
+@keyframes loading-sand { to { background-position: 0 14px, 4px 21px; } }
+
+/* In a line of text: a small insect beside "Loading…", in the line's own
+   color. In the dark it walks on a pale patch, as on the sand. */
+.loading-inline { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
+.loading-inline .walking-insect {
+  border-radius: 50%;
+  background: light-dark(transparent, oklch(0.92 0 0));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading,
+  .loading-inline,
+  .loading-sand { animation: none; }
+}
