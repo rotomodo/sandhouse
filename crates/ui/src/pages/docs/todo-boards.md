@@ -18,6 +18,8 @@ Click an item to open it. Write the **Description** in Markdown, the same way as
 
 It also shows who created it and when it was last updated.
 
+To rename an item without opening it, right-click its row or card (or use its **⋯**) and pick **Rename**. The same menu has **Move to trash**.
+
 ## Sub-items
 
 Break a work item into steps under **Sub-items**, below its description. Type in **Add a sub-item** and press Enter; keep typing to add the next.
@@ -48,6 +50,6 @@ Adding a work item tells the board's other members in their **Inbox**.
 
 ## Removing items
 
-Moving an item to the trash needs the **Delete content** permission (editors and up, by default). It waits in the board's trash until someone restores it or deletes it for good.
+Move an item to the trash from its page, or by right-clicking its row or card on the todo board. Either needs the **Delete content** permission (editors and up, by default). It waits in the board's trash until someone restores it or deletes it for good.
 
 An AI assistant can turn a goal into work items for you. It suggests a list first, and adds them once you agree. See [[Connect an AI assistant]].

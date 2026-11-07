@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    Align, DiagramDoc, Edge, End, Head, LineWidth, MAX_COORD, MAX_EDGES, MAX_SHAPES, MAX_TEXT, Pt, Routing, Shape, ShapeKind, Side,
-    TextSize, VAlign, is_color,
+    Align, DiagramDoc, Edge, End, Head, LineWidth, MAX_COORD, MAX_EDGES, MAX_SHAPES, MAX_TEXT, Pt, Routing, Shape,
+    ShapeKind, Side, TextSize, VAlign, is_color,
 };
 
 /// A cell of a draw.io page, as the browser reads it: a shape (`vertex`)
@@ -184,12 +184,23 @@ pub fn from_drawio(cells: &[DrawioCell]) -> Result<DiagramDoc, String> {
             }
             continue;
         }
-        let Some(mut kind) = kind_of(&style) else { continue };
+        // One of our icons, as `to_drawio` writes it.
+        let icon = style.get("sandhouseIcon").filter(|name| super::ICONS.contains(name)).map(|name| (*name).to_owned());
+        let Some(mut kind) = (if icon.is_some() { Some(ShapeKind::Icon) } else { kind_of(&style) }) else { continue };
         if doc.shapes.len() >= MAX_SHAPES {
             break;
         }
         let (ox, oy) = offset(cell);
-        let mut shape = Shape::new(kind, coord(cell.x + ox), coord(cell.y + oy), cell.w.clamp(10.0, 100_000.0), cell.h.clamp(10.0, 100_000.0));
+        let mut shape = Shape::new(
+            kind,
+            coord(cell.x + ox),
+            coord(cell.y + oy),
+            cell.w.clamp(10.0, 100_000.0),
+            cell.h.clamp(10.0, 100_000.0),
+        );
+        if kind == ShapeKind::Icon {
+            shape.src = icon;
+        }
         if kind == ShapeKind::Image {
             match style.get("image").filter(|src| src.starts_with("https://")) {
                 Some(src) => shape.src = Some((*src).to_owned()),
@@ -259,13 +270,21 @@ pub fn from_drawio(cells: &[DrawioCell]) -> Result<DiagramDoc, String> {
         let style_name = style.get("edgeStyle").copied().unwrap_or("");
         edge.routing = if flag(&style, "curved") {
             Routing::Curved
-        } else if style_name.contains("orthogonal") || style_name.contains("elbow") || style_name.contains("entityRelation") {
+        } else if style_name.contains("orthogonal")
+            || style_name.contains("elbow")
+            || style_name.contains("entityRelation")
+        {
             Routing::Elbow
         } else {
             Routing::Straight
         };
-        if edge.routing == Routing::Straight {
-            edge.points = cell.points.iter().take(super::MAX_POINTS).map(|(x, y)| (coord(x + ox), coord(y + oy))).collect();
+        let points: Vec<Pt> =
+            cell.points.iter().take(super::MAX_POINTS).map(|(x, y)| (coord(x + ox), coord(y + oy))).collect();
+        match (edge.routing, points.as_slice()) {
+            (Routing::Straight, _) => edge.points = points,
+            // A curve's or an elbow's one bend, as `to_drawio` writes it.
+            (_, [point]) => edge.bend = doc.bend_toward(&edge, *point).round(),
+            _ => {}
         }
         doc.edges.push(edge);
     }
@@ -341,13 +360,18 @@ pub fn to_drawio(doc: &DiagramDoc, name: &str) -> String {
                 ShapeKind::Note => "shape=note;size=16",
                 ShapeKind::Text => "text;strokeColor=none;fillColor=none",
                 ShapeKind::Container => "swimlane;startSize=28",
-                ShapeKind::Icon => "rounded=1;verticalLabelPosition=bottom;verticalAlign=top",
+                ShapeKind::Icon => {
+                    "rounded=1;verticalLabelPosition=bottom;verticalAlign=top;strokeColor=none;fillColor=none"
+                }
                 ShapeKind::Image => "shape=image;imageAspect=0;verticalLabelPosition=bottom;verticalAlign=top",
             }
             .to_owned(),
             "whiteSpace=wrap".into(),
             "html=0".into(),
         ];
+        if let (ShapeKind::Icon, Some(name)) = (shape.kind, &shape.src) {
+            style.push(format!("sandhouseIcon={name}"));
+        }
         if let (ShapeKind::Image, Some(src)) = (shape.kind, &shape.src)
             && src.starts_with("https://")
         {
@@ -412,19 +436,23 @@ pub fn to_drawio(doc: &DiagramDoc, name: &str) -> String {
             }
         }
         let ends = [(&edge.from, "source", "sourcePoint"), (&edge.to, "target", "targetPoint")];
-        let linked: String = ends
-            .iter()
-            .filter_map(|(end, key, _)| end.shape.map(|id| format!(" {key}=\"{}\"", id.simple())))
-            .collect();
+        let linked: String =
+            ends.iter().filter_map(|(end, key, _)| end.shape.map(|id| format!(" {key}=\"{}\"", id.simple()))).collect();
         let mut geometry = String::new();
         for (end, _, point) in ends {
             if end.shape.is_none() {
                 geometry.push_str(&format!("<mxPoint x=\"{}\" y=\"{}\" as=\"{point}\"/>", end.x, end.y));
             }
         }
-        if !edge.points.is_empty() && edge.routing == Routing::Straight {
+        // A curve's or an elbow's bend goes through one point, as in draw.io.
+        let points = match (edge.routing, doc.bend_point(edge)) {
+            (Routing::Straight, _) => edge.points.clone(),
+            (_, Some(point)) if edge.bend != 0.0 => vec![point],
+            _ => Vec::new(),
+        };
+        if !points.is_empty() {
             geometry.push_str("<Array as=\"points\">");
-            for (x, y) in &edge.points {
+            for (x, y) in &points {
                 geometry.push_str(&format!("<mxPoint x=\"{x}\" y=\"{y}\"/>"));
             }
             geometry.push_str("</Array>");
@@ -445,7 +473,18 @@ mod tests {
     use super::*;
 
     fn vertex(id: &str, style: &str, value: &str, x: f64, y: f64) -> DrawioCell {
-        DrawioCell { id: id.into(), style: style.into(), value: value.into(), vertex: true, parent: Some("1".into()), x, y, w: 120.0, h: 60.0, ..Default::default() }
+        DrawioCell {
+            id: id.into(),
+            style: style.into(),
+            value: value.into(),
+            vertex: true,
+            parent: Some("1".into()),
+            x,
+            y,
+            w: 120.0,
+            h: 60.0,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -453,13 +492,17 @@ mod tests {
         let mut lane = vertex("lane", "swimlane;startSize=23;", "Backend", 0.0, 0.0);
         lane.w = 400.0;
         lane.h = 300.0;
-        let api = DrawioCell { parent: Some("lane".into()), ..vertex("api", "rounded=1;whiteSpace=wrap;fillColor=#DAE8FC;fontStyle=1;", "API", 20.0, 40.0) };
+        let api = DrawioCell {
+            parent: Some("lane".into()),
+            ..vertex("api", "rounded=1;whiteSpace=wrap;fillColor=#DAE8FC;fontStyle=1;", "API", 20.0, 40.0)
+        };
         let db = vertex("db", "shape=cylinder3;whiteSpace=wrap;", "Orders", 500.0, 40.0);
         let decision = vertex("q", "rhombus;whiteSpace=wrap;dashed=1;rotation=45", "Ok?", 500.0, 200.0);
         let edge = DrawioCell {
             id: "e1".into(),
             value: "reads".into(),
-            style: "edgeStyle=orthogonalEdgeStyle;endArrow=ERmany;startArrow=diamond;startFill=0;exitX=1;exitY=0.5;".into(),
+            style: "edgeStyle=orthogonalEdgeStyle;endArrow=ERmany;startArrow=diamond;startFill=0;exitX=1;exitY=0.5;"
+                .into(),
             edge: true,
             parent: Some("1".into()),
             source: Some("api".into()),
@@ -483,7 +526,10 @@ mod tests {
         assert_eq!(api.fill.as_deref(), Some("#dae8fc"));
         assert_eq!(doc.shapes[0].kind, ShapeKind::Container);
         assert_eq!(doc.shapes[2].kind, ShapeKind::Cylinder);
-        assert_eq!((doc.shapes[3].kind, doc.shapes[3].dashed, doc.shapes[3].rotation), (ShapeKind::Diamond, true, 45.0));
+        assert_eq!(
+            (doc.shapes[3].kind, doc.shapes[3].dashed, doc.shapes[3].rotation),
+            (ShapeKind::Diamond, true, 45.0)
+        );
         let e = &doc.edges[0];
         assert_eq!((e.routing, e.start_head, e.end_head), (Routing::Elbow, Head::DiamondOpen, Head::Many));
         assert_eq!(e.from.anchor, Some(Side::Right));
@@ -511,5 +557,37 @@ mod tests {
         assert!(file.contains(&format!("source=\"{}\"", a.id.simple())));
         assert!(file.contains("endArrow=ERoneToMany"));
         assert!(file.contains("entryX=0;entryY=0.5"));
+    }
+
+    #[test]
+    fn icons_and_bends_come_back() {
+        let icon = Shape { src: Some("database".into()), ..Shape::new(ShapeKind::Icon, 0.0, 0.0, 48.0, 48.0) };
+        let b = Shape::new(ShapeKind::Rect, 300.0, 0.0, 100.0, 60.0);
+        let edge = Edge { routing: Routing::Curved, bend: -80.0, ..Edge::new(End::on(&icon), End::on(&b)) };
+        let doc = DiagramDoc { shapes: vec![icon.clone(), b.clone()], edges: vec![edge.clone()] };
+        let file = to_drawio(&doc, "Plan");
+        assert!(file.contains("sandhouseIcon=database"));
+        let bend = doc.bend_point(&edge).unwrap();
+        assert!(file.contains(&format!("<mxPoint x=\"{}\" y=\"{}\"/>", bend.0, bend.1)), "{file}");
+
+        // As the browser reads that file back.
+        let cells = [
+            DrawioCell { w: 48.0, h: 48.0, ..vertex("i", "rounded=1;sandhouseIcon=database;", "", 0.0, 0.0) },
+            DrawioCell { w: 100.0, h: 60.0, ..vertex("b", "rounded=0;", "", 300.0, 0.0) },
+            DrawioCell {
+                id: "e".into(),
+                style: "edgeStyle=orthogonalEdgeStyle;curved=1;".into(),
+                edge: true,
+                parent: Some("1".into()),
+                source: Some("i".into()),
+                target: Some("b".into()),
+                points: vec![bend],
+                ..Default::default()
+            },
+        ];
+        let back = from_drawio(&cells).unwrap();
+        assert_eq!((back.shapes[0].kind, back.shapes[0].src.as_deref()), (ShapeKind::Icon, Some("database")));
+        assert_eq!(back.edges[0].routing, Routing::Curved);
+        assert!((back.edges[0].bend - -80.0).abs() <= 1.0, "{}", back.edges[0].bend);
     }
 }

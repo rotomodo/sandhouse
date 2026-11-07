@@ -326,10 +326,26 @@ impl DiagramDoc {
         // along whichever way they're further apart.
         let (mut f, dir) = if dx.abs() >= dy.abs() {
             let sign = if dx == 0.0 { 1.0 } else { dx.signum() };
-            (Facing { start: (a.0 + sign * ha.0, a.1), end: (b.0 - sign * hb.0, b.1), d0: (sign, 0.0), d1: (sign, 0.0) }, (sign, 0.0))
+            (
+                Facing {
+                    start: (a.0 + sign * ha.0, a.1),
+                    end: (b.0 - sign * hb.0, b.1),
+                    d0: (sign, 0.0),
+                    d1: (sign, 0.0),
+                },
+                (sign, 0.0),
+            )
         } else {
             let sign = dy.signum();
-            (Facing { start: (a.0, a.1 + sign * ha.1), end: (b.0, b.1 - sign * hb.1), d0: (0.0, sign), d1: (0.0, sign) }, (0.0, sign))
+            (
+                Facing {
+                    start: (a.0, a.1 + sign * ha.1),
+                    end: (b.0, b.1 - sign * hb.1),
+                    d0: (0.0, sign),
+                    d1: (0.0, sign),
+                },
+                (0.0, sign),
+            )
         };
         // A turned shape's facing side isn't upright: from its outline.
         if let (Some(shape), None) = (from, edge.from.anchor)
@@ -438,7 +454,8 @@ pub fn distance_to_route(route: &[Pt], at: Pt) -> f64 {
             let (a, b) = (pair[0], pair[1]);
             let (dx, dy) = (b.0 - a.0, b.1 - a.1);
             let length = dx * dx + dy * dy;
-            let t = if length == 0.0 { 0.0 } else { (((at.0 - a.0) * dx + (at.1 - a.1) * dy) / length).clamp(0.0, 1.0) };
+            let t =
+                if length == 0.0 { 0.0 } else { (((at.0 - a.0) * dx + (at.1 - a.1) * dy) / length).clamp(0.0, 1.0) };
             let (px, py) = (a.0 + dx * t, a.1 + dy * t);
             ((at.0 - px).powi(2) + (at.1 - py).powi(2)).sqrt()
         })

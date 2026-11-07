@@ -26,7 +26,11 @@ pub fn from_mermaid(source: &str) -> Result<DiagramDoc, String> {
             "BT" => Flow::Up,
             _ => Flow::Down,
         },
-        _ => return Err("only Mermaid flowcharts (starting \"graph\" or \"flowchart\") can be made into a diagram".into()),
+        _ => {
+            return Err(
+                "only Mermaid flowcharts (starting \"graph\" or \"flowchart\") can be made into a diagram".into()
+            );
+        }
     };
     let mut chart = Chart::default();
     let mut subgraphs: Vec<(String, Vec<String>)> = Vec::new();
@@ -70,7 +74,8 @@ pub fn from_mermaid(source: &str) -> Result<DiagramDoc, String> {
     // Subgraphs, drawn behind, around what's in them.
     let mut boxes = Vec::new();
     for (title, members) in subgraphs {
-        let inside: Vec<&Shape> = members.iter().filter_map(|id| chart.ids.get(id)).filter_map(|id| doc.shape(*id)).collect();
+        let inside: Vec<&Shape> =
+            members.iter().filter_map(|id| chart.ids.get(id)).filter_map(|id| doc.shape(*id)).collect();
         if inside.is_empty() {
             continue;
         }
@@ -198,7 +203,9 @@ impl Chart {
         };
         match self.ids.get(&id).copied() {
             Some(existing) => {
-                if let (Some(kind), Some(text), Some(shape)) = (kind, text, self.shapes.iter_mut().find(|s| s.id == existing)) {
+                if let (Some(kind), Some(text), Some(shape)) =
+                    (kind, text, self.shapes.iter_mut().find(|s| s.id == existing))
+                {
                     shape.kind = kind;
                     shape.text = clip(&text);
                     resize(shape);
@@ -220,7 +227,8 @@ impl Chart {
         let (Some(a), Some(b)) = (self.ids.get(from), self.ids.get(to)) else {
             return;
         };
-        let (Some(a), Some(b)) = (self.shapes.iter().find(|s| s.id == *a), self.shapes.iter().find(|s| s.id == *b)) else {
+        let (Some(a), Some(b)) = (self.shapes.iter().find(|s| s.id == *a), self.shapes.iter().find(|s| s.id == *b))
+        else {
             return;
         };
         let mut edge = Edge::new(End::on(a), End::on(b));

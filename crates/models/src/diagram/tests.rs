@@ -71,10 +71,8 @@ fn curves_leave_square_and_bend_through_their_handle() {
     assert!((bx - 150.0).abs() < 1e-6 && (by - 175.0).abs() < 1e-6, "{bx},{by}");
     assert!(bend > 0.0, "below the line going right is to its right");
     // Two arrows back and forth, bent apart, don't overlap.
-    let back = Edge {
-        bend: 40.0,
-        ..Edge { routing: Routing::Curved, ..Edge::new(End::at(0.0, 0.0), End::at(200.0, 0.0)) }
-    };
+    let back =
+        Edge { bend: 40.0, ..Edge { routing: Routing::Curved, ..Edge::new(End::at(0.0, 0.0), End::at(200.0, 0.0)) } };
     let doc = DiagramDoc::default();
     assert!((doc.bend_point(&back).unwrap().1 - 40.0).abs() < 1e-9);
     assert!(distance_to_route(&doc.route(&back), (100.0, 40.0)) < 1.0);
@@ -282,8 +280,7 @@ fn slugs_round_trip_and_are_the_wire_names() {
 
 #[test]
 fn docs_read_with_defaults() {
-    let json =
-        r#"{"shapes":[{"id":"00000000-0000-0000-0000-000000000001","kind":"rect","x":1,"y":2,"w":30,"h":40}]}"#;
+    let json = r#"{"shapes":[{"id":"00000000-0000-0000-0000-000000000001","kind":"rect","x":1,"y":2,"w":30,"h":40}]}"#;
     let doc: DiagramDoc = serde_json::from_str(json).unwrap();
     assert_eq!(doc.shapes[0].text_size, TextSize::Medium);
     assert!(doc.edges.is_empty());
@@ -291,7 +288,8 @@ fn docs_read_with_defaults() {
 
 #[test]
 fn old_arrows_read_as_heads_and_heads_write_arrow_too() {
-    let json = r#"{"id":"00000000-0000-0000-0000-000000000009","from":{"x":0,"y":0},"to":{"x":5,"y":5},"arrow":"both"}"#;
+    let json =
+        r#"{"id":"00000000-0000-0000-0000-000000000009","from":{"x":0,"y":0},"to":{"x":5,"y":5},"arrow":"both"}"#;
     let edge: Edge = serde_json::from_str(json).unwrap();
     assert_eq!((edge.start_head, edge.end_head), (Head::Arrow, Head::Arrow));
     let plain: Edge = serde_json::from_str(&json.replace(r#","arrow":"both""#, "")).unwrap();
@@ -392,21 +390,34 @@ fn locked_shapes_stay_out_of_a_box() {
 #[test]
 fn links_and_sources_are_checked() {
     let page = format!("item:page/{}", Uuid::new_v4());
-    for (link, ok) in
-        [(page.as_str(), true), ("https://example.com/x", true), ("javascript:alert(1)", false), ("https://", false), ("ftp://x", false)]
-    {
+    for (link, ok) in [
+        (page.as_str(), true),
+        ("https://example.com/x", true),
+        ("javascript:alert(1)", false),
+        ("https://", false),
+        ("ftp://x", false),
+    ] {
         let doc = DiagramDoc { shapes: vec![Shape { link: Some(link.into()), ..rect(0.0, 0.0) }], edges: vec![] };
         assert_eq!(doc.validate().is_ok(), ok, "{link}");
     }
-    let icon = |name: &str| DiagramDoc { shapes: vec![Shape { src: Some(name.into()), ..Shape::new(ShapeKind::Icon, 0.0, 0.0, 50.0, 50.0) }], edges: vec![] };
+    let icon = |name: &str| DiagramDoc {
+        shapes: vec![Shape { src: Some(name.into()), ..Shape::new(ShapeKind::Icon, 0.0, 0.0, 50.0, 50.0) }],
+        edges: vec![],
+    };
     assert!(icon("server").validate().is_ok());
     assert!(icon("nope").validate().is_err());
-    let picture = |src: &str| DiagramDoc { shapes: vec![Shape { src: Some(src.into()), ..Shape::new(ShapeKind::Image, 0.0, 0.0, 50.0, 50.0) }], edges: vec![] };
+    let picture = |src: &str| DiagramDoc {
+        shapes: vec![Shape { src: Some(src.into()), ..Shape::new(ShapeKind::Image, 0.0, 0.0, 50.0, 50.0) }],
+        edges: vec![],
+    };
     assert!(picture("/api/board-files/abc").validate().is_ok());
     assert!(picture("javascript:x").validate().is_err());
     // Only item links go to the database's list.
     let doc = DiagramDoc {
-        shapes: vec![Shape { link: Some(page.clone()), ..rect(0.0, 0.0) }, Shape { link: Some("https://x.org".into()), ..rect(0.0, 0.0) }],
+        shapes: vec![
+            Shape { link: Some(page.clone()), ..rect(0.0, 0.0) },
+            Shape { link: Some("https://x.org".into()), ..rect(0.0, 0.0) },
+        ],
         edges: vec![],
     };
     assert_eq!(doc.link_text(), format!("[]({page})"));

@@ -92,9 +92,20 @@ pub(super) fn triangle(at: Pt, dir: Pt, size: f64) -> String {
     format!("{:.2},{:.2} {:.2},{:.2} {:.2},{:.2}", tip.0, tip.1, left.0, left.1, right.0, right.1)
 }
 
-/// Where a shape's turning handle is.
+/// Where a shape's turning handle is: out from its top right corner.
 pub(super) fn rotate_handle(shape: &Shape, zoom: f64) -> Pt {
-    shape.to_world((shape.x + shape.w / 2.0, shape.y - ROTATE_GAP / zoom))
+    let gap = ROTATE_GAP / zoom;
+    shape.to_world((shape.x + shape.w + gap, shape.y - gap))
+}
+
+/// The turn that puts a shape's turning handle on the line from its middle
+/// to `at`, in degrees.
+fn rotation_toward(shape: &Shape, at: Pt, zoom: f64) -> f64 {
+    let gap = ROTATE_GAP / zoom;
+    let (cx, cy) = shape.center();
+    // Where the handle is from the middle with no turn.
+    let upright = (-(shape.h / 2.0 + gap)).atan2(shape.w / 2.0 + gap);
+    ((at.1 - cy).atan2(at.0 - cx) - upright).to_degrees()
 }
 
 /// Where a shape's resize handle is.
@@ -638,10 +649,9 @@ impl Ed {
                 }
             }
             Gesture::Rotate { id, .. } => {
-                let Some(center) = self.doc.peek().shape(id).map(Shape::center) else {
+                let Some(angle) = self.doc.peek().shape(id).map(|shape| rotation_toward(shape, at, zoom)) else {
                     return;
                 };
-                let angle = (at.1 - center.1).atan2(at.0 - center.0).to_degrees() + 90.0;
                 let angle = if free { angle } else { (angle / 15.0).round() * 15.0 };
                 if let Some(shape) = doc.write().shape_mut(id) {
                     shape.rotation = angle.rem_euclid(360.0);
@@ -804,7 +814,15 @@ impl Ed {
         let doc = self.doc.peek().clone();
         let zoom = self.view.peek().zoom;
         let source = from.shape.and_then(|id| doc.shape(id)).cloned();
-        let target = end_at(&doc, at, zoom, from.shape);
+        let mut target = end_at(&doc, at, zoom, from.shape);
+        // From a blue arrow, a click adds a shape, and a container it's let
+        // go over gets a new shape in it rather than the arrow.
+        let quick = side.is_some();
+        if quick
+            && (!moved || target.shape.and_then(|id| doc.shape(id)).is_some_and(|s| s.kind == ShapeKind::Container))
+        {
+            target = End::at(snap(at.0), snap(at.1));
+        }
         if target.shape.is_some() {
             let edge = Edge::new(from, target);
             let id = edge.id;
@@ -956,7 +974,8 @@ pub(super) fn quick_sides(doc: &DiagramDoc, shape: &Shape, zoom: f64) -> Vec<Sid
         .into_iter()
         .filter(|side| {
             let (at, _) = quick_arrow(shape, *side, ARROW_GAP / zoom);
-            doc.shape_at(at).is_none_or(|other| other.id == shape.id)
+            // A container it's in doesn't count.
+            doc.shape_at(at).is_none_or(|other| other.id == shape.id || other.kind == ShapeKind::Container)
         })
         .collect()
 }
@@ -1010,5 +1029,23 @@ mod tests {
         let top = shape.anchor_point(Side::Left);
         assert!((rect.2 - 120.0).abs() < 1e-9, "{rect:?}");
         assert!((top.0 - 50.0).abs() < 1e-9 && (top.1 - -25.0).abs() < 1e-9, "{top:?}");
+    }
+
+    #[test]
+    fn turning_follows_the_handle() {
+        let shape = Shape::new(ShapeKind::Rect, 0.0, 0.0, 100.0, 60.0);
+        // Where the handle is now: no turn.
+        assert!(rotation_toward(&shape, rotate_handle(&shape, 1.0), 1.0).abs() < 1e-9);
+        // Where it'd be turned a quarter.
+        let turned = Shape { rotation: 90.0, ..shape.clone() };
+        assert!((rotation_toward(&shape, rotate_handle(&turned, 1.0), 1.0) - 90.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_container_doesnt_hide_the_blue_arrows_of_whats_in_it() {
+        let lane = Shape::new(ShapeKind::Container, 0.0, 0.0, 400.0, 300.0);
+        let inside = Shape::new(ShapeKind::Rect, 100.0, 100.0, 100.0, 60.0);
+        let doc = DiagramDoc { shapes: vec![lane, inside.clone()], edges: Vec::new() };
+        assert_eq!(quick_sides(&doc, &inside, 1.0), Side::ALL.to_vec());
     }
 }

@@ -363,9 +363,10 @@ button.dg-title:hover { background: var(--layer-hover); }
 .dg-notice { left: 50%; bottom: 60px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; font-size: 0.8125rem; }
 
 /* The style panel's arrow heads and arranging. */
-.dg-heads { display: flex; align-items: center; gap: 4px; }
+.dg-heads { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 8px; font-size: 0.75rem; color: var(--text-2); }
 .dg-head-select { flex: 1; min-width: 0; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: 0.75rem; }
-.dg-arrange { display: flex; flex-wrap: wrap; gap: 2px; }
+.dg-arrange { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+.dg-arrange .dg-icon-button { width: 100%; min-width: 0; padding: 0; }
 .dg-icon-on { background: var(--layer-hover); color: var(--accent); }
 
 @media (max-width: 720px) {

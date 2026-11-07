@@ -327,16 +327,19 @@ pub(super) fn StylePanel(ed: Ed) -> Element {
             if let Some(edge) = first_edge {
                 p { class: "dg-panel-label", "Arrow" }
                 div { class: "dg-heads",
+                    span { "Start" }
                     HeadPicker { ed, end: false, now: edge.start_head }
-                    button {
-                        class: "dg-icon-button",
-                        r#type: "button",
-                        title: "Swap the ends' heads",
-                        "aria-label": "Swap the ends' heads",
-                        onclick: move |_| ed.restyle(|_| {}, |e| std::mem::swap(&mut e.start_head, &mut e.end_head)),
-                        "⇄"
-                    }
+                    span { "End" }
                     HeadPicker { ed, end: true, now: edge.end_head }
+                }
+                div { class: "dg-link-row",
+                    button {
+                        class: "button button-ghost button-small",
+                        r#type: "button",
+                        title: "Swap what's at each end",
+                        onclick: move |_| ed.restyle(|_| {}, |e| std::mem::swap(&mut e.start_head, &mut e.end_head)),
+                        "⇄ Swap ends"
+                    }
                 }
                 Segmented {
                     for (routing, name, title) in [

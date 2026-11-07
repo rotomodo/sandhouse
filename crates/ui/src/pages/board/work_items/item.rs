@@ -1,5 +1,6 @@
 //! What the list and the kanban share: an item's row or card
-//! (`ItemTile`), dragging and dropping one, a group's + and its quick add.
+//! (`ItemTile`) with its ⋯ menu (`ItemMenu`), dragging and dropping one, a
+//! group's + and its quick add.
 
 use chrono::NaiveDate;
 use dioxus::prelude::*;
@@ -13,16 +14,18 @@ use super::{
     fields::{AssigneeSelect, CycleSelect, DuePill, PrioritySelect, StateIcon, StateSelect, is_overdue},
     use_items,
 };
-use models::{
-    user::PublicUser,
-    work_item::{WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
-};
 use crate::{
     Route,
     components::{
-        ErrorLine,
+        Dropdown, DropdownAction, DropdownSeparator, ErrorLine, TitleField,
         icon::{self, Icon},
+        open_menu,
     },
+};
+use models::{
+    board::Permission,
+    user::PublicUser,
+    work_item::{WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
 };
 
 /// Lets go of a dragged item where it would land (`BoardCtx::target`).
@@ -84,8 +87,9 @@ pub(super) fn DropLine(#[props(default)] end: bool) -> Element {
 }
 
 /// An item as a row of the list or (`card`) a card of the kanban: a drag
-/// handle, its number and title, its pills, and where a dragged item would
-/// land around it. Its priority is icon only on a card.
+/// handle, its number and title, its pills, its ⋯ (also on right-clicking
+/// it), and where a dragged item would land around it. Its priority is
+/// icon only on a card. Renaming swaps the title's link for a box.
 #[component]
 pub(super) fn ItemTile(item: WorkItem, next: Option<i32>, today: NaiveDate, card: bool) -> Element {
     let ctx = use_items();
@@ -98,6 +102,21 @@ pub(super) fn ItemTile(item: WorkItem, next: Option<i32>, today: NaiveDate, card
     let lifted = matches!(*board.drag.read(), Some(Drag::Item { number: dragged, .. }) if dragged == number);
     let cycles = ctx.cycles.read().clone();
     let lined = !lifted && aimed_at(board, state) == Some(Some(number));
+    let mut renaming = use_signal(|| false);
+    let can_delete = board.can_in(ctx.space, Permission::Delete);
+    let has_menu = ctx.can_edit || can_delete;
+    let rename = move |next: Option<String>| {
+        renaming.set(false);
+        if let Some(next) = next {
+            ctx.edit(number, WorkItemChange::Title(next), None);
+        }
+    };
+    let oncontextmenu = move |event: MouseEvent| {
+        if has_menu && !renaming() {
+            event.prevent_default();
+            open_menu(&menu_id(number));
+        }
+    };
 
     let class = match (card, lifted) {
         (false, false) => "wi-row",
@@ -105,7 +124,8 @@ pub(super) fn ItemTile(item: WorkItem, next: Option<i32>, today: NaiveDate, card
         (true, false) => "wi-card",
         (true, true) => "wi-card wi-card-lifted",
     };
-    let draggable = if ctx.can_edit { "true" } else { "false" };
+    // Not while renaming, so selecting the text doesn't drag the item.
+    let draggable = if ctx.can_edit && !renaming() { "true" } else { "false" };
     let ondragstart = move |event: DragEvent| {
         if ctx.can_edit {
             start_drag(board, &event, Drag::Item { number, view: ctx }, &format!("#{number}"));
@@ -123,12 +143,22 @@ pub(super) fn ItemTile(item: WorkItem, next: Option<i32>, today: NaiveDate, card
             DropLine {}
         }
         span { class: "wi-id", "#{number}" }
-        // Not draggable itself, so dragging it drags the row or card.
-        Link {
-            class: if card { "wi-card-title wi-stretch" } else { "wi-row-title wi-stretch" },
-            to: Route::WorkItemPage { id, number },
-            draggable: "false",
-            "{item.title}"
+        if renaming() {
+            TitleField {
+                title: item.title.clone(),
+                label: "Work item title",
+                max: WorkItemInput::MAX_TITLE,
+                class: "wi-title-input",
+                on_done: rename,
+            }
+        } else {
+            // Not draggable itself, so dragging it drags the row or card.
+            Link {
+                class: if card { "wi-card-title wi-stretch" } else { "wi-row-title wi-stretch" },
+                to: Route::WorkItemPage { id, number },
+                draggable: "false",
+                "{item.title}"
+            }
         }
         // Viewers see the pills, but can't open them.
         div { class: "wi-props", "inert": if !ctx.can_edit { "true" },
@@ -151,16 +181,59 @@ pub(super) fn ItemTile(item: WorkItem, next: Option<i32>, today: NaiveDate, card
                 onchange: move |to: Option<PublicUser>| ctx.edit(number, WorkItemChange::Assignee(to.as_ref().map(|user| user.id)), to),
             }
         }
+        if has_menu {
+            ItemMenu { number, can_edit: ctx.can_edit, can_delete, on_rename: move |_| renaming.set(true) }
+        }
         DropHalves { number, state, next }
     };
 
     if card {
         rsx! {
-            article { class, draggable, ondragstart, ondragend, ondragenter: stay, ondragover: stay, {inside} }
+            article { class, draggable, ondragstart, ondragend, ondragenter: stay, ondragover: stay, oncontextmenu, {inside} }
         }
     } else {
         rsx! {
-            div { class, draggable, ondragstart, ondragend, ondragenter: stay, ondragover: stay, {inside} }
+            div { class, draggable, ondragstart, ondragend, ondragenter: stay, ondragover: stay, oncontextmenu, {inside} }
+        }
+    }
+}
+
+/// Which `ItemMenu` is whose. An item shows once at a time (the list or
+/// the kanban), so its number is enough.
+fn menu_id(number: i32) -> String {
+    format!("work-item-menu-{number}")
+}
+
+/// An item's ⋯: Rename (in place, `on_rename`) for those who can edit,
+/// Move to trash for those who can delete. Shown on hovering its row or
+/// card, and opened by right-clicking it.
+#[component]
+fn ItemMenu(number: i32, can_edit: bool, can_delete: bool, on_rename: EventHandler<()>) -> Element {
+    let ctx = use_items();
+    rsx! {
+        span { class: "page-actions wi-actions",
+            Dropdown {
+                id: menu_id(number),
+                class: "page-action",
+                label: format!("Rename or trash #{number}"),
+                align_end: true,
+                trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+                if can_edit {
+                    DropdownAction { onclick: move |_| on_rename.call(()),
+                        Icon { paths: icon::PENCIL, size: 16 }
+                        span { class: "dropdown-item-text", "Rename" }
+                    }
+                }
+                if can_edit && can_delete {
+                    DropdownSeparator {}
+                }
+                if can_delete {
+                    DropdownAction { danger: true, onclick: move |_| ctx.trash(number),
+                        Icon { paths: icon::TRASH, size: 16 }
+                        span { class: "dropdown-item-text", "Move to trash" }
+                    }
+                }
+            }
         }
     }
 }

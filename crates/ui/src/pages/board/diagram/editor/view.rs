@@ -413,7 +413,7 @@ pub fn DiagramCanvas(
                             }
                             {
                                 let (rx, ry) = rotate_handle(&shape, zoom);
-                                let (tx, ty) = shape.to_world((shape.x + shape.w / 2.0, shape.y));
+                                let (tx, ty) = shape.to_world((shape.x + shape.w, shape.y));
                                 rsx! {
                                     line { class: "dg-rotate-stem", x1: tx, y1: ty, x2: rx, y2: ry, stroke_width: 1.0 / zoom }
                                     circle { class: "dg-handle dg-rotate", cx: rx, cy: ry, r: 5.0 / zoom, stroke_width: 1.5 / zoom }

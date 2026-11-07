@@ -59,8 +59,9 @@ const MIN_ZOOM: f64 = 0.1;
 const MAX_ZOOM: f64 = 4.0;
 /// How far a shape's blue arrows sit outside it, in screen pixels.
 const ARROW_GAP: f64 = 22.0;
-/// How far above a shape its turning handle sits, in screen pixels.
-const ROTATE_GAP: f64 = 26.0;
+/// How far out from a shape's top right corner its turning handle sits,
+/// across and up, in screen pixels: clear of the blue arrows.
+const ROTATE_GAP: f64 = 16.0;
 
 type Pt = (f64, f64);
 

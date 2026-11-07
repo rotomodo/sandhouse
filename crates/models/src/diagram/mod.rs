@@ -91,8 +91,30 @@ slug_enum! {
 /// The built-in icons an `Icon` shape can show, by name. The drawings are
 /// the browser's (`ui`'s diagram icons); these are what's allowed.
 pub const ICONS: &[&str] = &[
-    "server", "database", "storage", "cloud", "globe", "user", "users", "laptop", "phone", "lock", "key", "shield", "mail", "queue",
-    "function", "gear", "file", "chart", "cart", "bell", "bolt", "cache", "api", "container",
+    "server",
+    "database",
+    "storage",
+    "cloud",
+    "globe",
+    "user",
+    "users",
+    "laptop",
+    "phone",
+    "lock",
+    "key",
+    "shield",
+    "mail",
+    "queue",
+    "function",
+    "gear",
+    "file",
+    "chart",
+    "cart",
+    "bell",
+    "bolt",
+    "cache",
+    "api",
+    "container",
 ];
 
 impl ShapeKind {
@@ -607,7 +629,9 @@ impl DiagramDoc {
     /// Every shape in `id`'s group, or just `id` if it's in none.
     pub fn group_of(&self, id: Uuid) -> Vec<Uuid> {
         match self.shape(id).and_then(|shape| shape.group) {
-            Some(group) => self.shapes.iter().filter(|shape| shape.group == Some(group)).map(|shape| shape.id).collect(),
+            Some(group) => {
+                self.shapes.iter().filter(|shape| shape.group == Some(group)).map(|shape| shape.id).collect()
+            }
             None => vec![id],
         }
     }
