@@ -2,6 +2,9 @@
 //! (`download`), something made in the page (`save_text`), or a link to a
 //! file (`DownloadLink`).
 //!
+//! Something made in the page that isn't text (a PNG) comes as base64
+//! (`save_base64`).
+//!
 //! The browser fetches the file and hands it over as a download, so a
 //! failure shows beside the button instead of downloading an error. The
 //! apps' web views can't save files, so there it's `native::download`:
@@ -31,6 +34,23 @@ pub async fn save_text(name: &str, mime: &str, text: String) -> Result<(), Strin
     };
     #[cfg(not(feature = "native"))]
     let done = web::save_text(name, mime, text).await;
+    done.map_err(|err| sentence(&err))
+}
+
+/// Saves `data`, base64 made in the page (a PNG from a canvas), as a file
+/// named `name` of type `mime`.
+pub async fn save_base64(name: &str, mime: &str, data: String) -> Result<(), String> {
+    #[cfg(feature = "native")]
+    let done = {
+        use base64::Engine;
+        let _ = mime;
+        match base64::engine::general_purpose::STANDARD.decode(data.as_bytes()) {
+            Ok(bytes) => crate::native::download::save(name, bytes).await,
+            Err(_) => Err("couldn't save it".to_owned()),
+        }
+    };
+    #[cfg(not(feature = "native"))]
+    let done = web::save_base64(name, mime, data).await;
     done.map_err(|err| sentence(&err))
 }
 
@@ -133,6 +153,25 @@ link.remove();
 setTimeout(() => URL.revokeObjectURL(url), 60000);
 return "";
 "#;
+
+    /// Hands base64 to the browser as a download.
+    const SAVE_BASE64_JS: &str = r#"
+const [name, type, data] = await dioxus.recv();
+const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+const url = URL.createObjectURL(new Blob([bytes], { type }));
+const link = document.createElement("a");
+link.href = url;
+link.download = name;
+document.body.appendChild(link);
+link.click();
+link.remove();
+setTimeout(() => URL.revokeObjectURL(url), 60000);
+return "";
+"#;
+
+    pub async fn save_base64(name: &str, mime: &str, data: String) -> Result<(), String> {
+        run(SAVE_BASE64_JS, (name, mime, data)).await
+    }
 
     pub async fn download(href: &str, name: &str) -> Result<(), String> {
         run(DOWNLOAD_JS, (href, name)).await

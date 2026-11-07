@@ -6,18 +6,19 @@ use std::{collections::HashSet, time::Duration};
 
 use backend::{
     bus::{self, Bus, Notice},
-    db::{boards, channels, direct, pages, spaces, work_items},
+    db::{boards, channels, diagrams, direct, pages, spaces, work_items},
     gateway,
 };
 use models::{
     channel::ChannelKind,
+    diagram::{DiagramDoc, Shape, ShapeKind},
     gateway::{MAX_TOPICS, Topic},
     space::SpaceKind,
     work_item::{WorkItemInput, WorkItemState},
 };
 use sqlx::{PgPool, postgres::PgListener, types::Uuid};
 
-use crate::{actions::state, notes, todo, user};
+use crate::{actions::state, notes, space_of, todo, user};
 
 /// Listens on the notices' channel, as each server's bus does.
 async fn listen(pool: &PgPool) -> PgListener {
@@ -137,6 +138,25 @@ async fn a_work_item_reaches_its_space(pool: PgPool) {
     let item = WorkItemInput::new("Fix the lever".into(), WorkItemState::Todo);
     work_items::create(&pool, board, items, maya.id, &item).await.unwrap().unwrap();
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Space(items)]));
+}
+
+#[sqlx::test]
+async fn a_diagram_save_and_a_pointer_reach_their_own_topics(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Platform team").await.unwrap();
+    let space = space_of(&pool, board, SpaceKind::Diagram).await;
+    let id = diagrams::create(&pool, board, space, maya.id, "Architecture", &DiagramDoc::default()).await.unwrap().unwrap();
+    let mut listener = listen(&pool).await;
+
+    let doc = DiagramDoc { shapes: vec![Shape::new(ShapeKind::Rect, 0.0, 0.0, 100.0, 60.0)], edges: Vec::new() };
+    diagrams::save(&pool, board, id, 0, &doc, maya.id).await.unwrap().unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Diagram(id)]));
+
+    // A pointer moving isn't a change to the drawing.
+    diagrams::point(&pool, id, maya.id, 10.0, 20.0).await.unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::DiagramCursors(id)]));
+    diagrams::unpoint(&pool, id, maya.id).await.unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::DiagramCursors(id)]));
 }
 
 #[sqlx::test]

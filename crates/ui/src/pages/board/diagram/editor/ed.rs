@@ -117,7 +117,8 @@ impl Ed {
     /// Deletes what's selected, but not locked shapes.
     pub(super) fn delete_selected(self) {
         let doc = self.doc.peek();
-        let ids: HashSet<Uuid> = self.selected.peek().iter().copied().filter(|id| doc.shape(*id).is_none_or(|s| !s.locked)).collect();
+        let ids: HashSet<Uuid> =
+            self.selected.peek().iter().copied().filter(|id| doc.shape(*id).is_none_or(|s| !s.locked)).collect();
         drop(doc);
         if ids.is_empty() {
             return;
@@ -143,7 +144,8 @@ impl Ed {
         let fresh: Vec<Uuid> = shapes.iter().map(|shape| shape.id).chain(edges.iter().map(|edge| edge.id)).collect();
         self.change(|doc| {
             // Containers go under everything, so what's in them shows.
-            let (under, over): (Vec<Shape>, Vec<Shape>) = shapes.into_iter().partition(|s| s.kind == ShapeKind::Container);
+            let (under, over): (Vec<Shape>, Vec<Shape>) =
+                shapes.into_iter().partition(|s| s.kind == ShapeKind::Container);
             doc.shapes.splice(0..0, under);
             doc.shapes.extend(over);
             doc.edges.extend(edges);
@@ -208,7 +210,11 @@ impl Ed {
         let (mut cx, mut cy) = at.unwrap_or_else(|| self.view_center());
         if at.is_none() {
             let doc = self.doc.peek();
-            while doc.shapes.iter().any(|shape| (shape.center().0 - cx).abs() < 1.0 && (shape.center().1 - cy).abs() < 1.0) {
+            while doc
+                .shapes
+                .iter()
+                .any(|shape| (shape.center().0 - cx).abs() < 1.0 && (shape.center().1 - cy).abs() < 1.0)
+            {
                 cx += GRID * 2.0;
                 cy += GRID * 2.0;
             }
@@ -383,7 +389,14 @@ impl Ed {
 
     /// Turns the selected shapes a quarter clockwise.
     pub(super) fn rotate_quarter(self) {
-        self.restyle(|shape| if !shape.locked { shape.rotation = (shape.rotation + 90.0).rem_euclid(360.0) }, |_| {});
+        self.restyle(
+            |shape| {
+                if !shape.locked {
+                    shape.rotation = (shape.rotation + 90.0).rem_euclid(360.0)
+                }
+            },
+            |_| {},
+        );
     }
 
     /// Whether the selection holds shapes in a group.
@@ -401,4 +414,5 @@ impl Ed {
 }
 
 /// A flow for laying out, by name: for the menus.
-pub(super) const FLOWS: [(Flow, &str); 2] = [(Flow::Down, "Tidy up, top to bottom"), (Flow::Right, "Tidy up, left to right")];
+pub(super) const FLOWS: [(Flow, &str); 2] =
+    [(Flow::Down, "Tidy up, top to bottom"), (Flow::Right, "Tidy up, left to right")];

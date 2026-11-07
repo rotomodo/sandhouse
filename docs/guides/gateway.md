@@ -97,5 +97,12 @@ trigger's `WHEN` lists the column.
 - **Voice presence over the gateway**: being in a voice channel is still a
   heartbeat (`voice_heartbeat`), and being active still a nav fetch. Both
   could ride the gateway's connection instead.
+- **Diagrams** announce each save (`Topic::Diagram`, the
+  `diagrams_changed` trigger, only when the version moves) and where
+  people's pointers are (`Topic::DiagramCursors`, from `diagram_cursors`).
+  A pointer is a row written at most every `CURSOR_EVERY_MS` by each
+  person with the diagram open, so a busy diagram sends a notice per
+  person five times a second; if that's ever too much for postgres, it's
+  the first thing to move onto a gateway that passes messages itself.
 - The gateway runs inside the app for now. A separate `gateway` service
   (its own binary and container) is step 4 of the system design.

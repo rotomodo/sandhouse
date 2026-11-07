@@ -255,7 +255,8 @@ impl Ed {
         let part = self.doc.peek().part(&ids);
         let bounds = part.bounds().or_else(|| {
             let doc = self.doc.peek();
-            let routes: Vec<Pt> = doc.edges.iter().filter(|edge| ids.contains(&edge.id)).flat_map(|edge| doc.route(edge)).collect();
+            let routes: Vec<Pt> =
+                doc.edges.iter().filter(|edge| ids.contains(&edge.id)).flat_map(|edge| doc.route(edge)).collect();
             let first = routes.first()?;
             let (x0, y0, x1, y1) = routes.iter().fold((first.0, first.1, first.0, first.1), |(a, b, c, d), p| {
                 (a.min(p.0), b.min(p.1), c.max(p.0), d.max(p.1))

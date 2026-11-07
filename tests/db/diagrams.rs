@@ -1,12 +1,14 @@
 //! `db::diagrams`: diagrams in their spaces, saving over a version (and
 //! being turned away when someone saved first), copies, the trash (with
-//! the shared `trash` tests), and keeping each board's diagrams to itself.
+//! the shared `trash` tests), keeping each board's diagrams to itself,
+//! shapes' links in `item_links`, and where people's pointers are.
 
 use models::{
-    diagram::{DiagramDoc, Edge, End, Saved, Shape, ShapeKind},
+    diagram::{Cursor, DiagramDoc, Edge, End, Saved, Shape, ShapeKind},
+    item::{ItemKind, ItemRef},
     space::SpaceKind,
 };
-use backend::db::{boards, diagrams, spaces};
+use backend::db::{boards, diagrams, items, spaces};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{space_of, trash::{Kind, new_space, trash_contract}, user, ANYONE};
@@ -139,4 +141,50 @@ async fn diagrams_copy_rename_and_stay_put_in_the_trash(pool: PgPool) {
     let trashed = diagrams::trashed(&pool, board, ANYONE).await.unwrap();
     assert_eq!(trashed.iter().map(|d| (d.id, d.title.as_str())).collect::<Vec<_>>(), [(copy, "Flow v2")]);
     assert_eq!(diagrams::list(&pool, board, space).await.unwrap().len(), 2);
+}
+
+#[sqlx::test]
+async fn shapes_links_to_board_items_are_item_links(pool: PgPool) {
+    let fred = user(&pool, "fred").await;
+    let board = boards::create(&pool, fred.id, "SandHouse").await.unwrap();
+    let space = space_of(&pool, board, SpaceKind::Diagram).await;
+    let map = diagrams::create(&pool, board, space, fred.id, "Map", &drawing()).await.unwrap().unwrap();
+    let detail = diagrams::create(&pool, board, space, fred.id, "Detail", &drawing()).await.unwrap().unwrap();
+    let detail = ItemRef::new(ItemKind::Diagram, detail);
+
+    // One shape links to the other diagram, one to the web: only the first
+    // is a link between things on the board.
+    let mut doc = drawing();
+    doc.shapes[0].link = Some(detail.href());
+    doc.shapes[1].link = Some("https://example.com".into());
+    assert!(matches!(diagrams::save(&pool, board, map, 0, &doc, fred.id).await.unwrap(), Some(Saved::Saved { .. })));
+    assert_eq!(items::links_from(&pool, map).await.unwrap(), [(detail, false)]);
+
+    // Taken off: gone.
+    doc.shapes[0].link = None;
+    assert!(matches!(diagrams::save(&pool, board, map, 1, &doc, fred.id).await.unwrap(), Some(Saved::Saved { .. })));
+    assert!(items::links_from(&pool, map).await.unwrap().is_empty());
+}
+
+#[sqlx::test]
+async fn pointers_are_shown_to_everyone_else_until_they_leave(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = boards::create(&pool, maya.id, "Platform team").await.unwrap();
+    let space = space_of(&pool, board, SpaceKind::Diagram).await;
+    let id = diagrams::create(&pool, board, space, maya.id, "Architecture", &drawing()).await.unwrap().unwrap();
+
+    diagrams::point(&pool, id, maya.id, 10.0, 20.0).await.unwrap();
+    diagrams::point(&pool, id, maya.id, 30.0, 40.0).await.unwrap();
+    // Jonah sees where Maya's is now; Maya doesn't see her own.
+    assert_eq!(diagrams::cursors(&pool, id, jonah.id).await.unwrap(), [Cursor { user: maya.id, x: 30.0, y: 40.0 }]);
+    assert!(diagrams::cursors(&pool, id, maya.id).await.unwrap().is_empty());
+
+    // One that hasn't moved for a while is gone.
+    sqlx::query("UPDATE diagram_cursors SET at = now() - interval '5 minutes'").execute(&pool).await.unwrap();
+    assert!(diagrams::cursors(&pool, id, jonah.id).await.unwrap().is_empty());
+
+    diagrams::point(&pool, id, maya.id, 1.0, 2.0).await.unwrap();
+    diagrams::unpoint(&pool, id, maya.id).await.unwrap();
+    assert!(diagrams::cursors(&pool, id, jonah.id).await.unwrap().is_empty());
 }

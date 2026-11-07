@@ -302,7 +302,8 @@ fn trimmed(route: &[Pt], distance: f64) -> Vec<Pt> {
 pub fn EdgeLine(route: Vec<Pt>, edge: Edge, #[props(default)] highlight: bool) -> Element {
     let color = if highlight { "var(--accent)".to_owned() } else { stroke_of(&edge.stroke) };
     let width = edge.width.px();
-    let dash = if edge.dashed { format!("{} {}", 4.0 * width.max(1.5), 3.3 * width.max(1.5)) } else { "none".to_owned() };
+    let dash =
+        if edge.dashed { format!("{} {}", 4.0 * width.max(1.5), 3.3 * width.max(1.5)) } else { "none".to_owned() };
     if route.len() < 2 {
         return rsx! {};
     }
@@ -314,18 +315,23 @@ pub fn EdgeLine(route: Vec<Pt>, edge: Edge, #[props(default)] highlight: bool) -
     let start_tip = route[0];
     let start_from = back_from_end(&reversed, 10.0);
     let line = trimmed(&route, head_trim(edge.end_head, width));
-    let line: Vec<Pt> = trimmed(&line.into_iter().rev().collect::<Vec<_>>(), head_trim(edge.start_head, width)).into_iter().rev().collect();
+    let line: Vec<Pt> = trimmed(&line.into_iter().rev().collect::<Vec<_>>(), head_trim(edge.start_head, width))
+        .into_iter()
+        .rev()
+        .collect();
+    // Each its own: rsx evaluates components' props before attributes.
+    let (end_color, start_color) = (color.clone(), color.clone());
     rsx! {
         polyline {
             points: points(&line),
             fill: "none",
-            stroke: color.clone(),
+            stroke: color,
             stroke_width: if highlight { width + 1.0 } else { width },
             stroke_dasharray: dash,
             stroke_linejoin: "round",
         }
-        HeadMark { head: edge.end_head, tip: end_tip, from: end_from, color: color.clone(), width }
-        HeadMark { head: edge.start_head, tip: start_tip, from: start_from, color, width }
+        HeadMark { head: edge.end_head, tip: end_tip, from: end_from, color: end_color, width }
+        HeadMark { head: edge.start_head, tip: start_tip, from: start_from, color: start_color, width }
     }
 }
 
@@ -344,7 +350,9 @@ fn HeadMark(head: Head, tip: Pt, from: Pt, color: String, width: f64) -> Element
     let lw = width.min(2.5);
     match head {
         Head::None => rsx! {},
-        Head::Arrow => rsx! { polygon { points: points(&[tip, at(11.0, 5.0), at(11.0, -5.0)]), fill: color, stroke: "none" } },
+        Head::Arrow => {
+            rsx! { polygon { points: points(&[tip, at(11.0, 5.0), at(11.0, -5.0)]), fill: color, stroke: "none" } }
+        }
         Head::Open => rsx! {
             polyline { points: points(&[at(10.0, 5.5), tip, at(10.0, -5.5)]), fill: "none", stroke: color, stroke_width: lw, stroke_linejoin: "round", stroke_linecap: "round" }
         },
@@ -379,7 +387,7 @@ fn HeadMark(head: Head, tip: Pt, from: Pt, color: String, width: f64) -> Element
                     polyline { points: bar(15.0), fill: "none", stroke: color.clone(), stroke_width: lw }
                 }
                 if head == Head::ZeroMany {
-                    circle { cx, cy, r: 4.0 * s, fill: PAPER, stroke: color, stroke_width: lw }
+                    circle { cx, cy, r: 4.0 * s, fill: PAPER, stroke: color.clone(), stroke_width: lw }
                 }
             }
         }
@@ -389,7 +397,8 @@ fn HeadMark(head: Head, tip: Pt, from: Pt, color: String, width: f64) -> Element
 /// A small drawing of `head` pointing right, for the style panel.
 #[component]
 pub fn HeadSample(head: Head) -> Element {
-    let edge = Edge { end_head: head, ..Edge::new(models::diagram::End::at(2.0, 8.0), models::diagram::End::at(30.0, 8.0)) };
+    let edge =
+        Edge { end_head: head, ..Edge::new(models::diagram::End::at(2.0, 8.0), models::diagram::End::at(30.0, 8.0)) };
     rsx! {
         svg { class: "dg-head-sample", width: "32", height: "16", view_box: "0 0 32 16", "aria-hidden": "true",
             EdgeLine { route: vec![(2.0, 8.0), (30.0, 8.0)], edge }
@@ -428,7 +437,8 @@ pub fn DiagramThumb(doc: DiagramDoc) -> Element {
     };
     let pad = 20.0;
     let view_box = format!("{} {} {} {}", x - pad, y - pad, w + 2.0 * pad, h + 2.0 * pad);
-    let edges: Vec<Routed> = doc.edges.iter().map(|edge| (edge.clone(), doc.route(edge), doc.label_point(edge))).collect();
+    let edges: Vec<Routed> =
+        doc.edges.iter().map(|edge| (edge.clone(), doc.route(edge), doc.label_point(edge))).collect();
     rsx! {
         svg { class: "dg-thumb", view_box, preserve_aspect_ratio: "xMidYMid meet", "aria-hidden": "true",
             for shape in doc.shapes.iter().cloned() {

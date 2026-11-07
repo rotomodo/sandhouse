@@ -89,8 +89,8 @@ escaped, so nothing else can write the mark.
 Embeds go one deep: what's inside one (a slide's text) renders its links
 as words (`InEmbed`), so an embed can't loop back on itself. They're
 fetched when the page opens and don't follow later changes to what they
-show yet (there are no gateway topics for diagrams, slides or decks; that
-comes with the co-editing engine). PDFs print an embed as a link.
+show yet (diagrams have a gateway topic, `Topic::Diagram`, but embeds
+don't listen on it; slides and decks have none). PDFs print an embed as a link.
 
 ## Where things are
 
@@ -122,6 +122,13 @@ comes with the co-editing engine). PDFs print an embed as a link.
   too many.
 - Slides are written in plain text boxes, not the live editor, so links
   in them come from assistants for now.
+- **A diagram's shapes** can each have a link (`Shape::link`): an
+  `item:` address or a web address, checked by `models::diagram::check_link`.
+  The `diagrams_relink` trigger writes the `item:` ones as `[](…)` lines
+  for `relink_item`, so diagrams show in backlinks; the editor looks
+  them up with `resolve_links` to show and follow them
+  (`diagram/editor/overlays.rs`), and chooses them with
+  `find_link_targets`, as `/link` does.
 
 ## Making a new kind of thing linkable
 
