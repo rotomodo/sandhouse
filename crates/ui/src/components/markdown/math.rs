@@ -2,7 +2,8 @@
 //! which browsers lay out themselves: no script or web font needed, and it
 //! renders the same on the server and in the browser.
 //!
-//! `pulldown-latex` does the LaTeX, but it isn't built for text from
+//! `pulldown-latex` does the LaTeX (after `models::math::prepare`, which
+//! fills in a few commands it lacks), but it isn't built for text from
 //! strangers: some input comes out as raw markup (`\operatorname{<img …>}`
 //! does). So what it writes is rebuilt here from a short list of MathML
 //! elements and attributes (`clean`), with everything else turned into
@@ -15,7 +16,8 @@ use super::escape;
 /// `tex` as MathML, inline or as a block of its own (`display`).
 pub fn to_mathml(tex: &str, display: bool) -> String {
     let storage = Storage::new();
-    let parser = Parser::new(tex, &storage);
+    let prepared = models::math::prepare(tex);
+    let parser = Parser::new(&prepared, &storage);
     let config = RenderConfig {
         display_mode: if display { DisplayMode::Block } else { DisplayMode::Inline },
         ..Default::default()
@@ -179,6 +181,14 @@ mod tests {
         let matrix = to_mathml(r"\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix} \, x", false);
         assert!(matrix.contains(r#"<mtable class="menv-arraylike">"#), "{matrix}");
         assert!(matrix.contains(r#"<mspace width="0.16666667em" />"#), "{matrix}");
+    }
+
+    #[test]
+    fn arg_min_has_its_limits_underneath() {
+        let out = to_mathml(r"\argmin_x f(x)", true);
+        assert!(out.contains("<munder><mi>arg\u{2009}min</mi><mi>x</mi></munder>"), "{out}");
+        let out = to_mathml(r"\operatorname*{arg\,max}_y \mu", true);
+        assert!(out.contains("<munder><mi>arg\u{2009}max</mi><mi>y</mi></munder>") && out.contains("<mi>μ</mi>"), "{out}");
     }
 
     #[test]

@@ -38,7 +38,9 @@ browser ──GET /api/boards/{b}/pages/{p}/pdf──▶ app (backend::routes::p
   so Typst (some 40 MB with its fonts) stays out of the app.
   - `markup`: Markdown to Typst, with the parser and options the pages use
     on screen.
-  - `math`: LaTeX to Typst math, built from `pulldown-latex`'s events.
+  - `math`: LaTeX to Typst math, built from `pulldown-latex`'s events
+    (after `models::math::prepare`, which the pages use too: the commands
+    `pulldown-latex` lacks, like `\argmin`, rewritten into ones it has).
   - `pictures`: fetches `![](https://…)` pictures.
   - `render`: compiles with Typst and writes the PDF.
 
