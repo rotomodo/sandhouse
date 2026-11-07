@@ -1,6 +1,6 @@
 /* The frame around every page (ui::shell): the Discover / Boards switch
-   in the top bar, beside the logo. On phones it stands in for the name
-   beside the logo. */
+   in the top bar, just before Messages. On phones the logo gives up its
+   name to make room for it. */
 
 .side-switch {
   display: inline-flex;
@@ -37,6 +37,5 @@
   :root { --bottom-h: var(--safe-bottom); }
   body { padding-bottom: var(--bottom-h); }
 
-  .brand:has(+ .side-switch) .brand-name { display: none; }
-  .brand:has(+ .side-switch) { margin-right: -6px; }
+  .topbar:has(.side-switch) .brand-name { display: none; }
 }

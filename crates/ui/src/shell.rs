@@ -4,7 +4,7 @@
 //! - Boards opens the board you were last in, or the list of your boards
 //!   (`/boards`) if you aren't on one yet.
 //!
-//! The top bar's `SideSwitch`, beside the logo, is the one button to the
+//! The top bar's `SideSwitch`, just before Messages, is the one button to the
 //! other half: Discover while you're in your boards, Boards everywhere
 //! else. Inside a board, the board's name in its side panel opens the
 //! switcher to your other boards (`pages::board::sidebar`).
@@ -306,8 +306,8 @@ fn Notifications(me: Uuid) -> Element {
     rsx! {}
 }
 
-/// The button to the other half, in the top bar beside the logo
-/// (`components::TopBar`, `BoardBar`; on phones in place of the name):
+/// The button to the other half, in the top bar just before Messages
+/// (`components::TopBar`, `BoardBar`):
 /// Discover while you're in your boards, Boards everywhere else, with a
 /// count of join requests (the board switcher shows them per board).
 #[component]

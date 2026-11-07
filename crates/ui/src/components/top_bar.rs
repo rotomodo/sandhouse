@@ -1,8 +1,9 @@
 //! The sticky bar on top of every page: the brand, Post, Messages, the
 //! inbox, and who's signed in, whose avatar opens a menu of their settings
 //! pages and Log out. Signed out, Sign in and Join free instead. Search is Discover's own (`pages::feed`); friends are
-//! in Messages. Beside the logo, the Discover / Boards switch
-//! (`ui::shell::SideSwitch`); on phones it's in place of the logo's name.
+//! in Messages. Just before Messages, the Discover / Boards switch
+//! (`ui::shell::SideSwitch`); on phones the logo loses its name to make
+//! room for it.
 //!
 //! Inside a board (for its members) it's `BoardBar` instead: no
 //! Post, and the board's own things (who's active, an invite link) in their
@@ -33,9 +34,6 @@ pub fn TopBar() -> Element {
     rsx! {
         header { class: "topbar",
             Brand {}
-            if !simple {
-                SideSwitch {}
-            }
             if simple {
                 SimpleAccount {}
             } else {
@@ -84,7 +82,6 @@ pub fn BoardBar(children: Element) -> Element {
     rsx! {
         header { class: "topbar topbar-board",
             Brand {}
-            SideSwitch {}
             nav { class: "nav-account",
                 div { class: "nav-board", {children} }
                 AccountLinks {}
@@ -105,20 +102,24 @@ fn AccountMenu() -> Element {
     }
 }
 
-/// Messages and your avatar, or Sign in and Join free.
+/// The Discover / Boards switch, then Messages and your avatar, or Sign in
+/// and Join free.
 #[component]
 fn AccountLinks() -> Element {
     // The shell's, loaded during server rendering (the session cookie comes
     // along), so the page arrives already showing the right account state.
-    match use_me() {
-        Some(user) => rsx! {
-            InboxLinks {}
-            UserMenu { user }
-        },
-        None => rsx! {
-            Link { class: "button button-ghost", to: Route::sign_in(), "Sign in" }
-            Link { class: "button button-primary", to: Route::sign_up(), "Join free" }
-        },
+    rsx! {
+        SideSwitch {}
+        match use_me() {
+            Some(user) => rsx! {
+                InboxLinks {}
+                UserMenu { user }
+            },
+            None => rsx! {
+                Link { class: "button button-ghost", to: Route::sign_in(), "Sign in" }
+                Link { class: "button button-primary", to: Route::sign_up(), "Join free" }
+            },
+        }
     }
 }
 
