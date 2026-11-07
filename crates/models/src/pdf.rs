@@ -24,6 +24,40 @@ pub struct PdfRequest {
     /// shows as its text, unlinked.
     #[serde(default)]
     pub item_links: Vec<PdfItemLink>,
+    /// The page's equations as LaTeX itself set them (`backend::equations`),
+    /// to place as they are; `None`, or one not among them, and the service
+    /// sets it itself (`ant_pdf::math`).
+    #[serde(default)]
+    pub equations: Option<SetEquations>,
+}
+
+/// Most a page's set equations may come to (the PDF, before base64).
+pub const MAX_EQUATIONS_PDF: usize = 8 * 1024 * 1024;
+
+/// Equations set by LaTeX: one PDF with a page for each, cut to its size.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SetEquations {
+    /// The PDF, as standard base64.
+    pub pdf: String,
+    pub boxes: Vec<EquationBox>,
+}
+
+/// One equation in `SetEquations`: which it is, its page, and its size in
+/// PDF points (1/72 inch), as TeX measured it (the page is exactly that
+/// box).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EquationBox {
+    /// Its LaTeX, as the page's Markdown has it.
+    pub tex: String,
+    /// On a line of its own (`$$…$$`).
+    pub display: bool,
+    /// 1-based.
+    pub page: u32,
+    pub width: f64,
+    /// Above the baseline.
+    pub height: f64,
+    /// Below it.
+    pub depth: f64,
 }
 
 /// One of a page's links to another thing (`item:<kind>/<id>`).

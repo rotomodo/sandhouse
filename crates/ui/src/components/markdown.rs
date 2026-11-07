@@ -640,12 +640,12 @@ fn is_item_link(event: &Event<'_>) -> bool {
     matches!(event, Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) if ItemRef::parse(dest_url).is_some())
 }
 
-/// Equations as MathML (see `math`), which is markup of our own making, so
-/// after `safe`.
+/// Equations as MathML, with their LaTeX for KaTeX (see `math`), which is
+/// markup of our own making, so after `safe`.
 fn equations(event: Event<'_>) -> Event<'_> {
     match event {
-        Event::InlineMath(tex) => Event::InlineHtml(math::to_mathml(&tex, false).into()),
-        Event::DisplayMath(tex) => Event::InlineHtml(math::to_mathml(&tex, true).into()),
+        Event::InlineMath(tex) => Event::InlineHtml(math::to_html(&tex, false).into()),
+        Event::DisplayMath(tex) => Event::InlineHtml(math::to_html(&tex, true).into()),
         other => other,
     }
 }

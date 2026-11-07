@@ -17,7 +17,7 @@ use std::{
 
 use models::{
     item::ItemRef,
-    pdf::PdfRequest,
+    pdf::{EquationBox, PdfRequest},
     wiki::{self, Piece},
 };
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Parser, Tag, TagEnd};
@@ -30,6 +30,9 @@ use crate::math;
 pub struct Document {
     pub source: String,
     pub pieces: Vec<Range<usize>>,
+    /// The pieces that are equations placed from LaTeX's PDF
+    /// (`PdfRequest::equations`, at `/equations.pdf`), and their pages.
+    pub placed: HashMap<usize, u32>,
 }
 
 /// The `https://` pictures `body` shows, each once, in order.
@@ -61,12 +64,20 @@ pub fn document(request: &PdfRequest, pictures: &HashMap<String, usize>, off: &H
     }
     out.push_str("#v(1.4em)\n\n");
 
+    let set = request
+        .equations
+        .iter()
+        .flat_map(|set| &set.boxes)
+        .map(|set| ((set.display, set.tex.as_str()), set))
+        .collect();
     let mut writer = Writer {
         out,
         request,
         pictures,
         off,
         pieces: Vec::new(),
+        set,
+        placed: HashMap::new(),
         text: String::new(),
         code: None,
         picture: None,
@@ -92,7 +103,7 @@ pub fn document(request: &PdfRequest, pictures: &HashMap<String, usize>, off: &H
         writer.event(event);
     }
     writer.flush();
-    Document { source: writer.out, pieces: writer.pieces }
+    Document { source: writer.out, pieces: writer.pieces, placed: writer.placed }
 }
 
 /// How every page looks: A4, Libertinus for the text, New Computer Modern
@@ -117,6 +128,11 @@ const PREAMBLE: &str = r##"#set page(paper: "a4", margin: (x: 20mm, y: 22mm), nu
   if on { place(center + horizon, text(font: "DejaVu Sans Mono", size: 0.8em, "✓")) })
 "##;
 
+/// The text's size and the width between the margins (A4 less 2 × 20mm),
+/// in points, as `PREAMBLE` sets them.
+const TEXT_SIZE: f64 = 11.0;
+const TEXT_WIDTH: f64 = 481.9;
+
 /// What a link to something no longer visible says, as on screen.
 const NOT_VISIBLE: &str = "No longer visible";
 
@@ -126,6 +142,11 @@ struct Writer<'a> {
     pictures: &'a HashMap<String, usize>,
     off: &'a HashSet<usize>,
     pieces: Vec<Range<usize>>,
+    /// The equations LaTeX set (`PdfRequest::equations`), by whether
+    /// they're on their own and their LaTeX.
+    set: HashMap<(bool, &'a str), &'a EquationBox>,
+    /// Which pieces are placed from `set`, and from which page.
+    placed: HashMap<usize, u32>,
     /// Text not written yet: the parser splits it at brackets, and
     /// `[[links]]` need it whole.
     text: String,
@@ -368,6 +389,14 @@ impl Writer<'_> {
     fn equation(&mut self, tex: &str, display: bool) {
         let piece = self.pieces.len();
         let start = self.out.len();
+        if !self.off.contains(&piece)
+            && let Some(set) = self.set.get(&(display, tex)).copied()
+        {
+            self.place(set);
+            self.placed.insert(piece, set.page);
+            self.pieces.push(start..self.out.len());
+            return;
+        }
         let typst = if self.off.contains(&piece) { None } else { math::to_typst(tex) };
         match (typst, display) {
             (Some(typst), false) => self.write(&format!("${}$", typst.trim())),
@@ -377,6 +406,27 @@ impl Writer<'_> {
             (None, true) => self.write(&format!("#raw(block: true, {});", string(&format!("$${tex}$$")))),
         }
         self.pieces.push(start..self.out.len());
+    }
+
+    /// An equation as LaTeX set it: its page of `/equations.pdf`, at its
+    /// size in ems of the text around it (11pt, as LaTeX set it), so it
+    /// grows with a heading's. One in a line sits on the line by its depth;
+    /// one on its own is centred, and no wider than the page.
+    fn place(&mut self, set: &EquationBox) {
+        let em = |points: f64| format!("{:.4}em", points / TEXT_SIZE);
+        let image = |width: String| {
+            format!(
+                "image(\"/equations.pdf\", page: {}, width: {width}, alt: {})",
+                set.page.max(1),
+                string(&set.tex)
+            )
+        };
+        if set.display {
+            let width = if set.width > TEXT_WIDTH { "100%".to_owned() } else { em(set.width) };
+            self.write(&format!("#align(center, {});", image(width)));
+        } else {
+            self.write(&format!("#box(baseline: {}, {});", em(set.depth), image(em(set.width))));
+        }
     }
 
     /// Where a link goes in the file: web and mail addresses as they are,
@@ -444,6 +494,7 @@ mod tests {
             wiki_links: None,
             site: "https://sandhouse.app".into(),
             item_links: Vec::new(),
+            equations: None,
         }
     }
 
@@ -543,5 +594,37 @@ mod tests {
         let doc = document(&request("$x^2$"), &HashMap::new(), &HashSet::from([0]));
         assert!(doc.source.contains(r#"#raw("$x^2$");"#), "{}", doc.source);
         assert_eq!(doc.pieces.len(), 1);
+    }
+
+    #[test]
+    fn equations_latex_set_are_placed() {
+        let mut req = request("# Big $a$\n\n$a$ and $b$\n\n$$\\argmin_x$$\n\n$$wide$$");
+        let set = |tex: &str, display, page, width| EquationBox {
+            tex: tex.into(),
+            display,
+            page,
+            width,
+            height: 7.0,
+            depth: 2.2,
+        };
+        req.equations = Some(models::pdf::SetEquations {
+            pdf: String::new(),
+            boxes: vec![set("a", false, 1, 5.5), set("\\argmin_x", true, 2, 30.0), set("wide", true, 3, 600.0)],
+        });
+        let doc = document(&req, &HashMap::new(), &HashSet::new());
+        let out = &doc.source;
+        // Both `$a$`s, from the one page; `$b$` isn't there, so it's Typst's.
+        assert_eq!(
+            out.matches(r#"#box(baseline: 0.2000em, image("/equations.pdf", page: 1, width: 0.5000em, alt: "a"));"#).count(),
+            2,
+            "{out}"
+        );
+        assert!(out.contains("$b$"), "{out}");
+        assert!(out.contains(r#"#align(center, image("/equations.pdf", page: 2, width: 2.7273em, alt: "\\argmin_x"));"#), "{out}");
+        assert!(out.contains(r#"#align(center, image("/equations.pdf", page: 3, width: 100%, alt: "wide"));"#), "{out}");
+        assert_eq!(doc.placed, HashMap::from([(0, 1), (1, 1), (3, 2), (4, 3)]));
+        // One turned off shows its LaTeX, as before.
+        let doc = document(&req, &HashMap::new(), &HashSet::from([1]));
+        assert!(!doc.placed.contains_key(&1) && doc.placed.contains_key(&0));
     }
 }

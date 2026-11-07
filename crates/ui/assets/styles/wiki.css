@@ -224,6 +224,10 @@
 .wk-text-button-on, .wk-text-button-on:hover { background: var(--accent-soft); color: var(--accent); }
 
 .wk-body { min-height: 160px; }
+/* A page's text: 16px, as the wiki reader and the blog have it, a size
+   up from the rest of the app's Markdown. */
+.wk-body .le { --le-size: 1rem; }
+.wk-body .markdown { font-size: 1rem; }
 
 
 .wk-children { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); }

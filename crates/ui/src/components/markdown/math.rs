@@ -2,20 +2,36 @@
 //! which browsers lay out themselves: no script or web font needed, and it
 //! renders the same on the server and in the browser.
 //!
-//! `pulldown-latex` does the LaTeX, but it isn't built for text from
+//! `pulldown-latex` does the LaTeX (after `models::math::prepare`, which
+//! fills in a few commands it lacks), but it isn't built for text from
 //! strangers: some input comes out as raw markup (`\operatorname{<img …>}`
 //! does). So what it writes is rebuilt here from a short list of MathML
 //! elements and attributes (`clean`), with everything else turned into
 //! text. An equation that doesn't parse shows as its LaTeX, marked.
+//!
+//! That's what the server sends and what shows first. In the browser,
+//! KaTeX then sets each equation again from its LaTeX (`to_html` keeps it
+//! beside the MathML; `crates/ui/js/src/markdown/math.js`), as Notion
+//! does: its layout is tighter than the browsers' MathML, and it knows
+//! more LaTeX. Where KaTeX can't read one either, the MathML stays.
 
 use pulldown_latex::{Parser, RenderConfig, Storage, config::DisplayMode, mathml::push_mathml};
 
 use super::escape;
 
+/// `tex` for a page: its MathML (`to_mathml`), in a `span.md-math` that
+/// carries the LaTeX for KaTeX to set again in the browser (`md-math-block`
+/// for one on its own).
+pub fn to_html(tex: &str, display: bool) -> String {
+    let class = if display { "md-math md-math-block" } else { "md-math" };
+    format!(r#"<span class="{class}" data-tex="{}">{}</span>"#, escape(tex), to_mathml(tex, display))
+}
+
 /// `tex` as MathML, inline or as a block of its own (`display`).
 pub fn to_mathml(tex: &str, display: bool) -> String {
     let storage = Storage::new();
-    let parser = Parser::new(tex, &storage);
+    let prepared = models::math::prepare(tex);
+    let parser = Parser::new(&prepared, &storage);
     let config = RenderConfig {
         display_mode: if display { DisplayMode::Block } else { DisplayMode::Inline },
         ..Default::default()
@@ -179,6 +195,27 @@ mod tests {
         let matrix = to_mathml(r"\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix} \, x", false);
         assert!(matrix.contains(r#"<mtable class="menv-arraylike">"#), "{matrix}");
         assert!(matrix.contains(r#"<mspace width="0.16666667em" />"#), "{matrix}");
+    }
+
+    #[test]
+    fn arg_min_has_its_limits_underneath() {
+        let out = to_mathml(r"\argmin_x f(x)", true);
+        assert!(out.contains("<munder><mi>arg\u{2009}min</mi><mi>x</mi></munder>"), "{out}");
+        let out = to_mathml(r"\operatorname*{arg\,max}_y \mu", true);
+        assert!(out.contains("<munder><mi>arg\u{2009}max</mi><mi>y</mi></munder>") && out.contains("<mi>μ</mi>"), "{out}");
+    }
+
+    #[test]
+    fn pages_keep_the_latex_for_katex() {
+        let out = to_html(r#"a < b \text{"q"}"#, false);
+        assert!(
+            out.starts_with(r#"<span class="md-math" data-tex="a &lt; b \text{&quot;q&quot;}"><math display="inline">"#),
+            "{out}"
+        );
+        assert!(out.ends_with("</math></span>"), "{out}");
+        assert!(to_html("x", true).starts_with(r#"<span class="md-math md-math-block" data-tex="x"><math display="block">"#));
+        // One that doesn't parse here still goes, for KaTeX to try.
+        assert!(to_html(r"\frac{a}{", false).contains(r#"data-tex="\frac{a}{"><code class="math-error""#));
     }
 
     #[test]

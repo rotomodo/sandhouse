@@ -20,6 +20,7 @@ pub mod health;
 pub mod history;
 pub mod inbox;
 pub mod matching;
+pub mod math;
 pub mod item;
 pub mod latex;
 pub mod meeting;

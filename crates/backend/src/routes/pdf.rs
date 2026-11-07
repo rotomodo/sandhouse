@@ -115,8 +115,17 @@ async fn pdf(
     item_links: Vec<PdfItemLink>,
 ) -> Result<Response, ApiError> {
     let title = page.display_title().to_owned();
-    let request =
-        PdfRequest { title: title.clone(), byline, body: page.body.clone(), wiki_links, site: state.url(""), item_links };
+    // Set by LaTeX where it can; the service sets the rest.
+    let equations = crate::equations::set(state, page.id, &page.body).await;
+    let request = PdfRequest {
+        title: title.clone(),
+        byline,
+        body: page.body.clone(),
+        wiki_links,
+        site: state.url(""),
+        item_links,
+        equations,
+    };
     let pdf = state.pdf.render(&request).await.map_err(|err| match err {
         PdfError::NotSetUp => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "PDF export isn't set up on this server"),
         PdfError::Failed(err) => {

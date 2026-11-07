@@ -13,6 +13,7 @@ pub mod citations;
 pub mod db;
 pub mod discovery;
 pub mod embed;
+pub mod equations;
 pub mod error;
 pub mod files;
 pub mod gateway;

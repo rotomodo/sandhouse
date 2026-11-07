@@ -1,7 +1,7 @@
 //! Equations (`$…$`, `$$…$$` in a page) as Typst math.
 //!
 //! The LaTeX is read by `pulldown-latex`, the parser the pages use on
-//! screen, and every piece of Typst is written here from its events: ASCII
+//! screen (after `models::math::prepare`, as there), and every piece of Typst is written here from its events: ASCII
 //! symbols escaped (`\(`, `\/`), letters one at a time, words as quoted
 //! strings, structure through a fixed set of math functions (`frac`,
 //! `attach`, `lr`, …). So nothing in an equation can turn into Typst code,
@@ -32,7 +32,8 @@ pub fn to_typst(tex: &str) -> Option<String> {
         return None;
     }
     let storage = Storage::new();
-    let events: Vec<Event<'_>> = Parser::new(tex, &storage).collect::<Result<_, _>>().ok()?;
+    let prepared = models::math::prepare(tex);
+    let events: Vec<Event<'_>> = Parser::new(&prepared, &storage).collect::<Result<_, _>>().ok()?;
     let mut convert = Convert { events, at: 0, depth: 0 };
     let out = convert.sequence()?;
     // Everything was used, and nothing was left dangling.
@@ -441,6 +442,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn arg_min_has_its_limits_underneath() {
+        let out = to_typst(r"\argmin_x f(x)").unwrap();
+        assert!(out.contains("op(\"arg\u{2009}min\", limits: #true)"), "{out}");
+        assert!(to_typst(r"\operatorname*{arg\,max}_y \mu").is_some_and(|out| out.contains("arg\u{2009}max") && out.contains('μ')));
     }
 
     #[test]

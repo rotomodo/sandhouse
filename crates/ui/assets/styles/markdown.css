@@ -62,9 +62,15 @@
 .markdown .md-check { width: 16px; height: 16px; margin: 0; vertical-align: -3px; accent-color: var(--accent); }
 .markdown-empty { color: var(--placeholder); }
 
-/* Equations (components::markdown::math): MathML, laid out by the browser.
-   The table rules follow pulldown-latex's styles.css (MIT). */
-.markdown math { font-family: "Latin Modern Math", "STIX Two Math", "Cambria Math", math; font-size: 1.1em; }
+/* Equations (components::markdown::math), as KaTeX sets them in the
+   browser (js/src/markdown/math.js, which brings KaTeX's own CSS). */
+.markdown .katex-display { margin: 12px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+.le-code .cm-md-render .katex-display { margin: 0; }
+/* And as MathML, laid out by the browser: what shows until KaTeX has
+   them, and where it can't read one. The table rules follow
+   pulldown-latex's styles.css (MIT). 1.2em: Latin Modern is small for its
+   size beside Inter (KaTeX sets its fonts 1.21em up for the same reason). */
+.markdown math { font-family: "Latin Modern Math", "STIX Two Math", "Cambria Math", math; font-size: 1.2em; }
 .markdown math[display="block"] { margin: 12px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
 .markdown mtext { font-family: inherit; }
 .markdown mtd { padding-left: 0; padding-right: 0; }

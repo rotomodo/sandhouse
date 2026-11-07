@@ -542,7 +542,8 @@ pub mod public_paths {
     }
 }
 
-/// Latin Modern Math (GUST Font License), as pulldown-latex suggests.
+/// Latin Modern Math (GUST Font License), as pulldown-latex suggests: for
+/// equations' MathML, until KaTeX (with fonts of its own) has set them.
 const MATH_FONT: Asset = asset!("/assets/fonts/latinmodern-math.woff2");
 
 #[component]
