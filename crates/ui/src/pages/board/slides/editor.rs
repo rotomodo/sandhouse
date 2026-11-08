@@ -12,18 +12,19 @@ use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
 
 use super::{present::enter_fullscreen, view::SlideView};
-use models::{
-    post::POST_IMAGE_MAX_BYTES,
-    slides::{MAX_SLIDE_TITLE, MAX_TEXT, Presentation, Saved, Slide, SlideDoc, SlideLayout, SlideTheme},
-};
 use crate::{
     Route,
+    cache::{Key as CacheKey, use_cache},
     components::{
         Dropdown, DropdownAction, DropdownLabel, DropdownSeparator,
         icon::{self, Icon},
+        take_picked_files,
     },
-    cache::{Key as CacheKey, use_cache},
     error_text, sleep,
+};
+use models::{
+    post::POST_IMAGE_MAX_BYTES,
+    slides::{MAX_SLIDE_TITLE, MAX_TEXT, Presentation, Saved, Slide, SlideDoc, SlideLayout, SlideTheme},
 };
 
 /// How long after a change it's saved, and how often the editor looks
@@ -71,7 +72,10 @@ impl Ed {
         let (mut doc, mut selected) = (self.doc, self.selected);
         let slide = Slide::new(layout);
         let id = slide.id;
-        let at = self.current().and_then(|current| doc.peek().index_of(current.id)).map_or(doc.peek().slides.len(), |i| i + 1);
+        let at = self
+            .current()
+            .and_then(|current| doc.peek().index_of(current.id))
+            .map_or(doc.peek().slides.len(), |i| i + 1);
         doc.with_mut(|doc| doc.slides.insert(at, slide));
         selected.set(Some(id));
     }
@@ -116,7 +120,13 @@ impl Ed {
 /// the cache, so it looks for newer slides straight away, not a few ticks
 /// in.
 #[component]
-pub(super) fn SlidesEditor(board: Uuid, presentation: Presentation, can_edit: bool, stale: bool, status_out: Signal<String>) -> Element {
+pub(super) fn SlidesEditor(
+    board: Uuid,
+    presentation: Presentation,
+    can_edit: bool,
+    stale: bool,
+    status_out: Signal<String>,
+) -> Element {
     let id = presentation.id;
     let doc = use_signal(|| presentation.doc.clone());
     let selected = use_signal(|| presentation.doc.slides.first().map(|slide| slide.id));
@@ -186,7 +196,9 @@ pub(super) fn SlidesEditor(board: Uuid, presentation: Presentation, can_edit: bo
         let mine = doc.peek().clone();
         if can_edit && mine != base && mine.validate().is_ok() {
             spawn_forever(async move {
-                if let Ok(Saved::Saved { version }) = api::slides::save_presentation(board, id, version, mine.clone()).await {
+                if let Ok(Saved::Saved { version }) =
+                    api::slides::save_presentation(board, id, version, mine.clone()).await
+                {
                     cache.update::<Presentation>(&CacheKey::Presentation(id), |kept| {
                         kept.version = version;
                         kept.doc = mine;
@@ -295,7 +307,13 @@ fn set_status(mut status: Signal<Status>, next: Status) {
 
 /// Takes in a newer version someone else saved, keeping what's not yet
 /// saved here on top.
-fn take_in(mut doc: Signal<SlideDoc>, mut saved: Signal<(i32, SlideDoc)>, status: Signal<Status>, version: i32, theirs: SlideDoc) {
+fn take_in(
+    mut doc: Signal<SlideDoc>,
+    mut saved: Signal<(i32, SlideDoc)>,
+    status: Signal<Status>,
+    version: i32,
+    theirs: SlideDoc,
+) {
     let (_, base) = saved.peek().clone();
     let mine = doc.peek().clone();
     let merged = SlideDoc::merge(&base, &mine, &theirs);
@@ -517,9 +535,11 @@ fn SlidePanel(ed: Ed, board: Uuid, presentation: Uuid, slide: Slide) -> Element 
                             accept: "image/png,image/jpeg,image/webp,image/gif",
                             disabled: uploading(),
                             onchange: move |event| {
-                                if let Some(file) = event.files().into_iter().next() {
-                                    add_picture(file);
-                                }
+                                take_picked_files(&event, move |files| {
+                                    if let Some(file) = files.into_iter().next() {
+                                        add_picture(file);
+                                    }
+                                });
                             },
                         }
                     }

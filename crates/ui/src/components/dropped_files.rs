@@ -1,6 +1,7 @@
-//! Files dropped on the page from outside it (the file manager, the
-//! desktop), for the places that take them: the chat composer, a study
-//! card's side.
+//! Files from outside the page: dropped on it from the file manager or
+//! the desktop (`take_dropped_files`: the chat composer, a study card's
+//! side), or picked in a file input (`take_picked_files`: everywhere one
+//! is).
 
 use dioxus::html::{FileData, HasFileData};
 use dioxus::prelude::*;
@@ -28,4 +29,24 @@ pub fn take_dropped_files(event: &DragEvent, mut take: impl FnMut(Vec<FileData>)
         event.prevent_default();
         take(files);
     }
+}
+
+/// Hands the files picked in a file input (its `onchange`'s `event`) to
+/// `take`.
+///
+/// The iOS app reads them from the page, after the event
+/// (`native::page_files::picked`): Dioxus only knows their names there.
+pub fn take_picked_files(event: &FormEvent, take: impl FnOnce(Vec<FileData>) + 'static) {
+    #[cfg(target_os = "ios")]
+    {
+        let _ = event;
+        spawn(async move {
+            let files = crate::native::page_files::picked().await;
+            if !files.is_empty() {
+                take(files);
+            }
+        });
+    }
+    #[cfg(not(target_os = "ios"))]
+    take(event.files());
 }

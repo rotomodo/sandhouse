@@ -28,11 +28,10 @@ use super::refs::RefsDialog;
 use crate::{
     Route,
     components::{
-        TitleField,
-        ConfirmAction, Dropdown, DropdownAction, DropdownSeparator, ErrorLine, LoadError, Loading, TrashedBanner, ago,
-        download,
+        ConfirmAction, Dropdown, DropdownAction, DropdownSeparator, ErrorLine, LoadError, Loading, TitleField,
+        TrashedBanner, ago, download,
         icon::{self, Icon},
-        use_mutation,
+        take_picked_files, use_mutation,
     },
     error_text,
     gateway::use_topic,
@@ -778,23 +777,28 @@ fn FileTree(work: Work, doc: LatexDoc, can_edit: bool) -> Element {
     };
 
     let upload = move |event: FormEvent| {
-        let files = event.files();
-        for file in files {
-            if file.size() > MAX_UPLOAD as u64 {
-                action.fail(format!("{} is too big: files can be up to {} MB", file.name(), MAX_UPLOAD / 1024 / 1024));
-                continue;
-            }
-            let name = file.name();
-            uploading += 1;
-            spawn(async move {
-                let result = api::latex::upload_latex_file(board, doc_id, name.clone(), file.into()).await;
-                uploading -= 1;
-                match result {
-                    Ok(_) => work.fetch().await,
-                    Err(err) => action.fail(format!("Couldn't upload {name}: {}", error_text(&err))),
+        take_picked_files(&event, move |files| {
+            for file in files {
+                if file.size() > MAX_UPLOAD as u64 {
+                    action.fail(format!(
+                        "{} is too big: files can be up to {} MB",
+                        file.name(),
+                        MAX_UPLOAD / 1024 / 1024
+                    ));
+                    continue;
                 }
-            });
-        }
+                let name = file.name();
+                uploading += 1;
+                spawn(async move {
+                    let result = api::latex::upload_latex_file(board, doc_id, name.clone(), file.into()).await;
+                    uploading -= 1;
+                    match result {
+                        Ok(_) => work.fetch().await,
+                        Err(err) => action.fail(format!("Couldn't upload {name}: {}", error_text(&err))),
+                    }
+                });
+            }
+        })
     };
 
     rsx! {

@@ -56,7 +56,7 @@ pub use dropdown::{
     Dropdown, DropdownAction, DropdownField, DropdownItem, DropdownLabel, DropdownLink, DropdownNewTab, DropdownSeparator,
     open_menu,
 };
-pub use dropped_files::take_dropped_files;
+pub use dropped_files::{take_dropped_files, take_picked_files};
 pub use emoji_icon::{EmojiPicker, PageIcon, capitalized};
 pub use footer::Footer;
 pub use form::{ErrorLine, FormStatus, Mutation, StatusLine, SubmitButton, use_mutation};

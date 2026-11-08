@@ -6,18 +6,19 @@
 use dioxus::prelude::*;
 
 use super::{Notice, capitalized, use_settings};
-use models::{
-    board::{BoardBackground, BoardImageKind, BoardLook, BoardTheme, TILE_COLORS, tile_color},
-    post::POST_IMAGE_MAX_BYTES,
-};
 use crate::{
     components::{
         BoardTile, Mutation,
         icon::{self, Icon},
+        take_picked_files,
     },
     error_text,
     pages::board::use_board,
     shell::use_my_boards,
+};
+use models::{
+    board::{BoardBackground, BoardImageKind, BoardLook, BoardTheme, TILE_COLORS, tile_color},
+    post::POST_IMAGE_MAX_BYTES,
 };
 
 #[component]
@@ -210,22 +211,24 @@ fn ImageUpload(kind: BoardImageKind, look: Signal<BoardLook>, error: Signal<Opti
     };
 
     let pick = move |event: FormEvent| {
-        let Some(file) = event.files().into_iter().next() else {
-            return;
-        };
-        if file.size() > POST_IMAGE_MAX_BYTES as u64 {
-            upload.fail(format!("That file is too big; pictures can be up to {max_mb} MB."));
-            picks += 1;
-            return;
-        }
-        upload.clear();
-        let mut apply = apply;
-        let call = async move {
-            let result = api::boards::upload_board_image(board, kind.slug().to_owned(), file.into()).await;
-            picks += 1;
-            result
-        };
-        upload.run_with(call, move |url| apply(Some(url)), failed);
+        take_picked_files(&event, move |files| {
+            let Some(file) = files.into_iter().next() else {
+                return;
+            };
+            if file.size() > POST_IMAGE_MAX_BYTES as u64 {
+                upload.fail(format!("That file is too big; pictures can be up to {max_mb} MB."));
+                picks += 1;
+                return;
+            }
+            upload.clear();
+            let mut apply = apply;
+            let call = async move {
+                let result = api::boards::upload_board_image(board, kind.slug().to_owned(), file.into()).await;
+                picks += 1;
+                result
+            };
+            upload.run_with(call, move |url| apply(Some(url)), failed);
+        })
     };
     let remove = move |_| {
         upload.clear();

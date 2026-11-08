@@ -41,6 +41,7 @@ use crate::{
         item_links::LinkSource,
         markdown::{ItemLinks, Markdown, WikiMarkdown, to_html, use_item_links},
         pictures::{PictureTarget, picture_markdown},
+        take_picked_files,
     },
     sleep,
 };
@@ -306,9 +307,9 @@ pub(super) fn CodeEditor(
                                     .get(index)
                                     .map(|c| menus::command_edit(&place, c)),
                                 Kind::Emoji if place.query().ends_with(':') => menus::shortcode_edit(&place),
-                                Kind::Emoji => {
-                                    emoji::find(place.query(), emoji::MENU_LIMIT).get(index).map(|found| menus::emoji_edit(&place, found))
-                                }
+                                Kind::Emoji => emoji::find(place.query(), emoji::MENU_LIMIT)
+                                    .get(index)
+                                    .map(|found| menus::emoji_edit(&place, found)),
                                 Kind::Format => {
                                     menus::formats(place.cell).get(index).map(|f| menus::format_edit_at(&place, *f))
                                 }
@@ -458,9 +459,11 @@ pub(super) fn CodeEditor(
                     hidden: true,
                     tabindex: "-1",
                     onchange: move |event: FormEvent| {
-                        if let Some(file) = event.files().into_iter().next() {
-                            add_picture(file);
-                        }
+                        take_picked_files(&event, move |files| {
+                            if let Some(file) = files.into_iter().next() {
+                                add_picture(file);
+                            }
+                        });
                     },
                 }
             }

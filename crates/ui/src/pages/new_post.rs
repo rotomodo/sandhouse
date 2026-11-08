@@ -15,16 +15,16 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::{
-    board::MyBoards,
-    post::{POST_IMAGE_MAX_BYTES, PostInput, PostKind},
-};
 use crate::{
     Route,
-    components::{ErrorLine, RequireSignIn, TagField, finish_tag_draft, use_mutation},
+    components::{ErrorLine, RequireSignIn, TagField, finish_tag_draft, take_picked_files, use_mutation},
     error_text,
     pages::use_feed_memory,
     shell::{use_me, use_my_boards},
+};
+use models::{
+    board::MyBoards,
+    post::{POST_IMAGE_MAX_BYTES, PostInput, PostKind},
 };
 
 #[component]
@@ -90,13 +90,7 @@ fn Composer(start: Option<Uuid>, looking: Vec<String>) -> Element {
             post.fail("pick what kind of post this is");
             return;
         };
-        let mut input = PostInput {
-            kind,
-            title: title(),
-            body: body(),
-            looking_for: tags(),
-            image_url: image_url(),
-        };
+        let mut input = PostInput { kind, title: title(), body: body(), looking_for: tags(), image_url: image_url() };
         // Same checks as the server, to answer without a round trip.
         input.normalize();
         if let Err(err) = input.validate() {
@@ -232,11 +226,7 @@ fn postable_boards(mine: Option<&MyBoards>) -> Vec<(Uuid, String)> {
     let Some(mine) = mine else {
         return Vec::new();
     };
-    mine.boards
-        .iter()
-        .filter(|board| board.can_post)
-        .map(|board| (board.id, board.name.clone()))
-        .collect()
+    mine.boards.iter().filter(|board| board.can_post).map(|board| (board.id, board.name.clone())).collect()
 }
 
 /// Pick a picture and it uploads straight away; then shows the preview and
@@ -252,24 +242,26 @@ fn ImageField(image_url: Signal<Option<String>>, uploading: Signal<bool>, enable
     let max_mb = POST_IMAGE_MAX_BYTES / (1024 * 1024);
 
     let pick = move |evt: FormEvent| {
-        let Some(file) = evt.files().into_iter().next() else {
-            return;
-        };
-        if file.size() > POST_IMAGE_MAX_BYTES as u64 {
-            error.set(Some(format!("that file is too big; pictures can be up to {max_mb} MB")));
-            picks += 1;
-            return;
-        }
-        error.set(None);
-        uploading.set(true);
-        spawn(async move {
-            match api::posts::upload_post_image(file.into()).await {
-                Ok(url) => image_url.set(Some(url)),
-                Err(err) => error.set(Some(error_text(&err))),
+        take_picked_files(&evt, move |files| {
+            let Some(file) = files.into_iter().next() else {
+                return;
+            };
+            if file.size() > POST_IMAGE_MAX_BYTES as u64 {
+                error.set(Some(format!("that file is too big; pictures can be up to {max_mb} MB")));
+                picks += 1;
+                return;
             }
-            uploading.set(false);
-            picks += 1;
-        });
+            error.set(None);
+            uploading.set(true);
+            spawn(async move {
+                match api::posts::upload_post_image(file.into()).await {
+                    Ok(url) => image_url.set(Some(url)),
+                    Err(err) => error.set(Some(error_text(&err))),
+                }
+                uploading.set(false);
+                picks += 1;
+            });
+        })
     };
 
     rsx! {

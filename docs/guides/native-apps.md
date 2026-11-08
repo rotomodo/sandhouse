@@ -474,6 +474,16 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   tree, spaces), so it's off there, and Dioxus can't see dropped files:
   the page reads them instead. A place that takes dropped files uses
   `components::take_dropped_files`, never `event.files()` alone.
+- **Files picked in a file input.** Dioxus stops every tap on a file
+  input and shows a file dialog from Rust (rfd), which it has on the Mac,
+  Windows and Linux only: on iOS nothing opened. There the page lets the
+  tap through, so WKWebView's own picker opens (photos, the camera,
+  Files), and the files are read in the page, as Dioxus knows only their
+  names (`page_files`). An input's `onchange` uses
+  `components::take_picked_files`, never `event.files()` alone; a plain
+  form (`use_form_submit`) swaps them in itself. Open the picker with the
+  tap itself (a `label` around or for the input), not a script's
+  `click()`, which iOS ignores once it's out of the tap.
 - **One copy at a time** (Windows and Linux, `instance`): the first copy
   listens on a local socket (`$XDG_RUNTIME_DIR/sandhouse-<server>.sock`)
   or named pipe (`\\.\pipe\app.sandhouse.<user>.<server>`); a second

@@ -247,6 +247,7 @@
 .ch-send:focus-visible { outline: 2px solid var(--accent); }
 .ch-send:disabled { color: var(--placeholder); cursor: default; }
 .ch-attach {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
@@ -259,9 +260,11 @@
   color: var(--muted);
   cursor: pointer;
 }
-.ch-attach:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
-.ch-attach:focus-visible { outline: 2px solid var(--accent); }
-.ch-attach:disabled { color: var(--placeholder); cursor: default; }
+/* A label around the (hidden) file input, which keeps the focus and the
+   disabled state. */
+.ch-attach:hover:not(:has(:disabled)) { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+.ch-attach:has(:focus-visible) { outline: 2px solid var(--accent); }
+.ch-attach:has(:disabled) { color: var(--placeholder); cursor: default; }
 
 /* Files attached to the message being written, above the box. */
 .ch-attached { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; }

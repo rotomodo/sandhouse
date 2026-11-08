@@ -14,21 +14,21 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{super::use_board, capitalized};
-use models::{
-    diagram::DiagramDoc,
-    post::POST_IMAGE_MAX_BYTES,
-    study::{Card, CardInput, MAX_BACK, MAX_FRONT},
-};
 use crate::{
     components::{
         ErrorLine, Markdown,
         editor::LiveEditor,
         icon::{self, Icon},
         pictures::{PictureTarget, use_pictures},
-        take_dropped_files, use_mutation,
+        take_dropped_files, take_picked_files, use_mutation,
     },
     error_text, keyed,
     pages::board::diagram::{DiagramCanvas, DiagramState, DiagramThumb, use_diagram_state},
+};
+use models::{
+    diagram::DiagramDoc,
+    post::POST_IMAGE_MAX_BYTES,
+    study::{Card, CardInput, MAX_BACK, MAX_FRONT},
 };
 
 /// One side of a card: its Markdown, then its drawing.
@@ -126,7 +126,12 @@ fn use_draft(text: &str, diagram: Option<DiagramDoc>) -> Draft {
 /// each. `on_saved` hears the card as saved; for a new card the popup
 /// then empties for the next, unless it was "Save".
 #[component]
-pub(super) fn CardDialog(deck: Uuid, card: Option<Card>, on_saved: EventHandler<Card>, on_close: EventHandler<()>) -> Element {
+pub(super) fn CardDialog(
+    deck: Uuid,
+    card: Option<Card>,
+    on_saved: EventHandler<Card>,
+    on_close: EventHandler<()>,
+) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     // Where `/image` keeps its pictures, like the Picture button.
@@ -176,7 +181,9 @@ pub(super) fn CardDialog(deck: Uuid, card: Option<Card>, on_saved: EventHandler<
         let editing = editing_for_save.peek().clone();
         let call = async move {
             match &editing {
-                Some(old) => api::study::update_card(board, old.id, card).await.map(|saved| saved.into_card(old.id, old.progress)),
+                Some(old) => api::study::update_card(board, old.id, card)
+                    .await
+                    .map(|saved| saved.into_card(old.id, old.progress)),
                 None => api::study::add_card(board, deck, card).await,
             }
         };
@@ -277,9 +284,11 @@ pub(super) fn CardDialog(deck: Uuid, card: Option<Card>, on_saved: EventHandler<
                                 accept: "image/png,image/jpeg,image/webp,image/gif",
                                 disabled: uploading(),
                                 onchange: move |event| {
-                                    if let Some(file) = event.files().into_iter().next() {
-                                        add_picture(file);
-                                    }
+                                    take_picked_files(&event, move |files| {
+                                        if let Some(file) = files.into_iter().next() {
+                                            add_picture(file);
+                                        }
+                                    });
                                 },
                             }
                         }

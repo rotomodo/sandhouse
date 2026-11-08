@@ -48,6 +48,8 @@
 //!   its own; the app's top bar moves it, and its corner has the buttons.
 //! - **One copy at a time** (`instance`, Windows and Linux): launching it
 //!   again brings the open window forward.
+//! - **File inputs on iOS** (`page_files`): the system's picker, which
+//!   Dioxus doesn't open there.
 //! - **Notifications** (`notify`): outside the window, with a count (or a
 //!   dot) on the app's icon, and on the desktop a bounce or flash for the
 //!   window's attention.
@@ -83,6 +85,7 @@ pub mod haptics;
 #[cfg(target_os = "ios")]
 mod web_auth;
 mod gate;
+pub mod page_files;
 #[cfg(feature = "desktop")]
 pub mod instance;
 pub mod notify;
@@ -167,7 +170,13 @@ pub fn use_form_submit(action: &'static str, sending: Mutation) -> impl FnMut(Fo
     move |evt: FormEvent| {
         evt.prevent_default();
         let fields = evt.values();
-        sending.run(post_and_follow(action, fields, epoch), |()| {});
+        let post = async move {
+            // Dioxus knows only the files' names there.
+            #[cfg(target_os = "ios")]
+            let fields = page_files::with_picked(fields).await;
+            post_and_follow(action, fields, epoch).await
+        };
+        sending.run(post, |()| {});
     }
 }
 

@@ -612,6 +612,9 @@ fn Session() -> Element {
             }
             native::webview::use_desktop_page();
         }
+        // File inputs open the system's picker (`native::page_files`).
+        #[cfg(target_os = "ios")]
+        native::page_files::use_ios_file_inputs();
         let epoch = native::use_session_epoch_provider();
         let app = keyed(rsx! { Themed { key: "{epoch}", Router::<Route> {} } });
         rsx! {

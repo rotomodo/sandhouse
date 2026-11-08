@@ -22,7 +22,7 @@ use crate::{
     components::{
         ErrorLine, Mutation, capitalized,
         icon::{self, Icon},
-        take_dropped_files,
+        take_dropped_files, take_picked_files,
     },
     error_text,
 };
@@ -39,9 +39,6 @@ if (el && !CSS.supports('field-sizing', 'content')) {
 /// Focuses the element whose id is sent, once it's drawn.
 const FOCUS: &str = "const id = await dioxus.recv();
 requestAnimationFrame(() => document.getElementById(id)?.focus());";
-
-/// Opens the file picker whose id is sent.
-const PICK_FILES: &str = "document.getElementById(await dioxus.recv())?.click();";
 
 /// Empties the file picker whose id is sent, so picking the same file again
 /// still counts.
@@ -114,7 +111,7 @@ pub(super) fn Composer(
     let composing = Mutation { busy: sending, error };
 
     // Each file goes up as it's attached; sending waits for them.
-    let mut attach = move |files: Vec<FileData>| {
+    let attach = move |files: Vec<FileData>| {
         for file in files {
             let name = file.name();
             let key = *next_key.peek();
@@ -244,33 +241,28 @@ pub(super) fn Composer(
                 }
             }
             div { class: "ch-box",
+                // The input itself takes the tap (a label around it), as
+                // the iOS app's picker opens only for one: not for a
+                // script's `click()` after it.
                 if can_act {
-                button {
-                    class: "ch-attach",
-                    r#type: "button",
-                    title: "Attach files",
-                    "aria-label": "Attach files",
-                    disabled: sending() || !hydrated(),
-                    onclick: {
-                        let file_input = file_input.clone();
-                        move |_| eval_with(PICK_FILES, &file_input)
-                    },
-                    Icon { paths: icon::PAPERCLIP, size: 18 }
-                }
-                input {
-                    id: "{file_input}",
-                    r#type: "file",
-                    multiple: true,
-                    hidden: true,
-                    tabindex: "-1",
-                    onchange: {
-                        let file_input = file_input.clone();
-                        move |evt: FormEvent| {
-                            attach(evt.files());
-                            eval_with(CLEAR_FILES, &file_input);
+                    label { class: "ch-attach", title: "Attach files",
+                        Icon { paths: icon::PAPERCLIP, size: 18 }
+                        input {
+                            id: "{file_input}",
+                            class: "visually-hidden",
+                            r#type: "file",
+                            multiple: true,
+                            "aria-label": "Attach files",
+                            disabled: sending() || !hydrated(),
+                            onchange: {
+                                let file_input = file_input.clone();
+                                move |evt: FormEvent| {
+                                    take_picked_files(&evt, attach);
+                                    eval_with(CLEAR_FILES, &file_input);
+                                }
+                            },
                         }
-                    },
-                }
+                    }
                 }
                 textarea {
                     id: input,

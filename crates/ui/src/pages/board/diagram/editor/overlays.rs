@@ -10,7 +10,10 @@ use serde::Deserialize;
 
 use super::{Ed, Overlay, Presence, ed::FLOWS, focus_canvas, keys::SHORTCUTS, panels::ShapeButton};
 use crate::{
-    components::icon::{self, Icon},
+    components::{
+        icon::{self, Icon},
+        take_picked_files,
+    },
     error_text, item_route,
     pages::board::diagram::icons,
 };
@@ -175,25 +178,30 @@ pub(super) fn HelpSheet(ed: Ed) -> Element {
 pub(super) fn ShapesFlyout(ed: Ed) -> Element {
     let mut uploading = use_signal(|| false);
     let upload = move |event: FormEvent| {
-        let (Some(home), Some(file)) = (ed.home, event.files().into_iter().next()) else {
-            return;
-        };
-        if file.size() > models::post::POST_IMAGE_MAX_BYTES as u64 {
-            let mb = models::post::POST_IMAGE_MAX_BYTES / (1024 * 1024);
-            return ed.say(format!("That file is too big; pictures can be up to {mb} MB"));
-        }
-        uploading.set(true);
-        spawn(async move {
-            match api::images::upload_diagram_image(home.board, home.diagram, file.into()).await {
-                Ok(src) => {
-                    ed.insert_shape(Shape { src: Some(src), ..Shape::new(ShapeKind::Image, 0.0, 0.0, 1.0, 1.0) }, None);
-                    ed.open(None);
-                    focus_canvas(ed.uid);
-                }
-                Err(err) => ed.say(format!("Couldn't add the picture: {}", error_text(&err))),
+        take_picked_files(&event, move |files| {
+            let (Some(home), Some(file)) = (ed.home, files.into_iter().next()) else {
+                return;
+            };
+            if file.size() > models::post::POST_IMAGE_MAX_BYTES as u64 {
+                let mb = models::post::POST_IMAGE_MAX_BYTES / (1024 * 1024);
+                return ed.say(format!("That file is too big; pictures can be up to {mb} MB"));
             }
-            uploading.set(false);
-        });
+            uploading.set(true);
+            spawn(async move {
+                match api::images::upload_diagram_image(home.board, home.diagram, file.into()).await {
+                    Ok(src) => {
+                        ed.insert_shape(
+                            Shape { src: Some(src), ..Shape::new(ShapeKind::Image, 0.0, 0.0, 1.0, 1.0) },
+                            None,
+                        );
+                        ed.open(None);
+                        focus_canvas(ed.uid);
+                    }
+                    Err(err) => ed.say(format!("Couldn't add the picture: {}", error_text(&err))),
+                }
+                uploading.set(false);
+            });
+        })
     };
     rsx! {
         div { class: "dg-flyout", role: "dialog", "aria-label": "More shapes", onpointerdown: move |event| event.stop_propagation(),
@@ -322,35 +330,38 @@ pub(super) fn ImportDialog(ed: Ed) -> Element {
         Err(err) => error.set(Some(crate::components::download::sentence(&err))),
     };
     let read_drawio = move |event: FormEvent| {
-        let Some(file) = event.files().into_iter().next() else {
-            return;
-        };
-        if file.size() > 20 * 1024 * 1024 {
-            return error.set(Some("That file is too big to bring in.".into()));
-        }
-        busy.set(true);
-        spawn(async move {
-            let result: Result<_, String> = async {
-                let text = file.read_string().await.map_err(|_| "Couldn't read that file.".to_owned())?;
-                let script = document::eval(DRAWIO_JS);
-                script.send(text).map_err(|_| "Couldn't read that file.".to_owned())?;
-                let read: DrawioRead = script.join().await.map_err(|_| "Couldn't read that file.".to_owned())?;
-                if let Some(err) = read.error {
-                    return Err(err);
-                }
-                from_drawio(&read.cells.unwrap_or_default()).map_err(|err| crate::components::download::sentence(&err))
+        take_picked_files(&event, move |files| {
+            let Some(file) = files.into_iter().next() else {
+                return;
+            };
+            if file.size() > 20 * 1024 * 1024 {
+                return error.set(Some("That file is too big to bring in.".into()));
             }
-            .await;
-            busy.set(false);
-            match result {
-                Ok(doc) => {
-                    ed.bring_in(doc);
-                    ed.open(None);
-                    focus_canvas(ed.uid);
+            busy.set(true);
+            spawn(async move {
+                let result: Result<_, String> = async {
+                    let text = file.read_string().await.map_err(|_| "Couldn't read that file.".to_owned())?;
+                    let script = document::eval(DRAWIO_JS);
+                    script.send(text).map_err(|_| "Couldn't read that file.".to_owned())?;
+                    let read: DrawioRead = script.join().await.map_err(|_| "Couldn't read that file.".to_owned())?;
+                    if let Some(err) = read.error {
+                        return Err(err);
+                    }
+                    from_drawio(&read.cells.unwrap_or_default())
+                        .map_err(|err| crate::components::download::sentence(&err))
                 }
-                Err(err) => error.set(Some(err)),
-            }
-        });
+                .await;
+                busy.set(false);
+                match result {
+                    Ok(doc) => {
+                        ed.bring_in(doc);
+                        ed.open(None);
+                        focus_canvas(ed.uid);
+                    }
+                    Err(err) => error.set(Some(err)),
+                }
+            });
+        })
     };
     rsx! {
         div { class: "dg-flyout dg-import", role: "dialog", "aria-label": "Bring in a drawing", onpointerdown: move |event| event.stop_propagation(),
