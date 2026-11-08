@@ -199,7 +199,6 @@ pub(super) fn StylePanel(ed: Ed) -> Element {
     let dashed_now =
         first_shape.as_ref().map(|s| s.dashed).or_else(|| first_edge.as_ref().map(|e| e.dashed)).unwrap_or(false);
     let align_now = first_shape.as_ref().map(Shape::text_align);
-    let locked_now = !shapes.is_empty() && shapes.iter().all(|s| s.locked);
     let movable = shapes.iter().filter(|s| !s.locked).count();
     let grouped = ed.grouped();
     let single_shape = if shapes.len() == 1 && edges.is_empty() { first_shape.clone() } else { None };
@@ -427,37 +426,86 @@ pub(super) fn StylePanel(ed: Ed) -> Element {
                 }
             }
             div { class: "dg-panel-actions",
-                if !shapes.is_empty() {
-                    button { class: "dg-icon-button", r#type: "button", title: "Bring to front (Ctrl+])", "aria-label": "Bring to front",
-                        onclick: move |_| ed.reorder(true),
-                        Icon { paths: icon::TO_FRONT, size: 16 }
-                    }
-                    button { class: "dg-icon-button", r#type: "button", title: "Send to back (Ctrl+[)", "aria-label": "Send to back",
-                        onclick: move |_| ed.reorder(false),
-                        Icon { paths: icon::TO_BACK, size: 16 }
-                    }
-                    button { class: "dg-icon-button", r#type: "button", title: "Turn a quarter", "aria-label": "Turn a quarter",
-                        onclick: move |_| ed.rotate_quarter(),
-                        Icon { paths: icon::RESTORE, size: 16 }
-                    }
-                    button {
-                        class: if locked_now { "dg-icon-button dg-icon-on" } else { "dg-icon-button" },
-                        r#type: "button",
-                        title: if locked_now { "Unlock (Ctrl+Shift+L)" } else { "Lock: can't be moved or deleted (Ctrl+Shift+L)" },
-                        "aria-label": if locked_now { "Unlock" } else { "Lock" },
-                        "aria-pressed": locked_now,
-                        onclick: move |_| ed.toggle_lock(),
-                        Icon { paths: icon::LOCK, size: 16 }
-                    }
-                }
-                button { class: "dg-icon-button", r#type: "button", title: "Duplicate (Ctrl+D)", "aria-label": "Duplicate",
-                    onclick: move |_| ed.duplicate(),
-                    Icon { paths: icon::COPY, size: 16 }
-                }
-                button { class: "dg-icon-button dg-danger", r#type: "button", title: "Delete (Del)", "aria-label": "Delete",
-                    onclick: move |_| ed.delete_selected(),
-                    Icon { paths: icon::TRASH, size: 16 }
-                }
+                SelectionActions { ed }
+            }
+        }
+    }
+}
+
+/// What can be done to the selection as a whole: bring it forward or back,
+/// turn, lock, duplicate, delete. In the style panel on wide screens, and
+/// in the action bar on phones.
+#[component]
+fn SelectionActions(ed: Ed) -> Element {
+    let doc = ed.doc.read();
+    let selected = ed.selected.read();
+    let shapes: Vec<&Shape> = doc.shapes.iter().filter(|shape| selected.contains(&shape.id)).collect();
+    let has_shapes = !shapes.is_empty();
+    let locked_now = has_shapes && shapes.iter().all(|s| s.locked);
+    drop(shapes);
+    drop(selected);
+    drop(doc);
+    rsx! {
+        if has_shapes {
+            button { class: "dg-icon-button", r#type: "button", title: "Bring to front (Ctrl+])", "aria-label": "Bring to front",
+                onclick: move |_| ed.reorder(true),
+                Icon { paths: icon::TO_FRONT, size: 16 }
+            }
+            button { class: "dg-icon-button", r#type: "button", title: "Send to back (Ctrl+[)", "aria-label": "Send to back",
+                onclick: move |_| ed.reorder(false),
+                Icon { paths: icon::TO_BACK, size: 16 }
+            }
+            button { class: "dg-icon-button", r#type: "button", title: "Turn a quarter", "aria-label": "Turn a quarter",
+                onclick: move |_| ed.rotate_quarter(),
+                Icon { paths: icon::RESTORE, size: 16 }
+            }
+            button {
+                class: if locked_now { "dg-icon-button dg-icon-on" } else { "dg-icon-button" },
+                r#type: "button",
+                title: if locked_now { "Unlock (Ctrl+Shift+L)" } else { "Lock: can't be moved or deleted (Ctrl+Shift+L)" },
+                "aria-label": if locked_now { "Unlock" } else { "Lock" },
+                "aria-pressed": locked_now,
+                onclick: move |_| ed.toggle_lock(),
+                Icon { paths: icon::LOCK, size: 16 }
+            }
+        }
+        button { class: "dg-icon-button", r#type: "button", title: "Duplicate (Ctrl+D)", "aria-label": "Duplicate",
+            onclick: move |_| ed.duplicate(),
+            Icon { paths: icon::COPY, size: 16 }
+        }
+        button { class: "dg-icon-button dg-danger", r#type: "button", title: "Delete (Del)", "aria-label": "Delete",
+            onclick: move |_| ed.delete_selected(),
+            Icon { paths: icon::TRASH, size: 16 }
+        }
+    }
+}
+
+/// On phones, what takes the shapes' place along the bottom while
+/// something's selected: its actions, Style (the panel of colors and text,
+/// opened above it) and Done. Hidden on wide screens (`diagrams.css`),
+/// where the style panel has the actions.
+#[component]
+pub(super) fn SelectionBar(ed: Ed) -> Element {
+    let styling = *ed.styling.read();
+    rsx! {
+        div { class: "dg-toolbar dg-selbar", role: "toolbar", "aria-label": "Selected",
+            SelectionActions { ed }
+            span { class: "dg-tool-gap" }
+            button {
+                class: if styling { "dg-icon-button dg-icon-on" } else { "dg-icon-button" },
+                r#type: "button",
+                title: "Colors, lines and text",
+                "aria-label": "Style",
+                "aria-expanded": styling,
+                onclick: move |_| {
+                    let mut open = ed.styling;
+                    open.set(!styling);
+                },
+                Icon { paths: icon::PALETTE, size: 16 }
+            }
+            button { class: "dg-selbar-done", r#type: "button",
+                onclick: move |_| ed.select(Vec::new()),
+                "Done"
             }
         }
     }

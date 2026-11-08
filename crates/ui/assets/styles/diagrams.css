@@ -405,6 +405,31 @@ button.dg-title:hover { background: var(--layer-hover); }
   .dg-editor:not(.dg-compact) .dg-toolbar { flex-direction: row; flex-wrap: wrap; top: auto; bottom: 12px; left: 12px; right: 12px; max-width: calc(100% - 24px); box-sizing: border-box; }
   .dg-editor:not(.dg-compact) .dg-tool-gap { width: 1px; height: auto; margin: 4px 3px; }
   .dg-editor:not(.dg-compact) .dg-zoombar { bottom: auto; top: 12px; }
+  /* Something selected: its actions in the shapes' place, and the style
+     panel above them only once Style is on. */
+  .dg-editor:not(.dg-compact) .dg-dock-selected > .dg-toolbar:not(.dg-selbar) { display: none; }
+  .dg-editor:not(.dg-compact) .dg-dock-selected:not(.dg-dock-styling) > .dg-panel { display: none; }
+  .dg-editor:not(.dg-compact) .dg-dock > .dg-panel .dg-panel-actions { display: none; }
+  .dg-editor:not(.dg-compact) .dg-selbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; }
+  .dg-editor:not(.dg-compact) .dg-selbar .dg-icon-button { min-width: 40px; height: 40px; }
+  /* A spacer: Style and Done at the far end. */
+  .dg-editor:not(.dg-compact) .dg-selbar .dg-tool-gap { flex: 1; height: auto; margin: 0; background: none; }
+}
+
+/* The selection's action bar is for phones (above). */
+.dg-selbar { display: none; }
+.dg-selbar-done {
+  height: 36px;
+  margin-left: 4px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 /* A canvas in a smaller box (a flash card's drawing): the shapes along

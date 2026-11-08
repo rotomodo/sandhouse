@@ -158,6 +158,10 @@ pub(super) enum Hit {
     Nothing,
 }
 
+/// How far, in screen pixels, a finger can move during a tap on an empty
+/// spot and still have it count as a tap (clearing the selection).
+const TAP_SLACK: f64 = 12.0;
+
 /// What a click without a drag does when the screen was being moved.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Click {
@@ -572,7 +576,10 @@ impl Ed {
             }
             Gesture::Move { from, shapes, ends, points, around, others, pressed, moved, before } => {
                 let (mut dx, mut dy) = (at.0 - from.0, at.1 - from.1);
-                if !moved && dx.abs() * zoom < 3.0 && dy.abs() * zoom < 3.0 {
+                // Not moving until it's past a tap's wobble: tapping a
+                // shape mustn't nudge it.
+                let slack = if event.pointer_type() == "touch" { TAP_SLACK } else { 3.0 };
+                if !moved && dx.abs() * zoom < slack && dy.abs() * zoom < slack {
                     return;
                 }
                 let mut shown = Vec::new();
@@ -707,7 +714,8 @@ impl Ed {
         let client = event.client_coordinates();
         let client = (client.x, client.y);
         let at = self.to_canvas(client);
-        if event.pointer_type() == "touch" {
+        let touch = event.pointer_type() == "touch";
+        if touch {
             let mut touches = self.touches;
             touches.write().retain(|(id, _)| *id != event.pointer_id());
         }
@@ -715,12 +723,22 @@ impl Ed {
         let Some(gesture) = current.peek().clone() else {
             return;
         };
+        // One finger lifted from a pinch: the other goes on moving the
+        // view, from where it is now.
+        if matches!(gesture, Gesture::Pinch { .. }) {
+            let left = self.touches.peek().first().map(|(_, at)| *at);
+            current.set(left.map(|from| Gesture::Pan { from, view: *self.view.peek(), click: Click::Nothing }));
+            return;
+        }
         current.set(None);
         self.clear_guides();
         let modifiers = event.modifiers();
         match gesture {
             Gesture::Pan { from, click, .. } => {
-                let still = (client.0 - from.0).abs() < 3.0 && (client.1 - from.1).abs() < 3.0;
+                // A finger wobbles more than a mouse: a tap that moves a
+                // little is still a tap.
+                let slack = if touch { TAP_SLACK } else { 3.0 };
+                let still = (client.0 - from.0).abs() < slack && (client.1 - from.1).abs() < slack;
                 match click {
                     Click::Clear if still => self.select(Vec::new()),
                     Click::Select(id) if still => {

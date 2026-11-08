@@ -81,12 +81,20 @@ impl Ed {
         let mut selected = self.selected;
         let kept: Vec<Uuid> = selected.peek().iter().copied().filter(|id| there(*id)).collect();
         if kept != *selected.peek() {
+            if kept.is_empty() {
+                let mut styling = self.styling;
+                styling.set(false);
+            }
             selected.set(kept);
         }
     }
 
     pub(super) fn select(self, ids: Vec<Uuid>) {
         let mut selected = self.selected;
+        if ids.is_empty() && *self.styling.peek() {
+            let mut styling = self.styling;
+            styling.set(false);
+        }
         if *selected.peek() != ids {
             selected.set(ids);
         }

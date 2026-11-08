@@ -3,6 +3,8 @@
 -- request), friendships and boards, with what's inside two of them:
 -- channels and their messages, project spaces (a todo board, pages and a
 -- public wiki) and what's in them, with some page history, and meetings.
+-- Last, a showcase board for screenshots (a marine biology study group)
+-- with every kind of space filled, which every real account joins.
 --
 -- Not a migration: sqlx would record it in _sqlx_migrations, the app's
 -- embedded migrator (which only knows migrations/) would then refuse to
@@ -764,5 +766,202 @@ INSERT INTO presentations (id, board_id, space_id, title, doc, version, position
      1, 0, '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001',
      now() - interval '18 hours', now() - interval '17 hours')
 ON CONFLICT DO NOTHING;
+
+-- A showcase board for screenshots (the App Store's, the site's): a study
+-- group for a marine biology course, with something in every kind of
+-- space: lecture notes, a public field guide wiki, flash cards and a
+-- quiz, diagrams, a slide deck and a todo list. Seeded users can't sign
+-- in, so every real account (not 5eed…, not a guest) is added as an
+-- editor, and gets some study progress: sign in, then restart the stack
+-- (or run this file by hand, above) to be added.
+-- Fixed ids: the board 5eed0006-…04; spaces 5eed000c-…11 to …16; pages
+-- 5eed000a-…21 on; decks 5eed0011-…11 on (its quiz …211); cards
+-- 5eed0012-…31 on; diagrams 5eed0021-…11 on (their shapes and arrows
+-- 5eed0022-0011-… and 5eed0023-0011-…); the deck 5eed0025-…11 (its slides
+-- 5eed0026-0011-…); work items 5eed0009-…21 on; channels 5eed0007-…08 on,
+-- their messages 5eed0008-…11 on.
+INSERT INTO boards (id, owner_id, name, description, created_at, updated_at) VALUES
+    ('5eed0006-0000-4000-8000-000000000004', '5eed0000-0000-4000-8000-000000000003', 'Marine Biology 210: Reef Ecology',
+     'Our study group for MARB 210: lecture notes, the reef field guide, flash cards for exam 2 and the group presentation.',
+     now() - interval '12 days', now() - interval '2 hours')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO board_members (board_id, user_id, role, requested_at, joined_at) VALUES
+    ('5eed0006-0000-4000-8000-000000000004', '5eed0000-0000-4000-8000-000000000003', 'owner', now() - interval '12 days', now() - interval '12 days'),
+    ('5eed0006-0000-4000-8000-000000000004', '5eed0000-0000-4000-8000-000000000001', 'editor', now() - interval '11 days', now() - interval '11 days'),
+    ('5eed0006-0000-4000-8000-000000000004', '5eed0000-0000-4000-8000-000000000005', 'editor', now() - interval '10 days', now() - interval '10 days'),
+    ('5eed0006-0000-4000-8000-000000000004', '5eed0000-0000-4000-8000-000000000002', 'collaborator', now() - interval '6 days', now() - interval '6 days')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO board_members (board_id, user_id, role, requested_at, joined_at)
+SELECT '5eed0006-0000-4000-8000-000000000004', u.id, 'editor', now() - interval '9 days', now() - interval '9 days'
+FROM users u
+WHERE u.id::text NOT LIKE '5eed%' AND NOT u.is_guest
+ON CONFLICT DO NOTHING;
+
+INSERT INTO board_channels (id, board_id, kind, name, created_at)
+SELECT v.id, v.board_id, v.kind::channel_kind, v.name, v.created_at
+FROM (VALUES
+    ('5eed0007-0000-4000-8000-000000000008'::uuid, '5eed0006-0000-4000-8000-000000000004'::uuid, 'text', 'general', now() - interval '12 days'),
+    ('5eed0007-0000-4000-8000-000000000009'::uuid, '5eed0006-0000-4000-8000-000000000004'::uuid, 'voice', 'Study room', now() - interval '12 days' + interval '1 second'),
+    ('5eed0007-0000-4000-8000-00000000000a'::uuid, '5eed0006-0000-4000-8000-000000000004'::uuid, 'text', 'exam-2', now() - interval '5 days')
+) AS v (id, board_id, kind, name, created_at)
+WHERE NOT EXISTS (SELECT 1 FROM board_channels c WHERE c.board_id = v.board_id AND c.name = v.name)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO channel_messages (id, channel_id, author_id, body, created_at)
+SELECT v.id, c.id, v.author_id, v.body, v.created_at
+FROM (VALUES
+    ('5eed0008-0000-4000-8000-000000000011'::uuid, '5eed0006-0000-4000-8000-000000000004'::uuid, 'general', '5eed0000-0000-4000-8000-000000000003'::uuid, E'Welcome! Lecture notes go in **Lecture notes**, one page a week. I started week 6.', now() - interval '11 days'),
+    ('5eed0008-0000-4000-8000-000000000012'::uuid, '5eed0006-0000-4000-8000-000000000004'::uuid, 'general', '5eed0000-0000-4000-8000-000000000001'::uuid, E'I''ll keep the field guide going. Anyone have good photos from the lab tank?', now() - interval '10 days'),
+    ('5eed0008-0000-4000-8000-000000000013'::uuid, '5eed0006-0000-4000-8000-000000000004'::uuid, 'general', '5eed0000-0000-4000-8000-000000000005'::uuid, E'Uploaded mine to the parrotfish page. The blue one is a stoplight parrotfish.', now() - interval '9 days'),
+    ('5eed0008-0000-4000-8000-000000000014'::uuid, '5eed0006-0000-4000-8000-000000000004'::uuid, 'exam-2', '5eed0000-0000-4000-8000-000000000003'::uuid, E'Exam 2 is on the 18th. I made a deck of the species we have to identify.', now() - interval '5 days'),
+    ('5eed0008-0000-4000-8000-000000000015'::uuid, '5eed0006-0000-4000-8000-000000000004'::uuid, 'exam-2', '5eed0000-0000-4000-8000-000000000002'::uuid, E'The ocean chemistry deck saved me. Can we do a quiz night on Thursday?', now() - interval '4 days'),
+    ('5eed0008-0000-4000-8000-000000000016'::uuid, '5eed0006-0000-4000-8000-000000000004'::uuid, 'exam-2', '5eed0000-0000-4000-8000-000000000001'::uuid, E'Yes! Study room, 7pm. I''ll run the reef species quiz.', now() - interval '4 days'),
+    ('5eed0008-0000-4000-8000-000000000017'::uuid, '5eed0006-0000-4000-8000-000000000004'::uuid, 'exam-2', '5eed0000-0000-4000-8000-000000000005'::uuid, E'Slides for the presentation are drafted, please check the recovery slide.', now() - interval '3 hours')
+) AS v (id, board_id, channel, author_id, body, created_at)
+JOIN board_channels c ON c.board_id = v.board_id AND c.name = v.channel
+ON CONFLICT DO NOTHING;
+
+INSERT INTO channel_reactions (message_id, user_id, emoji)
+SELECT v.message_id, v.user_id, v.emoji
+FROM (VALUES
+    ('5eed0008-0000-4000-8000-000000000011'::uuid, '5eed0000-0000-4000-8000-000000000001'::uuid, '👋'),
+    ('5eed0008-0000-4000-8000-000000000013'::uuid, '5eed0000-0000-4000-8000-000000000003'::uuid, '🐠'),
+    ('5eed0008-0000-4000-8000-000000000015'::uuid, '5eed0000-0000-4000-8000-000000000003'::uuid, '👍'),
+    ('5eed0008-0000-4000-8000-000000000016'::uuid, '5eed0000-0000-4000-8000-000000000002'::uuid, '🎉'),
+    ('5eed0008-0000-4000-8000-000000000016'::uuid, '5eed0000-0000-4000-8000-000000000005'::uuid, '🎉')
+) AS v (message_id, user_id, emoji)
+WHERE EXISTS (SELECT 1 FROM channel_messages m WHERE m.id = v.message_id)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO spaces (id, board_id, kind, title, emoji, is_public, position, created_by, created_at) VALUES
+    ('5eed000c-0000-4000-8000-000000000011', '5eed0006-0000-4000-8000-000000000004', 'pages', 'Lecture notes', '📝', false, 0, '5eed0000-0000-4000-8000-000000000003', now() - interval '12 days'),
+    ('5eed000c-0000-4000-8000-000000000012', '5eed0006-0000-4000-8000-000000000004', 'wiki', 'Reef field guide', '🐠', true, 1, '5eed0000-0000-4000-8000-000000000003', now() - interval '11 days'),
+    ('5eed000c-0000-4000-8000-000000000013', '5eed0006-0000-4000-8000-000000000004', 'study', 'Exam 2 review', '🧠', false, 2, '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days'),
+    ('5eed000c-0000-4000-8000-000000000014', '5eed0006-0000-4000-8000-000000000004', 'diagram', 'Diagrams', '🗺️', false, 3, '5eed0000-0000-4000-8000-000000000003', now() - interval '8 days'),
+    ('5eed000c-0000-4000-8000-000000000015', '5eed0006-0000-4000-8000-000000000004', 'slides', 'Presentations', '🎤', false, 4, '5eed0000-0000-4000-8000-000000000003', now() - interval '5 days'),
+    ('5eed000c-0000-4000-8000-000000000016', '5eed0006-0000-4000-8000-000000000004', 'todo', 'Group project', '✅', false, 5, '5eed0000-0000-4000-8000-000000000003', now() - interval '12 days')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO board_pages (id, board_id, space_id, parent_id, title, body, emoji, position, created_by, updated_by, created_at, updated_at) VALUES
+    ('5eed000a-0000-4000-8000-000000000021', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000011', NULL,
+     E'Week 6: Coral reefs', E'Reefs cover **less than 1%** of the ocean floor but hold about **a quarter** of all marine species.\n\n## How a reef is built\n\n- A coral is a colony of tiny animals, the **polyps**, each a few millimetres across\n- Polyps lay down a skeleton of calcium carbonate, $\\mathrm{CaCO_3}$, under themselves\n- Over centuries the skeletons pile up into the reef\n\n> Reef-building corals grow about 1 to 3 cm a year. The Great Barrier Reef took around 8,000 years.\n\n## The partnership\n\nInside the polyps live single-celled algae, the **zooxanthellae**. They photosynthesise and hand the coral up to 90% of the sugar they make; the coral gives them shelter and nutrients. It''s why corals need clear, shallow, sunlit water. See the [[Hard corals]] page in the field guide.\n\n## Three kinds of reef\n\n| Kind | Where | Example |\n|---|---|---|\n| Fringing | Right along the shore | Red Sea coast |\n| Barrier | Offshore, past a lagoon | Great Barrier Reef |\n| Atoll | A ring around a sunken island | Maldives |\n\n## To review\n\n- [x] Read chapter 14\n- [x] Watch the lecture on bleaching\n- [ ] Redo problem set 6, question 3\n- [ ] Flash cards: **Exam 2 review**\n', '🪸', 0, '5eed0000-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000001', now() - interval '11 days', now() - interval '2 days'),
+    ('5eed000a-0000-4000-8000-000000000022', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000011', NULL,
+     E'Week 5: Kelp forests', E'Kelp is a brown alga, not a plant: no roots, just a **holdfast** gripping the rock.\n\n## Why they matter\n\n- Giant kelp grows up to **60 cm a day** in good conditions\n- A kelp forest shelters hundreds of species, from rockfish to sea otters\n\n## The urchin problem\n\nSea urchins graze kelp. Sea otters eat urchins. Lose the otters and urchins take over, leaving an **urchin barren**: bare rock where a forest was. A textbook **trophic cascade**.\n\n## Questions for section\n\n1. Why do barrens persist even after otters return?\n2. How does warm water make it worse?\n', '🌿', 1, '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', now() - interval '17 days', now() - interval '9 days'),
+    ('5eed000a-0000-4000-8000-000000000023', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000011', NULL,
+     E'Lab 3: Plankton tow', E'**Date:** Thursday, at the dock · **Group:** priya, sam, maya\n\n## Method\n\n1. Tow the 80 µm net behind the boat for 5 minutes at walking pace\n2. Rinse the cod end into the sample jar\n3. Count a 1 mL subsample under the scope, three times\n\n## Counts (per mL)\n\n| Group | Count 1 | Count 2 | Count 3 | Mean |\n|---|---|---|---|---|\n| Copepods | 42 | 38 | 45 | 41.7 |\n| Diatoms | 120 | 131 | 114 | 121.7 |\n| Dinoflagellates | 17 | 22 | 19 | 19.3 |\n| Larvae | 6 | 4 | 5 | 5.0 |\n\n## Notes\n\nDiatoms beat everything else by a mile: we were in a spring bloom. Sam spotted a crab **zoea** larva in count 2.\n', '🔬', 2, '5eed0000-0000-4000-8000-000000000005', '5eed0000-0000-4000-8000-000000000005', now() - interval '8 days', now() - interval '7 days'),
+    ('5eed000a-0000-4000-8000-000000000024', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000011', NULL,
+     E'Exam 2 study plan', E'Exam 2 covers **weeks 4 to 7**: kelp forests, coral reefs, the deep sea and ocean chemistry.\n\n## The plan\n\n- [x] Split the topics (priya: reefs, maya: kelp, sam: deep sea, jonah: chemistry)\n- [x] Flash card decks in **Exam 2 review**\n- [ ] Quiz night on Thursday, 7pm in the Study room\n- [ ] Everyone takes the practice quiz twice\n- [ ] Go over the hardest cards together on Sunday\n\n## Likely essay question\n\n*Explain why coral reefs are so productive in nutrient-poor water.* Hint: the zooxanthellae, and nutrients recycled between them and the coral.\n', '📅', 3, '5eed0000-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days', now() - interval '1 day'),
+    ('5eed000a-0000-4000-8000-000000000031', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000012', NULL,
+     E'Field guide', E'A guide to the reef life we cover in MARB 210, written by the study group. Everything here is on the exam''s identification section.\n\n## Sections\n\n- [[Hard corals]]: the reef builders\n- [[Reef fish]]: who''s who, and what they eat\n- [[Snorkel safety]]: before the field trip\n\n## How to use it\n\nEach page has what the animal looks like, where it lives on the reef and one thing to remember it by. The flash cards in **Exam 2 review** follow the same order.\n', '🐠', 0, '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', now() - interval '11 days', now() - interval '3 days'),
+    ('5eed000a-0000-4000-8000-000000000032', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000012', NULL,
+     E'Hard corals', E'Hard (stony) corals build the reef. Their skeletons are calcium carbonate; their colour comes from their zooxanthellae.\n\n## Common ones\n\n| Coral | Looks like | Remember it by |\n|---|---|---|\n| Brain coral | A rounded boulder of winding grooves | It looks like a brain |\n| Staghorn coral | Branches like deer antlers | The fastest growing, and the first to break in storms |\n| Elkhorn coral | Wide, flat branches | Grows in the surf zone, branches facing the waves |\n| Table coral | A flat plate on a stalk | Shades everything under it |\n\n## Why they''re in trouble\n\nWhen the water stays too warm for too long, corals expel their algae and turn white: **bleaching**. See the diagram *Coral bleaching* and [[Reef fish]] for who depends on them.\n', '🪸', 0, '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000001', now() - interval '10 days', now() - interval '4 days'),
+    ('5eed000a-0000-4000-8000-000000000033', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000012', NULL,
+     E'Reef fish', E'## Parrotfish\n\nBright blue and green, with fused teeth like a beak. They scrape algae off dead coral and grind it up: much of the **white sand** on a reef has been through a parrotfish.\n\n## Butterflyfish\n\nFlat, round and yellow, often in pairs. Many eat only coral polyps, so they''re a sign of a healthy reef.\n\n## Clownfish\n\nOrange with white bands, living among the stinging tentacles of a sea anemone. A slime coat keeps them from being stung.\n\n## Groupers\n\nBig, heavy predators that wait under ledges. The largest can top 300 kg.\n\nBack to the [[Field guide]].\n', '🐟', 1, '5eed0000-0000-4000-8000-000000000005', '5eed0000-0000-4000-8000-000000000001', now() - interval '9 days', now() - interval '2 days'),
+    ('5eed000a-0000-4000-8000-000000000034', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000012', NULL,
+     E'Snorkel safety', E'Read this before the field trip.\n\n1. **Never snorkel alone.** Stay with your buddy and in sight of the boat.\n2. **Don''t touch the coral.** It''s alive, it cuts, and sunscreen and skin oils harm it.\n3. **Use reef-safe sunscreen**, or better, a rash guard.\n4. **Watch the current.** Swim against it first, so it brings you back.\n5. **Signal for help** with one arm waving overhead.\n\n> If you''re tired, float on your back and rest. A snorkel vest makes this easy.\n', '🤿', 2, '5eed0000-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003', now() - interval '8 days', now() - interval '8 days')
+ON CONFLICT DO NOTHING;
+
+-- The field guide opens on its home page.
+UPDATE spaces SET home_page_id = '5eed000a-0000-4000-8000-000000000031'
+WHERE id = '5eed000c-0000-4000-8000-000000000012' AND home_page_id IS NULL;
+
+INSERT INTO page_revisions (page_id, title, body, edited_by, created_at, updated_at)
+SELECT p.id, p.title, p.body, p.updated_by, p.updated_at, p.updated_at
+FROM board_pages p
+WHERE p.board_id = '5eed0006-0000-4000-8000-000000000004'
+  AND NOT EXISTS (SELECT 1 FROM page_revisions r WHERE r.page_id = p.id);
+
+INSERT INTO study_decks (id, board_id, space_id, title, description, position, created_by, created_at, updated_at) VALUES
+    ('5eed0011-0000-4000-8000-000000000011', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000013', 'Reef species ID',
+     'Every animal on the identification section of exam 2, in field guide order.', 0,
+     '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days', now() - interval '2 days'),
+    ('5eed0011-0000-4000-8000-000000000012', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000013', 'Ocean chemistry',
+     'Carbonate chemistry, pH and why acidification matters to anything with a shell.', 1,
+     '5eed0000-0000-4000-8000-000000000002', now() - interval '5 days', now() - interval '3 days')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO study_cards (id, deck_id, front, back, position, created_by, created_at) VALUES
+    ('5eed0012-0000-4000-8000-000000000031', '5eed0011-0000-4000-8000-000000000011', E'Brain coral', E'A boulder-shaped hard coral covered in winding grooves. Slow growing, and can live for centuries.', 0, '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-000000000032', '5eed0011-0000-4000-8000-000000000011', E'Staghorn coral', E'A branching hard coral with antler-like branches. Grows fast and breaks easily in storms.', 1, '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-000000000033', '5eed0011-0000-4000-8000-000000000011', E'Zooxanthellae', E'Single-celled algae living inside coral polyps. They photosynthesise and pass up to **90%** of their sugar to the coral.', 2, '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-000000000034', '5eed0011-0000-4000-8000-000000000011', E'Parrotfish', E'Scrapes algae off coral with a beak of fused teeth, and grinds it into **sand**.', 3, '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-000000000035', '5eed0011-0000-4000-8000-000000000011', E'Butterflyfish', E'Flat, round and yellow, often in pairs. Eats coral polyps: a sign of a healthy reef.', 4, '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-000000000036', '5eed0011-0000-4000-8000-000000000011', E'Clownfish', E'Lives among sea anemone tentacles, protected from their stings by a coat of slime.', 5, '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-000000000037', '5eed0011-0000-4000-8000-000000000011', E'Crown-of-thorns starfish', E'A spiny starfish that eats coral polyps. Outbreaks can strip whole reefs.', 6, '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-000000000038', '5eed0011-0000-4000-8000-000000000011', E'Giant clam', E'The largest clam, up to 200 kg. Like coral, it farms algae in its tissues.', 7, '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-000000000039', '5eed0011-0000-4000-8000-000000000011', E'Reef shark', E'An apex predator. Keeping fish populations in check keeps the whole reef in balance.', 8, '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-00000000003a', '5eed0011-0000-4000-8000-000000000011', E'Sea urchin', E'A spiny grazer of algae. Too few and algae smother coral; too many and they strip the reef bare.', 9, '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-00000000003b', '5eed0011-0000-4000-8000-000000000012', E'What''s the pH of today''s surface ocean?', E'About **8.1**, down from about 8.2 before the industrial revolution: roughly **30% more acidic**.', 0, '5eed0000-0000-4000-8000-000000000002', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-00000000003c', '5eed0011-0000-4000-8000-000000000012', E'What happens when $\\mathrm{CO_2}$ dissolves in seawater?', E'It forms carbonic acid, which gives up hydrogen ions:\n\n$$\\mathrm{CO_2 + H_2O \\rightleftharpoons H_2CO_3 \\rightleftharpoons H^+ + HCO_3^-}$$', 1, '5eed0000-0000-4000-8000-000000000002', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-00000000003d', '5eed0011-0000-4000-8000-000000000012', E'Why does acidification hurt corals and shellfish?', E'The extra $\\mathrm{H^+}$ binds carbonate ions, leaving less $\\mathrm{CO_3^{2-}}$ for building $\\mathrm{CaCO_3}$ shells and skeletons.', 2, '5eed0000-0000-4000-8000-000000000002', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-00000000003e', '5eed0011-0000-4000-8000-000000000012', E'pH', E'$\\mathrm{pH} = -\\log_{10}[\\mathrm{H^+}]$. Each step down is **ten times** more acidic.', 3, '5eed0000-0000-4000-8000-000000000002', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-00000000003f', '5eed0011-0000-4000-8000-000000000012', E'Calcite vs aragonite', E'Two forms of $\\mathrm{CaCO_3}$. Corals use **aragonite**, which dissolves more easily.', 4, '5eed0000-0000-4000-8000-000000000002', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-000000000040', '5eed0011-0000-4000-8000-000000000012', E'Upwelling', E'Deep, cold, nutrient-rich water rising to the surface. Feeds the most productive fisheries.', 5, '5eed0000-0000-4000-8000-000000000002', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-000000000041', '5eed0011-0000-4000-8000-000000000012', E'Salinity', E'Salt per kilogram of seawater, about **35 g/kg** on average.', 6, '5eed0000-0000-4000-8000-000000000002', now() - interval '6 days'),
+    ('5eed0012-0000-4000-8000-000000000042', '5eed0011-0000-4000-8000-000000000012', E'Thermocline', E'The layer where temperature drops fast with depth, separating warm surface water from the cold deep.', 7, '5eed0000-0000-4000-8000-000000000002', now() - interval '6 days')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO study_progress (user_id, card_id, box, due_at, reviews, lapses, last_reviewed_at)
+SELECT u.id, v.card_id, v.box, v.due_at, v.reviews, v.lapses, now() - interval '20 hours'
+FROM users u
+CROSS JOIN (VALUES
+    ('5eed0012-0000-4000-8000-000000000031'::uuid, 5, now() + interval '24 days', 5, 0),
+    ('5eed0012-0000-4000-8000-000000000032'::uuid, 4, now() + interval '9 days', 4, 0),
+    ('5eed0012-0000-4000-8000-000000000033'::uuid, 4, now() + interval '7 days', 4, 1),
+    ('5eed0012-0000-4000-8000-000000000034'::uuid, 3, now() + interval '3 days', 3, 0),
+    ('5eed0012-0000-4000-8000-000000000035'::uuid, 2, now() + interval '1 day', 2, 1),
+    ('5eed0012-0000-4000-8000-000000000036'::uuid, 1, now() - interval '2 hours', 2, 1),
+    ('5eed0012-0000-4000-8000-000000000037'::uuid, 1, now() - interval '1 hour', 1, 1),
+    ('5eed0012-0000-4000-8000-000000000038'::uuid, 2, now() - interval '30 minutes', 2, 0),
+    ('5eed0012-0000-4000-8000-00000000003b'::uuid, 3, now() + interval '4 days', 3, 0),
+    ('5eed0012-0000-4000-8000-00000000003c'::uuid, 2, now() + interval '2 days', 2, 0)
+) AS v (card_id, box, due_at, reviews, lapses)
+WHERE u.id::text NOT LIKE '5eed%' AND NOT u.is_guest
+ON CONFLICT DO NOTHING;
+
+-- priya and sam's progress too, for the deck's Progress page.
+INSERT INTO study_progress (user_id, card_id, box, due_at, reviews, lapses, last_reviewed_at)
+SELECT v.user_id, c.id, v.box, now() + interval '3 days', v.box, 0, now() - interval '1 day'
+FROM (VALUES ('5eed0000-0000-4000-8000-000000000003'::uuid, 4), ('5eed0000-0000-4000-8000-000000000005'::uuid, 2)) AS v (user_id, box)
+CROSS JOIN study_cards c
+WHERE c.deck_id = '5eed0011-0000-4000-8000-000000000011'
+ON CONFLICT DO NOTHING;
+
+INSERT INTO study_quizzes (id, board_id, deck_id, title, questions, position, created_by, created_at, updated_at) VALUES
+    ('5eed0011-0000-4000-8000-000000000211', '5eed0006-0000-4000-8000-000000000004', '5eed0011-0000-4000-8000-000000000011', 'Reef life practice quiz',
+     '[{"prompt": "Where do most corals get their food?", "choices": ["Plankton they catch at night", "Algae living inside their tissues", "Sand they filter", "Fish waste"], "answer": 1, "explanation": "The zooxanthellae pass up to 90% of the sugar they make to the coral. Catching plankton is only a top-up."}, {"prompt": "Which fish makes much of the white sand on a reef?", "choices": ["Butterflyfish", "Grouper", "Parrotfish", "Clownfish"], "answer": 2, "explanation": "Parrotfish scrape algae off coral and grind the coral up with it."}, {"prompt": "Why does a bleached coral turn **white**?", "choices": ["Its skeleton dissolves", "It has expelled its algae, so the skeleton shows through", "It''s covered in salt", "It''s growing new polyps"], "answer": 1}, {"prompt": "Name the spiny starfish whose outbreaks strip whole reefs.", "choices": ["Crown-of-thorns"], "answer": 0}]'::jsonb, 0, '5eed0000-0000-4000-8000-000000000001', now() - interval '4 days', now() - interval '4 days')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO study_quiz_attempts (id, deck_id, user_id, quiz_id, correct, total, created_at) VALUES
+    ('5eed0011-0000-4000-8000-000000000111', '5eed0011-0000-4000-8000-000000000011', '5eed0000-0000-4000-8000-000000000005', '5eed0011-0000-4000-8000-000000000211', 3, 4, now() - interval '3 days'),
+    ('5eed0011-0000-4000-8000-000000000112', '5eed0011-0000-4000-8000-000000000011', '5eed0000-0000-4000-8000-000000000003', '5eed0011-0000-4000-8000-000000000211', 4, 4, now() - interval '2 days')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO diagrams (id, board_id, space_id, title, doc, version, position, created_by, updated_by, created_at, updated_at) VALUES
+    ('5eed0021-0000-4000-8000-000000000011', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000014', 'Reef food web',
+     '{"shapes": [{"id": "5eed0022-0011-4000-8000-000000000001", "kind": "text", "x": 0, "y": -70, "w": 320, "h": 40, "text": "Coral reef food web", "bold": true, "text_size": "large", "align": "left"}, {"id": "5eed0022-0011-4000-8000-000000000002", "kind": "ellipse", "x": 385, "y": 0, "w": 140, "h": 70, "text": "Sunlight", "fill": "#fff1b8", "bold": true}, {"id": "5eed0022-0011-4000-8000-000000000003", "kind": "rounded", "x": 105, "y": 140, "w": 150, "h": 60, "text": "Zooxanthellae", "fill": "#d7f2df"}, {"id": "5eed0022-0011-4000-8000-000000000004", "kind": "rounded", "x": 380, "y": 140, "w": 150, "h": 60, "text": "Phytoplankton", "fill": "#d7f2df"}, {"id": "5eed0022-0011-4000-8000-000000000005", "kind": "rounded", "x": 655, "y": 140, "w": 150, "h": 60, "text": "Turf algae", "fill": "#d7f2df"}, {"id": "5eed0022-0011-4000-8000-000000000006", "kind": "rect", "x": 0, "y": 290, "w": 150, "h": 60, "text": "Coral polyps", "fill": "#dbe9fb"}, {"id": "5eed0022-0011-4000-8000-000000000007", "kind": "rect", "x": 250, "y": 290, "w": 150, "h": 60, "text": "Zooplankton", "fill": "#dbe9fb"}, {"id": "5eed0022-0011-4000-8000-000000000008", "kind": "rect", "x": 500, "y": 290, "w": 150, "h": 60, "text": "Parrotfish", "fill": "#dbe9fb"}, {"id": "5eed0022-0011-4000-8000-000000000009", "kind": "rect", "x": 750, "y": 290, "w": 150, "h": 60, "text": "Sea urchins", "fill": "#dbe9fb"}, {"id": "5eed0022-0011-4000-8000-00000000000a", "kind": "rect", "x": 105, "y": 440, "w": 150, "h": 60, "text": "Butterflyfish", "fill": "#fde2cf"}, {"id": "5eed0022-0011-4000-8000-00000000000b", "kind": "rect", "x": 380, "y": 440, "w": 150, "h": 60, "text": "Damselfish", "fill": "#fde2cf"}, {"id": "5eed0022-0011-4000-8000-00000000000c", "kind": "rect", "x": 655, "y": 440, "w": 150, "h": 60, "text": "Grouper", "fill": "#fde2cf"}, {"id": "5eed0022-0011-4000-8000-00000000000d", "kind": "rounded", "x": 380, "y": 590, "w": 150, "h": 60, "text": "Reef shark", "fill": "#f8d0d6", "bold": true}, {"id": "5eed0022-0011-4000-8000-00000000000e", "kind": "note", "x": 740, "y": -70, "w": 170, "h": 110, "text": "Arrows follow the energy: from what''s eaten to what eats it."}, {"id": "5eed0022-0011-4000-8000-00000000000f", "kind": "text", "x": 0, "y": 590, "w": 250, "h": 80, "text": "Green: producers\nBlue: grazers and filter feeders\nOrange: predators\nPink: apex predator", "text_size": "small", "align": "left"}], "edges": [{"id": "5eed0023-0011-4000-8000-000000000001", "from": {"shape": "5eed0022-0011-4000-8000-000000000002", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-000000000003", "x": 0, "y": 0}, "routing": "straight"}, {"id": "5eed0023-0011-4000-8000-000000000002", "from": {"shape": "5eed0022-0011-4000-8000-000000000002", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-000000000004", "x": 0, "y": 0}, "routing": "straight"}, {"id": "5eed0023-0011-4000-8000-000000000003", "from": {"shape": "5eed0022-0011-4000-8000-000000000002", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-000000000005", "x": 0, "y": 0}, "routing": "straight"}, {"id": "5eed0023-0011-4000-8000-000000000004", "from": {"shape": "5eed0022-0011-4000-8000-000000000003", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-000000000006", "x": 0, "y": 0}, "routing": "straight", "label": "sugars"}, {"id": "5eed0023-0011-4000-8000-000000000005", "from": {"shape": "5eed0022-0011-4000-8000-000000000004", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-000000000007", "x": 0, "y": 0}, "routing": "straight"}, {"id": "5eed0023-0011-4000-8000-000000000006", "from": {"shape": "5eed0022-0011-4000-8000-000000000007", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-000000000006", "x": 0, "y": 0}, "routing": "straight", "dashed": true, "label": "at night"}, {"id": "5eed0023-0011-4000-8000-000000000007", "from": {"shape": "5eed0022-0011-4000-8000-000000000005", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-000000000008", "x": 0, "y": 0}, "routing": "straight"}, {"id": "5eed0023-0011-4000-8000-000000000008", "from": {"shape": "5eed0022-0011-4000-8000-000000000005", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-000000000009", "x": 0, "y": 0}, "routing": "straight"}, {"id": "5eed0023-0011-4000-8000-000000000009", "from": {"shape": "5eed0022-0011-4000-8000-000000000006", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-00000000000a", "x": 0, "y": 0}, "routing": "straight"}, {"id": "5eed0023-0011-4000-8000-00000000000a", "from": {"shape": "5eed0022-0011-4000-8000-000000000007", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-00000000000b", "x": 0, "y": 0}, "routing": "straight"}, {"id": "5eed0023-0011-4000-8000-00000000000b", "from": {"shape": "5eed0022-0011-4000-8000-000000000008", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-00000000000c", "x": 0, "y": 0}, "routing": "straight"}, {"id": "5eed0023-0011-4000-8000-00000000000c", "from": {"shape": "5eed0022-0011-4000-8000-00000000000b", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-00000000000c", "x": 0, "y": 0}, "routing": "straight"}, {"id": "5eed0023-0011-4000-8000-00000000000d", "from": {"shape": "5eed0022-0011-4000-8000-00000000000b", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-00000000000d", "x": 0, "y": 0}, "routing": "straight"}, {"id": "5eed0023-0011-4000-8000-00000000000e", "from": {"shape": "5eed0022-0011-4000-8000-00000000000c", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-00000000000d", "x": 0, "y": 0}, "routing": "straight"}, {"id": "5eed0023-0011-4000-8000-00000000000f", "from": {"shape": "5eed0022-0011-4000-8000-00000000000a", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0011-4000-8000-00000000000d", "x": 0, "y": 0}, "routing": "straight"}]}'::jsonb,
+     1, 0, '5eed0000-0000-4000-8000-000000000001', '5eed0000-0000-4000-8000-000000000003', now() - interval '8 days', now() - interval '2 days'),
+    ('5eed0021-0000-4000-8000-000000000012', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000014', 'Coral bleaching',
+     '{"shapes": [{"id": "5eed0022-0012-4000-8000-000000000001", "kind": "text", "x": 0, "y": -50, "w": 260, "h": 40, "text": "Coral bleaching", "bold": true, "text_size": "large", "align": "left"}, {"id": "5eed0022-0012-4000-8000-000000000002", "kind": "rounded", "x": 0, "y": 40, "w": 150, "h": 60, "text": "Healthy coral", "fill": "#d7f2df", "bold": true}, {"id": "5eed0022-0012-4000-8000-000000000003", "kind": "parallelogram", "x": 220, "y": 40, "w": 190, "h": 70, "text": "Water 1°C+ over the summer high for weeks", "fill": "#fde2cf"}, {"id": "5eed0022-0012-4000-8000-000000000004", "kind": "rect", "x": 480, "y": 40, "w": 170, "h": 70, "text": "Corals expel their zooxanthellae", "fill": "#dbe9fb"}, {"id": "5eed0022-0012-4000-8000-000000000005", "kind": "rounded", "x": 720, "y": 40, "w": 150, "h": 60, "text": "Bleached coral", "fill": "#fafafa", "bold": true}, {"id": "5eed0022-0012-4000-8000-000000000006", "kind": "diamond", "x": 730, "y": 180, "w": 130, "h": 100, "text": "Cools in time?"}, {"id": "5eed0022-0012-4000-8000-000000000007", "kind": "rounded", "x": 0, "y": 195, "w": 180, "h": 70, "text": "Algae return, coral recovers", "fill": "#d7f2df"}, {"id": "5eed0022-0012-4000-8000-000000000008", "kind": "rect", "x": 705, "y": 350, "w": 180, "h": 60, "text": "Coral starves and dies", "fill": "#f8d0d6"}, {"id": "5eed0022-0012-4000-8000-000000000009", "kind": "rect", "x": 450, "y": 350, "w": 200, "h": 60, "text": "Seaweed overgrows the reef", "fill": "#e6e6e6"}, {"id": "5eed0022-0012-4000-8000-00000000000a", "kind": "note", "x": 0, "y": 340, "w": 190, "h": 120, "text": "Bleached isn''t dead yet: corals can recover if the water cools within a few weeks."}], "edges": [{"id": "5eed0023-0012-4000-8000-000000000001", "from": {"shape": "5eed0022-0012-4000-8000-000000000002", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0012-4000-8000-000000000003", "x": 0, "y": 0}}, {"id": "5eed0023-0012-4000-8000-000000000002", "from": {"shape": "5eed0022-0012-4000-8000-000000000003", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0012-4000-8000-000000000004", "x": 0, "y": 0}}, {"id": "5eed0023-0012-4000-8000-000000000003", "from": {"shape": "5eed0022-0012-4000-8000-000000000004", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0012-4000-8000-000000000005", "x": 0, "y": 0}}, {"id": "5eed0023-0012-4000-8000-000000000004", "from": {"shape": "5eed0022-0012-4000-8000-000000000005", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0012-4000-8000-000000000006", "x": 0, "y": 0}}, {"id": "5eed0023-0012-4000-8000-000000000005", "from": {"shape": "5eed0022-0012-4000-8000-000000000006", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0012-4000-8000-000000000007", "x": 0, "y": 0}, "label": "yes"}, {"id": "5eed0023-0012-4000-8000-000000000006", "from": {"shape": "5eed0022-0012-4000-8000-000000000007", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0012-4000-8000-000000000002", "x": 0, "y": 0}, "label": "months to years", "dashed": true, "routing": "straight"}, {"id": "5eed0023-0012-4000-8000-000000000007", "from": {"shape": "5eed0022-0012-4000-8000-000000000006", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0012-4000-8000-000000000008", "x": 0, "y": 0}, "label": "no"}, {"id": "5eed0023-0012-4000-8000-000000000008", "from": {"shape": "5eed0022-0012-4000-8000-000000000008", "x": 0, "y": 0}, "to": {"shape": "5eed0022-0012-4000-8000-000000000009", "x": 0, "y": 0}}]}'::jsonb,
+     1, 1, '5eed0000-0000-4000-8000-000000000003', '5eed0000-0000-4000-8000-000000000003', now() - interval '6 days', now() - interval '1 day')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO presentations (id, board_id, space_id, title, doc, version, position, created_by, updated_by, created_at, updated_at) VALUES
+    ('5eed0025-0000-4000-8000-000000000011', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000015', 'Group presentation: coral bleaching',
+     '{"theme": "ocean", "slides": [{"id": "5eed0026-0011-4000-8000-000000000001", "layout": "title", "title": "Why reefs turn white", "body": "Coral bleaching: causes and recovery\n\nMARB 210 · Group 4", "aside": "", "notes": "Introduce everyone. We have ten minutes, including questions."}, {"id": "5eed0026-0011-4000-8000-000000000002", "layout": "content", "title": "What bleaching is", "body": "- Corals and their algae, the **zooxanthellae**, live as partners\n- Under stress, the coral **expels** the algae\n- Without them the white skeleton shows through, and the coral starts to starve", "aside": "", "notes": "Point at the photo on the next slide."}, {"id": "5eed0026-0011-4000-8000-000000000003", "layout": "columns", "title": "Healthy vs bleached", "body": "**Healthy**\n\n- Brown, green or gold\n- Algae make up to 90% of its food\n- Grows 1 to 3 cm a year", "aside": "**Bleached**\n\n- White skeleton showing\n- Living on its reserves\n- Can recover, if the stress ends soon", "notes": "Stress that bleached is not dead."}, {"id": "5eed0026-0011-4000-8000-000000000004", "layout": "section", "title": "What drives it", "body": "Heat, light and what washes off the land", "aside": "", "notes": ""}, {"id": "5eed0026-0011-4000-8000-000000000005", "layout": "content", "title": "The causes", "body": "1. **Marine heatwaves**: 1°C over the summer high for a few weeks is enough\n2. **Strong sunlight** in calm, clear water\n3. **Runoff**: sediment and fertiliser from farms\n4. **Acidification**: less carbonate to build skeletons", "aside": "", "notes": "Heat is by far the biggest one; the rest make it worse."}, {"id": "5eed0026-0011-4000-8000-000000000006", "layout": "content", "title": "What helps reefs recover", "body": "- Cutting runoff, so the water is clear and clean\n- Protecting **parrotfish** and **urchins**, which keep seaweed down\n- Growing heat-tolerant corals in nurseries and replanting them\n- Above all: cooler water, which means cutting emissions", "aside": "", "notes": "Sam: check this slide, as you said in #exam-2."}, {"id": "5eed0026-0011-4000-8000-000000000007", "layout": "content", "title": "Questions?", "body": "Our sources and notes are on the board: **Lecture notes** and the **Reef field guide**.", "aside": "", "notes": "Thank everyone."}]}'::jsonb,
+     1, 0, '5eed0000-0000-4000-8000-000000000005', '5eed0000-0000-4000-8000-000000000005', now() - interval '5 days', now() - interval '3 hours')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO work_items (id, board_id, space_id, number, title, description, state, priority, assignee_id, due_on, created_by, created_at, updated_at) VALUES
+    ('5eed0009-0000-4000-8000-000000000021', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000016', 1, E'Pick our presentation topic', E'We went with coral bleaching.', 'done', 'medium', '5eed0000-0000-4000-8000-000000000003', NULL, '5eed0000-0000-4000-8000-000000000003', now() - interval '10 days', now() - interval '1 day'),
+    ('5eed0009-0000-4000-8000-000000000022', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000016', 2, E'Draft the slides', E'One slide each, then we merge.', 'in_progress', 'high', '5eed0000-0000-4000-8000-000000000005', current_date + 3, '5eed0000-0000-4000-8000-000000000003', now() - interval '10 days', now() - interval '1 day'),
+    ('5eed0009-0000-4000-8000-000000000023', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000016', 3, E'Find two peer-reviewed sources', E'', 'todo', 'medium', '5eed0000-0000-4000-8000-000000000002', current_date + 5, '5eed0000-0000-4000-8000-000000000003', now() - interval '10 days', now() - interval '1 day'),
+    ('5eed0009-0000-4000-8000-000000000024', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000016', 4, E'Practice run in the Study room', E'Time it: ten minutes, questions included.', 'todo', 'high', '5eed0000-0000-4000-8000-000000000001', current_date + 7, '5eed0000-0000-4000-8000-000000000003', now() - interval '10 days', now() - interval '1 day'),
+    ('5eed0009-0000-4000-8000-000000000025', '5eed0006-0000-4000-8000-000000000004', '5eed000c-0000-4000-8000-000000000016', 5, E'Upload lab 3 photos to the field guide', E'', 'backlog', 'low', NULL, NULL, '5eed0000-0000-4000-8000-000000000003', now() - interval '10 days', now() - interval '1 day')
+ON CONFLICT DO NOTHING;
+
+UPDATE boards SET work_item_seq = 5 WHERE id = '5eed0006-0000-4000-8000-000000000004' AND work_item_seq < 5;
 
 COMMIT;

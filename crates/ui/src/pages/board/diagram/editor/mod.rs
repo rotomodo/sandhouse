@@ -186,6 +186,9 @@ struct Ed {
     others: Signal<Vec<Presence>>,
     /// What went wrong that the canvas should say (an import, an upload).
     notice: Signal<Option<String>>,
+    /// On phones, whether the style panel is open over the selection's
+    /// action bar (`panels::SelectionBar`); closed again with the selection.
+    styling: Signal<bool>,
 }
 
 /// Where things are on screen.

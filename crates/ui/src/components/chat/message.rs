@@ -354,7 +354,11 @@ pub(super) fn MessageRow(
             class,
             // Rows in the chat (not a thread's) can be jumped to.
             id: if onthread.is_some() { format!("ch-msg-{id}") },
-            onclick: move |_| onselect.call(id),
+            // Not on to the chat's own click, which closes the bar.
+            onclick: move |evt| {
+                evt.stop_propagation();
+                onselect.call(id);
+            },
             if head {
                 // The name is the link for keyboards and screen readers.
                 Link { class: "ch-msg-avatar", to: Route::Profile { handle: author.handle() }, tabindex: "-1", "aria-hidden": "true",

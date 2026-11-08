@@ -94,6 +94,9 @@
 - Commits: one concern each, with a message that says what changed.
   `[no ci]` only for prose (docs, the blog), never for code or
   `Cargo.toml` / `Cargo.lock`.
+- Helper text: when you are writing helper subtext for the ui, keep messages as 
+  concise as possible. Refrain from mentioning things that the user can easily
+  figure out on their own with usage.
 
 ## Docs
 

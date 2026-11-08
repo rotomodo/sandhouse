@@ -139,6 +139,13 @@ const JUMP_TO: &str =
     "document.getElementById(await dioxus.recv())?.scrollIntoView({ block: 'center', behavior: 'smooth' });";
 
 /// Runs `script`, sending it `value`.
+/// A tap on `message`: shows its bar (touch screens), or hides it if it
+/// was showing.
+fn toggle(mut active: Signal<Option<Uuid>>, message: Uuid) {
+    let next = (*active.peek() != Some(message)).then_some(message);
+    active.set(next);
+}
+
 fn eval_with(script: &str, value: impl serde::Serialize) {
     let eval = document::eval(script);
     let _ = eval.send(value);
@@ -389,7 +396,8 @@ pub(crate) fn ChatView(
     rsx! {
         PinsDialog { offset, onjump: jump }
         div { class: if open_thread().is_some() { "ch-wrap ch-wrap-thread" } else { "ch-wrap" },
-            div { class: "ch",
+            // A tap anywhere in the chat but on a message closes the bar.
+            div { class: "ch", onclick: move |_| active.set(None),
                 div { class: "ch-messages", role: "log", "aria-label": "Messages in {name}",
                     div { class: "ch-list",
                         if has_older() {
@@ -417,7 +425,7 @@ pub(crate) fn ChatView(
                                 list,
                                 active: active() == Some(message.id),
                                 onpick: move |message| picking.set(Some((message, list))),
-                                onselect: move |message| active.set(Some(message)),
+                                onselect: move |message| toggle(active, message),
                                 onitem,
                                 onthread: can_act.then_some(EventHandler::new(move |message| open_thread.set(Some(message)))),
                                 thread_open: open_thread() == Some(message.id),

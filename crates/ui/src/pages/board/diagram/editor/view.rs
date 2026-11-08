@@ -12,7 +12,7 @@ use super::{
     gesture::{Gesture, Handle, Hit, anchor_near, handle_at, quick_arrow, quick_sides, rotate_handle, triangle},
     minimap::{Minimap, overlaps, seen},
     overlays::{ContextMenu, HelpSheet, ImportDialog, LinkChip, LinkEditor, Pointers, ShapesFlyout, use_link_lookup},
-    panels::{StylePanel, Toolbar, ZoomBar},
+    panels::{SelectionBar, StylePanel, Toolbar, ZoomBar},
     stage_id,
 };
 use crate::pages::board::diagram::canvas::{EdgeLabel, EdgeLine, Routed, ShapeView, text_box};
@@ -62,6 +62,7 @@ pub fn DiagramCanvas(
         links: use_signal(HashMap::new),
         others: state.others,
         notice: use_signal(|| None),
+        styling: use_signal(|| false),
     };
     let mut fitted = use_signal(|| false);
 
@@ -545,11 +546,19 @@ pub fn DiagramCanvas(
             }
 
             // The shapes and the style panel: apart on wide screens, docked
-            // together along the bottom on phones (`diagrams.css`).
+            // together along the bottom on phones (`diagrams.css`), where
+            // a selection swaps the shapes for its actions, with the style
+            // panel above them once asked for.
             if can_edit {
-                div { class: "dg-dock",
+                div {
+                    class: match (!selected.is_empty() && editing.is_none(), *ed.styling.read()) {
+                        (false, _) => "dg-dock",
+                        (true, false) => "dg-dock dg-dock-selected",
+                        (true, true) => "dg-dock dg-dock-selected dg-dock-styling",
+                    },
                     Toolbar { ed }
                     if !selected.is_empty() && editing.is_none() {
+                        SelectionBar { ed }
                         StylePanel { ed }
                     }
                 }

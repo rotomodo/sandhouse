@@ -14,7 +14,7 @@ use super::{
     composer::Composer,
     day_label_of,
     message::{MessageList, MessageRow},
-    starts_run, use_chat,
+    starts_run, toggle, use_chat,
 };
 use crate::{
     components::{
@@ -123,7 +123,7 @@ pub(super) fn ThreadPane(
                     list,
                     active: active() == Some(first.id),
                     onpick: move |message| onpick.call((message, list)),
-                    onselect: move |message| active.set(Some(message)),
+                    onselect: move |message| toggle(active, message),
                     onitem,
                 }
                 div { class: "ch-thread-count-line", role: "separator",
@@ -139,7 +139,7 @@ pub(super) fn ThreadPane(
                         list,
                         active: active() == Some(message.id),
                         onpick: move |message| onpick.call((message, list)),
-                        onselect: move |message| active.set(Some(message)),
+                        onselect: move |message| toggle(active, message),
                         onitem,
                     }
                 }
@@ -149,7 +149,7 @@ pub(super) fn ThreadPane(
     let can_reply = matches!(loaded(), Some(Ok(()))) && shown.first().is_some_and(|first| first.id == root);
 
     rsx! {
-        aside { class: "ch-thread", "aria-label": "Thread",
+        aside { class: "ch-thread", "aria-label": "Thread", onclick: move |_| active.set(None),
             div { class: "ch-thread-head",
                 h2 { class: "ch-thread-title", "Thread" }
                 span { class: "ch-thread-place", "{name}" }

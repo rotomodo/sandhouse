@@ -50,6 +50,8 @@ With several shapes selected, **Arrange** in the style panel lines up their edge
 
 With shapes selected, set their **Fill**, the colour of their **Line and text**, the line's width and **Dashed**, the text size (S, M or L), **Bold**, and where the text sits (left, centre or right; top, middle or bottom). **Bring to front** (Ctrl+]) and **Send to back** (Ctrl+[) change which shape is on top. **Duplicate** (Ctrl+D), **Delete** (Del), **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z) work as you'd expect.
 
+On a phone, selecting something swaps the shapes along the bottom for what you can do with it: bring to front, send to back, turn, lock, duplicate and delete. **Style** (the palette) opens its colours and text above them, and **Done**, or tapping an empty spot, clears the selection.
+
 ## Link shapes
 
 Select a shape and choose **Add a link** in the style panel (or **Link…** in the right-click menu) to link it to a page, another diagram or anything else on the board, or to a web address. A shape with a link has a small ↗ in its corner; select it and click the link under it to follow it. Pages it links to list the diagram among what links to them.
