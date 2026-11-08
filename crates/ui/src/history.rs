@@ -75,10 +75,32 @@ pub(crate) async fn can_go_back() -> bool {
     if cfg!(feature = "native") {
         return navigator().can_go_back();
     }
-    document::eval("return (window.__shNav?.depth ?? 0) > 0;")
-        .join::<bool>()
-        .await
-        .unwrap_or(false)
+    document::eval("return (window.__shNav?.depth ?? 0) > 0;").join::<bool>().await.unwrap_or(false)
+}
+
+thread_local! {
+    /// Set by `go_back` until the page it lands on asks (`came_back`).
+    static WENT_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Goes Back, noting so for the page it lands on (`came_back`). The app's
+/// own ways back (arrows, swipes) all go through here.
+pub(crate) fn go_back() {
+    WENT_BACK.set(true);
+    navigator().go_back();
+}
+
+/// Whether the page just arrived at came by Back: the app's own ways
+/// (`go_back`), or on the web the browser's. Ask once per arrival: it
+/// forgets the app's own Back as it answers.
+pub(crate) async fn came_back() -> bool {
+    if WENT_BACK.take() {
+        return true;
+    }
+    if cfg!(feature = "native") {
+        return false;
+    }
+    document::eval("return !!window.__shNav?.popped;").join::<bool>().await.unwrap_or(false)
 }
 
 /// `can_go_back`, as a JS expression that says so when it's evaluated (for

@@ -280,3 +280,53 @@ async fn a_wiki_opens_on_a_home_page_of_its_own(pool: PgPool) {
     assert!(spaces::set_home(&pool, board, wiki, None).await.unwrap());
     assert_eq!(home(pool.clone()).await, None);
 }
+
+/// What a wiki search finds, by title.
+async fn found(pool: &PgPool, wiki: Uuid, member: Option<(Uuid, Uuid)>, text: &str) -> Vec<String> {
+    pages::search_wiki(pool, wiki, member, text, 10).await.unwrap().into_iter().map(|hit| hit.title).collect()
+}
+
+#[sqlx::test]
+async fn wiki_search_finds_titles_first_then_bodies_and_only_whats_shown(pool: PgPool) {
+    use backend::actions::{self, Actor};
+    use models::space::Visibility;
+
+    use crate::actions::{board_with, signed_in, state};
+
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let board = board_with(&pool, maya.id, &[priya.id]).await;
+    let wiki = space_of(&pool, board, SpaceKind::Wiki).await;
+    let as_maya = Actor::app(&state, &signed_in(maya.clone()));
+    let page =
+        |title: &'static str, body: &'static str| actions::pages::create(&as_maya, board, wiki, None, title, body);
+    page("Setup", "Shuffle the dragon cards and deal five.").await.unwrap();
+    page("Dragons", "The big ones.").await.unwrap();
+    let secret = page("Secret dragon", "Maya's notes.").await.unwrap();
+    let gone = page("Old dragon rules", "").await.unwrap();
+    page("Odds", "100% of the time, it works.").await.unwrap();
+    assert!(pages::trash(&pool, board, gone, maya.id).await.unwrap());
+    actions::pages::set_visibility(&as_maya, board, secret, Some(Visibility::Private)).await.unwrap();
+
+    // Titles first, then bodies; any case; not what's in the trash.
+    let member = Some((board, maya.id));
+    assert_eq!(found(&pool, wiki, member, "DRAGON").await, ["Secret dragon", "Dragons", "Setup"]);
+    let hits = pages::search_wiki(&pool, wiki, member, "dragon cards", 10).await.unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].snippet, "Shuffle the dragon cards and deal five.");
+    // LIKE's wildcards are only themselves.
+    assert_eq!(found(&pool, wiki, member, "100%").await, ["Odds"]);
+    assert!(found(&pool, wiki, member, "1_0").await.is_empty());
+
+    // Someone a page is kept from doesn't find it.
+    assert_eq!(found(&pool, wiki, Some((board, priya.id)), "dragon").await, ["Dragons", "Setup"]);
+    // Nor does anyone asking through another board.
+    let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
+    assert!(found(&pool, wiki, Some((zine, maya.id)), "dragon").await.is_empty());
+
+    // The public: nothing until it's public, then not what's limited.
+    assert!(found(&pool, wiki, None, "dragon").await.is_empty());
+    assert!(spaces::set_public(&pool, board, wiki, true).await.unwrap());
+    assert_eq!(found(&pool, wiki, None, "dragon").await, ["Dragons", "Setup"]);
+}

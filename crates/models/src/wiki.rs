@@ -285,6 +285,23 @@ pub fn link_table(pages: &[PageSummary], href: impl Fn(&PageSummary) -> String) 
 /// characters, ending in "…" when cut. A picture is its name
 /// (`files::picture_alt`), never where it's kept.
 pub fn excerpt(source: &str, max: usize) -> String {
+    let flat = plain_text(source, Some(max * 4 + 64));
+    if flat.chars().count() <= max {
+        return flat;
+    }
+    let cut: String = flat.chars().take(max.saturating_sub(1)).collect();
+    // At a word's end, when there's one not too far back.
+    let cut = match cut.rfind(' ') {
+        Some(at) if at > cut.len() / 2 => &cut[..at],
+        _ => cut.as_str(),
+    };
+    format!("{}…", cut.trim_end_matches([' ', ',', ';', ':', '.']))
+}
+
+/// What a page says as plain text on one line: Markdown dropped, links as
+/// their labels, pictures as their names. Stops reading once it has about
+/// `budget` bytes, if given.
+fn plain_text(source: &str, budget: Option<usize>) -> String {
     let mut text = String::new();
     // Inside a picture: its alt text so far.
     let mut alt: Option<String> = None;
@@ -318,22 +335,77 @@ pub fn excerpt(source: &str, max: usize) -> String {
             _ => continue,
         };
         text.push_str(&piece);
-        if text.len() > max * 4 + 64 {
+        if budget.is_some_and(|budget| text.len() > budget) {
             break;
         }
     }
     let words: Vec<&str> = text.split_whitespace().collect();
-    let flat = link_labels(&words.join(" "));
-    if flat.chars().count() <= max {
-        return flat;
+    link_labels(&words.join(" "))
+}
+
+/// The most a wiki search looks for, in characters.
+pub const MAX_SEARCH: usize = 100;
+
+/// What a wiki search looks for, from what was typed: trimmed and cut to
+/// `MAX_SEARCH`. `None` for under two characters, which would match
+/// nearly everything.
+pub fn search_text(typed: &str) -> Option<String> {
+    let text: String = typed.trim().chars().take(MAX_SEARCH).collect();
+    let text = text.trim_end().to_owned();
+    (text.chars().count() >= 2).then_some(text)
+}
+
+/// A wiki page that matched a search (`search_text`), with a bit of what
+/// it says around the match.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WikiHit {
+    pub id: Uuid,
+    pub title: String,
+    pub emoji: Option<String>,
+    pub snippet: String,
+}
+
+impl WikiHit {
+    pub fn display_title(&self) -> &str {
+        super::page::display_title(&self.title)
     }
-    let cut: String = flat.chars().take(max.saturating_sub(1)).collect();
-    // At a word's end, when there's one not too far back.
-    let cut = match cut.rfind(' ') {
-        Some(at) if at > cut.len() / 2 => &cut[..at],
-        _ => cut.as_str(),
+}
+
+/// About `max` characters of what `source` says as plain text, around the
+/// first place it says `text` (ignoring case), with "…" where it's cut. The
+/// start of the page if it doesn't say it (the match was the title, or
+/// Markdown that doesn't show).
+pub fn snippet(source: &str, text: &str, max: usize) -> String {
+    let flat: Vec<char> = plain_text(source, None).chars().collect();
+    // One lowercase char per char, so positions line up with `flat`.
+    let fold = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let folded: Vec<char> = flat.iter().copied().map(fold).collect();
+    let needle: Vec<char> = text.chars().map(fold).collect();
+    let at = (!needle.is_empty()).then(|| folded.windows(needle.len()).position(|w| w == needle.as_slice())).flatten();
+    let Some(at) = at else {
+        return excerpt(source, max);
     };
-    format!("{}…", cut.trim_end_matches([' ', ',', ';', ':', '.']))
+    if flat.len() <= max {
+        return flat.into_iter().collect();
+    }
+    // A third of the room before the match, starting at a word.
+    let mut start = at.saturating_sub(max / 3);
+    if start > 0
+        && let Some(space) = flat[start..at].iter().position(|c| *c == ' ')
+    {
+        start += space + 1;
+    }
+    // Ending at a word, after the match.
+    let mut end = (start + max).min(flat.len());
+    if end < flat.len()
+        && end > at + needle.len()
+        && let Some(space) = flat[at + needle.len()..end].iter().rposition(|c| *c == ' ')
+    {
+        end = at + needle.len() + space;
+    }
+    let middle: String = flat[start..end].iter().collect();
+    let middle = middle.trim();
+    format!("{}{middle}{}", if start > 0 { "…" } else { "" }, if end < flat.len() { "…" } else { "" })
 }
 
 /// The pages before and after `id` in reading order.
@@ -452,5 +524,36 @@ mod tests {
         assert_eq!(neighbors(&pages, Uuid::from_u128(1)).0, None);
         assert_eq!(resolve(&pages, " setup ").unwrap().id.as_u128(), 3);
         assert!(resolve(&pages, "Missing").is_none());
+    }
+
+    #[test]
+    fn searches_need_two_characters_and_are_capped() {
+        assert_eq!(search_text("  dice  ").as_deref(), Some("dice"));
+        assert_eq!(search_text(" a "), None);
+        assert_eq!(search_text("   "), None);
+        assert_eq!(search_text(&"x".repeat(500)).unwrap().chars().count(), MAX_SEARCH);
+    }
+
+    #[test]
+    fn snippets_show_the_match_as_plain_text() {
+        // Short: the whole page, without its Markdown.
+        assert_eq!(
+            snippet("## Setup\n\nRoll **two** dice, see [[Rules|the rules]].", "DICE", 80),
+            "Setup Roll two dice, see the rules."
+        );
+        // Long: around the match, cut at words, marked where it's cut.
+        let body = format!(
+            "{} The dragon sleeps under the mountain. {}",
+            "Lorem ipsum dolor sit amet. ".repeat(10),
+            "Consectetur adipiscing elit. ".repeat(10)
+        );
+        let shown = snippet(&body, "dragon", 60);
+        assert!(shown.starts_with('…') && shown.ends_with('…'), "{shown}");
+        assert!(shown.contains("The dragon sleeps"), "{shown}");
+        assert!(shown.chars().count() <= 62, "{shown}");
+        // Not in what shows (the title matched): the page's start.
+        assert_eq!(snippet("Plain words here.", "dragon", 80), "Plain words here.");
+        // Case folding that changes length doesn't shift the match.
+        assert!(snippet(&format!("{}İstanbul ferry times", "word ".repeat(40)), "ferry", 30).contains("ferry"));
     }
 }

@@ -28,7 +28,7 @@ use models::{
     },
     space::Visibility,
     user::PublicUser,
-    wiki::{link_targets, title_key},
+    wiki::{self, WikiHit, link_targets, title_key},
 };
 use super::{Affects, boards::lock_board, trash::trash_ops};
 
@@ -965,6 +965,52 @@ pub async fn search(db: &PgPool, board: Uuid, viewer: Uuid, text: &str, limit: i
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().map(|row| Found { id: row.id, space_id: row.space_id, title: row.title, snippet: row.snippet }).collect())
+}
+
+/// How long a wiki search's snippets are, in characters.
+const WIKI_SNIPPET: usize = 140;
+
+/// Pages in the wiki `space` whose title or body contains `text` (ignoring
+/// case; `wiki::search_text`), out of the trash, titles matching first,
+/// then the most recently edited, each with a snippet around the match.
+/// `member` is `(board, viewer)` for someone on the space's board, already
+/// let into the space: the pages they may see. `None` is the public:
+/// nothing unless the space is public, and none of its pages with a limit.
+pub async fn search_wiki(
+    db: &PgPool,
+    space: Uuid,
+    member: Option<(Uuid, Uuid)>,
+    text: &str,
+    limit: i64,
+) -> sqlx::Result<Vec<WikiHit>> {
+    let pattern = format!("%{}%", like_escape(text));
+    let (board, viewer) = member.unzip();
+    let rows = sqlx::query!(
+        r#"SELECT p.id, p.title, p.emoji, p.body
+           FROM board_pages p JOIN spaces s ON s.id = p.space_id
+           WHERE p.space_id = $1 AND p.trashed_at IS NULL AND s.trashed_at IS NULL
+             AND (p.title ILIKE $2 OR p.body ILIKE $2)
+             AND CASE WHEN $4::uuid IS NULL THEN s.is_public AND NOT page_limited(p.id)
+                      ELSE p.board_id = $3 AND page_visible(p.id, $4) END
+           ORDER BY p.title ILIKE $2 DESC, p.updated_at DESC, p.id
+           LIMIT $5"#,
+        space,
+        pattern,
+        board,
+        viewer,
+        limit,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| WikiHit {
+            snippet: wiki::snippet(&row.body, text, WIKI_SNIPPET),
+            id: row.id,
+            title: row.title,
+            emoji: row.emoji,
+        })
+        .collect())
 }
 
 /// `text` with LIKE's wildcards taken literally.

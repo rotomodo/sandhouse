@@ -432,13 +432,17 @@ button.board-switch-item { width: 100%; border: none; background: none; font: in
     margin: 0;
     padding-block: 0;
   }
+  /* Down to the screen's edge, so its tint fills the home indicator's
+     strip and the rounded corners beside it; its contents stay above the
+     strip. */
   .bw-side {
     position: fixed;
     top: calc(58px + var(--safe-top));
-    bottom: var(--safe-bottom);
+    bottom: 0;
     left: 0;
     right: 0;
     z-index: 4;
+    padding-bottom: var(--safe-bottom);
     border: none;
   }
   .bw-side-scroll { overscroll-behavior: contain; }

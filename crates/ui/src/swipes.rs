@@ -22,9 +22,12 @@ use crate::{Route, history};
 const ENGINE: &str = include_str!("swipes.js");
 
 /// Whether a board's nav is open over what's open in it, on phones. Closed
-/// again on every new page, unless asked to open on it (`open_on_arrival`).
+/// again on every new page, unless asked to open on it (`open_on_arrival`),
+/// or it's the page last left with the nav open and you came back to it
+/// (`2`): the nav isn't a page of its own, so without that Back from
+/// Messages opened from the nav would land on what was under it.
 #[derive(Clone, Copy)]
-pub(crate) struct PhoneNav(pub Signal<bool>, Signal<bool>);
+pub(crate) struct PhoneNav(pub Signal<bool>, Signal<bool>, Signal<Option<Route>>);
 
 impl PhoneNav {
     pub fn is_open(self) -> bool {
@@ -75,7 +78,7 @@ enum Move {
 /// `PhoneNav`. Phones only, which `swipes.js` checks for itself, so a window
 /// resized to phone width starts swiping without a reload.
 pub(crate) fn use_swipes() {
-    let nav = use_context_provider(|| PhoneNav(Signal::new(false), Signal::new(false)));
+    let nav = use_context_provider(|| PhoneNav(Signal::new(false), Signal::new(false), Signal::new(None)));
 
     // Installed first, so it's there for the effects below.
     use_effect(move || {
@@ -107,7 +110,7 @@ pub(crate) fn use_swipes() {
                 }
                 match moved {
                     // Only offered when Back stays in the app (below).
-                    Some(Move::Back) => navigator().go_back(),
+                    Some(Move::Back) => history::go_back(),
                     Some(Move::Nav(true)) => nav.open(),
                     Some(Move::Nav(false)) => nav.close(),
                     None => {}
@@ -116,17 +119,34 @@ pub(crate) fn use_swipes() {
         });
     });
 
-    // A new page is never under the nav, unless it was asked for.
+    // A new page is never under the nav, unless it was asked for, or
+    // it's Back to where the nav was left open.
     let route = use_route::<Route>();
+    let mut here = use_signal(|| None::<Route>);
     use_effect(use_reactive!(|route| {
-        let _ = route;
+        let left = here.replace(Some(route.clone()));
+        if left.as_ref() == Some(&route) {
+            return;
+        }
+        let mut left_open = nav.2;
+        if *nav.0.peek() {
+            left_open.set(left);
+        }
         let mut arrival = nav.1;
         if *arrival.peek() {
             arrival.set(false);
             nav.open();
-        } else {
-            nav.close();
+            return;
         }
+        nav.close();
+        let returning = left_open.peek().as_ref() == Some(&route);
+        spawn(async move {
+            // Asked on every arrival, so the app's own Back is forgotten.
+            if history::came_back().await && returning && router().current::<Route>() == route {
+                left_open.set(None);
+                nav.open();
+            }
+        });
     }));
 
     // On every new screen: tell the engine which ways lead anywhere, and

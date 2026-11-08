@@ -18,7 +18,12 @@ use super::{
     PageView, PaneHeader, new_page, page::SpaceCrumb, pages_space::when_edited, refresh::use_refreshed, space::SpaceIcon,
     space_dialog::SpaceActions, use_board,
 };
-use models::{board::Permission, page::PageSummary, space::Space, wiki};
+use models::{
+    board::Permission,
+    page::PageSummary,
+    space::{Space, SpaceKind},
+    wiki,
+};
 use crate::{
     Route,
     cache::{Key, use_cached},
@@ -180,6 +185,7 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
         Some(user) => format!("Edited {} by {}", when_edited(&ago(page.updated_at)), user.display_name()),
         None => format!("Edited {}", when_edited(&ago(page.updated_at))),
     };
+    let home = is_home(space.as_ref(), &view.pages, page_id);
 
     rsx! {
         document::Title { "{title} · {board_name} · SandHouse" }
@@ -231,7 +237,7 @@ fn BoardReader(view: wiki::WikiPageView) -> Element {
         }
         div { class: "bw-scroll",
             ErrorLine { error: error(), class: "form-error wk-list-error" }
-            WikiReading { view, at: ReadAt::Board(board), byline }
+            WikiReading { view, at: ReadAt::Board(board), byline, home }
         }
     }
 }
@@ -260,6 +266,14 @@ fn TrashedNotice(view: wiki::WikiPageView) -> Element {
             }
         }
     }
+}
+
+/// Whether `page` is the wiki's home page (`wiki::home`), which has a
+/// search box atop it. `pages` are the space's.
+pub(super) fn is_home(space: Option<&Space>, pages: &[PageSummary], page: Uuid) -> bool {
+    space.is_some_and(|space| {
+        space.kind == SpaceKind::Wiki && wiki::home(pages, space.home_page).is_some_and(|home| home.id == page)
+    })
 }
 
 /// The pages `parent` is in, top level first, ending with `parent`.

@@ -73,6 +73,8 @@ A wiki's pages are written the same way: if you can edit the wiki, click anywher
 
 A wiki opens on its **home page**, marked with a house in the side panel: the place for what the wiki is for, a summary, and links to its main pages. A new wiki starts with one called "Home", ready to write. To make another page the home page, open its **⋯** in the side panel and choose **Set as wiki home** (needs **Manage spaces**). A wiki without a home page, or whose home page is in the trash, opens on its first page instead.
 
+The home page has a search box at the top that looks through the wiki's titles and what its pages say, and shows a line from each page around the words it found. Press Enter to open the first. It's there for editors, for the board's readers, and on a public wiki for anyone, where it only finds what's public.
+
 Link one wiki page to another by its title in double brackets:
 
 - `[[Getting started]]` links to the page called "Getting started".

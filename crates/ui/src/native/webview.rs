@@ -182,7 +182,7 @@ pub fn use_desktop_page() {
                 Ask::ZoomReset => zoom_to(1.0),
                 Ask::Back => {
                     if navigator().can_go_back() {
-                        navigator().go_back();
+                        crate::history::go_back();
                     }
                 }
                 Ask::Forward => {

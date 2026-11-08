@@ -23,7 +23,7 @@ use crate::{
     Route,
     cache::use_reloaded,
     components::{
-        DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, LoadingBoundary, Missing, PageMeta, PagerLink, PdfButton, ReaderFrame, TopBar,
+        DESCRIPTION_CHARS, EmptyState, Footer, LoadError, Loading, LoadingBoundary, LoadingInline, Missing, PageMeta, PagerLink, PdfButton, ReaderFrame, TopBar,
         ErrorLine, PageIcon, public_wiki_page_pdf,
         not_found,
         icon::{self, Icon},
@@ -136,9 +136,11 @@ fn PublicView(wiki: Wiki, view: Option<WikiPageView>) -> Element {
                 // A date, not "3h ago": the same on the server as in the
                 // browser, and it's what readers outside the board want.
                 let updated = format!("Last updated {}", view.page.updated_at.format("%B %-d, %Y"));
+                let home = wiki.space.kind == SpaceKind::Wiki
+                    && wiki::home(&wiki.pages, wiki.space.home_page).is_some_and(|home| home.id == view.page.id);
                 rsx! {
                     PageMeta { title: "{page_title} · {title}", description, path, kind: "article" }
-                    WikiReading { view, at: ReadAt::Public(space), byline: updated }
+                    WikiReading { view, at: ReadAt::Public(space), byline: updated, home }
                 }
             }
             None => rsx! {
@@ -169,9 +171,14 @@ impl ReadAt {
 /// A wiki page, read (see `components::ReaderFrame`): the wiki's pages down
 /// the left, the page in the middle, "On this page" on the right; where the
 /// pane is too narrow for those, they fold up above the page. `byline` goes
-/// under the title.
+/// under the title. The wiki's `home` page has a search box atop it.
 #[component]
-pub(crate) fn WikiReading(view: WikiPageView, at: ReadAt, #[props(default)] byline: Option<String>) -> Element {
+pub(crate) fn WikiReading(
+    view: WikiPageView,
+    at: ReadAt,
+    #[props(default)] byline: Option<String>,
+    #[props(default)] home: bool,
+) -> Element {
     let page = &view.page;
     let id = page.id;
     let title = page.display_title().to_owned();
@@ -198,6 +205,9 @@ pub(crate) fn WikiReading(view: WikiPageView, at: ReadAt, #[props(default)] byli
             pager_label: "Previous and next pages",
             prev,
             next,
+            if home {
+                WikiSearch { space: page.space_id, at }
+            }
             if let Some(emoji) = &page.emoji {
                 div { class: "wk-emoji wk-emoji-static", "aria-hidden": "true", "{emoji}" }
             }
@@ -220,6 +230,99 @@ pub(crate) fn WikiReading(view: WikiPageView, at: ReadAt, #[props(default)] byli
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A search box for one wiki (`space`): the pages saying what's typed,
+/// titles first, each with a bit of what it says, in a list under the box.
+/// Enter opens the first. Atop the wiki's home page, in the reader and in
+/// the board's editor.
+#[component]
+pub(crate) fn WikiSearch(space: Uuid, at: ReadAt) -> Element {
+    let mut text = use_signal(String::new);
+    let mut open = use_signal(|| false);
+    // Asked again as the typing pauses; a new letter drops the last ask.
+    let hits = use_resource(move || async move {
+        let typed = text();
+        wiki::search_text(&typed)?;
+        crate::sleep(200).await;
+        let found = match at {
+            ReadAt::Board(board) => api::pages::search_wiki(board, space, typed).await,
+            ReadAt::Public(_) => api::pages::search_public_wiki(space, typed).await,
+        };
+        Some(found.map_err(|err| crate::error_text(&err)))
+    });
+    let mut done = move || {
+        text.set(String::new());
+        open.set(false);
+    };
+    let first = match &*hits.read() {
+        Some(Some(Ok(found))) => found.first().map(|hit| hit.id),
+        _ => None,
+    };
+    let showing = open() && wiki::search_text(&text.read()).is_some();
+
+    rsx! {
+        div { class: "wiki-search",
+            form {
+                class: "search",
+                role: "search",
+                onsubmit: move |evt| {
+                    evt.prevent_default();
+                    if let Some(page) = first {
+                        done();
+                        navigator().push(at.route(page));
+                    }
+                },
+                Icon { paths: icon::SEARCH, size: 16 }
+                input {
+                    r#type: "search",
+                    placeholder: "Search this wiki",
+                    "aria-label": "Search this wiki",
+                    autocomplete: "off",
+                    value: "{text}",
+                    oninput: move |evt| {
+                        text.set(evt.value());
+                        open.set(true);
+                    },
+                    onfocus: move |_| open.set(true),
+                    onblur: move |_| open.set(false),
+                    onkeydown: move |evt| {
+                        if evt.key() == Key::Escape {
+                            done();
+                        }
+                    },
+                }
+            }
+            if showing {
+                // Pressing in the list keeps the box focused, so the list
+                // stays until the link's click goes through.
+                div { class: "wiki-search-results", onmousedown: move |evt| evt.prevent_default(),
+                    match &*hits.read() {
+                        Some(Some(Ok(found))) if found.is_empty() => rsx! { p { class: "wiki-search-note", "No pages match." } },
+                        Some(Some(Ok(found))) => rsx! {
+                            ul {
+                                for hit in found.iter().cloned() {
+                                    li { key: "{hit.id}",
+                                        Link { to: at.route(hit.id), onclick: move |_| done(),
+                                            span { class: "wiki-search-title",
+                                                PageIcon { emoji: hit.emoji.clone(), size: 14 }
+                                                span { "{hit.display_title()}" }
+                                            }
+                                            if !hit.snippet.is_empty() {
+                                                span { class: "wiki-search-snippet", "{hit.snippet}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        Some(Some(Err(err))) => rsx! { ErrorLine { error: Some(format!("Couldn't search: {err}")), class: "form-error wiki-search-note" } },
+                        _ => rsx! { p { class: "wiki-search-note", LoadingInline {} } },
                     }
                 }
             }

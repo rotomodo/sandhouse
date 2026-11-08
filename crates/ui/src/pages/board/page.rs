@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use super::{
     PaneHeader, new_page, page_actions::trash, pages_space::when_edited, space::{SpaceIcon, space_route},
-    templates::template_source, trash::TrashedView, use_board, work_item::grow,
+    templates::template_source, trash::TrashedView, use_board, wiki::is_home, work_item::grow,
 };
 use super::shared_text::{CHECK_MS, Hooks, SharedText, SyncState, use_shared_text};
 use models::{
@@ -54,6 +54,7 @@ use crate::{
     error_text,
     gateway::use_topic,
     keyed,
+    pages::public_wiki::{ReadAt, WikiSearch},
     shell::use_me,
     sleep,
 };
@@ -344,12 +345,14 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
     let is_public_wiki = is_wiki && space.as_ref().is_some_and(|space| space.is_public);
     // A wiki page's [[links]], resolved against its wiki's pages, so the
     // preview shows them as the reader will.
-    let links = if is_wiki {
+    // The wiki's home page has a search box atop it, as in the reader.
+    let (links, home) = if is_wiki {
         let nav = ctx.nav.read();
         let pages: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == space_id).cloned().collect();
-        models::wiki::link_table(&pages, |page| Route::WikiReader { id: board, page: page.id }.to_string())
+        let links = models::wiki::link_table(&pages, |page| Route::WikiReader { id: board, page: page.id }.to_string());
+        (links, is_home(space.as_ref(), &pages, page_id))
     } else {
-        Vec::new()
+        (Vec::new(), false)
     };
     let me = use_me().map(PublicUser::from);
     // The body's hooks reach the draft that holds it through here.
@@ -656,6 +659,9 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
 
         div { class: "bw-scroll",
             article { class: "wk-doc", onkeydown: shortcuts,
+                if home {
+                    WikiSearch { space: space_id, at: ReadAt::Board(board) }
+                }
                 // Its icon, Notion style: big above the title, to click and
                 // change; without one, "Add icon" shows on hover.
                 match (emoji(), can_edit) {

@@ -34,28 +34,28 @@ slug_enum! {
         /// A big title and a line under it: the first slide.
         Title = "title" {
             label: "Title",
-            description: "A big title with a subtitle under it, to open with.",
+            description: "A big title with a subtitle.",
         },
         /// A heading and Markdown under it: most slides.
         #[default]
         Content = "content" {
             label: "Title and content",
-            description: "A heading, with text, a list, a picture or code under it.",
+            description: "A heading with a content box below.",
         },
         /// A heading over two columns side by side.
         Columns = "columns" {
             label: "Two columns",
-            description: "A heading over two columns, to compare or pair things.",
+            description: "A heading over two columns.",
         },
         /// A big title, alone, between parts of a talk.
         Section = "section" {
             label: "Section",
-            description: "A big heading on its own, to start a new part.",
+            description: "A big heading on its own.",
         },
         /// A picture (or anything) filling the slide, with a caption.
         Picture = "picture" {
             label: "Picture",
-            description: "A picture filling the slide, with a caption under it.",
+            description: "A large picture with a caption.",
         },
     }
 }

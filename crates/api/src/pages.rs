@@ -9,7 +9,8 @@
 //! The page trees come with the board's side panel (`boards::board_nav`).
 //!
 //! Wiki pages are read with what links to them (`wiki_page`), and pages in
-//! a public wiki by anyone (`public_wiki_page`).
+//! a public wiki by anyone (`public_wiki_page`). A wiki is searched by its
+//! board (`search_wiki`) and, once public, by anyone (`search_public_wiki`).
 
 use chrono::NaiveDateTime;
 use dioxus::prelude::*;
@@ -18,7 +19,7 @@ use uuid::Uuid;
 use models::{
     page::{Page, PageHistory, PageVisibility, RevisionView, Saved, TrashedPage},
     space::Visibility,
-    wiki::WikiPageView,
+    wiki::{WikiHit, WikiPageView},
 };
 
 #[cfg(feature = "server")]
@@ -197,6 +198,30 @@ pub async fn wiki_page(board: Uuid, page: Uuid) -> Result<WikiPageView, HttpErro
     let mut linked_from = db::pages::linked_from(&state.db, board, page, Some(user.0.id)).await.or_internal()?;
     wiki::sort_by_reading(&pages, &mut linked_from);
     Ok(WikiPageView { page: found, pages, linked_from })
+}
+
+/// The most pages a wiki search returns.
+#[cfg(feature = "server")]
+const WIKI_HITS: i64 = 10;
+
+/// Pages in the wiki `space` that say `query` (`wiki::search_text`), as
+/// the viewer may see them. Nothing for too short a query.
+#[post("/api/boards/{board}/wikis/{space}/search", user: BoardUser, state: Extension<AppState>)]
+pub async fn search_wiki(board: Uuid, space: Uuid, query: String) -> Result<Vec<WikiHit>, HttpError> {
+    ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
+    let Some(text) = wiki::search_text(&query) else {
+        return Ok(Vec::new());
+    };
+    db::pages::search_wiki(&state.db, space, Some((board, user.0.id)), &text, WIKI_HITS).await.or_internal()
+}
+
+/// `search_wiki` in a public wiki, for anyone: nothing unless it's public.
+#[post("/api/wikis/{space}/search", state: Extension<AppState>)]
+pub async fn search_public_wiki(space: Uuid, query: String) -> Result<Vec<WikiHit>, HttpError> {
+    let Some(text) = wiki::search_text(&query) else {
+        return Ok(Vec::new());
+    };
+    db::pages::search_wiki(&state.db, space, None, &text, WIKI_HITS).await.or_internal()
 }
 
 /// A page of a public wiki, for anyone, signed in or not. 404 unless the

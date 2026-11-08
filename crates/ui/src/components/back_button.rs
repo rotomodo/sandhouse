@@ -25,7 +25,7 @@ pub fn BackButton(fallback: Route) -> Element {
                 let to = to.clone();
                 spawn(async move {
                     if history::can_go_back().await {
-                        navigator().go_back();
+                        history::go_back();
                     } else {
                         navigator().push(to);
                     }
