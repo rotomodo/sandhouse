@@ -108,15 +108,10 @@ buddy "Add :UILaunchScreen dict"
 cp "$root/build/ios/PrivacyInfo.xcprivacy" "$app/PrivacyInfo.xcprivacy"
 # The app icons: actool makes Assets.car and the small PNGs from the 1024px
 # images (rendered by build/ios/icon.sh), and names them in a partial
-# Info.plist (CFBundleIcons, with the alternates people can switch to) that
-# goes into ours.
-alternates=()
-for set in "$root"/build/ios/Assets.xcassets/AppIcon-*.appiconset; do
-    alternates+=(--alternate-app-icon "$(basename "$set" .appiconset)")
-done
+# Info.plist (CFBundleIcons) that goes into ours.
 xcrun actool "$root/build/ios/Assets.xcassets" --compile "$app" \
     --platform iphoneos --target-device iphone \
-    --minimum-deployment-target "$minimum" --app-icon AppIcon "${alternates[@]}" \
+    --minimum-deployment-target "$minimum" --app-icon AppIcon \
     --output-partial-info-plist "$work/assets.plist" \
     --errors --warnings --output-format human-readable-text
 buddy "Delete :CFBundleIcons" 2> /dev/null || true

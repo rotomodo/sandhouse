@@ -66,7 +66,7 @@ mod tabs;
 pub use deck::DeckPage;
 pub use progress::DeckProgress;
 pub use quiz::{DeckQuiz, QuizPage};
-pub use quiz_edit::EditQuiz;
+pub use quiz_edit::{EditQuiz, NewQuiz};
 pub use quizzes::DeckQuizzes;
 pub use session::DeckStudy;
 

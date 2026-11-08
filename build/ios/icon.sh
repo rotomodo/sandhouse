@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
-# Renders the iOS app icons into build/ios/Assets.xcassets: the default
-# (AppIcon) and the alternates people can pick in Preferences → App icon,
-# one per brand/logo-*.svg. build/ios/release.sh compiles the catalog into
-# the app with actool, which makes every smaller size from these 1024px
-# images.
+# Renders the iOS app icon into build/ios/Assets.xcassets (AppIcon), white
+# on black from brand/logo-white-on-black.svg, with dark and tinted
+# versions. build/ios/release.sh compiles the catalog into the app with
+# actool, which makes every smaller size from these 1024px images.
 #
 # Needs rsvg-convert (librsvg): brew install librsvg
 #
-# The list below has to match ui::native::app_icon::ICONS (the names and
-# colors the picker shows). Unlike the desktop icon, these are full-bleed
+# Unlike the desktop icon, these are full-bleed
 # squares with no corners (iOS masks them) and no alpha channel (App Store
 # Connect turns down an icon with one). The ant gets an outline in its own
 # color, so the legs still show at the smallest sizes (Settings, 58px).
@@ -22,15 +20,11 @@ ant=$(grep -o ' d="[^"]*"' "$logo" | sed 's/ d="//; s/"$//')
 [[ -n "$ant" ]] || { echo "icon.sh: no ant path in $logo" >&2; exit 1; }
 
 # The brand's colors (brand/logo-*.svg).
-white='#ffffff' black='#1b1c1f' brown='#5b3a1f' sand='#c9a227' blue='#2893cc'
+white='#ffffff' black='#1b1c1f'
 
-# name, ant, background. The first is the default.
+# name, ant, background.
 icons=(
     "AppIcon $white $black"
-    "AppIcon-BrownOnWhite $brown $white"
-    "AppIcon-BrownOnSand $brown $sand"
-    "AppIcon-BlackOnWhite $black $white"
-    "AppIcon-BlackOnBlue $black $blue"
 )
 
 # The ant in $1 on $2 (none: transparent), as $3.png.
@@ -64,8 +58,6 @@ for icon in "${icons[@]}"; do
     mkdir -p "$set"
     render "$fg" "$bg" "$set/$name"
     entries=$(entry "$name.png")
-    # Only the default has dark and tinted versions: someone who picked an
-    # alternate gets the colors they picked, in dark mode too.
     if [[ "$name" == AppIcon ]]; then
         # Dark: the ant on nothing; iOS draws its own dark background.
         render "$white" none "$set/$name-dark"

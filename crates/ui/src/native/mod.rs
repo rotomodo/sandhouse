@@ -39,8 +39,6 @@
 //!   sign in with.
 //! - **Sign in with Apple on iOS** (`apple`): Apple's own sheet, which
 //!   Apple doesn't allow in the Mac app (a Developer ID app).
-//! - **The home screen icon** (`app_icon`, iOS only): people can switch to
-//!   another of the brand's colors in Preferences.
 //! - **Downloads** (`download`): files are fetched from Rust and saved to
 //!   the Downloads folder (on iOS, offered in the share sheet): the web
 //!   views cancel downloads, and Dioxus has no way to take them.
@@ -73,7 +71,6 @@ use crate::{Route, components::Mutation};
 
 #[cfg(target_os = "ios")]
 pub mod apple;
-pub mod app_icon;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 pub mod chrome;
 #[cfg(any(feature = "desktop", target_os = "ios"))]

@@ -505,6 +505,9 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
         work.send(ToJs::Destroy);
     });
 
+    // On phones, one at a time: the files and the source, or the PDF.
+    let show_pdf = use_signal(|| false);
+
     // Whether it can be changed: the editor's read only when not.
     let editable = use_memo(move || {
         work.data.read().as_ref().is_some_and(|doc| {
@@ -551,10 +554,85 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
         if let Some(err) = work.failed.read().clone() {
             div { class: "dg-banner dg-banner-error", role: "alert", span { "{err}" } }
         }
-        div { class: "lx-work",
+        ViewSwitch { pdf: show_pdf }
+        div {
+            id: WORK_ID,
+            // Its own sideways swipes (`ViewSwitch`), not the board's.
+            class: "lx-work no-swipe",
+            "data-view": if show_pdf() { "pdf" } else { "source" },
             FileTree { work, doc: found.clone(), can_edit }
             EditorPane { work, can_edit }
             PdfPane { work, last: found.build.clone() }
+        }
+    }
+}
+
+/// The files, editor and PDF's box (`lx-work`), for `SWIPE_JS`.
+const WORK_ID: &str = "lx-work";
+
+/// Sends `true` for a swipe to the left across the document's box (to the
+/// PDF), `false` for one to the right (back to the source). Not while
+/// something under the finger can still scroll that way (a long line, a
+/// zoomed-in PDF), or text is being selected. Phones only.
+const SWIPE_JS: &str = r#"
+const box = document.getElementById(await dioxus.recv());
+const phone = matchMedia("(max-width: 720px), (max-height: 500px) and (pointer: coarse)");
+let start = null;
+box?.addEventListener("touchstart", (e) => {
+  start = null;
+  if (e.touches.length !== 1 || !phone.matches) return;
+  const t = e.touches[0];
+  start = { x: t.clientX, y: t.clientY, target: e.target };
+}, { passive: true });
+box?.addEventListener("touchend", (e) => {
+  if (!start) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - start.x, dy = t.clientY - start.y;
+  const from = start.target;
+  start = null;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 2 || String(getSelection() || "")) return;
+  for (let el = from; el && el !== box; el = el.parentElement) {
+    const x = getComputedStyle(el).overflowX;
+    if (el.scrollWidth <= el.clientWidth + 1 || (x !== "auto" && x !== "scroll")) continue;
+    const more = dx < 0 ? el.scrollLeft + el.clientWidth < el.scrollWidth - 1 : el.scrollLeft > 0;
+    if (more) return;
+  }
+  dioxus.send(dx < 0);
+}, { passive: true });
+"#;
+
+/// On phones, which of the two shows (`pdf`): Source (the files and the
+/// editor) or PDF. Swiping across them switches too (`SWIPE_JS`).
+#[component]
+fn ViewSwitch(pdf: Signal<bool>) -> Element {
+    let mut pdf = pdf;
+    use_future(move || async move {
+        let mut swipes = document::eval(SWIPE_JS);
+        if swipes.send(WORK_ID).is_err() {
+            return;
+        }
+        while let Ok(to_pdf) = swipes.recv::<bool>().await {
+            pdf.set(to_pdf);
+        }
+    });
+    rsx! {
+        div { class: "lx-views", role: "tablist", "aria-label": "Show",
+            button {
+                class: if pdf() { "lx-view" } else { "lx-view lx-view-on" },
+                r#type: "button",
+                role: "tab",
+                "aria-selected": !pdf(),
+                onclick: move |_| pdf.set(false),
+                "Source"
+            }
+            button {
+                class: if pdf() { "lx-view lx-view-on" } else { "lx-view" },
+                r#type: "button",
+                role: "tab",
+                "aria-selected": pdf(),
+                onclick: move |_| pdf.set(true),
+                "PDF"
+            }
         }
     }
 }

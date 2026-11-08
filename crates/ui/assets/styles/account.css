@@ -17,6 +17,7 @@
   border-radius: var(--radius-sm);
   font-size: 0.875rem;
   color: var(--text-2);
+  white-space: nowrap;
 }
 .account-nav-item:hover { background: var(--layer-hover); color: var(--text); }
 .account-nav-item-active, .account-nav-item-active:hover { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
@@ -30,7 +31,9 @@
   .account-shell { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .account-nav { position: static; border-bottom: 1px solid var(--border); }
   .account-nav-title { display: none; }
-  .account-nav ul { flex-direction: row; gap: 4px; overflow-x: auto; }
+  /* Each tab on one line; the row scrolls when they don't all fit. */
+  .account-nav ul { flex-direction: row; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .account-nav li { flex: none; }
   .account-nav-item { height: 36px; border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
   .account-nav-item-active, .account-nav-item-active:hover { background: none; box-shadow: inset 0 -2px 0 var(--accent); }
 }
@@ -111,52 +114,6 @@
 
 @media (max-width: 420px) {
   .theme-options { grid-template-columns: 1fr; }
-}
-
-/* The iOS app's icon picker (Preferences): the theme cards' look, each
-   with the icon in its colors, the ant masked as in brand.css. */
-.app-icon-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.app-icon-options legend { padding: 0; margin: 0 0 8px; }
-.app-icon-option {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-size: 0.8125rem;
-  text-align: center;
-  cursor: pointer;
-}
-.app-icon-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
-.app-icon-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.app-icon-option input { position: absolute; opacity: 0; pointer-events: none; }
-.app-icon-preview {
-  display: grid;
-  place-items: center;
-  width: 60px;
-  height: 60px;
-  border-radius: 14px;
-  box-shadow: 0 0 0 1px var(--border);
-}
-.app-icon-ant {
-  width: 70%;
-  height: 70%;
-  -webkit-mask-position: center;
-  mask-position: center;
-  -webkit-mask-size: contain;
-  mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
 }
 
 .account-danger { border-color: var(--down); }

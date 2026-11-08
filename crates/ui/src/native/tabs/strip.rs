@@ -592,7 +592,8 @@ fn kind_icon(route: &Route) -> &'static [&'static str] {
         | Route::DeckQuiz { .. }
         | Route::DeckQuizzes { .. }
         | Route::QuizPage { .. }
-        | Route::EditQuiz { .. } => icon::DECK,
+        | Route::EditQuiz { .. }
+        | Route::NewQuiz { .. } => icon::DECK,
         Route::DiagramPage { .. } => icon::DIAGRAM,
         Route::PresentationPage { .. } | Route::PresentPage { .. } => icon::SLIDES,
         Route::LatexDocPage { .. } => icon::LATEX,

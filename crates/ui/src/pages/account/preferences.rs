@@ -13,68 +13,7 @@ pub fn Preferences() -> Element {
             p { "How SandHouse looks for you on every device." }
         }
         AppearanceSection {}
-        AppIconSection {}
     }
-}
-
-/// The home screen icon, in the iOS app only (see `native::app_icon`).
-/// Kept on the phone, not the account: it's iOS's own setting.
-#[cfg(all(feature = "native", target_os = "ios"))]
-#[component]
-fn AppIconSection() -> Element {
-    use crate::components::LOGO;
-    use crate::native::app_icon::{self, ICONS};
-
-    let mut current = use_signal(app_icon::current);
-    let mut error = use_signal(|| None::<String>);
-
-    rsx! {
-        section { class: "card", "aria-labelledby": "app-icon-heading",
-            h2 { id: "app-icon-heading", "App icon" }
-            fieldset { class: "app-icon-options",
-                legend { class: "form-hint", "The icon on this phone's home screen." }
-                for icon in ICONS.iter() {
-                    label { key: "{icon.label}", class: "app-icon-option",
-                        input {
-                            r#type: "radio",
-                            name: "app-icon",
-                            checked: current().as_deref() == icon.name,
-                            onchange: move |_| {
-                                spawn(async move {
-                                    match app_icon::set(icon.name).await {
-                                        Ok(()) => {
-                                            current.set(icon.name.map(str::to_owned));
-                                            error.set(None);
-                                        }
-                                        Err(err) => error.set(Some(err)),
-                                    }
-                                });
-                            },
-                        }
-                        span {
-                            class: "app-icon-preview",
-                            "aria-hidden": "true",
-                            style: "background: {icon.background};",
-                            span {
-                                class: "app-icon-ant",
-                                style: "background: {icon.ant}; -webkit-mask-image: url({LOGO}); mask-image: url({LOGO});",
-                            }
-                        }
-                        span { "{icon.label}" }
-                    }
-                }
-            }
-            if let Some(err) = error() {
-                p { class: "form-error", role: "alert", "Couldn't change the icon: {err}" }
-            }
-        }
-    }
-}
-
-#[cfg(not(all(feature = "native", target_os = "ios")))]
-#[component]
-fn AppIconSection() -> Element {
-    rsx! {}
 }
 
 #[component]

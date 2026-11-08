@@ -532,12 +532,12 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
     };
 
     // From the side panel's tree: where this page sits, and what's in it.
-    let (trail, children, below) = {
+    let (trail, children) = {
         let nav = ctx.nav.read();
         let parent = nav.pages.iter().find(|p| p.id == page_id).map_or(page.parent_id, |p| p.parent_id);
         let trail: Vec<PageSummary> = ancestors(&nav.pages, parent).into_iter().cloned().collect();
         let children: Vec<PageSummary> = nav.pages.iter().filter(|p| p.parent_id == Some(page_id)).cloned().collect();
-        (trail, children, count_descendants(&nav.pages, page_id))
+        (trail, children)
     };
 
     // Into the trash, with the pages under it; then on to the page it was
@@ -637,8 +637,8 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
                     button {
                         class: "wk-icon-button wk-delete wk-wide",
                         r#type: "button",
-                        title: "{trash_label(below)}",
-                        "aria-label": "{trash_label(below)}",
+                        title: "Move to trash",
+                        "aria-label": "Move to trash",
                         disabled: busy(),
                         onclick: move |_| to_trash(()),
                         Icon { paths: icon::TRASH, size: 16 }
@@ -663,7 +663,7 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
                     if can_delete && !busy() {
                         DropdownAction { danger: true, onclick: to_trash,
                             Icon { paths: icon::TRASH, size: 16 }
-                            "{trash_label(below)}"
+                            "Move to trash"
                         }
                     }
                 }
@@ -840,15 +840,6 @@ fn command(event: &KeyboardEvent) -> bool {
     modifiers.contains(Modifiers::CONTROL) || modifiers.contains(Modifiers::META)
 }
 
-/// What the trash button says it does.
-fn trash_label(below: usize) -> String {
-    match below {
-        0 => "Move to trash".to_owned(),
-        1 => "Move to trash, with the page under it".to_owned(),
-        n => format!("Move to trash, with the {n} pages under it"),
-    }
-}
-
 /// The pages above the one whose parent is `parent`, top first. Bounded, in
 /// case of a cycle.
 fn ancestors(pages: &[PageSummary], parent: Option<Uuid>) -> Vec<&PageSummary> {
@@ -866,22 +857,6 @@ fn ancestors(pages: &[PageSummary], parent: Option<Uuid>) -> Vec<&PageSummary> {
     }
     chain.reverse();
     chain
-}
-
-/// How many pages sit somewhere under `page`: what trashing it takes along.
-fn count_descendants(pages: &[PageSummary], page: Uuid) -> usize {
-    let mut found: Vec<Uuid> = Vec::new();
-    let mut next = vec![page];
-    while let Some(id) = next.pop() {
-        for child in pages.iter().filter(|p| p.parent_id == Some(id)) {
-            // Each page once, so a cycle ends.
-            if child.id != page && !found.contains(&child.id) {
-                found.push(child.id);
-                next.push(child.id);
-            }
-        }
-    }
-    found.len()
 }
 
 #[cfg(test)]
@@ -910,23 +885,5 @@ mod tests {
         // A cycle stops.
         let cycle = [page(1, Some(2)), page(2, Some(1))];
         assert_eq!(ancestors(&cycle, Some(Uuid::from_u128(1))).len(), 2);
-    }
-
-    #[test]
-    fn descendants_are_counted_all_the_way_down() {
-        let pages = [page(1, None), page(2, Some(1)), page(3, Some(2)), page(4, Some(1)), page(5, None)];
-        let id = Uuid::from_u128;
-        assert_eq!(count_descendants(&pages, id(1)), 3);
-        assert_eq!(count_descendants(&pages, id(2)), 1);
-        assert_eq!(count_descendants(&pages, id(5)), 0);
-        let cycle = [page(1, Some(2)), page(2, Some(1))];
-        assert_eq!(count_descendants(&cycle, id(1)), 1);
-    }
-
-    #[test]
-    fn the_trash_button_counts_whats_under_it() {
-        assert_eq!(trash_label(0), "Move to trash");
-        assert_eq!(trash_label(1), "Move to trash, with the page under it");
-        assert_eq!(trash_label(4), "Move to trash, with the 4 pages under it");
     }
 }

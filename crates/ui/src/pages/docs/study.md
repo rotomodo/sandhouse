@@ -31,7 +31,7 @@ SandHouse spaces out your reviews. Cards move up through five boxes as you get t
 
 **Quizzes**, at the top of the deck, lists the deck's quizzes. Anyone on the board can take them; editors add them with **New quiz**, four ways:
 
-- **Write a quiz**: give it a title, then write each question with its choices and pick the right one. A question with only one choice has its answer typed. Add an explanation to show once it's answered.
+- **Write a quiz**: opens a page for it. Give it a title, then write each question and its answer: **Choices**, tapping the circle by the right one, or **Typed**, an answer to type. Add an explanation to show once it's answered, and move questions up or down to reorder them.
 - **Import a quiz**: paste one question a paragraph, with the right choice marked by a `*` or an `Answer:` line, or paste JSON.
 - **Make one from the cards**: set how many questions (up to one a card), then click the box. Each card's front, with its back among other cards' backs. Needs at least two cards with different text on the back.
 - **Have an assistant write one**: copies a prompt to give an assistant connected to SandHouse. The **?** shows how to connect one.

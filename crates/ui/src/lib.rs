@@ -23,7 +23,7 @@ use models::{
     theme::Appearance,
 };
 use pages::{
-    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, DirectThread, Docs, EditQuiz,
+    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, DirectThread, Docs, EditQuiz, NewQuiz,
     DocsArticle, Download, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
     QuizPage, ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
@@ -205,6 +205,8 @@ enum Route {
                 DeckQuiz { id: Uuid, deck: Uuid },
                 #[route("/decks/:deck/quizzes")]
                 DeckQuizzes { id: Uuid, deck: Uuid },
+                #[route("/decks/:deck/quizzes/new")]
+                NewQuiz { id: Uuid, deck: Uuid },
                 #[route("/decks/:deck/quizzes/:quiz")]
                 QuizPage { id: Uuid, deck: Uuid, quiz: Uuid },
                 #[route("/decks/:deck/quizzes/:quiz/edit")]
@@ -331,6 +333,7 @@ impl Route {
             | Route::DeckQuiz { .. }
             | Route::QuizPage { .. }
             | Route::EditQuiz { .. }
+            | Route::NewQuiz { .. }
             | Route::PresentPage { .. } => false,
             _ => false,
         }
@@ -354,6 +357,7 @@ impl Route {
                 | Route::DeckQuizzes { .. }
                 | Route::QuizPage { .. }
                 | Route::EditQuiz { .. }
+                | Route::NewQuiz { .. }
                 | Route::DiagramPage { .. }
                 | Route::PresentationPage { .. }
                 | Route::PresentPage { .. }
@@ -410,6 +414,7 @@ impl Route {
             | Route::DeckQuizzes { id, .. }
             | Route::QuizPage { id, .. }
             | Route::EditQuiz { id, .. }
+            | Route::NewQuiz { id, .. }
             | Route::DiagramPage { id, .. }
             | Route::PresentationPage { id, .. }
             | Route::LatexDocPage { id, .. }

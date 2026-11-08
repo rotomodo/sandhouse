@@ -132,7 +132,32 @@
   .lx-files { grid-row: span 2; }
   .lx-editor-pane { border-right: 0; border-bottom: 1px solid var(--border); }
 }
-@media (max-width: 640px) {
-  .lx-work { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(320px, 1fr) minmax(320px, 1fr); overflow: auto; }
-  .lx-files { grid-row: auto; max-height: 180px; border-right: 0; border-bottom: 1px solid var(--border); }
+
+/* Phones: one at a time, the screen's height under the header: the files
+   over the source, or the PDF. The switch between them sits on top
+   (doc.rs's ViewSwitch); swiping across switches too. */
+.lx-views { display: none; }
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
+  .lx-views {
+    display: flex;
+    gap: 2px;
+    margin: 6px 12px;
+    padding: 2px;
+    border-radius: var(--radius-sm);
+    background: var(--layer-hover);
+  }
+  .lx-view { flex: 1; height: 28px; padding: 0 12px; border: none; border-radius: 4px; background: none; color: var(--text-2); font: inherit; font-size: 0.8125rem; font-weight: 500; cursor: pointer; }
+  .lx-view-on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-raised); }
+  .lx-work {
+    flex: none;
+    height: calc(100dvh - var(--topbar-h) - var(--bottom-h) - 46px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .lx-files { grid-row: auto; max-height: 160px; border-right: 0; border-bottom: 1px solid var(--border); }
+  .lx-editor-pane { border: 0; }
+  .lx-work[data-view="source"] .lx-pdf-pane,
+  .lx-work[data-view="pdf"] .lx-files,
+  .lx-work[data-view="pdf"] .lx-editor-pane { display: none; }
+  .lx-work[data-view="pdf"] { grid-template-rows: minmax(0, 1fr); }
 }

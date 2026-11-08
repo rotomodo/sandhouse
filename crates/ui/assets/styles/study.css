@@ -451,17 +451,70 @@ a.st-quiz-main:hover .st-quiz-title { text-decoration: underline; }
 .st-copy-space { flex: none; font-size: 0.75rem; color: var(--muted); }
 .st-copy-quiet { padding: 8px; font-size: 0.8125rem; color: var(--muted); }
 
-/* Writing one. */
-.st-questions { display: flex; flex-direction: column; gap: 12px; margin: 8px 0 4px; list-style: none; }
-.st-question-edit { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--layer); }
-.st-question-head { display: flex; align-items: center; justify-content: space-between; }
+/* Writing one, on its own page (quiz_edit.rs). */
+.st-quiz-editor-page { padding-bottom: 32px; }
+.st-quiz-editor { --st-editor-bg: var(--surface); }
+.st-quiz-editor .st-field, .st-quiz-editor .st-choice-row input { margin: 0; }
+.st-quiz-editor .st-quiz-title-field { font-size: 1rem; font-weight: 600; }
+.st-questions { display: flex; flex-direction: column; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+.st-question-edit { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--layer); }
+.st-question-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
 .st-question-head h3 { font-size: 0.8125rem; font-weight: 600; }
-.st-choice-edit { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: none; }
-.st-choice-edit legend { margin-bottom: 4px; padding: 0; }
-.st-choice-row { display: flex; align-items: center; gap: 8px; }
-.st-choice-row input[type="radio"] { flex: none; accent-color: var(--ok); }
-.st-choice-edit .st-link-button { align-self: flex-start; }
-.st-add-question { align-self: flex-start; }
+.st-question-tools { display: flex; align-items: center; gap: 2px; }
+.st-question-tools .wk-icon-button:disabled { opacity: 0.35; cursor: default; background: none; }
+.st-move-up .icon { transform: rotate(180deg); }
+/* Prompts and explanations grow with what's typed, where browsers can. */
+.st-grow { field-sizing: content; min-height: 3.2em; max-height: 50vh; }
+
+.st-choice-edit { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* The legend, then Choices | Typed, on one line while they fit. */
+.st-answer-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 2px; }
+.st-answer-head .st-face { min-width: 64px; }
+.st-choice-row { display: flex; align-items: center; gap: 4px; }
+.st-choice-row .st-field { flex: 1; min-width: 0; }
+/* The right one, at a glance. */
+.st-choice-row-right .st-field { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 7%, var(--surface)); }
+.st-choice-pick { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; }
+.st-choice-pick:hover { background: var(--layer-hover); }
+.st-choice-pick input[type="radio"] { width: 18px; height: 18px; margin: 0; accent-color: var(--ok); cursor: pointer; }
+.st-choice-row .wk-icon-button:disabled { visibility: hidden; }
+.st-add-choice { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 4px 0; }
+
+.st-add-question {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.st-add-question:hover { background: var(--accent-soft); }
+.st-add-question:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Save, in view however long the quiz: stuck to the bottom of the form. */
+.st-editor-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 16px -20px -20px;
+  padding: 10px 20px 12px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--st-editor-bg);
+}
+.st-editor-bar .form-error { margin: 0 0 8px; font-size: 0.8125rem; }
+.st-editor-bar-row { display: flex; align-items: center; gap: 8px; }
+.st-editor-count { margin-right: auto; }
+.form .st-editor-bar .button { margin-top: 0; }
 
 /* ---- Phones ---- */
 
@@ -481,6 +534,25 @@ a.st-quiz-main:hover .st-quiz-title { text-decoration: underline; }
   .st-flash-front .markdown { font-size: 1.25rem; }
   .st-choices { grid-template-columns: 1fr; }
   .st-answers .button { flex: 1; min-width: 0; }
+  /* Writing a quiz: no card around it, so the questions get the width. */
+  .st-quiz-editor-page { padding-top: 16px; padding-bottom: 0; }
+  .st-quiz-editor { --st-editor-bg: var(--bg); padding: 0; border: none; border-radius: 0; background: none; }
+  .st-question-edit { padding: 12px; }
+  .st-editor-bar {
+    margin: 16px -16px 0;
+    padding: 10px 16px calc(10px + var(--safe-bottom));
+    border-radius: 0;
+  }
+  .st-editor-bar .button { flex: none; min-height: 40px; padding-inline: 16px; }
+}
+
+/* Fingers: bigger targets for the editor's small buttons. */
+@media (pointer: coarse) {
+  .st-question-edit .wk-icon-button { width: 36px; height: 36px; }
+  .st-choice-pick { width: 40px; height: 40px; }
+  .st-choice-pick input[type="radio"] { width: 22px; height: 22px; }
+  .st-add-choice { padding: 8px 0; }
+  .st-answer-head .st-face { min-height: 32px; }
 }
 
 /* Touch screens have no hover to show a card's buttons. */

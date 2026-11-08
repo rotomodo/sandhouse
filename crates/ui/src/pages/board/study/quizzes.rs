@@ -1,8 +1,8 @@
 //! `/boards/<id>/decks/<deck>/quizzes`: a deck's saved quizzes, to take or
 //! change, and, from each one's ⋯ (or right-clicking it), to rename, copy
 //! to another deck or move to the trash; and, in the New quiz dialog
-//! (`NEW_QUIZ`), the ways to add one: writing it here
-//! (`quiz_edit::QuizEditor`), importing it (pasted text or JSON,
+//! (`NEW_QUIZ`), the ways to add one: writing it on a page of its own
+//! (`quiz_edit::NewQuiz`), importing it (pasted text or JSON,
 //! `models::study::parse_quiz`), making it from the deck's cards, or
 //! copying a prompt for an assistant to write one over MCP
 //! (`create_quiz`). A quick quiz from the cards, made as it's taken, is a
@@ -16,7 +16,6 @@ use super::{
     DeckCrumbs, DeckMissing, capitalized, load_deck,
     menu::{CopyDialog, Copying, StudyMenu, Thing, open_study_menu, start_copy},
     plural,
-    quiz_edit::QuizEditor,
 };
 use crate::{
     Route,
@@ -59,12 +58,6 @@ async fn load(board: Uuid, deck: Uuid) -> Result<(Deck, Vec<QuizSummary>), (bool
 /// and the empty list's.
 const NEW_QUIZ: &str = "st-new-quiz";
 
-/// Which way of adding a quiz is open.
-#[derive(Clone, Copy, PartialEq)]
-enum Adding {
-    Write,
-    Import,
-}
 
 #[component]
 fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()>) -> Element {
@@ -78,7 +71,8 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
     let menu = use_mutation();
     let copying = use_signal(|| None::<Copying>);
     let mut copied = use_signal(|| None::<String>);
-    let mut adding = use_signal(|| None::<Adding>);
+    // Importing one: its form, open above the list.
+    let mut importing = use_signal(|| false);
     let generating = use_mutation();
     // Cards a question can be made from: those with text on the back,
     // and at least two different backs between them.
@@ -139,30 +133,15 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                     p { class: "st-hint", "This deck is in the trash: its quizzes can be taken, but not changed." }
                 }
                 if can_edit {
-                    match adding() {
-                        Some(Adding::Write) => rsx! {
-                            QuizEditor {
-                                board,
-                                deck: id,
-                                quiz: None,
-                                on_saved: move |_| {
-                                    adding.set(None);
-                                    on_change.call(());
-                                },
-                                on_cancel: move |_| adding.set(None),
-                            }
-                        },
-                        Some(Adding::Import) => rsx! {
-                            ImportQuiz {
-                                deck: id,
-                                on_imported: move |_| {
-                                    adding.set(None);
-                                    on_change.call(());
-                                },
-                                on_cancel: move |_| adding.set(None),
-                            }
-                        },
-                        None => rsx! {},
+                    if importing() {
+                        ImportQuiz {
+                            deck: id,
+                            on_imported: move |_| {
+                                importing.set(false);
+                                on_change.call(());
+                            },
+                            on_cancel: move |_| importing.set(false),
+                        }
                     }
                 }
                 section { class: "st-section",
@@ -215,7 +194,7 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                         r#type: "button",
                         onclick: move |_| {
                             popover::hide(NEW_QUIZ);
-                            adding.set(Some(Adding::Write));
+                            navigator().push(Route::NewQuiz { id: board, deck: id });
                         },
                         Icon { paths: icon::PENCIL, size: 18 }
                         strong { "Write a quiz" }
@@ -226,7 +205,7 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                         r#type: "button",
                         onclick: move |_| {
                             popover::hide(NEW_QUIZ);
-                            adding.set(Some(Adding::Import));
+                            importing.set(true);
                         },
                         Icon { paths: icon::UPLOAD, size: 18 }
                         strong { "Import a quiz" }

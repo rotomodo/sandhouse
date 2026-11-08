@@ -107,10 +107,8 @@ for all four of these:
   call's audio to go through the app itself (CallKit), a bigger change.
 - [x] **App icon**: `build/ios/Assets.xcassets`, rendered from the brand
   logos (`brand/logo-*.svg`) by `build/ios/icon.sh` and compiled by
-  `build/ios/release.sh` with actool (which makes the smaller sizes). The
-  default is white on black, with dark and tinted versions; the other
-  brand colors are alternates people pick in Preferences → App icon
-  (`ui::native::app_icon`, whose list has to match `icon.sh`'s).
+  `build/ios/release.sh` with actool (which makes the smaller sizes):
+  white on black, with dark and tinted versions. No alternate icons.
   Full-bleed squares (iOS rounds the corners), with no alpha channel,
   which App Store Connect turns down. The desktop apps' icon
   (`build/icons/`) is the same white on black.

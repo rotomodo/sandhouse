@@ -93,13 +93,13 @@ fn meaning(level: &Visibility, kind: SpaceKind) -> String {
         Visibility::Board => "Every member sees it.".into(),
         Visibility::Public => {
             let what = match kind {
-                SpaceKind::Diagram => "see its diagrams",
-                SpaceKind::Slides => "see its presentations",
-                SpaceKind::Study => "see its decks, notes, and flip through the cards",
+                SpaceKind::Diagram => "read its diagrams",
+                SpaceKind::Slides => "read its presentations",
+                SpaceKind::Study => "read its decks, notes, and flip through the cards",
                 _ => "read it",
             };
             format!(
-                "Anyone with the link can {what}, and search engines can find it. Only board members with edit permissions can edit it."
+                "Anyone with the link can {what}, and search engines can find it."
             )
         }
     }
