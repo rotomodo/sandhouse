@@ -57,7 +57,7 @@ fn Switch() -> Element {
         section { class: "card settings-section",
             h2 { "MCP" }
             p { class: "settings-hint",
-                "MCP (the Model Context Protocol) lets an AI assistant do work in the board for a member. The agent's permissions are scoped to the user's."
+                "MCP (the Model Context Protocol) lets an AI assistant do work in the board. The agent's permissions are scoped to the user's."
             }
             label { class: "settings-check",
                 input { r#type: "checkbox", checked: enabled(), onchange: toggle }

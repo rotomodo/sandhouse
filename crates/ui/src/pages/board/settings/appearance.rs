@@ -254,7 +254,7 @@ fn ImageUpload(kind: BoardImageKind, look: Signal<BoardLook>, error: Signal<Opti
             if has {
                 button { class: "button button-ghost button-small", r#type: "button", disabled: upload.busy(), onclick: remove, "Remove" }
             }
-            span { class: "form-hint", "JPEG, PNG, WebP or GIF, up to {max_mb} MB." }
+            span { class: "form-hint bs-upload-hint", "JPEG, PNG, WebP or GIF, up to {max_mb} MB." }
         }
     }
 }

@@ -19,21 +19,22 @@ use super::{
     templates, use_board,
     visibility::{self, VisibilityChoice, level_icon, levels, why_not},
 };
-use models::{
-    board::Permission,
-    page::PageSummary,
-    space::{MENU_KINDS, Space, SpaceKind, Visibility},
-};
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownItem, DropdownNewTab, DropdownSeparator, EmojiPicker, ErrorLine, PopoverDialog, capitalized,
+        Dropdown, DropdownAction, DropdownItem, DropdownNewTab, DropdownSeparator, EmojiPicker, ErrorLine,
+        PopoverDialog, capitalized,
         icon::{self, Icon},
         popover,
         share::{Shared, share},
     },
     error_text, keyed,
     shell::use_me,
+};
+use models::{
+    board::Permission,
+    page::PageSummary,
+    space::{MENU_KINDS, Space, SpaceKind, Visibility},
 };
 
 const DIALOG: &str = "space-dialog";
@@ -127,8 +128,17 @@ fn SpaceForm(space: Option<Space>) -> Element {
     // The kinds, those this board most likely wants first (see
     // `backend::space_order`): the first `MENU_KINDS`, then the rest behind
     // "More", in their usual order. Taken as the dialog opens, so they don't
-    // move about while it's open.
-    let (top, rest) = use_hook(|| kinds_for_menu(&ctx.nav.peek().space_order));
+    // move about while it's open. No custom apps in the iOS app for now:
+    // they're made at a keyboard (and hidden on phone-sized screens,
+    // spaces.css).
+    let (top, rest) = use_hook(|| {
+        let (mut top, mut rest) = kinds_for_menu(&ctx.nav.peek().space_order);
+        if cfg!(target_os = "ios") {
+            top.retain(|kind| *kind != SpaceKind::App);
+            rest.retain(|kind| *kind != SpaceKind::App);
+        }
+        (top, rest)
+    });
     let mut more = use_signal(|| false);
     let mut kind = use_signal(|| space.as_ref().map_or(top[0], |space| space.kind));
     // A new space starts named after its kind, so nobody has to think of a
@@ -256,6 +266,7 @@ fn SpaceForm(space: Option<Space>) -> Element {
                         button {
                             key: "{option.slug()}",
                             class: if kind() == option { "space-kind space-kind-on" } else { "space-kind" },
+                            "data-kind": option.slug(),
                             r#type: "button",
                             role: "radio",
                             "aria-checked": kind() == option,

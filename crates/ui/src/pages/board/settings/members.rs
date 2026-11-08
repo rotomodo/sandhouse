@@ -57,7 +57,7 @@ pub(super) fn Members() -> Element {
         section { class: "card settings-section",
             h2 { "Members" }
             p { class: "settings-hint",
-                "You can change the role of anyone whose role allows less than yours. "
+                "You can change the role of anyone with a lower permission class. "
                 Link { to: Route::BoardSettingsPage { id: ctx.id(), tab: "roles".into() }, "What each role allows" }
             }
             Notice { saved, error }

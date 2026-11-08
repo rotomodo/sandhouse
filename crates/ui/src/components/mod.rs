@@ -68,7 +68,7 @@ pub use markdown::Markdown;
 pub use post_card::{PostCard, ago};
 pub use post_form::PostForm;
 pub use popover::PopoverDialog;
-pub use pdf_button::{PdfButton, board_page_pdf, public_wiki_page_pdf};
+pub use pdf_button::{PdfButton, PdfMenuItem, board_page_pdf, public_wiki_page_pdf};
 pub use profile_card::{ProfileCard, ProfileLinks, joined};
 pub use share::{PublicButton, ShareButton};
 pub use website::WebsiteLink;

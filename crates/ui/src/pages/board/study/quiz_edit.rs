@@ -246,7 +246,7 @@ fn QuestionFields(questions: Signal<Vec<QuizQuestion>>, n: usize) -> Element {
                 class: "st-field",
                 rows: 1,
                 value: "{question.explanation}",
-                placeholder: "Why it's right, shown once answered (optional)",
+                placeholder: "Why the answer is correct (optional)",
                 "aria-label": "Explanation for question {number}",
                 maxlength: MAX_EXPLANATION as i64,
                 oninput: move |event| questions.write()[n].explanation = event.value(),

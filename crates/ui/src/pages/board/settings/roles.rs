@@ -88,9 +88,9 @@ pub(super) fn Roles() -> Element {
         section { class: "card settings-section",
             h2 { "Roles" }
             p { class: "settings-hint",
-                "A role is a set of permissions. Change what the built-in roles allow on this board, or add roles of your own, starting from any other. "
+                "A role is a set of permissions. Edit built-in roles or add custom roles. "
                 if !mine.is_owner() {
-                    "You can only change roles that allow less than yours, and only to less than yours."
+                    "You can only edit roles of a lower permission class."
                 }
             }
         }
@@ -114,11 +114,7 @@ pub(super) fn Roles() -> Element {
             }
             if settings.custom_roles.is_empty() && !adding() {
                 p { class: "settings-hint",
-                    if can_edit {
-                        "None yet. Make one when the built-in roles don't fit, like a moderator who lets people in but can't delete anything."
-                    } else {
-                        "None yet."
-                    }
+                    "None yet."
                 }
             }
             if adding() {
@@ -283,7 +279,7 @@ fn RoleEditor(which: Option<Which>, mine: Access, starts: Vec<(String, Permissio
             event.prevent_default();
             let set = *permissions.peek();
             if !mine.can_grant(Permission::Roles, set) {
-                saving.fail("A role you change can only allow less than yours: leave at least one of your permissions off.");
+                saving.fail("A role you change can only allow less than yours: leave at least one of your permissions.");
                 return;
             }
             let mut input = CustomRoleInput { name: name.peek().clone(), description: description.peek().clone(), permissions: set };

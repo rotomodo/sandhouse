@@ -357,6 +357,12 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 
 /* ---- A deck's quizzes ---- */
 
+/* The New quiz dialog, with the ways to add one (on phones, a sheet:
+   footer.css), and the empty list's way into it. */
+.st-new-quiz { width: min(560px, calc(100vw - 32px)); }
+.st-new-quiz .st-quiz-ways { margin-top: 8px; }
+.st-new-quiz-button { gap: 6px; padding-inline: 18px; }
+
 /* The ways to add one: write, import, make from the cards, ask an assistant. */
 .st-quiz-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
 .st-way {
@@ -378,7 +384,6 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 .st-way-click[aria-disabled="true"] { cursor: progress; }
 .st-way:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .st-way .icon { color: var(--accent); }
-.st-way-on { border-color: var(--accent); background: var(--accent-soft); }
 .st-way-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .st-way-row .st-field { cursor: auto; }
 .st-gen-length { width: 72px; padding: 4px 8px; }

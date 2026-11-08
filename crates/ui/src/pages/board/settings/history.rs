@@ -80,7 +80,7 @@ pub(super) fn History() -> Element {
         section { class: "card settings-section",
             h2 { "History" }
             p { class: "settings-hint",
-                "Saved versions of everything in the board's spaces (pages, work items, decks, diagrams, slides, LaTeX and apps) from the last {HISTORY_DAYS} days. Restoring one brings the spaces back to how they were then, for everyone. What's there now is saved first, so you can undo it. Members, roles, channels and settings aren't part of it."
+                "Saved snapshots of the board's spaces from the last {HISTORY_DAYS} days. Restoring snapshots the current board state. Members, roles, channels and settings aren't part of it."
             }
             if let Some(said) = restored() {
                 p { class: "form-saved", role: "status", "{said}" }

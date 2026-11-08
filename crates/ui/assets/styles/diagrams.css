@@ -178,8 +178,13 @@ button.dg-title:hover { background: var(--layer-hover); }
 .dg-tool-gap { height: 1px; margin: 3px 4px; background: var(--border); }
 
 .dg-panel { top: 12px; right: 12px; width: 212px; padding: 12px; display: flex; flex-direction: column; gap: 6px; max-height: calc(100% - 80px); overflow: auto; }
+/* When it's taller than its room, it scrolls rather than squeezing its
+   rows (a flash card's drawing). */
+.dg-panel > * { flex-shrink: 0; }
 .dg-panel-label { margin: 4px 0 0; font-size: 0.6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.dg-swatches { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+/* Up to a set size, not the panel's width: on phones the panel spans the
+   screen. */
+.dg-swatches { display: grid; grid-template-columns: repeat(9, minmax(0, 24px)); gap: 4px; }
 .dg-swatch {
   aspect-ratio: 1;
   width: 100%;
@@ -381,7 +386,7 @@ button.dg-title:hover { background: var(--layer-hover); }
   .dg-minimap { display: none; }
   .dg-cards { padding: 16px var(--gutter) 32px; }
   /* Down to the home indicator: --topbar-h already counts the header. */
-  .dg-editor { flex: none; height: calc(100dvh - var(--topbar-h) - var(--bottom-h)); }
+  .dg-editor:not(.dg-compact) { flex: none; height: calc(100dvh - var(--topbar-h) - var(--bottom-h)); }
   /* The shapes along the bottom, and the style panel just above them, as
      wide, so it doesn't cover the middle of the drawing. */
   .dg-editor:not(.dg-compact) .dg-dock {
@@ -397,13 +402,14 @@ button.dg-title:hover { background: var(--layer-hover); }
   .dg-editor:not(.dg-compact) .dg-dock > .dg-toolbar,
   .dg-editor:not(.dg-compact) .dg-dock > .dg-panel { position: static; width: auto; max-width: none; box-sizing: border-box; }
   .dg-editor:not(.dg-compact) .dg-dock > .dg-panel { max-height: 38dvh; }
-  .dg-toolbar { flex-direction: row; flex-wrap: wrap; top: auto; bottom: 12px; left: 12px; right: 12px; max-width: calc(100% - 24px); box-sizing: border-box; }
-  .dg-tool-gap { width: 1px; height: auto; margin: 4px 3px; }
-  .dg-zoombar { bottom: auto; top: 12px; }
+  .dg-editor:not(.dg-compact) .dg-toolbar { flex-direction: row; flex-wrap: wrap; top: auto; bottom: 12px; left: 12px; right: 12px; max-width: calc(100% - 24px); box-sizing: border-box; }
+  .dg-editor:not(.dg-compact) .dg-tool-gap { width: 1px; height: auto; margin: 4px 3px; }
+  .dg-editor:not(.dg-compact) .dg-zoombar { bottom: auto; top: 12px; }
 }
 
 /* A canvas in a smaller box (a flash card's drawing): the shapes along
-   the top, everything a little tighter. */
+   the top, everything a little tighter. It fills its box on phones too:
+   the full-screen editor's phone layout (above) is not for it. */
 .dg-compact .dg-toolbar { top: 8px; left: 8px; flex-direction: row; flex-wrap: wrap; max-width: calc(100% - 16px); box-sizing: border-box; }
 .dg-compact .dg-tool { width: 30px; height: 30px; }
 .dg-compact .dg-tool-gap { width: 1px; height: auto; margin: 4px 2px; }

@@ -29,7 +29,7 @@ SandHouse spaces out your reviews. Cards move up through five boxes as you get t
 
 ## Quizzes
 
-**Quizzes**, at the top of the deck, lists the deck's quizzes. Anyone on the board can take them; editors can add them four ways:
+**Quizzes**, at the top of the deck, lists the deck's quizzes. Anyone on the board can take them; editors add them with **New quiz**, four ways:
 
 - **Write a quiz**: give it a title, then write each question with its choices and pick the right one. A question with only one choice has its answer typed. Add an explanation to show once it's answered.
 - **Import a quiz**: paste one question a paragraph, with the right choice marked by a `*` or an `Answer:` line, or paste JSON.

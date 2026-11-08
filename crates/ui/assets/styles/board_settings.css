@@ -84,6 +84,10 @@
 .bs-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .bs-upload .button { margin-top: 0; }
 .bs-upload-button { cursor: pointer; }
+/* Phones: the button is enough; the server says if a file won't do. */
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
+  .bs-upload-hint { display: none; }
+}
 .bs-upload-button:has(+ .bs-file:disabled) { opacity: 0.6; cursor: default; }
 /* The real input stays in the page for the label, out of sight. */
 .bs-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }

@@ -12,6 +12,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
+    DropdownAction,
     download::download,
     icon::{self, Icon},
 };
@@ -40,7 +41,7 @@ pub fn PdfButton(
     onerror: EventHandler<String>,
     #[props(default)] before: Option<Before>,
 ) -> Element {
-    let mut busy = use_signal(|| false);
+    let busy = use_signal(|| false);
     let label = if busy() { "Exporting…" } else { "Export to PDF" };
     rsx! {
         button {
@@ -50,31 +51,62 @@ pub fn PdfButton(
             "aria-label": label,
             "aria-busy": busy(),
             disabled: busy(),
-            onclick: move |_| {
-                let (href, name) = (href.clone(), file_name(&title));
-                async move {
-                    busy.set(true);
-                    if let Some(before) = before {
-                        before.call(()).await;
-                    }
-                    let done = download(&href, &name).await;
-                    busy.set(false);
-                    if let Err(err) = done {
-                        onerror.call(err);
-                    }
-                }
-            },
+            onclick: move |_| export(href.clone(), title.clone(), before, onerror, busy),
             Icon { paths: icon::DOWNLOAD, size: 16 }
         }
     }
 }
 
+/// `PdfButton` as a `Dropdown`'s item, for where the buttons fold into a
+/// menu (phones).
+#[component]
+pub fn PdfMenuItem(
+    href: String,
+    title: String,
+    onerror: EventHandler<String>,
+    #[props(default)] before: Option<Before>,
+) -> Element {
+    let busy = use_signal(|| false);
+    rsx! {
+        DropdownAction { onclick: move |()| export(href.clone(), title.clone(), before, onerror, busy),
+            Icon { paths: icon::DOWNLOAD, size: 16 }
+            if busy() { "Exporting…" } else { "Export to PDF" }
+        }
+    }
+}
+
+/// Downloads the PDF at `href` as `<title>.pdf`, once `before` is done;
+/// `busy` meanwhile, and not again while it is.
+fn export(href: String, title: String, before: Option<Before>, onerror: EventHandler<String>, mut busy: Signal<bool>) {
+    if busy() {
+        return;
+    }
+    busy.set(true);
+    spawn(async move {
+        if let Some(before) = before {
+            before.call(()).await;
+        }
+        let done = download(&href, &file_name(&title)).await;
+        busy.set(false);
+        if let Err(err) = done {
+            onerror.call(err);
+        }
+    });
+}
+
 /// `<title>.pdf`, without what file names can't hold.
 fn file_name(title: &str) -> String {
-    let name: String = title
-        .chars()
-        .map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { ' ' } else { c })
-        .collect();
+    let name: String =
+        title
+            .chars()
+            .map(|c| {
+                if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() { "Untitled.pdf".into() } else { format!("{name}.pdf") }
 }

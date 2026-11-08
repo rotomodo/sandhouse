@@ -1,6 +1,7 @@
 //! `/boards/<id>/decks/<deck>/quizzes`: a deck's saved quizzes, to take or
 //! change, and, from each one's ⋯ (or right-clicking it), to rename, copy
-//! to another deck or move to the trash; and the ways to add one: writing it here
+//! to another deck or move to the trash; and, in the New quiz dialog
+//! (`NEW_QUIZ`), the ways to add one: writing it here
 //! (`quiz_edit::QuizEditor`), importing it (pasted text or JSON,
 //! `models::study::parse_quiz`), making it from the deck's cards, or
 //! copying a prompt for an assistant to write one over MCP
@@ -21,9 +22,9 @@ use crate::{
     Route,
     cache::use_reloaded,
     components::{
-        EmptyState, ErrorLine, Mutation, TitleField, ago,
+        EmptyState, ErrorLine, Mutation, PopoverDialog, TitleField, ago,
         icon::{self, Icon},
-        not_found, use_mutation,
+        not_found, popover, use_mutation,
     },
     error_text, keyed,
 };
@@ -53,6 +54,10 @@ async fn load(board: Uuid, deck: Uuid) -> Result<(Deck, Vec<QuizSummary>), (bool
     let quizzes = api::study::deck_quizzes(board, deck).await.map_err(not_found)?;
     Ok((found, quizzes))
 }
+
+/// The New quiz dialog: the ways to add one, from the header's New quiz
+/// and the empty list's.
+const NEW_QUIZ: &str = "st-new-quiz";
 
 /// Which way of adding a quiz is open.
 #[derive(Clone, Copy, PartialEq)]
@@ -101,6 +106,7 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
         generating.run_with(
             api::study::generate_quiz(board, id, n as u16),
             move |quiz| {
+                popover::hide(NEW_QUIZ);
                 on_change.call(());
                 navigator().push(Route::QuizPage { id: board, deck: id, quiz });
             },
@@ -119,8 +125,7 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                     }
                 }
                 if can_edit {
-                    button { class: "button button-primary button-small", r#type: "button", disabled: adding() == Some(Adding::Write),
-                        onclick: move |_| adding.set(Some(Adding::Write)),
+                    button { class: "button button-primary button-small", r#type: "button", "popovertarget": NEW_QUIZ,
                         Icon { paths: icon::PLUS, size: 14 }
                         "New quiz"
                     }
@@ -134,74 +139,6 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                     p { class: "st-hint", "This deck is in the trash: its quizzes can be taken, but not changed." }
                 }
                 if can_edit {
-                    div { class: "st-quiz-ways",
-                        button {
-                            class: if adding() == Some(Adding::Write) { "st-way st-way-on" } else { "st-way" },
-                            r#type: "button",
-                            onclick: move |_| adding.set(Some(Adding::Write)),
-                            Icon { paths: icon::PENCIL, size: 18 }
-                            strong { "Write a quiz" }
-                            span { class: "st-hint", "Your own questions, multiple choice or typed answers, with explanations." }
-                        }
-                        button {
-                            class: if adding() == Some(Adding::Import) { "st-way st-way-on" } else { "st-way" },
-                            r#type: "button",
-                            onclick: move |_| adding.set(Some(Adding::Import)),
-                            Icon { paths: icon::UPLOAD, size: 18 }
-                            strong { "Import a quiz" }
-                            span { class: "st-hint", "Paste one written elsewhere, as text or JSON." }
-                        }
-                        if can_generate {
-                            div {
-                                class: "st-way st-way-click",
-                                role: "button",
-                                tabindex: 0,
-                                "aria-disabled": generating.busy(),
-                                onclick: move |_| generate(),
-                                onkeydown: move |event| {
-                                    if matches!(event.key(), Key::Enter) || event.key() == Key::Character(" ".into()) {
-                                        event.prevent_default();
-                                        generate();
-                                    }
-                                },
-                                Icon { paths: icon::DECK, size: 18 }
-                                strong { "Make one from the cards" }
-                                span { class: "st-hint",
-                                    if generating.busy() { "Making it…" } else { "Each card's front, with its back among others' to choose from." }
-                                }
-                                // Typing here doesn't make the quiz; Enter does.
-                                div { class: "st-way-row",
-                                    onclick: move |event| event.stop_propagation(),
-                                    label { class: "st-hint", r#for: "st-gen-length", "Questions" }
-                                    input {
-                                        id: "st-gen-length",
-                                        class: "st-field st-gen-length",
-                                        r#type: "number",
-                                        min: 1,
-                                        max: most as i64,
-                                        value: "{length}",
-                                        oninput: move |event| length.set(event.value()),
-                                        onkeydown: move |event| {
-                                            event.stop_propagation();
-                                            if matches!(event.key(), Key::Enter) {
-                                                event.prevent_default();
-                                                generate();
-                                            }
-                                        },
-                                    }
-                                    span { class: "st-hint", "of {most}" }
-                                }
-                                ErrorLine { error: generating.error() }
-                            }
-                        } else {
-                            div { class: "st-way",
-                                Icon { paths: icon::DECK, size: 18 }
-                                strong { "Make one from the cards" }
-                                span { class: "st-hint", "Needs at least two cards with different answers on their backs." }
-                            }
-                        }
-                        AssistantWay { deck: deck.title.clone() }
-                    }
                     match adding() {
                         Some(Adding::Write) => rsx! {
                             QuizEditor {
@@ -235,9 +172,17 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                         p { class: "st-hint st-copied", role: "status", "{done}" }
                     }
                     if quizzes.is_empty() {
-                        EmptyState { icon: icon::DECK, title: "No quizzes yet",
+                        EmptyState {
+                            icon: icon::DECK,
+                            title: "No quizzes yet",
+                            action: can_edit.then(|| rsx! {
+                                button { class: "button button-primary st-new-quiz-button", r#type: "button", "popovertarget": NEW_QUIZ,
+                                    Icon { paths: icon::PLUS, size: 16 }
+                                    "New quiz"
+                                }
+                            }),
                             if can_edit {
-                                "Write one, import one or make one from the cards, above, and everyone on the board can take it."
+                                "Write one, import one or make one from the cards. Everyone on the board can take it."
                             } else {
                                 "No one has written a quiz for this deck yet."
                             }
@@ -259,6 +204,84 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                             }
                         }
                     }
+                }
+            }
+        }
+        if can_edit {
+            PopoverDialog { id: NEW_QUIZ, class: "st-new-quiz", title: "New quiz",
+                div { class: "st-quiz-ways",
+                    button {
+                        class: "st-way st-way-click",
+                        r#type: "button",
+                        onclick: move |_| {
+                            popover::hide(NEW_QUIZ);
+                            adding.set(Some(Adding::Write));
+                        },
+                        Icon { paths: icon::PENCIL, size: 18 }
+                        strong { "Write a quiz" }
+                        span { class: "st-hint", "Your own questions, multiple choice or typed answers, with explanations." }
+                    }
+                    button {
+                        class: "st-way st-way-click",
+                        r#type: "button",
+                        onclick: move |_| {
+                            popover::hide(NEW_QUIZ);
+                            adding.set(Some(Adding::Import));
+                        },
+                        Icon { paths: icon::UPLOAD, size: 18 }
+                        strong { "Import a quiz" }
+                        span { class: "st-hint", "Paste one written elsewhere, as text or JSON." }
+                    }
+                    if can_generate {
+                        div {
+                            class: "st-way st-way-click",
+                            role: "button",
+                            tabindex: 0,
+                            "aria-disabled": generating.busy(),
+                            onclick: move |_| generate(),
+                            onkeydown: move |event| {
+                                if matches!(event.key(), Key::Enter) || event.key() == Key::Character(" ".into()) {
+                                    event.prevent_default();
+                                    generate();
+                                }
+                            },
+                            Icon { paths: icon::DECK, size: 18 }
+                            strong { "Make one from the cards" }
+                            span { class: "st-hint",
+                                if generating.busy() { "Making it…" } else { "Each card's front, with its back among others' to choose from." }
+                            }
+                            // Typing here doesn't make the quiz; Enter does.
+                            div { class: "st-way-row",
+                                onclick: move |event| event.stop_propagation(),
+                                label { class: "st-hint", r#for: "st-gen-length", "Questions" }
+                                input {
+                                    id: "st-gen-length",
+                                    class: "st-field st-gen-length",
+                                    r#type: "number",
+                                    min: 1,
+                                    max: most as i64,
+                                    value: "{length}",
+                                    oninput: move |event| length.set(event.value()),
+                                    onkeydown: move |event| {
+                                        event.stop_propagation();
+                                        if matches!(event.key(), Key::Enter) {
+                                            event.prevent_default();
+                                            generate();
+                                        }
+                                    },
+                                }
+                                span { class: "st-hint", "of {most}" }
+                            }
+                            ErrorLine { error: generating.error() }
+                        }
+                    } else {
+                        div { class: "st-way",
+                            Icon { paths: icon::DECK, size: 18 }
+                            strong { "Make one from the cards" }
+                            span { class: "st-hint", "Needs at least two cards with different answers on their backs." }
+                        }
+                    }
+                    AssistantWay { deck: deck.title.clone() }
                 }
             }
         }

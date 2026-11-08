@@ -208,7 +208,7 @@ fn questions_schema() -> Value {
                     "description": "Markdown, all different. One alone is the answer, typed by whoever takes the quiz.",
                 },
                 "answer": { "type": "integer", "minimum": 0, "description": "Which choice is right, counting from 0." },
-                "explanation": { "type": "string", "maxLength": MAX_EXPLANATION, "description": "Why it's right, shown once answered (optional)." },
+                "explanation": { "type": "string", "maxLength": MAX_EXPLANATION, "description": "Why the answer is correct (optional)." },
             }),
             &["prompt", "choices", "answer"],
         ),

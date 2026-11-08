@@ -221,7 +221,7 @@ pub async fn set_member_role(id: Uuid, member: Uuid, role: RoleRef) -> Result<()
 fn refusal(theirs: &Access) -> &'static str {
     match theirs.is_owner() {
         true => "the owner stays the owner",
-        false => "you can only change members whose role allows less than yours",
+        false => "you can only change members of a lower permission class",
     }
 }
 

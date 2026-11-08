@@ -26,28 +26,28 @@ use chrono::{DateTime, Utc};
 use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
 
-use super::{
-    PaneHeader, new_page, page_actions::trash, pages_space::when_edited, space::{SpaceIcon, space_route},
-    templates::template_source, trash::TrashedView, use_board, wiki::is_home, work_item::grow,
-};
 use super::shared_text::{CHECK_MS, Hooks, SharedText, SyncState, use_shared_text};
-use models::{
-    board::{BoardNav, Permission},
-    collab::DocOf,
-    gateway::Topic,
-    item::{ItemKind, ItemRef},
-    page::{Page, PageSummary},
-    user::PublicUser,
+use super::{
+    PaneHeader, new_page,
+    page_actions::trash,
+    pages_space::when_edited,
+    space::{SpaceIcon, space_route},
+    templates::template_source,
+    trash::TrashedView,
+    use_board,
+    wiki::is_home,
+    work_item::grow,
 };
 use crate::{
     Route,
     cache::{Key as CacheKey, Restart, use_cache, use_cached},
     components::{
-        EmojiPicker, ErrorLine, LoadError, Loading, NotHere, PageIcon, PdfButton, PopoverDialog, PublicButton, ago, board_page_pdf,
-        not_found,
+        Dropdown, DropdownAction, DropdownLink, EmojiPicker, ErrorLine, LoadError, Loading, NotHere, PageIcon,
+        PdfButton, PdfMenuItem, PopoverDialog, PublicButton, ago, board_page_pdf,
         editor::LiveEditor,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
+        not_found,
         pictures::{PictureTarget, use_pictures},
         popover,
     },
@@ -57,6 +57,14 @@ use crate::{
     pages::public_wiki::{ReadAt, SearchPlace, WikiSearch},
     shell::use_me,
     sleep,
+};
+use models::{
+    board::{BoardNav, Permission},
+    collab::DocOf,
+    gateway::Topic,
+    item::{ItemKind, ItemRef},
+    page::{Page, PageSummary},
+    user::PublicUser,
 };
 
 /// How long after the last keystroke in the title it saves: it isn't
@@ -402,8 +410,7 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
     let templates = template_source(ctx, space_id, page_id);
     use_context_provider(|| templates);
     // Marked as a template (from the ⋯ menu, here or elsewhere).
-    let is_template =
-        ctx.nav.read().pages.iter().find(|p| p.id == page_id).map_or(page.is_template, |p| p.is_template);
+    let is_template = ctx.nav.read().pages.iter().find(|p| p.id == page_id).map_or(page.is_template, |p| p.is_template);
     // Its limit on who sees it (from the ⋯ menu's Visibility), as the side
     // panel has it: a badge that opens it again.
     let summary = ctx.nav.read().pages.iter().find(|p| p.id == page_id).cloned();
@@ -535,7 +542,7 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
 
     // Into the trash, with the pages under it; then on to the page it was
     // in. Nothing to confirm: it can be put back from there.
-    let to_trash = move |_| {
+    let mut to_trash = move |()| {
         if busy() {
             return;
         }
@@ -560,7 +567,8 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
     };
 
     let current_title = title.read().clone();
-    let shown_title = if current_title.trim().is_empty() { "Untitled".to_owned() } else { current_title.trim().to_owned() };
+    let shown_title =
+        if current_title.trim().is_empty() { "Untitled".to_owned() } else { current_title.trim().to_owned() };
     let board_name = ctx.board.read().name.clone();
     let (edited_at, edited_by) = draft.edited.read().clone();
     let byline = match &edited_by {
@@ -577,10 +585,14 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
         SyncState::Offline => "Not connected: your changes are saved on this device, and go when it's back".to_owned(),
         SyncState::Failed(err) => format!("Couldn't save: {err}"),
     };
-    let failed = matches!(*draft.text.state.read(), SyncState::Failed(_) | SyncState::Opening(Some(_)) | SyncState::Offline);
+    let failed =
+        matches!(*draft.text.state.read(), SyncState::Failed(_) | SyncState::Opening(Some(_)) | SyncState::Offline);
     let ready = (draft.text.ready)();
     let source = draft.text.shown.read().clone();
     let mid = trail.len().saturating_sub(1);
+
+    // What's typed is saved before it's exported.
+    let flush_draft = Callback::new(move |_| Box::pin(draft.flush()) as Pin<Box<dyn Future<Output = ()>>>);
 
     rsx! {
         document::Title { "{shown_title} · {board_name} · SandHouse" }
@@ -607,27 +619,52 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
                         span { class: "wk-head-label", "Add subpage" }
                     }
                 }
+                // Export, history and trash: icons, folded into "⋯" on
+                // phones (`wk-wide`, `wk-narrow`).
                 PdfButton {
-                    class: "wk-icon-button",
+                    class: "wk-icon-button wk-wide",
                     href: board_page_pdf(board, page_id),
                     title: shown_title.clone(),
                     onerror: move |err| error.set(Some(err)),
-                    before: Some(Callback::new(move |_| Box::pin(draft.flush()) as Pin<Box<dyn Future<Output = ()>>>)),
+                    before: Some(flush_draft),
                 }
-                Link { class: "wk-icon-button", to: Route::History { id: board, page: page_id },
+                Link { class: "wk-icon-button wk-wide", to: Route::History { id: board, page: page_id },
                     title: "History",
                     "aria-label": "History",
                     Icon { paths: icon::HISTORY, size: 16 }
                 }
                 if can_delete {
                     button {
-                        class: "wk-icon-button wk-delete",
+                        class: "wk-icon-button wk-delete wk-wide",
                         r#type: "button",
                         title: "{trash_label(below)}",
                         "aria-label": "{trash_label(below)}",
                         disabled: busy(),
-                        onclick: to_trash,
+                        onclick: move |_| to_trash(()),
                         Icon { paths: icon::TRASH, size: 16 }
+                    }
+                }
+                Dropdown {
+                    id: "page-more-{page_id}",
+                    class: "wk-icon-button wk-narrow",
+                    label: "More",
+                    align_end: true,
+                    trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+                    PdfMenuItem {
+                        href: board_page_pdf(board, page_id),
+                        title: shown_title.clone(),
+                        onerror: move |err| error.set(Some(err)),
+                        before: Some(flush_draft),
+                    }
+                    DropdownLink { to: Route::History { id: board, page: page_id },
+                        Icon { paths: icon::HISTORY, size: 16 }
+                        "History"
+                    }
+                    if can_delete && !busy() {
+                        DropdownAction { danger: true, onclick: to_trash,
+                            Icon { paths: icon::TRASH, size: 16 }
+                            "{trash_label(below)}"
+                        }
                     }
                 }
             },
