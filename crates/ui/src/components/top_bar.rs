@@ -13,10 +13,6 @@
 
 use dioxus::prelude::*;
 
-use models::{
-    conversation::Folder,
-    user::{PublicUser, User},
-};
 use crate::{
     Route,
     components::{
@@ -26,6 +22,10 @@ use crate::{
     pages::try_use_inbox,
     panels::{Panel, use_panels},
     shell::{SideSwitch, use_me},
+};
+use models::{
+    conversation::Folder,
+    user::{PublicUser, User},
 };
 
 #[component]
@@ -95,7 +95,7 @@ fn AccountMenu() -> Element {
     rsx! {
         nav { class: "nav-account",
             if use_me().is_some() {
-                NewBoardLink { class: "button button-primary", "Create board" }
+                NewBoardLink { class: "button button-primary nav-new-board", "Create board" }
             }
             AccountLinks {}
         }

@@ -9,19 +9,34 @@
 .walking-insect { display: block; flex: none; }
 .walking-insect img { display: block; width: 100%; height: 100%; }
 
+/* In the middle of what it stands in for. A pane that's a flex column (a
+   board's, a conversation's) it fills; one that scrolls itself is made
+   one. A whole page waiting has no height to fill, so the page becomes a
+   screen-tall column and its `main` takes what the bars and footer
+   leave. */
+.loading {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px 0;
+  color: var(--muted);
+}
+.bw-scroll:has(> .loading) { display: flex; flex-direction: column; }
+.app:has(> .loading, > main > .loading) {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--safe-top));
+}
+main:has(> .loading) { flex: 1 0 auto; display: flex; flex-direction: column; }
+.loading p { margin: 0; }
+
 /* For a page or panel: the insect on a round patch of sand that slides
    past underneath, so it reads as walking. The insects are drawn for a
    light ground (as the avatars are), so the sand is light in both themes:
    its colors are its own, not the theme's. */
-.loading {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  margin: 32px 0;
-  color: var(--muted);
-}
-.loading p { margin: 0; }
 .loading-sand {
   --sand: oklch(0.93 0.03 85);
   --grain: oklch(0.8 0.05 75);
