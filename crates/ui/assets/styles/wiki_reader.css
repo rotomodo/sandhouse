@@ -150,7 +150,9 @@
 
 .wr-public-badge { color: var(--ok); }
 
-/* ---- Searching a wiki, atop its home page (public_wiki::WikiSearch) ---- */
+/* ---- Searching a wiki, on its home page (public_wiki::WikiSearch) ----
+   Rendered twice: beside the page where the pane is wide (the reader's
+   side, the editor's header bar), above the title where it's narrow. */
 
 .wiki-search { position: relative; max-width: 420px; margin: 0 0 20px; }
 .wiki-search-results {
@@ -182,6 +184,30 @@
 .wiki-search-title { display: flex; align-items: center; gap: 6px; font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; }
 .wiki-search-snippet { font-size: 0.8125rem; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .wiki-search-note { margin: 0; padding: 8px 10px; font-size: 0.8125rem; color: var(--muted); }
+
+/* Atop the reader's pages, down the side: the list pushes the pages down
+   rather than floating, as the side scrolls (and would cut it off). */
+.wiki-search-side { margin: 0 0 16px; }
+.wiki-search-side input { height: 32px; font-size: 0.8125rem; }
+.wiki-search-side .wiki-search-results { position: static; margin-top: 4px; max-height: none; box-shadow: none; }
+.wr-fold .wiki-search-side { display: none; }
+@container (min-width: 760px) {
+  .wr .wiki-search-top { display: none; }
+}
+
+/* In the editor's header bar. */
+.wiki-search-head { width: 220px; margin: 0; }
+.wiki-search-head input { height: 28px; font-size: 0.8125rem; }
+.wiki-search-head .wiki-search-results { left: auto; width: min(400px, 70vw); }
+@media (min-width: 721px) {
+  .wk-doc .wiki-search-top { display: none; }
+}
+@media (max-width: 1000px) {
+  .wiki-search-head { width: 160px; }
+}
+@media (max-width: 720px) {
+  .wiki-search-head { display: none; }
+}
 
 /* ---- A public wiki ---- */
 

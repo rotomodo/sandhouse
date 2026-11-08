@@ -54,7 +54,7 @@ use crate::{
     error_text,
     gateway::use_topic,
     keyed,
-    pages::public_wiki::{ReadAt, WikiSearch},
+    pages::public_wiki::{ReadAt, SearchPlace, WikiSearch},
     shell::use_me,
     sleep,
 };
@@ -586,6 +586,9 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
         document::Title { "{shown_title} · {board_name} · SandHouse" }
         PaneHeader {
             actions: rsx! {
+                if home {
+                    WikiSearch { space: space_id, at: ReadAt::Board(board), place: SearchPlace::Head }
+                }
                 // A public wiki's page: how anyone with the link (and search
                 // engines) reads it, in a new tab so the editing stays put;
                 // in the apps, its link to copy.
@@ -660,7 +663,7 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
         div { class: "bw-scroll",
             article { class: "wk-doc", onkeydown: shortcuts,
                 if home {
-                    WikiSearch { space: space_id, at: ReadAt::Board(board) }
+                    WikiSearch { space: space_id, at: ReadAt::Board(board), place: SearchPlace::Top }
                 }
                 // Its icon, Notion style: big above the title, to click and
                 // change; without one, "Add icon" shows on hover.

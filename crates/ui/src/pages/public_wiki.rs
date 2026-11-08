@@ -198,6 +198,9 @@ pub(crate) fn WikiReading(
             nav_label: "Pages in this wiki",
             nav_name: "Pages",
             nav: rsx! {
+                if home {
+                    WikiSearch { space: page.space_id, at, place: SearchPlace::Side }
+                }
                 p { class: "wr-side-head", "Pages" }
                 Contents { pages: view.pages.clone(), current: id, at }
             },
@@ -206,7 +209,7 @@ pub(crate) fn WikiReading(
             prev,
             next,
             if home {
-                WikiSearch { space: page.space_id, at }
+                WikiSearch { space: page.space_id, at, place: SearchPlace::Top }
             }
             if let Some(emoji) = &page.emoji {
                 div { class: "wk-emoji wk-emoji-static", "aria-hidden": "true", "{emoji}" }
@@ -237,12 +240,36 @@ pub(crate) fn WikiReading(
     }
 }
 
+/// Where a `WikiSearch` sits. Each page that has one renders it twice,
+/// once where wide panes show it and once where narrow ones do, and the
+/// styles show one: it takes no room above the page where there's room
+/// beside it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SearchPlace {
+    /// Above the title, where the pane is narrow.
+    Top,
+    /// Atop the reader's list of pages, where that's down the side.
+    Side,
+    /// In the editor's header bar, where the pane is wide.
+    Head,
+}
+
+impl SearchPlace {
+    fn class(self) -> &'static str {
+        match self {
+            SearchPlace::Top => "wiki-search wiki-search-top",
+            SearchPlace::Side => "wiki-search wiki-search-side",
+            SearchPlace::Head => "wiki-search wiki-search-head",
+        }
+    }
+}
+
 /// A search box for one wiki (`space`): the pages saying what's typed,
 /// titles first, each with a bit of what it says, in a list under the box.
-/// Enter opens the first. Atop the wiki's home page, in the reader and in
-/// the board's editor.
+/// Enter opens the first. On the wiki's home page, in the reader and in
+/// the board's editor (`place`).
 #[component]
-pub(crate) fn WikiSearch(space: Uuid, at: ReadAt) -> Element {
+pub(crate) fn WikiSearch(space: Uuid, at: ReadAt, place: SearchPlace) -> Element {
     let mut text = use_signal(String::new);
     let mut open = use_signal(|| false);
     // Asked again as the typing pauses; a new letter drops the last ask.
@@ -267,7 +294,7 @@ pub(crate) fn WikiSearch(space: Uuid, at: ReadAt) -> Element {
     let showing = open() && wiki::search_text(&text.read()).is_some();
 
     rsx! {
-        div { class: "wiki-search",
+        div { class: place.class(),
             form {
                 class: "search",
                 role: "search",
