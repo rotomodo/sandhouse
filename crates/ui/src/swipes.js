@@ -25,7 +25,9 @@
   window.shSwipes = true;
 
   const IN_APP = __IN_APP__;
-  const PHONE = 720; // the phone layout's breakpoint (shell.css, board.css)
+  // The phone layout's media query (see "Phones" in base.css): narrow, or
+  // a phone turned sideways.
+  const PHONE = matchMedia('(max-width: 720px), (max-height: 500px) and (pointer: coarse)');
   const EDGE = 24; // px from either edge where browsers keep the swipe
   const LOCK = 10; // px moved before deciding sideways or up and down
   const FAR = 0.3; // of the screen's width, to go on letting go
@@ -109,7 +111,7 @@
 
   addEventListener('touchstart', (e) => {
     drag = null;
-    if (arriving || innerWidth > PHONE || e.touches.length !== 1) return;
+    if (arriving || !PHONE.matches || e.touches.length !== 1) return;
     const t = e.touches[0];
     if (!IN_APP && (t.clientX < EDGE || t.clientX > innerWidth - EDGE)) return;
     if (handledByPage(e.target)) return;
@@ -210,8 +212,26 @@
       }
     }, 1500);
   };
+  // Called off by the system (iOS does that to a touch when the phone
+  // turns): spring back and go nowhere, whatever the finger had done.
+  const cancel = () => {
+    const d = drag;
+    drag = null;
+    if (!d || d.axis !== 'x') return;
+    if (d.dw) {
+      const ms = Math.max(120, DRAWER_MS * Math.abs((d.dw.open ? 1 : 0) - d.p));
+      place(d.dw, d.dw.open ? 1 : 0, ms);
+      setTimeout(() => unplace(d.dw), ms);
+    } else {
+      shift(0, MS);
+      setTimeout(settle, MS);
+    }
+  };
   addEventListener('touchend', release, { passive: true });
-  addEventListener('touchcancel', release, { passive: true });
+  addEventListener('touchcancel', cancel, { passive: true });
+  // Turned mid-drag without a touchcancel: the drag's pixels are the old
+  // width's, so let it go the same way.
+  addEventListener('resize', cancel, { passive: true });
 
   // A link tapped in a board's nav: close the nav onto what it opens. A new
   // page closes it anyway; this is for the one that's open already. Not the

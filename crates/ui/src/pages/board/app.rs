@@ -266,7 +266,7 @@ fn AppEditor(text: String, busy: bool, onchange: EventHandler<String>, onsave: E
                 }
                 p { class: "ap-help-limits",
                     "Keys up to 200 characters; values up to 64 KB of JSON; 2,000 keys and 4 MB per app. "
-                    "Save with Ctrl or ⌘ S."
+                    span { class: "for-mouse", "Save with Ctrl or ⌘ S." }
                 }
             }
         }

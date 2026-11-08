@@ -251,7 +251,7 @@
 .wk-add-inside { color: var(--muted); }
 
 /* Phones: the window scrolls, under the sticky top bar. */
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .wk-doc { padding: 24px var(--gutter) 64px; }
   .wk-title { font-size: 1.625rem; }
   .wk-toolbar { top: var(--topbar-h); margin: 0 0 12px; }

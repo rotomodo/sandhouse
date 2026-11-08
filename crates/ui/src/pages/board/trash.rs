@@ -69,7 +69,7 @@ pub fn Trash(id: Uuid) -> Element {
                 rsx! {
                     EmptyState { icon: icon::TRASH, title: "The trash is empty",
                         "{kinds} moved to the trash wait here until they're put back or deleted for good. "
-                        "Drag one onto Trash in the side panel to move it here."
+                        span { class: "for-mouse", "Drag one onto Trash in the side panel to move it here." }
                     }
                 }
             } else {

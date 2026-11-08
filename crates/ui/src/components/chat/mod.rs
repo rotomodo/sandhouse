@@ -102,6 +102,27 @@ const FOLLOW_END: &str = scroller_js!(
         requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });"
 );
 
+/// Keeps a reader who was at the end there when the screen changes shape
+/// (a phone turned): the messages wrap afresh and the list grows or
+/// shrinks, but the scroll position stays where it was, and WebKit doesn't
+/// correct it. Installed once per page; finds the list afresh each time.
+const STAY_AT_END: &str = "if (!window.__chStayAtEnd) {
+    window.__chStayAtEnd = true;
+    const scroller = () => {
+        const list = document.querySelector('.ch-messages');
+        return list && (getComputedStyle(list).overflowY === 'auto' ? list : document.scrollingElement);
+    };
+    let atEnd = true;
+    addEventListener('scroll', () => {
+        const el = scroller();
+        if (el) atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 240;
+    }, { capture: true, passive: true });
+    addEventListener('resize', () => {
+        const el = scroller();
+        if (el && atEnd) requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
+    });
+}";
+
 /// Notes how far from the end the reader is, before older messages go in
 /// above; `KEEP_PLACE` puts them back there once they have.
 const NOTE_PLACE: &str = scroller_js!("if (el) list.dataset.fromEnd = el.scrollHeight - el.scrollTop;");
@@ -238,6 +259,7 @@ pub(crate) fn ChatView(
     let newest = use_memo(move || messages.read().last().map(|message| (message.id, message.author.id == me)));
     let oldest = use_memo(move || messages.read().first().map(|message| message.id));
     let mut opened = use_signal(|| false);
+    use_hook(|| document::eval(STAY_AT_END));
     use_effect(move || {
         let mine = newest().is_some_and(|(_, mine)| mine);
         if mine || !*opened.peek() {

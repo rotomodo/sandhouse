@@ -3,7 +3,7 @@
 .inbox-page { max-width: 680px; margin: 0 auto; padding: 24px 0 48px; }
 .inbox-page h1 { font-size: 1.375rem; margin-bottom: 12px; }
 /* Phones: the slim bar says "Inbox" (components::ScreenBar). */
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .inbox-page { padding-top: 12px; }
   .inbox-page > h1 { display: none; }
 }

@@ -566,7 +566,7 @@
 }
 
 /* Phones: the page scrolls, so the box sticks above the bottom bar. */
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .ch-messages { overflow: visible; }
   .ch-composer {
     position: sticky;

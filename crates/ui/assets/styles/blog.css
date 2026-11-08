@@ -54,6 +54,6 @@
 .blog-missing h1 { margin: 0 0 8px; }
 .blog-missing a { color: var(--accent); }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .blog-index, .blog-page { padding: 24px var(--gutter) 56px; }
 }

@@ -211,7 +211,7 @@ body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(
 .tab-switcher-item-on { background: var(--accent-soft); }
 
 /* Phone-sized windows: no strip, and nothing makes room for it. */
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .tab-strip,
   .tab-tip { display: none; }
   :root:has(.tab-strip) { --tabs-w: 0px; }

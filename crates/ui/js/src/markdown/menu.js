@@ -33,6 +33,14 @@ export function createMenus(store) {
     if (!menu) return;
     menu.el?.remove();
     menu = null;
+    removeEventListener("resize", turned);
+  }
+
+  // The phone turned: what the menu was placed beside has moved, so it
+  // goes. Only the width: the keyboard coming up changes the height.
+  let width = 0;
+  function turned() {
+    if (innerWidth !== width) close();
   }
 
   // Opens `kind` on `target`, its trigger at `from`; for formatting, on
@@ -40,6 +48,8 @@ export function createMenus(store) {
   function open(kind, target, from, to, at) {
     close();
     menu = { kind, target, from, to: to ?? null, at: at ?? null, query: null, items: [], selected: 0, el: null };
+    width = innerWidth;
+    addEventListener("resize", turned);
     draw({ title: TITLE[kind], items: [], empty: null });
     if (kind === "format") ask();
     else sync();

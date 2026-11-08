@@ -551,7 +551,7 @@
 
 /* Phones: the window scrolls, the kanban still scrolls sideways, and an
    item's properties go under it. */
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .wi-add-text { display: none; }
   .wi-add-button { width: 28px; padding: 0; }
   .wi-kanban { flex: none; padding: 12px; gap: 12px; overflow-x: auto; overflow-y: hidden; }

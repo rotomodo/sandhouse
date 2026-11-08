@@ -43,7 +43,7 @@ A page is seen by everyone who sees its space, unless you limit it to fewer: ope
 - **Not public**: in a public wiki, keeps the page off the public site while the board's members still see it, for drafts and notes for yourselves.
 - **Chosen people**: only the people you tick, plus you and whoever added the page. Inside a space or page only some people see, you choose among them.
 - **Only you**: nobody else sees it. Only whoever added the page can do this.
-- **Same as what it's in** takes the limit away.
+- **No limit** takes the limit away.
 
 You can only pick something narrower than what the page is in, so there's no **Visibility…** in a private space, or inside a page only one person sees. Limited pages show a lock in the side panel, and a badge under their title that opens the same choice. Limiting someone else's page takes the **Manage spaces** permission (**Publish spaces** will do for **Not public**). Links to a limited page from a page more people see show as **No longer visible**.
 

@@ -32,7 +32,7 @@
   text-align: center;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   /* The home indicator's strip on iPhones; 0 elsewhere. */
   :root { --bottom-h: var(--safe-bottom); }
   body { padding-bottom: var(--bottom-h); }

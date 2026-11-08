@@ -88,18 +88,18 @@ pub(super) fn why_not(
 /// What a level means, for the choice's description.
 fn meaning(level: &Visibility, kind: SpaceKind) -> String {
     match level {
-        Visibility::Private => "Only you. Nobody else on the board sees it or anything in it.".into(),
-        Visibility::Members(_) => "Only the members you choose, and you. They work in it as their roles allow.".into(),
-        Visibility::Board => "Every member sees it, and works in it as their role allows.".into(),
+        Visibility::Private => "Only you can see it.".into(),
+        Visibility::Members(_) => "Only the members you choose, and you.".into(),
+        Visibility::Board => "Every member sees it.".into(),
         Visibility::Public => {
             let what = match kind {
                 SpaceKind::Diagram => "see its diagrams",
                 SpaceKind::Slides => "see its presentations",
-                SpaceKind::Study => "see its decks and notes, and flip through the cards",
+                SpaceKind::Study => "see its decks, notes, and flip through the cards",
                 _ => "read it",
             };
             format!(
-                "Anyone with the link can {what}, signed in or not, and search engines can find it. Only the board's members can edit it."
+                "Anyone with the link can {what}, and search engines can find it. Only board members with edit permissions can edit it."
             )
         }
     }
@@ -402,32 +402,26 @@ fn PageVisibilityLoader(page: PageSummary) -> Element {
 /// What a page's limit is called, in its settings.
 fn page_label(level: Option<&Visibility>) -> &'static str {
     match level {
-        None => "Same as what it's in",
+        None => "No limit",
         Some(Visibility::Private) => PageLimit::Private.label(),
         Some(Visibility::Members(_)) => PageLimit::Members.label(),
         Some(Visibility::Board | Visibility::Public) => "Not public",
     }
 }
 
-/// What it means.
-fn page_meaning(level: Option<&Visibility>, above: &Visibility) -> String {
+/// What it means, where the label doesn't say it all. "No limit" says
+/// who sees what it's in (its space, or a limited page above it).
+fn page_meaning(level: Option<&Visibility>, above: &Visibility) -> &'static str {
     match level {
         None => match above {
-            Visibility::Public => "Anyone with the wiki's link can read it, like the rest of the wiki.".into(),
-            Visibility::Board => "Everyone on the board sees it, as they see what it's in.".into(),
-            Visibility::Members(_) => "Whoever sees what it's in sees it.".into(),
-            Visibility::Private => "Only the one person who sees what it's in.".into(),
+            Visibility::Public => "Anyone with the link",
+            Visibility::Board => "The whole board",
+            Visibility::Members(_) => "The people chosen for what it's in",
+            Visibility::Private => "Only one person",
         },
-        Some(Visibility::Private) => "Only you. Nobody else sees it, or the pages inside it.".into(),
-        Some(Visibility::Members(_)) => match above {
-            Visibility::Members(_) => {
-                "Only some of those who see what it's in, whom you choose, with you and whoever added it.".into()
-            }
-            _ => "Only the people you choose, with you and whoever added it. The pages inside it go with it.".into(),
-        },
-        Some(Visibility::Board | Visibility::Public) => {
-            "The board's members see it, but it's left out of the public wiki, with the pages inside it.".into()
-        }
+        Some(Visibility::Private) => "",
+        Some(Visibility::Members(_)) => "Pick them below. You and the page's creator are always included.",
+        Some(Visibility::Board | Visibility::Public) => "Board members still see it; it's hidden from the public wiki.",
     }
 }
 
@@ -439,7 +433,7 @@ fn page_why_not(ctx: BoardCtx, found: &PageVisibility, me: Option<Uuid>, to: Opt
     }
     let creator = me.is_some() && found.created_by == me;
     if to == Some(&Visibility::Private) && !creator {
-        return Some("Only whoever added the page can make it theirs alone.");
+        return Some("Only the page's creator can pick this.");
     }
     if creator || found.own == Some(Visibility::Private) || ctx.can(Permission::Spaces) {
         return None;
@@ -491,7 +485,9 @@ fn PageVisibilityForm(page: PageSummary, found: PageVisibility) -> Element {
             fieldset { class: "space-who",
                 legend { class: "space-form-label", "Who can see this page?" }
                 if found.choices().is_empty() {
-                    p { class: "form-hint", "Only one person sees what it's in, so there's nobody fewer to limit it to." }
+                    p { class: "form-hint", "Only one person sees this already, so it can't be limited further." }
+                } else {
+                    p { class: "form-hint", "Pages inside it get the same limit." }
                 }
                 for level in levels {
                     {

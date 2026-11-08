@@ -544,6 +544,20 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   `native.css`). A new bar that can sit at the very top of the window
   needs adding to both: the drag selectors in `chrome.rs` and the padding
   rule in `native.css`. tao resizes the window from its edges.
+- **Turning the phone** (iOS: portrait and both landscapes, in
+  `Dioxus.toml`; iPhone only, not upside down). Sideways, a phone keeps
+  the phone layout: every stylesheet's phone rule is
+  `(max-width: 720px), (max-height: 500px) and (pointer: coarse)`, not the
+  width alone (see "Phones" in `base.css`; `swipes.js` has it too). The
+  notch is then on a side, and iOS keeps the same strip clear on the
+  other: `--gutter` is at least `--safe-left` / `--safe-right`, so
+  anything padded with it is clear. Something pinned to the screen's edges
+  some other way (`position: fixed`, a negative margin that bleeds past
+  the gutter) pads its contents with `--safe-left` / `--safe-right`, as the
+  board's pane and drawer and Messages do, and puts `--gutter` back to
+  `--gutter-base` inside, or what's in it is inset twice. Rotating doesn't
+  reload the page, so a script that places something from a measurement
+  re-measures on `resize`, or closes it (the Markdown editor's menus).
 - **`document::eval` can run before the page has what was just rendered.**
   The desktop and phone apps send the page's changes over a websocket,
   and scripts by another way, so a script started while rendering (a

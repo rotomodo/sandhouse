@@ -72,7 +72,7 @@ pub(crate) fn InboxFeedView(compact: bool) -> Element {
         Some(Ok(feed)) if feed.notices.is_empty() && feed.channels.is_empty() && feed.mentions.is_empty() => rsx! {
             div { class: "inbox-empty",
                 span { class: "inbox-empty-icon", Icon { paths: icon::INBOX, size: 24 } }
-                p { "Nothing yet. Requests to join your boards, invites, new work items, meetings, @mentions and unread channel messages show up here." }
+                p { "No notifications yet." }
             }
         },
         Some(Ok(InboxFeed { notices, channels, mentions })) => rsx! {

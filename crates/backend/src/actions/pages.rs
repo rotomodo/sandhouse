@@ -231,7 +231,7 @@ pub async fn set_visibility(actor: &Actor<'_>, board: Uuid, page: Uuid, to: Opti
     // A change through MCP is a change, even with nothing else to check.
     let access = actor.allow(access, Need::Write(Permission::Edit), false)?;
     if to == Some(Visibility::Private) && !creator {
-        return Err(ActionError::Forbidden("only whoever added a page can make it theirs alone".into()));
+        return Err(ActionError::Forbidden("only the page's creator can make it visible to only them".into()));
     }
     // A page that's yours alone only you see. Otherwise it takes being its
     // creator or managing spaces (or, to keep it off a public wiki or put

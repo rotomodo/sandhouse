@@ -36,13 +36,19 @@ CFBundleDisplayName = "SandHouse"
 # Only standard HTTPS (rustls); saves the export-compliance question on
 # every App Store upload.
 ITSAppUsesNonExemptEncryption = false
-# iPhone only, in portrait, until the iPad layout and landscape (the notch
-# at the side) are tested: App Review tries every device and orientation
-# the app claims. dx 0.7's template hard-codes iPhone + iPad and
-# landscape; these come after its keys, and a plist's last duplicate wins.
+# iPhone only until the iPad layout is tested: App Review tries every
+# device and orientation the app claims. Portrait and both landscapes:
+# sideways, a phone keeps the phone layout and stays clear of the notch's
+# side (see "Phones" and `--gutter` in crates/ui/assets/styles/base.css). Not upside down, which iPhones with Face
+# ID don't do. dx 0.7's template hard-codes iPhone + iPad; these come after
+# its keys, and a plist's last duplicate wins.
 UIDeviceFamily = [1]
 CFBundleSupportedPlatforms = ["iPhoneOS"]
-UISupportedInterfaceOrientations = ["UIInterfaceOrientationPortrait"]
+UISupportedInterfaceOrientations = [
+    "UIInterfaceOrientationPortrait",
+    "UIInterfaceOrientationLandscapeLeft",
+    "UIInterfaceOrientationLandscapeRight",
+]
 # Voice calls and meetings keep going with the app in the background
 # (switched away from, or the screen locked): iOS keeps an app with this
 # running while it's playing or recording audio, which a call is. Only for

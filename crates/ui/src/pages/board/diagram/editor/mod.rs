@@ -202,16 +202,30 @@ impl Ed {
         ((at.0 - view.x) * view.zoom, (at.1 - view.y) * view.zoom)
     }
 
-    /// Rereads where the canvas is on screen, in case the page moved.
+    /// Rereads where the canvas is on screen, in case the page moved. When
+    /// it's changed size (a phone turned, a window resized), what was in
+    /// the middle stays there, rather than everything hanging from the top
+    /// left corner.
     fn measure(self) {
         let Some(canvas) = self.canvas.peek().clone() else {
             return;
         };
         let mut frame = self.frame;
+        let mut view = self.view;
         spawn(async move {
             if let Ok(rect) = canvas.get_client_rect().await {
                 let next = (rect.origin.x, rect.origin.y, rect.size.width, rect.size.height);
+                let (_, _, width, height) = *frame.peek();
                 if *frame.peek() != next {
+                    // Not on the first measure, when there's no middle yet.
+                    if width > 0.0 && height > 0.0 && (width, height) != (next.2, next.3) {
+                        let old = *view.peek();
+                        view.set(View {
+                            x: old.x + (width - next.2) / 2.0 / old.zoom,
+                            y: old.y + (height - next.3) / 2.0 / old.zoom,
+                            ..old
+                        });
+                    }
                     frame.set(next);
                 }
             }

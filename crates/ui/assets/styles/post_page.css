@@ -46,7 +46,7 @@
 .comment-form { align-items: flex-end; }
 .comment-form textarea { width: 100%; }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .post-page { padding: 12px 0 32px; }
   .post-full-board-head { flex-wrap: wrap; }
 }

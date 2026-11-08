@@ -126,7 +126,7 @@ fn DeleteForm(channel: Channel) -> Element {
         Route::TextChannel { channel, .. } | Route::ChannelThread { channel, .. } | Route::VoiceChannel { channel, .. }
             if channel == id);
     let what = match channel.kind {
-        ChannelKind::Text => "Its messages and the files sent in it go too. This can't be undone.",
+        ChannelKind::Text => "Everything in the channel is deleted. This can't be undone.",
         ChannelKind::Voice => "Anyone in it is disconnected. This can't be undone.",
     };
 
@@ -313,12 +313,12 @@ fn PeopleForm(what: PeopleFor) -> Element {
                         input { r#type: "radio", name: "channel-who", checked: private(), onchange: move |_| private.set(true) }
                         span {
                             strong { "Chosen members" }
-                            " Only the members you choose, and you. Nobody else on the board sees it."
+                            " Only the members you choose, and you."
                         }
                     }
                 }
                 if was_private && !private() {
-                    p { class: "form-hint", "Everyone on the board will be able to read its earlier messages and files too." }
+                    p { class: "form-hint", "Everyone on the board will be able to read its earlier messages." }
                 }
             }
             if picking {

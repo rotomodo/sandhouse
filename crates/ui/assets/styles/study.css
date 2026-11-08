@@ -460,7 +460,7 @@ a.st-quiz-main:hover .st-quiz-title { text-decoration: underline; }
 
 /* ---- Phones ---- */
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .st-decks { padding: 16px; grid-template-columns: 1fr; }
   .st-new-deck { margin: 16px 16px 0; }
   .st-page { padding: 24px 16px 72px; }
@@ -558,7 +558,7 @@ html:has(.st-modal-backdrop) { overflow: hidden; }
 /* Phones: the whole of what's in view, above the keyboard when it's up
    (ui::viewport), clear of the status bar and the home indicator. Only the
    card's text scrolls, so the header (Front | Back) and Save stay put. */
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .st-modal-backdrop {
     bottom: auto;
     top: var(--vv-top, 0px);
@@ -571,7 +571,7 @@ html:has(.st-modal-backdrop) { overflow: hidden; }
     width: 100%;
     min-height: 0;
     border-radius: 0;
-    padding: calc(12px + var(--safe-top)) 14px calc(16px + var(--safe-bottom));
+    padding: calc(12px + var(--safe-top)) max(14px, var(--safe-right)) calc(16px + var(--safe-bottom)) max(14px, var(--safe-left));
   }
   .st-modal-card, .st-modal-card-drawn { height: auto; flex: 1; min-height: 0; max-height: none; }
   .st-side-hint, .st-modal-keys { display: none; }

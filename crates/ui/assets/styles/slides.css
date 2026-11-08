@@ -181,7 +181,9 @@ button.sl-title-button:hover { background: var(--layer-hover); }
   .sl-rail-list { flex-direction: row; }
   .sl-rail-item { flex: none; width: 150px; }
   .sl-preview { flex: none; container-type: normal; padding: 16px; }
-  .sl-preview-frame { width: 100%; }
+  /* No taller than the screen under the bar, so a phone turned sideways
+     still shows the whole slide. */
+  .sl-preview-frame { width: min(100%, calc((100dvh - var(--topbar-h) - var(--bottom-h) - 32px) * 16 / 9)); }
   .sl-panel { flex: none; overflow: visible; border-left: none; }
 }
 
@@ -206,12 +208,12 @@ button.sl-title-button:hover { background: var(--layer-hover); }
 
 .sl-controls {
   position: absolute;
-  bottom: 20px;
+  bottom: calc(20px + var(--safe-bottom));
   left: 50%;
   display: flex;
   align-items: center;
   gap: 2px;
-  max-width: calc(100% - 32px);
+  max-width: calc(100% - 32px - var(--safe-left) - var(--safe-right));
   padding: 6px 8px;
   overflow-x: auto;
   transform: translateX(-50%);
@@ -238,7 +240,7 @@ button.sl-title-button:hover { background: var(--layer-hover); }
 .sl-follow-live svg { color: #ff7a7a; }
 
 /* The presenter view: this slide, the next, the notes and a timer. */
-.sl-stage-presenter { align-items: stretch; justify-content: stretch; background: #16171a; color: #eceef2; }
+.sl-stage-presenter { align-items: stretch; justify-content: stretch; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); background: #16171a; color: #eceef2; }
 .sl-presenter { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sl-presenter-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #2a2c31; }
 .sl-presenter-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }

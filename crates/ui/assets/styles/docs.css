@@ -40,7 +40,7 @@
 .docs-crumb { margin: 0 0 6px; font-size: 0.8125rem; color: var(--muted); }
 .docs-crumb a { color: var(--text-2); }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .docs-index { padding: 24px var(--gutter) 56px; }
   .docs-cards { grid-template-columns: minmax(0, 1fr); }
 }

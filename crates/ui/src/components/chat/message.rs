@@ -538,9 +538,10 @@ fn EditBox(id: Uuid, body: String, oncancel: EventHandler<()>, onsave: EventHand
                 },
             }
             p { class: "ch-edit-hint",
-                "Esc to "
+                span { class: "for-mouse", "Esc to " }
                 button { class: "ch-edit-link", r#type: "button", onclick: move |_| oncancel.call(()), "cancel" }
-                " · Enter to "
+                " · "
+                span { class: "for-mouse", "Enter to " }
                 button { class: "ch-edit-link", r#type: "button", onclick: move |_| save(), "save" }
             }
         }

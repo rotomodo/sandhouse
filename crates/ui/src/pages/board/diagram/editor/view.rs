@@ -502,12 +502,11 @@ pub fn DiagramCanvas(
                 }
                 if empty && can_edit {
                     div { class: "dg-hint",
-                        p {
-                            if compact { "Pick a shape above, " } else { "Pick a shape on the left, " }
-                            "or double-click anywhere to add a box."
-                        }
-                        p { "Select a shape and drag one of its blue arrows to connect it to another." }
-                        p { "Drag an empty spot to move around; Shift-drag to select an area. Press ? for shortcuts." }
+                        p { class: "for-mouse", "Pick a shape from the toolbar, or double-click to add a box." }
+                        p { class: "for-touch", "Pick a shape from the toolbar." }
+                        p { "Select a shape, then drag a blue arrow to connect it." }
+                        p { class: "for-mouse", "Drag to move around, Shift-drag to select. Press ? for shortcuts." }
+                        p { class: "for-touch", "Drag to move around, pinch to zoom." }
                     }
                 }
                 if empty && !can_edit {
@@ -545,16 +544,20 @@ pub fn DiagramCanvas(
                 }
             }
 
+            // The shapes and the style panel: apart on wide screens, docked
+            // together along the bottom on phones (`diagrams.css`).
             if can_edit {
-                Toolbar { ed }
+                div { class: "dg-dock",
+                    Toolbar { ed }
+                    if !selected.is_empty() && editing.is_none() {
+                        StylePanel { ed }
+                    }
+                }
                 match overlay {
                     Some(Overlay::Shapes) => rsx! { ShapesFlyout { ed } },
                     Some(Overlay::Import) => rsx! { ImportDialog { ed } },
                     _ => rsx! {},
                 }
-            }
-            if can_edit && !selected.is_empty() && editing.is_none() {
-                StylePanel { ed }
             }
             if can_edit && overlay == Some(Overlay::Link) {
                 LinkEditor { ed }

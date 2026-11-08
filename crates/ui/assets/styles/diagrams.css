@@ -152,6 +152,10 @@ button.dg-title:hover { background: var(--layer-hover); }
   border-radius: var(--radius);
   box-shadow: var(--shadow-raised);
 }
+/* The toolbar and the style panel's box: nothing of its own on wide
+   screens, so each sits where it says; on phones, the two along the
+   bottom (below). */
+.dg-dock { display: contents; }
 .dg-toolbar { top: 12px; left: 12px; display: flex; flex-direction: column; gap: 2px; padding: 4px; }
 .dg-tool {
   display: grid;
@@ -293,6 +297,8 @@ button.dg-title:hover { background: var(--layer-hover); }
 .dg-menu-item:hover, .dg-menu-item:focus-visible { background: var(--layer-hover); outline: none; }
 .dg-menu-item span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dg-menu-item kbd, .dg-sheet kbd { font: inherit; font-size: 0.6875rem; color: var(--muted); }
+/* No keyboard to press them on. */
+@media (hover: none) and (pointer: coarse) { .dg-menu-item kbd { display: none; } }
 .dg-menu-sep { height: 1px; margin: 4px 2px; background: var(--border); }
 
 .dg-sheet { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(640px, calc(100% - 32px)); max-height: calc(100% - 48px); display: flex; flex-direction: column; }
@@ -369,16 +375,31 @@ button.dg-title:hover { background: var(--layer-hover); }
 .dg-arrange .dg-icon-button { width: 100%; min-width: 0; padding: 0; }
 .dg-icon-on { background: var(--layer-hover); color: var(--accent); }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .dg-flyout { top: 12px; left: 12px; right: 12px; width: auto; max-height: calc(100% - 90px); }
   .dg-link-editor { right: 12px; left: 12px; }
   .dg-minimap { display: none; }
   .dg-cards { padding: 16px var(--gutter) 32px; }
-  .dg-editor { flex: none; height: calc(100dvh - var(--topbar-h) - var(--bottom-h) - 44px); }
+  /* Down to the home indicator: --topbar-h already counts the header. */
+  .dg-editor { flex: none; height: calc(100dvh - var(--topbar-h) - var(--bottom-h)); }
+  /* The shapes along the bottom, and the style panel just above them, as
+     wide, so it doesn't cover the middle of the drawing. */
+  .dg-editor:not(.dg-compact) .dg-dock {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    z-index: 3;
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 8px;
+  }
+  .dg-editor:not(.dg-compact) .dg-dock > .dg-toolbar,
+  .dg-editor:not(.dg-compact) .dg-dock > .dg-panel { position: static; width: auto; max-width: none; box-sizing: border-box; }
+  .dg-editor:not(.dg-compact) .dg-dock > .dg-panel { max-height: 38dvh; }
   .dg-toolbar { flex-direction: row; flex-wrap: wrap; top: auto; bottom: 12px; left: 12px; right: 12px; max-width: calc(100% - 24px); box-sizing: border-box; }
   .dg-tool-gap { width: 1px; height: auto; margin: 4px 3px; }
   .dg-zoombar { bottom: auto; top: 12px; }
-  .dg-panel { top: 56px; width: 196px; max-height: calc(100% - 140px); }
 }
 
 /* A canvas in a smaller box (a flash card's drawing): the shapes along

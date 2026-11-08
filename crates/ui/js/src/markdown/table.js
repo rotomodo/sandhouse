@@ -890,6 +890,14 @@ function closeMenu() {
   menu = null;
   document.removeEventListener("mousedown", outside, true);
   document.removeEventListener("keydown", escape, true);
+  removeEventListener("resize", turned);
+}
+
+// The phone turned: the cell has moved, so the menu goes. Only the width:
+// the keyboard coming up changes the height.
+let menuWidth = 0;
+function turned() {
+  if (innerWidth !== menuWidth) closeMenu();
 }
 
 function outside(e) {
@@ -925,6 +933,8 @@ function openMenu(wrap, row, col, x, y) {
   menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - box.height - 8))}px`;
   document.addEventListener("mousedown", outside, true);
   document.addEventListener("keydown", escape, true);
+  menuWidth = innerWidth;
+  addEventListener("resize", turned);
 }
 
 function cellAt(target) {

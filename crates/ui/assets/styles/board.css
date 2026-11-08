@@ -349,7 +349,7 @@ button.board-switch-item { width: 100%; border: none; background: none; font: in
    never more than half the window less a little. The handle is a strip
    along its right edge, lit while it's hovered, focused or dragged. */
 .bw-side-resize { display: none; }
-@media (min-width: 721px) {
+@media (min-width: 721px) and (min-height: 501px), (min-width: 721px) and (not (pointer: coarse)) {
   .bw-side {
     position: relative;
     width: min(var(--bw-side-w, 280px), 45vw);
@@ -384,7 +384,7 @@ button.board-switch-item { width: 100%; border: none; background: none; font: in
 /* Full screen: what's open covers the top bar and the side
    panel (which stay put underneath, so nothing reloads on the way back).
    The bars' heights read as gone, for panes sized by them. */
-@media (min-width: 721px) {
+@media (min-width: 721px) and (min-height: 501px), (min-width: 721px) and (not (pointer: coarse)) {
   .bw[data-full] .bw-main {
     --topbar-h: var(--safe-top);
     --bottom-h: 0px;
@@ -410,7 +410,7 @@ button.board-switch-item { width: 100%; border: none; background: none; font: in
    ui::swipes) slides what's open off to the right; swiping drags it there
    with the finger (swipes.js, which marks the body .sh-drawer while it
    does, so both show). Ionic's iOS menu curve. */
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   body:has(.bw) {
     /* What the bars' heights feed: sticky offsets, full-height panes, the
        channel composer's spot. The pane covers the bars, so only the status
@@ -446,6 +446,15 @@ button.board-switch-item { width: 100%; border: none; background: none; font: in
     border: none;
   }
   .bw-side-scroll { overscroll-behavior: contain; }
+
+  /* Sideways, the notch's strip and the one opposite (base.css): the pane
+     and the drawer keep their backgrounds edge to edge but their contents
+     clear of both, so inside them the gutter is back to its own size. */
+  .bw-main,
+  .bw-side {
+    padding-inline: var(--safe-left) var(--safe-right);
+    --gutter: var(--gutter-base);
+  }
 
   /* What's open: on top, covering the drawer. */
   .bw-main {

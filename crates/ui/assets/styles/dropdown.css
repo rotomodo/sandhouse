@@ -99,7 +99,7 @@ a.dropdown-item { text-decoration: none; }
 /* "Open in new tab" (ui::components::DropdownNewTab), first in its menu:
    not on phone-sized screens, where a new tab is out of place (and the
    desktop app's strip is hidden, tabs.css), nor the line after it. */
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .dropdown-new-tab,
   .dropdown-new-tab + .dropdown-separator { display: none; }
 }

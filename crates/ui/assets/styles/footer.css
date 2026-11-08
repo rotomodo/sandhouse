@@ -17,7 +17,7 @@
 .footer-status { display: inline-flex; border-radius: 999px; }
 /* Phones: the tagline and Help (pages::support), which has the rest. */
 .footer-phone { display: none; }
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .footer-links > :not(.footer-phone) { display: none; }
   .footer-links > .footer-phone { display: inline; }
 }
@@ -62,7 +62,7 @@
    (the space dialog) stays clear of the camera cutout at the top, and its
    content clear of the home indicator. [popover] outranks the dialogs'
    own widths (spaces.css, meetings.css). */
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .contact[popover] {
     width: 100%;
     max-width: none;

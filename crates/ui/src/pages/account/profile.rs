@@ -32,7 +32,12 @@ pub fn Account(notice: String) -> Element {
     rsx! {
         header { class: "account-section-head",
             h1 { "Profile" }
-            p { "This is how others see you. Click your photo, name, bio or links to change them." }
+            p {
+                "This is how others see you. "
+                span { class: "for-mouse", "Click" }
+                span { class: "for-touch", "Tap" }
+                " your photo, name, bio or links to change them."
+            }
         }
         MatchCardPanel {}
         ProfileEditor { user, notice: AvatarNotice::from_slug(&notice) }

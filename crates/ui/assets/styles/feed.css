@@ -78,7 +78,7 @@
 
 /* Phones: the top bar wraps, so the bar can't know its height; it scrolls
    away with the page instead of sticking. */
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .discover-bar { position: static; }
 }
 /* One row, scrolling sideways when there are more than fit. Discover's

@@ -247,7 +247,12 @@ fn Deck(found: models::item::PublicDeck) -> Element {
             if !content.description.trim().is_empty() {
                 div { class: "pi-description", Markdown { source: content.description.clone() } }
             }
-            p { class: "pi-count", if count == 1 { "1 card · click one to turn it over" } else { "{count} cards · click one to turn it over" } }
+            p { class: "pi-count",
+                if count == 1 { "1 card · " } else { "{count} cards · " }
+                span { class: "for-mouse", "click" }
+                span { class: "for-touch", "tap" }
+                " one to turn it over"
+            }
             if content.cards.is_empty() {
                 EmptyState { icon: icon::DECK, title: "No cards yet", "This deck is empty." }
             }

@@ -121,7 +121,11 @@ pub(super) fn ContextMenu(ed: Ed, at: (f64, f64)) -> Element {
                 }
                 div { class: "dg-menu-sep" }
                 {item("Fit the whole diagram", "Shift+1", |ed: Ed| ed.fit())}
-                {item("Keyboard shortcuts", "?", |ed: Ed| ed.open(Some(Overlay::Help)))}
+                // No keyboard on a touch screen, so no shortcuts (and
+                // the items above don't show theirs: `diagrams.css`).
+                div { class: "for-mouse",
+                    {item("Keyboard shortcuts", "?", |ed: Ed| ed.open(Some(Overlay::Help)))}
+                }
             }
         }
     }

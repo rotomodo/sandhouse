@@ -48,7 +48,7 @@
 
 /* Wide screens: the bar has a fixed height, for sticky things to sit
    under. */
-@media (min-width: 721px) {
+@media (min-width: 721px) and (min-height: 501px), (min-width: 721px) and (not (pointer: coarse)) {
   .topbar { height: var(--topbar-h); padding-block: 0; }
 }
 

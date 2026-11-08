@@ -108,16 +108,20 @@
 /* Phones: the list or the conversation, filling the screen edge to edge
    under the slim bar (the list, components::ScreenBar) or the
    conversation's own header; no top bar or switch (screen_bar.css). */
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .dm-page { padding: 0; }
   .dm-shell {
     grid-template-columns: minmax(0, 1fr);
     height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 44px);
     min-height: 0;
     margin: 0 calc(-1 * var(--gutter));
+    /* Clear of the side strips when sideways (see .bw-main, board.css). */
+    padding-inline: var(--safe-left) var(--safe-right);
     border: 0;
     border-radius: 0;
   }
+  /* Inside, not on the shell, whose own margin needs the full gutter. */
+  .dm-shell > * { --gutter: var(--gutter-base); }
   .dm-shell[data-view="thread"] { height: calc(100dvh - var(--safe-top) - var(--safe-bottom)); }
   /* The slim bar says "Messages". */
   .dm-side-head { display: none; }

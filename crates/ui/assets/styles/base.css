@@ -42,14 +42,20 @@
   /* Cards; controls (buttons, inputs, chips) use --radius-sm. */
   --radius: 8px;
   --radius-sm: 6px;
-  /* The body's side padding; the top bar bleeds past it by the same amount. */
-  --gutter: clamp(16px, 5vw, 48px);
   /* The strips the phone keeps for itself: the status bar (clock, notch)
-     above, the home indicator below. Only the iOS app lets the page run
-     under them (viewport-fit=cover, ui::native); everywhere else these
-     are 0. */
+     above, the home indicator below, and sideways the notch's side and
+     the one opposite (iOS makes the two the same). Only the iOS app lets
+     the page run under them (viewport-fit=cover, ui::native); everywhere
+     else these are 0. */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  /* The body's side padding; the top bar bleeds past it by the same
+     amount. At least the side strips, so a sideways phone's notch never
+     covers the page. */
+  --gutter-base: clamp(16px, 5vw, 48px);
+  --gutter: max(var(--gutter-base), var(--safe-left), var(--safe-right));
   /* How far down the top bar's bottom edge is, where the bars under it
      stick: its own 58px, plus the status bar strip above it in the app. */
   --topbar-h: calc(58px + var(--safe-top));
@@ -58,11 +64,22 @@
   --bottom-h: 0px;
 }
 
+/* Phones. Every stylesheet's phone layout is under
+     @media (max-width: 720px), (max-height: 500px) and (pointer: coarse)
+   and the wide one under its opposite,
+     @media (min-width: 721px) and (min-height: 501px),
+            (min-width: 721px) and (not (pointer: coarse))
+   (CSS can't name a media query, so it's spelled out each time; swipes.js
+   has it too). The second half is a phone turned sideways: 850-950px wide
+   but barely 400px tall, it keeps the phone layout rather than switching
+   to the wide one on every turn. Smaller widths (480px, 560px...) only
+   tighten a phone held upright. */
+
 /* How wide a document's text runs at most: a page being edited (.wk-doc,
    wiki.css), a wiki or page history being read (the reader's column,
    wiki_reader.css). One cap per size of screen, picked by the window's
-   width below; --doc-width is the one in force. Phones (up to 720px) have
-   no cap of their own: the text fills the screen, less --gutter. */
+   width below; --doc-width is the one in force. Phones have no cap of
+   their own: the text fills the screen, less --gutter. */
 :root {
   --doc-width-tablet: 720px;
   --doc-width-laptop: 760px;
@@ -137,6 +154,14 @@ h1, h2, h3 { line-height: 1.2; letter-spacing: -0.015em; font-weight: 600; margi
 /* Read by screen readers and search engines, not shown: a page's heading
    where the page around it already says what it is. */
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* Hints that depend on a mouse and keyboard (Shift-drag, Esc, "click"),
+   and what touch screens (the phone apps, phones, tablets) show instead. */
+.for-touch { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .for-mouse { display: none !important; }
+  .for-touch { display: revert; }
+}
 
 /* The iOS app's status bar strip: solid, like the top bar, so a page
    scrolled under it doesn't show through behind the clock. Nothing on the
