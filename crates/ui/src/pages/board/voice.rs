@@ -191,7 +191,7 @@ fn VoiceView(channel: Channel, me: Option<PublicUser>) -> Element {
                 }
                 ErrorLine { error: error(), class: "form-error vc-error" }
                 p { class: "vc-note",
-                    "Calls go straight between the browsers in them, so the people in a call can see your IP address. Nothing is recorded."
+                    "Calls connect directly between browsers, so the people in a call can see your IP address. Nothing is recorded."
                 }
             }
         }

@@ -17,6 +17,13 @@ ignore = [
     # list. Drop this once sqlx depends on webpki-roots 1, or if 1.x in
     # Cargo.lock ever drops below 1.0.10.
     "RUSTSEC-2026-0381",
+    # libsqlite3-sys 0.30 bundling a vulnerable C SQLite. We use Postgres
+    # only: libsqlite3-sys is in Cargo.lock because sqlx 0.8 lists
+    # sqlx-sqlite as an optional dependency, but no build compiles it
+    # (`cargo tree -i libsqlite3-sys --workspace --all-features --target
+    # all` prints nothing). Drop this once sqlx's lockfile entry moves to
+    # libsqlite3-sys 0.39 or later.
+    "RUSTSEC-2026-0459",
     # crypto-bigint 0.5 timing leaks in arithmetic on *secret* integers.
     # crypto-bigint comes in only through openidconnect (via p256 and p384,
     # for ES256/ES384 ID tokens), and we use openidconnect only to verify the

@@ -73,7 +73,12 @@ pub fn render(row: &NoticeRow) -> Option<PushNotice> {
         };
         (title, cut(&body, BODY_CHARS), path, channel.to_string())
     } else if row.friend {
-        ("Friend request".to_owned(), format!("{who} wants to be friends"), "/messages".to_owned(), "friends".to_owned())
+        (
+            "Friend request".to_owned(),
+            format!("{who} wants to be friends"),
+            "/messages".to_owned(),
+            "friends".to_owned(),
+        )
     } else {
         let board = row.board_id?;
         let name = row.board_name.clone().unwrap_or_else(|| "A board".to_owned());
@@ -231,19 +236,20 @@ pub struct Apns {
 const TOKEN_FOR: Duration = Duration::from_secs(45 * 60);
 
 impl Apns {
-    /// `None` (with a log line) unless APNS_KEY_ID, APNS_PRIVATE_KEY and
-    /// APPLE_TEAM_ID are set and the key works.
+    /// `None` (with a log line) unless APPLE_KEY_ID, APPLE_PRIVATE_KEY and
+    /// APPLE_TEAM_ID are set and the key works. The same key as Sign in with
+    /// Apple's, with Apple Push Notifications ticked on it too.
     pub fn from_env() -> Option<Self> {
-        let vars = ["APNS_KEY_ID", "APNS_PRIVATE_KEY", "APPLE_TEAM_ID"]
+        let vars = ["APPLE_KEY_ID", "APPLE_PRIVATE_KEY", "APPLE_TEAM_ID"]
             .map(|name| env::var(name).ok().filter(|value| !value.trim().is_empty()));
         let [Some(key_id), Some(private_key), Some(team_id)] = vars else {
-            tracing::warn!("APNS_KEY_ID / APNS_PRIVATE_KEY / APPLE_TEAM_ID not set; no pushes to iOS");
+            tracing::warn!("APPLE_KEY_ID / APPLE_PRIVATE_KEY / APPLE_TEAM_ID not set; no pushes to iOS");
             return None;
         };
         match Self::new(team_id, key_id, &private_key) {
             Ok(apns) => Some(apns),
             Err(err) => {
-                tracing::error!("no pushes to iOS, APNS_PRIVATE_KEY doesn't work: {err}");
+                tracing::error!("no pushes to iOS, APPLE_PRIVATE_KEY doesn't work: {err}");
                 None
             }
         }
@@ -389,7 +395,8 @@ mod tests {
         assert_eq!(notice.body, "Someone added #12 Fuel");
         assert_eq!(notice.path, format!("/boards/{board}/items/12"));
 
-        let soon = NoticeRow { kind: Some("meeting_soon".into()), meeting_title: Some("Standup".into()), ..row.clone() };
+        let soon =
+            NoticeRow { kind: Some("meeting_soon".into()), meeting_title: Some("Standup".into()), ..row.clone() };
         assert_eq!(render(&soon).unwrap().body, "Standup starts soon");
         let unknown = NoticeRow { kind: Some("something_new".into()), ..row };
         assert!(render(&unknown).is_none());

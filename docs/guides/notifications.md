@@ -101,14 +101,16 @@ App Store and TestFlight builds with production. The token says which, so
 
 ### Setting up APNs, once
 
-1. In the developer portal, **Keys → +**: tick **Apple Push Notifications
-   service (APNs)** (the Sign in with Apple key can have it too: edit it
-   and tick it), download the `.p8`, note its key id.
+1. In the developer portal, **Keys → +**: one key for the team's Apple
+   services, with **Apple Push Notifications service (APNs)**, **Sign in
+   with Apple** (primary App ID `app.sandhouse`) and **DeviceCheck**
+   ticked. Download the `.p8` (Apple offers it once) and note its key id.
 2. On the server, and the worker (prod runs the jobs there):
-   `APNS_KEY_ID`, and `APNS_PRIVATE_KEY` (the `.p8`, on one line with `\n`
-   for its line breaks, or just the base64 between its BEGIN and END lines,
-   as APPLE_PRIVATE_KEY takes), with APPLE_TEAM_ID. Without them the job
-   still runs and marks rows done; nothing goes to phones.
+   `APPLE_KEY_ID`, and `APPLE_PRIVATE_KEY` (the `.p8`, on one line with
+   `\n` for its line breaks, or just the base64 between its BEGIN and END
+   lines), with `APPLE_TEAM_ID`. Sign in with Apple reads the same three.
+   Without them the job still runs and marks rows done; nothing goes to
+   phones.
 3. The App ID `app.sandhouse` has Push Notifications ticked, and the App
    Store profile grants `aps-environment`, which `build/ios/release.sh`
    signs with.
