@@ -1,6 +1,6 @@
 # Privacy policy
 
-*Last updated November 14, 2026*
+*Last updated December 5, 2026*
 
 SandHouse is run by Rotomodo. This page says what Rotomodo collects when you use SandHouse and how we use that data. Using SandHouse is also covered by our [terms of service](/terms). Questions go to [support@rotomodo.com](mailto:support@rotomodo.com).
 
@@ -33,6 +33,8 @@ When you study a board's flash cards, we record which cards you've studied, whet
 
 To keep the site working, we also note when you last visited a board, which channels you've read, and when you're in a voice channel: whether you're muted, and which of your devices you're in it from ("Mac app", "Chrome on Windows"), so your other devices can show where you're connected.
 
+If you came to SandHouse by a link of ours that carries a tag (one ending in `?src=` and a word, such as `?src=blog`), we note that word with your account when you sign up, so we know which of our posts bring people here. It's only the word: not the page you came from, and nothing about your device.
+
 ### Voice calls
 
 When you join a voice channel, your browser asks to use your microphone. What you say, and any screen you share (with its sound, if you choose to share it), goes encrypted to our media server, which passes it on to the others in the channel as it happens. Nothing is stored or recorded. The other people in a call don't see your IP address: they only connect to our server.
@@ -43,7 +45,7 @@ If you write to us with the contact form, we get your message and the email addr
 
 ### What we don't collect
 
-- **No cookies besides sign-in.** The only cookies are the one that keeps you signed in (for up to 30 days) and a short-lived one used while you sign in with Google.
+- **No cookies besides sign-in and that tag.** The only cookies are the one that keeps you signed in (for up to 30 days), a short-lived one used while you sign in with Google, and, if you came by a tagged link, one that holds the tag until you make an account (for up to 30 days).
 - **No analytics or tracking scripts, and no ads.**
 - **No IP addresses or device details are stored with your account.** Our hosting providers (including Cloudflare) may keep standard server logs, which can include IP addresses, to keep the service secure and running.
 

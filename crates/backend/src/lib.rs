@@ -37,6 +37,7 @@ pub mod seed;
 #[cfg(feature = "dioxus")]
 mod server_fns;
 pub mod service;
+pub mod signup_source;
 pub mod space_order;
 pub mod state;
 pub mod voice;
@@ -205,6 +206,7 @@ pub fn router(app: Router, state: AppState) -> Router {
     app.merge(routes::router().with_state(state.clone()))
         .layer(axum::middleware::from_fn(security_headers))
         .layer(axum::middleware::from_fn(asset_caching))
+        .layer(axum::middleware::from_fn_with_state(state.secure_cookies, signup_source::remember))
         .layer(Extension(state))
         .layer(TraceLayer::new_for_http())
 }

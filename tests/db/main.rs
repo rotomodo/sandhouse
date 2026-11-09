@@ -58,6 +58,7 @@ mod rate_limits;
 mod roles;
 mod safety;
 mod seed;
+mod signup_sources;
 mod sitemap;
 mod space_docs;
 mod space_members;

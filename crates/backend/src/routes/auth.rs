@@ -291,6 +291,7 @@ pub(super) async fn finish_sign_in(
     event: &str,
 ) -> Result<(CookieJar, Redirect), ApiError> {
     adopt_guest(state, &jar, user).await;
+    let jar = crate::signup_source::note(state, jar, user).await;
     let (token, token_hash) = session::new_token();
     db::sessions::create(&state.db, &token_hash, user.id, session::SESSION_DAYS).await?;
     let jar = jar.add(session::session_cookie(token, state.secure_cookies));

@@ -48,6 +48,7 @@ pub mod push;
 pub mod rate_limits;
 pub mod reports;
 pub mod sessions;
+pub mod signup_sources;
 pub mod sitemap;
 pub mod space_docs;
 pub mod space_order;

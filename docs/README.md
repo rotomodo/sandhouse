@@ -100,6 +100,9 @@ second doc of a new kind shows up.
   - [The blog](guides/blog.md): guides written to be found and quoted
     by search and answer engines, kept on the server so the apps don't
     carry them, and how to add and write a post.
+  - [Sign-up sources](guides/signup-sources.md): which link brought
+    someone, from a `?src=` tag kept until they make an account, how to
+    tag links, and the queries for sign-ups by source.
   - [Native apps](guides/native-apps.md): building and running the
     iOS, macOS, Windows and Linux apps, which server they talk to, how sign-in, forms and
     images work without a browser, and what's left before the App Store.
