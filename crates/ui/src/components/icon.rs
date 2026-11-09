@@ -51,7 +51,8 @@ pub const PLUS: &[&str] = &["M10 4.5v11", "M4.5 10h11"];
 pub const CHEVRON_RIGHT: &[&str] = &["M8 5.5 12.5 10 8 14.5"];
 
 /// A house: a board's overview.
-pub const HOME: &[&str] = &["M3.5 8.5 10 3.5l6.5 5", "M5 7.5v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-8", "M8.5 16.5v-4.5h3v4.5"];
+pub const HOME: &[&str] =
+    &["M3.5 8.5 10 3.5l6.5 5", "M5 7.5v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-8", "M8.5 16.5v-4.5h3v4.5"];
 
 /// A ringed check: work items, Plane's "Work items" nav icon.
 pub const WORK_ITEMS: &[&str] = &["M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z", "M7 10.2 9 12.2 13 8"];
@@ -108,11 +109,7 @@ pub const LIVE: &[&str] = &[
 ];
 
 /// Two boxes joined by an elbowed line: diagrams.
-pub const DIAGRAM: &[&str] = &[
-    "M3 3.5h5.5v4.5H3Z",
-    "M11.5 12h5.5v4.5h-5.5Z",
-    "M5.75 8v6.25h5.75",
-];
+pub const DIAGRAM: &[&str] = &["M3 3.5h5.5v4.5H3Z", "M11.5 12h5.5v4.5h-5.5Z", "M5.75 8v6.25h5.75"];
 
 /// A window with code brackets in it: a custom app.
 pub const APP: &[&str] = &[
@@ -138,7 +135,8 @@ pub const WIKI: &[&str] = &[
 ];
 
 /// A mortarboard: study spaces.
-pub const STUDY: &[&str] = &["M10 4 2.5 7.5 10 11l7.5-3.5Z", "M5.5 9.2v3.6c1.1 1.3 2.7 2 4.5 2s3.4-.7 4.5-2V9.2", "M17.5 7.5v4"];
+pub const STUDY: &[&str] =
+    &["M10 4 2.5 7.5 10 11l7.5-3.5Z", "M5.5 9.2v3.6c1.1 1.3 2.7 2 4.5 2s3.4-.7 4.5-2V9.2", "M17.5 7.5v4"];
 
 /// Two stacked cards: a flash card deck.
 pub const DECK: &[&str] = &[
@@ -148,7 +146,8 @@ pub const DECK: &[&str] = &[
 ];
 
 /// Arrows going round: flipping a card, studying again.
-pub const FLIP: &[&str] = &["M15.5 8A6 6 0 0 0 4.7 6.5", "M4.5 3.5v3h3", "M4.5 12A6 6 0 0 0 15.3 13.5", "M15.5 16.5v-3h-3"];
+pub const FLIP: &[&str] =
+    &["M15.5 8A6 6 0 0 0 4.7 6.5", "M4.5 3.5v3h3", "M4.5 12A6 6 0 0 0 15.3 13.5", "M15.5 16.5v-3h-3"];
 
 /// A clock with an arrow round it: history.
 pub const HISTORY: &[&str] = &["M3.5 10a6.5 6.5 0 1 0 1.9-4.6", "M3.5 3.5v3.5H7", "M10 6.5V10l2.5 1.5"];
@@ -185,7 +184,8 @@ pub const HANG_UP: &[&str] = &[
 ];
 
 /// A monitor: sharing your screen.
-pub const SCREEN: &[&str] = &["M3.5 4.5h13a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z", "M7 17.5h6", "M10 14.5v3"];
+pub const SCREEN: &[&str] =
+    &["M3.5 4.5h13a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z", "M7 17.5h6", "M10 14.5v3"];
 
 /// Headphones: hearing the call; crossed out, deafened.
 pub const HEADPHONES: &[&str] = &[
@@ -235,12 +235,17 @@ pub const CALENDAR: &[&str] = &[
 ];
 
 /// A person outline: no one assigned.
-pub const PERSON: &[&str] = &["M10 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "M4.5 16.5c.6-2.6 2.8-4.25 5.5-4.25s4.9 1.65 5.5 4.25"];
+pub const PERSON: &[&str] =
+    &["M10 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "M4.5 16.5c.6-2.6 2.8-4.25 5.5-4.25s4.9 1.65 5.5 4.25"];
 
 pub const CLOSE: &[&str] = &["M5.5 5.5l9 9", "M14.5 5.5l-9 9"];
 
 /// Share: a box with an arrow out of its top, as iOS and macOS draw it.
-pub const SHARE: &[&str] = &["M10 2.5v10", "M6.5 6 10 2.5 13.5 6", "M7 8.5H5.5a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1H13"];
+pub const SHARE: &[&str] = &[
+    "M10 2.5v10",
+    "M6.5 6 10 2.5 13.5 6",
+    "M7 8.5H5.5a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1H13",
+];
 
 /// A tick: done, copied.
 pub const CHECK: &[&str] = &["M4.5 10.5 8 14l7.5-8"];
@@ -276,7 +281,8 @@ pub const GEAR: &[&str] = &[
 pub const SLIDERS: &[&str] = &["M3.5 6h6", "M13.5 6h3", "M3.5 14h3", "M10.5 14h6", "M11.5 4v4", "M8.5 12v4"];
 
 /// A shield: roles and permissions.
-pub const SHIELD: &[&str] = &["M10 2.5 4 5v4.5c0 3.7 2.6 6.7 6 8 3.4-1.3 6-4.3 6-8V5l-6-2.5Z", "m7.5 10 1.8 1.8 3.2-3.6"];
+pub const SHIELD: &[&str] =
+    &["M10 2.5 4 5v4.5c0 3.7 2.6 6.7 6 8 3.4-1.3 6-4.3 6-8V5l-6-2.5Z", "m7.5 10 1.8 1.8 3.2-3.6"];
 
 /// A painter's palette: how a board looks.
 pub const PALETTE: &[&str] = &[
@@ -288,7 +294,11 @@ pub const PALETTE: &[&str] = &[
 ];
 
 /// A picture: a board's image or background.
-pub const IMAGE: &[&str] = &["M4 3.5h12a.5.5 0 0 1 .5.5v12a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Z", "M7.5 8.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z", "m16.5 12.5-4-4-9 8"];
+pub const IMAGE: &[&str] = &[
+    "M4 3.5h12a.5.5 0 0 1 .5.5v12a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Z",
+    "M7.5 8.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z",
+    "m16.5 12.5-4-4-9 8",
+];
 
 /// A globe: who can find a board.
 pub const GLOBE: &[&str] = &[
@@ -308,12 +318,8 @@ pub const ALERT: &[&str] = &["M10 3 2.5 16.5h15L10 3Z", "M10 8.5v3.5", "M10 14.5
 
 /// An open eye: who can see something.
 /// A smiling face: a space's icon, to change it to an emoji.
-pub const SMILE: &[&str] = &[
-    "M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15Z",
-    "M6.75 11.5a4 4 0 0 0 6.5 0",
-    "M7.5 8h.01",
-    "M12.5 8h.01",
-];
+pub const SMILE: &[&str] =
+    &["M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15Z", "M6.75 11.5a4 4 0 0 0 6.5 0", "M7.5 8h.01", "M12.5 8h.01"];
 
 pub const EYE: &[&str] = &[
     "M1.75 10S4.75 4.5 10 4.5 18.25 10 18.25 10 15.25 15.5 10 15.5 1.75 10 1.75 10Z",
@@ -321,7 +327,8 @@ pub const EYE: &[&str] = &[
 ];
 
 /// A padlock: private.
-pub const LOCK: &[&str] = &["M5.5 9h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z", "M7 9V6.5a3 3 0 0 1 6 0V9"];
+pub const LOCK: &[&str] =
+    &["M5.5 9h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z", "M7 9V6.5a3 3 0 0 1 6 0V9"];
 
 /// A plug: MCP, other tools connecting in.
 pub const PLUG: &[&str] = &["M7 2.5v4", "M13 2.5v4", "M5 6.5h10v3a5 5 0 0 1-10 0v-3Z", "M10 14.5v3"];
@@ -354,13 +361,17 @@ pub const LINK: &[&str] = &[
 ];
 
 /// An arrow out of a box: open in its own page.
-pub const LINK_OUT: &[&str] = &["M11.5 3.5h5v5", "M16.5 3.5 9.5 10.5", "M14.5 11.5v4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h4"];
+pub const LINK_OUT: &[&str] =
+    &["M11.5 3.5h5v5", "M16.5 3.5 9.5 10.5", "M14.5 11.5v4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h4"];
 
 /// An arrow pointer: selecting, in the diagram editor.
 pub const POINTER: &[&str] = &["M5 3.5 15 9l-4.25 1.25L8.5 15Z", "M10.75 10.25 14.5 15"];
 
 /// A line with an arrowhead: drawing arrows.
 pub const ARROW_LINE: &[&str] = &["M4 16 15.5 4.5", "M9.5 4.5h6v6"];
+
+/// Two arrows, up and down: swap the ends of something.
+pub const SWAP: &[&str] = &["M7 16.5v-13", "M4 6.5l3-3 3 3", "M13 3.5v13", "M10 13.5l3 3 3-3"];
 
 /// Two squares, the front one solid-edged: bring to front.
 pub const TO_FRONT: &[&str] = &["M3.5 3.5h7v7h-7Z", "M9.5 13v3.5h7v-7H13"];
@@ -385,7 +396,8 @@ pub const PAPERCLIP: &[&str] =
     &["m15.5 9.5-5.8 5.8a3.5 3.5 0 0 1-5-5l6.2-6.2a2.3 2.3 0 0 1 3.3 3.3l-6.2 6.2a1.2 1.2 0 0 1-1.7-1.7l5.6-5.6"];
 
 /// A page with its corner folded: a file.
-pub const FILE: &[&str] = &["M11.5 2.5h-6A1.5 1.5 0 0 0 4 4v12a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 16 16V7Z", "M11.5 2.5V7H16"];
+pub const FILE: &[&str] =
+    &["M11.5 2.5h-6A1.5 1.5 0 0 0 4 4v12a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 16 16V7Z", "M11.5 2.5V7H16"];
 
 /// A page with a square root sign on it: LaTeX spaces and documents.
 pub const LATEX: &[&str] = &[
@@ -395,10 +407,8 @@ pub const LATEX: &[&str] = &[
 ];
 
 /// An open book: a LaTeX space's library of references.
-pub const BOOK: &[&str] = &[
-    "M10 5.5C8.5 4.3 6.5 3.8 3 4v11c3.5-.2 5.5.3 7 1.5 1.5-1.2 3.5-1.7 7-1.5V4c-3.5-.2-5.5.3-7 1.5Z",
-    "M10 5.5v11",
-];
+pub const BOOK: &[&str] =
+    &["M10 5.5C8.5 4.3 6.5 3.8 3 4v11c3.5-.2 5.5.3 7 1.5 1.5-1.2 3.5-1.7 7-1.5V4c-3.5-.2-5.5.3-7 1.5Z", "M10 5.5v11"];
 
 /// A folder: folders in a LaTeX document's files.
 pub const FOLDER: &[&str] = &["M2.5 5.5a1 1 0 0 1 1-1h4l1.5 1.5h7.5a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1Z"];
