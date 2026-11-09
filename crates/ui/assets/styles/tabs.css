@@ -130,6 +130,22 @@ body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(
 }
 .tab-close:hover { background: var(--layer-hover); color: var(--text); }
 .tab-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Icons only: a round × on the hovered tab's top corner, over its tile. */
+.tab:hover .tab-close {
+  display: grid;
+  position: absolute;
+  top: -3px;
+  right: -1px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-2);
+  box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-raised);
+}
+.tab:hover .tab-close .icon { width: 12px; height: 12px; }
+.tab:hover .tab-close:hover { background: var(--surface); color: var(--text); }
+.tab-dragged .tab-close { display: none !important; }
 
 .tab-foot { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-top: 1px solid var(--border); }
 .tab-button {
@@ -158,7 +174,18 @@ body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(
   .tab-widen { display: flex; }
   .tab-strip-wide .tab-text { display: block; }
   .tab-strip-wide .tab:hover .tab-close,
-  .tab-strip-wide .tab-open .tab-close { display: grid; }
+  .tab-strip-wide .tab-open .tab-close {
+    display: grid;
+    position: static;
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    background: none;
+    color: var(--muted);
+    box-shadow: none;
+  }
+  .tab-strip-wide .tab:hover .tab-close .icon { width: 14px; height: 14px; }
+  .tab-strip-wide .tab .tab-close:hover { background: var(--layer-hover); color: var(--text); }
   .tab-strip-wide .tab-button { justify-content: flex-start; padding: 0 10px; }
   .tab-strip-wide .tab-button span { display: inline; }
 }
