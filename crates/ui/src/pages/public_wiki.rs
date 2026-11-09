@@ -10,6 +10,8 @@
 //! and after it, in the reader layout the help centre shares
 //! (`components::ReaderFrame`).
 
+use std::collections::HashMap;
+
 use dioxus::prelude::*;
 use uuid::Uuid;
 
@@ -191,6 +193,13 @@ pub(crate) fn WikiReading(
     let (prev, next) = wiki::neighbors(&view.pages, id);
     let pager = |page: &PageSummary| PagerLink { to: at.route(page.id), title: page.display_title().to_owned() };
     let (prev, next) = (prev.map(pager), next.map(pager));
+    // Chapters opened or folded by hand, for both copies of the contents.
+    // Going to a page opens the way to it again.
+    let mut opened = use_signal(HashMap::<Uuid, bool>::new);
+    let path = wiki::path_to(&view.pages, id);
+    use_effect(use_reactive!(|path| {
+        opened.write().retain(|page, _| !path.contains(page));
+    }));
 
     rsx! {
         ReaderFrame {
@@ -202,7 +211,7 @@ pub(crate) fn WikiReading(
                     WikiSearch { space: page.space_id, at, place: SearchPlace::Side }
                 }
                 p { class: "wr-side-head", "Pages" }
-                Contents { pages: view.pages.clone(), current: id, at }
+                Contents { pages: view.pages.clone(), current: id, at, opened }
             },
             headings: toc_headings(&page.body),
             pager_label: "Previous and next pages",
@@ -357,14 +366,18 @@ pub(crate) fn WikiSearch(space: Uuid, at: ReadAt, place: SearchPlace) -> Element
     }
 }
 
-/// The wiki's pages as a tree, in reading order, with the one open marked.
+/// The wiki's pages as a tree, in reading order, with the one open marked
+/// and the chapters away from it folded (`wiki::contents`).
 #[component]
-fn Contents(pages: Vec<PageSummary>, current: Uuid, at: ReadAt) -> Element {
-    let rows: Vec<(PageSummary, usize)> = wiki::outline(&pages).into_iter().map(|(page, depth)| (page.clone(), depth)).collect();
+fn Contents(pages: Vec<PageSummary>, current: Uuid, at: ReadAt, opened: Signal<HashMap<Uuid, bool>>) -> Element {
+    let rows: Vec<(PageSummary, usize, bool, bool)> = wiki::contents(&pages, current, &opened.read())
+        .into_iter()
+        .map(|row| (row.page.clone(), row.depth, row.parent, row.open))
+        .collect();
     rsx! {
         ul { class: "wr-tree",
-            for (page, depth) in rows {
-                li { key: "{page.id}",
+            for (page, depth, parent, open) in rows {
+                li { key: "{page.id}", class: if parent { "wr-tree-item wr-tree-parent" } else { "wr-tree-item" },
                     Link {
                         class: if page.id == current { "wr-tree-link wr-here" } else { "wr-tree-link" },
                         to: at.route(page.id),
@@ -375,6 +388,18 @@ fn Contents(pages: Vec<PageSummary>, current: Uuid, at: ReadAt) -> Element {
                         }
                         span { class: if page.title.trim().is_empty() { "wr-tree-title wk-untitled" } else { "wr-tree-title" },
                             "{page.display_title()}"
+                        }
+                    }
+                    if parent {
+                        button {
+                            class: if open { "wr-tree-toggle wr-tree-toggle-open" } else { "wr-tree-toggle" },
+                            r#type: "button",
+                            "aria-label": if open { "Hide pages under this one" } else { "Show pages under this one" },
+                            "aria-expanded": open,
+                            onclick: move |_| {
+                                opened.write().insert(page.id, !open);
+                            },
+                            Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
                         }
                     }
                 }
