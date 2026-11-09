@@ -189,6 +189,8 @@ struct Ed {
     /// On phones, whether the style panel is open over the selection's
     /// action bar (`panels::SelectionBar`); closed again with the selection.
     styling: Signal<bool>,
+    /// How the last arrow restyled looked, for new ones (`ed::ArrowStyle`).
+    arrow_style: Signal<Option<ed::ArrowStyle>>,
 }
 
 /// Where things are on screen.

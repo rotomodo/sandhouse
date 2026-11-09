@@ -63,7 +63,9 @@ pub fn DiagramCanvas(
         others: state.others,
         notice: use_signal(|| None),
         styling: use_signal(|| false),
+        arrow_style: use_signal(|| None),
     };
+    use_effect(move || ed.load_arrow_style());
     let mut fitted = use_signal(|| false);
 
     // Whoever holds the drawing waits for drags to end before saving it.

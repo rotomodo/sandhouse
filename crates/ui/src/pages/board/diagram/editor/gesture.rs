@@ -16,7 +16,7 @@ use super::{
     snap,
 };
 use crate::pages::board::diagram::canvas::on_text_below;
-use models::diagram::{DiagramDoc, Edge, End, Rect, Routing, Shape, ShapeKind, Side, distance_to_route};
+use models::diagram::{DiagramDoc, End, Rect, Routing, Shape, ShapeKind, Side, distance_to_route};
 
 /// The gap between a shape and the one its blue arrow adds.
 const QUICK_GAP: f64 = 60.0;
@@ -846,7 +846,7 @@ impl Ed {
             target = End::at(snap(at.0), snap(at.1));
         }
         if target.shape.is_some() {
-            let edge = Edge::new(from, target);
+            let edge = self.new_edge(from, target, false);
             let id = edge.id;
             self.change(|doc| doc.edges.push(edge));
             self.select(vec![id]);
@@ -878,7 +878,7 @@ impl Ed {
                 };
                 (shape.id, shape.kind, shape.x, shape.y, shape.w, shape.h) =
                     (Uuid::new_v4(), kind, snap(cx - w / 2.0), snap(cy - h / 2.0), w, h);
-                let edge = Edge::new(from, End::on(&shape));
+                let edge = self.new_edge(from, End::on(&shape), false);
                 let id = shape.id;
                 self.change(|doc| {
                     doc.shapes.push(shape);
@@ -887,7 +887,7 @@ impl Ed {
                 self.select(vec![id]);
             }
             _ if moved => {
-                let edge = Edge { routing: Routing::Straight, ..Edge::new(from, target) };
+                let edge = self.new_edge(from, target, true);
                 let id = edge.id;
                 self.change(|doc| doc.edges.push(edge));
                 self.select(vec![id]);
