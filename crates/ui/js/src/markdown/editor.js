@@ -35,6 +35,7 @@ import { createMenus, docTarget, isLiteralAt } from "./menu.js";
 import { findLanguage } from "./code.js";
 import { FOLLOWS, coarse, follows, followRendered } from "./links.js";
 import { typesetWithin } from "./typeset.js";
+import { nextNumber, renumber } from "./lists.js";
 
 // ---------------------------------------------------------------- language
 
@@ -718,10 +719,11 @@ function cardDom(link, store) {
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])( +\[[ xX]\])?( +|$)/;
 
 // Enter at the end of a list item: the next item, its marker the same
-// (the next number; a fresh box for a task). On an item with nothing in
-// it, a nested one steps out a level, and an outer one ends the list,
-// a blank line after it so what's typed next isn't part of its last
-// item. Elsewhere, the Markdown keymap's.
+// (the next number, `renumberLists` counting on the ones after it; a
+// fresh box for a task). On an item with nothing in it, a nested one
+// steps out a level, and an outer one ends the list, a blank line after
+// it so what's typed next isn't part of its last item. Elsewhere, the
+// Markdown keymap's.
 function listEnter(view) {
   const { state } = view;
   const range = state.selection.main;
@@ -751,7 +753,7 @@ function listEnter(view) {
     return true;
   }
   const number = /^\d+/.exec(marker);
-  const next = number ? `${Number(number[0]) + 1}${marker.slice(number[0].length)}` : marker;
+  const next = number ? `${nextNumber(state.doc, line.number)}${marker.slice(number[0].length)}` : marker;
   const insert = `\n${indent}${next}${box ? " [ ]" : ""} `;
   view.dispatch({
     changes: { from: range.head, insert },
@@ -761,6 +763,16 @@ function listEnter(view) {
   });
   return true;
 }
+
+// Typing, deleting or pasting that adds or takes out lines renumbers the
+// numbered lists it touched (lists.js), in the same step, so one Undo
+// takes both back. Not others' changes, which come renumbered.
+const renumberLists = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || tr.annotation(external)) return tr;
+  if (!["input", "delete", "move"].some((event) => tr.isUserEvent(event))) return tr;
+  const edits = renumber(tr.startState.doc, tr.newDoc, tr.changes, (pos) => isLiteralAt(tr.state, pos));
+  return edits.length ? [tr, { changes: edits, sequential: true }] : tr;
+});
 
 // The item above `line` that it's nested in: the nearest indented less
 // than `width`, as `ITEM` found it; none past a blank line.
@@ -1123,6 +1135,7 @@ export function mountMarkdown(parent, options = {}) {
         ]),
       ),
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+      renumberLists,
       theme,
       EditorView.updateListener.of((update) => {
         if (update.docChanged && pictureAt != null) pictureAt = update.changes.mapPos(pictureAt, 1);
