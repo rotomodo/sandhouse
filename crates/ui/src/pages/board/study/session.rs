@@ -68,6 +68,8 @@ fn Studying(deck: Deck, all: bool) -> Element {
         (session.total(), session.done())
     };
     let percent = if total == 0 { 0 } else { done * 100 / total };
+    // More than the one showing still to go, to step between.
+    let others = total.saturating_sub(done) > 1;
     let label = if all { "Study all" } else { "Study" };
 
     let mut answer = move |right: bool| {
@@ -91,16 +93,20 @@ fn Studying(deck: Deck, all: bool) -> Element {
             flipped.toggle();
         }
     };
+    // To another card still to go, face down.
+    let mut step = move |forward: bool| {
+        if forward {
+            session.write().next();
+        } else {
+            session.write().previous();
+        }
+        flipped.set(false);
+    };
     let keys = move |event: KeyboardEvent| {
         let key = event.key();
         if key == Key::ArrowRight || key == Key::ArrowLeft {
             event.prevent_default();
-            if key == Key::ArrowRight {
-                session.write().next();
-            } else {
-                session.write().previous();
-            }
-            flipped.set(false);
+            step(key == Key::ArrowRight);
         } else if flipped() && key == Key::Character("1".into()) {
             answer(false);
         } else if flipped() && key == Key::Character("2".into()) {
@@ -201,8 +207,16 @@ fn Studying(deck: Deck, all: bool) -> Element {
                         span { class: "st-flash-hint", Icon { paths: icon::FLIP, size: 14 } "Click or press Space to flip, ← → for other cards" }
                     }
                 }
-                if flipped() {
-                    div { class: "st-answers",
+                div { class: "st-answers",
+                    button {
+                        class: "button button-ghost st-step",
+                        r#type: "button",
+                        "aria-label": "Previous card",
+                        disabled: !others,
+                        onclick: move |_| step(false),
+                        Icon { paths: icon::CHEVRON_LEFT, size: 16 }
+                    }
+                    if flipped() {
                         button { class: "button button-ghost st-again", r#type: "button", onclick: move |_| answer(false),
                             "Again"
                             kbd { "1" }
@@ -211,10 +225,16 @@ fn Studying(deck: Deck, all: bool) -> Element {
                             "Got it"
                             kbd { "2" }
                         }
-                    }
-                } else {
-                    div { class: "st-answers",
+                    } else {
                         button { class: "button button-ghost", r#type: "button", onclick: move |_| flipped.set(true), "Show the answer" }
+                    }
+                    button {
+                        class: "button button-ghost st-step",
+                        r#type: "button",
+                        "aria-label": "Next card",
+                        disabled: !others,
+                        onclick: move |_| step(true),
+                        Icon { paths: icon::CHEVRON_RIGHT, size: 16 }
                     }
                 }
             }

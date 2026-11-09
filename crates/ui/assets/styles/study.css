@@ -298,6 +298,8 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
   font-size: 0.6875rem;
   background: color-mix(in srgb, currentColor 14%, transparent);
 }
+/* Previous and next card, either side of the answers. */
+.st-answers .st-step { min-width: 0; padding-inline: 10px; }
 .st-again { border-color: color-mix(in srgb, var(--down) 50%, var(--border-strong)); color: var(--down); }
 .st-again:hover { background: color-mix(in srgb, var(--down) 8%, var(--surface)); color: var(--down); }
 
@@ -536,6 +538,7 @@ a.st-quiz-main:hover .st-quiz-title { text-decoration: underline; }
   .st-flash-front .markdown { font-size: 1.25rem; }
   .st-choices { grid-template-columns: 1fr; }
   .st-answers .button { flex: 1; min-width: 0; }
+  .st-answers .st-step { flex: none; }
   /* Writing a quiz: no card around it, so the questions get the width. */
   .st-quiz-editor-page { padding-top: 16px; padding-bottom: 0; }
   .st-quiz-editor { --st-editor-bg: var(--bg); padding: 0; border: none; border-radius: 0; background: none; }
