@@ -259,6 +259,57 @@ pub fn outline(pages: &[PageSummary]) -> Vec<(&PageSummary, usize)> {
         .collect()
 }
 
+/// A row of the wiki's contents down the side (`contents`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContentsRow<'a> {
+    pub page: &'a PageSummary,
+    /// 0 for top level.
+    pub depth: usize,
+    /// Whether it has pages under it.
+    pub parent: bool,
+    /// Whether those show.
+    pub open: bool,
+}
+
+/// `id` and the pages it's under, from it up: the way to it from the top.
+pub fn path_to(pages: &[PageSummary], id: Uuid) -> Vec<Uuid> {
+    let mut path = vec![id];
+    // Bounded, in case of a cycle (the schema doesn't rule one out).
+    while path.len() <= pages.len() {
+        let at = path[path.len() - 1];
+        match pages.iter().find(|page| page.id == at).and_then(|page| page.parent_id) {
+            Some(parent) if !path.contains(&parent) => path.push(parent),
+            _ => break,
+        }
+    }
+    path
+}
+
+/// The wiki's contents down the side: `outline`, with the pages under a
+/// closed one left out. A page is open if `opened` says so, or else if it's
+/// `current` or holds it, so a big wiki shows the way to the page being
+/// read and keeps its other chapters folded.
+pub fn contents<'a>(
+    pages: &'a [PageSummary],
+    current: Uuid,
+    opened: &std::collections::HashMap<Uuid, bool>,
+) -> Vec<ContentsRow<'a>> {
+    let path = path_to(pages, current);
+    let mut rows = Vec::new();
+    // Rows deeper than this are under a closed page.
+    let mut closed_at: Option<usize> = None;
+    for (page, depth) in outline(pages) {
+        if closed_at.is_some_and(|closed| depth > closed) {
+            continue;
+        }
+        let parent = pages.iter().any(|child| child.parent_id == Some(page.id) && child.id != page.id);
+        let open = parent && opened.get(&page.id).copied().unwrap_or_else(|| path.contains(&page.id));
+        closed_at = (parent && !open).then_some(depth);
+        rows.push(ContentsRow { page, depth, parent, open });
+    }
+    rows
+}
+
 /// Puts `picked` (some of `pages`) in reading order; any not among
 /// `pages` go last.
 pub fn sort_by_reading(pages: &[PageSummary], picked: &mut [PageSummary]) {
@@ -502,6 +553,33 @@ mod tests {
             table,
             [("intro".into(), "/p/1".into()), ("setup".into(), "/p/3".into()), ("rules".into(), "/p/4".into())]
         );
+    }
+
+    #[test]
+    fn contents_fold_all_but_the_way_to_the_page_read() {
+        // 1 > 3 > 4, 2 > 6, 5
+        let pages = [
+            page(1, None, "Intro"),
+            page(2, None, "Rules"),
+            page(3, Some(1), "Setup"),
+            page(4, Some(3), "More"),
+            page(5, None, "End"),
+            page(6, Some(2), "Scoring"),
+        ];
+        let shown = |current: u128, opened: &[(u128, bool)]| -> Vec<(u128, bool)> {
+            let opened = opened.iter().map(|(id, open)| (Uuid::from_u128(*id), *open)).collect();
+            contents(&pages, Uuid::from_u128(current), &opened)
+                .iter()
+                .map(|row| (row.page.id.as_u128(), row.open))
+                .collect()
+        };
+        // Reading 4: its chapter is open, the others folded.
+        assert_eq!(shown(4, &[]), [(1, true), (3, true), (4, false), (2, false), (5, false)]);
+        // Reading 3 shows what's under it too.
+        assert_eq!(shown(3, &[]), [(1, true), (3, true), (4, false), (2, false), (5, false)]);
+        // Folded and unfolded by hand.
+        assert_eq!(shown(4, &[(1, false), (2, true)]), [(1, false), (2, true), (6, false), (5, false)]);
+        assert_eq!(path_to(&pages, Uuid::from_u128(4)), [4, 3, 1].map(Uuid::from_u128));
     }
 
     #[test]
