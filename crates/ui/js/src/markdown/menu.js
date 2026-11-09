@@ -56,13 +56,15 @@ export function createMenus(store) {
   }
 
   // What's typed after the trigger, or `null` if the menu's done: the
-  // cursor's gone back past it, onto another line, or the trigger's gone.
+  // cursor's gone back past it, onto another line, or the trigger's gone;
+  // for commands, a space typed after it.
   function query() {
     const { kind, target, from } = menu;
     const caret = target.caret();
     if (caret == null || caret <= from || target.slice(from, from + 1) !== TRIGGER[kind]) return null;
     const typed = target.slice(from + 1, caret);
     if (typed.includes("\n")) return null;
+    if (kind === "slash" && /\s/.test(typed)) return null;
     if (kind === "emoji" && !EMOJI_QUERY.test(typed.replace(/:$/, ""))) return null;
     return typed;
   }
