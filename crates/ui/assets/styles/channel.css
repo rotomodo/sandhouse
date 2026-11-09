@@ -201,7 +201,7 @@
 .ch-suggest-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); font-size: 0.875rem; cursor: pointer; }
 .ch-suggest-item:hover, .ch-suggest-on { background: var(--layer-hover); }
 .ch-suggest-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-error { margin: 0 0 8px; font-size: 0.8125rem; padding: 8px 12px; }
+.ch-error { margin: 0 0 8px; font-size: 0.8125rem; }
 .ch-box {
   display: flex;
   align-items: flex-end;
@@ -386,7 +386,7 @@
 .vc-controls .button { height: 32px; font-size: 0.8125rem; }
 .vc-mute-on, .vc-mute-on:hover { color: var(--down); border-color: var(--down); }
 .vc-hint { margin: 0; font-size: 0.8125rem; color: var(--muted); text-align: center; }
-.vc-error { font-size: 0.8125rem; padding: 8px 12px; }
+.vc-error { font-size: 0.8125rem; }
 .vc-note {
   margin: 8px 0 0;
   max-width: 420px;

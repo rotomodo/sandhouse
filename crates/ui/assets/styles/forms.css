@@ -30,10 +30,12 @@
 /* Also used on its own, above a page's forms. */
 .form-error {
   margin: 0;
-  padding: 10px 14px;
-  border: 1px solid var(--down);
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--down) 35%, transparent);
   border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--down) 7%, transparent);
   color: var(--down);
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
 }
 .form .form-error { margin-bottom: 4px; }
