@@ -1,20 +1,23 @@
 //! A board's work items, on its todo boards: list, add, change, move and
 //! reorder (collaborators and up), trash, put back and delete for good
 //! (editors and up); on your own private todo board, all of it. Assignees
-//! must be on the board too. Their sub-items, and the todo boards' cycles,
-//! need what changing an item does.
+//! must be on the board too. Their checklists, sub-items and comments, and
+//! the todo boards' cycles and labels, need what changing an item does
+//! (but a comment is its author's to change, and theirs or an editor's to
+//! delete).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::work_item::{
-    Cycle, CycleInput, SubItem, SubItemChange, TrashedWorkItem, WorkItem, WorkItemChange, WorkItemInput, WorkItemState,
+    Checklist, Comment, Cycle, CycleInput, Label, LabelInput, SubItem, SubItemChange, TrashedWorkItem, WorkItem,
+    WorkItemChange, WorkItemInput, WorkItemState,
 };
 
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
 #[cfg(feature = "server")]
-use models::board::Permission;
+use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor},
@@ -24,7 +27,7 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
+use models::board::Permission;
 
 /// What's on todo board `space` and not in the trash, each state's in its
 /// order.
@@ -109,10 +112,60 @@ pub async fn list_subitems(board: Uuid, number: i32) -> Result<Vec<SubItem>, Htt
     db::subitems::list(&state.db, board, number).await.or_internal()
 }
 
-/// Adds a sub-item to the end of item `number`'s, and returns it.
+/// Adds a sub-item to the end of item `number`'s last checklist (made if
+/// it has none), and returns it. Apps from before checklists use it.
 #[post("/api/boards/{board}/items/{number}/subitems", user: BoardUser, state: Extension<AppState>)]
 pub async fn add_subitem(board: Uuid, number: i32, title: String) -> Result<SubItem, HttpError> {
-    Ok(actions::work_items::add_subitem(&Actor::app(&state, &user), board, number, title).await?)
+    Ok(actions::work_items::add_subitem(&Actor::app(&state, &user), board, number, None, title).await?)
+}
+
+/// Item `number`'s checklists, in order, each with its sub-items.
+#[get("/api/boards/{board}/items/{number}/checklists", user: BoardUser, state: Extension<AppState>)]
+pub async fn list_checklists(board: Uuid, number: i32) -> Result<Vec<Checklist>, HttpError> {
+    ensure_in(&state, board, user.0.id, Holder::WorkItem(number), None).await?;
+    db::subitems::checklists(&state.db, board, number).await.or_internal()
+}
+
+/// Adds an empty checklist to the end of item `number`'s, and returns it.
+#[post("/api/boards/{board}/items/{number}/checklists", user: BoardUser, state: Extension<AppState>)]
+pub async fn add_checklist(board: Uuid, number: i32, title: String) -> Result<Checklist, HttpError> {
+    Ok(actions::work_items::add_checklist(&Actor::app(&state, &user), board, number, title).await?)
+}
+
+#[post("/api/boards/{board}/items/{number}/checklists/{id}", user: BoardUser, state: Extension<AppState>)]
+pub async fn rename_checklist(board: Uuid, number: i32, id: Uuid, title: String) -> Result<(), HttpError> {
+    Ok(actions::work_items::rename_checklist(&Actor::app(&state, &user), board, number, id, title).await?)
+}
+
+/// Deletes a checklist and its sub-items.
+#[post("/api/boards/{board}/items/{number}/checklists/{id}/delete", user: BoardUser, state: Extension<AppState>)]
+pub async fn delete_checklist(board: Uuid, number: i32, id: Uuid) -> Result<(), HttpError> {
+    Ok(actions::work_items::delete_checklist(&Actor::app(&state, &user), board, number, id).await?)
+}
+
+/// Adds a sub-item to the end of checklist `checklist`, and returns it.
+#[post("/api/boards/{board}/items/{number}/checklists/{checklist}/items", user: BoardUser, state: Extension<AppState>)]
+pub async fn add_checklist_item(
+    board: Uuid,
+    number: i32,
+    checklist: Uuid,
+    title: String,
+) -> Result<SubItem, HttpError> {
+    Ok(actions::work_items::add_subitem(&Actor::app(&state, &user), board, number, Some(checklist), title).await?)
+}
+
+/// Puts a sub-item into checklist `checklist` on the same item, just
+/// before `before` there, or last.
+#[post("/api/boards/{board}/items/{number}/subitems/{id}/place-in", user: BoardUser, state: Extension<AppState>)]
+pub async fn place_checklist_item(
+    board: Uuid,
+    number: i32,
+    id: Uuid,
+    checklist: Uuid,
+    before: Option<Uuid>,
+) -> Result<(), HttpError> {
+    Ok(actions::work_items::place_subitem(&Actor::app(&state, &user), board, number, id, Some(checklist), before)
+        .await?)
 }
 
 /// Renames a sub-item or ticks it.
@@ -124,7 +177,7 @@ pub async fn change_subitem(board: Uuid, number: i32, id: Uuid, change: SubItemC
 /// Puts a sub-item just before `before` among its item's, or last.
 #[post("/api/boards/{board}/items/{number}/subitems/{id}/place", user: BoardUser, state: Extension<AppState>)]
 pub async fn place_subitem(board: Uuid, number: i32, id: Uuid, before: Option<Uuid>) -> Result<(), HttpError> {
-    Ok(actions::work_items::place_subitem(&Actor::app(&state, &user), board, number, id, before).await?)
+    Ok(actions::work_items::place_subitem(&Actor::app(&state, &user), board, number, id, None, before).await?)
 }
 
 /// Moves a sub-item to the end of work item `to`'s, on the same board.
@@ -142,6 +195,56 @@ pub async fn promote_subitem(board: Uuid, number: i32, id: Uuid) -> Result<WorkI
 #[post("/api/boards/{board}/items/{number}/subitems/{id}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_subitem(board: Uuid, number: i32, id: Uuid) -> Result<(), HttpError> {
     Ok(actions::work_items::delete_subitem(&Actor::app(&state, &user), board, number, id).await?)
+}
+
+/// Item `number`'s comments, oldest first.
+#[get("/api/boards/{board}/items/{number}/comments", user: BoardUser, state: Extension<AppState>)]
+pub async fn list_comments(board: Uuid, number: i32) -> Result<Vec<Comment>, HttpError> {
+    ensure_in(&state, board, user.0.id, Holder::WorkItem(number), None).await?;
+    db::item_comments::list(&state.db, board, number).await.or_internal()
+}
+
+/// Adds a comment to item `number`, and returns it.
+#[post("/api/boards/{board}/items/{number}/comments", user: BoardUser, state: Extension<AppState>)]
+pub async fn add_comment(board: Uuid, number: i32, body: String) -> Result<Comment, HttpError> {
+    Ok(actions::work_items::add_comment(&Actor::app(&state, &user), board, number, body).await?)
+}
+
+/// Changes the text of a comment of yours, and returns it.
+#[post("/api/boards/{board}/items/{number}/comments/{id}", user: BoardUser, state: Extension<AppState>)]
+pub async fn edit_comment(board: Uuid, number: i32, id: Uuid, body: String) -> Result<Comment, HttpError> {
+    Ok(actions::work_items::edit_comment(&Actor::app(&state, &user), board, number, id, body).await?)
+}
+
+#[post("/api/boards/{board}/items/{number}/comments/{id}/delete", user: BoardUser, state: Extension<AppState>)]
+pub async fn delete_comment(board: Uuid, number: i32, id: Uuid) -> Result<(), HttpError> {
+    Ok(actions::work_items::delete_comment(&Actor::app(&state, &user), board, number, id).await?)
+}
+
+/// Todo board `space`'s labels, by name.
+#[get("/api/boards/{board}/spaces/{space}/labels", user: BoardUser, state: Extension<AppState>)]
+pub async fn list_labels(board: Uuid, space: Uuid) -> Result<Vec<Label>, HttpError> {
+    ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
+    db::labels::list(&state.db, board, space).await.or_internal()
+}
+
+/// Adds a label to todo board `space`; returns its labels as they are now.
+#[post("/api/boards/{board}/spaces/{space}/labels", user: BoardUser, state: Extension<AppState>)]
+pub async fn create_label(board: Uuid, space: Uuid, input: LabelInput) -> Result<Vec<Label>, HttpError> {
+    Ok(actions::work_items::create_label(&Actor::app(&state, &user), board, space, input).await?)
+}
+
+/// Renames a label or changes its color; returns its todo board's labels.
+#[post("/api/boards/{board}/labels/{id}", user: BoardUser, state: Extension<AppState>)]
+pub async fn update_label(board: Uuid, id: Uuid, input: LabelInput) -> Result<Vec<Label>, HttpError> {
+    Ok(actions::work_items::update_label(&Actor::app(&state, &user), board, id, input).await?)
+}
+
+/// Deletes a label, taking it off every item; returns its todo board's
+/// labels.
+#[post("/api/boards/{board}/labels/{id}/delete", user: BoardUser, state: Extension<AppState>)]
+pub async fn delete_label(board: Uuid, id: Uuid) -> Result<Vec<Label>, HttpError> {
+    Ok(actions::work_items::delete_label(&Actor::app(&state, &user), board, id).await?)
 }
 
 /// Todo board `space`'s cycles, earliest first, with their items counted.

@@ -1,9 +1,10 @@
-//! A work item's sub-items (its checklist): adding them, ticking and
-//! renaming them, reordering or moving them to another work item, making one
-//! a work item of its own, and deleting them. Each is the app's own action
+//! A work item's checklists and their sub-items: adding them (into a
+//! checklist by title), ticking and renaming them, reordering or moving
+//! them to another work item, making one a work item of its own, and
+//! deleting them. Each is the app's own action
 //! (`actions::work_items`), so it takes what the app takes: Edit on the
 //! item's todo board (and on the other item's, moving one there).
-//! `get_work_item` lists them (`subitems_json`).
+//! `get_work_item` lists them (`checklists_json`).
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -14,14 +15,17 @@ use crate::{
     actions,
     db::{self, spaces::Holder},
 };
-use models::{board::Permission, work_item::SubItem};
+use models::{
+    board::Permission,
+    work_item::{Checklist, SubItem},
+};
 
 pub(super) const TOOLS: &[Tool] = &[
     Tool {
         name: "add_subitems",
         run: handler!(add_subitems),
         title: "Add sub-items to a work item",
-        description: "Adds sub-items (checklist steps) to the end of a work item's, in the order given, unticked. \
+        description: "Adds sub-items (checklist steps) to the end of one of a work item's checklists, in the order given, unticked: the one titled `checklist` (made if there's none by that title), or its last (made, \"Checklist\", if it has none). \
 Use it to break a work item into steps. A work item holds at most 100.",
         writes: true,
         destructive: false,
@@ -37,6 +41,12 @@ Use it to break a work item into steps. A work item holds at most 100.",
                         "items": { "type": "string", "minLength": 1, "maxLength": SubItem::MAX_TITLE },
                         "description": "One title per sub-item.",
                     },
+                    "checklist": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": Checklist::MAX_TITLE,
+                        "description": "The title of the checklist to add them to (case doesn't matter); made if the item has none by that title. Left out: its last.",
+                    },
                 }),
                 &["board_id", "number", "titles"],
             )
@@ -46,7 +56,7 @@ Use it to break a work item into steps. A work item holds at most 100.",
         name: "update_subitem",
         run: handler!(update_subitem),
         title: "Tick or rename a sub-item",
-        description: "Marks a sub-item done or not done, renames it, or both. Its id is in get_work_item's `subitems`.",
+        description: "Marks a sub-item done or not done, renames it, or both. Its id is in get_work_item's `checklists`.",
         writes: true,
         destructive: false,
         schema: || {
@@ -66,8 +76,8 @@ Use it to break a work item into steps. A work item holds at most 100.",
         name: "move_subitem",
         run: handler!(move_subitem),
         title: "Reorder a sub-item, or move it to another work item",
-        description: "With `to`, moves a sub-item to the end of another work item's sub-items (any todo board on the same board), ticked or not as it was. \
-Without `to`, reorders it within its own work item: just before sub-item `before`, or last if that's left out.",
+        description: "With `to`, moves a sub-item to the end of another work item's last checklist (any todo board on the same board), ticked or not as it was. \
+Without `to`, reorders it within its own work item: just before sub-item `before` (which may be in another of its checklists), or last in its own checklist if that's left out.",
         writes: true,
         destructive: false,
         schema: || {
@@ -77,7 +87,7 @@ Without `to`, reorders it within its own work item: just before sub-item `before
                     "number": number_schema(),
                     "subitem_id": subitem_id(),
                     "to": { "type": "integer", "minimum": 1, "description": "The number of the work item to move it to." },
-                    "before": uuid("The id of the sub-item, on the same work item, to put it just before. Only without `to`."),
+                    "before": uuid("The id of the sub-item, on the same work item, to put it just before (in that one's checklist). Only without `to`."),
                 }),
                 &["board_id", "number", "subitem_id"],
             )
@@ -114,18 +124,26 @@ Without `to`, reorders it within its own work item: just before sub-item `before
 ];
 
 fn subitem_id() -> Value {
-    uuid("The sub-item's id, from get_work_item's `subitems`.")
+    uuid("The sub-item's id, from get_work_item's `checklists`.")
 }
 
 /// Sub-items as tools give them: id, title and whether they're done.
-pub(super) fn subitems_json(list: &[SubItem]) -> Value {
+fn subitems_json(list: &[SubItem]) -> Value {
     list.iter().map(|subitem| json!({ "id": subitem.id, "title": subitem.title, "done": subitem.done })).collect()
 }
 
-/// The work item's sub-items as they are now.
+/// Checklists as tools give them: id, title and their sub-items.
+pub(super) fn checklists_json(lists: &[Checklist]) -> Value {
+    lists
+        .iter()
+        .map(|list| json!({ "id": list.id, "title": list.title, "subitems": subitems_json(&list.items) }))
+        .collect()
+}
+
+/// The work item's checklists as they are now.
 async fn now(ctx: &Ctx<'_>, board: Uuid, number: i32) -> ToolResult {
-    let list = db::subitems::list(&ctx.state.db, board, number).await?;
-    Ok(json!({ "number": number, "subitems": subitems_json(&list) }))
+    let lists = db::subitems::checklists(&ctx.state.db, board, number).await?;
+    Ok(json!({ "number": number, "checklists": checklists_json(&lists) }))
 }
 
 #[derive(Deserialize)]
@@ -133,6 +151,7 @@ struct AddSubItems {
     board_id: Uuid,
     number: i32,
     titles: Vec<String>,
+    checklist: Option<String>,
 }
 
 /// The titles trimmed, if they're all fine and fit beside the `existing`
@@ -166,8 +185,22 @@ async fn add_subitems(ctx: &Ctx<'_>, args: AddSubItems) -> ToolResult {
         Ok(titles) => titles,
         Err(why) => return refused(why),
     };
+    let checklist = match args.checklist.as_deref().map(str::trim) {
+        None => None,
+        Some(name) => {
+            let lists = db::subitems::checklists(&ctx.state.db, args.board_id, args.number).await?;
+            match lists.iter().find(|list| list.title.to_lowercase() == name.to_lowercase()) {
+                Some(list) => Some(list.id),
+                None => Some(
+                    actions::work_items::add_checklist(&ctx.actor, args.board_id, args.number, name.to_owned())
+                        .await?
+                        .id,
+                ),
+            }
+        }
+    };
     for title in titles {
-        actions::work_items::add_subitem(&ctx.actor, args.board_id, args.number, title).await?;
+        actions::work_items::add_subitem(&ctx.actor, args.board_id, args.number, checklist, title).await?;
     }
     now(ctx, args.board_id, args.number).await
 }
@@ -216,7 +249,7 @@ async fn move_subitem(ctx: &Ctx<'_>, args: MoveSubItem) -> ToolResult {
             now(ctx, board, to).await
         }
         None => {
-            actions::work_items::place_subitem(&ctx.actor, board, number, id, args.before).await?;
+            actions::work_items::place_subitem(&ctx.actor, board, number, id, None, args.before).await?;
             now(ctx, board, number).await
         }
     }
@@ -231,7 +264,7 @@ struct SubItemArgs {
 
 async fn promote_subitem(ctx: &Ctx<'_>, args: SubItemArgs) -> ToolResult {
     let item = actions::work_items::promote_subitem(&ctx.actor, args.board_id, args.number, args.subitem_id).await?;
-    Ok(item_json(ctx, &item))
+    item_json(ctx, &item).await
 }
 
 async fn delete_subitem(ctx: &Ctx<'_>, args: SubItemArgs) -> ToolResult {

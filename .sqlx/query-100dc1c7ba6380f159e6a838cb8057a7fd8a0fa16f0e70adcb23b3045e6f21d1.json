@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.title FROM work_item_checklists c\n         JOIN work_items w ON w.id = c.work_item_id\n         WHERE w.board_id = $1 AND w.number = $2\n         ORDER BY c.position, c.created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "100dc1c7ba6380f159e6a838cb8057a7fd8a0fa16f0e70adcb23b3045e6f21d1"
+}

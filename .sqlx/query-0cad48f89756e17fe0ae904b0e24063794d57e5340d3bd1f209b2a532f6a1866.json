@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.id, n.board_id, b.name AS board_name, n.created_at, n.read_at,\n                  a.id AS \"a_id?\", a.username AS \"a_username?\", a.avatar_url AS a_avatar_url,\n                  w.number, w.title, k.body\n           FROM notifications n\n           JOIN boards b ON b.id = n.board_id\n           JOIN work_items w ON w.id = n.work_item_id\n           JOIN spaces ws ON ws.id = w.space_id\n           JOIN work_item_comments k ON k.id = n.comment_id\n           LEFT JOIN users a ON a.id = n.actor_id\n           WHERE n.user_id = $1 AND n.kind = 'work_item_comment'\n             AND space_visible(ws.id, ws.private_to, ws.members_only, $1)\n             AND NOT EXISTS (\n                 SELECT 1 FROM user_blocks ub\n                 WHERE (ub.blocker_id = $1 AND ub.blocked_id = n.actor_id)\n                    OR (ub.blocker_id = n.actor_id AND ub.blocked_id = $1))\n           ORDER BY n.created_at DESC, n.id\n           LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "board_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "board_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "read_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "a_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "a_username?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "a_avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "number",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "body",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0cad48f89756e17fe0ae904b0e24063794d57e5340d3bd1f209b2a532f6a1866"
+}

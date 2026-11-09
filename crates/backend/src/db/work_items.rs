@@ -13,12 +13,12 @@
 
 use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
 
+use super::{Affects, boards::lock_board, trash::trash_ops};
 use models::{
     order::insert_before,
     user::PublicUser,
     work_item::{Priority, SubItemCount, TrashedWorkItem, WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
 };
-use super::{Affects, boards::lock_board, trash::trash_ops};
 
 /// Builds a `WorkItem` from a row of the item's columns plus its assignee's
 /// and creator's (`a_*`, `c_*`, all nullable) and its sub-items' counts
@@ -43,6 +43,8 @@ macro_rules! work_item {
             trashed_at: row.trashed_at,
             subitems: SubItemCount { done: row.sub_done, total: row.sub_total },
             cycle_id: row.cycle_id,
+            labels: row.labels,
+            comments: row.comments,
         }
     }};
 }
@@ -56,6 +58,8 @@ pub async fn list(db: &PgPool, board: Uuid, space: Uuid) -> sqlx::Result<Vec<Wor
                   w.due_on, w.created_at, w.updated_at, w.trashed_at, w.cycle_id,
                   (SELECT count(*) FILTER (WHERE t.done) FROM work_item_subitems t WHERE t.work_item_id = w.id)::int AS "sub_done!",
                   (SELECT count(*) FROM work_item_subitems t WHERE t.work_item_id = w.id)::int AS "sub_total!",
+                  ARRAY(SELECT l.label_id FROM work_item_label_links l WHERE l.work_item_id = w.id) AS "labels!",
+                  (SELECT count(*) FROM work_item_comments k WHERE k.work_item_id = w.id)::int AS "comments!",
                   a.id AS "a_id?", a.username AS a_username, a.avatar_url AS a_avatar_url,
                   c.id AS "c_id?", c.username AS c_username, c.avatar_url AS c_avatar_url
            FROM work_items w
@@ -79,6 +83,8 @@ pub async fn find(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<Option<
                   w.due_on, w.created_at, w.updated_at, w.trashed_at, w.cycle_id,
                   (SELECT count(*) FILTER (WHERE t.done) FROM work_item_subitems t WHERE t.work_item_id = w.id)::int AS "sub_done!",
                   (SELECT count(*) FROM work_item_subitems t WHERE t.work_item_id = w.id)::int AS "sub_total!",
+                  ARRAY(SELECT l.label_id FROM work_item_label_links l WHERE l.work_item_id = w.id) AS "labels!",
+                  (SELECT count(*) FROM work_item_comments k WHERE k.work_item_id = w.id)::int AS "comments!",
                   a.id AS "a_id?", a.username AS a_username, a.avatar_url AS a_avatar_url,
                   c.id AS "c_id?", c.username AS c_username, c.avatar_url AS c_avatar_url
            FROM work_items w
@@ -97,7 +103,13 @@ pub async fn find(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<Option<
 /// of its state's, and returns the number. `None` if the space isn't one
 /// of the board's todo boards, or is in the trash. `input` is already
 /// validated.
-pub async fn create(db: &PgPool, board: Uuid, space: Uuid, by: Uuid, input: &WorkItemInput) -> sqlx::Result<Option<i32>> {
+pub async fn create(
+    db: &PgPool,
+    board: Uuid,
+    space: Uuid,
+    by: Uuid,
+    input: &WorkItemInput,
+) -> sqlx::Result<Option<i32>> {
     let mut tx = db.begin().await?;
     let number = create_in(&mut tx, board, space, by, input, None).await?;
     tx.commit().await?;
@@ -251,7 +263,32 @@ pub async fn change(db: &PgPool, board: Uuid, number: i32, change: &WorkItemChan
         )
         .one(db)
         .await,
+        WorkItemChange::Labels(labels) => set_labels(db, board, number, labels).await,
     }
+}
+
+/// Gives an item exactly `labels`, leaving out any that aren't its todo
+/// board's. False if there's no such item, or it (or its todo board) is in
+/// the trash.
+async fn set_labels(db: &PgPool, board: Uuid, number: i32, labels: &[Uuid]) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let Some(row) = sqlx::query!(
+        "SELECT w.id, w.space_id FROM work_items w JOIN spaces s ON s.id = w.space_id
+         WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL AND s.trashed_at IS NULL
+         FOR UPDATE OF w",
+        board,
+        number,
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        return Ok(false);
+    };
+    super::labels::set(&mut tx, board, row.id, row.space_id, labels).await?;
+    // A change to the item, as its other fields' are (its updated_at).
+    sqlx::query!("UPDATE work_items SET updated_at = now() WHERE id = $1", row.id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 /// Moves an item to the top of another state's, as its state menu does.
@@ -271,7 +308,13 @@ pub async fn set_state(db: &PgPool, board: Uuid, number: i32, state: WorkItemSta
 /// Drops an item into `state`'s on its todo board, just before item
 /// `before`, or last if that's `None` (or isn't there). False if there's no
 /// such item, or it (or its todo board) is in the trash.
-pub async fn place(db: &PgPool, board: Uuid, number: i32, state: WorkItemState, before: Option<i32>) -> sqlx::Result<bool> {
+pub async fn place(
+    db: &PgPool,
+    board: Uuid,
+    number: i32,
+    state: WorkItemState,
+    before: Option<i32>,
+) -> sqlx::Result<bool> {
     let mut tx = lock_board(db, board).await?;
     let Some(space) = live_space(&mut tx, board, number).await? else {
         return Ok(false);
@@ -283,7 +326,11 @@ pub async fn place(db: &PgPool, board: Uuid, number: i32, state: WorkItemState, 
 
 /// The todo board the item is on, if it can be changed: out of the trash,
 /// on a todo board that is too.
-pub(super) async fn live_space(tx: &mut Transaction<'_, Postgres>, board: Uuid, number: i32) -> sqlx::Result<Option<Uuid>> {
+pub(super) async fn live_space(
+    tx: &mut Transaction<'_, Postgres>,
+    board: Uuid,
+    number: i32,
+) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar!(
         "SELECT w.space_id FROM work_items w JOIN spaces s ON s.id = w.space_id
          WHERE w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL AND s.trashed_at IS NULL",
@@ -296,7 +343,12 @@ pub(super) async fn live_space(tx: &mut Transaction<'_, Postgres>, board: Uuid, 
 
 /// The numbers of `state`'s items on todo board `space` in order, but for
 /// `except`.
-async fn group(tx: &mut Transaction<'_, Postgres>, space: Uuid, state: WorkItemState, except: i32) -> sqlx::Result<Vec<i32>> {
+async fn group(
+    tx: &mut Transaction<'_, Postgres>,
+    space: Uuid,
+    state: WorkItemState,
+    except: i32,
+) -> sqlx::Result<Vec<i32>> {
     sqlx::query_scalar!(
         "SELECT number FROM work_items
          WHERE space_id = $1 AND state = $2 AND number <> $3 AND trashed_at IS NULL
@@ -404,7 +456,13 @@ pub async fn restore(db: &PgPool, board: Uuid, number: i32) -> sqlx::Result<bool
 /// Work items on the board whose title or description contains `text`
 /// (ignoring case), out of the trash and not on someone else's private
 /// todo board, by number, newest first.
-pub async fn search(db: &PgPool, board: Uuid, viewer: Uuid, text: &str, limit: i64) -> sqlx::Result<Vec<(i32, String, WorkItemState)>> {
+pub async fn search(
+    db: &PgPool,
+    board: Uuid,
+    viewer: Uuid,
+    text: &str,
+    limit: i64,
+) -> sqlx::Result<Vec<(i32, String, WorkItemState)>> {
     let pattern = format!("%{}%", super::pages::like_escape(text));
     let rows = sqlx::query!(
         r#"SELECT w.number, w.title, w.state AS "state: WorkItemState"

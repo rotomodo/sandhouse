@@ -1,9 +1,11 @@
-//! A work item's sub-items: the checklist under its description, Trello
-//! style. Each is a line with a box to tick; its title is changed in place
-//! (click it), the rows drag up and down to reorder, and each row's menu
-//! moves it to another work item ("Move to…", any todo board on the board),
-//! makes it a work item of its own, or deletes it. The bar on top fills as
-//! they're ticked off; rows and cards on the todo board show the same count.
+//! A work item's checklists, under its description, Trello style: any
+//! number, each with a title, a bar that fills as its sub-items are ticked
+//! off, and a switch to hide the ticked ones. Each sub-item is a line with
+//! a box to tick; its title is changed in place (click it), the rows drag
+//! up and down and from one checklist to another, and each row's menu moves
+//! it to another work item ("Move to…", any todo board on the board), makes
+//! it a work item of its own, or deletes it. Rows and cards on the todo
+//! board show how many are done of all of them.
 //!
 //! Each change shows at once and saves on its own; one that fails puts the
 //! list back as the server has it and says why. Others' changes come in
@@ -16,27 +18,27 @@ use dioxus::{
 use uuid::Uuid;
 
 use super::{use_board, work_items::StateIcon};
-use models::{
-    board::Permission,
-    order::insert_before,
-    space::SpaceKind,
-    work_item::{SubItem, SubItemChange, WorkItem},
-};
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownSeparator, ErrorLine, LoadingInline, PopoverDialog,
+        Dropdown, DropdownAction, DropdownSeparator, ErrorLine, LoadingInline, PopoverDialog, TitleField,
         icon::{self, Icon},
         popover,
     },
     error_text,
 };
+use models::{
+    board::Permission,
+    order::insert_before,
+    space::SpaceKind,
+    work_item::{Checklist, SubItem, SubItemChange, WorkItem},
+};
 
 /// The move dialog's id; one per page.
 const MOVE_DIALOG: &str = "wi-move-subitem";
 
-/// An item's sub-items as shown, and the saving of changes to them. `Copy`,
-/// so every handler can hold it.
+/// An item's checklists as shown, and the saving of changes to them.
+/// `Copy`, so every handler can hold it.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct SubItemsState {
     board: Uuid,
@@ -46,7 +48,7 @@ pub(super) struct SubItemsState {
     /// a save spawned from it, unsent.
     scope: ScopeId,
     /// `None` until they're in.
-    list: Signal<Option<Vec<SubItem>>>,
+    lists: Signal<Option<Vec<Checklist>>>,
     /// Saves on their way, so a fetch doesn't put back what one's about to
     /// change.
     saving: Signal<u32>,
@@ -60,7 +62,7 @@ pub(super) fn use_subitems(board: Uuid, number: i32) -> SubItemsState {
         board,
         number,
         scope: current_scope_id(),
-        list: use_signal(|| None),
+        lists: use_signal(|| None),
         saving: use_signal(|| 0),
         error: use_signal(|| None),
         promoted: use_signal(|| None),
@@ -72,12 +74,12 @@ pub(super) fn use_subitems(board: Uuid, number: i32) -> SubItemsState {
 impl SubItemsState {
     /// Fetches them again, unless a change of ours is on its way.
     pub(super) async fn fetch(self) {
-        let mut list = self.list;
-        if let Ok(fresh) = api::work_items::list_subitems(self.board, self.number).await
+        let mut lists = self.lists;
+        if let Ok(fresh) = api::work_items::list_checklists(self.board, self.number).await
             && *self.saving.peek() == 0
-            && list.peek().as_ref() != Some(&fresh)
+            && lists.peek().as_ref() != Some(&fresh)
         {
-            list.set(Some(fresh));
+            lists.set(Some(fresh));
         }
     }
 
@@ -87,15 +89,15 @@ impl SubItemsState {
         });
     }
 
-    fn shown(self) -> Vec<SubItem> {
-        self.list.peek().clone().unwrap_or_default()
+    fn shown(self) -> Vec<Checklist> {
+        self.lists.peek().clone().unwrap_or_default()
     }
 
     /// Shows `next` now and saves with `save`; if that fails, says why and
     /// goes back to the server's copy.
-    fn change(self, next: Vec<SubItem>, save: impl Future<Output = Result<(), HttpError>> + 'static) {
-        let (mut list, mut saving, mut error) = (self.list, self.saving, self.error);
-        list.set(Some(next));
+    fn change(self, next: Vec<Checklist>, save: impl Future<Output = Result<(), HttpError>> + 'static) {
+        let (mut lists, mut saving, mut error) = (self.lists, self.saving, self.error);
+        lists.set(Some(next));
         saving += 1;
         error.set(None);
         self.spawn_here(async move {
@@ -108,14 +110,19 @@ impl SubItemsState {
         });
     }
 
+    fn fail(self, err: String) {
+        let mut error = self.error;
+        error.set(Some(err));
+    }
+
     fn edit(self, id: Uuid, change: SubItemChange) {
         let change = change.trimmed();
         if let Err(err) = change.validate() {
-            let mut error = self.error;
-            return error.set(Some(err));
+            return self.fail(err);
         }
         let mut next = self.shown();
-        let Some(subitem) = next.iter_mut().find(|subitem| subitem.id == id) else {
+        let Some(subitem) = next.iter_mut().flat_map(|list| list.items.iter_mut()).find(|subitem| subitem.id == id)
+        else {
             return;
         };
         let before = subitem.clone();
@@ -127,18 +134,22 @@ impl SubItemsState {
         self.change(next, api::work_items::change_subitem(board, number, id, change));
     }
 
-    fn place(self, id: Uuid, before: Option<Uuid>) {
-        let next = placed(&self.shown(), id, before);
+    /// Drops sub-item `id` into checklist `to`, just before `before` (or
+    /// last there).
+    fn place(self, id: Uuid, to: Uuid, before: Option<Uuid>) {
+        let next = placed(&self.shown(), id, to, before);
         if next == self.shown() {
             return;
         }
         let (board, number) = (self.board, self.number);
-        self.change(next, api::work_items::place_subitem(board, number, id, before));
+        self.change(next, api::work_items::place_checklist_item(board, number, id, to, before));
     }
 
-    fn without(self, id: Uuid) -> Vec<SubItem> {
+    fn without(self, id: Uuid) -> Vec<Checklist> {
         let mut next = self.shown();
-        next.retain(|subitem| subitem.id != id);
+        for list in &mut next {
+            list.items.retain(|subitem| subitem.id != id);
+        }
         next
     }
 
@@ -155,8 +166,8 @@ impl SubItemsState {
     /// Makes it a work item of its own, and links to that once it's made.
     fn promote(self, id: Uuid) {
         let (mut saving, mut error, mut promoted) = (self.saving, self.error, self.promoted);
-        let mut list = self.list;
-        list.set(Some(self.without(id)));
+        let mut lists = self.lists;
+        lists.set(Some(self.without(id)));
         saving += 1;
         error.set(None);
         self.spawn_here(async move {
@@ -172,82 +183,154 @@ impl SubItemsState {
         });
     }
 
-    /// Adds one to the end, once the server has it (it gives the id).
-    async fn add(self, title: String) -> Result<(), String> {
+    /// Adds one to the end of checklist `to`, once the server has it (it
+    /// gives the id).
+    async fn add(self, to: Uuid, title: String) -> Result<(), String> {
         let title = title.trim().to_owned();
         SubItem::validate_title(&title)?;
         let mut saving = self.saving;
         saving += 1;
-        let added = api::work_items::add_subitem(self.board, self.number, title).await;
+        let added = api::work_items::add_checklist_item(self.board, self.number, to, title).await;
         saving -= 1;
         let added = added.map_err(|err| error_text(&err))?;
-        let mut list = self.list;
-        list.write().get_or_insert_with(Vec::new).push(added);
+        let mut lists = self.lists;
+        if let Some(list) = lists.write().as_mut().and_then(|lists| lists.iter_mut().find(|list| list.id == to)) {
+            list.items.push(added);
+        }
         Ok(())
     }
-}
 
-/// The sub-items with `id` moved just before `before` (or last), the way
-/// the server will put them. Unchanged if it's dropped on itself.
-fn placed(list: &[SubItem], id: Uuid, before: Option<Uuid>) -> Vec<SubItem> {
-    let mut list = list.to_vec();
-    if before == Some(id) {
-        return list;
+    /// Adds an empty checklist to the end, once the server has it.
+    async fn add_list(self, title: String) -> Result<(), String> {
+        let title = title.trim().to_owned();
+        Checklist::validate_title(&title)?;
+        let mut saving = self.saving;
+        saving += 1;
+        let added = api::work_items::add_checklist(self.board, self.number, title).await;
+        saving -= 1;
+        let added = added.map_err(|err| error_text(&err))?;
+        let mut lists = self.lists;
+        lists.write().get_or_insert_with(Vec::new).push(added);
+        Ok(())
     }
-    let Some(at) = list.iter().position(|subitem| subitem.id == id) else {
-        return list;
+
+    fn rename_list(self, id: Uuid, title: String) {
+        let title = title.trim().to_owned();
+        if let Err(err) = Checklist::validate_title(&title) {
+            return self.fail(err);
+        }
+        let mut next = self.shown();
+        let Some(list) = next.iter_mut().find(|list| list.id == id) else {
+            return;
+        };
+        if list.title == title {
+            return;
+        }
+        list.title = title.clone();
+        let (board, number) = (self.board, self.number);
+        self.change(next, api::work_items::rename_checklist(board, number, id, title));
+    }
+
+    fn delete_list(self, id: Uuid) {
+        let mut next = self.shown();
+        next.retain(|list| list.id != id);
+        let (board, number) = (self.board, self.number);
+        self.change(next, api::work_items::delete_checklist(board, number, id));
+    }
+}
+
+/// The checklists with sub-item `id` moved into checklist `to`, just
+/// before `before` (or last there), the way the server will put them.
+/// Unchanged if it's dropped on itself.
+fn placed(lists: &[Checklist], id: Uuid, to: Uuid, before: Option<Uuid>) -> Vec<Checklist> {
+    let mut lists = lists.to_vec();
+    if before == Some(id) || !lists.iter().any(|list| list.id == to) {
+        return lists;
+    }
+    let Some(subitem) = lists.iter_mut().find_map(|list| {
+        let at = list.items.iter().position(|subitem| subitem.id == id)?;
+        Some(list.items.remove(at))
+    }) else {
+        return lists;
     };
-    let subitem = list.remove(at);
-    insert_before(&mut list, subitem, |other| Some(other.id) == before);
-    list
+    if let Some(list) = lists.iter_mut().find(|list| list.id == to) {
+        insert_before(&mut list.items, subitem, |other| Some(other.id) == before);
+    }
+    lists
 }
 
-/// How many are done, of how many.
-fn progress(list: &[SubItem]) -> (usize, usize) {
-    (list.iter().filter(|subitem| subitem.done).count(), list.len())
+/// How many are done, of how many, across every checklist.
+fn progress(lists: &[Checklist]) -> (usize, usize) {
+    lists.iter().map(Checklist::progress).fold((0, 0), |(done, all), (d, a)| (done + d, all + a))
 }
 
-/// The checklist: its bar, the rows, and a box to add one.
+/// A sub-item being dragged, and where it would land: in which checklist,
+/// before which (or last).
+#[derive(Clone, Copy, PartialEq)]
+struct DragState {
+    dragging: Signal<Option<Uuid>>,
+    aimed: Signal<Option<(Uuid, Option<Uuid>)>>,
+}
+
+impl DragState {
+    fn aim(mut self, at: (Uuid, Option<Uuid>)) {
+        if *self.aimed.peek() != Some(at) {
+            self.aimed.set(Some(at));
+        }
+    }
+
+    fn drop_here(self, state: SubItemsState) {
+        if let (Some(dragged), Some((to, before))) = (*self.dragging.peek(), *self.aimed.peek()) {
+            state.place(dragged, to, before);
+        }
+        self.end();
+    }
+
+    fn end(mut self) {
+        self.dragging.set(None);
+        self.aimed.set(None);
+    }
+}
+
+/// The item's checklists, Trello style: each with its title, its bar and
+/// its rows, a box to add to it, and a button to add another.
 #[component]
 pub(super) fn SubItems(state: SubItemsState, space: Uuid, editable: bool) -> Element {
-    let list = state.list.read().clone();
-    // Which row is being dragged, and where it would land (before which,
-    // or last).
-    let dragging = use_signal(|| None::<Uuid>);
-    let aimed = use_signal(|| None::<Option<Uuid>>);
+    let lists = state.lists.read().clone();
+    let drag = DragState { dragging: use_signal(|| None), aimed: use_signal(|| None) };
     // The sub-item the move dialog is for.
     let mut moving = use_signal(|| None::<Uuid>);
+    let mut adding = use_signal(|| false);
     let mut error = state.error;
     let mut promoted = state.promoted;
 
-    let Some(list) = list else {
+    let Some(lists) = lists else {
         return rsx! {};
     };
-    let (done, total) = progress(&list);
     // Nothing to show a viewer.
-    if total == 0 && !editable {
+    if lists.is_empty() && !editable {
         return rsx! {};
     }
-    let percent = if total == 0 { 0 } else { done * 100 / total };
-    let nexts: Vec<Option<Uuid>> = list.iter().skip(1).map(|subitem| Some(subitem.id)).chain([None]).collect();
+    let (done, total) = progress(&lists);
+    let full = total >= SubItem::MAX_PER_ITEM;
+    let can_add_list = lists.len() < Checklist::MAX_PER_ITEM;
+    let next_title = if lists.is_empty() { Checklist::DEFAULT_TITLE.to_owned() } else { String::new() };
 
     rsx! {
         section { class: "wi-subs", "aria-labelledby": "wi-subs-label",
             div { class: "wi-desc-head",
-                h2 { id: "wi-subs-label", class: "wi-desc-label", "Sub-items" }
+                h2 { id: "wi-subs-label", class: "wi-desc-label", "Checklists" }
                 if total > 0 {
                     span { class: "wi-subs-count", "{done}/{total} done" }
                 }
-            }
-            if total > 0 {
-                div {
-                    class: if done == total { "wi-subs-bar wi-subs-bar-full" } else { "wi-subs-bar" },
-                    role: "progressbar",
-                    "aria-label": "Sub-items done",
-                    "aria-valuemin": "0",
-                    "aria-valuemax": "{total}",
-                    "aria-valuenow": "{done}",
-                    span { class: "wi-subs-fill", style: "width: {percent}%" }
+                if editable && can_add_list && !adding() {
+                    button {
+                        class: "button button-ghost button-small wi-subs-new",
+                        r#type: "button",
+                        onclick: move |_| adding.set(true),
+                        Icon { paths: icon::PLUS, size: 14 }
+                        "Add checklist"
+                    }
                 }
             }
             if let Some(err) = error() {
@@ -269,25 +352,25 @@ pub(super) fn SubItems(state: SubItemsState, space: Uuid, editable: bool) -> Ele
                     }
                 }
             }
-            ul { class: "wi-subs-list",
-                for (subitem, next) in list.into_iter().zip(nexts) {
-                    SubItemRow {
-                        key: "{subitem.id}",
-                        state,
-                        subitem,
-                        next,
-                        editable,
-                        dragging,
-                        aimed,
-                        on_move: move |id| {
-                            moving.set(Some(id));
-                            popover::show(MOVE_DIALOG);
-                        },
-                    }
+            for list in lists {
+                ChecklistBlock {
+                    key: "{list.id}",
+                    state,
+                    list,
+                    editable,
+                    full,
+                    drag,
+                    on_move: move |id| {
+                        moving.set(Some(id));
+                        popover::show(MOVE_DIALOG);
+                    },
                 }
             }
-            if editable {
-                AddSubItem { state, full: total >= SubItem::MAX_PER_ITEM }
+            if editable && adding() {
+                NewChecklist { state, title: next_title, on_done: move |_| adding.set(false) }
+            }
+            if full && editable {
+                p { class: "wi-subs-note", "That's {SubItem::MAX_PER_ITEM} sub-items, the most one work item can have." }
             }
             if editable {
                 MoveDialog { state, space, subitem: moving() }
@@ -296,25 +379,194 @@ pub(super) fn SubItems(state: SubItemsState, space: Uuid, editable: bool) -> Ele
     }
 }
 
+/// One checklist: its title (renamed in place), how far along it is, a
+/// switch to hide what's done, its menu, its rows and a box to add one.
+#[component]
+fn ChecklistBlock(
+    state: SubItemsState,
+    list: Checklist,
+    editable: bool,
+    full: bool,
+    drag: DragState,
+    on_move: EventHandler<Uuid>,
+) -> Element {
+    let id = list.id;
+    let (done, total) = list.progress();
+    let percent = if total == 0 { 0 } else { done * 100 / total };
+    let mut hide_done = use_signal(|| false);
+    let mut renaming = use_signal(|| false);
+    let mut asking = use_signal(|| false);
+    let shown: Vec<SubItem> = list.items.iter().filter(|item| !(hide_done() && item.done)).cloned().collect();
+    let hidden = list.items.len() - shown.len();
+    let none_shown = shown.is_empty();
+    let nexts: Vec<Option<Uuid>> = shown.iter().skip(1).map(|subitem| Some(subitem.id)).chain([None]).collect();
+    let dragging = (drag.dragging)().is_some();
+    let aimed_end = (drag.aimed)() == Some((id, None));
+    let heading = format!("wi-list-{id}");
+
+    rsx! {
+        div { class: "wi-list", role: "group", "aria-labelledby": "{heading}",
+            div { class: "wi-list-head",
+                Icon { paths: icon::CHECK, size: 16 }
+                if renaming() {
+                    TitleField {
+                        title: list.title.clone(),
+                        label: "Checklist title",
+                        max: Checklist::MAX_TITLE,
+                        class: "wi-list-title-input",
+                        on_done: move |next: Option<String>| {
+                            renaming.set(false);
+                            if let Some(next) = next {
+                                state.rename_list(id, next);
+                            }
+                        },
+                    }
+                } else {
+                    h3 { id: "{heading}", class: "wi-list-title", "{list.title}" }
+                }
+                if total > 0 {
+                    span { class: "wi-subs-count", "{done}/{total}" }
+                }
+                if done > 0 {
+                    button {
+                        class: "button button-ghost button-small wi-list-hide",
+                        r#type: "button",
+                        onclick: move |_| hide_done.toggle(),
+                        if hide_done() { "Show checked ({hidden})" } else { "Hide checked" }
+                    }
+                }
+                if editable && !asking() {
+                    Dropdown {
+                        id: format!("wi-list-menu-{id}"),
+                        class: "wi-icon-button wi-sub-menu wi-list-menu",
+                        label: format!("More for “{}”", list.title),
+                        align_end: true,
+                        trigger: rsx! { Icon { paths: icon::DOTS, size: 16 } },
+                        DropdownAction { onclick: move |_| renaming.set(true),
+                            Icon { paths: icon::PENCIL, size: 16 }
+                            span { class: "dropdown-item-text", "Rename" }
+                        }
+                        DropdownSeparator {}
+                        DropdownAction { danger: true,
+                            onclick: move |_| if total == 0 { state.delete_list(id) } else { asking.set(true) },
+                            Icon { paths: icon::TRASH, size: 16 }
+                            span { class: "dropdown-item-text", "Delete" }
+                        }
+                    }
+                }
+            }
+            if asking() {
+                p { class: "wi-subs-note", role: "alert",
+                    span { class: "wk-confirm", "Delete “{list.title}” and its {total} items?" }
+                    button { class: "button button-danger button-small", r#type: "button", onclick: move |_| state.delete_list(id), "Delete" }
+                    button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| asking.set(false), "Cancel" }
+                }
+            }
+            if total > 0 {
+                div {
+                    class: if done == total { "wi-subs-bar wi-subs-bar-full" } else { "wi-subs-bar" },
+                    role: "progressbar",
+                    "aria-label": "{list.title}: done",
+                    "aria-valuemin": "0",
+                    "aria-valuemax": "{total}",
+                    "aria-valuenow": "{done}",
+                    span { class: "wi-subs-fill", style: "width: {percent}%" }
+                }
+            }
+            ul {
+                class: if dragging && aimed_end && none_shown { "wi-subs-list wi-subs-list-over" } else { "wi-subs-list" },
+                // Anywhere on the list but a row (an empty one, mostly): last.
+                ondragover: move |event: DragEvent| {
+                    if (drag.dragging)().is_some() {
+                        event.prevent_default();
+                        drag.aim((id, None));
+                    }
+                },
+                ondrop: move |event: DragEvent| {
+                    event.prevent_default();
+                    drag.drop_here(state);
+                },
+                for (subitem, next) in shown.into_iter().zip(nexts) {
+                    SubItemRow { key: "{subitem.id}", state, list: id, subitem, next, editable, drag, on_move }
+                }
+            }
+            if editable && !full {
+                AddSubItem { state, list: id }
+            }
+        }
+    }
+}
+
+/// The box for a new checklist's title, under the others.
+#[component]
+fn NewChecklist(state: SubItemsState, title: String, on_done: EventHandler<()>) -> Element {
+    let mut draft = use_signal(|| title.clone());
+    let mut busy = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let add = move |event: FormEvent| {
+        event.prevent_default();
+        if busy() {
+            return;
+        }
+        let title = draft.read().clone();
+        busy.set(true);
+        spawn(async move {
+            match state.add_list(title).await {
+                Ok(()) => on_done.call(()),
+                Err(err) => error.set(Some(err)),
+            }
+            busy.set(false);
+        });
+    };
+    rsx! {
+        form { class: "wi-list-new", onsubmit: add,
+            input {
+                class: "input",
+                r#type: "text",
+                value: "{draft}",
+                placeholder: "Checklist title",
+                maxlength: Checklist::MAX_TITLE as i64,
+                "aria-label": "Checklist title",
+                onmounted: move |event| async move {
+                    let _ = event.set_focus(true).await;
+                },
+                oninput: move |event| draft.set(event.value()),
+                onkeydown: move |event| {
+                    if event.key() == Key::Escape {
+                        on_done.call(());
+                    }
+                },
+            }
+            button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
+                if busy() { "Adding…" } else { "Add" }
+            }
+            button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_done.call(()), "Cancel" }
+        }
+        ErrorLine { error: error(), class: "wi-quick-error" }
+    }
+}
+
 /// One sub-item: its box, its title (a text box while it's being changed),
-/// and its menu. A drag handle while it can be changed.
+/// and its menu. A drag handle while it can be changed, into any of the
+/// item's checklists.
 #[component]
 fn SubItemRow(
     state: SubItemsState,
+    list: Uuid,
     subitem: SubItem,
     next: Option<Uuid>,
     editable: bool,
-    dragging: Signal<Option<Uuid>>,
-    aimed: Signal<Option<Option<Uuid>>>,
+    drag: DragState,
     on_move: EventHandler<Uuid>,
 ) -> Element {
     let id = subitem.id;
     let done = subitem.done;
     let mut editing = use_signal(|| false);
     let mut draft = use_signal(|| subitem.title.clone());
-    let (mut dragging, mut aimed) = (dragging, aimed);
+    let mut dragging = drag.dragging;
     let lifted = dragging() == Some(id);
-    let lined = !lifted && dragging().is_some() && aimed() == Some(Some(id));
+    let aimed = (drag.aimed)();
+    let lined = !lifted && dragging().is_some() && aimed == Some((list, Some(id)));
 
     let mut commit = move || {
         editing.set(false);
@@ -337,17 +589,14 @@ fn SubItemRow(
             class,
             draggable: if editable && !editing() { "true" } else { "false" },
             ondragstart: move |event: DragEvent| {
-                // Only this list's: the board's own drags don't see it.
+                // Only these lists': the board's own drags don't see it.
                 event.stop_propagation();
                 let transfer = event.data_transfer();
                 let _ = transfer.set_data("text/plain", &title);
                 transfer.set_effect_allowed("move");
                 dragging.set(Some(id));
             },
-            ondragend: move |_| {
-                dragging.set(None);
-                aimed.set(None);
-            },
+            ondragend: move |_| drag.end(),
             if lined {
                 span { class: "wi-drop-line", "aria-hidden": "true" }
             }
@@ -438,38 +687,32 @@ fn SubItemRow(
                         ondragenter: move |event: DragEvent| {
                             event.prevent_default();
                             event.stop_propagation();
-                            aimed.set(Some(before));
+                            drag.aim((list, before));
                         },
                         ondragover: move |event: DragEvent| {
                             event.prevent_default();
                             event.stop_propagation();
-                            if *aimed.peek() != Some(before) {
-                                aimed.set(Some(before));
-                            }
+                            drag.aim((list, before));
                         },
                         ondrop: move |event: DragEvent| {
                             event.prevent_default();
                             event.stop_propagation();
-                            if let Some(dragged) = *dragging.peek() {
-                                state.place(dragged, before);
-                            }
-                            dragging.set(None);
-                            aimed.set(None);
+                            drag.drop_here(state);
                         },
                     }
                 }
             }
-            if !lifted && next.is_none() && dragging().is_some() && aimed() == Some(None) {
+            if !lifted && next.is_none() && dragging().is_some() && aimed == Some((list, None)) {
                 span { class: "wi-drop-line wi-drop-line-after", "aria-hidden": "true" }
             }
         }
     }
 }
 
-/// The box under the list: Enter adds what's typed and leaves it open for
-/// the next.
+/// The box under a checklist: Enter adds what's typed and leaves it open
+/// for the next.
 #[component]
-fn AddSubItem(state: SubItemsState, full: bool) -> Element {
+fn AddSubItem(state: SubItemsState, list: Uuid) -> Element {
     let mut draft = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
@@ -483,7 +726,7 @@ fn AddSubItem(state: SubItemsState, full: bool) -> Element {
         let title = draft.read().clone();
         busy.set(true);
         spawn(async move {
-            match state.add(title).await {
+            match state.add(list, title).await {
                 Ok(()) => {
                     draft.set(String::new());
                     error.set(None);
@@ -494,11 +737,6 @@ fn AddSubItem(state: SubItemsState, full: bool) -> Element {
         });
     };
 
-    if full {
-        return rsx! {
-            p { class: "wi-subs-note", "That's {SubItem::MAX_PER_ITEM} sub-items, the most one work item can have." }
-        };
-    }
     rsx! {
         form { class: "wi-sub-add", onsubmit: add,
             Icon { paths: icon::PLUS, size: 14 }
@@ -506,9 +744,9 @@ fn AddSubItem(state: SubItemsState, full: bool) -> Element {
                 class: "wi-sub-add-input",
                 r#type: "text",
                 value: "{draft}",
-                placeholder: "Add a sub-item",
+                placeholder: "Add an item",
                 maxlength: SubItem::MAX_TITLE as i64,
-                "aria-label": "Add a sub-item",
+                "aria-label": "Add an item",
                 oninput: move |event| draft.set(event.value()),
             }
             if !draft.read().trim().is_empty() {
@@ -539,10 +777,13 @@ fn MoveDialog(state: SubItemsState, space: Uuid, subitem: Option<Uuid>) -> Eleme
     let query = filter.read().trim().to_lowercase();
     let number = state.number;
     let title = state
-        .list
+        .lists
         .read()
-        .as_ref()
-        .and_then(|list| list.iter().find(|item| Some(item.id) == subitem).map(|item| item.title.clone()))
+        .iter()
+        .flatten()
+        .flat_map(|list| &list.items)
+        .find(|item| Some(item.id) == subitem)
+        .map(|item| item.title.clone())
         .unwrap_or_default();
 
     rsx! {
@@ -623,17 +864,27 @@ mod tests {
         SubItem { id: Uuid::from_u128(n), title: format!("Step {n}"), done }
     }
 
-    fn ids(list: &[SubItem]) -> Vec<u128> {
-        list.iter().map(|subitem| subitem.id.as_u128()).collect()
+    fn list(n: u128, items: Vec<SubItem>) -> Checklist {
+        Checklist { id: Uuid::from_u128(100 + n), title: format!("List {n}"), items }
+    }
+
+    fn ids(lists: &[Checklist]) -> Vec<Vec<u128>> {
+        lists.iter().map(|list| list.items.iter().map(|subitem| subitem.id.as_u128()).collect()).collect()
     }
 
     #[test]
     fn dropped_rows_land_where_dropped() {
-        let list = [subitem(1, false), subitem(2, true), subitem(3, false)];
-        let id = Uuid::from_u128;
-        assert_eq!(ids(&placed(&list, id(3), Some(id(1)))), [3, 1, 2]);
-        assert_eq!(ids(&placed(&list, id(1), None)), [2, 3, 1]);
-        assert_eq!(ids(&placed(&list, id(2), Some(id(2)))), [1, 2, 3]);
-        assert_eq!(progress(&list), (1, 3));
+        let lists =
+            [list(1, vec![subitem(1, false), subitem(2, true), subitem(3, false)]), list(2, vec![subitem(4, false)])];
+        let (id, a, b) = (Uuid::from_u128, Uuid::from_u128(101), Uuid::from_u128(102));
+        assert_eq!(ids(&placed(&lists, id(3), a, Some(id(1)))), [vec![3, 1, 2], vec![4]]);
+        assert_eq!(ids(&placed(&lists, id(1), a, None)), [vec![2, 3, 1], vec![4]]);
+        assert_eq!(ids(&placed(&lists, id(2), a, Some(id(2)))), [vec![1, 2, 3], vec![4]]);
+        // Into the other checklist, before its one, or last.
+        assert_eq!(ids(&placed(&lists, id(2), b, Some(id(4)))), [vec![1, 3], vec![2, 4]]);
+        assert_eq!(ids(&placed(&lists, id(1), b, None)), [vec![2, 3], vec![4, 1]]);
+        // Nowhere it can go: unchanged.
+        assert_eq!(ids(&placed(&lists, id(1), id(999), None)), [vec![1, 2, 3], vec![4]]);
+        assert_eq!(progress(&lists), (1, 4));
     }
 }

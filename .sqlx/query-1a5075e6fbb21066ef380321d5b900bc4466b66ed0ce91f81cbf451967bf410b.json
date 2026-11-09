@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH k AS (\n               UPDATE work_item_comments k SET body = $5, edited_at = now()\n               FROM work_items w JOIN spaces s ON s.id = w.space_id\n               WHERE k.id = $3 AND k.author_id = $4 AND k.work_item_id = w.id\n                 AND w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL AND s.trashed_at IS NULL\n               RETURNING k.id, k.body, k.created_at, k.edited_at, k.author_id\n           )\n           SELECT k.id AS \"id!\", k.body AS \"body!\", k.created_at AS \"created_at!\", k.edited_at,\n                  a.id AS \"a_id?\", a.username AS a_username, a.avatar_url AS a_avatar_url\n           FROM k LEFT JOIN users a ON a.id = k.author_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "body!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "edited_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "a_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "a_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "a_avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "1a5075e6fbb21066ef380321d5b900bc4466b66ed0ce91f81cbf451967bf410b"
+}

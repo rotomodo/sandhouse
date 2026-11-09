@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.author_id FROM work_item_comments k JOIN work_items w ON w.id = k.work_item_id\n         WHERE k.id = $3 AND w.board_id = $1 AND w.number = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "author_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "3d1f2d57c435df45948ce23b7b83ca9d0fe365d23a686ba0c9570193abaa801e"
+}

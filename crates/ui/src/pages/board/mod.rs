@@ -65,6 +65,7 @@ mod ctx;
 mod diagram;
 mod dnd;
 mod history;
+mod item_comments;
 mod latex;
 mod meetings;
 mod notify_menu;
@@ -74,8 +75,8 @@ mod page_actions;
 mod page_sync;
 mod pages_space;
 mod refresh;
-mod shared_text;
 mod settings;
+mod shared_text;
 mod sidebar;
 mod slides;
 mod space;
@@ -112,24 +113,20 @@ pub(crate) use diagram::DiagramThumb;
 pub(crate) use slides::SlideView;
 
 use bar::BoardTopBar;
+use channel_dialog::ChannelDialog;
 use overview::BoardView;
 use sidebar::BoardSidebar;
 use space_dialog::{IconDialog, SpaceDialog};
 use templates::TemplateDialog;
 use visibility::{PageVisibilityDialog, VisibilityDialog};
-use channel_dialog::ChannelDialog;
 
-use models::{
-    board::{Board, BoardBackground, BoardNav},
-    gateway::Topic,
-};
 use crate::{
     Route,
     cache::{Key, use_cache, use_cached},
     components::{
-        Footer, InboxLinks, LoadError, Loading, Missing, TopBar, use_waiting,
+        Footer, InboxLinks, LoadError, Loading, Missing, TopBar,
         icon::{self, Icon},
-        not_found,
+        not_found, use_waiting,
     },
     error_text,
     gateway::use_topic,
@@ -137,6 +134,10 @@ use crate::{
     shell::{use_me, use_my_boards},
     swipes::use_phone_nav,
     voice::use_voice,
+};
+use models::{
+    board::{Board, BoardBackground, BoardNav},
+    gateway::Topic,
 };
 
 /// How often the side panel checks who's in voice (and for new channels

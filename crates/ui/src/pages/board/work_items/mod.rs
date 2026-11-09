@@ -19,7 +19,10 @@
 //!
 //! The header's Cycle menu shows all items, one cycle's (sprint's), or
 //! those in none (`cycles.rs`, which also has the dialog for managing
-//! them).
+//! them); its Filter menu and search box narrow them further
+//! (`filters.rs`). Items carry the todo board's labels (`labels.rs`, with
+//! their picker and the dialog for managing them). Linear's keys work
+//! here: `C` adds an item, `/` searches, `F` filters.
 //!
 //! Here: loading them, what's shared while they're shown (`ItemsCtx`), and
 //! the header. `list.rs` and `kanban.rs` are the two layouts, `item.rs`
@@ -34,17 +37,35 @@ use uuid::Uuid;
 
 mod cycles;
 mod fields;
+mod filters;
 mod item;
 mod kanban;
+mod labels;
 mod list;
 
 pub(super) use fields::{AssigneeSelect, CycleSelect, PrioritySelect, StateIcon, StateSelect, is_overdue, today};
+pub(super) use labels::LabelSelect;
 
 use cycles::{CycleBar, CycleFilter, CycleMenu};
+use filters::{FilterBar, FilterMenu, Filters, SearchItems};
 use kanban::KanbanView;
+use labels::LabelsDialog;
 use list::ListView;
 
 use super::{PaneHeader, space::SpaceIcon, space_dialog::SpaceActions, use_board};
+use crate::{
+    Route,
+    cache::{Key, use_cache, use_cached},
+    components::{
+        EmptyState, LoadError, Loading,
+        icon::{self, Icon},
+        open_menu, use_shortcuts,
+    },
+    error_text,
+    gateway::use_topic,
+    keyed,
+    shell::use_me,
+};
 use models::{
     account::WorkItemsLayout,
     board::Permission,
@@ -52,19 +73,12 @@ use models::{
     order::insert_before,
     space::Space,
     user::PublicUser,
-    work_item::{Cycle, WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
+    work_item::{Cycle, Label, WorkItem, WorkItemChange, WorkItemInput, WorkItemState},
 };
-use crate::{
-    Route,
-    cache::{Key, use_cache, use_cached},
-    components::{
-        EmptyState, LoadError, Loading,
-        icon::{self, Icon},
-    },
-    error_text,
-    gateway::use_topic,
-    keyed,
-};
+
+/// What a todo board loads: its items, the layout last used, its cycles
+/// and its labels.
+type Loaded = (Vec<WorkItem>, WorkItemsLayout, Vec<Cycle>, Vec<Label>);
 
 /// How often the list checks for other members' changes while the gateway
 /// isn't saying, in milliseconds.
@@ -84,10 +98,12 @@ pub(super) fn WorkItems(space: Space, layout: String) -> Element {
         |_| true,
         |(id, space_id)| async move {
             let items = api::work_items::list_work_items(id, space_id).await.map_err(|err| error_text(&err))?;
-            // Not worth failing the page over; the list it is, and no cycles.
+            // Not worth failing the page over; the list it is, and no
+            // cycles or labels.
             let remembered = api::account::work_items_layout().await.unwrap_or_default();
             let cycles = api::work_items::list_cycles(id, space_id).await.unwrap_or_default();
-            Ok::<_, String>((items, remembered, cycles))
+            let labels = api::work_items::list_labels(id, space_id).await.unwrap_or_default();
+            Ok::<Loaded, String>((items, remembered, cycles, labels))
         },
     )?;
     let stale = loaded.stale;
@@ -95,7 +111,7 @@ pub(super) fn WorkItems(space: Space, layout: String) -> Element {
     // refetch.
     let remembered = use_signal(|| None::<WorkItemsLayout>);
     let loaded_layout = match &loaded.result {
-        Some(Ok((_, layout, _))) => *layout,
+        Some(Ok((_, layout, _, _))) => *layout,
         _ => WorkItemsLayout::default(),
     };
     let shown = WorkItemsLayout::from_slug(&layout).unwrap_or(remembered().unwrap_or(loaded_layout));
@@ -111,8 +127,17 @@ pub(super) fn WorkItems(space: Space, layout: String) -> Element {
             div { class: "bw-scroll", LoadError { what: "load the work items", err } }
         },
         // Keyed, so moving to another space starts fresh.
-        Some(Ok((items, _, cycles))) => keyed(rsx! {
-            ItemsView { key: "{space_id}", space: space.clone(), items: items.clone(), cycles: cycles.clone(), kanban, remembered, stale }
+        Some(Ok((items, _, cycles, labels))) => keyed(rsx! {
+            ItemsView {
+                key: "{space_id}",
+                space: space.clone(),
+                items: items.clone(),
+                cycles: cycles.clone(),
+                labels: labels.clone(),
+                kanban,
+                remembered,
+                stale,
+            }
         }),
     }
 }
@@ -152,6 +177,10 @@ pub(crate) struct ItemsCtx {
     /// The todo board's cycles, and which items are shown.
     cycles: Signal<Vec<Cycle>>,
     filter: Signal<CycleFilter>,
+    /// The todo board's labels, by name.
+    labels: Signal<Vec<Label>>,
+    /// Who's on it, priority, labels, search (`filters.rs`).
+    filters: Signal<Filters>,
 }
 
 fn use_items() -> ItemsCtx {
@@ -338,6 +367,7 @@ fn ItemsView(
     space: Space,
     items: Vec<WorkItem>,
     cycles: Vec<Cycle>,
+    labels: Vec<Label>,
     kanban: bool,
     remembered: Signal<Option<WorkItemsLayout>>,
     stale: bool,
@@ -359,6 +389,8 @@ fn ItemsView(
         collapsed: Signal::new(Vec::new()),
         cycles: Signal::new(cycles),
         filter: Signal::new(CycleFilter::All),
+        labels: Signal::new(labels),
+        filters: Signal::new(Filters::default()),
     });
     let board_name = board_ctx.board.read().name.clone();
 
@@ -390,6 +422,12 @@ fn ItemsView(
             {
                 cycles.set(fresh);
             }
+            let mut labels = ctx.labels;
+            if let Ok(fresh) = api::work_items::list_labels(board, space_id).await
+                && *labels.peek() != fresh
+            {
+                labels.set(fresh);
+            }
         }
     });
 
@@ -397,26 +435,44 @@ fn ItemsView(
     // changes made here included.
     let cache = use_cache();
     use_effect(move || {
-        let (items, cycles, layout) = ((ctx.items)(), (ctx.cycles)(), remembered());
-        cache.update::<(Vec<WorkItem>, WorkItemsLayout, Vec<Cycle>)>(&Key::WorkItems(space_id), |kept| {
+        let (items, cycles, labels, layout) = ((ctx.items)(), (ctx.cycles)(), (ctx.labels)(), remembered());
+        cache.update::<Loaded>(&Key::WorkItems(space_id), |kept| {
             kept.0 = items;
             kept.2 = cycles;
+            kept.3 = labels;
             if let Some(layout) = layout {
                 kept.1 = layout;
             }
         });
     });
 
+    // Linear's keys: C adds an item, / searches, F filters.
+    use_shortcuts(&["c", "/", "f"], move |key| match key {
+        "c" if ctx.can_edit => ctx.open_add(WorkItemState::Backlog),
+        "/" => {
+            document::eval(&format!("document.getElementById({:?})?.focus()", filters::SEARCH));
+        }
+        "f" => open_menu(filters::MENU),
+        _ => {}
+    });
+
     let all = ctx.items.read().clone();
     let open = open_count(&all);
     let filter = (ctx.filter)();
-    let shown: Vec<WorkItem> = all.iter().filter(|item| filter.keeps(item)).cloned().collect();
+    let narrowed = ctx.filters.read().clone();
+    let in_cycle: Vec<WorkItem> = all.iter().filter(|item| filter.keeps(item)).cloned().collect();
+    let shown: Vec<WorkItem> = in_cycle.iter().filter(|item| narrowed.keeps(item)).cloned().collect();
+    let (shown_count, of) = (shown.len(), in_cycle.len());
     let mut error = ctx.error;
 
     rsx! {
         document::Title { "{space.title} · {board_name} · SandHouse" }
         ItemsHeader { space: space.clone(), kanban, open: Some(open), remembered }
         CycleBar {}
+        FilterBar { shown: shown_count, of }
+        if ctx.can_edit {
+            LabelsDialog {}
+        }
         if let Some(err) = error() {
             div { class: "wi-error", role: "alert",
                 span { "Couldn't save that: {err}" }
@@ -454,9 +510,15 @@ fn ItemsView(
 /// The todo board's name and how many are open, then the layout switch and
 /// Add.
 #[component]
-fn ItemsHeader(space: Space, kanban: bool, open: Option<usize>, remembered: Signal<Option<WorkItemsLayout>>) -> Element {
+fn ItemsHeader(
+    space: Space,
+    kanban: bool,
+    open: Option<usize>,
+    remembered: Signal<Option<WorkItemsLayout>>,
+) -> Element {
     let ctx = try_use_context::<ItemsCtx>().filter(|ctx| ctx.can_edit);
     let mut error = try_use_context::<ItemsCtx>().map(|ctx| ctx.error);
+    let me = use_me().map(|me| me.id);
     let space_id = space.id;
 
     rsx! {
@@ -470,6 +532,8 @@ fn ItemsHeader(space: Space, kanban: bool, open: Option<usize>, remembered: Sign
                     },
                 }
                 if try_use_context::<ItemsCtx>().is_some() {
+                    SearchItems {}
+                    FilterMenu { me }
                     CycleMenu {}
                 }
                 div { class: "wi-layouts", role: "group", "aria-label": "Layout",
@@ -480,7 +544,7 @@ fn ItemsHeader(space: Space, kanban: bool, open: Option<usize>, remembered: Sign
                     button {
                         class: "button button-primary wi-add-button",
                         r#type: "button",
-                        title: "Add work item",
+                        title: "Add work item (C)",
                         "aria-label": "Add work item",
                         onclick: move |_| ctx.open_add(WorkItemState::Backlog),
                         Icon { paths: icon::PLUS, size: 16 }
@@ -566,6 +630,8 @@ pub(super) mod tests {
             trashed_at: None,
             subitems: Default::default(),
             cycle_id: None,
+            labels: Vec::new(),
+            comments: 0,
         }
     }
 

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM work_item_comments k USING work_items w, spaces s\n         WHERE k.id = $3 AND k.work_item_id = w.id AND s.id = w.space_id\n           AND w.board_id = $1 AND w.number = $2 AND w.trashed_at IS NULL AND s.trashed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eacbdca3bc77f461270b7580bde8627e2be8e1353c993db1b3f65008ef3666f9"
+}

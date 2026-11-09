@@ -18,8 +18,8 @@ pub struct Table {
 }
 
 /// Every table in a snapshot, each after those it points at. A new kind
-/// of space (or a new table under one) goes here, and in the trigger list
-/// of `migrations/20261129000001_board_history.sql`. Members, roles,
+/// of space (or a new table under one) goes here, with a trigger calling
+/// `note_board_content_changed` (see `migrations/*_study_quizzes.sql`). Members, roles,
 /// settings, channels, meetings and everything worked out from the
 /// content (search vectors, links, activity) aren't snapshots' to keep.
 pub const TABLES: &[Table] = &[
@@ -30,7 +30,10 @@ pub const TABLES: &[Table] = &[
     Table { name: "board_pages", scope: "t.board_id = $1" },
     Table { name: "page_members", scope: "t.page_id IN (SELECT id FROM board_pages WHERE board_id = $1)" },
     Table { name: "work_item_cycles", scope: "t.board_id = $1" },
+    Table { name: "work_item_labels", scope: "t.board_id = $1" },
     Table { name: "work_items", scope: "t.board_id = $1" },
+    Table { name: "work_item_label_links", scope: "t.board_id = $1" },
+    Table { name: "work_item_checklists", scope: "t.board_id = $1" },
     Table { name: "work_item_subitems", scope: "t.work_item_id IN (SELECT id FROM work_items WHERE board_id = $1)" },
     Table { name: "study_decks", scope: "t.board_id = $1" },
     Table { name: "study_cards", scope: "t.deck_id IN (SELECT id FROM study_decks WHERE board_id = $1)" },

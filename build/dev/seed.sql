@@ -459,6 +459,42 @@ UPDATE boards b SET work_item_seq = n.max
 FROM (SELECT board_id, max(number) AS max FROM work_items GROUP BY board_id) AS n
 WHERE n.board_id = b.id AND b.work_item_seq < n.max;
 
+-- Labels on the game's todo board, and the items that carry them.
+INSERT INTO work_item_labels (id, board_id, space_id, name, color, created_by) VALUES
+    ('5eed0030-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'todo'), 'Bug', 'red', '5eed0000-0000-4000-8000-000000000001'),
+    ('5eed0030-0000-4000-8000-000000000002', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'todo'), 'Art', 'purple', '5eed0000-0000-4000-8000-000000000001'),
+    ('5eed0030-0000-4000-8000-000000000003', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'todo'), 'Gameplay', 'blue', '5eed0000-0000-4000-8000-000000000001')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO work_item_label_links (board_id, work_item_id, label_id) VALUES
+    ('5eed0006-0000-4000-8000-000000000001', '5eed0009-0000-4000-8000-000000000002', '5eed0030-0000-4000-8000-000000000002'),
+    ('5eed0006-0000-4000-8000-000000000001', '5eed0009-0000-4000-8000-000000000003', '5eed0030-0000-4000-8000-000000000003'),
+    ('5eed0006-0000-4000-8000-000000000001', '5eed0009-0000-4000-8000-000000000004', '5eed0030-0000-4000-8000-000000000001'),
+    ('5eed0006-0000-4000-8000-000000000001', '5eed0009-0000-4000-8000-000000000004', '5eed0030-0000-4000-8000-000000000003')
+ON CONFLICT DO NOTHING;
+
+-- Two checklists on the title screen.
+INSERT INTO work_item_checklists (id, board_id, work_item_id, title, position, created_by) VALUES
+    ('5eed0031-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', '5eed0009-0000-4000-8000-000000000002', 'Art', 1, '5eed0000-0000-4000-8000-000000000003'),
+    ('5eed0031-0000-4000-8000-000000000002', '5eed0006-0000-4000-8000-000000000001', '5eed0009-0000-4000-8000-000000000002', 'Before it ships', 2, '5eed0000-0000-4000-8000-000000000001')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO work_item_subitems (id, work_item_id, checklist_id, title, done, position, created_by) VALUES
+    ('5eed0032-0000-4000-8000-000000000001', '5eed0009-0000-4000-8000-000000000002', '5eed0031-0000-4000-8000-000000000001', 'Sketch three layouts', true, 1, '5eed0000-0000-4000-8000-000000000003'),
+    ('5eed0032-0000-4000-8000-000000000002', '5eed0009-0000-4000-8000-000000000002', '5eed0031-0000-4000-8000-000000000001', 'Pick the palette', true, 2, '5eed0000-0000-4000-8000-000000000003'),
+    ('5eed0032-0000-4000-8000-000000000003', '5eed0009-0000-4000-8000-000000000002', '5eed0031-0000-4000-8000-000000000001', 'Pixel the logo', false, 3, '5eed0000-0000-4000-8000-000000000003'),
+    ('5eed0032-0000-4000-8000-000000000004', '5eed0009-0000-4000-8000-000000000002', '5eed0031-0000-4000-8000-000000000002', 'Check it at 720p', false, 1, '5eed0000-0000-4000-8000-000000000001'),
+    ('5eed0032-0000-4000-8000-000000000005', '5eed0009-0000-4000-8000-000000000002', '5eed0031-0000-4000-8000-000000000002', 'Get a second opinion', false, 2, '5eed0000-0000-4000-8000-000000000001')
+ON CONFLICT DO NOTHING;
+
+-- A short thread on the crash.
+INSERT INTO work_item_comments (id, board_id, work_item_id, author_id, body, created_at) VALUES
+    ('5eed0033-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', '5eed0009-0000-4000-8000-000000000004', '5eed0000-0000-4000-8000-000000000003',
+     'Got it again: both pressed reset within a frame. Log is in #bugs.', now() - interval '18 hours'),
+    ('5eed0033-0000-4000-8000-000000000002', '5eed0006-0000-4000-8000-000000000001', '5eed0009-0000-4000-8000-000000000004', '5eed0000-0000-4000-8000-000000000001',
+     '@priya thanks! I think the reload needs a lock. I''ll try that tonight.', now() - interval '16 hours')
+ON CONFLICT DO NOTHING;
+
 INSERT INTO board_pages (id, board_id, space_id, parent_id, title, body, created_by, updated_by, created_at, updated_at) VALUES
     ('5eed000a-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'pages'), NULL,
      'Game design',

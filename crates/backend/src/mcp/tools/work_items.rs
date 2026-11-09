@@ -1,6 +1,7 @@
 //! Work items on todo boards: listing, reading, adding and changing them
-//! (assignees by username, states and priorities by slug), moving them
-//! between columns, and the trash. Their sub-items are in `subitems.rs`.
+//! (assignees by username, states and priorities by slug, labels by name),
+//! moving them between columns, and the trash; the todo boards' labels;
+//! and comments. Their checklists and sub-items are in `subitems.rs`.
 
 use chrono::NaiveDate;
 use serde::Deserialize;
@@ -18,7 +19,9 @@ use crate::{
 use models::{
     board::Permission,
     space::SpaceKind,
-    work_item::{Priority, WorkItem, WorkItemInput, WorkItemState},
+    work_item::{
+        Comment, Label, LabelColor, LabelInput, Priority, WorkItem, WorkItemChange, WorkItemInput, WorkItemState,
+    },
 };
 
 pub(super) const TOOLS: &[Tool] = &[
@@ -45,7 +48,7 @@ pub(super) const TOOLS: &[Tool] = &[
         name: "get_work_item",
         run: handler!(get_work_item),
         title: "Get a work item",
-        description: "A work item in full, with its Markdown description and its sub-items (checklist steps, with their ids), by its number (#12 is 12).",
+        description: "A work item in full, with its Markdown description, its labels, its checklists (each with its sub-items and their ids) and its comments, by its number (#12 is 12).",
         writes: false,
         destructive: false,
         schema: || object(json!({ "board_id": board_id(), "number": number_schema() }), &["board_id", "number"]),
@@ -54,7 +57,7 @@ pub(super) const TOOLS: &[Tool] = &[
         name: "create_work_item",
         run: handler!(create_work_item),
         title: "Add a work item",
-        description: "Adds a work item to a todo board (the board's first, unless space_id says). Assign it by username; the assignee must be on the board.",
+        description: "Adds a work item to a todo board (the board's first, unless space_id says). Assign it by username; the assignee must be on the board. Labels are by name, from list_labels.",
         writes: true,
         destructive: false,
         schema: || object(work_item_fields(true), &["board_id", "title"]),
@@ -63,7 +66,7 @@ pub(super) const TOOLS: &[Tool] = &[
         name: "update_work_item",
         run: handler!(update_work_item),
         title: "Change a work item",
-        description: "Changes any of a work item's title, description, state, priority, assignee (a username, or \"\" for nobody) and due date (YYYY-MM-DD, or \"\" for none).",
+        description: "Changes any of a work item's title, description, state, priority, assignee (a username, or \"\" for nobody), due date (YYYY-MM-DD, or \"\" for none) and labels (all of them, by name; [] for none).",
         writes: true,
         destructive: false,
         schema: || object(work_item_fields(false), &["board_id", "number"]),
@@ -106,6 +109,54 @@ Leave out `state` to reorder it within its column. To only change its state (put
         destructive: false,
         schema: || object(json!({ "board_id": board_id(), "number": number_schema() }), &["board_id", "number"]),
     },
+    Tool {
+        name: "list_labels",
+        run: handler!(list_labels),
+        title: "List labels",
+        description: "The labels on a board's todo boards (or one of them), by name, with their colors. Each todo board has its own; a work item carries any of its own todo board's.",
+        writes: false,
+        destructive: false,
+        schema: || {
+            object(json!({ "board_id": board_id(), "space_id": space_id("Only this todo board.") }), &["board_id"])
+        },
+    },
+    Tool {
+        name: "create_label",
+        run: handler!(create_label),
+        title: "Add a label",
+        description: "Adds a label to a todo board (the board's first, unless space_id says). Names are unique on a todo board, whatever their case. Put it on work items with update_work_item's `labels`.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "space_id": space_id("The todo board to add it to; the board's first if left out."),
+                    "name": { "type": "string", "minLength": 1, "maxLength": LabelInput::MAX_NAME },
+                    "color": enum_schema::<LabelColor>(),
+                }),
+                &["board_id", "name"],
+            )
+        },
+    },
+    Tool {
+        name: "add_work_item_comment",
+        run: handler!(add_work_item_comment),
+        title: "Comment on a work item",
+        description: "Adds a comment (Markdown) to a work item, as you. Whoever it @mentions by username, and whoever the item is assigned to, hear of it in their inbox.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(
+                json!({
+                    "board_id": board_id(),
+                    "number": number_schema(),
+                    "body": { "type": "string", "minLength": 1, "maxLength": Comment::MAX_BODY, "description": "Markdown." },
+                }),
+                &["board_id", "number", "body"],
+            )
+        },
+    },
 ];
 
 fn state_schema() -> Value {
@@ -121,6 +172,12 @@ fn work_item_fields(new: bool) -> Value {
         "priority": enum_schema::<Priority>(),
         "assignee": { "type": "string", "description": "A board member's username; \"\" for nobody." },
         "due_on": { "type": "string", "description": "YYYY-MM-DD; \"\" for no due date." },
+        "labels": {
+            "type": "array",
+            "maxItems": LabelInput::MAX_PER_ITEM,
+            "items": { "type": "string" },
+            "description": "Every label it should carry, by name (its todo board's, from list_labels); [] for none.",
+        },
     });
     if new {
         fields["space_id"] = space_id("The todo board to add it to; the board's first if left out.");
@@ -166,6 +223,8 @@ async fn list_work_items(ctx: &Ctx<'_>, args: ListWorkItems) -> ToolResult {
                     "due_on": item.due_on,
                     "space_id": item.space_id,
                     "subitems": { "done": item.subitems.done, "total": item.subitems.total },
+                    "labels": label_names(db, &item).await?,
+                    "comments": item.comments,
                 }));
             }
         }
@@ -182,10 +241,33 @@ struct ItemArgs {
 async fn get_work_item(ctx: &Ctx<'_>, args: ItemArgs) -> ToolResult {
     ctx.within(args.board_id, Holder::WorkItem(args.number), Need::Read).await?;
     let item = find_item(ctx, args.board_id, args.number).await?;
-    let mut found = item_json(ctx, &item);
-    let list = db::subitems::list(&ctx.state.db, args.board_id, args.number).await?;
-    found["subitems"] = subitems::subitems_json(&list);
+    let mut found = item_json(ctx, &item).await?;
+    let db = &ctx.state.db;
+    let checklists = db::subitems::checklists(db, args.board_id, args.number).await?;
+    found["checklists"] = subitems::checklists_json(&checklists);
+    let comments = db::item_comments::list(db, args.board_id, args.number).await?;
+    found["comments"] = comments.iter().map(comment_json).collect();
     Ok(found)
+}
+
+/// A comment as tools give it.
+fn comment_json(comment: &Comment) -> Value {
+    json!({
+        "id": comment.id,
+        "author": comment.author.as_ref().and_then(|user| user.username.clone()),
+        "body": comment.body,
+        "created_at": comment.created_at,
+        "edited_at": comment.edited_at,
+    })
+}
+
+/// The names of an item's labels, in name order.
+async fn label_names(db: &sqlx::PgPool, item: &WorkItem) -> Result<Vec<String>, ToolError> {
+    if item.labels.is_empty() {
+        return Ok(Vec::new());
+    }
+    let labels = db::labels::list(db, item.board_id, item.space_id).await?;
+    Ok(labels.into_iter().filter(|label| item.labels.contains(&label.id)).map(|label| label.name).collect())
 }
 
 /// The work item numbered `number` on `board`.
@@ -196,9 +278,9 @@ async fn find_item(ctx: &Ctx<'_>, board: Uuid, number: i32) -> Result<WorkItem, 
     }
 }
 
-/// A work item as tools give it (without its sub-items).
-pub(super) fn item_json(ctx: &Ctx<'_>, item: &WorkItem) -> Value {
-    json!({
+/// A work item as tools give it (without its checklists or comments).
+pub(super) async fn item_json(ctx: &Ctx<'_>, item: &WorkItem) -> ToolResult {
+    Ok(json!({
         // For links to it from pages ([](item:work-item/<id>)); tools take
         // its number.
         "id": item.id,
@@ -213,8 +295,11 @@ pub(super) fn item_json(ctx: &Ctx<'_>, item: &WorkItem) -> Value {
         "created_by": item.created_by.as_ref().and_then(|user| user.username.clone()),
         "updated_at": item.updated_at,
         "in_trash": item.trashed_at.is_some(),
+        "labels": label_names(&ctx.state.db, item).await?,
+        "subitems": { "done": item.subitems.done, "total": item.subitems.total },
+        "comments": item.comments,
         "url": ctx.url(format!("/boards/{}/items/{}", item.board_id, item.number)),
-    })
+    }))
 }
 
 #[derive(Deserialize)]
@@ -232,6 +317,45 @@ struct WorkItemFields {
     assignee: Option<String>,
     /// YYYY-MM-DD; "" for none.
     due_on: Option<String>,
+    /// Label names; all the item should carry.
+    labels: Option<Vec<String>>,
+}
+
+/// The ids of todo board `space`'s labels named `names` (case doesn't
+/// matter); refused, naming it, if one isn't there.
+async fn labels_named(ctx: &Ctx<'_>, board: Uuid, space: Uuid, names: &[String]) -> Result<Vec<Uuid>, ToolError> {
+    let labels = db::labels::list(&ctx.state.db, board, space).await?;
+    names
+        .iter()
+        .map(|name| {
+            let name = name.trim();
+            labels
+                .iter()
+                .find(|label| label.name.to_lowercase() == name.to_lowercase())
+                .map(|label| label.id)
+                .ok_or_else(|| {
+                    ToolError::Refused(format!(
+                        "this todo board has no label called “{name}”; add it with create_label"
+                    ))
+                })
+        })
+        .collect()
+}
+
+/// Gives item `number` (on todo board `space`) the labels named, if any
+/// were given, and returns it as it is now.
+async fn set_labels(
+    ctx: &Ctx<'_>,
+    board: Uuid,
+    space: Uuid,
+    item: WorkItem,
+    names: &Option<Vec<String>>,
+) -> Result<WorkItem, ToolError> {
+    let Some(names) = names else {
+        return Ok(item);
+    };
+    let labels = labels_named(ctx, board, space, names).await?;
+    Ok(actions::work_items::change(&ctx.actor, board, item.number, WorkItemChange::Labels(labels)).await?)
 }
 
 /// `fields` applied to `input` (which the action then trims and checks).
@@ -285,8 +409,14 @@ async fn create_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
         return refused("give the work item a title");
     }
     let input = apply(ctx, args.board_id, &args, WorkItemInput::new(String::new(), WorkItemState::Todo)).await?;
+    // Checked before it's added, so a wrong name doesn't leave an item
+    // without its labels.
+    if let Some(names) = &args.labels {
+        labels_named(ctx, args.board_id, space, names).await?;
+    }
     let item = actions::work_items::create(&ctx.actor, args.board_id, space, input).await?;
-    Ok(item_json(ctx, &item))
+    let item = set_labels(ctx, args.board_id, space, item, &args.labels).await?;
+    item_json(ctx, &item).await
 }
 
 /// A partial change, by usernames and slugs, made whole and saved by the
@@ -302,14 +432,18 @@ async fn update_work_item(ctx: &Ctx<'_>, args: WorkItemFields) -> ToolResult {
     }
     let state_before = item.state;
     let input = apply(ctx, args.board_id, &args, WorkItemInput::from_item(&item)).await?;
+    if let Some(names) = &args.labels {
+        labels_named(ctx, args.board_id, item.space_id, names).await?;
+    }
     let item = actions::work_items::update(&ctx.actor, args.board_id, number, input).await?;
+    let item = set_labels(ctx, args.board_id, item.space_id, item, &args.labels).await?;
     // A new state puts it on top of its new column, as dragging it there
     // would. (`update` has already; this only renumbers the column, which
     // changes nothing the item says.)
     if item.state != state_before {
         db::work_items::set_state(&ctx.state.db, args.board_id, number, item.state).await?;
     }
-    Ok(item_json(ctx, &item))
+    item_json(ctx, &item).await
 }
 
 async fn trash_work_item(ctx: &Ctx<'_>, args: ItemArgs) -> ToolResult {
@@ -340,10 +474,67 @@ async fn move_work_item(ctx: &Ctx<'_>, args: MoveWorkItem) -> ToolResult {
         return refused("`before` is the work item itself; give another one, or leave it out to put it last");
     }
     actions::work_items::place(&ctx.actor, args.board_id, args.number, to, args.before).await?;
-    Ok(item_json(ctx, &find_item(ctx, args.board_id, args.number).await?))
+    item_json(ctx, &find_item(ctx, args.board_id, args.number).await?).await
 }
 
 async fn restore_work_item(ctx: &Ctx<'_>, args: ItemArgs) -> ToolResult {
     actions::work_items::restore(&ctx.actor, args.board_id, args.number).await?;
-    Ok(item_json(ctx, &find_item(ctx, args.board_id, args.number).await?))
+    item_json(ctx, &find_item(ctx, args.board_id, args.number).await?).await
+}
+
+/// A label as tools give it.
+fn label_json(label: &Label) -> Value {
+    json!({ "id": label.id, "name": label.name, "color": label.color.slug(), "space_id": label.space_id })
+}
+
+#[derive(Deserialize)]
+struct ListLabels {
+    board_id: Uuid,
+    space_id: Option<Uuid>,
+}
+
+async fn list_labels(ctx: &Ctx<'_>, args: ListLabels) -> ToolResult {
+    ctx.board(args.board_id, Need::Read).await?;
+    let mut labels = Vec::new();
+    for space in spaces_of(ctx, args.board_id, args.space_id, SpaceKind::Todo).await? {
+        labels.extend(db::labels::list(&ctx.state.db, args.board_id, space).await?.iter().map(label_json));
+    }
+    Ok(json!({ "labels": labels }))
+}
+
+#[derive(Deserialize)]
+struct CreateLabel {
+    board_id: Uuid,
+    space_id: Option<Uuid>,
+    name: String,
+    color: Option<String>,
+}
+
+async fn create_label(ctx: &Ctx<'_>, args: CreateLabel) -> ToolResult {
+    ctx.actor.reach(args.board_id).await?;
+    let Some(&space) = spaces_of(ctx, args.board_id, args.space_id, SpaceKind::Todo).await?.first() else {
+        return refused("the board has no todo board yet; add one with create_space (kind \"todo\")");
+    };
+    ctx.within(args.board_id, Holder::Space(space), Need::Write(Permission::Edit)).await?;
+    let color = match args.color.as_deref() {
+        Some(slug) => LabelColor::from_slug(slug).ok_or_else(|| ToolError::Refused(one_of::<LabelColor>("color")))?,
+        // The next color round, as the app picks one.
+        None => LabelColor::next_after(db::labels::list(&ctx.state.db, args.board_id, space).await?.len()),
+    };
+    let labels =
+        actions::work_items::create_label(&ctx.actor, args.board_id, space, LabelInput { name: args.name, color })
+            .await?;
+    Ok(json!({ "labels": labels.iter().map(label_json).collect::<Vec<_>>() }))
+}
+
+#[derive(Deserialize)]
+struct AddComment {
+    board_id: Uuid,
+    number: i32,
+    body: String,
+}
+
+async fn add_work_item_comment(ctx: &Ctx<'_>, args: AddComment) -> ToolResult {
+    let comment = actions::work_items::add_comment(&ctx.actor, args.board_id, args.number, args.body).await?;
+    Ok(comment_json(&comment))
 }

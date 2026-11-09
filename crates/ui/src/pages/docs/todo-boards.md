@@ -13,6 +13,7 @@ Click an item to open it. Write the **Description** in Markdown, the same way as
 - **State**: Backlog, Todo, In Progress, Done or Cancelled.
 - **Priority**: Urgent, High, Medium, Low or No priority.
 - **Assignee**: someone on the board, or **No one**.
+- **Labels**: any of the todo board's labels. See [Labels](#labels).
 - **Due date**: late items show **Overdue**.
 - **Cycle**: the cycle (sprint) it's planned for, or **No cycle**. See [Cycles](#cycles).
 
@@ -20,13 +21,40 @@ It also shows who created it and when it was last updated.
 
 To rename an item without opening it, right-click its row or card (or use its **⋯**) and pick **Rename**. The same menu has **Move to trash**.
 
-## Sub-items
+## Checklists
 
-Break a work item into steps under **Sub-items**, below its description. Type in **Add a sub-item** and press Enter; keep typing to add the next.
+Break a work item into steps under **Checklists**, below its description. Click **Add checklist**, name it (like "Design" or "QA"), then type in **Add an item** and press Enter; keep typing to add the next. An item can have several checklists.
 
-- Tick a sub-item's box when it's done. The bar fills as they're ticked, and the item's row or card on the todo board shows how many are done, like **2/5**.
-- Click a sub-item's title to rename it, and drag it up or down to reorder.
+- Tick an item's box when it's done. Each checklist's bar fills as they're ticked, and the work item's row or card on the todo board shows how many are done across all of them, like **2/5**.
+- **Hide checked** tucks away what's done.
+- Click an item's title to rename it, and drag it up or down, or into another checklist.
 - Its **⋯** menu can **Move to another work item…** (on any todo board on this board), **Make it a work item** of its own, or **Delete** it.
+- A checklist's own **⋯** renames or deletes it (with its items).
+
+## Labels
+
+Labels sort work items by kind, like **Bug** or **Design**. Each todo board has its own, each with a color.
+
+- Open an item's **Labels** and tick the ones it carries. Type a name that isn't there yet and press Enter to add it as a new label.
+- **Manage labels…**, at the bottom of that menu, renames, recolors and deletes them. Deleting one takes it off every item.
+
+## Comments
+
+Talk an item over under **Comments**, at the bottom of its page. Write a comment (Markdown works) and click **Comment**, or press Ctrl+Enter (⌘+Enter on a Mac).
+
+- Mention someone with **@** and their username to tell them in their **Inbox**. Whoever's assigned to the item hears about new comments too.
+- You can edit or delete your own comments. Editors can delete anyone's.
+
+## Find and filter
+
+- **Search** finds items by title, or by number (**#12**).
+- **Filter** narrows the board to items assigned to someone (or **Me**, or **No one**), of some priorities, or with some labels. What's on shows under the header, with **Clear** to take it all off.
+
+## Keyboard shortcuts
+
+On a todo board: **C** adds a work item, **/** searches, **F** opens Filter.
+
+On a work item: **S** state, **P** priority, **A** assignee, **L** labels, **M** writes a comment.
 
 ## Cycles
 
@@ -39,14 +67,14 @@ A cycle is a stretch of time, like a two-week sprint, and the work items planned
 
 ## List or kanban
 
-Switch **Layout** between **List** and **Kanban**. SandHouse remembers the one you used last.
+Switch **Layout** between **List** and **Kanban**. SandHouse remembers the one you used last. Kanban cards show an item's labels, checklist progress, comments and who's on it at a glance.
 
 - In the **List**, drag items to put them in order.
 - In the **Kanban**, each state is a column. Drag a card into another column to change its state.
 
 ## Notifications
 
-Adding a work item tells the board's other members in their **Inbox**.
+Adding a work item tells the board's other members in their **Inbox**. So does a comment, for whoever it mentions and whoever's assigned.
 
 ## Removing items
 

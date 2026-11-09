@@ -9,8 +9,8 @@
 //! the whole change one transaction (in which a function's own `begin()` is
 //! a savepoint). See `actions::pages::create`.
 pub mod account;
-pub mod apps;
 pub mod api_tokens;
+pub mod apps;
 pub mod blocks;
 pub mod boards;
 pub mod channel_files;
@@ -20,7 +20,6 @@ pub mod cycles;
 pub mod diagrams;
 pub mod direct;
 pub mod docs;
-pub mod presentations;
 pub mod email_verifications;
 pub mod embed_jobs;
 pub mod embeddings;
@@ -31,7 +30,9 @@ pub mod history;
 pub mod identities;
 pub mod inbox;
 pub mod interests;
+pub mod item_comments;
 pub mod items;
+pub mod labels;
 pub mod latex;
 pub mod link_sites;
 pub mod match_profiles;
@@ -43,6 +44,7 @@ pub mod password_resets;
 pub mod passwords;
 pub mod post_images;
 pub mod posts;
+pub mod presentations;
 pub mod push;
 pub mod rate_limits;
 pub mod reports;
@@ -58,9 +60,9 @@ pub(crate) mod trash;
 pub mod users;
 pub mod work_items;
 
+use sqlx::Postgres;
 use sqlx::postgres::{PgArguments, PgExecutor};
 use sqlx::query::Query;
-use sqlx::Postgres;
 
 /// Runs a write and says whether it touched rows, for the many queries whose
 /// answer is "did that exist / was it allowed": `query!(...).one(db).await?`

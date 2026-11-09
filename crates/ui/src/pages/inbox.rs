@@ -11,7 +11,6 @@
 use chrono::Utc;
 use dioxus::prelude::*;
 
-use models::inbox::{BusyChannel, InboxFeed, Mention, Notice, NoticeKind};
 use crate::{
     Route,
     components::{
@@ -23,6 +22,7 @@ use crate::{
     panels::use_panels,
     shell::use_my_boards,
 };
+use models::inbox::{BusyChannel, InboxFeed, Mention, Notice, NoticeKind};
 
 #[component]
 pub fn InboxPage() -> Element {
@@ -69,18 +69,25 @@ pub(crate) fn InboxFeedView(compact: bool) -> Element {
     let body = match &*feed.read() {
         None => rsx! { Loading {} },
         Some(Err(err)) => rsx! { LoadError { what: "load your inbox", err } },
-        Some(Ok(feed)) if feed.notices.is_empty() && feed.channels.is_empty() && feed.mentions.is_empty() => rsx! {
+        Some(Ok(feed))
+            if feed.notices.is_empty()
+                && feed.comments.is_empty()
+                && feed.channels.is_empty()
+                && feed.mentions.is_empty() =>
+        {
+            rsx! {
             div { class: "inbox-empty",
                 span { class: "inbox-empty-icon", Icon { paths: icon::INBOX, size: 24 } }
                 p { "No notifications yet." }
             }
-        },
-        Some(Ok(InboxFeed { notices, channels, mentions })) => rsx! {
+            }
+        }
+        Some(Ok(InboxFeed { notices, channels, mentions, comments })) => rsx! {
             ul { class: "inbox-list",
                 for channel in channels.clone() {
                     BusyChannelRow { key: "{channel.channel_id}", channel }
                 }
-                for entry in by_time(notices, mentions) {
+                for entry in by_time(&[notices.as_slice(), comments.as_slice()].concat(), mentions) {
                     match entry {
                         Entry::Notice(notice) => rsx! { NoticeRow { key: "{notice.id}", notice, error, on_change } },
                         Entry::Mention(mention) => rsx! { MentionRow { key: "{mention.message_id}", mention } },
@@ -195,43 +202,76 @@ fn NoticeRow(notice: Notice, error: Signal<Option<String>>, on_change: EventHand
     let actor_id = actor.as_ref().map(|user| user.id);
 
     let (to, line) = match notice.kind {
-        NoticeKind::JoinRequest => (Route::BoardPage { id: board }, rsx! {
-            strong { "{who}" }
-            " asked to join "
-            strong { "{notice.board_name}" }
-        }),
-        NoticeKind::MemberJoined => (Route::BoardPage { id: board }, rsx! {
-            strong { "{who}" }
-            " joined "
-            strong { "{notice.board_name}" }
-        }),
-        NoticeKind::BoardInvite => (Route::BoardPage { id: board }, rsx! {
-            strong { "{who}" }
-            " invited you to "
-            strong { "{notice.board_name}" }
-        }),
+        NoticeKind::JoinRequest => (
+            Route::BoardPage { id: board },
+            rsx! {
+                strong { "{who}" }
+                " asked to join "
+                strong { "{notice.board_name}" }
+            },
+        ),
+        NoticeKind::MemberJoined => (
+            Route::BoardPage { id: board },
+            rsx! {
+                strong { "{who}" }
+                " joined "
+                strong { "{notice.board_name}" }
+            },
+        ),
+        NoticeKind::BoardInvite => (
+            Route::BoardPage { id: board },
+            rsx! {
+                strong { "{who}" }
+                " invited you to "
+                strong { "{notice.board_name}" }
+            },
+        ),
         NoticeKind::WorkItem => {
             let (number, title) = notice.work_item.clone().unwrap_or((0, String::new()));
-            (Route::WorkItemPage { id: board, number }, rsx! {
-                strong { "{who}" }
-                " added "
-                strong { "#{number} {title}" }
-                " on "
-                strong { "{notice.board_name}" }
-            })
+            (
+                Route::WorkItemPage { id: board, number },
+                rsx! {
+                    strong { "{who}" }
+                    " added "
+                    strong { "#{number} {title}" }
+                    " on "
+                    strong { "{notice.board_name}" }
+                },
+            )
+        }
+        NoticeKind::WorkItemComment => {
+            let (number, title) = notice.work_item.clone().unwrap_or((0, String::new()));
+            let said: String =
+                notice.comment.as_deref().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+            (
+                Route::WorkItemPage { id: board, number },
+                rsx! {
+                    strong { "{who}" }
+                    " commented on "
+                    strong { "#{number} {title}" }
+                    " on "
+                    strong { "{notice.board_name}" }
+                    if !said.is_empty() {
+                        span { class: "inbox-quote", ": {said}" }
+                    }
+                },
+            )
         }
         NoticeKind::Meeting => {
             let (title, at) = meeting_of(&notice);
-            (Route::MeetingsPage { id: board }, rsx! {
-                strong { "{who}" }
-                " scheduled "
-                strong { "{title}" }
-                " on "
-                strong { "{notice.board_name}" }
-                if let Some(at) = at {
-                    " for {when(at, Utc::now())}"
-                }
-            })
+            (
+                Route::MeetingsPage { id: board },
+                rsx! {
+                    strong { "{who}" }
+                    " scheduled "
+                    strong { "{title}" }
+                    " on "
+                    strong { "{notice.board_name}" }
+                    if let Some(at) = at {
+                        " for {when(at, Utc::now())}"
+                    }
+                },
+            )
         }
         NoticeKind::MeetingSoon => {
             let (title, at) = meeting_of(&notice);
@@ -240,16 +280,19 @@ fn NoticeRow(notice: Notice, error: Signal<Option<String>>, on_change: EventHand
                 Some(channel) => Route::VoiceChannel { id: board, channel },
                 None => Route::MeetingsPage { id: board },
             };
-            (to, rsx! {
-                strong { "{title}" }
-                " on "
-                strong { "{notice.board_name}" }
-                if let Some(at) = at {
-                    " starts {when(at, Utc::now())}"
-                } else {
-                    " starts soon"
-                }
-            })
+            (
+                to,
+                rsx! {
+                    strong { "{title}" }
+                    " on "
+                    strong { "{notice.board_name}" }
+                    if let Some(at) = at {
+                        " starts {when(at, Utc::now())}"
+                    } else {
+                        " starts soon"
+                    }
+                },
+            )
         }
     };
 

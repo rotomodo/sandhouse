@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT t.id, t.title, t.done FROM work_item_subitems t\n         JOIN work_items w ON w.id = t.work_item_id\n         WHERE w.board_id = $1 AND w.number = $2\n         ORDER BY t.position, t.created_at",
+  "query": "INSERT INTO work_item_subitems (work_item_id, checklist_id, title, created_by, position)\n         VALUES ($1, $2, $3, $4, (SELECT COALESCE(max(position), 0) + 1 FROM work_item_subitems WHERE checklist_id = $2))\n         RETURNING id, title, done",
   "describe": {
     "columns": [
       {
@@ -22,7 +22,9 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Int4"
+        "Uuid",
+        "Text",
+        "Uuid"
       ]
     },
     "nullable": [
@@ -31,5 +33,5 @@
       false
     ]
   },
-  "hash": "8b99b6ef27bc6d6f80f2d30d167f95e850ca8ea1111fc85a79f69183e2c64938"
+  "hash": "001e540119a10d371680e86af1d97530a16330da04f2e0dbf4a4de27a1d4980f"
 }

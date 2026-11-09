@@ -108,8 +108,9 @@ Read: `list_boards` (what the token can do on each board), `get_board`
 work items), `list_pages` (with each page's `is_template`), `read_page`, `page_history`, `read_revision`
 (a revision's text and what it changed), `list_trash` (everything in the
 board's trash you can see, with the tool that restores each),
-`list_work_items` (with each item's sub-items done and total), `get_work_item`
-(with its sub-items and their ids), `list_decks`, `get_deck`,
+`list_work_items` (with each item's sub-items done and total, labels and
+comment count), `get_work_item` (with its labels, its checklists and their
+sub-items' ids, and its comments), `list_labels`, `list_decks`, `get_deck`,
 `list_quizzes`, `get_quiz`,
 `list_meetings`, `list_diagrams`, `get_diagram`, `list_presentations`,
 `get_presentation`, `get_app` (a custom app's HTML), `get_app_data`.
@@ -121,7 +122,7 @@ each save is a revision, over the version it read, so a rename or an
 append never undoes someone's typing; with `version` it's refused if
 someone saved since; `emoji` sets the page's icon and `is_template`
 makes it a template, neither of which is a revision), `trash_page`, `create_work_item` (notifies the
-board, like the app), `update_work_item` (assign by username),
+board, like the app), `update_work_item` (assign by username; labels by name, all of them),
 `trash_work_item`, `create_deck` (with cards), `add_cards`,
 `update_card`, `delete_card`, `create_quiz` and `update_quiz` (a deck's
 saved quizzes: questions with two to six choices, or one to type, and
@@ -149,7 +150,9 @@ More writes, each the same action as the app's (one file per area in
   `update_deck` (title and description; what's left out stays), and
   `trash_*` / `restore_*` for diagrams, presentations and decks.
 - Work items (`tools/work_items.rs`): `move_work_item` (another state's
-  column, or a place in one), `restore_work_item`.
+  column, or a place in one), `restore_work_item`, `create_label` (on a
+  todo board; the next color round if none is given) and
+  `add_work_item_comment` (tells whoever it @mentions and the assignee).
 - Spaces (`tools/spaces.rs`): `update_space` (title, emoji), `move_space`,
   `set_space_visibility` (private, chosen members by username, the board,
   or public), `trash_space`, `restore_space`.
@@ -157,7 +160,8 @@ More writes, each the same action as the app's (one file per area in
   custom app keeps; `Edit`).
 - Sub-items (`tools/subitems.rs`; `Edit` on the item's todo board, and on
   the other item's to move one there): `add_subitems` (several at once,
-  all checked before any goes in), `update_subitem` (tick, rename),
+  all checked before any goes in; into the checklist titled `checklist`,
+  made if there's none, or the item's last), `update_subitem` (tick, rename),
   `move_subitem` (to another work item with `to`, or reorder within its
   own with `before`), `promote_subitem` (a work item of its own) and
   `delete_subitem` (gone for good: a sub-item has no trash).

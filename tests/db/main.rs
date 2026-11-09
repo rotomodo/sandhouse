@@ -23,21 +23,22 @@ mod apps;
 mod boards;
 mod channel_files;
 mod channels;
-mod direct;
 mod diagrams;
+mod direct;
 mod docs;
 mod email_verifications;
 mod embed_jobs;
 mod friends;
+mod gateway;
 mod guests;
 mod history;
 mod identities;
-mod gateway;
 mod inbox;
 mod interests;
 mod items;
-mod latex;
 mod jobs;
+mod labels;
+mod latex;
 mod link_sites;
 mod match_profiles;
 mod match_settings;
@@ -48,8 +49,8 @@ mod pages;
 mod password_resets;
 mod posts;
 mod presentations;
-mod push;
 mod private_channels;
+mod push;
 mod rate_limits;
 mod roles;
 mod safety;
@@ -66,41 +67,29 @@ mod users;
 mod wiki;
 mod work_items;
 
+use backend::db;
 use models::{
     post::{PostInput, PostKind},
     space::SpaceKind,
     user::User,
 };
-use backend::db;
 use sqlx::{PgPool, types::Uuid};
 
 /// A signed-up user called `username`, with a matching email.
 pub async fn user(db: &PgPool, username: &str) -> User {
     let user = without_username(db, &format!("{username}@test.invalid")).await;
-    db::users::set_username(db, user.id, username)
-        .await
-        .unwrap()
-        .expect("username is free")
+    db::users::set_username(db, user.id, username).await.unwrap().expect("username is free")
 }
 
 /// A signed-up user who hasn't picked a username yet.
 pub async fn without_username(db: &PgPool, email: &str) -> User {
     // Never checked here, so any string does.
-    db::passwords::create_user(db, email, "not-a-real-hash")
-        .await
-        .unwrap()
-        .expect("email is free")
+    db::passwords::create_user(db, email, "not-a-real-hash").await.unwrap().expect("email is free")
 }
 
 /// What a post needs, with the rest left plain.
 pub fn post_input(kind: PostKind, title: &str) -> PostInput {
-    PostInput {
-        kind,
-        title: title.into(),
-        body: format!("All about {title}."),
-        looking_for: vec![],
-        image_url: None,
-    }
+    PostInput { kind, title: title.into(), body: format!("All about {title}."), looking_for: vec![], image_url: None }
 }
 
 /// An open post by `author`.

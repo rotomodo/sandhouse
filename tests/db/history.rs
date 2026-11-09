@@ -293,3 +293,42 @@ async fn changed_boards_are_due_and_old_recent_snapshots_go(pool: PgPool) {
     assert!(db::history::list(&pool, board, models::history::HISTORY_DAYS).await.unwrap().is_empty());
     assert!(matches!(history::restore(&state.files, &pool, board, daily, maya.id).await, Err(HistoryError::NotFound)));
 }
+
+#[sqlx::test]
+async fn restoring_brings_back_checklists_and_labels(pool: PgPool) {
+    use db::{labels, subitems};
+    use models::work_item::{LabelColor, LabelInput, WorkItemChange, WorkItemInput, WorkItemState};
+
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let work = todo(&pool, board).await;
+    let input = WorkItemInput::new("Ship it".into(), WorkItemState::Todo);
+    let number = db::work_items::create(&pool, board, work, maya.id, &input).await.unwrap().unwrap();
+    let subitems::Outcome::Done(qa) = subitems::add_checklist(&pool, board, number, maya.id, "QA").await.unwrap()
+    else {
+        panic!("no checklist");
+    };
+    subitems::add(&pool, board, number, Some(qa.id), maya.id, "Play it").await.unwrap();
+    let label = LabelInput { name: "Bug".into(), color: LabelColor::Red };
+    let labels::Saved::Saved(bug) = labels::create(&pool, board, work, maya.id, &label).await.unwrap() else {
+        panic!("no label");
+    };
+    let change = WorkItemChange::Labels(vec![bug.id]);
+    assert!(db::work_items::change(&pool, board, number, &change).await.unwrap());
+    let snapshot = take(&pool, board, SnapshotKind::Daily).await.expect("a first snapshot");
+    let then = now(&pool, board).await;
+    for table in ["work_item_checklists", "work_item_subitems", "work_item_labels", "work_item_label_links"] {
+        assert_eq!(then.get(table).map(Vec::len), Some(1), "{table}");
+    }
+
+    // The checklist and the label deleted, the item renamed.
+    assert!(subitems::delete_checklist(&pool, board, number, qa.id).await.unwrap());
+    assert!(labels::delete(&pool, board, bug.id).await.unwrap());
+
+    history::restore(&state.files, &pool, board, snapshot, maya.id).await.unwrap();
+    assert_eq!(content(&now(&pool, board).await), content(&then), "back as it was");
+    let lists = subitems::checklists(&pool, board, number).await.unwrap();
+    assert_eq!((lists[0].title.as_str(), lists[0].items.len()), ("QA", 1));
+    assert_eq!(db::work_items::find(&pool, board, number).await.unwrap().unwrap().labels, [bug.id]);
+}

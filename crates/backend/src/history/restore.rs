@@ -134,7 +134,45 @@ fn parse(rows: &Rows) -> Result<Parsed, HistoryError> {
 ///     }
 /// }
 /// ```
-fn upgrade(_rows: &mut Parsed, _from: i64) {}
+fn upgrade(rows: &mut Parsed, from: i64) {
+    if from < 20261204000001 {
+        into_checklists(rows);
+    }
+}
+
+/// Sub-items from before checklists: each item's go in one checklist
+/// named "Checklist" with the item's own id, as the migration that brought
+/// checklists in did (`migrations/20261204000001_work_item_checklists.sql`).
+fn into_checklists(rows: &mut Parsed) {
+    let boards: HashMap<String, Value> = rows
+        .get("work_items")
+        .into_iter()
+        .flatten()
+        .filter_map(|(_, row)| Some((row.get("id")?.as_str()?.to_owned(), row.get("board_id")?.clone())))
+        .collect();
+    let mut items: Vec<String> = Vec::new();
+    for (_, row) in rows.get_mut("work_item_subitems").into_iter().flatten() {
+        let Some(item) = row.get("work_item_id").and_then(Value::as_str).map(str::to_owned) else { continue };
+        row.insert("checklist_id".into(), Value::String(item.clone()));
+        if !items.contains(&item) {
+            items.push(item);
+        }
+    }
+    let checklists = items
+        .into_iter()
+        .filter_map(|item| {
+            let board = boards.get(&item)?.clone();
+            let mut row = Map::new();
+            row.insert("id".into(), Value::String(item.clone()));
+            row.insert("board_id".into(), board);
+            row.insert("work_item_id".into(), Value::String(item.clone()));
+            row.insert("title".into(), Value::String(models::work_item::Checklist::DEFAULT_TITLE.into()));
+            row.insert("position".into(), Value::from(1));
+            Some((serde_json::to_string(&[Value::String(item)]).unwrap_or_default(), row))
+        })
+        .collect();
+    rows.insert("work_item_checklists".into(), checklists);
+}
 
 /// Makes the rows fit the database as it is now: a column pointing at
 /// someone whose account is gone is cleared, or the row dropped if it
@@ -295,4 +333,40 @@ async fn apply(
         sqlx::query(&sql).bind(Json(values)).execute(&mut *conn).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(json: Value) -> ParsedRow {
+        let Value::Object(map) = json else { unreachable!() };
+        (String::new(), map)
+    }
+
+    #[test]
+    fn sub_items_from_before_checklists_go_in_one_per_item() {
+        let item = "00000000-0000-0000-0000-000000000001";
+        let board = "00000000-0000-0000-0000-0000000000b0";
+        let mut rows: Parsed = HashMap::new();
+        rows.insert("work_items".into(), vec![row(serde_json::json!({ "id": item, "board_id": board }))]);
+        rows.insert(
+            "work_item_subitems".into(),
+            vec![
+                row(serde_json::json!({ "id": "a", "work_item_id": item })),
+                row(serde_json::json!({ "id": "b", "work_item_id": item })),
+            ],
+        );
+        upgrade(&mut rows, 20261203000001);
+        let lists = &rows["work_item_checklists"];
+        assert_eq!(lists.len(), 1);
+        assert_eq!(lists[0].0, format!("[\"{item}\"]"));
+        assert_eq!(lists[0].1["board_id"], board);
+        assert!(rows["work_item_subitems"].iter().all(|(_, sub)| sub["checklist_id"] == item));
+
+        // Snapshots from since are left alone.
+        let mut since: Parsed = HashMap::new();
+        upgrade(&mut since, 20261204000001);
+        assert!(!since.contains_key("work_item_checklists"));
+    }
 }

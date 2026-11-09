@@ -1,6 +1,6 @@
 //! `backend::actions` for board (see actions.rs for the shared setup), from both
 //! ways in: the app's (`Actor::app`) and MCP's (`Actor::mcp`).
-//! Here: moving and restoring work items, changing, ordering and trashing
+//! Here: moving and restoring work items, their comments and labels, changing, ordering and trashing
 //! spaces, and what custom apps keep.
 
 use backend::{
@@ -201,7 +201,7 @@ async fn subitems_need_what_changing_their_work_item_does(pool: PgPool) {
     // A collaborator's assistant adds, ticks and moves them, as the app does.
     let token = bearer(priya.id, true);
     let assistant = Actor::mcp(&state, &token);
-    let sketch = actions::work_items::add_subitem(&assistant, board, menu, "  Sketch it ".into()).await.unwrap();
+    let sketch = actions::work_items::add_subitem(&assistant, board, menu, None, "  Sketch it ".into()).await.unwrap();
     assert_eq!(sketch.title, "Sketch it");
     actions::work_items::change_subitem(&assistant, board, menu, sketch.id, SubItemChange::Done(true)).await.unwrap();
     actions::work_items::move_subitem(&assistant, board, menu, sketch.id, music).await.unwrap();
@@ -224,7 +224,127 @@ async fn subitems_need_what_changing_their_work_item_does(pool: PgPool) {
 
     // Viewers don't change them; bad titles don't go in.
     let viewer = Actor::app(&state, &signed_in(vic));
-    forbidden(actions::work_items::add_subitem(&viewer, board, menu, "Nope".into()).await);
-    let result = actions::work_items::add_subitem(&assistant, board, menu, "   ".into()).await;
+    forbidden(actions::work_items::add_subitem(&viewer, board, menu, None, "Nope".into()).await);
+    let result = actions::work_items::add_subitem(&assistant, board, menu, None, "   ".into()).await;
     assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
+}
+
+#[sqlx::test]
+async fn comments_are_their_authors_to_change_and_editors_to_delete(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let vic = user(&pool, "vic").await;
+    let board = board_with(&pool, maya.id, &[priya.id, vic.id]).await;
+    assert!(boards::set_role(&pool, board, vic.id, RoleRef::Builtin(Role::Viewer)).await.unwrap());
+    let menu = item(&state, &maya, board, "Menu").await;
+    let owner = Actor::app(&state, &signed_in(maya.clone()));
+    let collaborator = Actor::app(&state, &signed_in(priya.clone()));
+
+    let first = actions::work_items::add_comment(&collaborator, board, menu, "  Looks good ".into()).await.unwrap();
+    assert_eq!(first.body, "Looks good");
+    assert_eq!(first.author.as_ref().map(|user| user.id), Some(priya.id));
+    let second = actions::work_items::add_comment(&owner, board, menu, "Thanks".into()).await.unwrap();
+    let listed = db::item_comments::list(&pool, board, menu).await.unwrap();
+    assert_eq!(listed.iter().map(|comment| comment.id).collect::<Vec<_>>(), [first.id, second.id]);
+    assert_eq!(db::work_items::find(&pool, board, menu).await.unwrap().unwrap().comments, 2);
+
+    // Only its author changes it.
+    let edited = actions::work_items::edit_comment(&collaborator, board, menu, first.id, "Looks great".into()).await;
+    assert!(edited.unwrap().edited_at.is_some());
+    forbidden(actions::work_items::edit_comment(&owner, board, menu, first.id, "Mine now".into()).await);
+    let result = actions::work_items::edit_comment(&collaborator, board, menu, first.id, "  ".into()).await;
+    assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
+
+    // Viewers don't comment. A collaborator can't delete another's; an
+    // editor (the owner) can.
+    let viewer = Actor::app(&state, &signed_in(vic));
+    forbidden(actions::work_items::add_comment(&viewer, board, menu, "Hi".into()).await);
+    forbidden(actions::work_items::delete_comment(&collaborator, board, menu, second.id).await);
+    actions::work_items::delete_comment(&owner, board, menu, first.id).await.unwrap();
+    actions::work_items::delete_comment(&owner, board, menu, second.id).await.unwrap();
+    assert!(db::item_comments::list(&pool, board, menu).await.unwrap().is_empty());
+
+    // Nothing on an item in the trash.
+    actions::work_items::trash(&owner, board, menu).await.unwrap();
+    let result = actions::work_items::add_comment(&owner, board, menu, "Hello?".into()).await;
+    assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
+}
+
+#[sqlx::test]
+async fn a_comment_tells_who_it_mentions_and_the_assignee(pool: PgPool) {
+    use models::{inbox::NoticeKind, work_item::WorkItemChange};
+
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let fred = user(&pool, "fred").await;
+    let vic = user(&pool, "vic").await;
+    let board = board_with(&pool, maya.id, &[priya.id, fred.id, vic.id]).await;
+    let owner = Actor::app(&state, &signed_in(maya.clone()));
+    let menu = item(&state, &maya, board, "Menu").await;
+    actions::work_items::change(&owner, board, menu, WorkItemChange::Assignee(Some(fred.id))).await.unwrap();
+
+    let collaborator = Actor::app(&state, &signed_in(priya.clone()));
+    actions::work_items::add_comment(&collaborator, board, menu, "@maya can you check? cc @priya".into())
+        .await
+        .unwrap();
+
+    let told = db::inbox::comment_notices(&pool, maya.id, 10).await.unwrap();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].kind, NoticeKind::WorkItemComment);
+    assert_eq!(told[0].work_item, Some((menu, "Menu".into())));
+    assert_eq!(told[0].comment.as_deref(), Some("@maya can you check? cc @priya"));
+    assert_eq!(told[0].actor.as_ref().map(|user| user.id), Some(priya.id));
+    // The assignee hears too; the author (mentioning themselves) and
+    // whoever else doesn't.
+    assert_eq!(db::inbox::comment_notices(&pool, fred.id, 10).await.unwrap().len(), 1);
+    assert!(db::inbox::comment_notices(&pool, priya.id, 10).await.unwrap().is_empty());
+    assert!(db::inbox::comment_notices(&pool, vic.id, 10).await.unwrap().is_empty());
+    // Kept out of the notices older apps read.
+    let notices = db::inbox::notices(&pool, maya.id, 10).await.unwrap();
+    assert!(notices.iter().all(|notice| notice.kind != NoticeKind::WorkItemComment));
+    assert_eq!(db::inbox::feed(&pool, maya.id, 10).await.unwrap().comments.len(), 1);
+
+    // On a private todo board, nobody else is told.
+    let private = crate::trash::new_space(&pool, board, SpaceKind::Todo, maya.id, true).await;
+    let input = WorkItemInput::new("Secret".into(), WorkItemState::Todo);
+    let secret = actions::work_items::create(&owner, board, private, input).await.unwrap().number;
+    actions::work_items::add_comment(&owner, board, secret, "@vic look".into()).await.unwrap();
+    assert!(db::inbox::comment_notices(&pool, vic.id, 10).await.unwrap().is_empty());
+}
+
+#[sqlx::test]
+async fn labels_are_made_and_put_on_by_those_who_edit(pool: PgPool) {
+    use models::work_item::{LabelColor, LabelInput, WorkItemChange};
+
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let priya = user(&pool, "priya").await;
+    let vic = user(&pool, "vic").await;
+    let board = board_with(&pool, maya.id, &[priya.id, vic.id]).await;
+    assert!(boards::set_role(&pool, board, vic.id, RoleRef::Builtin(Role::Viewer)).await.unwrap());
+    let space = todo(&pool, board).await;
+    let menu = item(&state, &maya, board, "Menu").await;
+
+    let collaborator = Actor::app(&state, &signed_in(priya));
+    let input = |name: &str| LabelInput { name: name.into(), color: LabelColor::Green };
+    let labels = actions::work_items::create_label(&collaborator, board, space, input(" Bug ")).await.unwrap();
+    assert_eq!(labels[0].name, "Bug");
+    let result = actions::work_items::create_label(&collaborator, board, space, input("bug")).await;
+    assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
+    let bug = labels[0].id;
+
+    let item = actions::work_items::change(&collaborator, board, menu, WorkItemChange::Labels(vec![bug])).await;
+    assert_eq!(item.unwrap().labels, [bug]);
+    // Not one from another todo board.
+    let other = crate::trash::new_space(&pool, board, SpaceKind::Todo, maya.id, false).await;
+    let theirs = actions::work_items::create_label(&collaborator, board, other, input("Theirs")).await.unwrap()[0].id;
+    let result = actions::work_items::change(&collaborator, board, menu, WorkItemChange::Labels(vec![theirs])).await;
+    assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
+
+    let viewer = Actor::app(&state, &signed_in(vic));
+    forbidden(actions::work_items::create_label(&viewer, board, space, input("Nope")).await);
+    forbidden(actions::work_items::delete_label(&viewer, board, bug).await);
+    assert!(actions::work_items::delete_label(&collaborator, board, bug).await.unwrap().is_empty());
 }

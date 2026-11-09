@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO work_item_label_links (board_id, work_item_id, label_id)\n         SELECT $1, $2, l.id FROM work_item_labels l WHERE l.id = ANY($4) AND l.space_id = $3\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cb82c489158d43470db9e8ef867e4e76682f7cdc333a383043e9d8a8bc6a9f85"
+}

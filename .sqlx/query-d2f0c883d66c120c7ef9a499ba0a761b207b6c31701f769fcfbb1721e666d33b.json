@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM work_item_label_links WHERE work_item_id = $1 AND NOT (label_id = ANY($2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d2f0c883d66c120c7ef9a499ba0a761b207b6c31701f769fcfbb1721e666d33b"
+}

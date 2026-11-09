@@ -11,9 +11,10 @@ Schema: `migrations/20261129000001_board_history.sql`.
 
 The rows of every table in `history::scope::TABLES`: the spaces themselves
 and everything in them (pages and who may see private ones, work items,
-sub-items and cycles, decks and cards, diagrams, presentations, LaTeX
+checklists and their sub-items, labels and which items carry them,
+cycles, decks and cards, diagrams, presentations, LaTeX
 documents, files and libraries, apps and their data). Not members, roles,
-settings, channels, meetings or posts, and nothing worked out from the
+settings, channels, meetings, posts or work items' comments, and nothing worked out from the
 rows (search vectors, links, activity, study progress, LaTeX builds, page
 revisions, shared documents' edit logs): a restore rebuilds those through
 the tables' triggers like any other write.

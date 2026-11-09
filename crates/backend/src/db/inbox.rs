@@ -127,7 +127,7 @@ pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<No
            LEFT JOIN users a ON a.id = n.actor_id
            LEFT JOIN work_items w ON w.id = n.work_item_id
            LEFT JOIN board_meetings mt ON mt.id = n.meeting_id
-           WHERE n.user_id = $1
+           WHERE n.user_id = $1 AND n.kind <> 'work_item_comment'
              AND NOT EXISTS (
                  SELECT 1 FROM user_blocks ub
                  WHERE (ub.blocker_id = $1 AND ub.blocked_id = n.actor_id)
@@ -158,6 +158,7 @@ pub async fn notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<No
                     occurs_at,
                     channel_id: row.mt_channel_id,
                 }),
+                comment: None,
                 created_at: row.created_at,
                 read: row.read_at.is_some(),
                 pending: row.pending,
@@ -200,7 +201,53 @@ pub async fn feed(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<InboxFeed
         notices: notices(db, user, limit).await?,
         channels: busy_channels(db, user).await?,
         mentions: mentions(db, user, limit).await?,
+        comments: comment_notices(db, user, limit).await?,
     })
+}
+
+/// `user`'s notices of comments on work items (`NoticeKind::WorkItemComment`),
+/// newest first, leaving out those by people either side has blocked since
+/// and those on items they can't see now.
+pub async fn comment_notices(db: &PgPool, user: Uuid, limit: i64) -> sqlx::Result<Vec<Notice>> {
+    let rows = sqlx::query!(
+        r#"SELECT n.id, n.board_id, b.name AS board_name, n.created_at, n.read_at,
+                  a.id AS "a_id?", a.username AS "a_username?", a.avatar_url AS a_avatar_url,
+                  w.number, w.title, k.body
+           FROM notifications n
+           JOIN boards b ON b.id = n.board_id
+           JOIN work_items w ON w.id = n.work_item_id
+           JOIN spaces ws ON ws.id = w.space_id
+           JOIN work_item_comments k ON k.id = n.comment_id
+           LEFT JOIN users a ON a.id = n.actor_id
+           WHERE n.user_id = $1 AND n.kind = 'work_item_comment'
+             AND space_visible(ws.id, ws.private_to, ws.members_only, $1)
+             AND NOT EXISTS (
+                 SELECT 1 FROM user_blocks ub
+                 WHERE (ub.blocker_id = $1 AND ub.blocked_id = n.actor_id)
+                    OR (ub.blocker_id = n.actor_id AND ub.blocked_id = $1))
+           ORDER BY n.created_at DESC, n.id
+           LIMIT $2"#,
+        user,
+        limit,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| Notice {
+            id: row.id,
+            kind: NoticeKind::WorkItemComment,
+            board_id: row.board_id,
+            board_name: row.board_name,
+            actor: PublicUser::maybe(row.a_id, row.a_username, row.a_avatar_url),
+            work_item: Some((row.number, row.title)),
+            meeting: None,
+            comment: Some(row.body),
+            created_at: row.created_at,
+            read: row.read_at.is_some(),
+            pending: false,
+        })
+        .collect())
 }
 
 /// Where `user` was @mentioned, or replied to in a thread they're in, in

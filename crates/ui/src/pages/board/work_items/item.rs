@@ -1,6 +1,9 @@
 //! What the list and the kanban share: an item's row or card
 //! (`ItemTile`) with its ⋯ menu (`ItemMenu`), dragging and dropping one, a
-//! group's + and its quick add.
+//! group's + and its quick add. A card is laid out as Trello's and
+//! Linear's are: its number, title and labels, then a footer of pills
+//! (state, priority, due date, checklist, comments, cycle) with who's on
+//! it at the end.
 
 use chrono::NaiveDate;
 use dioxus::prelude::*;
@@ -12,6 +15,7 @@ use super::{
         use_board,
     },
     fields::{AssigneeSelect, CycleSelect, DuePill, PrioritySelect, StateIcon, StateSelect, is_overdue},
+    labels::LabelSelect,
     use_items,
 };
 use crate::{
@@ -101,6 +105,8 @@ pub(super) fn ItemTile(item: WorkItem, next: Option<i32>, today: NaiveDate, card
     let overdue = is_overdue(item.due_on, item.state, today);
     let lifted = matches!(*board.drag.read(), Some(Drag::Item { number: dragged, .. }) if dragged == number);
     let cycles = ctx.cycles.read().clone();
+    let labels = ctx.labels.read().clone();
+    let mut board_labels = ctx.labels;
     let lined = !lifted && aimed_at(board, state) == Some(Some(number));
     let mut renaming = use_signal(|| false);
     let can_delete = board.can_in(ctx.space, Permission::Delete);
@@ -160,9 +166,36 @@ pub(super) fn ItemTile(item: WorkItem, next: Option<i32>, today: NaiveDate, card
                 "{item.title}"
             }
         }
+        // On a card, its labels get a line of their own, under the title.
+        if card && !item.labels.is_empty() {
+            div { class: "wi-card-labels", "inert": if !ctx.can_edit { "true" },
+                LabelSelect {
+                    board: id,
+                    space: ctx.space,
+                    value: item.labels.clone(),
+                    labels: labels.clone(),
+                    number,
+                    compact: true,
+                    onchange: move |to| ctx.edit(number, WorkItemChange::Labels(to), None),
+                    on_labels: move |fresh| board_labels.set(fresh),
+                }
+            }
+        }
         // Viewers see the pills, but can't open them.
         div { class: "wi-props", "inert": if !ctx.can_edit { "true" },
-            StateSelect { value: item.state, number, onchange: move |to| ctx.move_to(number, to) }
+            if !card {
+                LabelSelect {
+                    board: id,
+                    space: ctx.space,
+                    value: item.labels.clone(),
+                    labels,
+                    number,
+                    compact: true,
+                    onchange: move |to| ctx.edit(number, WorkItemChange::Labels(to), None),
+                    on_labels: move |fresh| board_labels.set(fresh),
+                }
+            }
+            StateSelect { value: item.state, number, compact: card, onchange: move |to| ctx.move_to(number, to) }
             PrioritySelect { value: item.priority, number, compact: card,
                 onchange: move |to| ctx.edit(number, WorkItemChange::Priority(to), None),
             }
@@ -172,13 +205,18 @@ pub(super) fn ItemTile(item: WorkItem, next: Option<i32>, today: NaiveDate, card
             if item.subitems.total > 0 {
                 SubItemsPill { done: item.subitems.done, total: item.subitems.total }
             }
+            if item.comments > 0 {
+                CommentsPill { count: item.comments }
+            }
             if !cycles.is_empty() {
-                CycleSelect { value: item.cycle_id, cycles, number, compact: item.cycle_id.is_none(),
+                CycleSelect { value: item.cycle_id, cycles, number, compact: card || item.cycle_id.is_none(),
                     onchange: move |to| ctx.edit(number, WorkItemChange::Cycle(to), None),
                 }
             }
-            AssigneeSelect { value: item.assignee.clone(), members, number, compact: true,
-                onchange: move |to: Option<PublicUser>| ctx.edit(number, WorkItemChange::Assignee(to.as_ref().map(|user| user.id)), to),
+            span { class: "wi-props-end",
+                AssigneeSelect { value: item.assignee.clone(), members, number, compact: true,
+                    onchange: move |to: Option<PublicUser>| ctx.edit(number, WorkItemChange::Assignee(to.as_ref().map(|user| user.id)), to),
+                }
             }
         }
         if has_menu {
@@ -238,16 +276,27 @@ fn ItemMenu(number: i32, can_edit: bool, can_delete: bool, on_rename: EventHandl
     }
 }
 
-/// How far along an item's sub-items are: "2/5", green once they're all
+/// How far along an item's checklists are: "2/5", green once they're all
 /// done.
 #[component]
 fn SubItemsPill(done: i32, total: i32) -> Element {
     rsx! {
         span {
             class: if done == total { "wi-pill wi-pill-subs wi-pill-subs-done" } else { "wi-pill wi-pill-subs" },
-            title: "{done} of {total} sub-items done",
+            title: "Checklists: {done} of {total} done",
             Icon { paths: icon::CHECK, size: 14 }
             span { class: "wi-pill-text", "{done}/{total}" }
+        }
+    }
+}
+
+/// How many comments an item has.
+#[component]
+fn CommentsPill(count: i32) -> Element {
+    rsx! {
+        span { class: "wi-pill wi-pill-subs", title: if count == 1 { "1 comment" } else { "{count} comments" },
+            Icon { paths: icon::CHAT, size: 14 }
+            span { class: "wi-pill-text", "{count}" }
         }
     }
 }

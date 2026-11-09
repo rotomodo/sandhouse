@@ -26,6 +26,10 @@ slug_enum! {
         Meeting = "meeting",
         /// A meeting on a board you're on starts soon (no actor).
         MeetingSoon = "meeting_soon",
+        /// `actor` commented on a work item you're on, or @mentioned you in
+        /// a comment. Only ever in `InboxFeed::comments`: apps from before
+        /// it can't read it in `notices`.
+        WorkItemComment = "work_item_comment",
     }
 }
 
@@ -43,6 +47,9 @@ pub struct Notice {
     /// For `Meeting` and `MeetingSoon`.
     #[serde(default)]
     pub meeting: Option<MeetingNotice>,
+    /// For `WorkItemComment`: what the comment says.
+    #[serde(default)]
+    pub comment: Option<String>,
     pub created_at: DateTime<Utc>,
     /// Seen in an inbox opened before.
     pub read: bool,
@@ -111,13 +118,17 @@ pub struct InboxFeed {
     /// Newest first.
     #[serde(default)]
     pub mentions: Vec<Mention>,
+    /// Notices of comments on work items (`NoticeKind::WorkItemComment`),
+    /// newest first. Kept apart from `notices` for apps from before them.
+    #[serde(default)]
+    pub comments: Vec<Notice>,
 }
 
 impl InboxFeed {
     /// What the top bar's dot is for: unread notices, channels with unread
     /// messages, and unread mentions in channels besides those.
     pub fn waiting(&self) -> i64 {
-        let notices = self.notices.iter().filter(|notice| !notice.read).count();
+        let notices = self.notices.iter().chain(&self.comments).filter(|notice| !notice.read).count();
         // Outside a thread, one in a channel with unread messages is
         // counted with the channel.
         let counted = |mention: &Mention| {

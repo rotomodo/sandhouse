@@ -88,7 +88,7 @@ pub fn render(row: &NoticeRow) -> Option<PushNotice> {
             NoticeKind::MemberJoined => (format!("{who} joined"), format!("/boards/{board}")),
             NoticeKind::JoinRequest => (format!("{who} asked to join"), format!("/boards/{board}")),
             NoticeKind::BoardInvite => (format!("{who} invited you to join"), "/inbox".to_owned()),
-            NoticeKind::WorkItem => {
+            NoticeKind::WorkItem | NoticeKind::WorkItemComment => {
                 let item = match (row.work_item_number, row.work_item_title.as_deref()) {
                     (Some(number), Some(title)) => format!("#{number} {title}"),
                     _ => "a work item".to_owned(),
@@ -97,7 +97,10 @@ pub fn render(row: &NoticeRow) -> Option<PushNotice> {
                     Some(number) => format!("/boards/{board}/items/{number}"),
                     None => format!("/boards/{board}"),
                 };
-                (format!("{who} added {item}"), path)
+                match kind {
+                    NoticeKind::WorkItem => (format!("{who} added {item}"), path),
+                    _ => (format!("{who} commented on {item}"), path),
+                }
             }
             NoticeKind::Meeting => (format!("{who} scheduled {meeting}"), format!("/boards/{board}/meetings")),
             NoticeKind::MeetingSoon => (format!("{meeting} starts soon"), format!("/boards/{board}/meetings")),
@@ -394,6 +397,9 @@ mod tests {
         assert_eq!(notice.title, "Rockets");
         assert_eq!(notice.body, "Someone added #12 Fuel");
         assert_eq!(notice.path, format!("/boards/{board}/items/12"));
+
+        let comment = NoticeRow { kind: Some("work_item_comment".into()), ..row.clone() };
+        assert_eq!(render(&comment).unwrap().body, "Someone commented on #12 Fuel");
 
         let soon =
             NoticeRow { kind: Some("meeting_soon".into()), meeting_title: Some("Standup".into()), ..row.clone() };

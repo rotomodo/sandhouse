@@ -127,6 +127,27 @@ pub fn DropdownItem(#[props(default)] selected: bool, onclick: EventHandler<()>,
     }
 }
 
+/// One of a set that can each be on or off (labels, filters), ticked when
+/// `on`. Choosing it leaves the menu open, for choosing the next.
+#[component]
+pub fn DropdownToggle(on: bool, onclick: EventHandler<()>, children: Element) -> Element {
+    rsx! {
+        button {
+            class: if on { "dropdown-item dropdown-item-on" } else { "dropdown-item" },
+            r#type: "button",
+            role: "menuitemcheckbox",
+            "aria-checked": if on { "true" } else { "false" },
+            onclick: move |_| onclick.call(()),
+            {children}
+            span { class: "dropdown-item-check",
+                if on {
+                    Icon { paths: icon::CHECK, size: 14 }
+                }
+            }
+        }
+    }
+}
+
 /// Something to do, like Rename; `danger` for one that destroys something.
 /// Choosing it closes the menu.
 #[component]

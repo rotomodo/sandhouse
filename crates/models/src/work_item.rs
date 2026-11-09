@@ -4,9 +4,11 @@
 //! edit add, change and reorder them; editors trash them. Each state's
 //! items are in the order people dragged them into; new ones go on top.
 //!
-//! An item has a checklist of sub-items (`SubItem`), each ticked off on its
-//! own, and can be planned into one of its todo board's cycles (`Cycle`,
-//! Plane's name for sprints).
+//! An item has named checklists (`Checklist`, Trello's) of sub-items
+//! (`SubItem`), each ticked off on its own; carries any of its todo board's
+//! labels (`Label`); has a thread of comments (`Comment`); and can be
+//! planned into one of its todo board's cycles (`Cycle`, Plane's name for
+//! sprints).
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -91,6 +93,12 @@ pub struct WorkItem {
     /// The cycle it's planned for, one of its todo board's.
     #[serde(default)]
     pub cycle_id: Option<Uuid>,
+    /// Its labels, some of its todo board's (`Label`), in no order.
+    #[serde(default)]
+    pub labels: Vec<Uuid>,
+    /// How many comments it has.
+    #[serde(default)]
+    pub comments: i32,
 }
 
 /// How many sub-items an item has, and how many of them are done.
@@ -150,6 +158,130 @@ impl SubItemChange {
             SubItemChange::Title(title) => subitem.title = title.clone(),
             SubItemChange::Done(done) => subitem.done = *done,
         }
+    }
+}
+
+/// One of a work item's checklists: a title and its sub-items, in order.
+/// Its items' checklists are in the order they were added.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Checklist {
+    pub id: Uuid,
+    pub title: String,
+    pub items: Vec<SubItem>,
+}
+
+impl Checklist {
+    pub const MAX_TITLE: usize = WorkItemInput::MAX_TITLE;
+    /// The most one item can have.
+    pub const MAX_PER_ITEM: usize = 20;
+    /// What a checklist is called when nobody named it: the first one made
+    /// for a sub-item added without one, and the one sub-items from before
+    /// checklists were put in.
+    pub const DEFAULT_TITLE: &str = "Checklist";
+
+    /// Checks a checklist's title, trimmed. The browser and the server
+    /// both run it.
+    pub fn validate_title(title: &str) -> Result<(), String> {
+        check_len(title, Self::MAX_TITLE, "a checklist's title")
+    }
+
+    /// How many of its sub-items are done, of how many.
+    pub fn progress(&self) -> (usize, usize) {
+        (self.items.iter().filter(|item| item.done).count(), self.items.len())
+    }
+}
+
+slug_enum! {
+    /// The colors a label can be. The slug is what the database and the
+    /// wire use, and the CSS modifier (`label-red`) that picks the color.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum LabelColor {
+        Gray = "gray" { label: "Gray" },
+        Red = "red" { label: "Red" },
+        Orange = "orange" { label: "Orange" },
+        Yellow = "yellow" { label: "Yellow" },
+        Green = "green" { label: "Green" },
+        Teal = "teal" { label: "Teal" },
+        Blue = "blue" { label: "Blue" },
+        Purple = "purple" { label: "Purple" },
+        Pink = "pink" { label: "Pink" },
+    }
+}
+
+impl LabelColor {
+    /// The color a new label gets when none is picked: the next after the
+    /// todo board's `taken` ones, round the palette, so neighbors differ.
+    pub fn next_after(taken: usize) -> Self {
+        // Gray is for picking on purpose.
+        let colors = &Self::ALL[1..];
+        colors[taken % colors.len()]
+    }
+}
+
+/// A label on a todo board: a name and a color, put on any of its items.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Label {
+    pub id: Uuid,
+    /// The todo board it's on.
+    pub space_id: Uuid,
+    pub name: String,
+    pub color: LabelColor,
+}
+
+impl Label {
+    /// Sorted for showing: by name, ignoring case.
+    pub fn sorted(mut labels: Vec<Label>) -> Vec<Label> {
+        labels.sort_by_key(|label| label.name.to_lowercase());
+        labels
+    }
+}
+
+/// A label as written: what adding or changing one sends.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LabelInput {
+    pub name: String,
+    pub color: LabelColor,
+}
+
+impl LabelInput {
+    pub const MAX_NAME: usize = 40;
+    /// The most one todo board can have.
+    pub const MAX_PER_SPACE: usize = 100;
+    /// The most one item can carry.
+    pub const MAX_PER_ITEM: usize = 20;
+
+    pub fn trimmed(mut self) -> Self {
+        self.name = self.name.trim().to_owned();
+        self
+    }
+
+    /// Checks a trimmed input. The browser and the server both run it.
+    pub fn validate(&self) -> Result<(), String> {
+        check_len(&self.name, Self::MAX_NAME, "a label's name")
+    }
+}
+
+/// A comment on a work item.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Comment {
+    pub id: Uuid,
+    /// `None` if they've since deleted their account.
+    pub author: Option<PublicUser>,
+    /// Markdown, with @mentions.
+    pub body: String,
+    pub created_at: DateTime<Utc>,
+    /// When it was last changed, if it has been.
+    pub edited_at: Option<DateTime<Utc>>,
+}
+
+impl Comment {
+    pub const MAX_BODY: usize = 10_000;
+
+    /// Checks a comment's text, trimmed. The browser and the server both
+    /// run it.
+    pub fn validate_body(body: &str) -> Result<(), String> {
+        check_len(body, Self::MAX_BODY, "a comment")
     }
 }
 
@@ -351,13 +483,20 @@ pub enum WorkItemChange {
     Due(Option<NaiveDate>),
     /// One of its todo board's cycles, or none; the server checks.
     Cycle(Option<Uuid>),
+    /// All its labels, some of its todo board's; the server checks.
+    Labels(Vec<Uuid>),
 }
 
 impl WorkItemChange {
-    /// Trims a title.
+    /// Trims a title; sorts labels and drops repeats.
     pub fn trimmed(self) -> Self {
         match self {
             WorkItemChange::Title(title) => WorkItemChange::Title(title.trim().to_owned()),
+            WorkItemChange::Labels(mut labels) => {
+                labels.sort();
+                labels.dedup();
+                WorkItemChange::Labels(labels)
+            }
             other => other,
         }
     }
@@ -366,6 +505,9 @@ impl WorkItemChange {
     pub fn validate(&self) -> Result<(), String> {
         match self {
             WorkItemChange::Title(title) => check_len(title, WorkItemInput::MAX_TITLE, "the title"),
+            WorkItemChange::Labels(labels) if labels.len() > LabelInput::MAX_PER_ITEM => {
+                Err(format!("a work item can have at most {} labels", LabelInput::MAX_PER_ITEM))
+            }
             _ => Ok(()),
         }
     }
@@ -379,6 +521,7 @@ impl WorkItemChange {
             WorkItemChange::Assignee(_) => item.assignee = assignee,
             WorkItemChange::Due(due) => item.due_on = *due,
             WorkItemChange::Cycle(cycle) => item.cycle_id = *cycle,
+            WorkItemChange::Labels(labels) => item.labels = labels.clone(),
         }
     }
 }
@@ -418,6 +561,33 @@ mod tests {
         let mut subitem = SubItem { id: Uuid::nil(), title: "a".into(), done: false };
         SubItemChange::Done(true).apply_to(&mut subitem);
         assert!(subitem.done);
+    }
+
+    #[test]
+    fn label_changes_are_sorted_and_capped() {
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        assert_eq!(WorkItemChange::Labels(vec![b, a, b]).trimmed(), WorkItemChange::Labels(vec![a, b]));
+        let many: Vec<Uuid> = (0..=LabelInput::MAX_PER_ITEM as u128).map(Uuid::from_u128).collect();
+        assert!(WorkItemChange::Labels(many).trimmed().validate().is_err());
+        assert!(LabelInput { name: "  ".into(), color: LabelColor::Red }.trimmed().validate().is_err());
+        assert!(LabelInput { name: " Bug ".into(), color: LabelColor::Red }.trimmed().validate().is_ok());
+    }
+
+    #[test]
+    fn label_colors_round_the_palette_past_gray() {
+        round_trips::<LabelColor>();
+        serde_is_slug::<LabelColor>();
+        assert_eq!(LabelColor::next_after(0), LabelColor::Red);
+        assert_eq!(LabelColor::next_after(LabelColor::ALL.len() - 1), LabelColor::Red);
+    }
+
+    #[test]
+    fn checklists_count_whats_done() {
+        let item = |done| SubItem { id: Uuid::nil(), title: "a".into(), done };
+        let list = Checklist { id: Uuid::nil(), title: "QA".into(), items: vec![item(true), item(false)] };
+        assert_eq!(list.progress(), (1, 2));
+        assert!(Checklist::validate_title("").is_err());
+        assert!(Comment::validate_body("").is_err());
     }
 
     fn day(month: u32, day: u32) -> NaiveDate {

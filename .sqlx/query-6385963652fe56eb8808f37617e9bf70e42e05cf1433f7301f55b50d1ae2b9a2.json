@@ -1,16 +1,17 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id FROM work_item_subitems WHERE work_item_id = $1 ORDER BY position, created_at",
+  "query": "SELECT space_id FROM work_item_labels WHERE board_id = $1 AND id = $2",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
+        "name": "space_id",
         "type_info": "Uuid"
       }
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -18,5 +19,5 @@
       false
     ]
   },
-  "hash": "dfe5265c0daabbc6b3859161d543ba465c76d4e6a71025e71fef5a83981142b2"
+  "hash": "6385963652fe56eb8808f37617e9bf70e42e05cf1433f7301f55b50d1ae2b9a2"
 }

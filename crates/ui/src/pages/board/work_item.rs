@@ -1,10 +1,12 @@
 //! `/boards/<id>/items/<number>`: one work item, Plane's peek overview as a
 //! whole pane. Its title and description on the left, written in place
 //! (the description is Markdown, styled as it's typed, in the editor
-//! pages use, `components::editor`), with its sub-items under them
-//! (`subitems.rs`), and its properties down the right: state, priority,
-//! who's on it, when it's due, its cycle, and who added it when. On phones
-//! the properties go underneath.
+//! pages use, `components::editor`), with its checklists under them
+//! (`subitems.rs`) and then its comments (`item_comments.rs`), and its
+//! properties down the right: state, priority, who's on it, labels, when
+//! it's due, its cycle, and who added it when. On phones the properties go
+//! underneath. Linear's keys open the menus: `S` state, `P` priority, `A`
+//! assignee, `L` labels; `M` goes to the comment box.
 //!
 //! Each field saves on its own as it's changed (`change_work_item`), so it
 //! never touches the others, and a failed save puts just that one back and
@@ -22,20 +24,13 @@ use uuid::Uuid;
 
 use super::{
     PaneHeader,
-    shared_text::{CHECK_MS, Hooks, SharedText, SyncState, use_shared_text},
+    item_comments::{Comments, use_comments},
     pages_space::when_edited,
+    shared_text::{CHECK_MS, Hooks, SharedText, SyncState, use_shared_text},
     space::{SpaceIcon, space_route},
     subitems::{SubItems, use_subitems},
     use_board,
-    work_items::{AssigneeSelect, CycleSelect, PrioritySelect, StateSelect, is_overdue, today},
-};
-use models::{
-    board::Permission,
-    item::{ItemKind, ItemRef},
-    collab::DocOf,
-    gateway::Topic,
-    user::PublicUser,
-    work_item::{WorkItem, WorkItemChange, WorkItemInput},
+    work_items::{AssigneeSelect, CycleSelect, LabelSelect, PrioritySelect, StateSelect, is_overdue, today},
 };
 use crate::{
     Route,
@@ -45,12 +40,21 @@ use crate::{
         editor::LiveEditor,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
+        open_menu,
         pictures::{PictureTarget, use_pictures},
-        use_mutation,
+        use_mutation, use_shortcuts,
     },
     error_text,
     gateway::use_topic,
     keyed,
+};
+use models::{
+    board::Permission,
+    collab::DocOf,
+    gateway::Topic,
+    item::{ItemKind, ItemRef},
+    user::PublicUser,
+    work_item::{Label, WorkItem, WorkItemChange, WorkItemInput},
 };
 
 /// A clock face: when it was added and changed.
@@ -225,6 +229,7 @@ fn put_back(item: &mut WorkItem, before: &WorkItem, change: &WorkItemChange) {
         WorkItemChange::Assignee(_) => item.assignee = before.assignee.clone(),
         WorkItemChange::Due(_) => item.due_on = before.due_on,
         WorkItemChange::Cycle(_) => item.cycle_id = before.cycle_id,
+        WorkItemChange::Labels(_) => item.labels = before.labels.clone(),
     }
 }
 
@@ -247,22 +252,47 @@ fn ItemView(item: WorkItem, stale: bool) -> Element {
         let mut item = editor.item;
         item.write().updated_at = at;
     });
-    let text = use_shared_text(board, Some(DocOf::WorkItem(number)), &item.description, Hooks {
-        saved: Some(saved),
-        ..Hooks::default()
-    });
+    let text = use_shared_text(
+        board,
+        Some(DocOf::WorkItem(number)),
+        &item.description,
+        Hooks { saved: Some(saved), ..Hooks::default() },
+    );
     use_effect(move || text.start());
     use_drop(move || text.leave());
     let subitems = use_subitems(board, number);
-    // The todo board's cycles, for the Cycle menu.
+    let comments = use_comments(board, number);
+    // The todo board's cycles and labels, for their menus.
     let space = item.space_id;
     let mut cycles = use_signal(Vec::new);
+    let mut labels = use_signal(Vec::<Label>::new);
     let fetch_cycles = move || async move {
         if let Ok(fresh) = api::work_items::list_cycles(board, space).await {
             cycles.set(fresh);
         }
+        if let Ok(fresh) = api::work_items::list_labels(board, space).await
+            && *labels.peek() != fresh
+        {
+            labels.set(fresh);
+        }
     };
     use_future(fetch_cycles);
+    // Linear's keys for the properties' menus, and the comment box.
+    use_shortcuts(&["s", "p", "a", "l", "m"], move |key| {
+        if !editor.can_edit || editor.item.peek().trashed_at.is_some() {
+            return;
+        }
+        match key {
+            "s" => open_menu("wi-state"),
+            "p" => open_menu("wi-priority"),
+            "a" => open_menu("wi-assignee"),
+            "l" => open_menu("wi-labels-menu"),
+            "m" => {
+                document::eval("document.querySelector('.wi-comment-new textarea')?.focus()");
+            }
+            _ => {}
+        }
+    });
     // Others' changes: as the gateway says there are some, or every few
     // seconds without it.
     let news = use_topic(Topic::WorkItem(item.id));
@@ -277,6 +307,8 @@ fn ItemView(item: WorkItem, stale: bool) -> Element {
             text.pull().await;
             editor.fetch().await;
             subitems.fetch().await;
+            comments.fetch().await;
+            fetch_cycles().await;
         }
     });
     // What's shown is what's kept, so coming back shows the latest: the
@@ -388,8 +420,9 @@ fn ItemView(item: WorkItem, stale: bool) -> Element {
                 TitleField { editor, saved_title: current.title.clone() }
                 Description { editor, text, editable: editor.can_edit && current.trashed_at.is_none() }
                 SubItems { state: subitems, space, editable: editor.can_edit && current.trashed_at.is_none() }
+                Comments { state: comments, space, editable: editor.can_edit && current.trashed_at.is_none() }
             }
-            Properties { editor, item: current, cycles: cycles() }
+            Properties { editor, item: current, cycles: cycles(), labels }
         }
     }
 }
@@ -502,7 +535,13 @@ fn Description(editor: Editor, text: SharedText, editable: bool) -> Element {
 
 /// The properties panel: a label column and a control for each.
 #[component]
-fn Properties(editor: Editor, item: WorkItem, cycles: Vec<models::work_item::Cycle>) -> Element {
+fn Properties(
+    editor: Editor,
+    item: WorkItem,
+    cycles: Vec<models::work_item::Cycle>,
+    labels: Signal<Vec<Label>>,
+) -> Element {
+    let mut labels = labels;
     let members = use_board().board.read().members.clone();
     let overdue = is_overdue(item.due_on, item.state, today());
     let due_value = item.due_on.map(|due| due.format("%Y-%m-%d").to_string()).unwrap_or_default();
@@ -523,6 +562,16 @@ fn Properties(editor: Editor, item: WorkItem, cycles: Vec<models::work_item::Cyc
                 PropRow { icon: icon::PERSON, label: "Assignee",
                     AssigneeSelect { value: item.assignee.clone(), members,
                         onchange: move |to: Option<PublicUser>| editor.change(WorkItemChange::Assignee(to.as_ref().map(|user| user.id)), to),
+                    }
+                }
+                PropRow { icon: icon::TAG, label: "Labels",
+                    LabelSelect {
+                        board: editor.board,
+                        space: item.space_id,
+                        value: item.labels.clone(),
+                        labels: labels(),
+                        onchange: move |to| editor.change(WorkItemChange::Labels(to), None),
+                        on_labels: move |fresh| labels.set(fresh),
                     }
                 }
                 PropRow { icon: icon::CALENDAR, label: "Due date",
