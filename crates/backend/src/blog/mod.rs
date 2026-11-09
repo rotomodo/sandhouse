@@ -36,6 +36,24 @@ struct Post {
 /// Every post, newest first.
 const POSTS: &[Post] = &[
     Post {
+        slug: "find-teammates",
+        title: "How to find teammates for a project",
+        author: "Ray Malgioglio",
+        description: "A film, an app, a startup, a podcast. Know what you're missing, where to look for teammates, and how to pick people who'll stay.",
+        published: "2026-11-09",
+        updated: None,
+        body: include_str!("find-teammates.md"),
+    },
+    Post {
+        slug: "two-way-matching",
+        title: "How we match",
+        author: "Ray Malgioglio",
+        description: "Most teammate tools show you people like you. A project needs people who complete you. How SandHouse scores a match in both directions.",
+        published: "2026-11-09",
+        updated: None,
+        body: include_str!("two-way-matching.md"),
+    },
+    Post {
         slug: "find-collaborators-for-a-side-project",
         title: "How to find collaborators for a side project",
         author: "Alfred Ricker",
