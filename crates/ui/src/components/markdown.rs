@@ -494,8 +494,10 @@ fn cell_checks<'a>(events: impl IntoIterator<Item = Event<'a>>) -> Vec<Event<'a>
             }
             Event::End(TagEnd::TableCell) => {
                 if let Some(held) = cell.take() {
-                    let text: String =
-                        held.iter().map(|event| if let Event::Text(text) = event { text.as_ref() } else { "" }).collect();
+                    let text: String = held
+                        .iter()
+                        .map(|event| if let Event::Text(text) = event { text.as_ref() } else { "" })
+                        .collect();
                     match Check::of(&text).filter(|_| held.iter().all(|event| matches!(event, Event::Text(_)))) {
                         Some(check) => out.push(Event::InlineHtml(checkbox(check).into())),
                         None => out.extend(held),
@@ -673,8 +675,7 @@ fn safe_image(url: CowStr<'_>) -> CowStr<'_> {
 }
 
 fn is_card_image(url: &str) -> bool {
-    url.strip_prefix(models::study::CARD_IMAGE_PATH)
-        .is_some_and(|id| id.len() == 36 && uuid::Uuid::parse_str(id).is_ok())
+    models::study::card_image_id(url).is_some()
 }
 
 /// The URL's scheme, lowercased, if it has one: what comes before a `:`
@@ -713,7 +714,9 @@ mod tests {
     #[test]
     fn card_pictures_show_but_nothing_else_on_the_site() {
         let id = "0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f";
-        assert!(to_html(&format!("![x](/api/card-images/{id})"), None).contains(&format!("src=\"/api/card-images/{id}\"")));
+        assert!(
+            to_html(&format!("![x](/api/card-images/{id})"), None).contains(&format!("src=\"/api/card-images/{id}\""))
+        );
         assert!(!to_html("![x](/api/card-images/../auth/signout)", None).contains("signout"));
         assert!(!to_html("![x](/api/account/avatar)", None).contains("avatar"));
         assert!(!to_html(&format!("![x](/api/card-images/{id}?x=1)"), None).contains("card-images"));
@@ -780,7 +783,10 @@ mod tests {
     #[test]
     fn tables_with_widths_get_their_columns() {
         let html = to_html("| a | b |\n| :------ | ------------ |\n| 1 | 2 |", None);
-        assert!(html.contains(r#"<table><colgroup><col style="width:6ch"><col style="width:12ch"></colgroup>"#), "{html}");
+        assert!(
+            html.contains(r#"<table><colgroup><col style="width:6ch"><col style="width:12ch"></colgroup>"#),
+            "{html}"
+        );
         // Plain or even dashes: no widths.
         assert!(!to_html("| a | b |\n| --- | --- |", None).contains("colgroup"));
         assert!(!to_html("| a | b |\n|------|------|", None).contains("colgroup"));
@@ -860,7 +866,8 @@ mod tests {
 
     #[test]
     fn wiki_links_stay_text_in_code_and_other_links() {
-        let html = to_wiki_html("`[[Setup]]`\n\n```\n[[Setup]]\n```\n\n[see [[Setup]]](https://example.com)", &table(), None);
+        let html =
+            to_wiki_html("`[[Setup]]`\n\n```\n[[Setup]]\n```\n\n[see [[Setup]]](https://example.com)", &table(), None);
         assert!(!html.contains("/w/s/1"), "{html}");
         assert_eq!(html.matches("[[Setup]]").count(), 3, "{html}");
     }
@@ -882,24 +889,34 @@ mod tests {
     }
 
     fn looked_up() -> ItemLinks {
-        ItemLinks(vec![
-            (plan(), Some(("Plan <b>A</b>".into(), r#"/boards/1/pages/1?x="y""#.into()))),
-            (gone(), None),
-        ])
+        ItemLinks(vec![(plan(), Some(("Plan <b>A</b>".into(), r#"/boards/1/pages/1?x="y""#.into()))), (gone(), None)])
     }
 
     #[test]
     fn links_to_other_things_show_their_title_and_go_to_it() {
         let html = to_html(&format!("{} and [our plan]({})", plan().markdown(), plan().href()), Some(&looked_up()));
-        assert!(html.contains(r#"<a class="item-link" href="/boards/1/pages/1?x=&quot;y&quot;">Plan &lt;b&gt;A&lt;/b&gt;</a>"#), "{html}");
-        assert!(html.contains(r#"<a class="item-link" href="/boards/1/pages/1?x=&quot;y&quot;">our plan</a>"#), "{html}");
+        assert!(
+            html.contains(
+                r#"<a class="item-link" href="/boards/1/pages/1?x=&quot;y&quot;">Plan &lt;b&gt;A&lt;/b&gt;</a>"#
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<a class="item-link" href="/boards/1/pages/1?x=&quot;y&quot;">our plan</a>"#),
+            "{html}"
+        );
         assert!(!html.contains("item:"), "{html}");
     }
 
     #[test]
     fn links_to_whats_gone_say_so_without_its_title() {
         let html = to_html(&format!("{} and [the map]({})", gone().markdown(), gone().href()), Some(&looked_up()));
-        assert!(html.contains(r#"<span class="item-gone" title="This was moved, deleted, or made private">No longer visible</span>"#), "{html}");
+        assert!(
+            html.contains(
+                r#"<span class="item-gone" title="This was moved, deleted, or made private">No longer visible</span>"#
+            ),
+            "{html}"
+        );
         // The link's own words are the writer's, so they stay.
         assert!(html.contains(r#"title="This was moved, deleted, or made private">the map</span>"#), "{html}");
         assert!(!html.contains("<a") && !html.contains("item:"), "{html}");
@@ -963,7 +980,8 @@ mod tests {
 
     #[test]
     fn embed_marks_cant_be_forged() {
-        let html = to_html(&format!("<!--item-embed:{}-->\n\n`<!--item-embed:x-->`", plan().href()), Some(&looked_up()));
+        let html =
+            to_html(&format!("<!--item-embed:{}-->\n\n`<!--item-embed:x-->`", plan().href()), Some(&looked_up()));
         assert_eq!(split_embeds(&html).len(), 1, "{html}");
     }
 

@@ -2,8 +2,8 @@
 //!
 //! Typst only sees what's given here: the page's source, its fetched
 //! pictures and the PDF of its equations LaTeX set, if the app sent one,
-//! with the fonts bundled in `typst-assets`. No files, no packages, no
-//! network.
+//! with the fonts bundled in `typst-assets` and an emoji font of ours. No
+//! files, no packages, no network.
 //!
 //! If Typst fails on an equation or a picture (one it can't decode, an
 //! equation it won't lay out), that one is turned off, shown as its LaTeX
@@ -35,10 +35,16 @@ use crate::markup::{self, Document};
 /// Tries before turning every equation and picture off.
 const ATTEMPTS: usize = 4;
 
-/// Loaded once: the standard library and the bundled fonts.
+/// Emoji, in black and white (Noto Emoji, SIL Open Font License,
+/// `fonts/NotoEmoji-OFL.txt`): `typst-assets` has none.
+const EMOJI_FONT: &[u8] = include_bytes!("../fonts/NotoEmoji.ttf");
+
+/// Loaded once: the standard library and the fonts, `typst-assets`' and
+/// ours.
 static LIBRARY: LazyLock<LazyHash<Library>> = LazyLock::new(|| LazyHash::new(Library::default()));
 static FONTS: LazyLock<(LazyHash<FontBook>, Vec<Font>)> = LazyLock::new(|| {
-    let fonts: Vec<Font> = typst_assets::fonts().flat_map(|data| Font::iter(Bytes::new(data))).collect();
+    let fonts: Vec<Font> =
+        typst_assets::fonts().chain([EMOJI_FONT]).flat_map(|data| Font::iter(Bytes::new(data))).collect();
     (LazyHash::new(FontBook::from_fonts(&fonts)), fonts)
 });
 
@@ -80,7 +86,9 @@ pub fn render(request: &PdfRequest, pictures: Vec<(String, Bytes)>) -> anyhow::R
                         pieces
                             .iter()
                             .enumerate()
-                            .filter(move |(_, piece)| piece.start < range.end.max(range.start + 1) && range.start < piece.end)
+                            .filter(move |(_, piece)| {
+                                piece.start < range.end.max(range.start + 1) && range.start < piece.end
+                            })
                             .map(|(i, _)| i)
                     })
                     .filter(|i| !off.contains(i))
@@ -193,6 +201,7 @@ mod tests {
             site: "https://sandhouse.app".into(),
             item_links: Vec::new(),
             equations: None,
+            uploads: Vec::new(),
         }
     }
 
@@ -232,6 +241,11 @@ $$\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix} \begin{cases} 1 & x > 0 \\ 0 & \t
 $$\begin{aligned} a &= b \\ &= c \end{aligned}$$
 
 A bad one: $\frac{$ and a picture ![a cat](https://example.com/cat.png).
+
+- [ ] A task
+- [x] Done 🎉
+
+Emoji 😀 ✅ and an uploaded picture ![a dot](/api/card-images/0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f).
 "#;
         // On the first try: nothing turned off.
         let document = markup::document(&request(body), &HashMap::new(), &HashSet::new());
@@ -245,6 +259,20 @@ A bad one: $\frac{$ and a picture ![a cat](https://example.com/cat.png).
         let junk = Bytes::new(b"\x89PNG\r\n\x1a\n not really".to_vec());
         let pictures = vec![("https://example.com/cat.png".to_owned(), junk)];
         let pdf = render(&request("![a cat](https://example.com/cat.png) $x$"), pictures).expect("renders");
+        assert!(pdf.starts_with(b"%PDF"));
+    }
+
+    #[test]
+    fn uploaded_pictures_are_laid_out() {
+        let url = "/api/card-images/0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f";
+        let png =
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8AARAxg8j8AG/ID/fPnS7EAAAAASUVORK5CYII=";
+        let mut request = request(&format!("![a dot]({url})"));
+        request.uploads = vec![models::pdf::PdfUpload { url: url.into(), data: png.into() }];
+        let pictures = crate::pictures::uploaded(&request.uploads);
+        let by_url = HashMap::from([(url.to_owned(), 0)]);
+        assert!(markup::document(&request, &by_url, &HashSet::new()).source.contains("image(\"/pictures/0\""));
+        let pdf = render(&request, pictures).expect("renders");
         assert!(pdf.starts_with(b"%PDF"));
     }
 

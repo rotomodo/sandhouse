@@ -55,21 +55,14 @@ pub fn picture_urls(body: &str) -> Vec<String> {
 pub fn document(request: &PdfRequest, pictures: &HashMap<String, usize>, off: &HashSet<usize>) -> Document {
     let mut out = String::from(PREAMBLE);
     out.push_str(&format!("#set document(title: {})\n", string(&request.title)));
-    out.push_str(&format!(
-        "#block(below: 0.5em, text(size: 1.9em, weight: \"bold\", {}))\n",
-        string(&request.title)
-    ));
+    out.push_str(&format!("#block(below: 0.5em, text(size: 1.9em, weight: \"bold\", {}))\n", string(&request.title)));
     if !request.byline.is_empty() {
         out.push_str(&format!("#text(size: 0.9em, fill: luma(110), {})\n", string(&request.byline)));
     }
     out.push_str("#v(1.4em)\n\n");
 
-    let set = request
-        .equations
-        .iter()
-        .flat_map(|set| &set.boxes)
-        .map(|set| ((set.display, set.tex.as_str()), set))
-        .collect();
+    let set =
+        request.equations.iter().flat_map(|set| &set.boxes).map(|set| ((set.display, set.tex.as_str()), set)).collect();
     let mut writer = Writer {
         out,
         request,
@@ -83,13 +76,16 @@ pub fn document(request: &PdfRequest, pictures: &HashMap<String, usize>, off: &H
         picture: None,
         links: Vec::new(),
         cell: None,
+        lists: 0,
+        task_lists: HashSet::new(),
     };
     // An embed of another thing (`![…](item:…)`) prints as a link to it, as
     // the screen shows one that isn't on a line of its own. (Images don't
     // nest, so the next picture end is its end.)
     let mut in_embed = false;
+    let mut events = Vec::new();
     for event in Parser::new_ext(&request.body, wiki::MARKDOWN) {
-        let event = match event {
+        events.push(match event {
             Event::Start(Tag::Image { link_type, dest_url, title, id }) if ItemRef::parse(&dest_url).is_some() => {
                 in_embed = true;
                 Event::Start(Tag::Link { link_type, dest_url, title, id })
@@ -99,7 +95,10 @@ pub fn document(request: &PdfRequest, pictures: &HashMap<String, usize>, off: &H
                 Event::End(TagEnd::Link)
             }
             event => event,
-        };
+        });
+    }
+    writer.task_lists = task_lists(&events);
+    for event in events {
         writer.event(event);
     }
     writer.flush();
@@ -108,9 +107,10 @@ pub fn document(request: &PdfRequest, pictures: &HashMap<String, usize>, off: &H
 
 /// How every page looks: A4, Libertinus for the text, New Computer Modern
 /// for equations (Typst's default), DejaVu Sans Mono for code, all bundled
-/// with Typst (`typst-assets`). `check` draws a task's or a table's box.
+/// with Typst (`typst-assets`), and Noto Emoji for emoji (`render::FONTS`).
+/// `check` draws a task's or a table's box.
 const PREAMBLE: &str = r##"#set page(paper: "a4", margin: (x: 20mm, y: 22mm), numbering: "1 / 1")
-#set text(font: ("Libertinus Serif", "DejaVu Sans Mono"), size: 11pt, lang: "en")
+#set text(font: ("Libertinus Serif", "DejaVu Sans Mono", "Noto Emoji"), size: 11pt, lang: "en")
 #set par(leading: 0.65em, spacing: 1.1em)
 #show heading: set text(weight: "semibold")
 #show heading: set block(above: 1.5em, below: 0.8em)
@@ -162,6 +162,9 @@ struct Writer<'a> {
     /// Inside a table cell: where it starts in `out`, its text, and
     /// whether it's only text (so `[ ]` and `[x]` make a box).
     cell: Option<(usize, String, bool)>,
+    /// Lists started so far, and which (by that count) are all tasks.
+    lists: usize,
+    task_lists: HashSet<usize>,
 }
 
 impl Writer<'_> {
@@ -230,8 +233,15 @@ impl Writer<'_> {
                 };
                 self.code = Some((lang, String::new()));
             }
-            Tag::List(Some(start)) => self.write(&format!("#enum(start: {start}, ")),
-            Tag::List(None) => self.write("#list("),
+            Tag::List(kind) => {
+                // A list of tasks shows just their boxes, as on screen.
+                let tasks = if self.task_lists.contains(&self.lists) { "marker: [], body-indent: 0pt, " } else { "" };
+                self.lists += 1;
+                match kind {
+                    Some(start) => self.write(&format!("#enum(start: {start}, {tasks}")),
+                    None => self.write(&format!("#list({tasks}")),
+                }
+            }
             Tag::Item => self.write("["),
             Tag::Table(alignments) => {
                 let align: Vec<&str> = alignments
@@ -259,11 +269,13 @@ impl Writer<'_> {
                     // Gone or no longer visible: greyed, as on screen.
                     None => self.write("#text(fill: luma(120))["),
                 }
-                let fallback = found.and_then(|link| link.target.clone()).map_or(NOT_VISIBLE.to_owned(), |(title, _)| title);
+                let fallback =
+                    found.and_then(|link| link.target.clone()).map_or(NOT_VISIBLE.to_owned(), |(title, _)| title);
                 self.links.push((true, Some((self.out.len(), fallback))));
             }
             Tag::Link { link_type, dest_url, .. } => {
-                let href = if link_type == LinkType::Email { format!("mailto:{dest_url}") } else { self.href(&dest_url) };
+                let href =
+                    if link_type == LinkType::Email { format!("mailto:{dest_url}") } else { self.href(&dest_url) };
                 let linked = !href.is_empty();
                 if linked {
                     self.write(&format!("#link({})[", string(&href)));
@@ -374,7 +386,8 @@ impl Writer<'_> {
             }
             // Not fetched (or not from `https://`), or Typst couldn't read it.
             _ => {
-                let label = if alt.trim().is_empty() { "[Picture]".to_owned() } else { format!("[Picture: {}]", alt.trim()) };
+                let label =
+                    if alt.trim().is_empty() { "[Picture]".to_owned() } else { format!("[Picture: {}]", alt.trim()) };
                 let label = format!("text(fill: luma(110), style: \"italic\", {})", string(&label));
                 if scheme(&url).as_deref() == Some("https") {
                     self.write(&format!("#link({}, {label});", string(&url)));
@@ -415,11 +428,7 @@ impl Writer<'_> {
     fn place(&mut self, set: &EquationBox) {
         let em = |points: f64| format!("{:.4}em", points / TEXT_SIZE);
         let image = |width: String| {
-            format!(
-                "image(\"/equations.pdf\", page: {}, width: {width}, alt: {})",
-                set.page.max(1),
-                string(&set.tex)
-            )
+            format!("image(\"/equations.pdf\", page: {}, width: {width}, alt: {})", set.page.max(1), string(&set.tex))
         };
         if set.display {
             let width = if set.width > TEXT_WIDTH { "100%".to_owned() } else { em(set.width) };
@@ -440,6 +449,42 @@ impl Writer<'_> {
             None => String::new(),
         }
     }
+}
+
+/// The lists (by the order they start in) whose every item is a task.
+fn task_lists(events: &[Event<'_>]) -> HashSet<usize> {
+    let mut found = HashSet::new();
+    // For each list we're in: its number, its items, and its tasks.
+    let mut open: Vec<(usize, usize, usize)> = Vec::new();
+    let mut lists = 0;
+    for event in events {
+        match event {
+            Event::Start(Tag::List(_)) => {
+                open.push((lists, 0, 0));
+                lists += 1;
+            }
+            Event::Start(Tag::Item) => {
+                if let Some(list) = open.last_mut() {
+                    list.1 += 1;
+                }
+            }
+            Event::TaskListMarker(_) => {
+                if let Some(list) = open.last_mut() {
+                    list.2 += 1;
+                }
+            }
+            Event::End(TagEnd::List(_)) => {
+                if let Some((list, items, tasks)) = open.pop()
+                    && items > 0
+                    && items == tasks
+                {
+                    found.insert(list);
+                }
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 /// A table cell that's just `[ ]` or `[x]`: whether it's ticked
@@ -495,6 +540,7 @@ mod tests {
             site: "https://sandhouse.app".into(),
             item_links: Vec::new(),
             equations: None,
+            uploads: Vec::new(),
         }
     }
 
@@ -512,10 +558,14 @@ mod tests {
 
     #[test]
     fn links_to_other_things_show_their_title_or_that_theyre_gone() {
-        let (plan, gone) = ("item:page/0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f", "item:diagram/1b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f");
+        let (plan, gone) =
+            ("item:page/0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f", "item:diagram/1b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f");
         let mut req = request(&format!("[]({plan}) and [the plan]({plan}) and []({gone}) and [](item:page/nope)"));
         req.item_links = vec![
-            PdfItemLink { href: plan.into(), target: Some(("Launch \"plan\"".into(), "https://sandhouse.app/boards/1/pages/2".into())) },
+            PdfItemLink {
+                href: plan.into(),
+                target: Some(("Launch \"plan\"".into(), "https://sandhouse.app/boards/1/pages/2".into())),
+            },
             PdfItemLink { href: gone.into(), target: None },
         ];
         let out = typst(&req);
@@ -572,6 +622,13 @@ mod tests {
     }
 
     #[test]
+    fn lists_of_tasks_show_just_their_boxes() {
+        let out = typst(&request("- [ ] one\n- [x] two\n\nThen:\n\n- [ ] task\n- plain\n  - [x] nested"));
+        assert_eq!(out.matches("#list(marker: [], body-indent: 0pt, ").count(), 2, "{out}");
+        assert!(out.contains("#list([#check(false);"), "{out}");
+    }
+
+    #[test]
     fn tables_and_their_checkboxes() {
         let out = typst(&request("| Done | Task |\n|:---:|---|\n| [x] | Ship |\n| [ ] | *Test* |"));
         assert!(out.contains("#table(columns: 2, align: (center, left,), table.header("), "{out}");
@@ -615,13 +672,20 @@ mod tests {
         let out = &doc.source;
         // Both `$a$`s, from the one page; `$b$` isn't there, so it's Typst's.
         assert_eq!(
-            out.matches(r#"#box(baseline: 0.2000em, image("/equations.pdf", page: 1, width: 0.5000em, alt: "a"));"#).count(),
+            out.matches(r#"#box(baseline: 0.2000em, image("/equations.pdf", page: 1, width: 0.5000em, alt: "a"));"#)
+                .count(),
             2,
             "{out}"
         );
         assert!(out.contains("$b$"), "{out}");
-        assert!(out.contains(r#"#align(center, image("/equations.pdf", page: 2, width: 2.7273em, alt: "\\argmin_x"));"#), "{out}");
-        assert!(out.contains(r#"#align(center, image("/equations.pdf", page: 3, width: 100%, alt: "wide"));"#), "{out}");
+        assert!(
+            out.contains(r#"#align(center, image("/equations.pdf", page: 2, width: 2.7273em, alt: "\\argmin_x"));"#),
+            "{out}"
+        );
+        assert!(
+            out.contains(r#"#align(center, image("/equations.pdf", page: 3, width: 100%, alt: "wide"));"#),
+            "{out}"
+        );
         assert_eq!(doc.placed, HashMap::from([(0, 1), (1, 1), (3, 2), (4, 3)]));
         // One turned off shows its LaTeX, as before.
         let doc = document(&req, &HashMap::new(), &HashSet::from([1]));

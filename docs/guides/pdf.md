@@ -36,8 +36,13 @@ browser ──GET /api/boards/{b}/pages/{p}/pdf──▶ app (backend::routes::p
   passed in from `src/main.rs`).
 - **The request**: `models::pdf::PdfRequest`: title, byline, Markdown,
   the wiki's link table, the page's links to other things (looked up as
-  on screen; see [Links between things](links.md)), the site's address.
-  The app decides all of that; the service only lays it out.
+  on screen; see [Links between things](links.md)), the site's address,
+  and the pictures uploaded to the board that the page shows
+  (`/api/card-images/…`, `uploads`): the service can't fetch those, so
+  the app reads them, for whoever's exporting as they'd see them on
+  screen (`db::study::card_image`), up to `MAX_UPLOADS` and
+  `MAX_UPLOADS_BYTES`. The app decides all of that; the service only lays
+  it out.
 - **The service**: `crates/pdf` (`ant-pdf`), its own binary and container
   so Typst (some 40 MB with its fonts) stays out of the app.
   - `markup`: Markdown to Typst, with the parser and options the pages use
@@ -45,7 +50,8 @@ browser ──GET /api/boards/{b}/pages/{p}/pdf──▶ app (backend::routes::p
   - `math`: LaTeX to Typst math, built from `pulldown-latex`'s events
     (after `models::math::prepare`, which the pages use too: the commands
     `pulldown-latex` lacks, like `\argmin`, rewritten into ones it has).
-  - `pictures`: fetches `![](https://…)` pictures.
+  - `pictures`: fetches `![](https://…)` pictures, and checks the
+    uploaded ones the app sent (`uploaded`) the same way.
   - `render`: compiles with Typst and writes the PDF.
 
 ## Equations
@@ -146,9 +152,12 @@ curl -X POST -H 'content-type: application/json' -o page.pdf \
   which a PDF shows as their code.
 - **How PDFs look**: `PREAMBLE` in `markup.rs` (page size, fonts, heading
   sizes, code blocks, tables). Fonts must be in `typst-assets`, or bundled
-  and added to `render::FONTS`. Changing the text size or the margins:
+  in `crates/pdf/fonts/` (with their licence) and added to `render::FONTS`,
+  as Noto Emoji is: `typst-assets` has no emoji. Changing the text size or the margins:
   change `TEXT_SIZE` and `TEXT_WIDTH` beside it, and the `11pt` of
   `backend::equations::PREAMBLE`, so equations LaTeX set still match.
 - **Tests**: `cargo test -p ant-pdf` converts and compiles a page with
   everything in it, and checks equations, links, pictures and addresses.
+  After a change to what the editor can write (`ui::components::editor::commands`),
+  add it to that page (`a_page_with_everything_compiles`).
   Look at a real one with the `curl` above and any PDF viewer.

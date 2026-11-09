@@ -8,6 +8,9 @@
 //! too), and no proxy is used. What comes back must be a PNG, JPEG, GIF or
 //! WebP of a sensible size, checked before Typst decodes it. A picture
 //! that fails any of this shows as its alt text instead.
+//!
+//! Pictures uploaded to the board (`/api/card-images/…`) aren't fetched:
+//! the app sends them with the page (`uploaded`).
 
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -15,7 +18,9 @@ use std::{
     time::Duration,
 };
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::{StreamExt, stream};
+use models::pdf::{MAX_UPLOADS, MAX_UPLOADS_BYTES, PdfUpload};
 use reqwest::{
     Client,
     dns::{Addrs, Name, Resolve, Resolving},
@@ -38,11 +43,7 @@ pub struct Fetcher(Client);
 impl Fetcher {
     pub fn new() -> reqwest::Result<Self> {
         let redirects = redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 3 || !public_url(attempt.url()) {
-                attempt.stop()
-            } else {
-                attempt.follow()
-            }
+            if attempt.previous().len() >= 3 || !public_url(attempt.url()) { attempt.stop() } else { attempt.follow() }
         });
         let client = Client::builder()
             .dns_resolver(Arc::new(PublicOnly))
@@ -104,6 +105,30 @@ impl Fetcher {
         usable(&body)?;
         Ok(body)
     }
+}
+
+/// The pictures uploaded to the board that the app sent
+/// (`PdfRequest::uploads`), by address, checked as fetched ones are: the
+/// app redrew them on upload, but the service takes nothing on trust.
+pub fn uploaded(uploads: &[PdfUpload]) -> Vec<(String, Bytes)> {
+    let mut total = 0;
+    let mut out: Vec<(String, Bytes)> = Vec::new();
+    for upload in uploads.iter().take(MAX_UPLOADS) {
+        if models::study::card_image_id(&upload.url).is_none() || out.iter().any(|(url, _)| *url == upload.url) {
+            continue;
+        }
+        let Ok(data) = STANDARD.decode(&upload.data) else { continue };
+        if let Err(err) = usable(&data) {
+            tracing::debug!(url = %upload.url, %err, "uploaded picture left out");
+            continue;
+        }
+        total += data.len();
+        if total > MAX_UPLOADS_BYTES {
+            break;
+        }
+        out.push((upload.url.clone(), Bytes::new(data)));
+    }
+    out
 }
 
 /// A PNG, JPEG, GIF or WebP Typst can lay out, not too many pixels.
@@ -233,6 +258,25 @@ mod tests {
         ] {
             assert!(!public_ip(ip.parse().unwrap()), "{ip}");
         }
+    }
+
+    #[test]
+    fn uploaded_pictures_are_checked_too() {
+        // A 2 × 2 PNG.
+        let png =
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8AARAxg8j8AG/ID/fPnS7EAAAAASUVORK5CYII=";
+        let id = "/api/card-images/0b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f";
+        let upload = |url: &str, data: &str| PdfUpload { url: url.into(), data: data.into() };
+        let kept = uploaded(&[
+            upload(id, png),
+            // Again, not a picture, not base64, and not an uploaded one's address.
+            upload(id, png),
+            upload("/api/card-images/1b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f", &STANDARD.encode(b"<svg/>")),
+            upload("/api/card-images/2b9c2f4e-6a51-4c1e-9f0e-3d2b1a0c9e8f", "%%%"),
+            upload("https://example.com/cat.png", png),
+        ]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].0, id);
     }
 
     #[test]

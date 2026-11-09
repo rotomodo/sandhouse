@@ -29,6 +29,26 @@ pub struct PdfRequest {
     /// sets it itself (`ant_pdf::math`).
     #[serde(default)]
     pub equations: Option<SetEquations>,
+    /// The pictures uploaded to the board that the page shows
+    /// (`/api/card-images/…`), which only the app can read: each address
+    /// as the Markdown has it, and the picture. One not here shows as its
+    /// name.
+    #[serde(default)]
+    pub uploads: Vec<PdfUpload>,
+}
+
+/// Most a page's uploaded pictures may come to (before base64), and how
+/// many are sent.
+pub const MAX_UPLOADS_BYTES: usize = 20 * 1024 * 1024;
+pub const MAX_UPLOADS: usize = 40;
+
+/// One picture in `PdfRequest::uploads`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PdfUpload {
+    /// `/api/card-images/<id>`.
+    pub url: String,
+    /// The picture, as standard base64.
+    pub data: String,
 }
 
 /// Most a page's set equations may come to (the PDF, before base64).
