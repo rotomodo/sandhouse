@@ -8,7 +8,8 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{Ed, GRID, Pt, focus_canvas, snap};
-use models::diagram::{DiagramDoc, Edge, Flow, MAX_TEXT, Shape, ShapeKind, arrange};
+use crate::stored;
+use models::diagram::{DiagramDoc, Edge, End, Flow, Head, LineWidth, MAX_TEXT, Routing, Shape, ShapeKind, arrange};
 
 /// How many steps Undo goes back.
 const UNDO_DEPTH: usize = 100;
@@ -24,7 +25,84 @@ pub(super) enum Line {
     Bottom,
 }
 
+/// Where this device keeps the last arrow style.
+const ARROW_STYLE_KEY: &str = "sandhouse.diagram-arrow";
+
+/// How an arrow looks, apart from its color and label: the last one
+/// restyled sets it for the arrows drawn after, kept on this device.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ArrowStyle {
+    start_head: Head,
+    end_head: Head,
+    routing: Routing,
+    width: LineWidth,
+    dashed: bool,
+}
+
+impl ArrowStyle {
+    fn of(edge: &Edge) -> ArrowStyle {
+        ArrowStyle {
+            start_head: edge.start_head,
+            end_head: edge.end_head,
+            routing: edge.routing,
+            width: edge.width,
+            dashed: edge.dashed,
+        }
+    }
+
+    fn apply(self, edge: &mut Edge) {
+        (edge.start_head, edge.end_head, edge.routing, edge.width, edge.dashed) =
+            (self.start_head, self.end_head, self.routing, self.width, self.dashed);
+    }
+
+    /// As kept: `start end routing width dashed`, slugs and `0` or `1`.
+    fn to_text(self) -> String {
+        let dashed = if self.dashed { "1" } else { "0" };
+        format!(
+            "{} {} {} {} {dashed}",
+            self.start_head.slug(),
+            self.end_head.slug(),
+            self.routing.slug(),
+            self.width.slug()
+        )
+    }
+
+    fn parse(text: &str) -> Option<ArrowStyle> {
+        let mut parts = text.split(' ');
+        let style = ArrowStyle {
+            start_head: Head::from_slug(parts.next()?)?,
+            end_head: Head::from_slug(parts.next()?)?,
+            routing: Routing::from_slug(parts.next()?)?,
+            width: LineWidth::from_slug(parts.next()?)?,
+            dashed: parts.next()? == "1",
+        };
+        parts.next().is_none().then_some(style)
+    }
+}
+
 impl Ed {
+    /// Picks up the arrow style kept from a visit before.
+    pub(super) fn load_arrow_style(self) {
+        let mut style = self.arrow_style;
+        spawn(async move {
+            if let Some(kept) = stored::load(ARROW_STYLE_KEY).await.as_deref().and_then(ArrowStyle::parse) {
+                style.set(Some(kept));
+            }
+        });
+    }
+
+    /// A new arrow from `from` to `to`, styled like the last one restyled;
+    /// `loose`, with no style kept, straight (it has no shape to go round).
+    pub(super) fn new_edge(self, from: End, to: End, loose: bool) -> Edge {
+        let mut edge = Edge::new(from, to);
+        match *self.arrow_style.peek() {
+            Some(style) => style.apply(&mut edge),
+            None if loose => edge.routing = Routing::Straight,
+            None => {}
+        }
+        edge
+    }
+
     /// Makes a change that Undo can take back.
     pub(super) fn change(self, apply: impl FnOnce(&mut DiagramDoc)) {
         if !self.can_edit {
@@ -282,14 +360,25 @@ impl Ed {
     /// Applies a style change to every selected shape and arrow.
     pub(super) fn restyle(self, shapes: impl Fn(&mut Shape), edges: impl Fn(&mut Edge)) {
         let ids: HashSet<Uuid> = self.selected.peek().iter().copied().collect();
+        let mut restyled = None;
         self.change(|doc| {
             for shape in doc.shapes.iter_mut().filter(|shape| ids.contains(&shape.id)) {
                 shapes(shape);
             }
             for edge in doc.edges.iter_mut().filter(|edge| ids.contains(&edge.id)) {
+                let before = ArrowStyle::of(edge);
                 edges(edge);
+                let after = ArrowStyle::of(edge);
+                if after != before && restyled.is_none() {
+                    restyled = Some(after);
+                }
             }
         });
+        if let Some(style) = restyled.filter(|_| self.can_edit) {
+            let mut kept = self.arrow_style;
+            kept.set(Some(style));
+            stored::save(ARROW_STYLE_KEY, Some(&style.to_text()));
+        }
     }
 
     /// Moves the selected shapes to the top of the pile, or the bottom.

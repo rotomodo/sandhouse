@@ -376,6 +376,9 @@ pub const POINTER: &[&str] = &["M5 3.5 15 9l-4.25 1.25L8.5 15Z", "M10.75 10.25 1
 /// A line with an arrowhead: drawing arrows.
 pub const ARROW_LINE: &[&str] = &["M4 16 15.5 4.5", "M9.5 4.5h6v6"];
 
+/// Two arrows, up and down: swap the ends of something.
+pub const SWAP: &[&str] = &["M7 16.5v-13", "M4 6.5l3-3 3 3", "M13 3.5v13", "M10 13.5l3 3 3-3"];
+
 /// Two squares, the front one solid-edged: bring to front.
 pub const TO_FRONT: &[&str] = &["M3.5 3.5h7v7h-7Z", "M9.5 13v3.5h7v-7H13"];
 

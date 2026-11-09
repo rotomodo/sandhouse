@@ -245,6 +245,27 @@ pub const CARD_IMAGE_PATH: &str = "/api/card-images/";
 pub fn card_image_url(id: Uuid) -> String {
     format!("{CARD_IMAGE_PATH}{id}")
 }
+
+/// The picture a `/api/card-images/<id>` address is, written exactly so.
+pub fn card_image_id(url: &str) -> Option<Uuid> {
+    url.strip_prefix(CARD_IMAGE_PATH).filter(|id| id.len() == 36).and_then(|id| Uuid::parse_str(id).ok())
+}
+
+/// The uploaded pictures Markdown shows (`![](/api/card-images/<id>)`),
+/// each once, in order.
+pub fn card_images_in(markdown: &str) -> Vec<Uuid> {
+    use pulldown_cmark::{Event, Parser, Tag};
+    let mut ids: Vec<Uuid> = Vec::new();
+    for event in Parser::new_ext(markdown, crate::wiki::MARKDOWN) {
+        if let Event::Start(Tag::Image { dest_url, .. }) = event
+            && let Some(id) = card_image_id(&dest_url)
+            && !ids.contains(&id)
+        {
+            ids.push(id);
+        }
+    }
+    ids
+}
 /// Cards one paste can add.
 pub const MAX_BULK: usize = 200;
 /// Questions in a quiz made from the cards (a quick one, or one saved), unless
@@ -301,17 +322,16 @@ pub fn parse_bulk(text: &str) -> Result<Vec<(String, String)>, String> {
             .min_by_key(|(at, _)| *at)
             .map(|(at, len)| (line[..at].trim(), line[at + len..].trim()));
         match split {
-            Some((front, back)) if validate_card(front, back).is_ok() => cards.push((front.to_owned(), back.to_owned())),
+            Some((front, back)) if validate_card(front, back).is_ok() => {
+                cards.push((front.to_owned(), back.to_owned()))
+            }
             _ => bad.push(n + 1),
         }
     }
     if !bad.is_empty() {
         let lines: Vec<String> = bad.iter().take(5).map(usize::to_string).collect();
         let more = if bad.len() > 5 { "…" } else { "" };
-        return Err(format!(
-            "line {}{more} needs a front and a back, split by a tab or \" - \"",
-            lines.join(", ")
-        ));
+        return Err(format!("line {}{more} needs a front and a back, split by a tab or \" - \"", lines.join(", ")));
     }
     if cards.is_empty() {
         return Err("paste at least one card".into());
@@ -903,6 +923,21 @@ impl Session {
 mod tests {
     use super::*;
 
+    #[test]
+    fn card_images_are_found_in_markdown() {
+        let a = Uuid::from_u128(1);
+        let b = Uuid::from_u128(2);
+        let md = format!(
+            "![x]({}) ![y]({}) ![again]({}) `![](/api/card-images/{b})` [not a picture]({}) ![](/api/card-images/nope)",
+            card_image_url(a),
+            card_image_url(b),
+            card_image_url(a),
+            card_image_url(b),
+        );
+        assert_eq!(card_images_in(&md), vec![a, b]);
+        assert_eq!(card_image_id(&format!("{}?x", card_image_url(a))), None);
+    }
+
     fn card(n: u128, front: &str, back: &str, box_: Option<i16>) -> Card {
         Card {
             id: Uuid::from_u128(n),
@@ -928,7 +963,8 @@ mod tests {
 
     #[test]
     fn pasted_cards_split_on_the_first_separator() {
-        let cards = parse_bulk("mitosis - cell division\n\nATP\tenergy - the cell's currency\nosmosis: water moving").unwrap();
+        let cards =
+            parse_bulk("mitosis - cell division\n\nATP\tenergy - the cell's currency\nosmosis: water moving").unwrap();
         assert_eq!(
             cards,
             [
@@ -996,7 +1032,8 @@ mod tests {
         assert_eq!((empty.front.as_str(), empty.back_diagram.is_none()), ("q", true));
         assert!(empty.validate().is_err());
         assert!(CardInput::text("x".repeat(MAX_FRONT + 1), "b").validate().is_err());
-        let big = DiagramDoc { shapes: (0..=MAX_CARD_SHAPES).map(|_| drawing.shapes[0].clone()).collect(), edges: vec![] };
+        let big =
+            DiagramDoc { shapes: (0..=MAX_CARD_SHAPES).map(|_| drawing.shapes[0].clone()).collect(), edges: vec![] };
         assert!(CardInput { front_diagram: Some(big), ..CardInput::text("f", "b") }.validate().is_err());
     }
 

@@ -27,7 +27,7 @@ use axum::{
 };
 use models::{
     page::Page,
-    pdf::{MAX_EQUATIONS_PDF, PdfRequest},
+    pdf::{MAX_EQUATIONS_PDF, MAX_UPLOADS_BYTES, PdfRequest},
 };
 use tokio::sync::Semaphore;
 
@@ -54,11 +54,16 @@ fn main() -> anyhow::Result<()> {
         let app = Router::new()
             .route("/pdf", post(pdf))
             .route("/health", get(|| async { "ok" }))
-            // A page's body and title, as JSON, with room to spare; and its
+            // A page's body and title, as JSON, with room to spare; its
             // equations LaTeX set: their PDF in base64, and their LaTeX
-            // again.
+            // again; and its uploaded pictures, in base64.
             .layer(DefaultBodyLimit::max(
-                4 * (Page::MAX_BODY + Page::MAX_TITLE) + 64 * 1024 + MAX_EQUATIONS_PDF / 3 * 4 + 2 * Page::MAX_BODY,
+                4 * (Page::MAX_BODY + Page::MAX_TITLE)
+                    + 64 * 1024
+                    + MAX_EQUATIONS_PDF / 3 * 4
+                    + 2 * Page::MAX_BODY
+                    + MAX_UPLOADS_BYTES / 3 * 4
+                    + 64 * 1024,
             ))
             .with_state(service);
         let listener = tokio::net::TcpListener::bind(&addr).await?;
@@ -76,7 +81,8 @@ async fn pdf(State(service): State<Arc<Service>>, Json(request): Json<PdfRequest
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let started = std::time::Instant::now();
-    let pictures = service.pictures.fetch(markup::picture_urls(&request.body)).await;
+    let mut pictures = service.pictures.fetch(markup::picture_urls(&request.body)).await;
+    pictures.extend(pictures::uploaded(&request.uploads));
     let fetched = started.elapsed();
     let rendered = tokio::task::spawn_blocking(move || render::render(&request, pictures)).await;
     match rendered {

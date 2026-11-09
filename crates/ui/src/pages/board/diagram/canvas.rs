@@ -260,6 +260,17 @@ pub fn text_box(shape: &Shape) -> (f64, f64, f64, f64) {
     }
 }
 
+/// Whether `p` is on the text written under a shape (an icon's, an
+/// actor's), which counts as the shape for clicks.
+pub fn on_text_below(shape: &Shape, p: Pt) -> bool {
+    if !shape.kind.text_below() || shape.text.trim().is_empty() {
+        return false;
+    }
+    let (x, y, w, h) = text_box(shape);
+    let (px, py) = shape.to_local(p);
+    px >= x && px <= x + w && py >= y && py <= y + h
+}
+
 /// The point `distance` back from the end of a line through `route`.
 fn back_from_end(route: &[Pt], distance: f64) -> Pt {
     let mut left = distance;

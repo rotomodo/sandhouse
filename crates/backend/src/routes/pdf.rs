@@ -16,14 +16,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use base64::{Engine, engine::general_purpose::STANDARD};
+use futures_util::{StreamExt, stream};
 use uuid::Uuid;
 
-use models::{
-    item::{self, ItemKind, ItemRef},
-    page::Page,
-    pdf::{PdfItemLink, PdfRequest},
-    wiki,
-};
 use crate::{
     actions::{ActionError, Actor, Need},
     auth::session::BoardUser,
@@ -31,6 +27,12 @@ use crate::{
     error::ApiError,
     pdf::PdfError,
     state::AppState,
+};
+use models::{
+    item::{self, ItemKind, ItemRef},
+    page::Page,
+    pdf::{MAX_UPLOADS, MAX_UPLOADS_BYTES, PdfItemLink, PdfRequest, PdfUpload},
+    study, wiki,
 };
 
 pub fn router() -> Router<AppState> {
@@ -58,7 +60,7 @@ async fn board_page(
         None => format!("Edited {}", day(&page)),
     };
     let items = item_links(&state, &page, false).await?;
-    pdf(&state, &page, byline, wiki_links, items).await
+    pdf(&state, &page, byline, wiki_links, items, Some(user.0.id)).await
 }
 
 async fn public_wiki_page(
@@ -76,7 +78,7 @@ async fn public_wiki_page(
     // As the public page says it: a date, and not who wrote it.
     let byline = format!("Last updated {}", day(&page));
     let items = item_links(&state, &page, true).await?;
-    pdf(&state, &page, byline, Some(links), items).await
+    pdf(&state, &page, byline, Some(links), items, None).await
 }
 
 /// Where the page's links to other things go, as they show on screen to
@@ -95,16 +97,56 @@ async fn item_links(state: &AppState, page: &Page, public: bool) -> Result<Vec<P
         .into_iter()
         .map(|linked| PdfItemLink {
             href: linked.item.href(),
-            target: linked
-                .target
-                .map(|target| {
-                    // Something public on another board: its public page,
-                    // since the reader may not be on that board.
-                    let public = public || target.board_id != page.board_id;
-                    (target.shown_title().to_owned(), state.url(&(state.site.item)(&target, public)))
-                }),
+            target: linked.target.map(|target| {
+                // Something public on another board: its public page,
+                // since the reader may not be on that board.
+                let public = public || target.board_id != page.board_id;
+                (target.shown_title().to_owned(), state.url(&(state.site.item)(&target, public)))
+            }),
         })
         .collect())
+}
+
+/// The pictures uploaded to boards that the page shows, as `viewer` sees
+/// them on screen (`None`: anyone, on a public page), to send along: the
+/// PDF service can't fetch them itself. One that can't be read, or past
+/// the limits, shows as its name.
+async fn uploads(state: &AppState, body: &str, viewer: Option<Uuid>) -> Vec<PdfUpload> {
+    let ids = study::card_images_in(body);
+    let found: Vec<(Uuid, Vec<u8>)> = stream::iter(ids.into_iter().take(MAX_UPLOADS))
+        .map(|id| async move {
+            let key = match db::study::card_image(&state.db, id, viewer).await {
+                Ok(Some((_, key))) => key,
+                Ok(None) => return None,
+                Err(err) => {
+                    tracing::warn!(%id, %err, "couldn't look up a picture for a PDF");
+                    return None;
+                }
+            };
+            match state.files.get(&key).await {
+                Ok(data) => data.map(|data| (id, data)),
+                Err(err) => {
+                    tracing::warn!(%id, %err, "couldn't read a picture for a PDF");
+                    None
+                }
+            }
+        })
+        .buffered(6)
+        .filter_map(|found| async move { found })
+        .collect()
+        .await;
+    let mut total = 0;
+    found
+        .into_iter()
+        .filter(|(_, data)| {
+            let fits = total + data.len() <= MAX_UPLOADS_BYTES;
+            if fits {
+                total += data.len();
+            }
+            fits
+        })
+        .map(|(id, data)| PdfUpload { url: study::card_image_url(id), data: STANDARD.encode(data) })
+        .collect()
 }
 
 async fn pdf(
@@ -113,6 +155,7 @@ async fn pdf(
     byline: String,
     wiki_links: Option<Vec<(String, String)>>,
     item_links: Vec<PdfItemLink>,
+    viewer: Option<Uuid>,
 ) -> Result<Response, ApiError> {
     let title = page.display_title().to_owned();
     // Set by LaTeX where it can; the service sets the rest.
@@ -125,6 +168,7 @@ async fn pdf(
         site: state.url(""),
         item_links,
         equations,
+        uploads: uploads(state, &page.body, viewer).await,
     };
     let pdf = state.pdf.render(&request).await.map_err(|err| match err {
         PdfError::NotSetUp => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "PDF export isn't set up on this server"),
@@ -166,10 +210,17 @@ fn refused(err: ActionError) -> ApiError {
 /// `Content-Disposition` for a download named after the page: plain ASCII
 /// for old clients, the title itself (`filename*`, RFC 6266) for the rest.
 pub(super) fn attachment(title: &str) -> String {
-    let name: String = title
-        .chars()
-        .map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { ' ' } else { c })
-        .collect();
+    let name: String =
+        title
+            .chars()
+            .map(|c| {
+                if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let name: String = name.chars().take(Page::MAX_TITLE).collect();
     let name = if name.is_empty() { "Untitled".to_owned() } else { name };
