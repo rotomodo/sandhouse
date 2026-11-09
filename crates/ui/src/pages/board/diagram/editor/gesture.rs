@@ -15,6 +15,7 @@ use super::{
     guides::{self, Guide},
     snap,
 };
+use crate::pages::board::diagram::canvas::on_text_below;
 use models::diagram::{DiagramDoc, Edge, End, Rect, Routing, Shape, ShapeKind, Side, distance_to_route};
 
 /// The gap between a shape and the one its blue arrow adds.
@@ -308,7 +309,10 @@ impl Ed {
         }
         match doc.shape_at(at) {
             Some(shape) => Hit::Shape(shape.id),
-            None => Hit::Nothing,
+            None => match doc.shapes.iter().rev().find(|shape| on_text_below(shape, at)) {
+                Some(shape) => Hit::Shape(shape.id),
+                None => Hit::Nothing,
+            },
         }
     }
 
