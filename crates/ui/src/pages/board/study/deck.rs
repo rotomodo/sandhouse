@@ -28,7 +28,7 @@ use crate::{
     Route,
     cache::{Key as CacheKey, use_cache, use_cached},
     components::{
-        ConfirmAction, ErrorLine, TrashedBanner, ago,
+        ConfirmAction, ErrorLine, TrashedBanner, ago, fit_to_text,
         icon::{self, Icon},
         item_links::use_deck_links,
         use_mutation,
@@ -39,6 +39,9 @@ use models::{
     board::Permission,
     study::{Card, Deck, MAX_BULK, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, TOP_BOX, parse_bulk},
 };
+
+/// The deck's description box, to fit it to its text.
+const DESCRIPTION_ID: &str = "st-deck-description";
 
 #[component]
 pub fn DeckPage(id: Uuid, deck: Uuid) -> Element {
@@ -141,6 +144,11 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
     };
     let mut save_title = save;
     let mut save_description = save;
+    // The description is as tall as its text.
+    use_effect(move || {
+        let _ = description.read();
+        fit_to_text(DESCRIPTION_ID);
+    });
 
     // Trashing or restoring changes the side panel either way.
     let reload = move |()| {
@@ -244,8 +252,9 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                 }
                 if can_edit || !description().is_empty() {
                     textarea {
+                        id: DESCRIPTION_ID,
                         class: "st-description",
-                        rows: 2,
+                        rows: 1,
                         value: "{description}",
                         placeholder: "What this deck covers",
                         "aria-label": "What it covers",

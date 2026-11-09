@@ -96,6 +96,22 @@ impl Mutation {
     }
 }
 
+/// Fits the textarea whose id is sent to its text, for browsers without
+/// CSS's `field-sizing: content` (give the textarea that too). Its CSS
+/// `max-height`, if any, still caps it.
+const FIT_TO_TEXT: &str = "const el = document.getElementById(await dioxus.recv());
+if (el && !CSS.supports('field-sizing', 'content')) {
+    el.style.height = 'auto';
+    el.style.height = (el.scrollHeight + el.offsetHeight - el.clientHeight) + 'px';
+}";
+
+/// Grows or shrinks the textarea `id` to its text. Call it once it's drawn
+/// and whenever its text changes.
+pub fn fit_to_text(id: &str) {
+    let eval = document::eval(FIT_TO_TEXT);
+    let _ = eval.send(id);
+}
+
 /// An error under a form or beside a button, read out when it shows;
 /// nothing when `error` is `None`. A `span` with `inline`.
 #[component]

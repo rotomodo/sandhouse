@@ -20,21 +20,13 @@ use super::{
 };
 use crate::{
     components::{
-        ErrorLine, Mutation, capitalized,
+        ErrorLine, Mutation, capitalized, fit_to_text,
         icon::{self, Icon},
         take_dropped_files, take_picked_files,
     },
     error_text,
 };
 use models::channel::{ChannelFile, ChannelMessage};
-
-/// Grows the box (its id, sent) with what's in it, for browsers without
-/// CSS's `field-sizing: content`.
-const GROW_INPUT: &str = "const el = document.getElementById(await dioxus.recv());
-if (el && !CSS.supports('field-sizing', 'content')) {
-    el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight + 2, 200) + 'px';
-}";
 
 /// Focuses the element whose id is sent, once it's drawn.
 const FOCUS: &str = "const id = await dioxus.recv();
@@ -98,7 +90,7 @@ pub(super) fn Composer(
 
     use_effect(move || {
         let _ = draft.read();
-        eval_with(GROW_INPUT, input);
+        fit_to_text(input);
     });
     // Sending disables the box, which drops focus; give it back.
     use_effect(move || {

@@ -63,7 +63,9 @@
   font: inherit;
   font-size: 0.9375rem;
   line-height: 1.5;
-  resize: vertical;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
 }
 .st-description:focus { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
 .st-description::placeholder { color: var(--placeholder); }
