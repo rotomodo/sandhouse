@@ -36,9 +36,9 @@ use crate::{
 pub(super) fn BoardSidebar() -> Element {
     let ctx = use_board();
     let route = use_route::<Route>();
-    let (id, name, look) = {
+    let (id, name, look, meetings) = {
         let board = ctx.board.read();
-        (board.id, board.name.clone(), board.look.clone())
+        (board.id, board.name.clone(), board.look.clone(), board.show_meetings)
     };
     let width = use_side_width();
 
@@ -55,8 +55,11 @@ pub(super) fn BoardSidebar() -> Element {
                     SideLink { to: Route::BoardPage { id }, icon: icon::HOME, label: "Overview",
                         active: matches!(route, Route::BoardPage { .. }),
                     }
-                    SideLink { to: Route::MeetingsPage { id }, icon: icon::CALENDAR, label: "Meetings",
-                        active: matches!(route, Route::MeetingsPage { .. }),
+                    // Only once the board's settings turn meetings on.
+                    if meetings {
+                        SideLink { to: Route::MeetingsPage { id }, icon: icon::CALENDAR, label: "Meetings",
+                            active: matches!(route, Route::MeetingsPage { .. }),
+                        }
                     }
                     if ctx.access().sees_settings() {
                         SideLink { to: Route::BoardSettingsPage { id, tab: String::new() }, icon: icon::GEAR, label: "Settings",

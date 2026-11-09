@@ -131,8 +131,8 @@ pub async fn set_mcp_enabled(db: &PgPool, board: Uuid, enabled: bool) -> sqlx::R
     sqlx::query!("UPDATE boards SET mcp_enabled = $2 WHERE id = $1", board, enabled).one(db).await
 }
 
-/// Whether the overview shows the "Coming up" card. False if there's no
-/// such board.
+/// Turns meetings on or off for the board (the side panel's Meetings link
+/// and the overview's "Coming up" card). False if there's no such board.
 pub async fn set_show_meetings(db: &PgPool, board: Uuid, show: bool) -> sqlx::Result<bool> {
     sqlx::query!("UPDATE boards SET show_meetings = $2 WHERE id = $1", board, show).one(db).await
 }

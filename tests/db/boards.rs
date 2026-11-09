@@ -237,7 +237,7 @@ async fn members_with_the_board_open_lately_are_active(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn the_overview_leaves_out_meetings_until_turned_on(pool: PgPool) {
+async fn meetings_are_off_until_turned_on(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     assert!(!page(&pool, maya.id, board).await.show_meetings);

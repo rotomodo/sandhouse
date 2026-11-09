@@ -3,8 +3,8 @@
 //! bar for members, on the card for everyone else), Ask to join for
 //! everyone else, and for the owner and admins, the requests
 //! waiting on them; members also get the next few meetings
-//! (`meetings::ComingUp`, if the board's settings turn it on) and cards for the board's chat and each of its
-//! project spaces, ending with a + to add one (`space_dialog.rs`). A guest
+//! (`meetings::ComingUp`, if the board's settings turn meetings on) and
+//! cards for the board's chat and each of its project spaces, ending with a + to add one (`space_dialog.rs`). A guest
 //! (on a board they started without signing in) also gets
 //! `components::GuestNote`, saying how to keep it.
 

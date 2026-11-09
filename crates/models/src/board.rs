@@ -238,7 +238,8 @@ pub struct BoardSettings {
     pub look: BoardLook,
     pub visibility: Visibility,
     pub join_policy: JoinPolicy,
-    /// Whether the overview shows the "Coming up" card of meetings.
+    /// Whether meetings are on: the side panel's Meetings link and the
+    /// overview's "Coming up" card. Off for new boards.
     pub show_meetings: bool,
     /// Whether MCP clients may work in the board (off until turned on).
     pub mcp_enabled: bool,
@@ -297,8 +298,9 @@ pub struct Board {
     pub membership: Membership,
     /// The viewer's role and what it allows; `None` unless they're on it.
     pub access: Option<Access>,
-    /// Whether the overview shows the next few meetings; off unless the
-    /// owner or an admin turns it on.
+    /// Whether meetings are on: the side panel's Meetings link and the
+    /// overview's next few meetings. Off unless someone who may customize
+    /// the board turns them on.
     #[serde(default)]
     pub show_meetings: bool,
     pub created_at: DateTime<Utc>,
