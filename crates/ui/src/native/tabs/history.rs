@@ -55,7 +55,11 @@ impl Tabs {
         if tabs.is_empty() {
             return None;
         }
-        let tabs: Vec<Tab> = tabs.into_iter().zip(1..).map(|(tab, id)| Tab::new(id, tab.path, tab.title)).collect();
+        // Names saved before tabs could read the page's title were all
+        // Dioxus's default: none, so they show their board's name again.
+        let named = |title: String| if title == super::DEFAULT_TITLE { String::new() } else { title };
+        let tabs: Vec<Tab> =
+            tabs.into_iter().zip(1..).map(|(tab, id)| Tab::new(id, tab.path, named(tab.title))).collect();
         let active = tabs.get(active).unwrap_or(&tabs[0]).id;
         let mut recent: Vec<u64> = tabs.iter().map(|tab| tab.id).collect();
         recent.retain(|&id| id != active);
@@ -391,5 +395,16 @@ mod tests {
         // An index past the end (a hand-edited file) opens the first.
         assert_eq!(Tabs::from_saved(saved, 7).unwrap().open_tab().path, "/a");
         assert!(Tabs::from_saved(Vec::new(), 0).is_none());
+    }
+
+    #[test]
+    fn forgets_names_that_were_only_dioxuss_default_title() {
+        let saved = vec![
+            SavedTab { path: "/a".into(), title: super::super::DEFAULT_TITLE.into() },
+            SavedTab { path: "/b".into(), title: "Roadmap".into() },
+        ];
+        let tabs = Tabs::from_saved(saved, 0).unwrap();
+        let titles: Vec<&str> = tabs.tabs.iter().map(|tab| tab.title.as_str()).collect();
+        assert_eq!(titles, ["", "Roadmap"]);
     }
 }

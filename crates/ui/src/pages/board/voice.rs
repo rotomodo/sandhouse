@@ -108,7 +108,10 @@ fn VoiceView(channel: Channel, me: Option<PublicUser>) -> Element {
         });
     };
 
+    let board_name = ctx.board.read().name.clone();
+
     rsx! {
+        document::Title { "{channel.name} · {board_name} · SandHouse" }
         ChannelHead { channel: channel.clone() }
         div { class: "bw-scroll vc",
             div { class: stage,

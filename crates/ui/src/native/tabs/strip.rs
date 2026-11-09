@@ -483,9 +483,9 @@ fn name_tab(history: &TabbedHistory, title: &str) -> bool {
 
 /// A tab's name from its page's title: the first part, as pages are titled
 /// "Page · Board · SandHouse". None for the app's own title, which pages
-/// without one of their own leave showing.
+/// without one of their own leave showing, and Dioxus's, from before any.
 fn name(title: &str) -> Option<String> {
-    if title == crate::components::TITLE {
+    if title == crate::components::TITLE || title == super::DEFAULT_TITLE {
         return None;
     }
     title.split(" · ").map(str::trim).find(|part| !part.is_empty() && *part != "SandHouse").map(str::to_owned)
@@ -643,6 +643,7 @@ mod tests {
         assert_eq!(name("Discover").as_deref(), Some("Discover"));
         // The app's own title, and nothing at all, aren't names.
         assert_eq!(name(crate::components::TITLE), None);
+        assert_eq!(name(super::super::DEFAULT_TITLE), None);
         assert_eq!(name("SandHouse"), None);
         assert_eq!(name(""), None);
     }
