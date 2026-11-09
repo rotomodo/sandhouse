@@ -9,6 +9,21 @@
   flex-direction: column;
   gap: 16px;
 }
+/* Atop the page while the board's settings have meetings off. */
+.mt-off {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--layer);
+  font-size: 0.875rem;
+  color: var(--text-2);
+}
+.mt-off > .icon { flex: none; color: var(--muted); }
+.mt-off-text { flex: 1; min-width: 0; }
 .mt-days { display: flex; flex-direction: column; gap: 22px; }
 .mt-day-head {
   margin: 0 0 8px;

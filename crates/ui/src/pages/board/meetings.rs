@@ -7,6 +7,9 @@
 //! editors and up, cancel it.
 //!
 //! The overview's "Coming up" card (`ComingUp`) shows the next few.
+//! That card and the side panel's link here only show once the board's
+//! settings turn meetings on (`Board::show_meetings`); until then this
+//! page says they're off (`MeetingsOff`).
 //!
 //! Times are the browser's (`ui::local_time`), so the list loads in the
 //! browser only, not with the server's render.
@@ -90,7 +93,10 @@ pub fn MeetingsPage(id: Uuid) -> Element {
     let now = use_now();
     let dialog = use_signal(|| (0u64, None::<Meeting>));
     let error = use_signal(|| None::<String>);
-    let board_name = ctx.board.read().name.clone();
+    let (board_name, meetings_on) = {
+        let board = ctx.board.read();
+        (board.name.clone(), board.show_meetings)
+    };
     let can_schedule = ctx.can(Permission::Meetings);
 
     let body = match &*loaded.data.read() {
@@ -160,12 +166,34 @@ pub fn MeetingsPage(id: Uuid) -> Element {
         }
         div { class: "bw-scroll",
             div { class: "mt-page",
+                if !meetings_on {
+                    MeetingsOff { id }
+                }
                 ErrorLine { error: error() }
                 {body}
                 p { class: "mt-zone-note", "Times are in your time zone." }
             }
         }
         MeetingDialog { dialog, loaded }
+    }
+}
+
+/// Atop the page while the board's settings have meetings off. The page
+/// still opens (from an invite in the inbox, or a link), but nothing in the
+/// board points here.
+#[component]
+fn MeetingsOff(id: Uuid) -> Element {
+    let ctx = use_board();
+    rsx! {
+        div { class: "mt-off", role: "status",
+            Icon { paths: icon::CALENDAR, size: 16 }
+            span { class: "mt-off-text", "Meetings are off for this board, so they aren't in the side panel or on the overview." }
+            if ctx.can(Permission::Customize) {
+                Link { class: "button button-ghost button-small", to: Route::BoardSettingsPage { id, tab: "general".into() },
+                    "Turn them on"
+                }
+            }
+        }
     }
 }
 

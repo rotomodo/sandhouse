@@ -1,5 +1,5 @@
-//! The General tab: the board's name and description, and what its
-//! overview shows.
+//! The General tab: the board's name and description, and whether it has
+//! meetings.
 
 use dioxus::prelude::*;
 
@@ -11,7 +11,7 @@ use crate::{components::use_mutation, error_text, pages::board::use_board, shell
 pub(super) fn General() -> Element {
     rsx! {
         Profile {}
-        Overview {}
+        Meetings {}
     }
 }
 
@@ -85,30 +85,31 @@ fn Profile() -> Element {
     }
 }
 
-/// What the overview shows
+/// Meetings, off for new boards. On, they get a link in the side panel
+/// and the next few on the overview.
 #[component]
-fn Overview() -> Element {
+fn Meetings() -> Element {
     let ctx = use_board();
     let settings = use_settings();
     let board = ctx.id();
-    let mut show_meetings = use_signal(|| settings.settings.peek().show_meetings);
+    let mut meetings_on = use_signal(|| settings.settings.peek().show_meetings);
     let mut error = use_signal(|| None::<String>);
     let mut saved = use_signal(|| None::<String>);
 
     let toggle_meetings = move |event: FormEvent| {
-        let show = event.checked();
-        show_meetings.set(show);
+        let on = event.checked();
+        meetings_on.set(on);
         error.set(None);
         saved.set(None);
         spawn(async move {
-            match api::boards::set_show_meetings(board, show).await {
+            match api::boards::set_show_meetings(board, on).await {
                 Ok(()) => {
                     let mut shared = ctx.board;
-                    shared.write().show_meetings = show;
-                    saved.set(Some(if show { "Show upcoming meetings." } else { "Upcoming meetings are turned off." }.into()));
+                    shared.write().show_meetings = on;
+                    saved.set(Some(if on { "Meetings are on." } else { "Meetings are off." }.into()));
                 }
                 Err(err) => {
-                    show_meetings.set(!show);
+                    meetings_on.set(!on);
                     error.set(Some(format!("Couldn't change that: {}", error_text(&err))));
                 }
             }
@@ -117,12 +118,12 @@ fn Overview() -> Element {
 
     rsx! {
         section { class: "card settings-section",
-            h2 { "Overview" }
-            p { class: "settings-hint", "What members see first when they open the board." }
+            h2 { "Meetings" }
             label { class: "settings-check",
-                input { r#type: "checkbox", checked: show_meetings(), onchange: toggle_meetings }
+                input { r#type: "checkbox", checked: meetings_on(), onchange: toggle_meetings }
                 span {
-                    strong { "Show upcoming meetings" }
+                    strong { "Turn on meetings" }
+                    " Adds Meetings to the side panel, where members schedule them, and the next few to the overview."
                 }
             }
             Notice { saved, error }

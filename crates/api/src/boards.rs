@@ -408,7 +408,8 @@ pub async fn delete_board(id: Uuid, confirm_name: String) -> Result<(), HttpErro
     Ok(())
 }
 
-/// Whether the overview shows the next few meetings.
+/// Turns meetings on or off for the board: the side panel's Meetings
+/// link and the overview's next few meetings.
 #[post("/api/boards/{id}/show-meetings", user: BoardUser, state: Extension<AppState>)]
 pub async fn set_show_meetings(id: Uuid, show: bool) -> Result<(), HttpError> {
     ensure_can(&state, id, user.0.id, Permission::Customize).await?;

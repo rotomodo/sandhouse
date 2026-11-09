@@ -278,9 +278,13 @@ a space setting and not content. Things to keep true:
 ## Meetings
 
 Not a space: every board has one list of meetings (`board_meetings`,
-`models::meeting`), at `/boards/<id>/meetings` and, if the board's
-settings turn it on (`boards.show_meetings`, off by default), in the
-overview's "Coming up" card (`board/meetings.rs`). Things to keep true:
+`models::meeting`), at `/boards/<id>/meetings` (`board/meetings.rs`).
+Meetings are off for new boards: the board's settings turn them on
+(`boards.show_meetings`), which adds Meetings to the side panel and the
+next few to the overview's "Coming up" card. While they're off, the page
+still opens from a link or an invite in the inbox, and says they're off.
+The dev seed has meetings on the showcase board (Marine Biology 210).
+Things to keep true:
 
 - **Occurrences aren't stored.** A meeting is its first start, a length,
   a repeat (none, weekly, every two weeks) and an optional end.

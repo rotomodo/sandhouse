@@ -4,7 +4,8 @@
 -- channels and their messages, project spaces (a todo board, pages and a
 -- public wiki) and what's in them, with some page history, and meetings.
 -- Last, a showcase board for screenshots (a marine biology study group)
--- with every kind of space filled, which every real account joins.
+-- with every kind of space filled and meetings on, which every real
+-- account joins.
 --
 -- Not a migration: sqlx would record it in _sqlx_migrations, the app's
 -- embedded migrator (which only knows migrations/) would then refuse to
@@ -727,7 +728,9 @@ ON CONFLICT DO NOTHING;
 -- Lounge, and priya's one-off level review a few days out (moved on again
 -- whenever it's passed, so there's always one coming up). Priya's going to
 -- the next playtest; maya to the review, priya maybe. Maya heard of the
--- review in her inbox.
+-- review in her inbox. Seeding them turns meetings on for the board (only
+-- then, so turning them off in Settings sticks across restarts).
+WITH added AS (
 INSERT INTO board_meetings (id, board_id, title, notes, starts_at, duration_minutes, time_zone, repeat, channel_id, created_by, created_at)
 SELECT '5eed0013-0000-4000-8000-000000000001', c.board_id, 'Playtest night',
        'Play the newest build together and note where we get stuck.',
@@ -737,7 +740,10 @@ FROM board_channels c
 WHERE c.board_id = '5eed0006-0000-4000-8000-000000000001' AND c.kind = 'voice' AND c.name = 'Lounge'
 ORDER BY c.created_at
 LIMIT 1
-ON CONFLICT DO NOTHING;
+ON CONFLICT DO NOTHING
+RETURNING board_id
+)
+UPDATE boards SET show_meetings = true WHERE id IN (SELECT board_id FROM added);
 
 INSERT INTO board_meetings (id, board_id, title, notes, starts_at, duration_minutes, time_zone, repeat, created_by, created_at) VALUES
     ('5eed0013-0000-4000-8000-000000000002', '5eed0006-0000-4000-8000-000000000001', 'Level design review',
@@ -815,7 +821,7 @@ ON CONFLICT DO NOTHING;
 -- 5eed0012-…31 on; diagrams 5eed0021-…11 on (their shapes and arrows
 -- 5eed0022-0011-… and 5eed0023-0011-…); the deck 5eed0025-…11 (its slides
 -- 5eed0026-0011-…); work items 5eed0009-…21 on; channels 5eed0007-…08 on,
--- their messages 5eed0008-…11 on.
+-- their messages 5eed0008-…11 on; meetings 5eed0013-…11 on.
 INSERT INTO boards (id, owner_id, name, description, created_at, updated_at) VALUES
     ('5eed0006-0000-4000-8000-000000000004', '5eed0000-0000-4000-8000-000000000003', 'Marine Biology 210: Reef Ecology',
      'Our study group for MARB 210: lecture notes, the reef field guide, flash cards for exam 2 and the group presentation.',
@@ -999,5 +1005,63 @@ INSERT INTO work_items (id, board_id, space_id, number, title, description, stat
 ON CONFLICT DO NOTHING;
 
 UPDATE boards SET work_item_seq = 5 WHERE id = '5eed0006-0000-4000-8000-000000000004' AND work_item_seq < 5;
+
+-- Meetings on the showcase board, so every real account sees some: quiz
+-- night every Thursday at 7pm in the Study room (as planned in #exam-2),
+-- and a one-off practice run of the group presentation a few days out
+-- (moved on again whenever it's passed). Both leave your own answer open.
+-- Seeding them turns meetings on for the board, only then, so turning them
+-- off in Settings sticks across restarts. Ids 5eed0013-…11 and …12.
+WITH added AS (
+INSERT INTO board_meetings (id, board_id, title, notes, starts_at, duration_minutes, time_zone, repeat, channel_id, created_by, created_at)
+SELECT '5eed0013-0000-4000-8000-000000000011', c.board_id, 'Quiz night',
+       'Run the reef species quiz together before exam 2. Bring your flash card questions.',
+       (date_trunc('week', now() AT TIME ZONE 'America/New_York') + interval '3 days 19 hours') AT TIME ZONE 'America/New_York',
+       60, 'America/New_York', 'weekly', c.id, '5eed0000-0000-4000-8000-000000000001', now() - interval '4 days'
+FROM board_channels c
+WHERE c.board_id = '5eed0006-0000-4000-8000-000000000004' AND c.kind = 'voice' AND c.name = 'Study room'
+ORDER BY c.created_at
+LIMIT 1
+ON CONFLICT DO NOTHING
+RETURNING board_id
+)
+UPDATE boards SET show_meetings = true WHERE id IN (SELECT board_id FROM added);
+
+INSERT INTO board_meetings (id, board_id, title, notes, starts_at, duration_minutes, time_zone, repeat, channel_id, created_by, created_at)
+SELECT '5eed0013-0000-4000-8000-000000000012', c.board_id, 'Presentation practice run',
+       'Time it: ten minutes, questions included. Sam walks us through the recovery slide.',
+       (date_trunc('day', now() AT TIME ZONE 'America/New_York') + interval '4 days 17 hours') AT TIME ZONE 'America/New_York',
+       45, 'America/New_York', 'none', c.id, '5eed0000-0000-4000-8000-000000000003', now() - interval '1 day'
+FROM board_channels c
+WHERE c.board_id = '5eed0006-0000-4000-8000-000000000004' AND c.kind = 'voice' AND c.name = 'Study room'
+ORDER BY c.created_at
+LIMIT 1
+ON CONFLICT DO NOTHING;
+UPDATE board_meetings
+SET starts_at = (date_trunc('day', now() AT TIME ZONE 'America/New_York') + interval '4 days 17 hours') AT TIME ZONE 'America/New_York'
+WHERE id = '5eed0013-0000-4000-8000-000000000012' AND starts_at < now();
+
+-- Maya and sam are going to the next quiz night, jonah maybe; priya and
+-- sam to the practice run.
+INSERT INTO meeting_rsvps (meeting_id, occurs_at, user_id, answer)
+SELECT m.id, next.starts, who.user_id, who.answer::meeting_answer
+FROM board_meetings m
+CROSS JOIN LATERAL (
+    SELECT s AS starts FROM meeting_starts(m.starts_at, m.time_zone, m.repeat, m.repeat_until, now(), now() + interval '15 days') s
+    ORDER BY s LIMIT 1
+) next,
+     (VALUES ('5eed0000-0000-4000-8000-000000000001'::uuid, 'going'),
+             ('5eed0000-0000-4000-8000-000000000005'::uuid, 'going'),
+             ('5eed0000-0000-4000-8000-000000000002'::uuid, 'maybe')) AS who (user_id, answer)
+WHERE m.id = '5eed0013-0000-4000-8000-000000000011'
+ON CONFLICT DO NOTHING;
+
+INSERT INTO meeting_rsvps (meeting_id, occurs_at, user_id, answer)
+SELECT m.id, m.starts_at, who.user_id, who.answer::meeting_answer
+FROM board_meetings m,
+     (VALUES ('5eed0000-0000-4000-8000-000000000003'::uuid, 'going'),
+             ('5eed0000-0000-4000-8000-000000000005'::uuid, 'going')) AS who (user_id, answer)
+WHERE m.id = '5eed0013-0000-4000-8000-000000000012'
+ON CONFLICT DO NOTHING;
 
 COMMIT;

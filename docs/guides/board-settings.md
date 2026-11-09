@@ -18,7 +18,7 @@ you (your role's permissions, its name or look).
 
 | Tab        | Module          | Needs                    | Holds |
 |------------|-----------------|--------------------------|-------|
-| General    | `general.rs`    | `Customize`              | name, description; whether the overview shows meetings (`show_meetings`) |
+| General    | `general.rs`    | `Customize`              | name, description; whether meetings are on (`show_meetings`: the side panel's Meetings link and the overview's next few) |
 | Appearance | `appearance.rs` | `Customize`              | picture, tile color, theme, background |
 | Members    | `members.rs`    | `Members` or `Invite`    | the joining role, everyone's role, Remove |
 | Roles      | `roles.rs`      | anyone on the page; `Roles` to change | built-in and custom roles |
