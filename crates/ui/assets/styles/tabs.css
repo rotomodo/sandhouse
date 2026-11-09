@@ -73,7 +73,9 @@ body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(
   border-radius: 3px 0 0 3px;
   background: var(--accent);
 }
-.tab-dragged { opacity: 0.5; }
+.tab-dragged { opacity: 0.6; cursor: grabbing; }
+/* Tabs drag by pointer (ui::native::tabs::strip), not the image in them. */
+.tab img { -webkit-user-drag: none; }
 .tab-arriving { animation: tab-arrive 0.18s ease-out; }
 @keyframes tab-arrive { from { opacity: 0; transform: translateX(10px); } }
 @media (prefers-reduced-motion: reduce) { .tab-arriving { animation: none; } }

@@ -16,10 +16,10 @@
 //!   for keys on the window and size themselves by the window's scroll.
 //! - **The strip** (`strip`): on wide windows the tabs can show names
 //!   too; on narrower ones they're icons only, and on phone-sized windows
-//!   the strip goes (tabs.css). The keys: Ctrl+Tab back to the last tab
-//!   (held, further back, most recent first), Ctrl+1–9, Ctrl+T, Ctrl+W,
-//!   and Ctrl+click or a middle click on a link for a new tab (Cmd for
-//!   Ctrl on the Mac, except Ctrl+Tab).
+//!   the strip goes (tabs.css). Dragging a tab up or down moves it. The
+//!   keys: Ctrl+Tab back to the last tab (held, further back, most recent
+//!   first), Ctrl+1–9, Ctrl+T, Ctrl+W, and Ctrl+click or a middle click on
+//!   a link for a new tab (Cmd for Ctrl on the Mac, except Ctrl+Tab).
 //! - **Named from the page's title.** Dioxus's desktop document only
 //!   names the window, leaving the page's own `document.title` at its
 //!   default ("Dioxus app"), so `TitledDocument` sets both. A page that
