@@ -39,17 +39,17 @@ time:
 
 | Channel | Tag |
 |---|---|
-| Blog posts (the link at the end of each) | `guide` |
-| TikTok bio and captions | `tiktok` |
-| Instagram | `instagram` |
 | X | `x` |
-| LinkedIn | `linkedin` |
+| LinkedIn | `li` |
+| Instagram | `ig` |
+| TikTok | `tt` |
 | Reddit posts and replies | `reddit` |
-| Product Hunt | `producthunt` |
+| Product Hunt | `ph` |
 | Hacker News | `hn` |
+| Blog posts (the link at the end of each) | `guide` |
 | Emails | `email` |
-| The hackathon organiser page | `organiser` |
 
+These are the marketing plan's (`sandhouse-marketing/10-playbook.md`).
 Any page works, and other query parameters can come too:
 `https://sandhouse.app/discover?kind=game&src=reddit`. A link without a tag
 still works; the sign-up just shows up under `(none)`.
