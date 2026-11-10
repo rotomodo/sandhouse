@@ -27,7 +27,7 @@ use crate::{
 };
 
 async fn new_page(pool: &PgPool, board: Uuid, space: Uuid, by: Uuid, title: &str) -> Uuid {
-    pages::create(pool, board, space, None, by, title).await.unwrap().unwrap()
+    pages::create(pool, board, space, None, by, title, "").await.unwrap().unwrap()
 }
 
 fn page(id: Uuid) -> ItemRef {

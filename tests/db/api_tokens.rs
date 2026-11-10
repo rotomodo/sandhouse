@@ -100,9 +100,9 @@ async fn search_finds_pages_and_work_items_out_of_the_trash(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let space = notes(&pool, board).await;
-    let level = pages::create(&pool, board, space, None, maya.id, "Level design").await.unwrap().unwrap();
+    let level = pages::create(&pool, board, space, None, maya.id, "Level design", "").await.unwrap().unwrap();
     pages::save(&pool, board, level, maya.id, "Level design", "Each level has a lever puzzle and 100% secrets.").await.unwrap();
-    let art = pages::create(&pool, board, space, None, maya.id, "Art").await.unwrap().unwrap();
+    let art = pages::create(&pool, board, space, None, maya.id, "Art", "").await.unwrap().unwrap();
     pages::save(&pool, board, art, maya.id, "Art", "Levers glow when pulled.").await.unwrap();
 
     let found = pages::search(&pool, board, ANYONE, "LEVER", 10).await.unwrap();

@@ -7,14 +7,15 @@ use super::super::{
     dnd::{DropArea, drop_page, is_ancestor, start_drag},
     page_actions::{PageActions, RenameField, menu_id},
 };
-use models::{board::Permission, page::PageSummary};
 use crate::{
     Route,
     components::{
+        PageIcon,
         icon::{self, Icon},
-        PageIcon, open_menu,
+        open_menu,
     },
 };
+use models::{board::Permission, page::PageSummary};
 
 /// A page in its space's tree, indented by `depth`; one with pages under it
 /// has its icon turn into the chevron that shows them, as spaces do
@@ -44,7 +45,8 @@ pub(super) fn PageTreeItem(
     let draggable = ctx.can_in(page.space_id, Permission::Edit);
     let (children, holds_open, takes) = {
         let nav = ctx.nav.read();
-        let children: Vec<PageSummary> = nav.pages.iter().filter(|child| child.parent_id == Some(page.id)).cloned().collect();
+        let children: Vec<PageSummary> =
+            nav.pages.iter().filter(|child| child.parent_id == Some(page.id)).cloned().collect();
         // Opened from elsewhere (a link, a new subpage): show the way down
         // to it.
         let holds_open = open_page.is_some_and(|open| open != page.id && is_ancestor(&nav.pages, page.id, open));
@@ -142,12 +144,6 @@ pub(super) fn PageTreeItem(
                         if page.is_template {
                             span { class: "bw-template-mark", title: "Template", "aria-label": "(template)",
                                 Icon { paths: icon::TEMPLATE, size: 12 }
-                            }
-                        }
-                        // Seen by fewer than its space (`PageLimit`).
-                        if let Some(limit) = page.limit {
-                            span { class: "bw-template-mark", title: "{limit.label()}", "aria-label": "({limit.label()})",
-                                Icon { paths: icon::LOCK, size: 12 }
                             }
                         }
                     }

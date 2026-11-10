@@ -26,7 +26,7 @@ typed ends up in one:
 | `boards/<board>/pictures/<id>` | `card_images` |
 | `boards/<board>/channels/<channel>/<id>` | `channel_files` |
 | `chats/<channel>/<id>` | `channel_files`, in a direct chat (on no board) |
-| `boards/<board>/latex/<doc>/files/<uuid>` | `latex_files` (`object_key`, its size in `data_size`) |
+| `boards/<board>/latex/<doc>/files/<uuid>` | `latex_uploads` (`object_key`, its size in `data_size`) |
 | `boards/<board>/latex/<doc>/builds/<uuid>` | `latex_builds` (`pdf_key`) |
 
 Files sent in channels before this layout keep their `channel-files/<id>`
@@ -98,7 +98,7 @@ Each kind keeps its own route, which checks who's asking and then calls
 The LaTeX PDF (`/api/boards/{board}/latex/{doc}/pdf`) is the exception: pdf.js
 fetches it, and a redirect to R2 would need CORS on the bucket, so the app
 reads it (`FileStore::get`) and answers the bytes itself. Compiling and
-MCP's `read_latex_file` read objects the same way.
+MCP's `read_file` (with a LaTeX `path`) read objects the same way.
 
 Only pictures (JPEG, PNG, GIF) are shown in place (`inline`); everything
 else is `attachment` as `application/octet-stream`
@@ -131,7 +131,7 @@ The background job `jobs::stored_files`, every 10 minutes, deletes channel
 files uploaded more than a day ago and never sent (`prune_unsent`), moves
 waiting objects to R2, then clears the queue (`FileStore::clear_gone`):
 each key queued over an hour ago is deleted, from Postgres and R2, unless
-something can still bring it back (`object_in_use`: a LaTeX file or a
+something can still bring it back (`object_in_use`: a LaTeX upload or a
 snapshot points at it), in which case it just leaves the queue; it's
 queued again when that goes. The hour lets a snapshot being written note
 the files it needs. One that fails stays for next time. See

@@ -25,7 +25,7 @@ Nobody types these. In the editor, `/link` ("Link to a page") and
 `/embed` put an `@` where the command was, and what's typed after it
 searches (`api::items::find_link_targets`); choosing one writes the link
 in its place, or the embed in a block of its own. Assistants write them
-by hand (MCP's `create_page` says how; `item_json` gives work items' ids
+by hand (MCP's `create_file` says how; `item_json` gives work items' ids
 for it).
 
 ## Who sees what a link points at
@@ -89,8 +89,8 @@ escaped, so nothing else can write the mark.
 Embeds go one deep: what's inside one (a slide's text) renders its links
 as words (`InEmbed`), so an embed can't loop back on itself. They're
 fetched when the page opens and don't follow later changes to what they
-show yet (decks, diagrams and presentations have a gateway topic,
-`Topic::SpaceDoc`, but embeds don't listen on it). PDFs print an embed as a link.
+show yet (space documents have a gateway topic, `Topic::SpaceDoc`, but
+embeds don't listen on it). PDFs print an embed as a link.
 
 ## Where things are
 
@@ -113,11 +113,12 @@ show yet (decks, diagrams and presentations have a gateway topic,
   presentation's page and presenting (its slides), and the public deck
   and slides pages. Elsewhere (a page's history) links show as their
   words, and `/link` and `/embed` aren't offered.
-- **`item_links`** is rebuilt by triggers on every write to a page's
-  body, a work item's description, or a deck, diagram or presentation
-  (its document's text, `space_docs.plain_text`, by `space_docs_relink`:
-  a deck's title, description and every card's sides; a presentation's
-  slides; a diagram's shapes' links, below), however it's made, and emptied
+- **`item_links`** is rebuilt by triggers on every write to a work
+  item's description or a page, deck, diagram or presentation (its
+  document's text, `space_docs.plain_text`, by `space_docs_relink`: a
+  page's title and body; a deck's title, description and every card's
+  sides; a presentation's slides; a diagram's shapes' links, below),
+  however it's made, and emptied
   when either end is deleted for good. It's what backlinks and the
   warnings above read. Its pattern takes a label without brackets; a
   link typed inside a code block counts too, which only makes a backlink
@@ -138,7 +139,7 @@ show yet (decks, diagrams and presentations have a gateway topic,
 1. Add it to the `items` view (a migration that replaces the view, with
    one more `UNION ALL` branch) and to the pattern in `relink_item`, and a
    `forget_item_links` trigger on its table. If its text can hold links,
-   add a relink trigger like `board_pages_relink`. A kind of space
+   add a relink trigger like `work_items_relink`. A kind of space
    document has the table's triggers already: add its kind to
    `relink_space_doc` and a `space_docs WHERE kind = …` branch to the view.
 2. Add the variant to `ItemKind`, with its slug.

@@ -1,26 +1,23 @@
-//! Text edited together (`models::collab`): pages' bodies, LaTeX documents'
-//! text files and work items' descriptions, each a shared document whose
-//! edits are kept in order after a snapshot (`docs`, `doc_edits`), taken in
-//! from editors (`push`), handed out (`state`, `pull`), and folded into the
-//! snapshot now and then (`fold`).
+//! Work items' descriptions edited together (`models::collab`): each a
+//! shared document whose edits are kept in order after a snapshot (`docs`,
+//! `doc_edits`), taken in from editors (`push`), handed out (`state`,
+//! `pull`), and folded into the snapshot now and then (`fold`). Pages and
+//! LaTeX files used to be here too; they're space documents now
+//! (`db::space_docs`), and work items' bodies will follow
+//! (docs/plans/document-store.md).
 //!
-//! What holds the text (`Owner`: the page, the file, the item) keeps it as
-//! plain text too (`board_pages.body`, ...), which everything else reads.
-//! Each edit that lands writes it in the same transaction. Anything that
-//! writes it some other way (an assistant, restoring a revision, an older
-//! app, an upload) moves the owner's `version` past the one the document
-//! last matched, and the next time anyone opens or pulls it (`open`) the
-//! difference is made into an edit by the server, so it merges with
-//! everyone's typing instead of replacing it. Only the server makes a
-//! document from text (`PageDoc::from_text`), so the text is never put in
-//! twice.
+//! The work item keeps its description as plain text too
+//! (`work_items.description`), which everything else reads. Each edit that
+//! lands writes it in the same transaction. Anything that writes it some
+//! other way (an assistant, an older app) moves the item's `version` past
+//! the one the document last matched, and the next time anyone opens or
+//! pulls it (`open`) the difference is made into an edit by the server, so
+//! it merges with everyone's typing instead of replacing it. Only the
+//! server makes a document from text (`PageDoc::from_text`), so the text is
+//! never put in twice.
 //!
-//! Every write goes through `open`, which locks the owner's row first, so
+//! Every write goes through `open`, which locks the item's row first, so
 //! the edits, the document and the text always move together.
-//!
-//! A new kind of text to edit together is a `doc_kind` value, an `Owner`
-//! variant with its queries (find and lock it, its version, write its
-//! text), and `collab::DocKind` and `DocOf` variants for the wire.
 
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
@@ -36,11 +33,8 @@ const FOLD_BATCH: i64 = 100;
 /// What holds a document's text, with what it's found within.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Owner {
-    /// A page's body, on `board`.
-    Page { board: Uuid, page: Uuid },
-    /// A text file of LaTeX document `doc`.
-    LatexFile { doc: Uuid, file: Uuid },
-    /// A work item's description, on `board`.
+    /// A work item's description, on `board`. (Pages and LaTeX files are
+    /// space documents now: `db::space_docs`.)
     WorkItem { board: Uuid, item: Uuid },
 }
 
@@ -58,32 +52,27 @@ struct Held {
 impl Owner {
     fn id(self) -> Uuid {
         match self {
-            Owner::Page { page, .. } => page,
-            Owner::LatexFile { file, .. } => file,
             Owner::WorkItem { item, .. } => item,
         }
     }
 
     pub fn kind(self) -> Kind {
         match self {
-            Owner::Page { .. } => Kind::Page,
-            Owner::LatexFile { .. } => Kind::LatexFile,
             Owner::WorkItem { .. } => Kind::WorkItem,
         }
     }
 
     fn scope(self) -> Uuid {
         match self {
-            Owner::Page { board, .. } | Owner::WorkItem { board, .. } => board,
-            Owner::LatexFile { doc, .. } => doc,
+            Owner::WorkItem { board, .. } => board,
         }
     }
 
-    fn from_row(kind: Kind, scope: Uuid, id: Uuid) -> Owner {
+    fn from_row(kind: Kind, scope: Uuid, id: Uuid) -> Option<Owner> {
         match kind {
-            Kind::Page => Owner::Page { board: scope, page: id },
-            Kind::LatexFile => Owner::LatexFile { doc: scope, file: id },
-            Kind::WorkItem => Owner::WorkItem { board: scope, item: id },
+            Kind::WorkItem => Some(Owner::WorkItem { board: scope, item: id }),
+            // Gone since 20261208000001_loro_text.sql.
+            Kind::Page | Kind::LatexFile => None,
         }
     }
 
@@ -91,30 +80,6 @@ impl Owner {
     /// to be.
     async fn lock(self, tx: &mut Transaction<'_, Postgres>) -> sqlx::Result<Option<Held>> {
         Ok(match self {
-            Owner::Page { board, page } => sqlx::query!(
-                r#"SELECT p.body, p.version, p.updated_by, p.updated_at,
-                          (p.trashed_at IS NULL AND s.trashed_at IS NULL) AS "live!"
-                   FROM board_pages p JOIN spaces s ON s.id = p.space_id
-                   WHERE p.board_id = $1 AND p.id = $2
-                   FOR UPDATE OF p"#,
-                board,
-                page,
-            )
-            .fetch_optional(&mut **tx)
-            .await?
-            .map(|row| Held { text: row.body, version: row.version, by: row.updated_by, live: row.live, updated_at: row.updated_at }),
-            Owner::LatexFile { doc, file } => sqlx::query!(
-                r#"SELECT f.body AS "body!", f.version, f.updated_by, f.updated_at,
-                          (d.trashed_at IS NULL AND s.trashed_at IS NULL) AS "live!"
-                   FROM latex_files f JOIN latex_docs d ON d.id = f.doc_id JOIN spaces s ON s.id = d.space_id
-                   WHERE f.doc_id = $1 AND f.id = $2 AND f.body IS NOT NULL
-                   FOR UPDATE OF f"#,
-                doc,
-                file,
-            )
-            .fetch_optional(&mut **tx)
-            .await?
-            .map(|row| Held { text: row.body, version: row.version, by: row.updated_by, live: row.live, updated_at: row.updated_at }),
             Owner::WorkItem { board, item } => sqlx::query!(
                 r#"SELECT w.description, w.version, w.updated_at,
                           (w.trashed_at IS NULL AND s.trashed_at IS NULL) AS "live!"
@@ -126,7 +91,13 @@ impl Owner {
             )
             .fetch_optional(&mut **tx)
             .await?
-            .map(|row| Held { text: row.description, version: row.version, by: None, live: row.live, updated_at: row.updated_at }),
+            .map(|row| Held {
+                text: row.description,
+                version: row.version,
+                by: None,
+                live: row.live,
+                updated_at: row.updated_at,
+            }),
         })
     }
 
@@ -134,20 +105,6 @@ impl Owner {
     /// thing where it's said to be.
     async fn version(self, db: &PgPool) -> sqlx::Result<Option<i32>> {
         match self {
-            Owner::Page { board, page } => {
-                sqlx::query_scalar!("SELECT version FROM board_pages WHERE board_id = $1 AND id = $2", board, page)
-                    .fetch_optional(db)
-                    .await
-            }
-            Owner::LatexFile { doc, file } => {
-                sqlx::query_scalar!(
-                    "SELECT version FROM latex_files WHERE doc_id = $1 AND id = $2 AND body IS NOT NULL",
-                    doc,
-                    file
-                )
-                .fetch_optional(db)
-                .await
-            }
             Owner::WorkItem { board, item } => {
                 sqlx::query_scalar!("SELECT version FROM work_items WHERE board_id = $1 AND id = $2", board, item)
                     .fetch_optional(db)
@@ -156,35 +113,10 @@ impl Owner {
         }
     }
 
-    /// Writes its text as the document now reads, by `by`: the new version,
-    /// and when it changed. With what else goes with a write: a page's
-    /// revision, a LaTeX document's last change.
-    async fn write(self, tx: &mut Transaction<'_, Postgres>, text: &str, by: Uuid) -> sqlx::Result<(i32, DateTime<Utc>)> {
+    /// Writes its text as the document now reads: the new version,
+    /// and when it changed.
+    async fn write(self, tx: &mut Transaction<'_, Postgres>, text: &str) -> sqlx::Result<(i32, DateTime<Utc>)> {
         match self {
-            Owner::Page { page, .. } => {
-                let row = sqlx::query!(
-                    "UPDATE board_pages SET body = $2, updated_by = $3 WHERE id = $1 RETURNING version, updated_at",
-                    page,
-                    text,
-                    by,
-                )
-                .fetch_one(&mut **tx)
-                .await?;
-                super::pages::record(tx, page, by, true).await?;
-                Ok((row.version, row.updated_at))
-            }
-            Owner::LatexFile { doc, file } => {
-                let row = sqlx::query!(
-                    "UPDATE latex_files SET body = $2, updated_by = $3 WHERE id = $1 RETURNING version, updated_at",
-                    file,
-                    text,
-                    by,
-                )
-                .fetch_one(&mut **tx)
-                .await?;
-                super::latex::touch(tx, doc, by).await?;
-                Ok((row.version, row.updated_at))
-            }
             Owner::WorkItem { item, .. } => {
                 let row = sqlx::query!(
                     "UPDATE work_items SET description = $2 WHERE id = $1 RETURNING version, updated_at",
@@ -252,9 +184,10 @@ async fn open(tx: &mut Transaction<'_, Postgres>, owner: Owner) -> sqlx::Result<
         return Ok(Some(Open { doc, head: 0, folded: 0, held }));
     };
     let mut doc = PageDoc::from_state(&stored.snapshot).map_err(corrupt)?;
-    let edits = sqlx::query_scalar!("SELECT edit FROM doc_edits WHERE owner = $1 AND seq > $2 ORDER BY seq", id, stored.folded)
-        .fetch_all(&mut **tx)
-        .await?;
+    let edits =
+        sqlx::query_scalar!("SELECT edit FROM doc_edits WHERE owner = $1 AND seq > $2 ORDER BY seq", id, stored.folded)
+            .fetch_all(&mut **tx)
+            .await?;
     for edit in &edits {
         doc.apply(edit).map_err(corrupt)?;
     }
@@ -272,7 +205,13 @@ async fn open(tx: &mut Transaction<'_, Postgres>, owner: Owner) -> sqlx::Result<
     Ok(Some(open))
 }
 
-async fn add_edit(tx: &mut Transaction<'_, Postgres>, owner: Uuid, seq: i64, edit: &[u8], by: Option<Uuid>) -> sqlx::Result<()> {
+async fn add_edit(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: Uuid,
+    seq: i64,
+    edit: &[u8],
+    by: Option<Uuid>,
+) -> sqlx::Result<()> {
     sqlx::query!("INSERT INTO doc_edits (owner, seq, edit, by_user) VALUES ($1, $2, $3, $4)", owner, seq, edit, by)
         .execute(&mut **tx)
         .await?;
@@ -341,9 +280,7 @@ pub async fn push(db: &PgPool, owner: Owner, by: Uuid, edit: &[u8]) -> sqlx::Res
     if !open.held.live {
         return Ok(Push::Gone);
     }
-    // Deletions don't move what it's seen (`PageDoc::seen`): an edit that
-    // only deletes changes just the text.
-    let (seen, was) = (open.doc.seen(), open.doc.text());
+    let seen = open.doc.version();
     if let Err(err) = open.doc.apply(edit) {
         return Ok(Push::Refused(err.to_string()));
     }
@@ -354,13 +291,13 @@ pub async fn push(db: &PgPool, owner: Owner, by: Uuid, edit: &[u8]) -> sqlx::Res
     }
     let text = open.doc.text();
     let mut updated_at = open.held.updated_at;
-    if open.doc.seen() != seen || text != was {
+    if open.doc.version() != seen {
         if let Err(why) = owner.kind().fits(&text) {
             return Ok(Push::Refused(why));
         }
         open.head += 1;
         add_edit(&mut tx, owner.id(), open.head, edit, Some(by)).await?;
-        let (version, at) = owner.write(&mut tx, &text, by).await?;
+        let (version, at) = owner.write(&mut tx, &text).await?;
         updated_at = at;
         sqlx::query!("UPDATE docs SET head = $2, version = $3 WHERE owner = $1", owner.id(), open.head, version)
             .execute(&mut *tx)
@@ -375,7 +312,7 @@ pub async fn push(db: &PgPool, owner: Owner, by: Uuid, edit: &[u8]) -> sqlx::Res
 /// further behind than that get the whole document next time they pull.
 pub async fn fold(db: &PgPool) -> sqlx::Result<usize> {
     let due = sqlx::query!(
-        r#"SELECT owner, kind AS "kind: Kind", scope FROM docs WHERE head - folded > $1 LIMIT $2"#,
+        r#"SELECT owner, kind AS "kind: Kind", scope FROM docs WHERE kind = 'work_item' AND head - folded > $1 LIMIT $2"#,
         FOLD_AFTER,
         FOLD_BATCH,
     )
@@ -384,13 +321,21 @@ pub async fn fold(db: &PgPool) -> sqlx::Result<usize> {
     let mut folded = 0;
     for row in due {
         let mut tx = db.begin().await?;
-        let Some(open) = open(&mut tx, Owner::from_row(row.kind, row.scope, row.owner)).await? else {
+        let Some(owner) = Owner::from_row(row.kind, row.scope, row.owner) else {
+            continue;
+        };
+        let Some(open) = open(&mut tx, owner).await? else {
             continue;
         };
         if open.head > open.folded {
-            sqlx::query!("UPDATE docs SET snapshot = $2, folded = $3 WHERE owner = $1", row.owner, open.doc.state(), open.head)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query!(
+                "UPDATE docs SET snapshot = $2, folded = $3 WHERE owner = $1",
+                row.owner,
+                open.doc.state(),
+                open.head
+            )
+            .execute(&mut *tx)
+            .await?;
             sqlx::query!("DELETE FROM doc_edits WHERE owner = $1 AND seq <= $2", row.owner, open.head)
                 .execute(&mut *tx)
                 .await?;

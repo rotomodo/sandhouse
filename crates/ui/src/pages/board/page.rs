@@ -9,7 +9,7 @@
 //! after each keystroke as small edits that merge with everyone else's
 //! (`page_sync`, `models::collab`), so nobody's typing is lost or saved
 //! over, however many are at it. Others' edits come in as they're made
-//! (the gateway's `Topic::Page`, or every few seconds without it) and show
+//! (the gateway's `Topic::SpaceDoc`, or every few seconds without it) and show
 //! as soon as you're not typing in the block they're in. Edits that haven't
 //! reached the server are kept on the device, and go the next time the page
 //! is open there. The title saves on its own (`rename_page`). Every stretch
@@ -411,11 +411,6 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
     use_context_provider(|| templates);
     // Marked as a template (from the ⋯ menu, here or elsewhere).
     let is_template = ctx.nav.read().pages.iter().find(|p| p.id == page_id).map_or(page.is_template, |p| p.is_template);
-    // Its limit on who sees it (from the ⋯ menu's Visibility), as the side
-    // panel has it: a badge that opens it again.
-    let summary = ctx.nav.read().pages.iter().find(|p| p.id == page_id).cloned();
-    let limit = summary.as_ref().map_or(page.limit, |p| p.limit);
-    let can_limit = summary.as_ref().is_some_and(|summary| super::visibility::can_limit(ctx, summary));
     // Bumped by Enter in the title, to go on to the body.
     let mut to_body = use_signal(|| 0u64);
     let mut busy = use_signal(|| false);
@@ -492,7 +487,7 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
 
     // Others' edits: as the gateway says there are some, or every few
     // seconds without it.
-    let news = use_topic(Topic::Page(page_id));
+    let news = use_topic(Topic::SpaceDoc(page_id));
     use_future(move || async move {
         loop {
             news.changed(CHECK_MS).await;
@@ -768,21 +763,6 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
                             "Template"
                         }
                     }
-                    if let Some(limit) = limit {
-                        button {
-                            class: "wk-template-badge wk-limit-badge",
-                            r#type: "button",
-                            title: "Fewer people see this page than what it's in: change who",
-                            disabled: !can_limit,
-                            onclick: move |_| {
-                                if let Some(summary) = summary.clone() {
-                                    super::visibility::open_page(ctx, summary);
-                                }
-                            },
-                            Icon { paths: icon::LOCK, size: 12 }
-                            "{limit.label()}"
-                        }
-                    }
                     span { class: "wk-byline", "{byline}" }
                     span { class: if failed { "wk-status wk-status-failed" } else { "wk-status" }, role: "status", "{status}" }
                 }
@@ -871,7 +851,6 @@ mod tests {
             title: format!("p{id}"),
             emoji: None,
             is_template: false,
-            limit: None,
             updated_at: Utc::now(),
         }
     }

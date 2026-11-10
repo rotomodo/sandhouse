@@ -34,6 +34,11 @@ use super::Affects;
 pub const FOLD_AFTER: i64 = 200;
 /// How many documents one `fold` does at most.
 const FOLD_BATCH: i64 = 100;
+/// Someone's saves are one version while they come less than this many
+/// minutes apart.
+const VERSION_WINDOW_MINUTES: i32 = 10;
+/// How many versions a document's history keeps.
+const MAX_VERSIONS: i64 = 200;
 
 /// A stored document that doesn't read back, which shouldn't happen.
 fn corrupt(err: impl ToString) -> sqlx::Error {
@@ -133,10 +138,14 @@ pub async fn create(
     space_doc::write(&doc, kind.shape(), value).map_err(corrupt)?;
     let snapshot = doc.export(ExportMode::Snapshot).map_err(corrupt)?;
     let value = space_doc::read(&doc);
+    // Last among what's beside it.
     sqlx::query!(
         "INSERT INTO space_docs (id, board_id, space_id, parent_id, kind, snapshot, title, plain_text, item_ids, size,
-                                 created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)",
+                                 summary, position, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                 (SELECT COALESCE(MAX(position) + 1, 0) FROM space_docs
+                  WHERE space_id = $3 AND parent_id IS NOT DISTINCT FROM $4 AND kind = $5),
+                 $12, $12)",
         id,
         place.board,
         place.space,
@@ -147,7 +156,62 @@ pub async fn create(
         kind.plain_text(&value),
         &kind.item_ids(&value),
         kind.size(&value),
+        kind.summary(&value),
         by,
+    )
+    .execute(&mut **tx)
+    .await?;
+    record_version(tx, id, &space_doc::version(&doc), &kind.title(&value), by, false).await
+}
+
+/// Notes that `by` brought document `id` to `version`: their latest
+/// version if they made it and saved within `VERSION_WINDOW_MINUTES`
+/// (unless it's to be a version `apart`), or else a new one (dropping the
+/// oldest past `MAX_VERSIONS`).
+async fn record_version(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    version: &str,
+    title: &str,
+    by: Uuid,
+    apart: bool,
+) -> sqlx::Result<()> {
+    let extended = !apart
+        && sqlx::query!(
+            "UPDATE space_doc_versions v SET version = $2, title = $3, updated_at = clock_timestamp()
+         WHERE v.id = (SELECT id FROM space_doc_versions WHERE doc_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1)
+           AND v.edited_by = $4 AND v.updated_at > now() - make_interval(mins => $5)",
+            id,
+            version,
+            title,
+            by,
+            VERSION_WINDOW_MINUTES,
+        )
+        .execute(&mut **tx)
+        .await?
+        .rows_affected()
+            == 1;
+    if extended {
+        return Ok(());
+    }
+    // `clock_timestamp`, so a version made in the same transaction as
+    // another (a restore after a save) still comes after it.
+    sqlx::query!(
+        "INSERT INTO space_doc_versions (doc_id, version, title, edited_by, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, clock_timestamp(), clock_timestamp())",
+        id,
+        version,
+        title,
+        by,
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM space_doc_versions WHERE doc_id = $1 AND id NOT IN (
+             SELECT id FROM space_doc_versions WHERE doc_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2
+         )",
+        id,
+        MAX_VERSIONS,
     )
     .execute(&mut **tx)
     .await?;
@@ -157,6 +221,16 @@ pub async fn create(
 /// Saves what `open`'s document gained since it was opened, as one edit by
 /// `by`, with what's kept from it for SQL. Nothing if it gained nothing.
 pub async fn save(tx: &mut Transaction<'_, Postgres>, open: &mut Open, by: Uuid) -> sqlx::Result<()> {
+    save_as(tx, open, by, false).await
+}
+
+/// `save`, as a version of its own if `apart` (`record_version`).
+pub(crate) async fn save_as(
+    tx: &mut Transaction<'_, Postgres>,
+    open: &mut Open,
+    by: Uuid,
+    apart: bool,
+) -> sqlx::Result<()> {
     if open.doc.oplog_vv() == open.opened_at {
         return Ok(());
     }
@@ -174,8 +248,8 @@ pub async fn save(tx: &mut Transaction<'_, Postgres>, open: &mut Open, by: Uuid)
     let value = space_doc::read(&open.doc);
     let kind = open.kind;
     sqlx::query!(
-        "UPDATE space_docs SET head = $2, title = $3, plain_text = $4, item_ids = $5, size = $6, updated_by = $7,
-                               updated_at = now()
+        "UPDATE space_docs SET head = $2, title = $3, plain_text = $4, item_ids = $5, size = $6, summary = $8,
+                               updated_by = $7, updated_at = now()
          WHERE id = $1",
         open.id,
         open.head,
@@ -184,11 +258,12 @@ pub async fn save(tx: &mut Transaction<'_, Postgres>, open: &mut Open, by: Uuid)
         &kind.item_ids(&value),
         kind.size(&value),
         by,
+        kind.summary(&value),
     )
     .execute(&mut **tx)
     .await?;
     open.opened_at = open.doc.oplog_vv();
-    Ok(())
+    record_version(tx, open.id, &space_doc::version(&open.doc), &kind.title(&value), by, apart).await
 }
 
 /// What became of a change.
@@ -264,9 +339,36 @@ pub async fn write_as(
     board: Uuid,
     id: Uuid,
     base: Option<&str>,
+    value: Value,
+    by: Uuid,
+    may_remove: bool,
+) -> sqlx::Result<Saved> {
+    write_with(db, board, id, base, value, by, may_remove, false).await
+}
+
+/// `write_as` from the document as it is now, kept as a version of its own
+/// (`change_apart`): putting an old version back (`at_version`).
+pub async fn write_apart(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    value: Value,
+    by: Uuid,
+    may_remove: bool,
+) -> sqlx::Result<Saved> {
+    write_with(db, board, id, None, value, by, may_remove, true).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn write_with(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    base: Option<&str>,
     mut value: Value,
     by: Uuid,
     may_remove: bool,
+    apart: bool,
 ) -> sqlx::Result<Saved> {
     let mut tx = db.begin().await?;
     let Some(mut open) = open(&mut tx, board, id).await? else {
@@ -291,7 +393,7 @@ pub async fn write_as(
     if !may_remove && removes(&open, &before) {
         return Ok(Saved::Removes);
     }
-    save(&mut tx, &mut open, by).await?;
+    save_as(&mut tx, &mut open, by, apart).await?;
     tx.commit().await?;
     Ok(Saved::Kept { head: open.head, version: space_doc::version(&open.doc), value: space_doc::read(&open.doc) })
 }
@@ -327,6 +429,32 @@ pub async fn change<T>(
     by: Uuid,
     edit: impl FnOnce(&mut Value) -> Result<T, String>,
 ) -> sqlx::Result<Changed<T>> {
+    change_as(db, board, id, kind, by, false, edit).await
+}
+
+/// `change`, kept as a version of its own rather than as part of `by`'s
+/// stretch of editing (putting an old version back, which mustn't hide
+/// what they wrote just before it from the history).
+pub async fn change_apart<T>(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    kind: &dyn Kind,
+    by: Uuid,
+    edit: impl FnOnce(&mut Value) -> Result<T, String>,
+) -> sqlx::Result<Changed<T>> {
+    change_as(db, board, id, kind, by, true, edit).await
+}
+
+async fn change_as<T>(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    kind: &dyn Kind,
+    by: Uuid,
+    apart: bool,
+    edit: impl FnOnce(&mut Value) -> Result<T, String>,
+) -> sqlx::Result<Changed<T>> {
     let mut tx = db.begin().await?;
     let Some(mut open) = open(&mut tx, board, id).await? else {
         return Ok(Changed::Gone);
@@ -334,11 +462,39 @@ pub async fn change<T>(
     if !open.live || open.kind.name() != kind.name() {
         return Ok(Changed::Gone);
     }
+    let changed = change_open_as(&mut tx, &mut open, by, apart, edit).await?;
+    if matches!(changed, Changed::Done(_)) {
+        tx.commit().await?;
+    }
+    Ok(changed)
+}
+
+/// `change`, on a document already `open` in `tx` (the caller has checked
+/// it's live and of its kind), for callers with more to write in the same
+/// transaction. Saved in `tx`, not committed; on anything but `Done` the
+/// caller drops `tx`, as `open`'s document may be half changed.
+pub async fn change_open<T>(
+    tx: &mut Transaction<'_, Postgres>,
+    open: &mut Open,
+    by: Uuid,
+    edit: impl FnOnce(&mut Value) -> Result<T, String>,
+) -> sqlx::Result<Changed<T>> {
+    change_open_as(tx, open, by, false, edit).await
+}
+
+async fn change_open_as<T>(
+    tx: &mut Transaction<'_, Postgres>,
+    open: &mut Open,
+    by: Uuid,
+    apart: bool,
+    edit: impl FnOnce(&mut Value) -> Result<T, String>,
+) -> sqlx::Result<Changed<T>> {
     let mut value = space_doc::read(&open.doc);
     let answer = match edit(&mut value) {
         Ok(answer) => answer,
         Err(why) => return Ok(Changed::Refused(why)),
     };
+    let kind = open.kind;
     let shape = kind.shape();
     space_doc::fill_ids(shape, &mut value);
     let written = kind.parse(value).and_then(|value| {
@@ -348,8 +504,7 @@ pub async fn change<T>(
     if let Err(err) = written {
         return Ok(Changed::Refused(err.0));
     }
-    save(&mut tx, &mut open, by).await?;
-    tx.commit().await?;
+    save_as(tx, open, by, apart).await?;
     Ok(Changed::Done(answer))
 }
 
@@ -367,6 +522,7 @@ pub struct Read {
     /// In the trash since then, itself (not with its space or parent).
     pub trashed_at: Option<DateTime<Utc>>,
     pub created_by: Option<PublicUser>,
+    pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     /// Who changed it last; `None` if they've since deleted their account.
     pub updated_by: Option<PublicUser>,
@@ -378,7 +534,7 @@ pub async fn read(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Rea
     let mut tx = db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
     let Some(row) = sqlx::query!(
-        r#"SELECT d.kind, d.space_id, d.parent_id, d.snapshot, d.folded, d.trashed_at, d.updated_at,
+        r#"SELECT d.kind, d.space_id, d.parent_id, d.snapshot, d.folded, d.trashed_at, d.created_at, d.updated_at,
                   (d.trashed_at IS NULL AND s.trashed_at IS NULL
                    AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL))
                   AS "live!",
@@ -407,6 +563,7 @@ pub async fn read(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Rea
         live: row.live,
         trashed_at: row.trashed_at,
         created_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
+        created_at: row.created_at,
         updated_at: row.updated_at,
         updated_by: PublicUser::maybe(row.e_id, row.e_username, row.e_avatar_url),
     }))
@@ -479,6 +636,8 @@ pub async fn fold(db: &PgPool) -> sqlx::Result<usize> {
 pub struct Listed {
     pub id: Uuid,
     pub space: Uuid,
+    /// What it's in: a quiz's deck, the page a page is under.
+    pub parent: Option<Uuid>,
     pub kind: &'static dyn Kind,
     pub title: String,
     pub updated_at: DateTime<Utc>,
@@ -488,10 +647,10 @@ pub struct Listed {
 /// on `board`, oldest first in each.
 pub async fn listed(db: &PgPool, board: Uuid, spaces: &[Uuid]) -> sqlx::Result<Vec<Listed>> {
     let rows = sqlx::query!(
-        "SELECT d.id, d.space_id, d.kind, d.title, d.updated_at FROM space_docs d
+        "SELECT d.id, d.space_id, d.parent_id, d.kind, d.title, d.updated_at FROM space_docs d
          WHERE d.board_id = $1 AND d.space_id = ANY($2) AND d.trashed_at IS NULL
            AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL)
-         ORDER BY d.space_id, d.created_at, d.id",
+         ORDER BY d.space_id, d.position, d.created_at, d.id",
         board,
         spaces,
     )
@@ -502,6 +661,7 @@ pub async fn listed(db: &PgPool, board: Uuid, spaces: &[Uuid]) -> sqlx::Result<V
             Ok(Listed {
                 id: row.id,
                 space: row.space_id,
+                parent: row.parent_id,
                 kind: kind_named(&row.kind)?,
                 title: row.title,
                 updated_at: row.updated_at,
@@ -510,32 +670,60 @@ pub async fn listed(db: &PgPool, board: Uuid, spaces: &[Uuid]) -> sqlx::Result<V
         .collect()
 }
 
-/// Moves document `id`, of `kind`, to the trash (what belongs to it goes
-/// along). False if there's no such document, or it's there already.
+/// Moves document `id`, of `kind`, to the trash: what belongs to it goes
+/// along (it's out of sight while its parent is in the trash), and the
+/// documents of its kind under it (pages under a page) go in with it, at
+/// the same moment, which is how `restore` knows them. Those already there
+/// keep their own. False if there's no such document, or it's there
+/// already.
 pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, kind: &dyn Kind, by: Uuid) -> sqlx::Result<bool> {
     sqlx::query!(
-        "UPDATE space_docs SET trashed_at = now(), trashed_by = $4
-         WHERE board_id = $1 AND id = $2 AND kind = $3 AND trashed_at IS NULL",
+        "WITH RECURSIVE sub AS (
+             SELECT id FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = $3 AND trashed_at IS NULL
+             UNION
+             SELECT d.id FROM space_docs d JOIN sub ON d.parent_id = sub.id WHERE d.kind = $3 AND d.trashed_at IS NULL
+         )
+         UPDATE space_docs SET trashed_at = now(), trashed_by = $4 WHERE id IN (SELECT id FROM sub)",
         board,
         id,
         kind.name(),
         by,
     )
-    .one(db)
+    .any(db)
     .await
 }
 
-/// Takes document `id`, of `kind`, out of the trash. False if there's no
-/// such document there.
+/// Takes document `id`, of `kind`, out of the trash, with those under it
+/// that went in with it (`trash`). One whose parent of its kind is still in
+/// the trash comes back at the top of its space. False if there's no such
+/// document there.
 pub async fn restore(db: &PgPool, board: Uuid, id: Uuid, kind: &dyn Kind) -> sqlx::Result<bool> {
     sqlx::query!(
-        "UPDATE space_docs SET trashed_at = NULL, trashed_by = NULL
-         WHERE board_id = $1 AND id = $2 AND kind = $3 AND trashed_at IS NOT NULL",
+        "WITH RECURSIVE root AS (
+             SELECT id, trashed_at FROM space_docs
+             WHERE board_id = $1 AND id = $2 AND kind = $3 AND trashed_at IS NOT NULL
+         ),
+         sub AS (
+             SELECT id FROM root
+             UNION
+             SELECT d.id FROM space_docs d JOIN sub ON d.parent_id = sub.id
+             WHERE d.kind = $3 AND d.trashed_at = (SELECT trashed_at FROM root)
+         )
+         UPDATE space_docs d
+         SET trashed_at = NULL,
+             trashed_by = NULL,
+             parent_id = CASE
+                 WHEN d.id = $2 AND EXISTS (
+                     SELECT 1 FROM space_docs up WHERE up.id = d.parent_id AND up.kind = $3 AND up.trashed_at IS NOT NULL
+                 ) THEN NULL
+                 ELSE d.parent_id
+             END
+         WHERE d.id IN (SELECT id FROM sub)",
         board,
         id,
         kind.name(),
     )
-    .one(db)
+    .any(db)
     .await
 }
 
@@ -630,6 +818,8 @@ pub struct Kept {
     pub created_at: DateTime<Utc>,
     pub trashed_at: Option<DateTime<Utc>>,
     pub trashed_by: Option<Uuid>,
+    /// Where it sat among its siblings, if the snapshot says.
+    pub position: Option<i32>,
 }
 
 /// Brings a document back to how `kept` has it (restoring a board's
@@ -654,12 +844,15 @@ pub async fn bring_back(tx: &mut Transaction<'_, Postgres>, kept: &Kept, by: Uui
                 Err(err) => tracing::warn!(doc = %kept.id, "a snapshot's document no longer fits its kind: {}", err.0),
             }
             sqlx::query!(
-                "UPDATE space_docs SET space_id = $2, parent_id = $3, trashed_at = $4, trashed_by = $5 WHERE id = $1",
+                "UPDATE space_docs SET space_id = $2, parent_id = $3, trashed_at = $4, trashed_by = $5,
+                                       position = COALESCE($6, position)
+                 WHERE id = $1",
                 kept.id,
                 kept.place.space,
                 kept.place.parent,
                 kept.trashed_at,
                 kept.trashed_by,
+                kept.position,
             )
             .execute(&mut **tx)
             .await?;
@@ -674,12 +867,15 @@ pub async fn bring_back(tx: &mut Transaction<'_, Postgres>, kept: &Kept, by: Uui
             };
             create(tx, kept.place, kept.id, kind, &value, by).await?;
             sqlx::query!(
-                "UPDATE space_docs SET created_by = $2, created_at = $3, trashed_at = $4, trashed_by = $5 WHERE id = $1",
+                "UPDATE space_docs SET created_by = $2, created_at = $3, trashed_at = $4, trashed_by = $5,
+                                       position = COALESCE($6, position)
+                 WHERE id = $1",
                 kept.id,
                 kept.created_by,
                 kept.created_at,
                 kept.trashed_at,
                 kept.trashed_by,
+                kept.position,
             )
             .execute(&mut **tx)
             .await?;
@@ -708,7 +904,7 @@ pub async fn of_kind(db: &PgPool, board: Uuid, space: Uuid, kind: &dyn Kind) -> 
            FROM space_docs d
            LEFT JOIN users u ON u.id = d.updated_by
            WHERE d.board_id = $1 AND d.space_id = $2 AND d.kind = $3 AND d.trashed_at IS NULL
-           ORDER BY d.created_at, d.id"#,
+           ORDER BY d.position, d.created_at, d.id"#,
         board,
         space,
         kind.name(),
@@ -728,4 +924,177 @@ pub async fn of_kind(db: &PgPool, board: Uuid, space: Uuid, kind: &dyn Kind) -> 
         });
     }
     Ok(listed)
+}
+
+/// One stretch of someone's editing, as a document's history lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Version {
+    pub id: Uuid,
+    /// The document's title then.
+    pub title: String,
+    /// `None` if they've since deleted their account.
+    pub edited_by: Option<PublicUser>,
+    pub created_at: DateTime<Utc>,
+    /// Its last save.
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Document `id`'s history on `board`, newest first (the first being how
+/// it is now, unless someone's changed it some other way since). `None`
+/// if there's no such document there.
+pub async fn versions(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Vec<Version>>> {
+    if board_of(db, id).await? != Some(board) {
+        return Ok(None);
+    }
+    let rows = sqlx::query!(
+        r#"SELECT v.id, v.title, v.created_at, v.updated_at,
+                  u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
+           FROM space_doc_versions v LEFT JOIN users u ON u.id = v.edited_by
+           WHERE v.doc_id = $1
+           ORDER BY v.created_at DESC, v.id DESC"#,
+        id,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(Some(
+        rows.into_iter()
+            .map(|row| Version {
+                id: row.id,
+                title: row.title,
+                edited_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
+                created_at: row.created_at,
+                updated_at: row.updated_at,
+            })
+            .collect(),
+    ))
+}
+
+/// Document `id` as it read at version `version` of its history, with the
+/// one before it (`None` for the first): what it was, and what that
+/// version changed it from. `None` if there's no such document or version.
+pub async fn at_version(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    version: Uuid,
+) -> sqlx::Result<Option<(Version, Value, Option<Value>)>> {
+    let Some(history) = versions(db, board, id).await? else {
+        return Ok(None);
+    };
+    let Some(at) = history.iter().position(|v| v.id == version) else {
+        return Ok(None);
+    };
+    let marks: Vec<String> = sqlx::query_scalar!(
+        "SELECT version FROM space_doc_versions WHERE id = ANY($1) ORDER BY created_at DESC, id DESC",
+        &history[at..(at + 2).min(history.len())].iter().map(|v| v.id).collect::<Vec<_>>(),
+    )
+    .fetch_all(db)
+    .await?;
+    let row = sqlx::query!("SELECT snapshot, folded FROM space_docs WHERE id = $1", id).fetch_one(db).await?;
+    let mut conn = db.acquire().await?;
+    let doc = load(&mut conn, id, &row.snapshot, row.folded).await?;
+    let read_at = |mark: &str| -> sqlx::Result<Value> {
+        let frontiers = space_doc::parse_version(mark).map_err(corrupt)?;
+        let then = doc.fork_at(&frontiers).map_err(corrupt)?;
+        Ok(space_doc::read(&then))
+    };
+    let value = read_at(&marks[0])?;
+    let before = marks.get(1).map(|mark| read_at(mark)).transpose()?;
+    Ok(Some((history[at].clone(), value, before)))
+}
+
+/// Moves document `id`, of `kind`, under `parent` (another of its kind in
+/// the same space; `None` for the top of it), just before `before` there,
+/// or last if that's `None` (or isn't there). What's under it goes along.
+/// Where a document sits is its row's, not its content's, so this is no
+/// edit. False if there's no such document, it (or its space) is in the
+/// trash, it belongs to another kind of document (a quiz, to its deck), or
+/// `parent` can't take it: not one of its kind out of the trash in the same
+/// space, or it itself or one under it.
+pub async fn place(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    kind: &dyn Kind,
+    parent: Option<Uuid>,
+    before: Option<Uuid>,
+) -> sqlx::Result<bool> {
+    // Moves on one board take turns, so they can't interleave their
+    // renumbering or, between them, make a loop.
+    let mut tx = super::boards::lock_board(db, board).await?;
+    let placed = place_in(&mut tx, board, id, kind, parent, before).await?;
+    tx.commit().await?;
+    Ok(placed)
+}
+
+/// `place`, in `tx`, which holds the board (`boards::lock_board`).
+pub(crate) async fn place_in(
+    tx: &mut Transaction<'_, Postgres>,
+    board: Uuid,
+    id: Uuid,
+    kind: &dyn Kind,
+    parent: Option<Uuid>,
+    before: Option<Uuid>,
+) -> sqlx::Result<bool> {
+    if kind.parent().is_some() {
+        return Ok(false);
+    }
+    let space = sqlx::query_scalar!(
+        "SELECT d.space_id FROM space_docs d JOIN spaces s ON s.id = d.space_id
+         WHERE d.board_id = $1 AND d.id = $2 AND d.kind = $3 AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
+        board,
+        id,
+        kind.name(),
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(space) = space else {
+        return Ok(false);
+    };
+    if let Some(parent) = parent {
+        let fits = sqlx::query_scalar!(
+            r#"WITH RECURSIVE sub AS (
+                   SELECT id FROM space_docs WHERE id = $1
+                   UNION
+                   SELECT d.id FROM space_docs d JOIN sub ON d.parent_id = sub.id
+               )
+               SELECT EXISTS (SELECT 1 FROM space_docs
+                              WHERE id = $2 AND space_id = $3 AND kind = $4 AND trashed_at IS NULL)
+                      AND $2 NOT IN (SELECT id FROM sub) AS "fits!""#,
+            id,
+            parent,
+            space,
+            kind.name(),
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        if !fits {
+            return Ok(false);
+        }
+    }
+    let mut order = sqlx::query_scalar!(
+        "SELECT id FROM space_docs
+         WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND kind = $3 AND id <> $4 AND trashed_at IS NULL
+         ORDER BY position, created_at, id",
+        space,
+        parent,
+        kind.name(),
+        id,
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    models::order::insert_before(&mut order, id, |other| Some(*other) == before);
+    sqlx::query!("UPDATE space_docs SET parent_id = $2 WHERE id = $1 AND parent_id IS DISTINCT FROM $2", id, parent)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query!(
+        "UPDATE space_docs d SET position = o.position::int
+         FROM unnest($2::uuid[]) WITH ORDINALITY AS o (id, position)
+         WHERE d.space_id = $1 AND d.id = o.id AND d.position <> o.position",
+        space,
+        &order,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(true)
 }

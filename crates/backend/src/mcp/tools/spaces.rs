@@ -164,7 +164,7 @@ Links to what's in it from texts that can then no longer see it say \"no longer 
         name: "list_trash",
         run: handler!(list_trash),
         title: "List the trash",
-        description: "Everything in a board's trash that you can see: pages, work items, study decks and quizzes, diagrams, presentations and whole spaces, most recently trashed first. \
+        description: "Everything in a board's trash that you can see: pages, work items, study decks and quizzes, diagrams, presentations, LaTeX documents and whole spaces, most recently trashed first. \
 Each says its kind, id (a number for work items), title, when and by whom it was trashed, and `restore_with`: the tool that puts it back.",
         writes: false,
         destructive: false,
@@ -422,7 +422,7 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
                 "pages_inside": page.inside,
                 "trashed_at": page.trashed_at,
                 "trashed_by": by(&page.trashed_by),
-                "restore_with": "restore_page",
+                "restore_with": "restore_file",
             }),
         ));
     }
@@ -499,6 +499,21 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
                 "title": presentation.title,
                 "trashed_at": presentation.trashed_at,
                 "trashed_by": by(&presentation.trashed_by),
+                "restore_with": "restore_file",
+            }),
+        ));
+    }
+    for doc in db::latex::trashed(db, board, user).await? {
+        trash.push((
+            doc.trashed_at,
+            json!({
+                "kind": "latex",
+                "id": doc.id,
+                "space_id": doc.space_id,
+                "space_title": doc.space_title,
+                "title": doc.title,
+                "trashed_at": doc.trashed_at,
+                "trashed_by": by(&doc.trashed_by),
                 "restore_with": "restore_file",
             }),
         ));

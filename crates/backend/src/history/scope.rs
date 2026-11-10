@@ -29,8 +29,6 @@ pub const TABLES: &[Table] = &[
     Table { name: "space_members", scope: "t.space_id IN (SELECT id FROM spaces WHERE board_id = $1)" },
     Table { name: "space_apps", scope: "t.board_id = $1" },
     Table { name: "space_app_data", scope: "t.space_id IN (SELECT id FROM spaces WHERE board_id = $1)" },
-    Table { name: "board_pages", scope: "t.board_id = $1" },
-    Table { name: "page_members", scope: "t.page_id IN (SELECT id FROM board_pages WHERE board_id = $1)" },
     Table { name: "work_item_cycles", scope: "t.board_id = $1" },
     Table { name: "work_item_labels", scope: "t.board_id = $1" },
     Table { name: "work_items", scope: "t.board_id = $1" },
@@ -38,8 +36,7 @@ pub const TABLES: &[Table] = &[
     Table { name: "work_item_checklists", scope: "t.board_id = $1" },
     Table { name: "work_item_subitems", scope: "t.work_item_id IN (SELECT id FROM work_items WHERE board_id = $1)" },
     Table { name: DOCS, scope: "t.board_id = $1" },
-    Table { name: "latex_docs", scope: "t.board_id = $1" },
-    Table { name: "latex_files", scope: "t.doc_id IN (SELECT id FROM latex_docs WHERE board_id = $1)" },
+    Table { name: "latex_uploads", scope: "t.doc_id IN (SELECT id FROM space_docs WHERE board_id = $1 AND kind = 'latex')" },
     Table { name: "latex_refs", scope: "t.board_id = $1" },
 ];
 
@@ -51,7 +48,7 @@ pub const DOCS: &str = "space_docs";
 
 /// What `export` leaves out of a document's row: Loro's bytes, and what's
 /// taken from the content.
-const DOC_DERIVED: &[&str] = &["snapshot", "folded", "head", "title", "plain_text", "item_ids", "size"];
+const DOC_DERIVED: &[&str] = &["snapshot", "folded", "head", "title", "plain_text", "item_ids", "size", "summary"];
 
 pub fn table(name: &str) -> Option<&'static Table> {
     TABLES.iter().find(|table| table.name == name)

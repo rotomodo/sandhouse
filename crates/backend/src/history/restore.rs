@@ -136,8 +136,8 @@ fn parse(rows: &Rows) -> Result<Parsed, HistoryError> {
 ///
 /// ```ignore
 /// if from < 20270101000001 {
-///     for (_, row) in rows.get_mut("board_pages").into_iter().flatten() {
-///         if let Some(body) = row.remove("body") { row.insert("markdown".into(), body); }
+///     for (_, row) in rows.get_mut("work_items").into_iter().flatten() {
+///         if let Some(body) = row.remove("description") { row.insert("body".into(), body); }
 ///     }
 /// }
 /// ```
@@ -152,7 +152,7 @@ fn upgrade(rows: &mut Parsed, from: i64) {
 
 /// Rows of kinds that became documents, from their old tables, as the
 /// documents `migrate` made of them: decks (their cards' ids and all) and
-/// quizzes, diagrams and presentations.
+/// quizzes, diagrams and presentations, and pages.
 fn into_documents(rows: &mut Parsed) {
     let mut docs = Vec::new();
     // A diagram's or presentation's row holds its title, and its content
@@ -169,7 +169,99 @@ fn into_documents(rows: &mut Parsed) {
         }
     }
     rows.entry(scope::DOCS.to_owned()).or_default().extend(docs);
+    pages_into_documents(rows);
+    latex_into_documents(rows);
     study_into_documents(rows);
+}
+
+/// LaTeX documents, from `latex_docs` and `latex_files`, as `migrate` made
+/// them: text files into the document (their ids kept), uploaded ones into
+/// `latex_uploads`.
+fn latex_into_documents(rows: &mut Parsed) {
+    let docs = rows.remove("latex_docs").unwrap_or_default();
+    let files = rows.remove("latex_files").unwrap_or_default();
+    let mut made = Vec::new();
+    let mut uploads = Vec::new();
+    for (_, doc) in &docs {
+        let Some(id) = doc.get("id").cloned() else { continue };
+        let mut texts = Vec::new();
+        for (key, file) in files.iter().filter(|(_, file)| file.get("doc_id") == Some(&id)) {
+            let path = file.get("path").cloned().unwrap_or(Value::Null);
+            match (
+                file.get("body").filter(|body| body.is_string()),
+                file.get("object_key").filter(|key| key.is_string()),
+            ) {
+                (Some(body), _) => {
+                    texts.push(serde_json::json!({ "id": file.get("id"), "path": path, "body": body }));
+                }
+                (None, Some(object_key)) => {
+                    let mut row = Map::new();
+                    for column in ["id", "doc_id", "path", "updated_by", "created_at", "updated_at"] {
+                        row.insert(column.into(), file.get(column).cloned().unwrap_or(Value::Null));
+                    }
+                    row.insert("object_key".into(), object_key.clone());
+                    row.insert("data_size".into(), file.get("data_size").cloned().unwrap_or(Value::from(0)));
+                    uploads.push((key.clone(), row));
+                }
+                (None, None) => {}
+            }
+        }
+        // The file it compiles, or (if that's gone) its first .tex.
+        let main = doc.get("main_file").and_then(Value::as_str).unwrap_or("main.tex").to_owned();
+        let has = |path: &str| texts.iter().any(|file| file["path"] == path);
+        let main = if texts.is_empty() || has(&main) {
+            main
+        } else {
+            texts
+                .iter()
+                .filter_map(|file| file["path"].as_str())
+                .find(|path| path.ends_with(".tex"))
+                .or_else(|| texts[0]["path"].as_str())
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let value = serde_json::json!({ "title": doc.get("title"), "main": main, "files": texts });
+        let space = doc.get("space_id").cloned().unwrap_or(Value::Null);
+        let mut row = doc_row(doc, "latex", space, Value::Null, value);
+        row.1.insert("position".into(), doc.get("position").cloned().unwrap_or(Value::Null));
+        made.push(row);
+    }
+    rows.entry(scope::DOCS.to_owned()).or_default().extend(made);
+    rows.entry("latex_uploads".to_owned()).or_default().extend(uploads);
+}
+
+/// Pages, from `board_pages`, as `into_documents`: where they sat (space,
+/// parent, order) stays their row's. Permissions are per space now, so
+/// `page_members` goes, and a page limited to fewer people than its space
+/// is left out, with the pages under it (`fit` drops those, their parent
+/// not coming back): the data move gave such pages spaces of their own,
+/// which an old snapshot doesn't have, and back in their old space more
+/// people would see them than did.
+fn pages_into_documents(rows: &mut Parsed) {
+    rows.remove("page_members");
+    let mut docs = Vec::new();
+    for (_, page) in rows.remove("board_pages").unwrap_or_default() {
+        if page.get("limit_level").is_some_and(|limit| !limit.is_null()) {
+            tracing::warn!(page = ?page.get("id"), "a snapshot's page had a limit of its own; left out");
+            continue;
+        }
+        let text = |column: &str| page.get(column).filter(|text| text.is_string()).cloned();
+        let mut value = Map::new();
+        value.insert("title".into(), text("title").unwrap_or_else(|| Value::String(String::new())));
+        if let Some(emoji) = text("emoji") {
+            value.insert("emoji".into(), emoji);
+        }
+        if page.get("is_template") == Some(&Value::Bool(true)) {
+            value.insert("template".into(), Value::Bool(true));
+        }
+        value.insert("body".into(), text("body").unwrap_or_else(|| Value::String(String::new())));
+        let space = page.get("space_id").cloned().unwrap_or(Value::Null);
+        let parent = page.get("parent_id").cloned().unwrap_or(Value::Null);
+        let mut doc = doc_row(&page, "page", space, parent, Value::Object(value));
+        doc.1.insert("position".into(), page.get("position").cloned().unwrap_or(Value::Null));
+        docs.push(doc);
+    }
+    rows.entry(scope::DOCS.to_owned()).or_default().extend(docs);
 }
 
 /// Decks, their cards and saved quizzes, as `into_documents`.
@@ -276,6 +368,7 @@ async fn bring_back_docs(
                 created_at: time("created_at").unwrap_or_else(Utc::now),
                 trashed_at: time("trashed_at"),
                 trashed_by: uuid("trashed_by"),
+                position: row.get("position").and_then(Value::as_i64).and_then(|at| i32::try_from(at).ok()),
             })
         })
         .collect::<Result<_, HistoryError>>()?;
@@ -586,5 +679,81 @@ mod tests {
         use models::space_doc::Kind;
         models::diagram::DIAGRAM.parse(docs[0].1["value"].clone()).unwrap();
         models::slides::PRESENTATION.parse(docs[1].1["value"].clone()).unwrap();
+    }
+
+    #[test]
+    fn latex_from_before_documents_becomes_a_document_and_its_uploads() {
+        use serde_json::json;
+        let doc = "00000000-0000-4000-8000-0000000000d1";
+        let mut rows = Parsed::new();
+        rows.insert(
+            "latex_docs".into(),
+            vec![row(json!({ "id": doc, "board_id": "b", "space_id": "s", "title": "Thesis", "main_file": "gone.tex",
+                             "position": 2, "created_by": "u", "created_at": "t", "updated_at": "t" }))],
+        );
+        rows.insert(
+            "latex_files".into(),
+            vec![
+                row(json!({ "id": "f1", "doc_id": doc, "path": "main.tex", "body": "\\begin", "object_key": null })),
+                row(json!({ "id": "f2", "doc_id": doc, "path": "fig.png", "body": null, "object_key": "k", "data_size": 9 })),
+            ],
+        );
+        into_documents(&mut rows);
+        assert!(!rows.contains_key("latex_docs") && !rows.contains_key("latex_files"));
+        let docs = &rows[scope::DOCS];
+        assert_eq!(docs.len(), 1);
+        let made = &docs[0].1;
+        assert_eq!((made["kind"].as_str(), made["position"].as_i64()), (Some("latex"), Some(2)));
+        assert_eq!(made["value"]["main"], "main.tex", "the first .tex, as the main file was gone");
+        assert_eq!(made["value"]["files"][0]["id"], "f1");
+        let uploads = &rows["latex_uploads"];
+        assert_eq!((uploads.len(), uploads[0].1["object_key"].as_str()), (1, Some("k")));
+    }
+
+    #[test]
+    fn pages_from_before_documents_become_documents_but_not_limited_ones() {
+        let (board, space) = ("00000000-0000-0000-0000-0000000000b0", "00000000-0000-0000-0000-0000000000c0");
+        let (top, under, mine) = (
+            "00000000-0000-0000-0000-0000000000a1",
+            "00000000-0000-0000-0000-0000000000a2",
+            "00000000-0000-0000-0000-0000000000a3",
+        );
+        let mut rows: Parsed = HashMap::new();
+        rows.insert(
+            "board_pages".into(),
+            vec![
+                row(serde_json::json!({
+                    "id": top, "board_id": board, "space_id": space, "parent_id": null, "title": "Plan",
+                    "body": "# Plan", "emoji": "🧪", "is_template": true, "position": 3, "limit_level": null,
+                })),
+                row(serde_json::json!({
+                    "id": under, "board_id": board, "space_id": space, "parent_id": top, "title": "Details",
+                    "body": "", "emoji": null, "is_template": false, "position": 0, "limit_level": null,
+                })),
+                row(serde_json::json!({
+                    "id": mine, "board_id": board, "space_id": space, "parent_id": null, "title": "Diary",
+                    "body": "", "position": 4, "limit_level": "private", "private_to": board,
+                })),
+            ],
+        );
+        rows.insert("page_members".into(), vec![row(serde_json::json!({ "page_id": mine, "user_id": board }))]);
+        upgrade(&mut rows, 20261208000001);
+        assert!(!rows.contains_key("board_pages") && !rows.contains_key("page_members"));
+        let docs = &rows[scope::DOCS];
+        assert_eq!(docs.len(), 2, "the limited page is left out");
+        let (key, plan) = &docs[0];
+        assert_eq!(key, &format!("[\"{top}\"]"));
+        assert_eq!(
+            (plan["kind"].as_str(), plan["position"].as_i64(), plan["space_id"].as_str()),
+            (Some("page"), Some(3), Some(space))
+        );
+        assert_eq!(
+            plan["value"],
+            serde_json::json!({ "title": "Plan", "emoji": "🧪", "template": true, "body": "# Plan" })
+        );
+        assert_eq!(docs[1].1["parent_id"], top);
+        use models::space_doc::Kind;
+        models::page::PAGE.parse(plan["value"].clone()).unwrap();
+        models::page::PAGE.parse(docs[1].1["value"].clone()).unwrap();
     }
 }

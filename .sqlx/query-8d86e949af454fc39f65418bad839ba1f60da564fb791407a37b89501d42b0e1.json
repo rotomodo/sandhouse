@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE space_docs SET parent_id = $2 WHERE id = $1 AND parent_id IS DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8d86e949af454fc39f65418bad839ba1f60da564fb791407a37b89501d42b0e1"
+}

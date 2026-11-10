@@ -126,7 +126,7 @@ async fn deleting_an_account_deletes_its_boards_with_everything_in_them(pool: Pg
     crate::diagrams::new_diagram(&pool, board, diagram, maya.id, "Map", &DiagramDoc::default()).await;
     crate::presentations::new_presentation(&pool, board, slides, maya.id, "Pitch", &SlideDoc::starter()).await;
     db::apps::save(&pool, board, app, maya.id, "<p>hi</p>").await.unwrap().unwrap();
-    db::pages::create(&pool, board, pages, None, maya.id, "Notes").await.unwrap().unwrap();
+    db::pages::create(&pool, board, pages, None, maya.id, "Notes", "").await.unwrap().unwrap();
     db::work_items::create(&pool, board, todo, maya.id, &WorkItemInput::new("Read".into(), WorkItemState::Todo))
         .await
         .unwrap()

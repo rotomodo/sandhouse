@@ -11,22 +11,22 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 
 | Kind  | Label      | Holds                                   | UI                          |
 |-------|------------|-----------------------------------------|-----------------------------|
-| pages | Pages      | `board_pages`, a tree of Markdown notes | `board/pages_space.rs`      |
+| pages | Pages      | pages, a tree of Markdown notes, as space documents (`space_docs`, `models::page::PAGE`; a page's `parent_id` is the page above it, `position` its place among its siblings) | `board/pages_space.rs`      |
 | todo  | Todo board | `work_items`, as a list or a kanban     | `board/work_items/`         |
-| wiki  | Wiki       | `board_pages`, read like a docs site, opening on `spaces.home_page_id` (`wiki::home`) | `board/wiki.rs`, `pages/public_wiki.rs` |
-| study | Study      | decks and their quizzes, as space documents (`space_docs`; [Flash cards](#flash-cards)), plus notes in `board_pages` | `board/study/`, `pages/public_items.rs` |
+| wiki  | Wiki       | pages, as a pages space's, read like a docs site, opening on `spaces.home_page_id` (`wiki::home`) | `board/wiki.rs`, `pages/public_wiki.rs` |
+| study | Study      | decks and their quizzes, as space documents (`space_docs`; [Flash cards](#flash-cards)), plus notes (pages) | `board/study/`, `pages/public_items.rs` |
 | diagram | Diagrams | diagrams, each a canvas of shapes and arrows, as space documents (`space_docs`; [Diagram spaces](#diagram-spaces)) | `board/diagram/`, `pages/public_items.rs` |
 | slides | Slides | presentations, each a deck of slides presented live, as space documents (`space_docs`; [Slide spaces](#slide-spaces)) | `board/slides/`, `pages/public_items.rs` |
 | app   | Custom app | `space_apps` (one HTML file) and `space_app_data` (what it keeps) | `board/app.rs` |
-| latex | LaTeX | `latex_docs` and their files, compiled to PDF, and a library of references (`latex_refs`); see [LaTeX spaces](latex.md) | `board/latex/` |
+| latex | LaTeX | LaTeX documents, each a space document of its text files (`models::latex::LATEX`) with its uploads beside it, compiled to PDF, and a library of references (`latex_refs`); see [LaTeX spaces](latex.md) | `board/latex/` |
 
 A board can have several spaces of one kind. `/boards/<id>/s/<space>` shows
 any space; `board/space.rs` picks the component by kind.
 
 Things to keep true:
 
-- **Contents point at their space and their board.** `work_items`,
-  `board_pages` and `space_apps` have `space_id NOT NULL` with a composite
+- **Contents point at their space and their board.** `work_items`
+  and `space_apps` have `space_id NOT NULL` with a composite
   foreign key `(space_id, board_id) REFERENCES spaces (id, board_id)`, so a
   row can't sit in another board's space. `space_docs` has both keys but
   not the composite one: `actions::space_docs::create` finds the space on
@@ -93,36 +93,10 @@ Things to keep true:
   - **UI:** `use_board().can_in(space, Permission::X)` rather than `can`
     for anything inside a space.
 
-- **Pages can be seen by fewer than their space.** A page (and every page
-  under it) can have a limit of its own (`board_pages.limit_level`,
-  `models::page::PageLimit`): `board` (in a public wiki: the board's but
-  not the public's), `members` (chosen people, in `page_members`) or
-  `private` (`board_pages.private_to`). Limits only narrow: a page is seen
-  by whoever sees its space and passes every limit on it and the pages
-  above it (the database's `page_visible(page, viewer)`; `page_limited`
-  for "any limit at all", which keeps it off the public site). Only levels
-  below what's above it may be picked (`page::limits_below`; nothing under
-  a private space or page), by one action, `actions::pages::set_visibility`
-  (`api::pages::set_page_visibility`, MCP's `set_page_visibility`): `Edit`,
-  and being the page's creator or `Spaces` (`Publish` will do for `board`
-  and back); `private` only by its creator. Whoever chooses people, and
-  the page's creator, are always on the list. In the app it's a page's
-  ⋯ → Visibility (`pages/board/visibility.rs`, `PageVisibilityDialog`).
-
-  The check rides on the space's: `db::spaces::sight` answers `Hidden` for
-  a `Holder::Page` the viewer's limited from, so everything going through
-  `ensure_in` / `Actor::within` / `Ctx::within` (opening, editing, its
-  document, history, pictures, PDF, the gateway's `Topic::Page`) is
-  covered. Lists of pages add `AND page_visible(p.id, $viewer)` next to
-  `space_visible` (`db::pages::list`, `search`, `trashed`, `in_space`,
-  `linked_from`, templates, `db::spaces::list`'s count and home page), and
-  public ones `AND NOT page_limited(p.id)` (`db::spaces::public_wiki`, the
-  sitemap, public pictures). Copies leave out what the copier can't see
-  (`duplicate`, `create_from_template`). Links narrow a page's audience
-  by its limits (`Audience::of_page`, from `page_owner` and
-  `page_member_ids`), so a link to a limited page from a page more people
-  see says "No longer visible". A new query reading `board_pages` for
-  someone needs one of these filters.
+- **Pages are seen by whoever sees their space**: no limits of their own.
+  (They had some, `PageLimit`, before pages were space documents; the
+  move, `backend::migrate::pages`, put each limited page and the pages
+  under it in a space of its own with that limit.)
 
 ### Adding a kind
 

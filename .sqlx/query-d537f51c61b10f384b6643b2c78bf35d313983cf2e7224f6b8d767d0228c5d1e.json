@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE latex_uploads SET path = $3, updated_by = $4, updated_at = now() WHERE doc_id = $1 AND path = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d537f51c61b10f384b6643b2c78bf35d313983cf2e7224f6b8d767d0228c5d1e"
+}

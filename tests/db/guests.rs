@@ -39,7 +39,7 @@ async fn signing_in_moves_the_guests_boards_to_the_account(pool: PgPool) {
     let guest = db::guests::create(&pool).await.unwrap();
     let board = db::guests::create_board(&pool, guest.id, "Level ideas").await.unwrap();
     let space = notes(&pool, board).await;
-    let page = db::pages::create(&pool, board, space, None, guest.id, "Ice world").await.unwrap().unwrap();
+    let page = db::pages::create(&pool, board, space, None, guest.id, "Ice world", "").await.unwrap().unwrap();
     let (_, token_hash) = session::new_token();
     db::sessions::create(&pool, &token_hash, guest.id, db::guests::SESSION_DAYS).await.unwrap();
 

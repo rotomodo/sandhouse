@@ -12,7 +12,7 @@ use super::{BoardCtx, use_board};
 use crate::{
     Route,
     components::{
-        Avatar, ErrorLine, LoadingInline, PopoverDialog,
+        Avatar, ErrorLine, PopoverDialog,
         icon::{self, Icon},
         popover,
     },
@@ -21,7 +21,6 @@ use crate::{
 };
 use models::{
     board::Permission,
-    page::{PageLimit, PageSummary, PageVisibility},
     space::{Space, SpaceKind, Visibility},
 };
 
@@ -98,9 +97,7 @@ fn meaning(level: &Visibility, kind: SpaceKind) -> String {
                 SpaceKind::Study => "read its decks, notes, and flip through the cards",
                 _ => "read it",
             };
-            format!(
-                "Anyone with the link can {what}, and search engines can find it."
-            )
+            format!("Anyone with the link can {what}, and search engines can find it.")
         }
     }
 }
@@ -324,235 +321,4 @@ fn hidden_text(hidden: models::item::HiddenLinks) -> String {
     };
     let verb = if hidden.here + hidden.elsewhere == 1 { "links to or embeds" } else { "link to or embed" };
     format!("{texts} {verb} what's in it. Once you save, they'll say \"No longer visible\" instead.")
-}
-
-// ------------------------------------------------------------------ pages
-
-const PAGE_DIALOG: &str = "page-visibility";
-
-/// Whether `page`'s ⋯ menu offers Visibility: there's someone fewer to
-/// limit it to (its space, and every page above it, is seen by more than
-/// one person), or it has a limit to take away; and you may edit it.
-pub(super) fn can_limit(ctx: BoardCtx, page: &PageSummary) -> bool {
-    if !ctx.can_in(page.space_id, Permission::Edit) {
-        return false;
-    }
-    if page.limit.is_some() {
-        return true;
-    }
-    let Some(space) = ctx.space(page.space_id) else {
-        return false;
-    };
-    if space.visibility() == Visibility::Private {
-        return false;
-    }
-    let nav = ctx.nav.read();
-    let mut at = page.parent_id;
-    for _ in 0..64 {
-        let Some(parent) = at.and_then(|id| nav.pages.iter().find(|p| p.id == id)) else {
-            break;
-        };
-        if parent.limit == Some(PageLimit::Private) {
-            return false;
-        }
-        at = parent.parent_id;
-    }
-    true
-}
-
-/// Opens `PageVisibilityDialog` for `page`.
-pub(super) fn open_page(ctx: BoardCtx, page: PageSummary) {
-    let mut dialog = ctx.page_visibility;
-    let opened = dialog.peek().0 + 1;
-    dialog.set((opened, Some(page)));
-    popover::show(PAGE_DIALOG);
-}
-
-/// Who sees a page, when it's fewer than see what it's in (`PageLimit`):
-/// what a page's ⋯ menu's Visibility, and its badge, open. One per board.
-#[component]
-pub(super) fn PageVisibilityDialog() -> Element {
-    let ctx = use_board();
-    let (opened, page) = ctx.page_visibility.read().clone();
-    let title = match &page {
-        Some(page) => format!("Who sees {}", page.display_title()),
-        None => "Who sees it".to_owned(),
-    };
-    rsx! {
-        PopoverDialog { id: PAGE_DIALOG, class: "space-dialog", title,
-            if let Some(page) = page {
-                {keyed(rsx! { PageVisibilityLoader { key: "{opened}", page } })}
-            }
-        }
-    }
-}
-
-#[component]
-fn PageVisibilityLoader(page: PageSummary) -> Element {
-    let board = use_board().id();
-    let id = page.id;
-    let found = use_resource(move || async move { api::pages::page_visibility(board, id).await });
-    match &*found.read() {
-        None => rsx! { p { class: "form-hint", LoadingInline {} } },
-        Some(Err(err)) => rsx! { ErrorLine { error: Some(error_text(err)) } },
-        Some(Ok(found)) => rsx! { PageVisibilityForm { page: page.clone(), found: found.clone() } },
-    }
-}
-
-/// What a page's limit is called, in its settings.
-fn page_label(level: Option<&Visibility>) -> &'static str {
-    match level {
-        None => "No limit",
-        Some(Visibility::Private) => PageLimit::Private.label(),
-        Some(Visibility::Members(_)) => PageLimit::Members.label(),
-        Some(Visibility::Board | Visibility::Public) => "Not public",
-    }
-}
-
-/// What it means, where the label doesn't say it all. "No limit" says
-/// who sees what it's in (its space, or a limited page above it).
-fn page_meaning(level: Option<&Visibility>, above: &Visibility) -> &'static str {
-    match level {
-        None => match above {
-            Visibility::Public => "Anyone with the link",
-            Visibility::Board => "The whole board",
-            Visibility::Members(_) => "The people chosen for what it's in",
-            Visibility::Private => "Only one person",
-        },
-        Some(Visibility::Private) => "",
-        Some(Visibility::Members(_)) => "Pick them below. You and the page's creator are always included.",
-        Some(Visibility::Board | Visibility::Public) => "Board members still see it; it's hidden from the public wiki.",
-    }
-}
-
-/// Why you can't give the page `to`, if you can't (`actions::pages::
-/// set_visibility` decides in the end).
-fn page_why_not(ctx: BoardCtx, found: &PageVisibility, me: Option<Uuid>, to: Option<&Visibility>) -> Option<&'static str> {
-    if found.own.as_ref() == to {
-        return None;
-    }
-    let creator = me.is_some() && found.created_by == me;
-    if to == Some(&Visibility::Private) && !creator {
-        return Some("Only the page's creator can pick this.");
-    }
-    if creator || found.own == Some(Visibility::Private) || ctx.can(Permission::Spaces) {
-        return None;
-    }
-    let publishing = matches!((&found.own, to), (Some(Visibility::Board), None) | (None, Some(Visibility::Board)));
-    if publishing && ctx.can(Permission::Publish) {
-        return None;
-    }
-    Some("Changing who sees a page takes the Manage spaces permission, unless you added it.")
-}
-
-#[component]
-fn PageVisibilityForm(page: PageSummary, found: PageVisibility) -> Element {
-    let ctx = use_board();
-    let me = use_me().map(|me| me.id);
-    let board = ctx.id();
-    let id = page.id;
-    let mut choice = use_signal(|| found.own.clone());
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
-    let current = choice();
-    let unchanged = current == found.own;
-    let mut levels: Vec<Option<Visibility>> = found.choices().into_iter().map(Some).collect();
-    levels.push(None);
-    // People to choose from: those who see what it's in.
-    let leave_out: Vec<Uuid> = match &found.above {
-        Visibility::Members(above) => {
-            ctx.board.read().members.iter().map(|member| member.id).filter(|member| !above.contains(member)).collect()
-        }
-        _ => Vec::new(),
-    };
-    let submit = move |event: FormEvent| {
-        event.prevent_default();
-        busy.set(true);
-        error.set(None);
-        spawn(async move {
-            match api::pages::set_page_visibility(board, id, choice()).await {
-                Ok(_) => {
-                    ctx.fetch_nav().await;
-                    popover::hide(PAGE_DIALOG);
-                }
-                Err(err) => error.set(Some(error_text(&err))),
-            }
-            busy.set(false);
-        });
-    };
-    rsx! {
-        form { class: "form space-form", onsubmit: submit, novalidate: true,
-            fieldset { class: "space-who",
-                legend { class: "space-form-label", "Who can see this page?" }
-                if found.choices().is_empty() {
-                    p { class: "form-hint", "Only one person sees this already, so it can't be limited further." }
-                } else {
-                    p { class: "form-hint", "Pages inside it get the same limit." }
-                }
-                for level in levels {
-                    {
-                        let refused = page_why_not(ctx, &found, me, level.as_ref());
-                        let on = match (&current, &level) {
-                            (Some(current), Some(level)) => current.same_level(level),
-                            (None, None) => true,
-                            _ => false,
-                        };
-                        let picked = level.clone();
-                        let start = match &found.own {
-                            Some(Visibility::Members(list)) => list.clone(),
-                            _ => me.into_iter().collect(),
-                        };
-                        let key = level.as_ref().map_or("none", Visibility::slug);
-                        let icon = level.as_ref().map_or(icon::FOLDER, level_icon);
-                        rsx! {
-                            label { key: "{key}", class: if refused.is_some() && !on { "space-public space-who-off" } else { "space-public" },
-                                input {
-                                    r#type: "radio",
-                                    name: "page-who",
-                                    checked: on,
-                                    disabled: refused.is_some() && !on,
-                                    onchange: move |_| {
-                                        let mut picked = picked.clone();
-                                        if let Some(Visibility::Members(list)) = &mut picked {
-                                            *list = start.clone();
-                                        }
-                                        choice.set(picked);
-                                    },
-                                }
-                                span { class: "space-who-icon", Icon { paths: icon, size: 16 } }
-                                span {
-                                    strong { "{page_label(level.as_ref())}" }
-                                    " "
-                                    if let Some(refused) = refused.filter(|_| !on) {
-                                        "{refused}"
-                                    } else {
-                                        "{page_meaning(level.as_ref(), &found.above)}"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if let Some(Visibility::Members(chosen)) = current.clone() {
-                    MemberChecklist {
-                        label: "People who can see it",
-                        chosen,
-                        leave_out,
-                        on_change: move |list| choice.set(Some(Visibility::Members(list))),
-                    }
-                }
-            }
-            ErrorLine { error: error() }
-            div { class: "contact-actions space-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: busy() || unchanged, "Save" }
-                button {
-                    class: "button button-ghost button-small",
-                    r#type: "button",
-                    "popovertarget": PAGE_DIALOG,
-                    "popovertargetaction": "hide",
-                    "Cancel"
-                }
-            }
-        }
-    }
 }

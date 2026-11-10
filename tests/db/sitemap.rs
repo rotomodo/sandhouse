@@ -45,11 +45,11 @@ async fn only_pages_of_public_wikis_out_of_the_trash_are_listed(pool: PgPool) {
     let guide = spaces::create(&pool, board, SpaceKind::Wiki, "Player guide", None, maya.id, false).await.unwrap();
     let draft = spaces::create(&pool, board, SpaceKind::Wiki, "Lore drafts", None, maya.id, false).await.unwrap();
     let notes = spaces::create(&pool, board, SpaceKind::Pages, "Notes", None, maya.id, false).await.unwrap();
-    let how = pages::create(&pool, board, guide.id, None, maya.id, "How to play").await.unwrap().unwrap();
-    let gone = pages::create(&pool, board, guide.id, None, maya.id, "Scrapped").await.unwrap().unwrap();
+    let how = pages::create(&pool, board, guide.id, None, maya.id, "How to play", "").await.unwrap().unwrap();
+    let gone = pages::create(&pool, board, guide.id, None, maya.id, "Scrapped", "").await.unwrap().unwrap();
     assert!(pages::trash(&pool, board, gone, maya.id).await.unwrap());
-    pages::create(&pool, board, draft.id, None, maya.id, "Backstory").await.unwrap().unwrap();
-    pages::create(&pool, board, notes.id, None, maya.id, "Ideas").await.unwrap().unwrap();
+    pages::create(&pool, board, draft.id, None, maya.id, "Backstory", "").await.unwrap().unwrap();
+    pages::create(&pool, board, notes.id, None, maya.id, "Ideas", "").await.unwrap().unwrap();
     assert!(spaces::set_public(&pool, board, guide.id, true).await.unwrap());
 
     let listed = |pool: PgPool| async move {
@@ -88,7 +88,7 @@ async fn public_diagrams_slides_and_decks_are_listed(pool: PgPool) {
     assert!(space_docs::trash(&pool, board, gone, &DIAGRAM, maya.id).await.unwrap());
     new_diagram(&pool, board, sketches.id, maya.id, "Doodle", &DiagramDoc::default()).await;
     let deck = crate::study::new_deck(&pool, board, study_space.id, maya.id, "Rules", &[]).await;
-    let note = pages::create(&pool, board, study_space.id, None, maya.id, "Glossary").await.unwrap().unwrap();
+    let note = pages::create(&pool, board, study_space.id, None, maya.id, "Glossary", "").await.unwrap().unwrap();
     let talk = new_presentation(&pool, board, talks.id, maya.id, "Pitch", &SlideDoc::starter()).await;
     for space in [maps.id, study_space.id, talks.id] {
         assert!(spaces::set_public(&pool, board, space, true).await.unwrap());

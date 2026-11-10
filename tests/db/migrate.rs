@@ -1,7 +1,8 @@
 //! `backend::migrate`: data moves in Rust. Study rows in the old tables
 //! become decks and quizzes (documents), with everyone's progress and
 //! scores; diagrams and presentations become documents with their ids,
-//! drawings and slides. Each once, however often it's run; a new database
+//! drawings and slides; pages, with their revisions as versions (limited
+//! ones in spaces of their own). Each once, however often it's run; a new database
 //! has nothing to move.
 
 use backend::{Pools, db, migrate};
@@ -206,4 +207,186 @@ async fn diagrams_and_presentations_move_to_documents_once(pool: PgPool) {
     let count = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM space_docs").fetch_one(&pool).await.unwrap();
     assert_eq!(count, 3);
     assert_eq!(db::presentations::version(&pool, board, presentation).await.unwrap(), Some(version));
+}
+
+#[sqlx::test]
+async fn latex_documents_move_to_documents_once(pool: PgPool) {
+    let pools = Pools { db: pool.clone(), direct: pool.clone() };
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let papers = space_of(&pool, board, SpaceKind::Latex).await;
+    let (doc, main, figure) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let key = format!("boards/{board}/latex/{doc}/files/{}", Uuid::new_v4());
+    sqlx::query(
+        "INSERT INTO latex_docs (id, board_id, space_id, title, main_file, created_by, updated_by)
+         VALUES ($1, $2, $3, 'Thesis', 'thesis.tex', $4, $4)",
+    )
+    .bind(doc)
+    .bind(board)
+    .bind(papers)
+    .bind(maya.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO latex_files (id, doc_id, path, body, updated_by) VALUES ($1, $2, 'thesis.tex', $3, $4)")
+        .bind(main)
+        .bind(doc)
+        .bind("\\documentclass{article}")
+        .bind(maya.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO latex_files (id, doc_id, path, object_key, data_size, updated_by)
+         VALUES ($1, $2, 'figures/plot.png', $3, 6, $4)",
+    )
+    .bind(figure)
+    .bind(doc)
+    .bind(&key)
+    .bind(maya.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(!migrate::pending(&pool).await.unwrap().is_empty());
+
+    migrate::run(&pools).await.unwrap();
+    assert!(migrate::pending(&pool).await.unwrap().is_empty());
+    let moved = db::latex::find(&pool, board, doc).await.unwrap().expect("the document, by its old id");
+    assert_eq!((moved.title.as_str(), moved.space_id, moved.main_file.as_str()), ("Thesis", papers, "thesis.tex"));
+    assert_eq!(
+        moved.files.iter().map(|file| (file.id, file.path.as_str(), file.text, file.size)).collect::<Vec<_>>(),
+        [(figure, "figures/plot.png", false, 6), (main, "thesis.tex", true, 23)],
+        "files keep their ids, so editors' links to them hold"
+    );
+    match db::latex::read(&pool, board, doc, "figures/plot.png").await.unwrap().unwrap().1 {
+        db::latex::Stored::Object { key: kept, size } => assert_eq!((kept, size), (key.clone(), 6)),
+        other => panic!("the figure is an upload, not {other:?}"),
+    }
+    let listed = db::latex::list(&pool, board, papers).await.unwrap();
+    assert_eq!(listed.iter().map(|doc| (doc.id, doc.files)).collect::<Vec<_>>(), [(doc, 2)]);
+
+    // Again: nothing more, nothing twice.
+    let version = db::space_docs::read(&pool, board, doc).await.unwrap().unwrap().version;
+    migrate::run(&pools).await.unwrap();
+    let count = |sql: &'static str| {
+        let pool = pool.clone();
+        async move { sqlx::query_scalar::<_, i64>(sql).fetch_one(&pool).await.unwrap() }
+    };
+    assert_eq!(count("SELECT count(*) FROM space_docs WHERE kind = 'latex'").await, 1);
+    assert_eq!(count("SELECT count(*) FROM latex_uploads").await, 1);
+    assert_eq!(db::space_docs::read(&pool, board, doc).await.unwrap().unwrap().version, version);
+}
+
+#[sqlx::test]
+async fn pages_move_to_documents_once_with_their_history(pool: PgPool) {
+    let pools = Pools { db: pool.clone(), direct: pool.clone() };
+    let maya = user(&pool, "maya").await;
+    let jonah = user(&pool, "jonah").await;
+    let board = board_with(&pool, maya.id, &[jonah.id]).await;
+    let notes = space_of(&pool, board, SpaceKind::Pages).await;
+    let (maya_id, jonah_id) = (maya.id, jonah.id);
+    let (design, levels, diary, day_one, old, older) =
+        (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    // Parents before their children, as the app made them; the trashed
+    // pair went in together.
+    exec(
+        &pool,
+        &format!(
+            "INSERT INTO board_pages (id, board_id, space_id, parent_id, title, body, emoji, position, limit_level,
+                                      private_to, created_by, updated_by, created_at, updated_at, trashed_at, trashed_by)
+             VALUES ('{design}', '{board}', '{notes}', NULL, 'Design', 'v1\nv2', NULL, 0, NULL, NULL,
+                     '{maya_id}', '{jonah_id}', '2026-10-01', '2026-10-02', NULL, NULL),
+                    ('{levels}', '{board}', '{notes}', '{design}', 'Levels', 'Ice world', '🧊', 0, NULL, NULL,
+                     '{jonah_id}', '{jonah_id}', '2026-10-03', '2026-10-03', NULL, NULL),
+                    ('{diary}', '{board}', '{notes}', NULL, 'Diary', 'Dear diary', NULL, 1, 'private', '{maya_id}',
+                     '{maya_id}', '{maya_id}', '2026-10-04', '2026-10-04', NULL, NULL),
+                    ('{day_one}', '{board}', '{notes}', '{diary}', 'Day one', '', NULL, 0, NULL, NULL,
+                     '{maya_id}', '{maya_id}', '2026-10-05', '2026-10-05', NULL, NULL),
+                    ('{old}', '{board}', '{notes}', NULL, 'Old', 'gone', NULL, 2, NULL, NULL,
+                     '{maya_id}', '{maya_id}', '2026-10-06', '2026-10-06', '2026-10-07', '{maya_id}'),
+                    ('{older}', '{board}', '{notes}', '{old}', 'Older', '', NULL, 0, NULL, NULL,
+                     '{maya_id}', '{maya_id}', '2026-10-06', '2026-10-06', '2026-10-07', '{maya_id}')"
+        ),
+    )
+    .await;
+    // Design's history: Maya's first draft, then Jonah's addition.
+    exec(
+        &pool,
+        &format!(
+            "INSERT INTO page_revisions (page_id, title, body, edited_by, created_at, updated_at)
+             VALUES ('{design}', 'Design', 'v1', '{maya_id}', '2026-10-01', '2026-10-01 00:05'),
+                    ('{design}', 'Design', 'v1\nv2', '{jonah_id}', '2026-10-02', '2026-10-02 00:05')"
+        ),
+    )
+    .await;
+    assert!(!migrate::pending(&pool).await.unwrap().is_empty());
+
+    migrate::run(&pools).await.unwrap();
+    assert!(migrate::pending(&pool).await.unwrap().is_empty());
+
+    // By their old ids, with what they said and where they were.
+    let page = db::pages::find(&pool, board, design).await.unwrap().expect("Design, by its old id");
+    assert_eq!(
+        (page.title.as_str(), page.body.as_str(), page.space_id, page.parent_id),
+        ("Design", "v1\nv2", notes, None)
+    );
+    assert_eq!(page.created_by.map(|by| by.id), Some(maya_id));
+    assert_eq!(page.updated_by.map(|by| by.id), Some(jonah_id));
+    let page = db::pages::find(&pool, board, levels).await.unwrap().unwrap();
+    assert_eq!((page.body.as_str(), page.parent_id, page.emoji.as_deref()), ("Ice world", Some(design), Some("🧊")));
+
+    // Its revisions are its versions, by whoever made each.
+    let history = db::pages::history(&pool, board, design).await.unwrap().unwrap();
+    let editors: Vec<Option<Uuid>> = history.iter().map(|r| r.edited_by.as_ref().map(|by| by.id)).collect();
+    assert_eq!(editors, [Some(jonah_id), Some(maya_id)]);
+    let first = db::pages::revision(&pool, board, design, history[1].id).await.unwrap().unwrap();
+    assert_eq!(first.body, "v1");
+    assert_eq!(db::pages::history(&pool, board, levels).await.unwrap().unwrap().len(), 1);
+
+    // The private page, and the one under it, went to a space of Maya's own.
+    let page = db::pages::find(&pool, board, diary).await.unwrap().unwrap();
+    assert_ne!(page.space_id, notes);
+    assert_eq!(page.parent_id, None, "at the top of its new space");
+    let (space, _) = db::spaces::find(&pool, board, page.space_id).await.unwrap().unwrap();
+    assert!(space.private);
+    let under = db::pages::find(&pool, board, day_one).await.unwrap().unwrap();
+    assert_eq!((under.space_id, under.parent_id), (page.space_id, Some(diary)));
+    let seen = |viewer| {
+        let pool = pool.clone();
+        async move {
+            let mut ids: Vec<Uuid> =
+                db::pages::list(&pool, board, viewer).await.unwrap().into_iter().map(|p| p.id).collect();
+            ids.sort();
+            ids
+        }
+    };
+    let mut everyone = vec![design, levels];
+    everyone.sort();
+    assert_eq!(seen(jonah_id).await, everyone, "Jonah sees what he saw");
+    assert_eq!(seen(maya_id).await.len(), 4);
+
+    // The trashed pair is still in the trash together.
+    let trashed = db::pages::trashed(&pool, board, maya_id).await.unwrap();
+    assert_eq!(trashed.iter().map(|p| (p.id, p.inside)).collect::<Vec<_>>(), [(old, 1)]);
+    assert!(db::pages::restore(&pool, board, old).await.unwrap());
+    assert_eq!(db::pages::find(&pool, board, older).await.unwrap().unwrap().parent_id, Some(old));
+
+    // Again: nothing more, nothing twice.
+    let count = |sql: &'static str| {
+        let pool = pool.clone();
+        async move { sqlx::query_scalar::<_, i64>(sql).fetch_one(&pool).await.unwrap() }
+    };
+    let before = (
+        count("SELECT count(*) FROM space_docs").await,
+        count("SELECT count(*) FROM space_doc_versions").await,
+        count("SELECT count(*) FROM spaces").await,
+    );
+    assert_eq!(before.0, 6);
+    migrate::run(&pools).await.unwrap();
+    let after = (
+        count("SELECT count(*) FROM space_docs").await,
+        count("SELECT count(*) FROM space_doc_versions").await,
+        count("SELECT count(*) FROM spaces").await,
+    );
+    assert_eq!(after, before);
 }

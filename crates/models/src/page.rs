@@ -1,13 +1,14 @@
 //! A space's pages: Markdown notes that nest. Pages spaces are made of
 //! them, wikis too, and study spaces keep their notes in them. Members who
-//! can edit add, edit and duplicate them, and editors trash them; the last
-//! save wins, and every stretch of editing is kept as a revision.
+//! can edit add, edit and duplicate them, and editors trash them. Each is
+//! a space document (`PAGE`), edited together, and every stretch of
+//! someone's editing is kept as a revision.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{space::Visibility, user::PublicUser};
+use super::user::PublicUser;
 
 /// A page as the board's page tree shows it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -23,9 +24,6 @@ pub struct PageSummary {
     /// New pages can be made from it (`Page::is_template`).
     #[serde(default)]
     pub is_template: bool,
-    /// Its own limit on who sees it, if it has one (`Page::limit`).
-    #[serde(default)]
-    pub limit: Option<PageLimit>,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -43,21 +41,14 @@ pub struct Page {
     pub parent_id: Option<Uuid>,
     pub title: String,
     /// Its icon, before the title and wherever it's listed, in place of the
-    /// page icon; checked as a space's is (`space::clean_emoji`). Not part
-    /// of its text: setting it moves neither `version` nor `updated_at`.
+    /// page icon; checked as a space's is (`space::clean_emoji`).
     #[serde(default)]
     pub emoji: Option<String>,
     /// A template: new pages can be made from it, copies of it and the
     /// pages under it with its placeholders filled in (`TemplateFill`),
-    /// and `/template` puts its text in a page. Like the icon, not part of
-    /// its text.
+    /// and `/template` puts its text in a page.
     #[serde(default)]
     pub is_template: bool,
-    /// Its own limit on who sees it, narrower than its space and the pages
-    /// above it; `None` for none: it's seen as the page above it is (see
-    /// `PageLimit`). Pages under it are limited by it too.
-    #[serde(default)]
-    pub limit: Option<PageLimit>,
     /// Markdown.
     pub body: String,
     /// `None` if they've since deleted their account.
@@ -67,19 +58,12 @@ pub struct Page {
     pub updated_at: DateTime<Utc>,
     /// When it went in the trash, if it's there (see `TrashedPage`).
     pub trashed_at: Option<DateTime<Utc>>,
-    /// Goes up by one whenever the title or body changes, however they
-    /// changed; saves say which one they started from (see `Saved`).
-    /// Defaults for servers from before there were versions.
-    #[serde(default)]
-    pub version: i32,
 }
 
-/// A page's own limit on who sees it, which the pages under it share:
-/// always fewer than see what's above it (its space, and the pages it's
-/// in). In a public wiki, `Board` keeps it off the public site; `Members`
-/// is chosen people; `Private` only whoever limited it. Who may see a
-/// page is everyone who sees its space and passes every limit above it
-/// (the database's `page_visible`).
+/// A page's own limit on who sees it, from before pages were space
+/// documents (`board_pages.limit_level`): only the data move reads it,
+/// which gives limited pages spaces of their own. Who sees a page is who
+/// sees its space.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "page_limit", rename_all = "lowercase"))]
@@ -87,87 +71,6 @@ pub enum PageLimit {
     Private,
     Members,
     Board,
-}
-
-impl PageLimit {
-    /// The level it stands for (with nobody chosen, for `Members`).
-    pub fn level(self) -> Visibility {
-        match self {
-            PageLimit::Private => Visibility::Private,
-            PageLimit::Members => Visibility::Members(Vec::new()),
-            PageLimit::Board => Visibility::Board,
-        }
-    }
-
-    /// What the page's badge and menus call it.
-    pub fn label(self) -> &'static str {
-        match self {
-            PageLimit::Private => "Only you",
-            PageLimit::Members => "Chosen people",
-            PageLimit::Board => "Board members only",
-        }
-    }
-}
-
-/// Who sees a page, for its visibility settings: its own limit, and who
-/// sees what's above it, which a limit can only narrow.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PageVisibility {
-    /// Its own limit (`Members` with its list); `None` for none.
-    pub own: Option<Visibility>,
-    /// Who sees what's above it: its space, narrowed by every limit on the
-    /// pages it's in (`narrowed`).
-    pub above: Visibility,
-    /// Who added it, if they still have an account: only they may limit
-    /// it to themselves.
-    pub created_by: Option<Uuid>,
-}
-
-impl PageVisibility {
-    /// The limits the page may have, fewest who see it first: the levels
-    /// below `above` (`limits_below`).
-    pub fn choices(&self) -> Vec<Visibility> {
-        limits_below(&self.above)
-    }
-}
-
-/// The limits a page may have under something seen by `above`: every level
-/// below it. Under a public wiki, the board's members (off the public
-/// site), chosen people or only you; under the board, chosen people or only
-/// you; under chosen people, fewer of them or only you; under only one
-/// person, nothing.
-pub fn limits_below(above: &Visibility) -> Vec<Visibility> {
-    match above {
-        Visibility::Public => vec![Visibility::Private, Visibility::Members(Vec::new()), Visibility::Board],
-        Visibility::Board | Visibility::Members(_) => vec![Visibility::Private, Visibility::Members(Vec::new())],
-        Visibility::Private => Vec::new(),
-    }
-}
-
-/// Who sees something seen by `outer`, limited by `limit` too: the fewer
-/// of the two. Chosen people within chosen people are those on both lists.
-pub fn narrowed(outer: &Visibility, limit: &Visibility) -> Visibility {
-    match (outer, limit) {
-        (Visibility::Private, _) | (_, Visibility::Private) => Visibility::Private,
-        (Visibility::Members(ours), Visibility::Members(theirs)) => {
-            let mut both: Vec<Uuid> = ours.iter().copied().filter(|member| theirs.contains(member)).collect();
-            both.sort_unstable();
-            both.dedup();
-            Visibility::Members(both)
-        }
-        (Visibility::Members(list), _) | (_, Visibility::Members(list)) => Visibility::Members(list.clone()),
-        (Visibility::Board, _) | (_, Visibility::Board) => Visibility::Board,
-        (Visibility::Public, Visibility::Public) => Visibility::Public,
-    }
-}
-
-/// What came of saving a page over the version it started from.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Saved {
-    /// It's saved: the page as it is now.
-    Saved { page: Page },
-    /// Someone saved first: here's theirs, to merge with and try again.
-    Behind { latest: Page },
 }
 
 impl Page {
@@ -236,7 +139,11 @@ pub struct TemplateFill {
 impl TemplateFill {
     /// For `at`, local or not, by `me`.
     pub fn at(at: chrono::NaiveDateTime, me: &str) -> Self {
-        TemplateFill { date: at.format("%Y-%m-%d").to_string(), time: at.format("%H:%M").to_string(), me: me.to_owned() }
+        TemplateFill {
+            date: at.format("%Y-%m-%d").to_string(),
+            time: at.format("%H:%M").to_string(),
+            me: me.to_owned(),
+        }
     }
 
     /// `text` with its placeholders filled in (spaces inside the braces
@@ -445,22 +352,200 @@ mod tests {
         assert!(long.ends_with(" (copy)"));
         assert!(Page::validate(&long, "").is_ok());
     }
+}
+
+/// A page as a space document (`PAGE`, `.smd`): its title and body are live
+/// text, merged as people type; its icon and whether it's a template, plain
+/// values. Where it sits (space, the page above, order) is its row's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageFile {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emoji: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub template: bool,
+    #[serde(default)]
+    pub body: String,
+}
+
+static PAGE_SHAPE: crate::space_doc::Shape = crate::space_doc::Shape {
+    fields: &[
+        ("title", crate::space_doc::Field::Text { max: Page::MAX_TITLE }),
+        ("body", crate::space_doc::Field::Text { max: Page::MAX_BODY }),
+    ],
+};
+
+pub const PAGE_GUIDE: &str = "A page (`smd`) is Markdown under a short header: \
+`---`, then `title: <title>` and, if wanted, `emoji: <one emoji>` and `template: true` \
+(new pages can be made from it), then `---`, then the body. Link another page with \
+`[[Its title]]` in a wiki, or `[text](item:page/<id>)` anywhere.";
+
+/// Pages, as a kind of space document.
+pub struct PageKind;
+
+pub static PAGE: PageKind = PageKind;
+
+impl crate::space_doc::Kind for PageKind {
+    fn name(&self) -> &'static str {
+        "page"
+    }
+
+    fn extension(&self) -> &'static str {
+        "smd"
+    }
+
+    fn spaces(&self) -> &'static [crate::space::SpaceKind] {
+        use crate::space::SpaceKind;
+        &[SpaceKind::Pages, SpaceKind::Wiki, SpaceKind::Study]
+    }
+
+    fn shape(&self) -> &'static crate::space_doc::Shape {
+        &PAGE_SHAPE
+    }
+
+    fn nests(&self) -> bool {
+        true
+    }
+
+    fn guide(&self) -> &'static str {
+        PAGE_GUIDE
+    }
+
+    fn parse(&self, value: serde_json::Value) -> Result<serde_json::Value, crate::space_doc::DocError> {
+        let mut page: PageFile = serde_json::from_value(value).map_err(|e| crate::space_doc::err(e.to_string()))?;
+        page.title = page.title.trim().to_owned();
+        Page::validate(&page.title, &page.body).map_err(crate::space_doc::DocError)?;
+        page.emoji = match page.emoji.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(emoji) => Some(crate::space::clean_emoji(emoji).map_err(crate::space_doc::DocError)?),
+        };
+        serde_json::to_value(&page).map_err(|e| crate::space_doc::err(e.to_string()))
+    }
+
+    /// Markdown under a header: `---`, `key: value` lines (values as JSON
+    /// strings), `---`.
+    fn render(&self, value: &serde_json::Value) -> String {
+        let page: PageFile = serde_json::from_value(value.clone()).unwrap_or(PageFile {
+            title: value["title"].as_str().unwrap_or_default().to_owned(),
+            emoji: None,
+            template: false,
+            body: value["body"].as_str().unwrap_or_default().to_owned(),
+        });
+        let quoted = |text: &str| serde_json::Value::String(text.to_owned()).to_string();
+        let mut out = format!("---\ntitle: {}\n", quoted(&page.title));
+        if let Some(emoji) = &page.emoji {
+            out.push_str(&format!("emoji: {}\n", quoted(emoji)));
+        }
+        if page.template {
+            out.push_str("template: true\n");
+        }
+        out.push_str("---\n");
+        out.push_str(&page.body);
+        out
+    }
+
+    /// `render`'s text back. Values may be bare (`title: Plan`) or quoted;
+    /// with no header, it's all body and untitled.
+    fn unrender(&self, text: &str) -> Result<serde_json::Value, crate::space_doc::DocError> {
+        use crate::space_doc::err;
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let Some(rest) = text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n")) else {
+            return Ok(serde_json::json!({ "title": "", "body": text }));
+        };
+        let mut object = serde_json::Map::new();
+        let mut at = 0;
+        let mut closed = false;
+        for line in rest.split_inclusive('\n') {
+            at += line.len();
+            let line = line.trim_end_matches(['\n', '\r']);
+            if line == "---" {
+                closed = true;
+                break;
+            }
+            if line.trim().is_empty() {
+                continue;
+            }
+            let Some((key, raw)) = line.split_once(':') else {
+                return Err(err(format!("the header's lines are `key: value`, not {line:?}")));
+            };
+            let raw = raw.trim();
+            let value = match key.trim() {
+                "template" => match raw {
+                    "true" => serde_json::Value::Bool(true),
+                    "false" => serde_json::Value::Bool(false),
+                    _ => return Err(err("template is true or false")),
+                },
+                "title" | "emoji" => match serde_json::from_str::<String>(raw) {
+                    Ok(text) => serde_json::Value::String(text),
+                    Err(_) => serde_json::Value::String(raw.to_owned()),
+                },
+                other => return Err(err(format!("a page's header has title, emoji and template, not {other:?}"))),
+            };
+            object.insert(key.trim().to_owned(), value);
+        }
+        if !closed {
+            return Err(err("the header ends with a line of `---`"));
+        }
+        object.entry("title").or_insert(serde_json::Value::String(String::new()));
+        object.insert("body".into(), serde_json::Value::String(rest[at..].to_owned()));
+        Ok(serde_json::Value::Object(object))
+    }
+
+    fn title(&self, value: &serde_json::Value) -> String {
+        value["title"].as_str().unwrap_or_default().to_owned()
+    }
+
+    /// Its icon and whether it's a template, for the page tree.
+    fn summary(&self, value: &serde_json::Value) -> serde_json::Value {
+        let mut summary = serde_json::Map::new();
+        if let Some(emoji) = value["emoji"].as_str() {
+            summary.insert("emoji".into(), emoji.into());
+        }
+        if value["template"].as_bool() == Some(true) {
+            summary.insert("template".into(), true.into());
+        }
+        serde_json::Value::Object(summary)
+    }
+
+    fn plain_text(&self, value: &serde_json::Value) -> String {
+        [value["title"].as_str(), value["body"].as_str()]
+            .into_iter()
+            .flatten()
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+    use crate::space_doc::Kind;
 
     #[test]
-    fn page_limits_are_the_levels_below_whats_above() {
-        let (ada, bo, cy) = (Uuid::from_u128(10), Uuid::from_u128(11), Uuid::from_u128(12));
-        assert_eq!(limits_below(&Visibility::Public).len(), 3);
-        assert!(!limits_below(&Visibility::Board).contains(&Visibility::Board));
-        assert_eq!(limits_below(&Visibility::Members(vec![ada])).len(), 2);
-        // Nothing below only one person.
-        assert!(limits_below(&Visibility::Private).is_empty());
-        assert_eq!(narrowed(&Visibility::Public, &Visibility::Board), Visibility::Board);
-        assert_eq!(narrowed(&Visibility::Board, &Visibility::Members(vec![bo, ada])), Visibility::Members(vec![bo, ada]));
-        assert_eq!(
-            narrowed(&Visibility::Members(vec![ada, bo]), &Visibility::Members(vec![cy, bo])),
-            Visibility::Members(vec![bo])
-        );
-        assert_eq!(narrowed(&Visibility::Members(vec![ada]), &Visibility::Private), Visibility::Private);
-        assert_eq!(narrowed(&Visibility::Private, &Visibility::Board), Visibility::Private);
+    fn a_page_file_reads_back_as_written() {
+        let value =
+            serde_json::json!({ "title": "Plan", "emoji": "🧪", "template": true, "body": "# Plan\n\n- one\n" });
+        let value = PAGE.parse(value).unwrap();
+        let text = PAGE.render(&value);
+        assert!(text.starts_with("---\ntitle: \"Plan\"\nemoji: \"🧪\"\ntemplate: true\n---\n# Plan"), "{text}");
+        assert_eq!(PAGE.parse(PAGE.unrender(&text).unwrap()).unwrap(), value);
+        // Plain values, and the defaults left out.
+        let bare = PAGE.unrender("---\ntitle: Notes: day one\n---\nbody").unwrap();
+        assert_eq!(bare, serde_json::json!({ "title": "Notes: day one", "body": "body" }));
+        assert_eq!(PAGE.render(&PAGE.parse(bare).unwrap()), "---\ntitle: \"Notes: day one\"\n---\nbody");
+        // No header: all body.
+        assert_eq!(PAGE.unrender("just text\n").unwrap()["body"], "just text\n");
+    }
+
+    #[test]
+    fn a_page_file_keeps_to_the_rules() {
+        assert!(PAGE.unrender("---\ntitle: x\n").is_err(), "unclosed header");
+        assert!(PAGE.unrender("---\nauthor: me\n---\n").is_err(), "unknown key");
+        let long = serde_json::json!({ "title": "x".repeat(Page::MAX_TITLE + 1), "body": "" });
+        assert!(PAGE.parse(long).is_err());
+        assert!(PAGE.parse(serde_json::json!({ "title": "x", "emoji": "not one" })).is_err());
+        assert_eq!(PAGE.plain_text(&serde_json::json!({ "title": "T", "body": "B" })), "T\n\nB");
     }
 }

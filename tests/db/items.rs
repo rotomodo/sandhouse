@@ -28,7 +28,7 @@ fn page(id: Uuid) -> ItemRef {
 }
 
 async fn new_page(pool: &PgPool, board: Uuid, space: Uuid, by: Uuid, title: &str) -> Uuid {
-    pages::create(pool, board, space, None, by, title).await.unwrap().unwrap()
+    pages::create(pool, board, space, None, by, title, "").await.unwrap().unwrap()
 }
 
 /// What `source` shows for each of `targets`: their titles, or `None`.

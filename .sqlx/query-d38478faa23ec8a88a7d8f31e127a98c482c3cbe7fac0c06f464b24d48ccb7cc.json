@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.space_id, p.id, p.updated_at\n           FROM space_docs p JOIN spaces s ON s.id = p.space_id\n           WHERE p.kind = 'page' AND s.kind IN ('wiki', 'study') AND s.is_public AND s.trashed_at IS NULL\n             AND p.trashed_at IS NULL\n           ORDER BY p.updated_at DESC LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d38478faa23ec8a88a7d8f31e127a98c482c3cbe7fac0c06f464b24d48ccb7cc"
+}

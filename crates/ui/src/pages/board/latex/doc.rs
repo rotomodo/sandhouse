@@ -8,8 +8,10 @@
 //! edited by everyone at once, as pages are (`SharedText`): the editor says
 //! what the file reads after each pause in typing, which is made into edits
 //! that go to the server, and everyone else's are merged in, which the
-//! editor shows unless there's typing it hasn't passed on yet. The gateway's `Topic::Latex` says when there's something
-//! new: edits, files, a compile.
+//! editor shows unless there's typing it hasn't passed on yet. The
+//! gateway says when there's something new: `Topic::SpaceDoc` for edits,
+//! files, the title and the main file; `Topic::Latex` for uploads and
+//! compiles.
 
 use chrono::{DateTime, Utc};
 use dioxus::{document::Eval, prelude::*};
@@ -51,6 +53,9 @@ const MODULES: Asset = asset!("/assets/latex", AssetOptions::folder());
 /// How long news gathers before the document's files and last compile
 /// are fetched again.
 const REFRESH_MS: u32 = 1_200;
+/// How often uploads and compiles are looked for without the gateway; the
+/// edits' polling fetches them too, so this is only a backstop.
+const UPLOADS_POLL_MS: u32 = 15_000;
 
 const EDITOR_ID: &str = "lx-editor";
 const PDF_ID: &str = "lx-pdf";
@@ -490,12 +495,21 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
         }
     });
 
-    // News: edits to the open file, files changed, a compile.
-    let news = use_topic(Topic::Latex(doc));
+    // News: edits to the open file, files or the title changed (the
+    // document's own), and uploads or a compile (`Topic::Latex`). Without
+    // the gateway, the first loop's polling covers both.
+    let edits = use_topic(Topic::SpaceDoc(doc));
     use_future(move || async move {
         loop {
-            news.changed(CHECK_MS).await;
+            edits.changed(CHECK_MS).await;
             work.pull().await;
+            work.refresh();
+        }
+    });
+    let builds = use_topic(Topic::Latex(doc));
+    use_future(move || async move {
+        loop {
+            builds.changed(UPLOADS_POLL_MS).await;
             work.refresh();
         }
     });

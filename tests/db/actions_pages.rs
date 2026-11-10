@@ -120,7 +120,9 @@ async fn an_old_revision_comes_back_as_a_new_one(pool: PgPool) {
     let first = db::pages::history(&pool, board, levels).await.unwrap().unwrap()[0].id;
     // A later save by someone else, which makes a revision of its own.
     let app = Actor::app(&state, &signed_in(priya.clone()));
-    actions::pages::save(&app, board, levels, None, "Levels", "Rewritten.").await.unwrap();
+    actions::pages::save(&app, board, levels, Some("Levels"), backend::db::pages::Body::Replace("Rewritten."))
+        .await
+        .unwrap();
     let before = db::pages::history(&pool, board, levels).await.unwrap().unwrap().len();
     assert!(before >= 2, "the edit by someone else is a revision of its own");
 

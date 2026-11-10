@@ -195,11 +195,6 @@
   font-size: 0.75rem;
   font-weight: 500;
 }
-/* A page's limit on who sees it (pages/board/visibility.rs): a button,
-   for those who may change it. */
-.wk-limit-badge { border: none; font: inherit; font-size: 0.75rem; cursor: pointer; }
-.wk-limit-badge:disabled { cursor: default; }
-.wk-limit-badge:not(:disabled):hover { background: var(--layer); color: var(--text); }
 .wk-status { color: var(--placeholder); }
 .wk-status-failed { color: var(--down); }
 .wk-meta .wk-text-button { margin-left: auto; }

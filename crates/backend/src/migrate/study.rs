@@ -84,6 +84,16 @@ pub(super) async fn create(
     )
     .execute(&mut **tx)
     .await?;
+    // Its first version, as the row's last change.
+    sqlx::query!(
+        "UPDATE space_doc_versions SET edited_by = $2, created_at = $3, updated_at = $4 WHERE doc_id = $1",
+        id,
+        row.updated_by,
+        row.created_at,
+        row.updated_at,
+    )
+    .execute(&mut **tx)
+    .await?;
     // Read back as the app will.
     let snapshot =
         sqlx::query_scalar!("SELECT snapshot FROM space_docs WHERE id = $1", id).fetch_one(&mut **tx).await?;

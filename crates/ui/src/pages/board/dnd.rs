@@ -6,8 +6,8 @@ use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
 
 use super::ctx::{BoardCtx, Drag, DropTarget, Zone, use_board};
-use models::{order::insert_before, page::PageSummary};
 use crate::error_text;
+use models::{order::insert_before, page::PageSummary};
 
 /// Starts dragging `what`. Browsers want some data on a drag before they'll
 /// start it (Firefox), and "move" says it's not a copy.
@@ -204,7 +204,6 @@ mod tests {
             title: String::new(),
             emoji: None,
             is_template: false,
-            limit: None,
             updated_at: Utc::now(),
         }
     }

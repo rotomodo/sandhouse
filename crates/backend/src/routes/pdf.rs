@@ -50,7 +50,7 @@ async fn board_page(
     let page = db::pages::find(&state.db, board, page).await?.ok_or_else(no_such_page)?;
     let wiki_links = match db::spaces::find(&state.db, board, page.space_id).await? {
         Some((space, _)) if space.kind.reads_as_wiki() => {
-            let pages = db::pages::in_space(&state.db, space.id, Some(user.0.id)).await?;
+            let pages = db::pages::in_space(&state.db, space.id).await?;
             Some(wiki::link_table(&pages, |linked| state.url(&(state.site.wiki_page)(board, linked.id))))
         }
         _ => None,
@@ -70,7 +70,7 @@ async fn public_wiki_page(
     let wiki = db::spaces::public_wiki(&state.db, space).await?.ok_or_else(no_such_page)?;
     let page = db::pages::find(&state.db, wiki.space.board_id, page)
         .await?
-        // Only the wiki's public pages: none with a limit (`PageLimit`).
+        // Only the wiki's pages out of the trash.
         .filter(|page| page.space_id == space && page.trashed_at.is_none())
         .filter(|page| wiki.pages.iter().any(|listed| listed.id == page.id))
         .ok_or_else(no_such_page)?;

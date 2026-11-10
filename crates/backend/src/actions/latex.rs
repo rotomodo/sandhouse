@@ -1,11 +1,14 @@
-//! LaTeX spaces (`api::latex`, MCP's LaTeX tools): documents and their
+//! LaTeX spaces (`api::latex`; MCP's file tools with a `path`, and
+//! `compile_latex_doc` and the references tools): documents and their
 //! files, compiling them, and the space's library of references. Reading
 //! takes being able to see the space; changing anything (files, the main
 //! file, compiling, the library) takes `Edit`, and the trash `Delete`.
 //!
-//! Text files are edited live through `db::docs` (`api::docs`, with
-//! `DocOf::LatexFile`); `write_file` here replaces a file whole, which the
-//! shared document then takes in as edits.
+//! A document is a space document (`models::latex::LATEX`): its text
+//! files are edited live through it (`api::docs`, with
+//! `DocOf::LatexFile`); `write_file` here replaces a file whole, merged
+//! with what people are typing. Uploaded files are kept beside it
+//! (`db::latex`).
 
 use std::collections::BTreeSet;
 
@@ -18,6 +21,7 @@ use crate::{
     db::{
         self,
         latex::{Contents, Stored},
+        space_docs::Changed,
         spaces::Holder,
     },
     files::keys,
@@ -26,9 +30,9 @@ use crate::{
 use models::{
     board::Permission,
     latex::{
-        Build, BuildResult, CompileRequest, CompileStatus, FileContents, FoundRef, LIBRARY_BIB, LatexDoc,
-        LatexDocSummary, LatexRef, MAX_FILES, MAX_PROJECT_BYTES, MAX_REFS, MAX_TEXT_FILE, MAX_UPLOAD, ProjectFile,
-        STARTER, check_path, clean_path, is_text_path,
+        Build, BuildResult, CompileRequest, CompileStatus, FileContents, FoundRef, LATEX, LIBRARY_BIB, LatexDoc,
+        LatexDocSummary, LatexProject, LatexRef, MAX_FILES, MAX_PROJECT_BYTES, MAX_REFS, MAX_TEXT_FILE, MAX_UPLOAD,
+        ProjectFile, ProjectText, STARTER, check_path, clean_path, is_text_path,
     },
     space::SpaceKind,
 };
@@ -40,6 +44,15 @@ pub const LOOKUPS_PER_HOUR: i64 = 120;
 
 fn gone(actor: &Actor<'_>) -> ActionError {
     ActionError::NotFound(actor.say("no such document, or it's in the trash", "that document is gone or in the trash"))
+}
+
+/// What a change to a document came to, as an answer.
+fn changed<T>(actor: &Actor<'_>, changed: Changed<T>) -> ActionResult<T> {
+    match changed {
+        Changed::Done(answer) => Ok(answer),
+        Changed::Gone => Err(gone(actor)),
+        Changed::Refused(why) => Err(invalid(why)),
+    }
 }
 
 /// A LaTeX space the caller can see, out of the trash.
@@ -65,12 +78,16 @@ pub async fn create(actor: &Actor<'_>, board: Uuid, space: Uuid, title: &str) ->
     latex_space(actor, board, space, Need::Write(Permission::Edit)).await?;
     let title = checked_title(title)?;
     let starter = STARTER.replace("\\title{Untitled}", &format!("\\title{{{}}}", tex_text(&title)));
-    let db = &actor.state.db;
-    let id = db::latex::create(db, board, space, actor.user, &title, &starter)
-        .await?
-        .found("no such LaTeX space, or it's in the trash".into())?;
+    let main = "main.tex".to_owned();
+    let project = LatexProject {
+        title,
+        main: main.clone(),
+        files: vec![ProjectText { id: Uuid::new_v4().to_string(), path: main, body: starter }],
+    };
+    let value = serde_json::to_value(project).map_err(|err| ActionError::Internal(sqlx::Error::Decode(err.into())))?;
+    let id = super::space_docs::create(actor, board, space, None, &LATEX, value).await?;
     tracing::info!(board = %board, doc = %id, "LaTeX document made");
-    db::latex::find(db, board, id).await?.found("no such document".into())
+    db::latex::find(&actor.state.db, board, id).await?.found("no such document".into())
 }
 
 /// A title as TeX text: its special characters escaped.
@@ -109,10 +126,7 @@ async fn live_doc(actor: &Actor<'_>, board: Uuid, doc: Uuid, need: Need) -> Acti
 pub async fn rename(actor: &Actor<'_>, board: Uuid, doc: Uuid, title: &str) -> ActionResult<()> {
     actor.within(board, Holder::LatexDoc(doc), Need::Write(Permission::Edit)).await?;
     let title = checked_title(title)?;
-    if !db::latex::rename_doc(&actor.state.db, board, doc, &title, actor.user).await? {
-        return Err(gone(actor));
-    }
-    Ok(())
+    super::space_docs::retitle(actor, board, doc, &LATEX, &title).await
 }
 
 pub async fn trash(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<()> {
@@ -138,7 +152,7 @@ pub async fn read_file(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str) ->
 pub async fn read_stored(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str) -> ActionResult<Stored> {
     actor.within(board, Holder::LatexDoc(doc), Need::Read).await?;
     let path = clean_path(path);
-    let (_, stored) = db::latex::read(&actor.state.db, doc, &path)
+    let (_, stored) = db::latex::read(&actor.state.db, board, doc, &path)
         .await?
         .ok_or_else(|| ActionError::NotFound(format!("there's no `{path}` in this document").into()))?;
     Ok(stored)
@@ -164,7 +178,7 @@ async fn object_bytes(actor: &Actor<'_>, key: &str) -> ActionResult<Vec<u8>> {
 /// Returns the path as kept.
 pub async fn write_file(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str, bytes: Vec<u8>) -> ActionResult<String> {
     actor.require_verified()?;
-    live_doc(actor, board, doc, Need::Write(Permission::Edit)).await?;
+    let found = live_doc(actor, board, doc, Need::Write(Permission::Edit)).await?;
     let path = clean_path(path);
     check_path(&path).map_err(invalid)?;
     let contents = match String::from_utf8(bytes) {
@@ -184,21 +198,23 @@ pub async fn write_file(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str, b
     if size > MAX_UPLOAD {
         return Err(invalid(format!("a file can be at most {} MB", MAX_UPLOAD / 1024 / 1024)));
     }
-    let db = &actor.state.db;
-    let existing = db::latex::read(db, doc, &path).await?;
-    if existing.is_none() {
-        if db::latex::file_count(db, doc).await? >= MAX_FILES as i64 {
+    if found.file(&path).is_none() {
+        if found.files.len() >= MAX_FILES {
             return Err(invalid(format!("a document can have at most {MAX_FILES} files")));
         }
-        let folders = db::latex::files(db, doc).await?;
-        if folders
+        if found
+            .files
             .iter()
             .any(|file| file.path.starts_with(&format!("{path}/")) || path.starts_with(&format!("{}/", file.path)))
         {
             return Err(invalid(format!("`{path}` would be both a file and a folder")));
         }
+        if let Some(other) = found.files.iter().find(|file| file.path.to_lowercase() == path.to_lowercase()) {
+            return Err(invalid(format!("there's a `{}` already", other.path)));
+        }
     }
-    if db::latex::total_size(db, doc, Some(&path)).await? as usize + size > MAX_PROJECT_BYTES {
+    let others: i64 = found.files.iter().filter(|file| file.path != path).map(|file| file.size).sum();
+    if others as usize + size > MAX_PROJECT_BYTES {
         return Err(invalid(format!(
             "a document's files can add up to at most {} MB",
             MAX_PROJECT_BYTES / 1024 / 1024
@@ -212,49 +228,70 @@ pub async fn write_file(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str, b
             Stored::Object { key, size: size as i64 }
         }
     };
-    if let Err(err) = db::latex::write(db, doc, &path, &stored, actor.user).await {
-        if let Stored::Object { key, .. } = &stored {
-            actor.state.files.discard(key).await;
-        }
-        return Err(err.into());
+    let written = db::latex::write(&actor.state.db, board, doc, &path, &stored, actor.user).await;
+    if !matches!(written, Ok(Changed::Done(_)))
+        && let Stored::Object { key, .. } = &stored
+    {
+        actor.state.files.discard(key).await;
     }
+    changed(actor, written?)?;
     Ok(path)
+}
+
+/// Whether paths `a` and `b` can't both be files: the same but for case,
+/// or one a folder the other is in.
+fn clashes(a: &str, b: &str) -> bool {
+    let (a, b) = (a.to_lowercase(), b.to_lowercase());
+    a == b || a.starts_with(&format!("{b}/")) || b.starts_with(&format!("{a}/"))
+}
+
+/// Refuses `value`, a LaTeX document written whole (`space_docs::write`,
+/// putting back a version), if one of its text files would be where one of
+/// its uploaded files is (`clashes`): a path is one or the other. Nothing
+/// to check for a document without uploads, as every other kind is.
+pub(super) async fn check_texts_clear(actor: &Actor<'_>, doc: Uuid, value: &serde_json::Value) -> ActionResult<()> {
+    let uploads = db::latex::uploads(&actor.state.db, doc).await?;
+    if uploads.is_empty() {
+        return Ok(());
+    }
+    for file in value["files"].as_array().into_iter().flatten() {
+        let path = clean_path(file["path"].as_str().unwrap_or_default());
+        if let Some(upload) = uploads.iter().find(|upload| clashes(&path, &upload.path)) {
+            return Err(invalid(format!(
+                "`{path}` would clash with the uploaded file `{}`: give the text file another path",
+                upload.path
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Moves (renames) a file.
 pub async fn rename_file(actor: &Actor<'_>, board: Uuid, doc: Uuid, from: &str, to: &str) -> ActionResult<String> {
-    live_doc(actor, board, doc, Need::Write(Permission::Edit)).await?;
+    let found = live_doc(actor, board, doc, Need::Write(Permission::Edit)).await?;
     let (from, to) = (clean_path(from), clean_path(to));
     check_path(&to).map_err(invalid)?;
-    let db = &actor.state.db;
-    let files = db::latex::files(db, doc).await?;
-    if files.iter().any(|file| {
+    if found.files.iter().any(|file| {
         file.path != from && (file.path.starts_with(&format!("{to}/")) || to.starts_with(&format!("{}/", file.path)))
     }) {
         return Err(invalid(format!("`{to}` would be both a file and a folder")));
     }
-    let moved = db::latex::rename(db, doc, &from, &to, actor.user).await?;
-    if !moved {
-        let why = if files.iter().any(|file| file.path == to) {
-            format!("there's a `{to}` already")
-        } else {
-            format!("there's no `{from}` in this document")
-        };
-        return Err(invalid(why));
+    if let Some(other) =
+        found.files.iter().find(|file| file.path != from && file.path.to_lowercase() == to.to_lowercase())
+    {
+        return Err(invalid(format!("there's a `{}` already", other.path)));
     }
+    let moved = db::latex::rename(&actor.state.db, board, doc, &from, &to, actor.user).await?;
+    changed(actor, moved)?;
     Ok(to)
 }
 
 /// Removes a file. Not the main file: make another the main file first.
 pub async fn delete_file(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str) -> ActionResult<()> {
-    let found = live_doc(actor, board, doc, Need::Write(Permission::Edit)).await?;
+    live_doc(actor, board, doc, Need::Write(Permission::Edit)).await?;
     let path = clean_path(path);
-    if path == found.main_file {
-        return Err(invalid(format!("`{path}` is the main file; make another .tex file the main file first")));
-    }
-    db::latex::remove(&actor.state.db, doc, &path, actor.user)
-        .await?
-        .found(format!("there's no `{path}` in this document").into())
+    let removed = db::latex::remove(&actor.state.db, board, doc, &path, actor.user).await?;
+    changed(actor, removed)?.found(format!("there's no `{path}` in this document").into())
 }
 
 /// Makes `path`, one of its .tex files, the one that's compiled.
@@ -264,9 +301,8 @@ pub async fn set_main(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str) -> 
     if !path.ends_with(".tex") {
         return Err(invalid("the main file should be a .tex file".into()));
     }
-    db::latex::set_main(&actor.state.db, doc, &path)
-        .await?
-        .found(format!("there's no `{path}` in this document").into())
+    let set = db::latex::set_main(&actor.state.db, board, doc, &path, actor.user).await?;
+    changed(actor, set)?.found(format!("there's no `{path}` in this document").into())
 }
 
 /// Compiles the document as it is now, with the space's library as
@@ -282,7 +318,7 @@ pub async fn compile(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<
     if !db::rate_limits::allow(&state.db, "latex_compile", &actor.user.to_string(), COMPILES_PER_HOUR).await? {
         return Err(ActionError::TooMany("that's a lot of compiles for one hour; try again later".into()));
     }
-    let stored = db::latex::all_contents(&state.db, doc).await?;
+    let stored = db::latex::all_contents(&state.db, board, doc).await?;
     let mut files: Vec<ProjectFile> =
         futures_util::future::try_join_all(stored.into_iter().map(|(path, stored)| async move {
             let contents = match read_object(actor, stored).await? {
@@ -455,6 +491,15 @@ mod tests {
     fn titles_go_into_tex_safely() {
         assert_eq!(tex_text("R&D: 100% of #1_x"), r"R\&D: 100\% of \#1\_x");
         assert_eq!(tex_text(r"a\b^c"), "a b c");
+    }
+
+    #[test]
+    fn paths_clash_but_for_case_or_as_folders() {
+        assert!(clashes("Figures/Plot.png", "figures/plot.png"));
+        assert!(clashes("figures", "figures/plot.png"));
+        assert!(clashes("figures/plot.png/x.tex", "figures/plot.png"));
+        assert!(!clashes("figures/plot.tex", "figures/plot.png"));
+        assert!(!clashes("fig", "figures/plot.png"));
     }
 
     #[test]

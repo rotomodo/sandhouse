@@ -81,9 +81,34 @@ pub fn is_text_path(path: &str) -> bool {
     let ext = path.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default();
     matches!(
         ext.as_str(),
-        "tex" | "bib" | "cls" | "sty" | "bst" | "bbx" | "cbx" | "lbx" | "dbx" | "def" | "cfg" | "clo" | "fd"
-            | "ltx" | "dtx" | "ins" | "ist" | "txt" | "md" | "csv" | "dat" | "tsv" | "tikz" | "pgf" | "asy"
-            | "gnuplot" | "lua" | "bbl"
+        "tex"
+            | "bib"
+            | "cls"
+            | "sty"
+            | "bst"
+            | "bbx"
+            | "cbx"
+            | "lbx"
+            | "dbx"
+            | "def"
+            | "cfg"
+            | "clo"
+            | "fd"
+            | "ltx"
+            | "dtx"
+            | "ins"
+            | "ist"
+            | "txt"
+            | "md"
+            | "csv"
+            | "dat"
+            | "tsv"
+            | "tikz"
+            | "pgf"
+            | "asy"
+            | "gnuplot"
+            | "lua"
+            | "bbl"
     ) || !path.contains('.')
 }
 
@@ -152,8 +177,10 @@ pub fn excerpt(source: &str, max: usize) -> String {
                         chars.next();
                     }
                     // Whole environments and labels say nothing to a reader.
-                    if matches!(name.as_str(), "begin" | "end" | "label" | "ref" | "cite" | "maketitle" | "tableofcontents")
-                        && chars.peek() == Some(&'{')
+                    if matches!(
+                        name.as_str(),
+                        "begin" | "end" | "label" | "ref" | "cite" | "maketitle" | "tableofcontents"
+                    ) && chars.peek() == Some(&'{')
                     {
                         for c in chars.by_ref() {
                             if c == '}' {
@@ -309,7 +336,6 @@ pub struct TrashedLatexDoc {
     pub trashed_by: Option<PublicUser>,
 }
 
-
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CompileRequest {
     /// The file to compile, e.g. `main.tex`: one of `files`.
@@ -417,5 +443,170 @@ mod tests {
         assert_eq!(excerpt(source, 100), "We show fast sorting in O(n) time.");
         assert_eq!(excerpt("\\begin{document}\\section{Intro}Hello there\\end{document}", 100), "Intro Hello there");
         assert_eq!(excerpt("\\begin{document}one two three\\end{document}", 6), "one t…");
+    }
+}
+
+/// A LaTeX document as a space document (`LATEX`, `.stex`): its title,
+/// the file that's compiled, and its text files, each live text, kept by
+/// id so renaming one keeps the edits made to it meanwhile. Uploaded files
+/// (figures, fonts) aren't in it: they're kept beside it, by path.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LatexProject {
+    pub title: String,
+    pub main: String,
+    #[serde(default)]
+    pub files: Vec<ProjectText>,
+}
+
+/// One of a `LatexProject`'s text files.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectText {
+    /// A uuid; an assistant may write any name for a new one, which is
+    /// made one (`space_doc::object_uuid`).
+    #[serde(default)]
+    pub id: String,
+    pub path: String,
+    #[serde(default)]
+    pub body: String,
+}
+
+impl LatexProject {
+    /// Its text file at `path`.
+    pub fn text(&self, path: &str) -> Option<&ProjectText> {
+        self.files.iter().find(|file| file.path == path)
+    }
+}
+
+static TEXT_FILE_SHAPE: crate::space_doc::Shape =
+    crate::space_doc::Shape { fields: &[("body", crate::space_doc::Field::Text { max: MAX_TEXT_FILE })] };
+
+static PROJECT_SHAPE: crate::space_doc::Shape = crate::space_doc::Shape {
+    fields: &[
+        ("title", crate::space_doc::Field::Text { max: MAX_TITLE }),
+        ("files", crate::space_doc::Field::List { id: "id", max: MAX_FILES, item: &TEXT_FILE_SHAPE }),
+    ],
+};
+
+pub const LATEX_GUIDE: &str = "A LaTeX document (`stex`) is JSON: \
+{\"title\", \"main\": the path compiled (\"main.tex\"), \"files\": [{\"id\", \"path\", \"body\"}]}, \
+its text files (.tex, .bib, .cls, ...); a new file's id can be any name. Figures are uploaded \
+separately and aren't listed. Paths use `/` between folders; letters, digits, spaces and - _ . +.";
+
+/// LaTeX documents, as a kind of space document.
+pub struct LatexKind;
+
+pub static LATEX: LatexKind = LatexKind;
+
+impl crate::space_doc::Kind for LatexKind {
+    fn name(&self) -> &'static str {
+        "latex"
+    }
+
+    fn extension(&self) -> &'static str {
+        "stex"
+    }
+
+    fn spaces(&self) -> &'static [crate::space::SpaceKind] {
+        &[crate::space::SpaceKind::Latex]
+    }
+
+    fn shape(&self) -> &'static crate::space_doc::Shape {
+        &PROJECT_SHAPE
+    }
+
+    fn guide(&self) -> &'static str {
+        LATEX_GUIDE
+    }
+
+    fn parse(&self, value: serde_json::Value) -> Result<serde_json::Value, crate::space_doc::DocError> {
+        use crate::space_doc::{DocError, err, object_uuid};
+        let mut project: LatexProject = serde_json::from_value(value).map_err(|e| err(e.to_string()))?;
+        project.title = project.title.trim().to_owned();
+        LatexDoc::validate_title(&project.title).map_err(DocError)?;
+        if project.files.len() > MAX_FILES {
+            return Err(err(format!("a document has at most {MAX_FILES} files")));
+        }
+        let mut paths = std::collections::HashSet::new();
+        let mut ids = std::collections::HashSet::new();
+        for (i, file) in project.files.iter_mut().enumerate() {
+            file.path = clean_path(&file.path);
+            check_path(&file.path).map_err(DocError)?;
+            if !is_text_path(&file.path) {
+                return Err(err(format!("`{}` isn't a text file: upload it instead", file.path)));
+            }
+            if file.body.len() > MAX_TEXT_FILE {
+                return Err(err(format!("a file can be at most {} MB", MAX_TEXT_FILE / 1024 / 1024)));
+            }
+            if !paths.insert(file.path.to_lowercase()) {
+                return Err(err(format!("two files are called `{}`", file.path)));
+            }
+            let name = if file.id.trim().is_empty() { format!("file {i} {}", file.path) } else { file.id.clone() };
+            file.id = object_uuid(name.trim()).to_string();
+            if !ids.insert(file.id.clone()) {
+                return Err(err(format!("two files have the id {}", file.id)));
+            }
+        }
+        project.main = clean_path(&project.main);
+        if !project.files.is_empty() && project.text(&project.main).is_none() {
+            return Err(err(format!("there's no file `{}` to compile", project.main)));
+        }
+        serde_json::to_value(&project).map_err(|e| err(e.to_string()))
+    }
+
+    fn render(&self, value: &serde_json::Value) -> String {
+        crate::space_doc::render_as::<LatexProject>(value)
+    }
+
+    fn title(&self, value: &serde_json::Value) -> String {
+        value["title"].as_str().unwrap_or_default().to_owned()
+    }
+
+    fn plain_text(&self, value: &serde_json::Value) -> String {
+        let mut text = vec![value["title"].as_str()];
+        for file in value["files"].as_array().into_iter().flatten() {
+            text.push(file["body"].as_str());
+        }
+        text.into_iter().flatten().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
+    }
+
+    fn size(&self, value: &serde_json::Value) -> i32 {
+        value["files"].as_array().map_or(0, |files| files.len() as i32)
+    }
+
+    /// The file it compiles.
+    fn summary(&self, value: &serde_json::Value) -> serde_json::Value {
+        serde_json::json!({ "main": value["main"] })
+    }
+}
+
+#[cfg(test)]
+mod project_tests {
+    use super::*;
+    use crate::space_doc::Kind;
+    use serde_json::json;
+
+    #[test]
+    fn a_project_file_names_its_files_and_keeps_to_the_rules() {
+        let value = json!({ "title": " Thesis ", "main": "./main.tex", "files": [
+            { "id": "main", "path": "main.tex", "body": "\\documentclass{article}" },
+            { "path": "chapters/one.tex", "body": "" },
+        ] });
+        let value = LATEX.parse(value).unwrap();
+        let project: LatexProject = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!((project.title.as_str(), project.main.as_str()), ("Thesis", "main.tex"));
+        assert!(project.files.iter().all(|file| uuid::Uuid::parse_str(&file.id).is_ok()));
+        assert_eq!(LATEX.parse(LATEX.unrender(&LATEX.render(&value)).unwrap()).unwrap(), value);
+        assert_eq!(LATEX.size(&value), 2);
+        for bad in [
+            json!({ "title": "T", "main": "nope.tex", "files": [{ "path": "main.tex" }] }),
+            json!({ "title": "T", "main": "main.tex", "files": [{ "path": "main.tex" }, { "path": "Main.tex" }] }),
+            json!({ "title": "T", "main": "a.png", "files": [{ "path": "a.png" }] }),
+            json!({ "title": "T", "main": "../x.tex", "files": [{ "path": "../x.tex" }] }),
+            json!({ "title": "", "main": "main.tex", "files": [] }),
+        ] {
+            assert!(LATEX.parse(bad.clone()).is_err(), "{bad}");
+        }
     }
 }

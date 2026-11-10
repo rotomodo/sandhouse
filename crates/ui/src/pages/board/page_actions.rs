@@ -1,9 +1,8 @@
 //! What you can do to a page from a list of them, Notion style: a + for a
 //! page inside it and a ⋯ menu (rename, change icon, duplicate, copy
-//! link, a new page inside it from a template, making it a template, who sees it
-//! (`visibility::open_page`), making a wiki's page its home, move to the
-//! trash), shown on hovering its row, and
-//! on right-clicking it (`menu_id`). Used by the side panel's trees and
+//! link, a new page inside it from a template, making it a template,
+//! making a wiki's page its home, move to the trash), shown on hovering its
+//! row, and on right-clicking it (`menu_id`). Used by the side panel's trees and
 //! by the pages list (`pages_space.rs`). Only for members who can edit;
 //! Move to trash only for editors and up.
 
@@ -16,11 +15,7 @@ use super::{
     new_page,
     space::space_route,
     space_dialog::{IconFor, open_icon},
-    templates, use_board, visibility,
-};
-use models::{
-    board::Permission,
-    page::{Page, PageSummary},
+    templates, use_board,
 };
 use crate::{
     Route,
@@ -30,7 +25,10 @@ use crate::{
     },
     error_text,
 };
-
+use models::{
+    board::Permission,
+    page::{Page, PageSummary},
+};
 
 /// The + and ⋯ for `page`. `place` tells this list's menus from another's
 /// on the same screen (the side panel and the pages list both show a
@@ -55,8 +53,6 @@ pub(super) fn PageActions(
     let can_be_home = ctx.space(page.space_id).is_some_and(|space| {
         space.kind.reads_as_wiki() && space.home_page != Some(page.id) && ctx.can_in(space.id, Permission::Spaces)
     });
-    // Who sees it: only where there's someone fewer to limit it to.
-    let can_limit = visibility::can_limit(ctx, &page);
     let id = page.id;
     let space = page.space_id;
     let title = page.display_title().to_owned();
@@ -136,12 +132,6 @@ pub(super) fn PageActions(
                     Icon { paths: icon::TEMPLATE, size: 16 }
                     span { class: "dropdown-item-text",
                         if is_template { "Stop using as template" } else { "Use as template" }
-                    }
-                }
-                if can_limit {
-                    DropdownAction { onclick: move |_| visibility::open_page(ctx, page.clone()),
-                        Icon { paths: icon::LOCK, size: 16 }
-                        span { class: "dropdown-item-text", "Visibility…" }
                     }
                 }
                 if can_be_home {

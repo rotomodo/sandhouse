@@ -10,21 +10,24 @@ Schema: `migrations/20261129000001_board_history.sql`.
 ## What's in a snapshot
 
 The rows of every table in `history::scope::TABLES`: the spaces themselves
-and everything in them (pages and who may see private ones, work items,
-checklists and their sub-items, labels and which items carry them,
-cycles, space documents (decks and their quizzes, diagrams, presentations), LaTeX
-documents, files and libraries, apps and their data). Not members, roles,
-settings, channels, meetings, posts or work items' comments, and nothing worked out from the
-rows (search vectors, links, activity, study progress and quiz scores, LaTeX builds, page
-revisions, shared documents' and space documents' edit logs): a restore rebuilds those through
-the tables' triggers like any other write.
+and everything in them (work items, checklists and their sub-items, labels
+and which items carry them, cycles, space documents (pages, decks and
+their quizzes, diagrams, presentations, LaTeX documents), LaTeX documents'
+uploaded files and libraries, apps and their data). Not members, roles,
+settings, channels, meetings, posts or work items' comments, and nothing
+worked out from the rows (search vectors, links, activity, study progress
+and quiz scores, LaTeX builds, documents' histories
+(`space_doc_versions`), work items' shared documents and space documents'
+edit logs): a restore rebuilds those through the tables' triggers like any
+other write.
 
 Each row is kept as Postgres writes it (`to_jsonb(row)`), column names and
 all, and the snapshot notes the schema it was taken under (the latest
 migration). Space documents (`space_docs`, `scope::DOCS`) are the
 exception: each is kept as what it reads as, its JSON (`value`), beside
 its row's own columns, without Loro's bytes or what's taken from the
-content (`title`, `plain_text`, `item_ids`, `size`; `scope::export_docs`).
+content (`title`, `plain_text`, `item_ids`, `size`, `summary`;
+`scope::export_docs`).
 That's what lets a snapshot outlive schema changes:
 
 - **A column added**: restoring an older snapshot leaves it out, so new
@@ -42,8 +45,14 @@ That's what lets a snapshot outlive schema changes:
   turns a snapshot's old rows into the documents the move made of them,
   ids and all, whenever the snapshot was taken (`into_documents`, for
   `study_decks`, `study_cards` and `study_quizzes`, and `diagrams` and
-  `presentations`, whose `doc` and `title` become the document). Use the
-  same code as the move (`migrate::card_id`), so the two agree.
+  `presentations`, whose `doc` and `title` become the document;
+  `pages_into_documents` for `board_pages`; `latex_into_documents` for
+  `latex_docs` and `latex_files`, text files into the document with their
+  ids, uploaded ones into `latex_uploads`). Use the same code as the move
+  (`migrate::card_id`), so the two agree. `page_members` goes, and a page
+  that had a limit of its own is left out (logged), with the pages under
+  it: the move gave such pages spaces of their own, which an old snapshot
+  doesn't have, and back in their old space more people would see them.
 - **A document kind that reads its JSON differently**: a restore runs the
   kept JSON through the kind's checks; a document they refuse is left as
   it is now, or not made again if it's gone (logged), though where it is
@@ -69,7 +78,7 @@ In the store, under the board's prefix (`boards/<id>/snapshots/`):
 - **Manifests** (`manifests/<uuid>`): JSON, zstd-compressed. Every row by
   table: its key (primary key as a JSON array), a hash of its text, and
   where its text is (pack, offset, length). Unchanged rows point into
-  older packs. Plus the uploaded files its rows use (LaTeX files'
+  older packs. Plus the uploaded files its rows use (LaTeX uploads'
   objects).
 
 In Postgres, the index: `board_snapshots` (one per snapshot: its kind,
@@ -114,14 +123,15 @@ order):
 3. **Delete** the rows that aren't in the snapshot, children first, and
    **upsert** the snapshot's, only where they differ, so what's the same
    isn't touched (and keeps its study progress, comments, notifications).
-   Each row written gets a higher `version`, never an old one, so shared
-   documents turn the new text into an edit that merges with anyone
-   typing.
+   Each row written gets a higher `version`, never an old one, so a work
+   item's description document turns the new text into an edit that
+   merges with anyone typing.
 4. **Bring back space documents** (`db::space_docs::bring_back`), parents
    first: the kept JSON is written as a new edit by whoever restores, so
    apps holding a later version merge it in rather than undo it; one
-   that's gone is made again, and its space, parent and trash go back to
-   the kept row's. Those not in the snapshot were deleted in step 3.
+   that's gone is made again, and its space, parent, position and trash
+   go back to the kept row's. Those not in the snapshot were deleted in
+   step 3.
 
 If someone changes a row the restore also changes, the commit fails
 rather than lose their edit, and the restore starts over (saving again),
@@ -129,9 +139,10 @@ up to three times. Rows added meanwhile aren't seen by it, so they stay.
 
 ## Files
 
-A snapshot keeps the uploaded files its rows use (LaTeX files' objects):
-deleting the file's row only queues its object, and the clear-out deletes
-it once neither a LaTeX file nor any snapshot points at it
+A snapshot keeps the uploaded files its rows use (LaTeX uploads'
+objects): deleting the file's row only queues its object, and the
+clear-out deletes it once neither a LaTeX upload nor any snapshot points
+at it
 (`object_in_use`). See [Uploaded files](file-storage.md#clearing-out).
 Pictures on pages and cards (`card_images`) belong to the board and stay
 with it anyway.

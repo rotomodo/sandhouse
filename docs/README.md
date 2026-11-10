@@ -45,10 +45,11 @@ second doc of a new kind shows up.
     tools, signing in with OAuth, access tokens, who may do what through
     it, adding a tool, and setting up each assistant.
   - [Editing together](guides/co-editing.md): pages, LaTeX files and work
-    items' descriptions as shared documents (yrs) edited live, on one set
-    of code (`db::docs`, `SharedText`), their edit log, what writes the
-    text some other way, adding a new kind, and how the diagram and
-    slide editors' whole saves merge on the server.
+    items' descriptions edited live (Loro), on one set of code
+    (`models::collab`, `api::docs`, `SharedText`), in space documents or
+    (work items) documents of their own, what writes the text some other
+    way, adding a new kind, and how the diagram and slide editors' whole
+    saves merge on the server.
   - [Links between things](guides/links.md): how pages, work items,
     diagrams, decks and slides link to and embed each other (`item:`
     links, `/link`, `/embed`), who sees what a link points at, across
@@ -60,7 +61,7 @@ second doc of a new kind shows up.
     changed (topics, the triggers that announce changes, the bus between
     servers, who may hear what), and how to make something live.
   - [Uploaded files, and R2](guides/file-storage.md): where the bytes
-    of avatars, pictures, files sent in messages and LaTeX files go (R2,
+    of avatars, pictures, files sent in messages and LaTeX uploads go (R2,
     or Postgres without it), the keys under each board, serving them only
     to who may see them, moving to R2 and clearing out, attaching files to
     messages, and setting up the bucket.

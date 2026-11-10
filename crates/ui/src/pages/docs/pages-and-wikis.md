@@ -4,7 +4,7 @@ Pages are for what should outlast the chat: notes, plans, meeting minutes, docs.
 
 Click **New page**. Use **Add subpage** (or **Add a page inside**) to put one page inside another. Drag pages in the side list to reorder or nest them.
 
-To give a page an icon, point at the title and click **Add icon** above it, then pick an emoji: browse them by group, or search by name. It shows by the page's title in the side list, in the page's path and in the wiki. Click the emoji to change it, or **Remove icon** to go back to the plain page icon. Changing the icon isn't an edit: it doesn't show in the page's history.
+To give a page an icon, point at the title and click **Add icon** above it, then pick an emoji: browse them by group, or search by name. It shows by the page's title in the side list, in the page's path and in the wiki. Click the emoji to change it, or **Remove icon** to go back to the plain page icon.
 
 Pages are written in Markdown, but you don't need to know it. What you type shows formatted as you type it: `## ` makes a heading, `**bold**` turns bold, and the marks stay hidden except where your cursor is, so you can still change them. Your changes save as you type: the page says **Saving…**, then **Saved**.
 
@@ -25,7 +25,7 @@ Pages are written in Markdown, but you don't need to know it. What you type show
 - **/embed** shows one of those in the page itself, on a line of its own: a diagram's drawing, a presentation's first slide, a deck's size, a work item's state, or a page's first lines. Its title at the top opens it. The search also finds public diagrams, presentations and decks on your other boards.
 - Pictures: **/image** uploads one from your device (JPEG, PNG, WebP or GIF, up to 8 MB) and puts it on a line of its own. Only the board's members can see it, and on a public wiki, anyone reading the page it's in. It works in work items' descriptions and flash cards too. A picture elsewhere on the web goes in as Markdown, `![what it shows](https://…)`.
 
-Each page's **⋯** menu has **Rename**, **Duplicate**, **New page from template…**, **Use as template**, **Visibility…** and **Move to trash**. Right-click a page in the side panel or the pages list to open it there.
+Each page's **⋯** menu has **Rename**, **Duplicate**, **New page from template…**, **Use as template** and **Move to trash**. Right-click a page in the side panel or the pages list to open it there.
 
 ## Templates
 
@@ -38,14 +38,7 @@ Any page can be a template: open its **⋯** menu and choose **Use as template**
 
 ## Who sees a page
 
-A page is seen by everyone who sees its space, unless you limit it to fewer: open its **⋯** menu and choose **Visibility…**. The pages inside it go with it.
-
-- **Not public**: in a public wiki, keeps the page off the public site while the board's members still see it, for drafts and notes for yourselves.
-- **Chosen people**: only the people you tick, plus you and whoever added the page. Inside a space or page only some people see, you choose among them.
-- **Only you**: nobody else sees it. Only whoever added the page can do this.
-- **No limit** takes the limit away.
-
-You can only pick something narrower than what the page is in, so there's no **Visibility…** in a private space, or inside a page only one person sees. Limited pages show a lock in the side panel, and a badge under their title that opens the same choice. Limiting someone else's page takes the **Manage spaces** permission (**Publish spaces** will do for **Not public**). Links to a limited page from a page more people see show as **No longer visible**.
+A page is seen by everyone who sees its space. To share some pages with fewer people, put them in a space of their own and choose who sees that (see [[Spaces]]).
 
 ## Edit together
 

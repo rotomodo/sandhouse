@@ -39,7 +39,6 @@ pub mod latex;
 pub mod meetings;
 pub mod oauth;
 pub mod onboarding;
-pub mod page_docs;
 pub mod pages;
 pub mod people;
 pub mod posts;

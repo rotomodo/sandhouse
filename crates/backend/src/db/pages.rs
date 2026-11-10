@@ -1,8 +1,10 @@
-//! A board's pages, in its spaces (pages, wikis, and study spaces' notes).
-//! Callers check the person is on the board and may do what they ask (see
-//! `api::boards::ensure_can`); pages are found by board and id, so one
-//! board's can't be reached through another's, and a page can only sit
-//! under a page in its own space.
+//! A board's pages, in its spaces (pages, wikis, and study spaces' notes),
+//! which are space documents (`db::space_docs`, `models::page::PAGE`): a
+//! title, a Markdown body, an icon and whether it's a template. Callers
+//! check the person is on the board and may do what they ask (see
+//! `actions::pages`); pages are found by board and id, so one board's
+//! can't be reached through another's, and a page can only sit under a
+//! page in its own space (`space_docs.parent_id`).
 //!
 //! A page in the trash is out of the tree, with every page under it, and
 //! can't be edited; it can still be opened, put back or deleted for good.
@@ -12,108 +14,168 @@
 //! either.
 //!
 //! Pages beside each other (under the same parent, in the same space) keep
-//! the order they were dragged into (`position`); a new one goes last, and
-//! a copy right after its original.
+//! the order they were dragged into (`space_docs.position`,
+//! `space_docs::place`); a new one goes last, and a copy right after its
+//! original.
 //!
-//! Every change to a title or body is kept in `page_revisions`
-//! (`record`).
+//! Every stretch of someone's editing is a version of the document
+//! (`space_docs::versions`), which the page's history lists as revisions.
 
+use serde_json::Value;
 use sqlx::{Acquire, PgPool, Postgres, Transaction, types::Uuid};
 
+use super::{
+    boards::lock_board,
+    space_docs::{self, Changed, Place},
+};
 use models::{
-    order::insert_before,
-    page::{
-        Page, PageLimit, PageSummary, PageVisibility, Revision, RevisionView, Saved, TemplateFill, TrashedPage, line_diff,
-        narrowed,
-    },
-    space::Visibility,
+    page::{PAGE, Page, PageFile, PageSummary, Revision, RevisionView, TemplateFill, TrashedPage, line_diff},
+    space_doc::{self, Kind},
     user::PublicUser,
     wiki::{self, WikiHit, link_targets, title_key},
 };
-use super::{Affects, boards::lock_board, trash::trash_ops};
 
-/// How long one person's saves keep going into the same revision, in
-/// minutes, measured from their last save.
-const REVISION_WINDOW_MINUTES: i32 = 10;
+/// A page's file, from its document's JSON.
+fn file(value: Value) -> sqlx::Result<PageFile> {
+    serde_json::from_value(value).map_err(|err| sqlx::Error::Decode(err.into()))
+}
 
-/// The most revisions a page keeps; older ones go.
-const MAX_REVISIONS: i64 = 200;
+/// A page's JSON, from its file.
+fn value(file: &PageFile) -> sqlx::Result<Value> {
+    serde_json::to_value(file).map_err(|err| sqlx::Error::Decode(err.into()))
+}
 
-/// Every page on the board but those in the trash (or in a space that is),
-/// in a space they can't see, or limited to others (`page_visible`), each
-/// page's children in their order; `space_id` and `parent_id` make the
-/// trees.
+/// A `PageSummary` from a row with its columns. Each `query!` has its own
+/// row type, hence a macro.
+macro_rules! summary {
+    ($row:expr) => {{
+        let row = $row;
+        PageSummary {
+            id: row.id,
+            space_id: row.space_id,
+            parent_id: row.parent_id,
+            title: row.title,
+            emoji: row.emoji,
+            is_template: row.is_template,
+            // Who sees a page is who sees its space.
+            updated_at: row.updated_at,
+        }
+    }};
+}
+
+/// A page's body, from the plain text its row keeps (`PAGE`'s
+/// `plain_text`: the title, a blank line, the body).
+pub fn body_in<'a>(title: &str, plain_text: &'a str) -> &'a str {
+    if title.is_empty() {
+        return plain_text;
+    }
+    match plain_text.strip_prefix(title) {
+        Some(rest) => rest.strip_prefix("\n\n").unwrap_or(rest),
+        None => plain_text,
+    }
+}
+
+/// Every page on the board but those in the trash (or in a space that is)
+/// and those in a space `viewer` can't see, each page's children in their
+/// order; `space_id` and `parent_id` make the trees.
 pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<PageSummary>> {
-    sqlx::query_as!(
-        PageSummary,
-        r#"SELECT p.id, p.space_id, p.parent_id, p.title, p.emoji, p.is_template, p.limit_level AS "limit: PageLimit", p.updated_at
-         FROM board_pages p JOIN spaces s ON s.id = p.space_id
-         WHERE p.board_id = $1 AND p.trashed_at IS NULL AND s.trashed_at IS NULL
-           AND space_visible(s.id, s.private_to, s.members_only, $2) AND page_visible(p.id, $2)
-         ORDER BY p.position, p.created_at, p.id"#,
+    let rows = sqlx::query!(
+        r#"SELECT d.id, d.space_id, d.parent_id, d.title, d.summary->>'emoji' AS emoji,
+                  COALESCE((d.summary->>'template')::boolean, false) AS "is_template!", d.updated_at
+           FROM space_docs d JOIN spaces s ON s.id = d.space_id
+           WHERE d.board_id = $1 AND d.kind = 'page' AND d.trashed_at IS NULL AND s.trashed_at IS NULL
+             AND space_visible(s.id, s.private_to, s.members_only, $2)
+           ORDER BY d.position, d.created_at, d.id"#,
         board,
         viewer,
     )
     .fetch_all(db)
-    .await
+    .await?;
+    Ok(rows.into_iter().map(|row| summary!(row)).collect())
 }
 
+/// A page, in the trash or not (`trashed_at` says).
 pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Page>> {
-    let row = sqlx::query!(
-        r#"SELECT p.id, p.board_id, p.space_id, p.parent_id, p.title, p.emoji, p.is_template, p.limit_level AS "limit: PageLimit", p.body, p.created_at, p.updated_at, p.trashed_at, p.version,
-                  c.id AS "c_id?", c.username AS c_username, c.avatar_url AS c_avatar_url,
-                  u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
-           FROM board_pages p
-           LEFT JOIN users c ON c.id = p.created_by
-           LEFT JOIN users u ON u.id = p.updated_by
-           WHERE p.board_id = $1 AND p.id = $2"#,
-        board,
+    let Some(read) = space_docs::read(db, board, id).await? else {
+        return Ok(None);
+    };
+    if read.kind.name() != PAGE.name() {
+        return Ok(None);
+    }
+    let file = file(read.value)?;
+    Ok(Some(Page {
         id,
-    )
-    .fetch_optional(db)
-    .await?;
-    Ok(row.map(|row| Page {
-        id: row.id,
-        board_id: row.board_id,
-        space_id: row.space_id,
-        parent_id: row.parent_id,
-        title: row.title,
-        emoji: row.emoji,
-        is_template: row.is_template,
-        limit: row.limit,
-        body: row.body,
-        created_by: PublicUser::maybe(row.c_id, row.c_username, row.c_avatar_url),
-        updated_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
-        created_at: row.created_at,
-        updated_at: row.updated_at,
-        trashed_at: row.trashed_at,
-        version: row.version,
+        board_id: board,
+        space_id: read.space,
+        parent_id: read.parent,
+        title: file.title,
+        emoji: file.emoji,
+        is_template: file.template,
+        body: file.body,
+        created_by: read.created_by,
+        updated_by: read.updated_by,
+        created_at: read.created_at,
+        updated_at: read.updated_at,
+        trashed_at: read.trashed_at,
     }))
 }
 
-/// The pages of one space that `viewer` sees (`page_visible`), but those
-/// in the trash, in tree order; with no viewer, only those with no limit,
-/// as the public site shows them. Callers check the space is the board's
-/// and the viewer sees it.
-pub async fn in_space(db: &PgPool, space: Uuid, viewer: Option<Uuid>) -> sqlx::Result<Vec<PageSummary>> {
-    sqlx::query_as!(
-        PageSummary,
-        r#"SELECT id, space_id, parent_id, title, emoji, is_template, limit_level AS "limit: PageLimit", updated_at
-         FROM board_pages
-         WHERE space_id = $1 AND trashed_at IS NULL
-           AND CASE WHEN $2::uuid IS NULL THEN NOT page_limited(id) ELSE page_visible(id, $2) END
-         ORDER BY position, created_at, id"#,
+/// Whether `id` is a page on `board`.
+async fn is_page(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = 'page') AS "is!""#,
+        board,
+        id,
+    )
+    .fetch_one(db)
+    .await
+}
+
+/// The pages of one space, but those in the trash, in tree order. Callers
+/// check the space is the board's and the viewer sees it (or, for the
+/// public site, that it's public).
+pub async fn in_space(db: &PgPool, space: Uuid) -> sqlx::Result<Vec<PageSummary>> {
+    let rows = sqlx::query!(
+        r#"SELECT d.id, d.space_id, d.parent_id, d.title, d.summary->>'emoji' AS emoji,
+                  COALESCE((d.summary->>'template')::boolean, false) AS "is_template!", d.updated_at
+           FROM space_docs d
+           WHERE d.space_id = $1 AND d.kind = 'page' AND d.trashed_at IS NULL
+           ORDER BY d.position, d.created_at, d.id"#,
         space,
-        viewer,
     )
     .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|row| summary!(row)).collect())
+}
+
+/// Whether `space` is one of the board's that holds pages (`PAGE.spaces()`),
+/// out of the trash, and `parent`, if given, a page in it out of the trash.
+async fn takes_pages(
+    tx: &mut Transaction<'_, Postgres>,
+    board: Uuid,
+    space: Uuid,
+    parent: Option<Uuid>,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM spaces
+                          WHERE id = $2 AND board_id = $1 AND kind IN ('pages', 'wiki', 'study') AND trashed_at IS NULL)
+                  AND ($3::uuid IS NULL
+                       OR EXISTS (SELECT 1 FROM space_docs
+                                  WHERE id = $3 AND space_id = $2 AND kind = 'page' AND trashed_at IS NULL))
+                  AS "takes!""#,
+        board,
+        space,
+        parent,
+    )
+    .fetch_one(&mut **tx)
     .await
 }
 
 /// Adds a page to `space`, under `parent` if given and after the pages
-/// already there, and returns its id. `None` if the space isn't one of the
-/// board's that holds pages, or is in the trash, or the parent isn't a
-/// page in it (or is in the trash). `title` is already validated.
+/// already there, holding `title` and `body` (already validated), and
+/// returns its id. `None` if the space isn't one of the board's that holds
+/// pages, or is in the trash, or the parent isn't a page in it (or is in
+/// the trash).
 pub async fn create(
     db: impl Acquire<'_, Database = Postgres>,
     board: Uuid,
@@ -121,498 +183,228 @@ pub async fn create(
     parent: Option<Uuid>,
     by: Uuid,
     title: &str,
+    body: &str,
 ) -> sqlx::Result<Option<Uuid>> {
     let mut tx = db.begin().await?;
-    let id = sqlx::query_scalar!(
-        "INSERT INTO board_pages (board_id, space_id, parent_id, title, created_by, updated_by, position)
-         SELECT $1, $2, $3, $4, $5, $5,
-                (SELECT COALESCE(max(position), -1) + 1 FROM board_pages
-                 WHERE space_id = $2 AND parent_id IS NOT DISTINCT FROM $3 AND trashed_at IS NULL)
-         WHERE EXISTS (SELECT 1 FROM spaces
-                       WHERE id = $2 AND board_id = $1 AND kind IN ('pages', 'wiki', 'study') AND trashed_at IS NULL)
-           AND ($3::uuid IS NULL
-                OR EXISTS (SELECT 1 FROM board_pages WHERE id = $3 AND space_id = $2 AND trashed_at IS NULL))
-         RETURNING id",
-        board,
-        space,
-        parent,
-        title,
-        by,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    if let Some(id) = id
-        && !title.is_empty()
-    {
-        record(&mut tx, id, by, true).await?;
-    }
-    tx.commit().await?;
-    Ok(id)
-}
-
-/// A page's version (see `Page::version`), so an open editor can tell
-/// when someone else saved.
-pub async fn version(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<i32>> {
-    sqlx::query_scalar!("SELECT version FROM board_pages WHERE board_id = $1 AND id = $2", board, id)
-        .fetch_optional(db)
-        .await
-}
-
-/// Saves the title and body over version `base`, and keeps them in the
-/// page's history: `Saved::Saved` with the page as saved. If someone saved
-/// since, it's left as they had it and comes back as `Saved::Behind`.
-/// `None` if there's no such page, or it (or its space) is in the trash.
-/// Already validated.
-pub async fn save_over(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, base: i32, title: &str, body: &str) -> sqlx::Result<Option<Saved>> {
-    let mut tx = db.begin().await?;
-    let saved = sqlx::query!(
-        "UPDATE board_pages p SET title = $4, body = $5, updated_by = $6
-         WHERE p.board_id = $1 AND p.id = $2 AND p.version = $3 AND p.trashed_at IS NULL
-           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = p.space_id AND s.trashed_at IS NULL)",
-        board,
-        id,
-        base,
-        title,
-        body,
-        by,
-    )
-    .one(&mut *tx)
-    .await?;
-    if saved {
-        record(&mut tx, id, by, true).await?;
-    }
-    tx.commit().await?;
-    let Some(page) = find(db, board, id).await? else {
+    if !takes_pages(&mut tx, board, space, parent).await? {
         return Ok(None);
-    };
-    if saved {
-        return Ok(Some(Saved::Saved { page }));
     }
-    // Not saved: gone, in the trash, or someone got there first.
-    let live = page.trashed_at.is_none()
-        && sqlx::query_scalar!(
-            r#"SELECT s.trashed_at IS NULL AS "live!" FROM spaces s WHERE s.id = $1"#,
-            page.space_id,
-        )
-        .fetch_one(db)
-        .await?;
-    Ok(live.then_some(Saved::Behind { latest: page }))
+    let file = PageFile { title: title.to_owned(), emoji: None, template: false, body: body.to_owned() };
+    let page = PAGE.parse(value(&file)?).map_err(|err| sqlx::Error::Decode(err.0.into()))?;
+    let id = Uuid::new_v4();
+    space_docs::create(&mut tx, Place { board, space, parent }, id, &PAGE, &page, by).await?;
+    tx.commit().await?;
+    Ok(Some(id))
 }
 
-/// Saves the title and body, and keeps them in the page's history. False
-/// if there's no such page, or it (or its space) is in the trash. Already
-/// validated. This one doesn't check the version: whatever's there is
-/// replaced (see `save_over`).
-pub async fn save(
-    db: impl Acquire<'_, Database = Postgres>,
+/// What a save does to a page's body.
+#[derive(Clone, Copy, Debug)]
+pub enum Body<'a> {
+    Keep,
+    Replace(&'a str),
+    /// Added after what's there, a blank line between.
+    Append(&'a str),
+}
+
+/// Saves a new title (if given) and body, by `by`, as an edit made on the
+/// page as it is now, so what others are typing stays. `Refused` with why
+/// if what it comes to breaks a page's rules (too long); `Gone` if there's
+/// no such page, or it (or its space) is in the trash.
+pub async fn edit(
+    db: &PgPool,
     board: Uuid,
     id: Uuid,
     by: Uuid,
-    title: &str,
-    body: &str,
-) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
-    let saved = sqlx::query!(
-        "UPDATE board_pages p SET title = $3, body = $4, updated_by = $5
-         WHERE p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL
-           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = p.space_id AND s.trashed_at IS NULL)",
-        board,
-        id,
-        title,
-        body,
-        by,
-    )
-    .one(&mut *tx)
-    .await?;
-    if saved {
-        record(&mut tx, id, by, true).await?;
-    }
-    tx.commit().await?;
-    Ok(saved)
+    title: Option<&str>,
+    body: Body<'_>,
+) -> sqlx::Result<Changed<()>> {
+    space_docs::change(db, board, id, &PAGE, by, |page| {
+        if let Some(title) = title {
+            page["title"] = Value::String(title.to_owned());
+        }
+        let now = page["body"].as_str().unwrap_or_default();
+        let body = match body {
+            Body::Keep => return Ok(()),
+            Body::Replace(body) => body.to_owned(),
+            Body::Append(more) if now.trim().is_empty() => more.to_owned(),
+            Body::Append(more) => format!("{}\n\n{more}", now.trim_end()),
+        };
+        page["body"] = Value::String(body);
+        Ok(())
+    })
+    .await
 }
 
-/// Gives the page a new title, leaving its body be. False if there's no
-/// such page, or it (or its space) is in the trash. Already validated.
-pub async fn rename(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, title: &str) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
-    let renamed = sqlx::query!(
-        "UPDATE board_pages p SET title = $3, updated_by = $4
-         WHERE p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL
-           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = p.space_id AND s.trashed_at IS NULL)",
-        board,
-        id,
-        title,
-        by,
-    )
-    .one(&mut *tx)
-    .await?;
-    if renamed {
-        record(&mut tx, id, by, true).await?;
-    }
-    tx.commit().await?;
-    Ok(renamed)
+/// `edit`ing the title and body to `title` and `body` (already
+/// validated). False if there's no such page, or it (or its space) is in
+/// the trash.
+pub async fn save(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, title: &str, body: &str) -> sqlx::Result<bool> {
+    Ok(edit(db, board, id, by, Some(title), Body::Replace(body)).await? == Changed::Done(()))
 }
 
 /// Gives the page an icon (`emoji`, already cleaned), or takes it away
-/// (`None`). Not an edit: its history, version and edited time stay as
-/// they are. False if there's no such page, or it (or its space) is in the
-/// trash.
-pub async fn set_emoji(db: &PgPool, board: Uuid, id: Uuid, emoji: Option<&str>) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE board_pages p SET emoji = $3
-         WHERE p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL
-           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = p.space_id AND s.trashed_at IS NULL)",
-        board,
-        id,
-        emoji,
-    )
-    .one(db)
+/// (`None`), by `by`. `Gone` if there's no such page, or it (or its
+/// space) is in the trash.
+pub async fn set_emoji(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, emoji: Option<&str>) -> sqlx::Result<Changed<()>> {
+    space_docs::change(db, board, id, &PAGE, by, |page| {
+        match emoji {
+            Some(emoji) => page["emoji"] = Value::String(emoji.to_owned()),
+            None => {
+                if let Value::Object(page) = page {
+                    page.remove("emoji");
+                }
+            }
+        }
+        Ok(())
+    })
     .await
 }
 
-/// Makes the page a template, or stops it being one. Not an edit, like
-/// its icon. False if there's no such page, or it (or its space) is in the
-/// trash.
-pub async fn set_template(db: &PgPool, board: Uuid, id: Uuid, template: bool) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE board_pages p SET is_template = $3
-         WHERE p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL
-           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = p.space_id AND s.trashed_at IS NULL)",
-        board,
-        id,
-        template,
-    )
-    .one(db)
+/// Makes the page a template, or stops it being one, by `by`. `Gone` if
+/// there's no such page, or it (or its space) is in the trash.
+pub async fn set_template(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, template: bool) -> sqlx::Result<Changed<()>> {
+    space_docs::change(db, board, id, &PAGE, by, |page| {
+        page["template"] = Value::Bool(template);
+        Ok(())
+    })
     .await
 }
 
-/// Keeps the page as it is now in its history. With `coalesce`, if the
-/// newest revision is `by`'s and they saved it lately, that one's brought
-/// up to date instead of adding another, so typing doesn't add one per
-/// pause. Old revisions past `MAX_REVISIONS` go.
-pub(crate) async fn record(tx: &mut Transaction<'_, Postgres>, page: Uuid, by: Uuid, coalesce: bool) -> sqlx::Result<()> {
-    let updated = if coalesce {
-        sqlx::query!(
-            "UPDATE page_revisions r SET title = p.title, body = p.body, updated_at = now()
-             FROM board_pages p
-             WHERE p.id = $1 AND r.id = (
-                 SELECT id FROM page_revisions WHERE page_id = $1
-                 ORDER BY created_at DESC, id DESC LIMIT 1
-             )
-               AND r.edited_by = $2 AND r.updated_at > now() - make_interval(mins => $3)",
-            page,
-            by,
-            REVISION_WINDOW_MINUTES,
-        )
-        .execute(&mut **tx)
-        .await?
-        .rows_affected()
-            == 1
-    } else {
-        false
-    };
-    if !updated {
-        // `clock_timestamp`, so a revision added in the same transaction
-        // as another (a restore after a save) still comes after it.
-        sqlx::query!(
-            "INSERT INTO page_revisions (page_id, title, body, edited_by, created_at, updated_at)
-             SELECT id, title, body, $2, clock_timestamp(), clock_timestamp() FROM board_pages WHERE id = $1",
-            page,
-            by,
-        )
-        .execute(&mut **tx)
-        .await?;
-        sqlx::query!(
-            "DELETE FROM page_revisions WHERE page_id = $1 AND id NOT IN (
-                 SELECT id FROM page_revisions WHERE page_id = $1
-                 ORDER BY created_at DESC, id DESC LIMIT $2
-             )",
-            page,
-            MAX_REVISIONS,
-        )
-        .execute(&mut **tx)
-        .await?;
-    }
-    Ok(())
+/// A page and the pages under it, as copies are made from them.
+struct Copied {
+    id: Uuid,
+    space: Uuid,
+    parent: Option<Uuid>,
+    file: PageFile,
 }
 
-/// Copies the page, and every page under it that `by` sees, right after
-/// it, limits and all (`PageLimit`); the copy's title says it's one
-/// (`Page::copy_title`). Returns the copy's id, or `None` if there's no
-/// such page or it (or its space) is in the trash.
-pub async fn duplicate(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<Option<Uuid>> {
-    let mut tx = db.begin().await?;
-    // Parents before their children, and siblings oldest first, so the
-    // copies come out in the same order. `UNION ALL` with a depth cap, in
-    // case of a cycle.
-    let pages = sqlx::query!(
+/// Page `id` on `board` and every page under it, out of the trash (and
+/// its space too), parents before their children and siblings in their
+/// order. Empty if there's no such page, or it's in the trash.
+async fn tree(tx: &mut Transaction<'_, Postgres>, board: Uuid, id: Uuid) -> sqlx::Result<Vec<Copied>> {
+    // `UNION ALL` with a depth cap, in case of a loop.
+    let rows = sqlx::query!(
         r#"WITH RECURSIVE sub AS (
-               SELECT p.id, p.space_id, p.parent_id, p.title, p.emoji, p.body, p.position, p.created_at, 0 AS depth
-               FROM board_pages p JOIN spaces s ON s.id = p.space_id
-               WHERE p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL AND s.trashed_at IS NULL
+               SELECT d.id, d.space_id, d.parent_id, d.position, d.created_at, 0 AS depth
+               FROM space_docs d JOIN spaces s ON s.id = d.space_id
+               WHERE d.board_id = $1 AND d.id = $2 AND d.kind = 'page'
+                 AND d.trashed_at IS NULL AND s.trashed_at IS NULL
                UNION ALL
-               SELECT p.id, p.space_id, p.parent_id, p.title, p.emoji, p.body, p.position, p.created_at, sub.depth + 1
-               FROM board_pages p JOIN sub ON p.parent_id = sub.id
-               WHERE p.trashed_at IS NULL AND sub.depth < 100 AND page_visible(p.id, $3)
+               SELECT d.id, d.space_id, d.parent_id, d.position, d.created_at, sub.depth + 1
+               FROM space_docs d JOIN sub ON d.parent_id = sub.id
+               WHERE d.kind = 'page' AND d.trashed_at IS NULL AND sub.depth < 100
            )
-           SELECT id AS "id!", space_id AS "space_id!", parent_id, title AS "title!", emoji, body AS "body!",
-                  position AS "position!"
-           FROM sub ORDER BY depth, position, created_at, id"#,
+           SELECT sub.id AS "id!", sub.space_id AS "space_id!", sub.parent_id, d.snapshot, d.folded
+           FROM sub JOIN space_docs d ON d.id = sub.id
+           ORDER BY sub.depth, sub.position, sub.created_at, sub.id"#,
         board,
         id,
-        by,
     )
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
-
-    // Room for the copy right after the original.
-    if let Some(original) = pages.first() {
-        sqlx::query!(
-            "UPDATE board_pages SET position = position + 1
-             WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND position > $3",
-            original.space_id,
-            original.parent_id,
-            original.position,
-        )
-        .execute(&mut *tx)
-        .await?;
+    let mut pages = Vec::with_capacity(rows.len());
+    for row in rows {
+        let doc = space_docs::load(&mut *tx, row.id, &row.snapshot, row.folded).await?;
+        pages.push(Copied {
+            id: row.id,
+            space: row.space_id,
+            parent: row.parent_id,
+            file: file(space_doc::read(&doc))?,
+        });
     }
+    Ok(pages)
+}
 
+/// Makes a copy of each of `pages` (`tree`'s), by `by`, the first in
+/// `space` under `parent` and the rest under their own parents' copies.
+/// Returns the first copy's id.
+async fn copy(
+    tx: &mut Transaction<'_, Postgres>,
+    board: Uuid,
+    space: Uuid,
+    parent: Option<Uuid>,
+    pages: Vec<Copied>,
+    by: Uuid,
+) -> sqlx::Result<Option<Uuid>> {
     let mut copies: Vec<(Uuid, Uuid)> = Vec::with_capacity(pages.len());
-    for page in &pages {
-        let (parent, title, position) = match page.id == id {
-            true => (page.parent_id, Page::copy_title(&page.title), page.position + 1),
-            false => (
-                copies.iter().find(|(old, _)| Some(*old) == page.parent_id).map(|(_, new)| *new),
-                page.title.clone(),
-                page.position,
-            ),
+    for page in pages {
+        let under = match copies.is_empty() {
+            true => parent,
+            false => copies.iter().find(|(old, _)| Some(*old) == page.parent).map(|(_, new)| *new),
         };
-        // `clock_timestamp`, not the default `now()`, which is the same
-        // all through a transaction and would lose the siblings' order.
-        let copy = sqlx::query_scalar!(
-            "INSERT INTO board_pages
-                 (board_id, space_id, parent_id, title, emoji, body, created_by, updated_by, position, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $8, $5, $6, $6, $7, clock_timestamp(), clock_timestamp())
-             RETURNING id",
-            board,
-            page.space_id,
-            parent,
-            title,
-            page.body,
-            by,
-            position,
-            page.emoji,
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        copy_limit(&mut tx, page.id, copy).await?;
-        record(&mut tx, copy, by, false).await?;
+        let copy = Uuid::new_v4();
+        let file = PAGE.parse(value(&page.file)?).map_err(|err| sqlx::Error::Decode(err.0.into()))?;
+        space_docs::create(tx, Place { board, space, parent: under }, copy, &PAGE, &file, by).await?;
         copies.push((page.id, copy));
     }
-    tx.commit().await?;
     Ok(copies.first().map(|(_, copy)| *copy))
 }
 
-/// Gives page `to` the limit `from` has (`PageLimit`), with its list.
-async fn copy_limit(tx: &mut Transaction<'_, Postgres>, from: Uuid, to: Uuid) -> sqlx::Result<()> {
-    sqlx::query!(
-        "UPDATE board_pages t SET limit_level = f.limit_level, private_to = f.private_to
-         FROM board_pages f WHERE f.id = $1 AND t.id = $2 AND f.limit_level IS NOT NULL",
-        from,
-        to,
+/// Copies the page, and every page under it, right after it; the copy's
+/// title says it's one (`Page::copy_title`), and the copies aren't
+/// templates. Returns the copy's id, or `None` if there's no such page or
+/// it (or its space) is in the trash.
+pub async fn duplicate(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<Option<Uuid>> {
+    let mut tx = lock_board(db, board).await?;
+    let mut pages = tree(&mut tx, board, id).await?;
+    let Some(original) = pages.first_mut() else {
+        return Ok(None);
+    };
+    original.file.title = Page::copy_title(&original.file.title);
+    let (space, parent) = (original.space, original.parent);
+    for page in &mut pages {
+        page.file.template = false;
+    }
+    // What comes after the original, for the copy to go before.
+    let siblings = sqlx::query_scalar!(
+        "SELECT id FROM space_docs
+         WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND kind = 'page' AND trashed_at IS NULL
+         ORDER BY position, created_at, id",
+        space,
+        parent,
     )
-    .execute(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
-    sqlx::query!("INSERT INTO page_members (page_id, user_id) SELECT $2, user_id FROM page_members WHERE page_id = $1", from, to)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
-}
-
-/// Who sees a page, for its settings (`PageVisibility`): its own limit,
-/// and who sees what's above it (its space, narrowed by the limits of the
-/// pages it's in). `None` if there's no such page on the board.
-pub async fn visibility(db: &PgPool, board: Uuid, page: Uuid) -> sqlx::Result<Option<PageVisibility>> {
-    let Some(row) = sqlx::query!(
-        r#"SELECT p.space_id, p.created_by, p.limit_level AS "limit: PageLimit",
-                  ARRAY(SELECT m.user_id FROM page_members m WHERE m.page_id = p.id ORDER BY m.user_id) AS "members!"
-           FROM board_pages p WHERE p.board_id = $1 AND p.id = $2"#,
-        board,
-        page,
-    )
-    .fetch_optional(db)
-    .await?
-    else {
-        return Ok(None);
-    };
-    let Some((space, _)) = super::spaces::find(db, board, row.space_id).await? else {
-        return Ok(None);
-    };
-    let above = sqlx::query!(
-        r#"SELECT l.limit_level AS "limit!: PageLimit",
-                  ARRAY(SELECT m.user_id FROM page_members m WHERE m.page_id = l.id ORDER BY m.user_id) AS "members!"
-           FROM page_limits((SELECT parent_id FROM board_pages WHERE id = $1)) l"#,
-        page,
-    )
-    .fetch_all(db)
-    .await?
-    .into_iter()
-    .fold(space.visibility(), |above, row| narrowed(&above, &limit_level(row.limit, row.members)));
-    Ok(Some(PageVisibility {
-        own: row.limit.map(|limit| limit_level(limit, row.members)),
-        above,
-        created_by: row.created_by,
-    }))
-}
-
-/// A limit as the level it stands for, with its list.
-fn limit_level(limit: PageLimit, members: Vec<Uuid>) -> Visibility {
-    match limit {
-        PageLimit::Members => Visibility::Members(members),
-        limit => limit.level(),
-    }
-}
-
-/// Limits the page to `to` (`None`: no limit of its own): `Private` to
-/// `by`, `Members` to those on the list who are on the board. Callers
-/// check it's a level below what's above it. False if there's no such
-/// page on the board, or it's in the trash.
-pub async fn set_limit(db: &PgPool, board: Uuid, page: Uuid, to: Option<&Visibility>, by: Uuid) -> sqlx::Result<bool> {
-    let (limit, owner) = match to {
-        None | Some(Visibility::Public) => (None, None),
-        Some(Visibility::Board) => (Some(PageLimit::Board), None),
-        Some(Visibility::Members(_)) => (Some(PageLimit::Members), None),
-        Some(Visibility::Private) => (Some(PageLimit::Private), Some(by)),
-    };
-    let mut tx = db.begin().await?;
-    let found = sqlx::query!(
-        "UPDATE board_pages SET limit_level = $3, private_to = $4
-         WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL",
-        board,
-        page,
-        limit as Option<PageLimit>,
-        owner,
-    )
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        > 0;
-    if !found {
-        return Ok(false);
-    }
-    sqlx::query!("DELETE FROM page_members WHERE page_id = $1", page).execute(&mut *tx).await?;
-    if let Some(Visibility::Members(members)) = to {
-        sqlx::query!(
-            "INSERT INTO page_members (page_id, user_id)
-             SELECT $1, u FROM unnest($2::uuid[]) u
-             WHERE EXISTS (SELECT 1 FROM board_members m WHERE m.board_id = $3 AND m.user_id = u)
-             ON CONFLICT DO NOTHING",
-            page,
-            members,
-            board,
-        )
-        .execute(&mut *tx)
-        .await?;
+    let next = siblings.iter().skip_while(|sibling| **sibling != id).nth(1).copied();
+    let copy = copy(&mut tx, board, space, parent, pages, by).await?;
+    if let Some(copy) = copy {
+        space_docs::place_in(&mut tx, board, copy, &PAGE, parent, next).await?;
     }
     tx.commit().await?;
-    Ok(true)
+    Ok(copy)
 }
 
 /// A new page made from template `template`: a copy of it, with copies of
-/// the pages under it that `viewer` can see, in `space` (under `parent` if
-/// given, after the pages already there), every title and body with its
-/// placeholders filled in (`fill`). The copies aren't templates. Returns the
-/// new page's id; `None` if the template isn't a page on the board out of
-/// the trash (it needn't be marked as one: it's whatever page was picked),
-/// or `space` can't take it (see `create`). Callers check `viewer` may read
-/// the template and edit in `space`. A filled body too long to be a page is
-/// cut to fit.
+/// the pages under it, in `space` (under `parent` if given, after the
+/// pages already there), every title and body with its placeholders filled
+/// in (`fill`), by `by`. The copies aren't templates. Returns the new
+/// page's id; `None` if the template isn't a page on the board out of the
+/// trash (it needn't be marked as one: it's whatever page was picked), or
+/// `space` can't take it (see `create`). Callers check `by` may read the
+/// template and edit in `space`. A filled body too long to be a page is cut
+/// to fit.
 pub async fn create_from_template(
     db: &PgPool,
     board: Uuid,
     template: Uuid,
     space: Uuid,
     parent: Option<Uuid>,
-    viewer: Uuid,
+    by: Uuid,
     fill: &TemplateFill,
 ) -> sqlx::Result<Option<Uuid>> {
     let mut tx = db.begin().await?;
-    let room = sqlx::query_scalar!(
-        r#"SELECT (SELECT COALESCE(max(position), -1) + 1 FROM board_pages
-                   WHERE space_id = $2 AND parent_id IS NOT DISTINCT FROM $3 AND trashed_at IS NULL) AS "position!"
-           WHERE EXISTS (SELECT 1 FROM spaces
-                         WHERE id = $2 AND board_id = $1 AND kind IN ('pages', 'wiki', 'study') AND trashed_at IS NULL)
-             AND ($3::uuid IS NULL
-                  OR EXISTS (SELECT 1 FROM board_pages WHERE id = $3 AND space_id = $2 AND trashed_at IS NULL))"#,
-        board,
-        space,
-        parent,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(position) = room else {
-        return Ok(None);
-    };
-    // Parents before their children, and siblings in their order, as
-    // `duplicate` reads them.
-    let pages = sqlx::query!(
-        r#"WITH RECURSIVE sub AS (
-               SELECT p.id, p.parent_id, p.title, p.emoji, p.body, p.position, p.created_at, 0 AS depth
-               FROM board_pages p JOIN spaces s ON s.id = p.space_id
-               WHERE p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL AND s.trashed_at IS NULL
-               UNION ALL
-               SELECT p.id, p.parent_id, p.title, p.emoji, p.body, p.position, p.created_at, sub.depth + 1
-               FROM board_pages p JOIN sub ON p.parent_id = sub.id
-               WHERE p.trashed_at IS NULL AND sub.depth < 100
-                 AND page_visible(p.id, $3)
-           )
-           SELECT id AS "id!", parent_id, title AS "title!", emoji, body AS "body!", position AS "position!"
-           FROM sub ORDER BY depth, position, created_at, id"#,
-        board,
-        template,
-        viewer,
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    if pages.is_empty() {
+    if !takes_pages(&mut tx, board, space, parent).await? {
         return Ok(None);
     }
-
-    let mut copies: Vec<(Uuid, Uuid)> = Vec::with_capacity(pages.len());
-    for page in &pages {
-        let (under, position) = match page.id == template {
-            true => (parent, position),
-            false => (copies.iter().find(|(old, _)| Some(*old) == page.parent_id).map(|(_, new)| *new), page.position),
-        };
-        let body: String = fill.fill(&page.body).chars().take(Page::MAX_BODY).collect();
-        let copy = sqlx::query_scalar!(
-            "INSERT INTO board_pages
-                 (board_id, space_id, parent_id, title, emoji, body, created_by, updated_by, position, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $8, $5, $6, $6, $7, clock_timestamp(), clock_timestamp())
-             RETURNING id",
-            board,
-            space,
-            under,
-            fill.title(&page.title),
-            body,
-            viewer,
-            position,
-            page.emoji,
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        // Pages under the template keep their limits; the new page itself
-        // is seen as where it goes is (a template kept off a public wiki
-        // still makes public pages).
-        if page.id != template {
-            copy_limit(&mut tx, page.id, copy).await?;
-        }
-        record(&mut tx, copy, viewer, false).await?;
-        copies.push((page.id, copy));
+    let mut pages = tree(&mut tx, board, template).await?;
+    for page in &mut pages {
+        page.file.title = fill.title(&page.file.title);
+        page.file.body = fill.fill(&page.file.body).chars().take(Page::MAX_BODY).collect();
+        page.file.template = false;
     }
+    let made = copy(&mut tx, board, space, parent, pages, by).await?;
     tx.commit().await?;
-    Ok(copies.first().map(|(_, copy)| *copy))
+    Ok(made)
 }
 
 /// Moves a page, with the pages under it, under `parent` (or to the top of
@@ -620,112 +412,42 @@ pub async fn create_from_template(
 /// (or isn't there). False if there's no such page, it (or its space) is in
 /// the trash, or `parent` can't take it: not a page in the same space, in
 /// the trash, or the page itself or one under it.
-pub async fn place(db: &PgPool, board: Uuid, id: Uuid, parent: Option<Uuid>, before: Option<Uuid>) -> sqlx::Result<bool> {
-    // Moves on one board take turns, so they can't interleave their
-    // renumbering or, between them, make a cycle.
-    let mut tx = lock_board(db, board).await?;
-    let space = sqlx::query_scalar!(
-        "SELECT p.space_id FROM board_pages p JOIN spaces s ON s.id = p.space_id
-         WHERE p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL AND s.trashed_at IS NULL",
-        board,
-        id,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(space) = space else {
-        return Ok(false);
-    };
-    let fits = sqlx::query_scalar!(
-        r#"WITH RECURSIVE sub AS (
-               SELECT id FROM board_pages WHERE id = $1
-               UNION
-               SELECT p.id FROM board_pages p JOIN sub ON p.parent_id = sub.id
-           )
-           SELECT $2::uuid IS NULL OR (
-                  EXISTS (SELECT 1 FROM board_pages WHERE space_id = $3 AND id = $2 AND trashed_at IS NULL)
-                  AND $2 NOT IN (SELECT id FROM sub)
-              ) AS "fits!""#,
-        id,
-        parent,
-        space,
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if !fits {
-        return Ok(false);
-    }
-
-    let mut order = sqlx::query_scalar!(
-        "SELECT id FROM board_pages
-         WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND id <> $3 AND trashed_at IS NULL
-         ORDER BY position, created_at, id",
-        space,
-        parent,
-        id,
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    insert_before(&mut order, id, |other| Some(*other) == before);
-
-    sqlx::query!(
-        "UPDATE board_pages SET parent_id = $2 WHERE id = $1 AND parent_id IS DISTINCT FROM $2",
-        id,
-        parent,
-    )
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query!(
-        "UPDATE board_pages p SET position = o.position::int
-         FROM unnest($2::uuid[]) WITH ORDINALITY AS o (id, position)
-         WHERE p.space_id = $1 AND p.id = o.id AND p.position <> o.position",
-        space,
-        &order,
-    )
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(true)
+pub async fn place(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    parent: Option<Uuid>,
+    before: Option<Uuid>,
+) -> sqlx::Result<bool> {
+    space_docs::place(db, board, id, &PAGE, parent, before).await
 }
 
-/// Moves the page, and every page under it, to the trash. False if there's
-/// no such page, or it's there already.
+/// Moves the page, and every page under it, to the trash
+/// (`space_docs::trash`). False if there's no such page, or it's there
+/// already.
 pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<bool> {
-    // Pages under it that were trashed before keep their own `trashed_at`,
-    // so they stay apart from this one.
-    sqlx::query!(
-        "WITH RECURSIVE sub AS (
-             SELECT id FROM board_pages WHERE board_id = $1 AND id = $2 AND trashed_at IS NULL
-             UNION
-             SELECT p.id FROM board_pages p JOIN sub ON p.parent_id = sub.id WHERE p.trashed_at IS NULL
-         )
-         UPDATE board_pages SET trashed_at = now(), trashed_by = $3 WHERE id IN (SELECT id FROM sub)",
-        board,
-        id,
-        by,
-    )
-    .any(db)
-    .await
+    space_docs::trash(db, board, id, &PAGE, by).await
 }
 
 /// What's in the board's trash, most recently trashed first: each page that
 /// went in on its own, not the pages that went in with it. Pages in a space
 /// that's in the trash come back with the space, so they aren't listed,
-/// nor are those in someone else's private space.
+/// nor are those in a space `viewer` can't see.
 pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedPage>> {
     let rows = sqlx::query!(
-        r#"SELECT p.id, p.space_id, p.title, p.emoji, p.trashed_at AS "trashed_at!",
+        r#"SELECT d.id, d.space_id, d.title, d.summary->>'emoji' AS emoji, d.trashed_at AS "trashed_at!",
                   u.id AS "u_id?", u.username AS "u_username?", u.avatar_url AS u_avatar_url,
-                  (SELECT count(*) FROM board_pages c
-                   WHERE c.board_id = p.board_id AND c.trashed_at = p.trashed_at AND c.id <> p.id
-                     AND page_visible(c.id, $2)) AS "inside!"
-           FROM board_pages p
-           JOIN spaces s ON s.id = p.space_id
-           LEFT JOIN board_pages up ON up.id = p.parent_id
-           LEFT JOIN users u ON u.id = p.trashed_by
-           WHERE p.board_id = $1 AND p.trashed_at IS NOT NULL AND s.trashed_at IS NULL
-             AND (up.id IS NULL OR up.trashed_at IS DISTINCT FROM p.trashed_at)
-             AND space_visible(s.id, s.private_to, s.members_only, $2) AND page_visible(p.id, $2)
-           ORDER BY p.trashed_at DESC, p.id"#,
+                  (SELECT count(*) FROM space_docs c
+                   WHERE c.space_id = d.space_id AND c.kind = 'page' AND c.trashed_at = d.trashed_at AND c.id <> d.id)
+                  AS "inside!"
+           FROM space_docs d
+           JOIN spaces s ON s.id = d.space_id
+           LEFT JOIN space_docs up ON up.id = d.parent_id
+           LEFT JOIN users u ON u.id = d.trashed_by
+           WHERE d.board_id = $1 AND d.kind = 'page' AND d.trashed_at IS NOT NULL AND s.trashed_at IS NULL
+             AND (up.id IS NULL OR up.trashed_at IS DISTINCT FROM d.trashed_at)
+             AND space_visible(s.id, s.private_to, s.members_only, $2)
+           ORDER BY d.trashed_at DESC, d.id"#,
         board,
         viewer,
     )
@@ -747,151 +469,91 @@ pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec
 
 /// Takes the page out of the trash, with the pages that went in with it.
 /// If the page it was in is still in the trash, it comes back at the top
-/// instead. False if there's no such page in the trash.
+/// instead (`space_docs::restore`). False if there's no such page in the
+/// trash.
 pub async fn restore(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "WITH RECURSIVE root AS (
-             SELECT id, trashed_at FROM board_pages WHERE board_id = $1 AND id = $2 AND trashed_at IS NOT NULL
-         ),
-         sub AS (
-             SELECT id FROM root
-             UNION
-             SELECT p.id FROM board_pages p JOIN sub ON p.parent_id = sub.id
-             WHERE p.trashed_at = (SELECT trashed_at FROM root)
-         )
-         UPDATE board_pages p
-         SET trashed_at = NULL,
-             trashed_by = NULL,
-             parent_id = CASE
-                 WHEN p.id = $2 AND EXISTS (
-                     SELECT 1 FROM board_pages up WHERE up.id = p.parent_id AND up.trashed_at IS NOT NULL
-                 ) THEN NULL
-                 ELSE p.parent_id
-             END
-         WHERE p.id IN (SELECT id FROM sub)",
-        board,
-        id,
-    )
-    .any(db)
-    .await
+    space_docs::restore(db, board, id, &PAGE).await
 }
 
-// `trash` and `restore` are written out above: they take the pages under
-// the page along.
-trash_ops! { "board_pages", "id": Uuid;
-    /// Deletes the page for good, with every page under it. Only from the
-    /// trash: false if there's no such page there.
-    delete => pub delete;
+/// Deletes the page for good, with every page under it. Only from the
+/// trash: false if there's no such page there.
+pub async fn delete(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
+    space_docs::delete(db, board, id, &PAGE).await
+}
+
+/// A version of a page's document, as its history lists it.
+fn as_revision(version: space_docs::Version) -> Revision {
+    Revision {
+        id: version.id,
+        title: version.title,
+        edited_by: version.edited_by,
+        created_at: version.created_at,
+        updated_at: version.updated_at,
+    }
 }
 
 /// The page's history, newest first; the first is the page as it is now.
 /// `None` if there's no such page.
 pub async fn history(db: &PgPool, board: Uuid, page: Uuid) -> sqlx::Result<Option<Vec<Revision>>> {
-    let exists = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM board_pages WHERE board_id = $1 AND id = $2) AS "exists!""#,
-        board,
-        page,
-    )
-    .fetch_one(db)
-    .await?;
-    if !exists {
+    if !is_page(db, board, page).await? {
         return Ok(None);
     }
-    let rows = sqlx::query!(
-        r#"SELECT r.id, r.title, r.created_at, r.updated_at,
-                  u.id AS "u_id?", u.username AS "u_username?", u.avatar_url AS u_avatar_url
-           FROM page_revisions r
-           LEFT JOIN users u ON u.id = r.edited_by
-           WHERE r.page_id = $1
-           ORDER BY r.created_at DESC, r.id DESC"#,
-        page,
-    )
-    .fetch_all(db)
-    .await?;
-    Ok(Some(
-        rows.into_iter()
-            .map(|row| Revision {
-                id: row.id,
-                title: row.title,
-                edited_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
-                created_at: row.created_at,
-                updated_at: row.updated_at,
-            })
-            .collect(),
-    ))
+    let versions = space_docs::versions(db, board, page).await?;
+    Ok(versions.map(|versions| versions.into_iter().map(as_revision).collect()))
+}
+
+/// What a page said at one version: its title and body.
+fn said(value: &Value) -> (String, String) {
+    let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
+    (text("title"), text("body"))
 }
 
 /// One revision in full, with what it changed from the one before it.
 pub async fn revision(db: &PgPool, board: Uuid, page: Uuid, id: Uuid) -> sqlx::Result<Option<RevisionView>> {
-    let Some(row) = sqlx::query!(
-        r#"SELECT r.id, r.title, r.body, r.created_at, r.updated_at,
-                  u.id AS "u_id?", u.username AS "u_username?", u.avatar_url AS u_avatar_url,
-                  prev.title AS "prev_title?", prev.body AS "prev_body?"
-           FROM page_revisions r
-           JOIN board_pages p ON p.id = r.page_id
-           LEFT JOIN users u ON u.id = r.edited_by
-           LEFT JOIN LATERAL (
-               SELECT o.title, o.body FROM page_revisions o
-               WHERE o.page_id = r.page_id AND (o.created_at, o.id) < (r.created_at, r.id)
-               ORDER BY o.created_at DESC, o.id DESC LIMIT 1
-           ) prev ON true
-           WHERE p.board_id = $1 AND r.page_id = $2 AND r.id = $3"#,
-        board,
-        page,
-        id,
-    )
-    .fetch_optional(db)
-    .await?
-    else {
+    if !is_page(db, board, page).await? {
+        return Ok(None);
+    }
+    let Some((version, value, before)) = space_docs::at_version(db, board, page, id).await? else {
         return Ok(None);
     };
-    let old_title = row.prev_title.filter(|title| *title != row.title);
-    let diff = line_diff(row.prev_body.as_deref().unwrap_or(""), &row.body);
+    let (title, body) = said(&value);
+    let (old_title, old_body) = before.as_ref().map(said).unzip();
     Ok(Some(RevisionView {
-        revision: Revision {
-            id: row.id,
-            title: row.title,
-            edited_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-        },
-        body: row.body,
-        old_title,
-        diff,
+        revision: as_revision(version),
+        diff: line_diff(old_body.as_deref().unwrap_or(""), &body),
+        old_title: old_title.filter(|old| *old != title),
+        body,
     }))
 }
 
-/// Puts the page back to what revision `id` said, as a new revision by
-/// `by`, so nothing after it is lost. False if there's no such revision,
-/// or the page (or its space) is in the trash.
+/// Puts the page's title and body back to what revision `id` said, as a
+/// new edit by `by` and a revision of its own, so nothing after it is
+/// lost. False if there's no such revision, or the page (or its space) is
+/// in the trash.
 pub async fn restore_revision(db: &PgPool, board: Uuid, page: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
-    let restored = sqlx::query!(
-        "UPDATE board_pages p SET title = r.title, body = r.body, updated_by = $4
-         FROM page_revisions r
-         WHERE r.id = $3 AND r.page_id = p.id AND p.board_id = $1 AND p.id = $2 AND p.trashed_at IS NULL
-           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = p.space_id AND s.trashed_at IS NULL)",
-        board,
-        page,
-        id,
-        by,
-    )
-    .one(&mut *tx)
-    .await?;
-    if restored {
-        record(&mut tx, page, by, false).await?;
+    if !is_page(db, board, page).await? {
+        return Ok(false);
     }
-    tx.commit().await?;
-    Ok(restored)
+    let Some((_, value, _)) = space_docs::at_version(db, board, page, id).await? else {
+        return Ok(false);
+    };
+    let (title, body) = said(&value);
+    let restored = space_docs::change_apart(db, board, page, &PAGE, by, |page| {
+        page["title"] = Value::String(title);
+        page["body"] = Value::String(body);
+        Ok(())
+    })
+    .await?;
+    Ok(restored == Changed::Done(()))
 }
 
 /// The pages in the same space as `page` that link to it (`[[its
 /// title]]`), in no particular order (callers sort them;
-/// `wiki::sort_by_reading`). None for an untitled page. Only those
-/// `viewer` sees; with no viewer, only those with no limit (`in_space`).
-pub async fn linked_from(db: &PgPool, board: Uuid, page: Uuid, viewer: Option<Uuid>) -> sqlx::Result<Vec<PageSummary>> {
+/// `wiki::sort_by_reading`). None for an untitled page. Callers check the
+/// reader sees the space.
+pub async fn linked_from(db: &PgPool, board: Uuid, page: Uuid) -> sqlx::Result<Vec<PageSummary>> {
     let Some(target) = sqlx::query!(
-        "SELECT space_id, title FROM board_pages WHERE board_id = $1 AND id = $2",
+        "SELECT space_id, title FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = 'page'",
         board,
         page,
     )
@@ -905,30 +567,21 @@ pub async fn linked_from(db: &PgPool, board: Uuid, page: Uuid, viewer: Option<Uu
     }
     let key = title_key(&target.title);
     let rows = sqlx::query!(
-        r#"SELECT id, space_id, parent_id, title, emoji, is_template, limit_level AS "limit: PageLimit", updated_at, body
-         FROM board_pages
-         WHERE space_id = $1 AND id <> $2 AND trashed_at IS NULL AND body LIKE '%[[%'
-           AND CASE WHEN $3::uuid IS NULL THEN NOT page_limited(id) ELSE page_visible(id, $3) END
-         ORDER BY position, created_at, id"#,
+        r#"SELECT d.id, d.space_id, d.parent_id, d.title, d.summary->>'emoji' AS emoji,
+                  COALESCE((d.summary->>'template')::boolean, false) AS "is_template!", d.updated_at, d.plain_text
+           FROM space_docs d
+           WHERE d.space_id = $1 AND d.kind = 'page' AND d.id <> $2 AND d.trashed_at IS NULL
+             AND d.plain_text LIKE '%[[%'
+           ORDER BY d.position, d.created_at, d.id"#,
         target.space_id,
         page,
-        viewer,
     )
     .fetch_all(db)
     .await?;
     Ok(rows
         .into_iter()
-        .filter(|row| link_targets(&row.body).contains(&key))
-        .map(|row| PageSummary {
-            id: row.id,
-            space_id: row.space_id,
-            parent_id: row.parent_id,
-            title: row.title,
-            emoji: row.emoji,
-            is_template: row.is_template,
-            limit: row.limit,
-            updated_at: row.updated_at,
-        })
+        .filter(|row| link_targets(body_in(&row.title, &row.plain_text)).contains(&key))
+        .map(|row| summary!(row))
         .collect())
 }
 
@@ -940,31 +593,38 @@ pub struct Found {
     pub snippet: String,
 }
 
+/// How long a search's snippets are, in characters.
+const SNIPPET: usize = 200;
+
 /// Pages on the board whose title or body contains `text` (ignoring case),
-/// out of the trash and not in someone else's private space, titles
-/// matching first, then the most recently edited.
+/// out of the trash and not in a space `viewer` can't see, titles matching
+/// first, then the most recently edited.
 pub async fn search(db: &PgPool, board: Uuid, viewer: Uuid, text: &str, limit: i64) -> sqlx::Result<Vec<Found>> {
     let pattern = format!("%{}%", like_escape(text));
     let rows = sqlx::query!(
-        r#"SELECT p.id, p.space_id, p.title,
-                  CASE WHEN strpos(lower(p.body), lower($3)) > 0
-                       THEN substr(p.body, greatest(strpos(lower(p.body), lower($3)) - 80, 1), 200)
-                       ELSE left(p.body, 200) END AS "snippet!"
-           FROM board_pages p JOIN spaces s ON s.id = p.space_id
-           WHERE p.board_id = $1 AND p.trashed_at IS NULL AND s.trashed_at IS NULL
-             AND (p.title ILIKE $2 OR p.body ILIKE $2)
-             AND space_visible(s.id, s.private_to, s.members_only, $5) AND page_visible(p.id, $5)
-           ORDER BY p.title ILIKE $2 DESC, p.updated_at DESC
-           LIMIT $4"#,
+        r#"SELECT d.id, d.space_id, d.title, d.plain_text
+           FROM space_docs d JOIN spaces s ON s.id = d.space_id
+           WHERE d.board_id = $1 AND d.kind = 'page' AND d.trashed_at IS NULL AND s.trashed_at IS NULL
+             AND d.plain_text ILIKE $2
+             AND space_visible(s.id, s.private_to, s.members_only, $4)
+           ORDER BY d.title ILIKE $2 DESC, d.updated_at DESC
+           LIMIT $3"#,
         board,
         pattern,
-        text,
         limit,
         viewer,
     )
     .fetch_all(db)
     .await?;
-    Ok(rows.into_iter().map(|row| Found { id: row.id, space_id: row.space_id, title: row.title, snippet: row.snippet }).collect())
+    Ok(rows
+        .into_iter()
+        .map(|row| Found {
+            snippet: wiki::snippet(body_in(&row.title, &row.plain_text), text, SNIPPET),
+            id: row.id,
+            space_id: row.space_id,
+            title: row.title,
+        })
+        .collect())
 }
 
 /// How long a wiki search's snippets are, in characters.
@@ -973,31 +633,27 @@ const WIKI_SNIPPET: usize = 140;
 /// Pages in the wiki `space` whose title or body contains `text` (ignoring
 /// case; `wiki::search_text`), out of the trash, titles matching first,
 /// then the most recently edited, each with a snippet around the match.
-/// `member` is `(board, viewer)` for someone on the space's board, already
-/// let into the space: the pages they may see. `None` is the public:
-/// nothing unless the space is public, and none of its pages with a limit.
+/// `board` is the space's board, for someone on it already let into the
+/// space. `None` is the public: nothing unless the space is public.
 pub async fn search_wiki(
     db: &PgPool,
     space: Uuid,
-    member: Option<(Uuid, Uuid)>,
+    board: Option<Uuid>,
     text: &str,
     limit: i64,
 ) -> sqlx::Result<Vec<WikiHit>> {
     let pattern = format!("%{}%", like_escape(text));
-    let (board, viewer) = member.unzip();
     let rows = sqlx::query!(
-        r#"SELECT p.id, p.title, p.emoji, p.body
-           FROM board_pages p JOIN spaces s ON s.id = p.space_id
-           WHERE p.space_id = $1 AND p.trashed_at IS NULL AND s.trashed_at IS NULL
-             AND (p.title ILIKE $2 OR p.body ILIKE $2)
-             AND CASE WHEN $4::uuid IS NULL THEN s.is_public AND NOT page_limited(p.id)
-                      ELSE p.board_id = $3 AND page_visible(p.id, $4) END
-           ORDER BY p.title ILIKE $2 DESC, p.updated_at DESC, p.id
-           LIMIT $5"#,
+        r#"SELECT d.id, d.title, d.summary->>'emoji' AS emoji, d.plain_text
+           FROM space_docs d JOIN spaces s ON s.id = d.space_id
+           WHERE d.space_id = $1 AND d.kind = 'page' AND d.trashed_at IS NULL AND s.trashed_at IS NULL
+             AND d.plain_text ILIKE $2
+             AND CASE WHEN $3::uuid IS NULL THEN s.is_public ELSE d.board_id = $3 END
+           ORDER BY d.title ILIKE $2 DESC, d.updated_at DESC, d.id
+           LIMIT $4"#,
         space,
         pattern,
         board,
-        viewer,
         limit,
     )
     .fetch_all(db)
@@ -1005,7 +661,7 @@ pub async fn search_wiki(
     Ok(rows
         .into_iter()
         .map(|row| WikiHit {
-            snippet: wiki::snippet(&row.body, text, WIKI_SNIPPET),
+            snippet: wiki::snippet(body_in(&row.title, &row.plain_text), text, WIKI_SNIPPET),
             id: row.id,
             title: row.title,
             emoji: row.emoji,

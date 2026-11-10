@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO space_doc_versions (doc_id, version, title, edited_by, created_at, updated_at)\n         VALUES ($1, $2, $3, $4, clock_timestamp(), clock_timestamp())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7aa2b85907f8c9c29d5d71c10b6eacc6c44c093e71a553ec21dde77bdf5dc9f3"
+}

@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.space_id, d.title, d.summary->>'emoji' AS emoji, d.trashed_at AS \"trashed_at!\",\n                  u.id AS \"u_id?\", u.username AS \"u_username?\", u.avatar_url AS u_avatar_url,\n                  (SELECT count(*) FROM space_docs c\n                   WHERE c.space_id = d.space_id AND c.kind = 'page' AND c.trashed_at = d.trashed_at AND c.id <> d.id)\n                  AS \"inside!\"\n           FROM space_docs d\n           JOIN spaces s ON s.id = d.space_id\n           LEFT JOIN space_docs up ON up.id = d.parent_id\n           LEFT JOIN users u ON u.id = d.trashed_by\n           WHERE d.board_id = $1 AND d.kind = 'page' AND d.trashed_at IS NOT NULL AND s.trashed_at IS NULL\n             AND (up.id IS NULL OR up.trashed_at IS DISTINCT FROM d.trashed_at)\n             AND space_visible(s.id, s.private_to, s.members_only, $2)\n           ORDER BY d.trashed_at DESC, d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "emoji",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "trashed_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "u_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "u_username?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "u_avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "inside!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      true,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "60776065d2914980b95dfc78d90e0f3fba5c67a6866633036f3cd94df610c1c8"
+}

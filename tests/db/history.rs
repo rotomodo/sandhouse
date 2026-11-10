@@ -51,18 +51,8 @@ fn content(rows: &Rows) -> BTreeMap<String, Vec<Value>> {
 }
 
 async fn page(pool: &PgPool, board: Uuid, space: Uuid, parent: Option<Uuid>, title: &str, by: Uuid) -> Uuid {
-    sqlx::query_scalar(
-        "INSERT INTO board_pages (board_id, space_id, parent_id, title, body, created_by)
-         VALUES ($1, $2, $3, $4, $4 || ' body', $5) RETURNING id",
-    )
-    .bind(board)
-    .bind(space)
-    .bind(parent)
-    .bind(title)
-    .bind(by)
-    .fetch_one(pool)
-    .await
-    .unwrap()
+    let body = format!("{title} body");
+    db::pages::create(pool, board, space, parent, by, title, &body).await.unwrap().expect("a page")
 }
 
 async fn exec(pool: &PgPool, sql: &str, board: Uuid) {
@@ -101,7 +91,7 @@ async fn restoring_brings_the_spaces_back_and_can_be_undone(pool: PgPool) {
 
     // Someone wrecks it: a page tree deleted for good, an item renamed, a
     // card gone, the study space deleted, a page added.
-    exec(&pool, "DELETE FROM board_pages WHERE board_id = $1 AND parent_id IS NULL", board).await;
+    exec(&pool, "DELETE FROM space_docs WHERE board_id = $1 AND kind = 'page' AND parent_id IS NULL", board).await;
     exec(&pool, "UPDATE work_items SET title = 'lol' WHERE board_id = $1", board).await;
     exec(&pool, "DELETE FROM spaces WHERE board_id = $1 AND kind = 'study'", board).await;
     page(&pool, board, pages, None, "Spam", maya.id).await;
@@ -170,14 +160,15 @@ async fn snapshots_only_write_what_changed(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = board_with(&pool, maya.id, &[]).await;
     let pages = notes(&pool, board).await;
+    let mut made = Vec::new();
     for title in ["One", "Two", "Three"] {
-        page(&pool, board, pages, None, title, maya.id).await;
+        made.push(page(&pool, board, pages, None, title, maya.id).await);
     }
     let first = take(&pool, board, SnapshotKind::Daily).await.unwrap();
     // Nothing changed: no new recent snapshot.
     assert_eq!(take(&pool, board, SnapshotKind::Recent).await, None);
 
-    exec(&pool, "UPDATE board_pages SET body = 'changed' WHERE board_id = $1 AND title = 'Two'", board).await;
+    assert!(db::pages::save(&pool, board, made[1], maya.id, "Two", "changed").await.unwrap());
     let second = take(&pool, board, SnapshotKind::Recent).await.unwrap();
     let packs = |id: Uuid| {
         let pool = pool.clone();
@@ -232,15 +223,16 @@ async fn people_who_left_are_cleared_and_their_private_spaces_stay_gone(pool: Pg
     page(&pool, board, private, None, "Diary", jonah.id).await;
     let snapshot = take(&pool, board, SnapshotKind::Daily).await.unwrap();
 
-    exec(&pool, "DELETE FROM board_pages WHERE board_id = $1", board).await;
+    exec(&pool, "DELETE FROM space_docs WHERE board_id = $1 AND kind = 'page'", board).await;
     sqlx::query("DELETE FROM users WHERE id = $1").bind(jonah.id).execute(&pool).await.unwrap();
     history::restore(&state.files, &pool, board, snapshot, maya.id).await.unwrap();
 
-    let back: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as("SELECT id, created_by FROM board_pages WHERE board_id = $1")
-        .bind(board)
-        .fetch_all(&pool)
-        .await
-        .unwrap();
+    let back: Vec<(Uuid, Option<Uuid>)> =
+        sqlx::query_as("SELECT id, created_by FROM space_docs WHERE board_id = $1 AND kind = 'page'")
+            .bind(board)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
     assert_eq!(back, [(shared, None)], "the shared page, its author cleared; not the private space's");
     let spaces: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM spaces WHERE board_id = $1").bind(board).fetch_all(&pool).await.unwrap();
@@ -270,8 +262,10 @@ async fn latex_files_stay_while_a_snapshot_needs_them(pool: PgPool) {
     );
 
     // Once neither the file nor any snapshot has it, it goes.
-    let key: String =
-        sqlx::query_scalar("SELECT object_key FROM latex_files WHERE path = 'fig.png'").fetch_one(&pool).await.unwrap();
+    let key: String = sqlx::query_scalar("SELECT object_key FROM latex_uploads WHERE path = 'fig.png'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     exec(&pool, "DELETE FROM board_snapshots WHERE board_id = $1", board).await;
     actions::latex::delete_file(&owner, board, doc.id, "fig.png").await.unwrap();
     state.files.clear_gone(Duration::ZERO).await.unwrap();
@@ -364,4 +358,34 @@ async fn restoring_brings_back_checklists_and_labels(pool: PgPool) {
     let lists = subitems::checklists(&pool, board, number).await.unwrap();
     assert_eq!((lists[0].title.as_str(), lists[0].items.len()), ("QA", 1));
     assert_eq!(db::work_items::find(&pool, board, number).await.unwrap().unwrap().labels, [bug.id]);
+}
+
+/// Pages are documents: a page tree deleted since comes back where it was,
+/// in its order, and a wiki's home page with it.
+#[sqlx::test]
+async fn restoring_brings_back_pages_in_their_place_and_a_wikis_home(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let wiki = space_of(&pool, board, SpaceKind::Wiki).await;
+    let home = page(&pool, board, wiki, None, "Home", maya.id).await;
+    let rules = page(&pool, board, wiki, None, "Rules", maya.id).await;
+    let setup = page(&pool, board, wiki, Some(rules), "Setup", maya.id).await;
+    assert!(db::pages::place(&pool, board, rules, None, Some(home)).await.unwrap());
+    assert!(db::spaces::set_home(&pool, board, wiki, Some(home)).await.unwrap());
+    let snapshot = take(&pool, board, SnapshotKind::Daily).await.unwrap();
+    let then = now(&pool, board).await;
+
+    assert!(db::pages::trash(&pool, board, home, maya.id).await.unwrap());
+    assert!(db::pages::delete(&pool, board, home).await.unwrap());
+    assert!(db::pages::save(&pool, board, setup, maya.id, "Setup", "wrecked").await.unwrap());
+
+    history::restore(&state.files, &pool, board, snapshot, maya.id).await.unwrap();
+    assert_eq!(content(&now(&pool, board).await), content(&then), "back as it was");
+    let tree = db::pages::in_space(&pool, wiki).await.unwrap();
+    let top: Vec<&str> = tree.iter().filter(|page| page.parent_id.is_none()).map(|page| page.title.as_str()).collect();
+    assert_eq!(top, ["Rules", "Home"], "in their order");
+    assert_eq!(db::pages::find(&pool, board, setup).await.unwrap().unwrap().body, "Setup body");
+    let (space, _) = db::spaces::find(&pool, board, wiki).await.unwrap().unwrap();
+    assert_eq!(space.home_page, Some(home));
 }

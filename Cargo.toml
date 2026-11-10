@@ -132,7 +132,6 @@ rustrict = { version = "0.7.39", default-features = false, features = ["censor"]
 uuid = { version = "1.26.1", features = ["serde", "v4", "v5", "js"] }
 # Editing a page together (models::collab): the Yjs CRDT, the same code in
 # the browser, the apps and the server.
-yrs = "0.26.0"
 # Space documents (`models::space_doc`): every kind of space content as a
 # CRDT document. See docs/plans/document-store.md.
 loro = "1.17"

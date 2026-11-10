@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE space_doc_versions SET edited_by = $2, created_at = $3, updated_at = $4 WHERE doc_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7d15a1be4c22ac6ed6ff25177431eb134ab2e467478502af19b937cb5127aa90"
+}

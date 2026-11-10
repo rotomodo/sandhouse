@@ -109,7 +109,7 @@ async fn the_nav_hears_of_renames_but_not_of_page_bodies_or_heartbeats(pool: PgP
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let space = notes(&pool, board).await;
-    let page = pages::create(&pool, board, space, None, maya.id, "Ideas").await.unwrap().unwrap();
+    let page = pages::create(&pool, board, space, None, maya.id, "Ideas", "").await.unwrap().unwrap();
     let lounge =
         channels::list(&pool, board).await.unwrap().into_iter().find(|c| c.kind == ChannelKind::Voice).unwrap().id;
     assert!(channels::join_voice(&pool, lounge, maya.id).await.unwrap());
@@ -118,10 +118,11 @@ async fn the_nav_hears_of_renames_but_not_of_page_bodies_or_heartbeats(pool: PgP
     assert!(pages::save(&pool, board, page, maya.id, "Ideas", "Ice world, lava world.").await.unwrap());
     assert!(channels::voice_heartbeat(&pool, lounge, maya.id, false).await.unwrap());
     // Only the page's own editors hear of its body (to pull its edits).
-    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Page(page)]), "nothing the nav shows changed");
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::SpaceDoc(page)]), "nothing the nav shows changed");
 
-    assert!(pages::rename(&pool, board, page, maya.id, "Level ideas").await.unwrap());
-    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));
+    let renamed = pages::edit(&pool, board, page, maya.id, Some("Level ideas"), pages::Body::Keep).await.unwrap();
+    assert_eq!(renamed, backend::db::space_docs::Changed::Done(()));
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board), Topic::SpaceDoc(page)]));
     // Muting shows next to your name.
     assert!(channels::voice_heartbeat(&pool, lounge, maya.id, true).await.unwrap());
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));

@@ -20,7 +20,7 @@ pub(super) const TOOLS: &[Tool] = &[Tool {
     title: "Upload a picture",
     description: "Uploads a picture (JPEG, PNG, WebP or GIF, base64) for a page (also wiki pages and study notes), a work item's description, a deck's cards or a presentation's slides: give exactly one of page_id, work_item, deck_id or presentation_id. \
 It's redrawn (at most 1600 pixels a side, no metadata) and only the board's members can see it. Returns its address and Markdown (`![alt](/api/card-images/…)`) to put where it should show: \
-update_page (mode \"append\" adds it at the end), update_work_item's description, a card's front or back, or a slide's text.",
+edit_file or write_file for a page, a card's front or back, or a slide's text; update_work_item for a description.",
     writes: true,
     destructive: false,
     schema: || {

@@ -7,7 +7,7 @@
 //! `impl Acquire<'_, Database = Postgres>` if it opens a transaction of its
 //! own, rather than `&PgPool`. The action can then pass `&mut *tx` to make
 //! the whole change one transaction (in which a function's own `begin()` is
-//! a savepoint). See `actions::pages::create`.
+//! a savepoint). See `actions::spaces::create`.
 pub mod account;
 pub mod api_tokens;
 pub mod apps;

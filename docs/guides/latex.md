@@ -11,9 +11,9 @@ service, `crates/latex` (`ant-latex`).
 
 | Piece | Where |
 |---|---|
-| Tables | `migrations/20261111000002_latex.sql`: `latex_docs` (a document: title, main file, position, trash), `latex_files` (path, `body` text or an `object_key` and `data_size` for anything else, kept in R2: see [Uploaded files](file-storage.md); `version`), text files' shared documents are in `docs` and `doc_edits` (`migrations/20261122000001_shared_docs.sql`, kind `latex_file`), `latex_builds` (each document's last compile: the PDF's `pdf_key` and `BuildResult`), `latex_refs` (each space's library). Documents are in the `items` view as `latex`. |
-| Wire types | `models::latex`: `LatexDoc`, `LatexFile`, `Build`, `LatexRef`, `FoundRef`, the limits (`MAX_FILES`, `MAX_UPLOAD`, `MAX_TEXT_FILE`, `MAX_PROJECT_BYTES`, `MAX_REFS`), `check_path` (shared with the service), `STARTER` (a new document's `main.tex`) and `excerpt` (what an embed shows). |
-| Queries | `db::latex` (documents, files, builds, the library, the trash) and `db::docs` (editing text files together, as pages are; `Owner::LatexFile`). |
+| Tables | One space document per LaTeX document (`space_docs`, kind `latex`; `migrations/20261209000001_page_latex_documents.sql`): its title, main file and text files. `latex_uploads` (its uploaded files by path: an `object_key` and `data_size`, kept in R2: see [Uploaded files](file-storage.md)), `latex_builds` (each document's last compile: the PDF's `pdf_key` and `BuildResult`), `latex_refs` (each space's library); those two are from `migrations/20261111000002_latex.sql`. Documents are in the `items` view as `latex`. |
+| Wire types | `models::latex`: `LATEX` (the document's kind, a `.stex` file: `LatexProject`, `{title, main, files: [{id, path, body}]}`), `LatexDoc`, `LatexFile`, `Build`, `LatexRef`, `FoundRef`, the limits (`MAX_FILES`, `MAX_UPLOAD`, `MAX_TEXT_FILE`, `MAX_PROJECT_BYTES`, `MAX_REFS`), `check_path` (shared with the service), `STARTER` (a new document's `main.tex`) and `excerpt` (what an embed shows). |
+| Queries | `db::latex` (documents, files, uploads, builds, the library, the trash), on `db::space_docs`. |
 | Rules | `actions::latex`: who may do what (seeing the space reads; `Edit` writes files, compiles and changes the library; `Delete` trashes), the path and size checks, the rate limits on compiles and lookups, and compiling. |
 | Compiling | `backend::latex::LatexClient` posts to `LATEX_URL`; `actions::latex::compile` sends every file, plus the space's library as `references.bib` unless the document has its own, and keeps the outcome as the document's last build. Exporting a page to PDF uses it too, to set the page's equations (`backend::equations`; see [PDF export](pdf.md#equations)). |
 | References | `backend::citations`: DOIs from Crossref, arXiv ids from arXiv's API, anything else searched on OpenAlex, all made into BibTeX; pasted BibTeX is read with the `biblatex` crate. Keys come from author, year and title (`vaswani2017attention`). |
@@ -21,9 +21,12 @@ service, `crates/latex` (`ant-latex`).
 | UI | `crates/ui/src/pages/board/latex/`: `mod.rs` (the space's documents), `doc.rs` (a document: files, editor, PDF, problems), `refs.rs` (the library), `bridge.js` (between Rust and the JavaScript). |
 | Editor and PDF viewer | CodeMirror 6 and pdf.js, bundled from `crates/ui/js/src/latex/` into `crates/ui/assets/latex/` (committed, so building the app needs no Node). `npm ci && npm run build` in `crates/ui/js/` after changing them; see its README. The pages' Markdown editor shares the package and its CodeMirror. |
 
-Text files are edited live by everyone with the document open, the way
-pages are; see [Editing together](co-editing.md#latex-files). Pictures,
-fonts and other binary files are uploaded and replaced whole. A
+Text files are live text in the document, in a list kept by id (so a
+file renamed or moved keeps the typing done meanwhile), edited live by
+everyone with the document open, the way pages are; see
+[Editing together](co-editing.md#shared-documents). Pictures, fonts and
+other binary files are uploaded and replaced whole, beside the document
+(`latex_uploads`); a path is a text file or an upload, never both. A
 document's main file is the one compiled; it can't be deleted, and
 renaming it keeps it the main file.
 

@@ -1,15 +1,23 @@
 //! `db::pages`: the page tree and its order, moving pages, saving and
-//! renaming, icons, templates, versions and saving over one, duplicating,
-//! and the trash (with the shared `trash` tests).
+//! renaming, icons, templates, history, duplicating, and the trash (with
+//! the shared `trash` tests).
 
+use backend::db::{
+    boards,
+    pages::{self, Body},
+    space_docs::Changed,
+};
 use models::{
-    page::{Saved, TemplateFill},
+    page::{DiffKind, TemplateFill},
     space::SpaceKind,
 };
-use backend::db::{boards, pages};
 use sqlx::{PgPool, types::Uuid};
 
-use crate::{notes, trash::{Kind, new_space, trash_contract}, user, ANYONE};
+use crate::{
+    ANYONE, notes,
+    trash::{Kind, new_space, trash_contract},
+    user,
+};
 
 /// One page at a time; the trash taking the pages under a page along is
 /// tested below.
@@ -20,7 +28,7 @@ impl Kind for Pages {
 
     async fn make(pool: &PgPool, board: Uuid, by: Uuid, private: bool) -> (Uuid, Uuid) {
         let space = new_space(pool, board, SpaceKind::Pages, by, private).await;
-        (pages::create(pool, board, space, None, by, "Design").await.unwrap().unwrap(), space)
+        (pages::create(pool, board, space, None, by, "Design", "").await.unwrap().unwrap(), space)
     }
     async fn trash(pool: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> bool {
         pages::trash(pool, board, id, by).await.unwrap()
@@ -36,7 +44,7 @@ impl Kind for Pages {
         trashed.into_iter().map(|p| (p.id, p.trashed_by.map(|by| by.id))).collect()
     }
     async fn listed(pool: &PgPool, _: Uuid, space: Uuid, _: Uuid) -> Vec<Uuid> {
-        pages::in_space(pool, space, None).await.unwrap().into_iter().map(|p| p.id).collect()
+        pages::in_space(pool, space).await.unwrap().into_iter().map(|p| p.id).collect()
     }
     async fn opened(pool: &PgPool, board: Uuid, id: Uuid) -> Option<bool> {
         pages::find(pool, board, id).await.unwrap().map(|p| p.trashed_at.is_some())
@@ -51,9 +59,18 @@ async fn pages_nest_only_under_pages_on_their_own_board(pool: PgPool) {
     let puzzle = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
 
-    let design = pages::create(&pool, puzzle, notes(&pool, puzzle).await, None, maya.id, "Design").await.unwrap().unwrap();
-    let levels = pages::create(&pool, puzzle, notes(&pool, puzzle).await, Some(design), maya.id, "Levels").await.unwrap().unwrap();
-    assert!(pages::create(&pool, zine, notes(&pool, zine).await, Some(design), maya.id, "Sneaky").await.unwrap().is_none());
+    let design =
+        pages::create(&pool, puzzle, notes(&pool, puzzle).await, None, maya.id, "Design", "").await.unwrap().unwrap();
+    let levels = pages::create(&pool, puzzle, notes(&pool, puzzle).await, Some(design), maya.id, "Levels", "")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        pages::create(&pool, zine, notes(&pool, zine).await, Some(design), maya.id, "Sneaky", "")
+            .await
+            .unwrap()
+            .is_none()
+    );
 
     let tree = pages::list(&pool, puzzle, ANYONE).await.unwrap();
     assert_eq!(tree.iter().map(|p| (p.id, p.parent_id)).collect::<Vec<_>>(), [(design, None), (levels, Some(design))]);
@@ -66,9 +83,13 @@ async fn saving_records_who_and_deleting_takes_the_pages_under_it(pool: PgPool) 
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "").await.unwrap().unwrap();
-    let levels = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Levels").await.unwrap().unwrap();
-    let other = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Other").await.unwrap().unwrap();
+    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "", "").await.unwrap().unwrap();
+    let levels = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Levels", "")
+        .await
+        .unwrap()
+        .unwrap();
+    let other =
+        pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Other", "").await.unwrap().unwrap();
 
     assert!(pages::save(&pool, board, design, jonah.id, "Design", "# Rules\n\nOne sees the room.").await.unwrap());
     let page = pages::find(&pool, board, design).await.unwrap().unwrap();
@@ -89,9 +110,16 @@ async fn saving_records_who_and_deleting_takes_the_pages_under_it(pool: PgPool) 
 async fn trashing_takes_the_pages_under_it_and_restoring_brings_them_back(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design").await.unwrap().unwrap();
-    let levels = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Levels").await.unwrap().unwrap();
-    let world = pages::create(&pool, board, notes(&pool, board).await, Some(levels), maya.id, "World 1").await.unwrap().unwrap();
+    let design =
+        pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design", "").await.unwrap().unwrap();
+    let levels = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Levels", "")
+        .await
+        .unwrap()
+        .unwrap();
+    let world = pages::create(&pool, board, notes(&pool, board).await, Some(levels), maya.id, "World 1", "")
+        .await
+        .unwrap()
+        .unwrap();
     let edited = pages::find(&pool, board, design).await.unwrap().unwrap().updated_at;
 
     // World 1 goes first, on its own; then Design, with Levels.
@@ -109,8 +137,14 @@ async fn trashing_takes_the_pages_under_it_and_restoring_brings_them_back(pool: 
     assert!(page.trashed_at.is_some());
     assert_eq!(page.updated_at, edited, "trashing isn't editing");
     assert!(!pages::save(&pool, board, design, maya.id, "Design", "late edit").await.unwrap());
-    assert!(!pages::rename(&pool, board, design, maya.id, "Renamed").await.unwrap());
-    assert!(pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Inside").await.unwrap().is_none());
+    let renamed = pages::edit(&pool, board, design, maya.id, Some("Renamed"), Body::Keep).await.unwrap();
+    assert_eq!(renamed, Changed::Gone);
+    assert!(
+        pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Inside", "")
+            .await
+            .unwrap()
+            .is_none()
+    );
 
     // Design comes back with Levels, but not World 1, trashed apart.
     assert!(pages::restore(&pool, board, design).await.unwrap());
@@ -133,12 +167,22 @@ async fn duplicating_copies_the_pages_under_it_in_order(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design").await.unwrap().unwrap();
+    let design =
+        pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design", "").await.unwrap().unwrap();
     assert!(pages::save(&pool, board, design, maya.id, "Design", "# Rules").await.unwrap());
-    let levels = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Levels").await.unwrap().unwrap();
-    pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Art").await.unwrap().unwrap();
-    pages::create(&pool, board, notes(&pool, board).await, Some(levels), maya.id, "World 1").await.unwrap().unwrap();
-    let gone = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Scrapped").await.unwrap().unwrap();
+    let levels = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Levels", "")
+        .await
+        .unwrap()
+        .unwrap();
+    pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Art", "").await.unwrap().unwrap();
+    pages::create(&pool, board, notes(&pool, board).await, Some(levels), maya.id, "World 1", "")
+        .await
+        .unwrap()
+        .unwrap();
+    let gone = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Scrapped", "")
+        .await
+        .unwrap()
+        .unwrap();
     assert!(pages::trash(&pool, board, gone, maya.id).await.unwrap());
 
     let copy = pages::duplicate(&pool, board, design, jonah.id).await.unwrap().unwrap();
@@ -147,7 +191,8 @@ async fn duplicating_copies_the_pages_under_it_in_order(pool: PgPool) {
     assert_eq!(page.created_by.unwrap().id, jonah.id);
 
     let tree = pages::list(&pool, board, ANYONE).await.unwrap();
-    let titles_under = |parent| tree.iter().filter(|p| p.parent_id == Some(parent)).map(|p| p.title.as_str()).collect::<Vec<_>>();
+    let titles_under =
+        |parent| tree.iter().filter(|p| p.parent_id == Some(parent)).map(|p| p.title.as_str()).collect::<Vec<_>>();
     assert_eq!(titles_under(copy), ["Levels", "Art"], "the trashed page stays behind");
     let levels_copy = tree.iter().find(|p| p.parent_id == Some(copy) && p.title == "Levels").unwrap().id;
     assert_ne!(levels_copy, levels);
@@ -162,27 +207,30 @@ async fn renaming_keeps_the_body(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design").await.unwrap().unwrap();
+    let design =
+        pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design", "").await.unwrap().unwrap();
     assert!(pages::save(&pool, board, design, maya.id, "Design", "# Rules").await.unwrap());
 
-    assert!(pages::rename(&pool, board, design, jonah.id, "Game design").await.unwrap());
+    let renamed = pages::edit(&pool, board, design, jonah.id, Some(" Game design "), Body::Keep).await.unwrap();
+    assert_eq!(renamed, Changed::Done(()));
     let page = pages::find(&pool, board, design).await.unwrap().unwrap();
     assert_eq!((page.title.as_str(), page.body.as_str()), ("Game design", "# Rules"));
     assert_eq!(page.updated_by.unwrap().id, jonah.id);
 }
 
 #[sqlx::test]
-async fn icons_show_everywhere_go_with_copies_and_arent_edits(pool: PgPool) {
+async fn icons_show_everywhere_and_go_with_copies(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design").await.unwrap().unwrap();
+    let design =
+        pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design", "").await.unwrap().unwrap();
     let before = pages::find(&pool, board, design).await.unwrap().unwrap();
     assert_eq!(before.emoji, None);
 
-    assert!(pages::set_emoji(&pool, board, design, Some("🎮")).await.unwrap());
+    assert_eq!(pages::set_emoji(&pool, board, design, maya.id, Some("🎮")).await.unwrap(), Changed::Done(()));
     let page = pages::find(&pool, board, design).await.unwrap().unwrap();
     assert_eq!(page.emoji.as_deref(), Some("🎮"));
-    assert_eq!((page.version, page.updated_at), (before.version, before.updated_at), "an icon isn't an edit");
+    // An edit like any other: in her stretch of editing.
     assert_eq!(pages::history(&pool, board, design).await.unwrap().unwrap().len(), 1);
     let listed = pages::list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(listed[0].emoji.as_deref(), Some("🎮"));
@@ -190,18 +238,18 @@ async fn icons_show_everywhere_go_with_copies_and_arent_edits(pool: PgPool) {
     let copy = pages::duplicate(&pool, board, design, maya.id).await.unwrap().unwrap();
     assert_eq!(pages::find(&pool, board, copy).await.unwrap().unwrap().emoji.as_deref(), Some("🎮"));
 
-    assert!(pages::set_emoji(&pool, board, design, None).await.unwrap());
+    assert_eq!(pages::set_emoji(&pool, board, design, maya.id, None).await.unwrap(), Changed::Done(()));
     assert_eq!(pages::find(&pool, board, design).await.unwrap().unwrap().emoji, None);
 
-    // Not on another board's page, nor one in the trash; and the column
-    // takes nothing long.
+    // Not on another board's page, nor one in the trash; and nothing long.
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    assert!(!pages::set_emoji(&pool, zine, design, Some("📚")).await.unwrap());
+    assert_eq!(pages::set_emoji(&pool, zine, design, maya.id, Some("📚")).await.unwrap(), Changed::Gone);
     assert!(pages::trash(&pool, board, copy, maya.id).await.unwrap());
-    assert!(!pages::set_emoji(&pool, board, copy, Some("📚")).await.unwrap());
+    assert_eq!(pages::set_emoji(&pool, board, copy, maya.id, Some("📚")).await.unwrap(), Changed::Gone);
     let trashed = pages::trashed(&pool, board, ANYONE).await.unwrap();
     assert_eq!(trashed[0].emoji.as_deref(), Some("🎮"));
-    assert!(pages::set_emoji(&pool, board, design, Some(&"📚".repeat(17))).await.is_err());
+    let long = "📚".repeat(17);
+    assert!(matches!(pages::set_emoji(&pool, board, design, maya.id, Some(&long)).await.unwrap(), Changed::Refused(_)));
 }
 
 #[sqlx::test]
@@ -209,24 +257,27 @@ async fn templates_make_filled_in_copies_that_arent_templates(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let space = notes(&pool, board).await;
-    let template = pages::create(&pool, board, space, None, maya.id, "Standup {{date}}").await.unwrap().unwrap();
-    assert!(pages::save(&pool, board, template, maya.id, "Standup {{date}}", "By {{me}} at {{time}}\n\n{{other}}").await.unwrap());
-    assert!(pages::set_emoji(&pool, board, template, Some("🗓️")).await.unwrap());
-    let notes_page = pages::create(&pool, board, space, Some(template), maya.id, "Notes {{ME}}").await.unwrap().unwrap();
-    let before = pages::find(&pool, board, template).await.unwrap().unwrap();
+    let template = pages::create(&pool, board, space, None, maya.id, "Standup {{date}}", "").await.unwrap().unwrap();
+    assert!(
+        pages::save(&pool, board, template, maya.id, "Standup {{date}}", "By {{me}} at {{time}}\n\n{{other}}")
+            .await
+            .unwrap()
+    );
+    assert_eq!(pages::set_emoji(&pool, board, template, maya.id, Some("🗓️")).await.unwrap(), Changed::Done(()));
+    let notes_page =
+        pages::create(&pool, board, space, Some(template), maya.id, "Notes {{ME}}", "").await.unwrap().unwrap();
 
-    // Marking it isn't an edit, and the tree hears of it.
-    assert!(pages::set_template(&pool, board, template, true).await.unwrap());
+    // The tree hears of it.
+    assert_eq!(pages::set_template(&pool, board, template, maya.id, true).await.unwrap(), Changed::Done(()));
     let page = pages::find(&pool, board, template).await.unwrap().unwrap();
     assert!(page.is_template);
-    assert_eq!((page.version, page.updated_at), (before.version, before.updated_at));
     let listed = pages::list(&pool, board, maya.id).await.unwrap();
     assert!(listed.iter().find(|p| p.id == template).unwrap().is_template);
 
     // Made in another space, under a page there, last.
     let other = new_space(&pool, board, SpaceKind::Wiki, maya.id, false).await;
-    let parent = pages::create(&pool, board, other, None, maya.id, "Meetings").await.unwrap().unwrap();
-    let older = pages::create(&pool, board, other, Some(parent), maya.id, "Older").await.unwrap().unwrap();
+    let parent = pages::create(&pool, board, other, None, maya.id, "Meetings", "").await.unwrap().unwrap();
+    let older = pages::create(&pool, board, other, Some(parent), maya.id, "Older", "").await.unwrap().unwrap();
     let at = chrono::NaiveDate::from_ymd_opt(2026, 11, 1).unwrap().and_hms_opt(9, 5, 0).unwrap();
     let fill = TemplateFill::at(at, "maya");
     let made = pages::create_from_template(&pool, board, template, other, Some(parent), maya.id, &fill)
@@ -246,7 +297,10 @@ async fn templates_make_filled_in_copies_that_arent_templates(pool: PgPool) {
     assert_eq!(inside.len(), 1, "the pages under it come too");
     let copy = tree.iter().find(|p| p.id == inside[0]).unwrap();
     assert_eq!((copy.title.as_str(), copy.space_id, copy.is_template), ("Notes maya", other, false));
-    assert!(pages::find(&pool, board, notes_page).await.unwrap().unwrap().parent_id == Some(template), "the template stays");
+    assert!(
+        pages::find(&pool, board, notes_page).await.unwrap().unwrap().parent_id == Some(template),
+        "the template stays"
+    );
 
     // At the top of a space; not from another board's page, into another
     // board's space, under a page in another space, or from the trash.
@@ -254,12 +308,21 @@ async fn templates_make_filled_in_copies_that_arent_templates(pool: PgPool) {
     assert_eq!(pages::find(&pool, board, top).await.unwrap().unwrap().parent_id, None);
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
     let elsewhere = notes(&pool, zine).await;
-    assert!(pages::create_from_template(&pool, zine, template, elsewhere, None, maya.id, &fill).await.unwrap().is_none());
-    assert!(pages::create_from_template(&pool, board, template, elsewhere, None, maya.id, &fill).await.unwrap().is_none());
-    assert!(pages::create_from_template(&pool, board, template, space, Some(parent), maya.id, &fill).await.unwrap().is_none());
+    assert!(
+        pages::create_from_template(&pool, zine, template, elsewhere, None, maya.id, &fill).await.unwrap().is_none()
+    );
+    assert!(
+        pages::create_from_template(&pool, board, template, elsewhere, None, maya.id, &fill).await.unwrap().is_none()
+    );
+    assert!(
+        pages::create_from_template(&pool, board, template, space, Some(parent), maya.id, &fill)
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert!(pages::trash(&pool, board, template, maya.id).await.unwrap());
     assert!(pages::create_from_template(&pool, board, template, space, None, maya.id, &fill).await.unwrap().is_none());
-    assert!(!pages::set_template(&pool, board, template, false).await.unwrap());
+    assert_eq!(pages::set_template(&pool, board, template, maya.id, false).await.unwrap(), Changed::Gone);
 }
 
 #[sqlx::test]
@@ -267,11 +330,17 @@ async fn pages_move_and_keep_their_order(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design").await.unwrap().unwrap();
-    let levels = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Levels").await.unwrap().unwrap();
-    let art = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Art").await.unwrap().unwrap();
-    let memo = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Notes").await.unwrap().unwrap();
-    let cover = pages::create(&pool, zine, notes(&pool, zine).await, None, maya.id, "Cover").await.unwrap().unwrap();
+    let design =
+        pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design", "").await.unwrap().unwrap();
+    let levels = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Levels", "")
+        .await
+        .unwrap()
+        .unwrap();
+    let art = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Art", "").await.unwrap().unwrap();
+    let memo =
+        pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Notes", "").await.unwrap().unwrap();
+    let cover =
+        pages::create(&pool, zine, notes(&pool, zine).await, None, maya.id, "Cover", "").await.unwrap().unwrap();
     let edited = pages::find(&pool, board, memo).await.unwrap().unwrap().updated_at;
 
     let titles = |tree: &[models::page::PageSummary], parent| {
@@ -306,72 +375,82 @@ async fn pages_move_and_keep_their_order(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_save_over_an_old_version_is_refused_with_theirs(pool: PgPool) {
+async fn edits_go_onto_the_page_as_it_is(pool: PgPool) {
     let maya = user(&pool, "maya").await;
-    let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design").await.unwrap().unwrap();
-    assert_eq!(pages::version(&pool, board, design).await.unwrap(), Some(0));
+    let design =
+        pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design", "").await.unwrap().unwrap();
+    let body = || async { pages::find(&pool, board, design).await.unwrap().unwrap().body };
 
-    // Both opened version 0; Jonah saves first.
-    let Some(Saved::Saved { page }) = pages::save_over(&pool, board, design, jonah.id, 0, "Design", "Jonah's").await.unwrap() else {
-        panic!("Jonah's save over the version he opened goes through");
-    };
-    assert_eq!((page.version, page.body.as_str()), (1, "Jonah's"));
-
-    // Maya's, over the version she opened, comes back with his, and his stays.
-    let Some(Saved::Behind { latest }) = pages::save_over(&pool, board, design, maya.id, 0, "Design", "Maya's").await.unwrap() else {
-        panic!("Maya's save over an old version is refused");
-    };
-    assert_eq!((latest.version, latest.body.as_str()), (1, "Jonah's"));
-    assert_eq!(pages::find(&pool, board, design).await.unwrap().unwrap().body, "Jonah's");
-
-    // Over his version, hers goes through, as a revision in her name.
-    let Some(Saved::Saved { page }) = pages::save_over(&pool, board, design, maya.id, 1, "Design", "Both").await.unwrap() else {
-        panic!("a save over the latest version goes through");
-    };
-    assert_eq!((page.version, page.updated_by.unwrap().id), (2, maya.id));
-    let history = pages::history(&pool, board, design).await.unwrap().unwrap();
-    assert_eq!(history[0].edited_by.as_ref().unwrap().id, maya.id);
-    assert_eq!(history[1].edited_by.as_ref().unwrap().id, jonah.id);
+    // An append to nothing is the text; after something, a paragraph.
+    let edit = |body| pages::edit(&pool, board, design, maya.id, None, body);
+    assert_eq!(edit(Body::Append("One sees the room.")).await.unwrap(), Changed::Done(()));
+    assert_eq!(body().await, "One sees the room.");
+    assert_eq!(edit(Body::Append("The other the levers.")).await.unwrap(), Changed::Done(()));
+    assert_eq!(body().await, "One sees the room.\n\nThe other the levers.");
+    // Too long for a page: refused, and nothing changes.
+    let long = "x".repeat(models::page::Page::MAX_BODY);
+    assert!(matches!(edit(Body::Append(&long)).await.unwrap(), Changed::Refused(_)));
+    assert_eq!(body().await, "One sees the room.\n\nThe other the levers.");
 }
 
 #[sqlx::test]
-async fn every_change_to_the_text_moves_the_version_on(pool: PgPool) {
+async fn history_keeps_each_stretch_of_editing_and_puts_one_back(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let space = notes(&pool, board).await;
-    let design = pages::create(&pool, board, space, None, maya.id, "Design").await.unwrap().unwrap();
-    let other = pages::create(&pool, board, space, None, maya.id, "Other").await.unwrap().unwrap();
-    let version = || async { pages::version(&pool, board, design).await.unwrap().unwrap() };
+    let design = pages::create(&pool, board, space, None, maya.id, "Design", "").await.unwrap().unwrap();
+    let other = pages::create(&pool, board, space, None, maya.id, "Other", "").await.unwrap().unwrap();
+    let history = || async { pages::history(&pool, board, design).await.unwrap().unwrap() };
 
+    // Maya's saves, soon after making it, are one stretch; Jonah's rename
+    // is a revision of its own.
     assert!(pages::save(&pool, board, design, maya.id, "Design", "v1").await.unwrap());
-    assert_eq!(version().await, 1);
-    // The same text again changes nothing, so an editor that opened it
-    // isn't sent back to merge.
-    assert!(pages::save(&pool, board, design, maya.id, "Design", "v1").await.unwrap());
-    assert_eq!(version().await, 1);
-    // Jonah's rename is a revision of its own, so there's one to go back to.
-    assert!(pages::rename(&pool, board, design, jonah.id, "Level design").await.unwrap());
-    assert_eq!(version().await, 2);
-    let first = pages::history(&pool, board, design).await.unwrap().unwrap().last().unwrap().id;
-    assert!(pages::restore_revision(&pool, board, design, first, maya.id).await.unwrap());
-    assert_eq!(version().await, 3);
-    // Moving it isn't a change to what it says.
+    assert!(pages::save(&pool, board, design, maya.id, "Design", "v1\nv2").await.unwrap());
+    assert_eq!(history().await.len(), 1);
+    let renamed = pages::edit(&pool, board, design, jonah.id, Some("Level design"), Body::Keep).await.unwrap();
+    assert_eq!(renamed, Changed::Done(()));
+    let revisions = history().await;
+    assert_eq!(revisions.len(), 2);
+    assert_eq!((revisions[0].title.as_str(), revisions[0].edited_by.as_ref().unwrap().id), ("Level design", jonah.id));
+    assert_eq!(revisions[1].edited_by.as_ref().unwrap().id, maya.id);
+
+    // Each reads as it was, with what it changed.
+    let first = pages::revision(&pool, board, design, revisions[1].id).await.unwrap().unwrap();
+    assert_eq!((first.revision.title.as_str(), first.body.as_str(), first.old_title), ("Design", "v1\nv2", None));
+    assert!(first.diff.iter().all(|line| line.kind == DiffKind::Added));
+    let rename = pages::revision(&pool, board, design, revisions[0].id).await.unwrap().unwrap();
+    assert_eq!(rename.old_title.as_deref(), Some("Design"));
+    assert!(rename.diff.iter().all(|line| line.kind == DiffKind::Same));
+    // Not another page's, nor through another board.
+    let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
+    assert!(pages::revision(&pool, board, other, revisions[0].id).await.unwrap().is_none());
+    assert!(pages::revision(&pool, zine, design, revisions[0].id).await.unwrap().is_none());
+    assert!(pages::history(&pool, zine, design).await.unwrap().is_none());
+
+    // Putting the first back is a new revision; moving the page isn't one.
+    assert!(pages::restore_revision(&pool, board, design, revisions[1].id, maya.id).await.unwrap());
+    let page = pages::find(&pool, board, design).await.unwrap().unwrap();
+    assert_eq!((page.title.as_str(), page.body.as_str()), ("Design", "v1\nv2"));
+    assert_eq!(history().await.len(), 3);
     assert!(pages::place(&pool, board, design, Some(other), None).await.unwrap());
-    assert_eq!(version().await, 3);
+    assert_eq!(history().await.len(), 3);
+    assert!(!pages::restore_revision(&pool, board, other, revisions[1].id, maya.id).await.unwrap());
 }
 
 #[sqlx::test]
-async fn saving_over_a_page_in_the_trash_finds_nothing(pool: PgPool) {
+async fn editing_a_page_in_the_trash_finds_nothing(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let design = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design").await.unwrap().unwrap();
+    let design =
+        pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design", "").await.unwrap().unwrap();
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
 
-    assert!(pages::save_over(&pool, zine, design, maya.id, 0, "Design", "elsewhere").await.unwrap().is_none());
+    assert!(!pages::save(&pool, zine, design, maya.id, "Design", "elsewhere").await.unwrap());
     assert!(pages::trash(&pool, board, design, maya.id).await.unwrap());
-    assert!(pages::save_over(&pool, board, design, maya.id, 0, "Design", "late edit").await.unwrap().is_none());
+    assert!(!pages::save(&pool, board, design, maya.id, "Design", "late edit").await.unwrap());
+    let first = pages::history(&pool, board, design).await.unwrap().unwrap()[0].id;
+    assert!(!pages::restore_revision(&pool, board, design, first, maya.id).await.unwrap());
     assert_eq!(pages::find(&pool, board, design).await.unwrap().unwrap().body, "");
 }

@@ -37,7 +37,7 @@ async fn a_boards_own_spaces_lead_as_soon_as_theyre_made(pool: PgPool) {
 
     // Work in a space counts, by the day, on top of the space itself.
     let notes = space_of(&pool, board, SpaceKind::Pages).await;
-    pages::create(&pool, board, notes, None, maya.id, "Reading list").await.unwrap();
+    pages::create(&pool, board, notes, None, maya.id, "Reading list", "").await.unwrap();
     let used = db::space_order::usage(&pool, board, space_order::ACTIVE_DAYS, space_order::HALF_LIFE_DAYS).await.unwrap();
     let of = |kind| used.iter().find(|(k, _)| *k == kind).map(|(_, n)| *n).unwrap();
     assert_eq!(of(SpaceKind::Latex), 1.0);

@@ -118,7 +118,7 @@ use overview::BoardView;
 use sidebar::BoardSidebar;
 use space_dialog::{IconDialog, SpaceDialog};
 use templates::TemplateDialog;
-use visibility::{PageVisibilityDialog, VisibilityDialog};
+use visibility::VisibilityDialog;
 
 use crate::{
     Route,
@@ -242,7 +242,6 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
     let mut full = use_signal(|| false);
     let people = use_signal(|| (0, None));
     let template = use_signal(|| (0, None));
-    let page_visibility = use_signal(|| (0, None));
     let expanded = use_signal(HashMap::new);
     let ctx = use_context_provider(|| BoardCtx {
         board,
@@ -256,7 +255,6 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
         full,
         people,
         template,
-        page_visibility,
         expanded,
     });
     let my_boards = use_my_boards();
@@ -355,7 +353,6 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
             IconDialog {}
             TemplateDialog {}
             VisibilityDialog {}
-            PageVisibilityDialog {}
             ChannelDialog {}
             main { class: "bw-main", "data-board-bg": look.background.slug(), style: "{backdrop}",
                 // Panes load their own data; while one does, only the pane

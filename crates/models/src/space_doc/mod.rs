@@ -36,8 +36,14 @@ mod kind;
 pub use kind::{Kind, MAX_EDIT, accept, file_name, fill_ids, new_id, object_uuid, parse_as, render_as};
 
 /// Every kind of space document.
-static KINDS: &[&dyn Kind] =
-    &[&crate::study::DECK, &crate::study::QUIZ, &crate::diagram::DIAGRAM, &crate::slides::PRESENTATION];
+static KINDS: &[&dyn Kind] = &[
+    &crate::study::DECK,
+    &crate::study::QUIZ,
+    &crate::diagram::DIAGRAM,
+    &crate::slides::PRESENTATION,
+    &crate::page::PAGE,
+    &crate::latex::LATEX,
+];
 
 /// Every kind of space document.
 pub fn kinds() -> &'static [&'static dyn Kind] {
@@ -417,4 +423,15 @@ pub struct DocState {
     pub snapshot: Option<crate::collab::Bytes>,
     pub edits: Vec<crate::collab::Bytes>,
     pub head: i64,
+}
+
+/// A `DocState` with a snapshot, as one state: the snapshot with the
+/// edits after it taken in (for editors that take a single state).
+pub fn whole(state: &DocState) -> Result<Vec<u8>, DocError> {
+    let snapshot = state.snapshot.as_ref().map(|bytes| bytes.0.as_slice()).unwrap_or_default();
+    let doc = load(snapshot)?;
+    for edit in &state.edits {
+        doc.import(&edit.0)?;
+    }
+    doc.export(ExportMode::Snapshot).map_err(|e| err(e.to_string()))
 }

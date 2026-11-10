@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE space_docs SET space_id = $2, parent_id = $3, trashed_at = $4, trashed_by = $5,\n                                       position = COALESCE($6, position)\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "97d0daae72083eac4a07a124a7738c5bfaa0126cf51685ff9cf7d6e601f63168"
+}

@@ -1,7 +1,8 @@
 //! LaTeX spaces: their documents and files, compiling, the shared editing
 //! of text files, and the space's library of references. All of it goes
-//! through `actions::latex` (which MCP uses too), but the editing, which is
-//! `db::docs`, as pages' are; see `api::docs`.
+//! through `actions::latex` (which MCP uses too), but the editing of text
+//! files, which goes through the document as a space document, as pages'
+//! does; see `api::docs`.
 //!
 //! The compiled PDF and uploaded files are served by plain routes
 //! (`backend::routes::latex`), since they answer files.
@@ -9,10 +10,7 @@
 use dioxus::{fullstack::FileStream, prelude::*};
 use uuid::Uuid;
 
-use models::{
-    collab::{Bytes, DocState, Pulled, Pushed},
-    latex::{Build, FoundRef, LatexDoc, LatexDocSummary, LatexRef},
-};
+use models::latex::{Build, FoundRef, LatexDoc, LatexDocSummary, LatexRef};
 
 #[cfg(feature = "server")]
 use crate::boards::ensure_in;
@@ -28,7 +26,7 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use models::{board::Permission, collab::DocOf, latex::MAX_UPLOAD};
+use models::{board::Permission, latex::MAX_UPLOAD};
 
 /// The documents in a LaTeX space.
 #[get("/api/boards/{board}/spaces/{space}/latex", user: BoardUser, state: Extension<AppState>)]
@@ -122,28 +120,6 @@ pub async fn read_latex_text(board: Uuid, doc: Uuid, path: String) -> Result<Str
 #[post("/api/boards/{board}/latex/{doc}/compile", user: BoardUser, state: Extension<AppState>)]
 pub async fn compile_latex_doc(board: Uuid, doc: Uuid) -> Result<Build, HttpError> {
     Ok(actions::latex::compile(&Actor::app(&state, &user), board, doc).await?)
-}
-
-// A text file is edited together through `api::docs`
-// (`DocOf::LatexFile`). These three are the same, for apps released before
-// that; remove them once `MIN_APP_VERSION` passes those apps.
-
-/// A text file's whole shared document, to start editing from.
-#[post("/api/boards/{board}/latex/{doc}/files/{file}/doc", user: BoardUser, state: Extension<AppState>)]
-pub async fn open_latex_file(board: Uuid, doc: Uuid, file: Uuid) -> Result<DocState, HttpError> {
-    crate::docs::open(&state, user.0.id, board, DocOf::LatexFile { doc, file }).await
-}
-
-/// What's come in after edit `since`.
-#[post("/api/boards/{board}/latex/{doc}/files/{file}/doc/pull", user: BoardUser, state: Extension<AppState>)]
-pub async fn pull_latex_file(board: Uuid, doc: Uuid, file: Uuid, since: i64) -> Result<Pulled, HttpError> {
-    crate::docs::pull(&state, user.0.id, board, DocOf::LatexFile { doc, file }, since).await
-}
-
-/// An edit to a text file. Safe to send again.
-#[post("/api/boards/{board}/latex/{doc}/files/{file}/doc/push", user: BoardUser, state: Extension<AppState>)]
-pub async fn push_latex_file(board: Uuid, doc: Uuid, file: Uuid, edit: Bytes) -> Result<Pushed, HttpError> {
-    crate::docs::push(&state, user.0.id, board, DocOf::LatexFile { doc, file }, edit).await
 }
 
 /// A LaTeX space's library of references.

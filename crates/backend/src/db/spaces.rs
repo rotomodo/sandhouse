@@ -19,7 +19,6 @@ use sqlx::{PgExecutor, PgPool, types::Uuid};
 use super::{Affects, boards::lock_board, trash::trash_ops};
 use models::{
     order::insert_before,
-    page::{PageLimit, PageSummary},
     space::{PublicWiki, Space, SpaceKind, TrashedSpace, Visibility},
     user::PublicUser,
 };
@@ -54,8 +53,8 @@ pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Sp
     let rows = sqlx::query!(
         r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public,
                   s.private_to, s.created_by, space_member_ids(s.id, s.members_only) AS members,
-                  (SELECT p.id FROM board_pages p WHERE p.id = s.home_page_id AND p.trashed_at IS NULL
-                     AND page_visible(p.id, $2)) AS home_page_id,
+                  (SELECT p.id FROM space_docs p WHERE p.id = s.home_page_id AND p.trashed_at IS NULL)
+                  AS home_page_id,
                   CASE s.kind
                       WHEN 'todo' THEN (SELECT count(*) FROM work_items w
                                         WHERE w.space_id = s.id AND w.trashed_at IS NULL
@@ -67,10 +66,10 @@ pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Sp
                       WHEN 'slides' THEN (SELECT count(*) FROM space_docs d
                                           WHERE d.space_id = s.id AND d.kind = 'slides' AND d.trashed_at IS NULL)
                       WHEN 'app' THEN (SELECT count(*) FROM space_apps a WHERE a.space_id = s.id)
-                      WHEN 'latex' THEN (SELECT count(*) FROM latex_docs l
-                                         WHERE l.space_id = s.id AND l.trashed_at IS NULL)
-                      ELSE (SELECT count(*) FROM board_pages p WHERE p.space_id = s.id AND p.trashed_at IS NULL
-                              AND page_visible(p.id, $2))
+                      WHEN 'latex' THEN (SELECT count(*) FROM space_docs d
+                                         WHERE d.space_id = s.id AND d.kind = 'latex' AND d.trashed_at IS NULL)
+                      ELSE (SELECT count(*) FROM space_docs d
+                            WHERE d.space_id = s.id AND d.kind = 'page' AND d.trashed_at IS NULL)
                   END AS "count!"
            FROM spaces s
            WHERE s.board_id = $1 AND s.trashed_at IS NULL AND space_visible(s.id, s.private_to, s.members_only, $2)
@@ -95,7 +94,8 @@ pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<(Sp
     let row = sqlx::query!(
         r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public, s.trashed_at,
                   s.private_to, s.created_by, space_member_ids(s.id, s.members_only) AS members,
-                  (SELECT p.id FROM board_pages p WHERE p.id = s.home_page_id AND p.trashed_at IS NULL) AS home_page_id, 0::bigint AS "count!"
+                  (SELECT p.id FROM space_docs p WHERE p.id = s.home_page_id AND p.trashed_at IS NULL) AS home_page_id,
+                  0::bigint AS "count!"
            FROM spaces s WHERE s.board_id = $1 AND s.id = $2"#,
         board,
         id,
@@ -145,7 +145,8 @@ pub async fn set_home(db: impl PgExecutor<'_>, board: Uuid, id: Uuid, page: Opti
         "UPDATE spaces s SET home_page_id = $3
          WHERE s.board_id = $1 AND s.id = $2 AND s.kind = 'wiki' AND s.trashed_at IS NULL
            AND ($3::uuid IS NULL
-                OR EXISTS (SELECT 1 FROM board_pages p WHERE p.id = $3 AND p.space_id = s.id AND p.trashed_at IS NULL))",
+                OR EXISTS (SELECT 1 FROM space_docs p
+                           WHERE p.id = $3 AND p.space_id = s.id AND p.kind = 'page' AND p.trashed_at IS NULL))",
         board,
         id,
         page,
@@ -342,23 +343,7 @@ pub async fn sight(db: &PgPool, board: Uuid, thing: Holder, viewer: Uuid) -> sql
         (None, true) => Sight::Hidden,
         (None, false) => Sight::Shared,
     };
-    // A page limited to others (it, or one it's in) is hidden however its
-    // space is seen (`page::PageLimit`).
-    if let Holder::Page(page) = thing
-        && sight != Sight::Hidden
-        && !page_visible(db, page, viewer).await?
-    {
-        return Ok(Sight::Hidden);
-    }
     Ok(sight)
-}
-
-/// Whether `viewer`, who sees the page's space, sees the page: passes the
-/// limits on it and the pages it's in (the database's `page_visible`).
-pub async fn page_visible(db: &PgPool, page: Uuid, viewer: Uuid) -> sqlx::Result<bool> {
-    let visible =
-        sqlx::query_scalar!(r#"SELECT page_visible($1, $2) AS "visible!""#, page, viewer).fetch_one(db).await?;
-    Ok(visible)
 }
 
 /// The space holding `thing`, if there's such a thing on the board.
@@ -369,16 +354,7 @@ async fn space_of(db: &PgPool, board: Uuid, thing: Holder) -> sqlx::Result<Optio
                 .fetch_optional(db)
                 .await?
         }
-        Holder::Page(id) => {
-            sqlx::query_scalar!(
-                "SELECT s.id FROM board_pages p JOIN spaces s ON s.id = p.space_id
-                 WHERE p.board_id = $1 AND p.id = $2",
-                board,
-                id,
-            )
-            .fetch_optional(db)
-            .await?
-        }
+        Holder::Page(id) => doc_space(db, board, id, "page").await?,
         Holder::WorkItem(number) => {
             sqlx::query_scalar!(
                 "SELECT s.id FROM work_items w JOIN spaces s ON s.id = w.space_id
@@ -398,16 +374,7 @@ async fn space_of(db: &PgPool, board: Uuid, thing: Holder) -> sqlx::Result<Optio
         Holder::Quiz(id) => doc_space(db, board, id, "quiz").await?,
         Holder::Diagram(id) => doc_space(db, board, id, "diagram").await?,
         Holder::Presentation(id) => doc_space(db, board, id, "slides").await?,
-        Holder::LatexDoc(id) => {
-            sqlx::query_scalar!(
-                "SELECT s.id FROM latex_docs d JOIN spaces s ON s.id = d.space_id
-                 WHERE d.board_id = $1 AND d.id = $2",
-                board,
-                id,
-            )
-            .fetch_optional(db)
-            .await?
-        }
+        Holder::LatexDoc(id) => doc_space(db, board, id, "latex").await?,
     };
     Ok(space)
 }
@@ -500,8 +467,8 @@ pub async fn public_wiki(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicWik
     let Some(row) = sqlx::query!(
         r#"SELECT s.id, s.board_id, s.kind AS "kind: SpaceKind", s.title, s.emoji, s.is_public, b.name AS board_name,
                   s.private_to, s.created_by, NULL::uuid[] AS members,
-                  (SELECT p.id FROM board_pages p WHERE p.id = s.home_page_id AND p.trashed_at IS NULL
-                     AND NOT page_limited(p.id)) AS home_page_id, 0::bigint AS "count!"
+                  (SELECT p.id FROM space_docs p WHERE p.id = s.home_page_id AND p.trashed_at IS NULL)
+                  AS home_page_id, 0::bigint AS "count!"
            FROM spaces s JOIN boards b ON b.id = s.board_id
            WHERE s.id = $1 AND s.is_public AND s.trashed_at IS NULL"#,
         id,
@@ -513,17 +480,7 @@ pub async fn public_wiki(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicWik
     };
     let board_name = row.board_name.clone();
     let mut space = space!(row);
-    let pages = sqlx::query_as!(
-        PageSummary,
-        // Pages with a limit (or in one that has) aren't for the public.
-        r#"SELECT id, space_id, parent_id, title, emoji, is_template, limit_level AS "limit: PageLimit", updated_at
-         FROM board_pages
-         WHERE space_id = $1 AND trashed_at IS NULL AND NOT page_limited(id)
-         ORDER BY position, created_at, id"#,
-        id,
-    )
-    .fetch_all(db)
-    .await?;
+    let pages = super::pages::in_space(db, id).await?;
     let items = super::items::in_space(db, &space).await?;
     space.count = (pages.len() + items.len()) as i64;
     Ok(Some(PublicWiki { space, board_name, pages, items }))

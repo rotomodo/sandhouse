@@ -517,7 +517,6 @@ mod tests {
             title: title.into(),
             emoji: None,
             is_template: false,
-            limit: None,
             updated_at: Utc::now(),
         }
     }

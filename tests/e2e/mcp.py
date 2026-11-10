@@ -112,8 +112,38 @@ def join(bid, uid, role="collaborator", custom=None):
     sql(f"INSERT INTO board_members (board_id, user_id, role, custom_role_id, joined_at) VALUES ('{bid}', '{uid}', '{role}', {custom_sql}, now());")
 
 
+def page_text(title, body="", emoji=None, template=False):
+    """A page's file (.smd): Markdown under a header."""
+    head = "---\ntitle: " + json.dumps(title) + "\n"
+    if emoji:
+        head += "emoji: " + json.dumps(emoji) + "\n"
+    if template:
+        head += "template: true\n"
+    return head + "---\n" + body
+
+
+def page_body(reply):
+    """A page's Markdown, from read_file or create_file: its text after the header."""
+    text = reply.get("content", "") if isinstance(reply, dict) else ""
+    return text.split("\n---\n", 1)[1] if "\n---\n" in text else text
+
+
+def add_page(client, label, board_id, space_id, title, body="", **more):
+    return client.ok(label, "create_file", board_id=board_id, space_id=space_id, kind="smd", content=page_text(title, body), **more)
+
+
+def append(client, label, board_id, page_id, more):
+    """Adds `more` to the end of a page: read, then written whole from that version."""
+    ok, read = client.call("read_file", board_id=board_id, file_id=page_id)
+    if not ok:
+        check(label, False, read)
+        return {}
+    return client.ok(label, "write_file", board_id=board_id, file_id=page_id, version=read["version"],
+                     content=read["content"].rstrip("\n") + "\n\n" + more)
+
+
 def content(reply):
-    """A file's text from read_file or create_file, as JSON (every kind of file so far is)."""
+    """A file's text from read_file or create_file, as JSON (every kind but pages is)."""
     try:
         return json.loads(reply.get("content") or "{}")
     except (AttributeError, ValueError):
@@ -158,16 +188,22 @@ try:
     check("initialize answers with instructions", "instructions" in init["result"])
     all_tools = O.tool_names()
     read_tools = O_read.tool_names()
-    check("write token sees write tools", {"create_page", "write_file", "set_app"} <= all_tools)
-    check("read-only token sees no write tools", not ({"create_page", "update_page", "create_file", "duplicate_file", "trash_page", "write_file"} & read_tools), read_tools)
-    check("read-only token still sees reading tools", {"read_page", "list_boards", "list_files", "read_file"} <= read_tools)
-    file_tools = {"list_files", "read_file", "write_file", "edit_file", "create_file", "duplicate_file", "trash_file", "restore_file"}
+    check("write token sees write tools", {"create_file", "write_file", "set_app", "compile_latex_doc"} <= all_tools)
+    check("read-only token sees no write tools", not ({"create_file", "write_file", "edit_file", "duplicate_file", "move_file", "trash_file",
+                                                       "restore_file_version", "compile_latex_doc"} & read_tools), read_tools)
+    check("read-only token still sees reading tools", {"list_boards", "list_files", "read_file", "file_history", "read_file_version",
+                                                       "list_references"} <= read_tools)
+    file_tools = {"list_files", "read_file", "write_file", "edit_file", "create_file", "duplicate_file", "move_file", "trash_file",
+                  "restore_file", "file_history", "read_file_version", "restore_file_version"}
     per_kind = {"list_decks", "get_deck", "create_deck", "add_cards", "update_card", "create_quiz", "trash_deck",
                 "list_diagrams", "get_diagram", "create_diagram", "update_diagram", "rename_diagram", "duplicate_diagram",
                 "trash_diagram", "restore_diagram", "list_presentations", "get_presentation", "create_presentation",
-                "update_presentation", "rename_presentation", "duplicate_presentation", "trash_presentation", "restore_presentation"}
-    check("decks, quizzes, diagrams and presentations are files: the file tools, not a tool per kind", file_tools <= all_tools
-          and not (per_kind & all_tools), all_tools & per_kind)
+                "update_presentation", "rename_presentation", "duplicate_presentation", "trash_presentation", "restore_presentation",
+                "list_pages", "read_page", "create_page", "update_page", "trash_page", "duplicate_page", "move_page", "restore_page",
+                "page_history", "read_revision", "restore_revision", "list_latex_docs", "get_latex_doc", "create_latex_doc",
+                "read_latex_file", "write_latex_file", "move_latex_file", "delete_latex_file", "trash_latex_doc"}
+    check("pages, decks, quizzes, diagrams, presentations and LaTeX are files: the file tools, not a tool per kind",
+          file_tools <= all_tools and not (per_kind & all_tools), all_tools & per_kind)
 
     # --- MCP off on the board ----------------------------------------------
     ok, data = O.call("list_boards")
@@ -184,33 +220,46 @@ try:
 
     # --- Owner writes every kind of space ------------------------------------
     spaces = {}
-    for kind in ["pages", "todo", "wiki", "study", "diagram", "slides", "app"]:
+    for kind in ["pages", "todo", "wiki", "study", "diagram", "slides", "app", "latex"]:
         spaces[kind] = O.ok(f"owner adds a {kind} space", "create_space", board_id=b1, kind=kind).get("id")
     O.refused("unknown space kind refused", "create_space", "kind is one of", board_id=b1, kind="spreadsheet")
     got = O.ok("get_board lists the spaces", "get_board", board_id=b1)
-    check("get_board has all seven spaces", len(got.get("spaces", [])) == 7, got.get("spaces"))
+    check("get_board has all eight spaces", len(got.get("spaces", [])) == 8, got.get("spaces"))
     check("get_board lists members and permissions", "mcp.write" in got.get("your_permissions", []) and len(got.get("members", [])) >= 4)
 
-    # Pages
-    page = O.ok("create a page", "create_page", board_id=b1, space_id=spaces["pages"], title="Launch plan", body="# Launch\n\nWe ship in **November**.")
-    child = O.ok("create a child page", "create_page", board_id=b1, space_id=spaces["pages"], title="Budget", body="About $500.", parent_id=page.get("id"))
-    check("child page nests", child.get("parent_id") == page.get("id"))
-    O.refused("page into a todo space refused", "create_page", "this needs", board_id=b1, space_id=spaces["todo"], title="x")
-    O.refused("parent from another space refused", "create_page", "parent_id", board_id=b1, space_id=spaces["wiki"], title="x", parent_id=page.get("id"))
-    upd = O.ok("append to a page", "update_page", board_id=b1, page_id=page.get("id"), body="Venue booked.", mode="append")
-    check("append keeps the old text", "November" in upd.get("body", "") and upd.get("body", "").endswith("Venue booked."), upd.get("body"))
-    read = O.ok("read the page", "read_page", board_id=b1, page_id=page.get("id"))
-    check("read_page gives Markdown and a link", read.get("body", "").startswith("# Launch") and "/pages/" in read.get("url", ""))
-    version = read.get("version")
-    check("read_page gives a version", isinstance(version, int), read)
-    edited = O.ok("edit a page with its version", "update_page", board_id=b1, page_id=page.get("id"), version=version,
-                  body="Caterer booked.", mode="append")
-    check("page version moved on", edited.get("version", 0) > version, edited)
-    O.refused("stale page version refused", "update_page", "someone has saved", board_id=b1, page_id=page.get("id"),
-              version=version, body="x")
-    listed = O.ok("list pages in a space", "list_pages", board_id=b1, space_id=spaces["pages"])
-    check("list_pages has both pages", len(listed.get("pages", [])) == 2)
-    wiki = O.ok("create a wiki page", "create_page", board_id=b1, space_id=spaces["wiki"], title="Onboarding", body="See [[Launch plan]].")
+    # Pages (.smd): Markdown under a header, files like every other kind.
+    page = add_page(O, "create a page", b1, spaces["pages"], "Launch plan", "# Launch\n\nWe ship in **November**.")
+    child = add_page(O, "create a child page", b1, spaces["pages"], "Budget", "About $500.", parent_id=page.get("id"))
+    check("child page nests", child.get("parent_id") == page.get("id"), child)
+    O.refused("page into a todo space refused", "create_file", "this needs", board_id=b1, space_id=spaces["todo"], kind="smd", content=page_text("x"))
+    O.refused("parent from another space refused", "create_file", "no such page", board_id=b1, space_id=spaces["wiki"], kind="smd",
+              content=page_text("x"), parent_id=page.get("id"))
+    O.refused("a header that isn't closed refused", "create_file", "header", board_id=b1, space_id=spaces["pages"], kind="smd",
+              content="---\ntitle: x\nbody")
+    append(O, "append to a page", b1, page.get("id"), "Venue booked.")
+    read = O.ok("read the page", "read_file", board_id=b1, file_id=page.get("id"))
+    body = page_body(read)
+    check("read_file gives the page's Markdown and a link", body.startswith("# Launch") and body.endswith("Venue booked.")
+          and "/pages/" in (read.get("url") or ""), read)
+    O.ok("edit a page", "edit_file", board_id=b1, file_id=page.get("id"), old_string="Venue booked.", new_string="Venue booked. Caterer booked.")
+    O.ok("give it an icon, from the version first read", "write_file", board_id=b1, file_id=page.get("id"), version=read.get("version"),
+         content=page_text("Launch plan", body, emoji="🚀"))
+    merged = O.ok("read the page again", "read_file", board_id=b1, file_id=page.get("id"))
+    check("a page written from an older version keeps what changed since", "Caterer booked." in page_body(merged)
+          and 'emoji: "🚀"' in merged.get("content", ""), merged.get("content"))
+    files = O.ok("list the pages space", "list_files", board_id=b1, space_id=spaces["pages"]).get("files", [])
+    paths = {f.get("id"): f.get("path", "") for f in files}
+    check("pages listed by path, a child in its parent's folder", len(files) == 2 and paths.get(page.get("id"), "").endswith("/Launch plan.smd")
+          and paths.get(child.get("id"), "").endswith("/Launch plan/Budget.smd"), files)
+    template = add_page(O, "write a template page", b1, spaces["pages"], "Meeting notes", "Notes by {{me}} on {{date}}.")
+    O.ok("mark it a template", "edit_file", board_id=b1, file_id=template.get("id"), old_string='title: "Meeting notes"\n',
+         new_string='title: "Meeting notes"\ntemplate: true\n')
+    made = O.ok("make a page from the template", "create_file", board_id=b1, space_id=spaces["pages"], kind="smd", template_id=template.get("id"))
+    check("placeholders filled in, and the copy isn't a template", "{{me}}" not in made.get("content", "{{me}}")
+          and "e2e_owner" in made.get("content", "") and "template: true" not in made.get("content", ""), made)
+    O.ok("trash the page made from it", "trash_file", board_id=b1, file_id=made.get("id"))
+    O.ok("trash the template", "trash_file", board_id=b1, file_id=template.get("id"))
+    wiki = add_page(O, "create a wiki page", b1, spaces["wiki"], "Onboarding", "See [[Launch plan]].")
     found = O.ok("search finds the page", "search", board_id=b1, query="november")
     check("search result points at the page", any(p["id"] == page.get("id") for p in found.get("pages", [])), found)
 
@@ -324,6 +373,44 @@ try:
     check("diagrams and presentations listed by path", paths.get(diagram_id, "").endswith("/Architecture.sdiag")
           and paths.get(talk_id, "").endswith("/Launch day.sslides"), files)
 
+    # LaTeX documents (.stex): one file holding its text files, each also read and written alone by its path.
+    paper = O.ok("write a LaTeX document", "create_file", board_id=b1, space_id=spaces["latex"], kind="stex", content=json.dumps({
+        "title": "Paper", "main": "main.tex",
+        "files": [{"path": "main.tex", "body": "\\documentclass{article}\n\\begin{document}\nHello\n\\end{document}\n"}]}))
+    paper_id = paper.get("id")
+    check("the document reads back with its file", [f.get("path") for f in content(paper).get("files", [])] == ["main.tex"], paper)
+    tex = O.ok("read one file by its path", "read_file", board_id=b1, file_id=paper_id, path="main.tex")
+    check("a text file reads as it is, backslashes and all", tex.get("text", "").startswith("\\documentclass{article}"), tex)
+    O.ok("write a new file by its path", "write_file", board_id=b1, file_id=paper_id, path="chapters/intro.tex", content="\\section{Intro}\n")
+    O.ok("edit a file by its path", "edit_file", board_id=b1, file_id=paper_id, path="main.tex", old_string="Hello",
+         new_string="\\input{chapters/intro}")
+    O.refused("a path is for LaTeX documents only", "read_file", "path is for", board_id=b1, file_id=page.get("id"), path="main.tex")
+    O.ok("upload a figure by its path", "write_file", board_id=b1, file_id=paper_id, path="figures/plot.png",
+         data="iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==")
+    fig = O.ok("read the figure", "read_file", board_id=b1, file_id=paper_id, path="figures/plot.png")
+    check("an upload reads as its size and an address", fig.get("binary") is True and "/latex/" in fig.get("url", ""), fig)
+    whole = O.ok("read the whole document", "read_file", board_id=b1, file_id=paper_id)
+    project = content(whole)
+    check("the whole document has both text files, the edit, and lists the upload",
+          sorted(f.get("path") for f in project.get("files", [])) == ["chapters/intro.tex", "main.tex"]
+          and any("\\input{chapters/intro}" in f.get("body", "") for f in project.get("files", []))
+          and [u.get("path") for u in whole.get("uploads", [])] == ["figures/plot.png"], whole)
+    clash = dict(project, files=project.get("files", []) + [{"path": "figures", "body": "x"}])
+    O.refused("a text file where an upload is refused", "write_file", "uploaded", board_id=b1, file_id=paper_id,
+              version=whole.get("version"), content=json.dumps(clash))
+    renamed = dict(project, files=[dict(f, path="chapters/one.tex") if f.get("path") == "chapters/intro.tex" else f
+                                   for f in project.get("files", [])])
+    O.ok("rename a text file by writing the document", "write_file", board_id=b1, file_id=paper_id, version=whole.get("version"),
+         content=json.dumps(renamed))
+    O.ok("rename the figure by its path", "move_file", board_id=b1, file_id=paper_id, path="figures/plot.png", to="figures/chart.png")
+    C.ok("collaborator deletes the figure", "trash_file", board_id=b1, file_id=paper_id, path="figures/chart.png")
+    after = O.ok("read the document after", "read_file", board_id=b1, file_id=paper_id)
+    check("renamed and deleted", sorted(f.get("path") for f in content(after).get("files", [])) == ["chapters/one.tex", "main.tex"]
+          and after.get("uploads") == [], after)
+    check("a LaTeX document is listed by path", any(f.get("id") == paper_id and f.get("path", "").endswith("/Paper.stex")
+                                                    for f in O.ok("list LaTeX files", "list_files", board_id=b1, space_id=spaces["latex"]).get("files", [])))
+    O.ok("list the space's references", "list_references", board_id=b1, space_id=spaces["latex"])
+
     # Apps
     O.ok("write an app", "set_app", board_id=b1, space_id=spaces["app"], source="<!doctype html><title>Votes</title><p>Hello</p>")
     app = O.ok("read the app", "get_app", board_id=b1, space_id=spaces["app"])
@@ -332,18 +419,31 @@ try:
     O.ok("list meetings", "list_meetings", board_id=b1)
 
     # --- What people do besides writing: copies, moves, history, the trash ---
-    copy = O.ok("duplicate a page", "duplicate_page", board_id=b1, page_id=page.get("id"))
+    copy = O.ok("duplicate a page", "duplicate_file", board_id=b1, file_id=page.get("id"))
     check("the copy is a new page", copy.get("id") not in (None, page.get("id")), copy)
-    O.ok("move the copy under the page", "move_page", board_id=b1, page_id=copy.get("id"), parent_id=page.get("id"))
-    O.refused("a page can't go inside itself", "move_page", "", board_id=b1, page_id=page.get("id"), parent_id=copy.get("id"))
-    history = O.ok("page history", "page_history", board_id=b1, page_id=page.get("id"))
-    revisions = history.get("revisions", [])
-    check("history has the edits", len(revisions) >= 3, history)
-    first = revisions[-1].get("revision_id") if revisions else None
-    O.ok("read an old revision", "read_revision", board_id=b1, page_id=page.get("id"), revision_id=first)
-    back = O.ok("put back the first version", "restore_revision", board_id=b1, page_id=page.get("id"), revision_id=first)
-    again = O.ok("read the restored page", "read_page", board_id=b1, page_id=page.get("id"))
-    check("restored page has the first text", "Venue booked" not in again.get("body", "x"), again.get("body"))
+    files = O.ok("list the copy", "list_files", board_id=b1, space_id=spaces["pages"]).get("files", [])
+    check("the copy took the page under it along", any(f.get("parent_id") == copy.get("id") and f.get("path", "").endswith("/Budget.smd")
+                                                       for f in files), files)
+    O.ok("move the copy under the page", "move_file", board_id=b1, file_id=copy.get("id"), parent_id=page.get("id"), before_id=child.get("id"))
+    files = O.ok("list after the move", "list_files", board_id=b1, space_id=spaces["pages"]).get("files", [])
+    under = [f.get("id") for f in files if f.get("parent_id") == page.get("id")]
+    check("the copy is under the page, before its first child", under == [copy.get("id"), child.get("id")], files)
+    O.refused("a page can't go inside itself", "move_file", "", board_id=b1, file_id=page.get("id"), parent_id=copy.get("id"))
+    O.refused("a diagram doesn't go in anything", "move_file", "doesn't go in", board_id=b1, file_id=diagram_id, parent_id=talk_id)
+    append(C, "collaborator adds to the page", b1, page.get("id"), "Collaborator note.")
+    history = O.ok("page history", "file_history", board_id=b1, file_id=page.get("id"))
+    versions = history.get("versions", [])
+    check("history has each person's editing", len(versions) >= 2 and versions[0].get("edited_by") == "e2e_collab", history)
+    first = versions[-1].get("version_id") if versions else None
+    old = O.ok("read an old version", "read_file_version", board_id=b1, file_id=page.get("id"), version_id=first)
+    check("an old version reads as the file did", "Launch plan" in old.get("content", "") and old.get("changes"), old)
+    O.ok("put back the owner's version", "restore_file_version", board_id=b1, file_id=page.get("id"), version_id=first)
+    again = O.ok("read the restored page", "read_file", board_id=b1, file_id=page.get("id"))
+    check("restored page is without the later note", "Collaborator note" not in page_body(again) and "November" in page_body(again), again)
+    check("the restore is a version of its own", len(O.ok("history after", "file_history", board_id=b1, file_id=page.get("id")).get("versions", []))
+          == len(versions) + 1)
+    paper_history = O.ok("a LaTeX document's history", "file_history", board_id=b1, file_id=paper_id).get("versions", [])
+    check("LaTeX documents keep versions too", len(paper_history) >= 1, paper_history)
 
     O.ok("rename a diagram", "edit_file", board_id=b1, file_id=diagram_id, old_string='"title": "Architecture"', new_string='"title": "System map"')
     dcopy = O.ok("duplicate a diagram", "duplicate_file", board_id=b1, file_id=diagram_id)
@@ -373,15 +473,18 @@ try:
     O.refused("can't change a trashed deck", "edit_file", "trash", board_id=b1, file_id=deck_id, old_string='"Water cycle"', new_string='"Rain cycle"')
     files = O.ok("list files with the deck in the trash", "list_files", board_id=b1, space_id=spaces["study"]).get("files", [])
     check("the deck and its quiz are out of the list", not ({deck_id, quiz_id} & {f.get("id") for f in files}), files)
-    O.ok("trash a page", "trash_page", board_id=b1, page_id=copy.get("id"))
-    C.refused("collaborator can't restore from the trash", "restore_page", "", board_id=b1, page_id=copy.get("id"))
+    O.ok("trash a page", "trash_file", board_id=b1, file_id=copy.get("id"))
+    C.refused("collaborator can't restore from the trash", "restore_file", "", board_id=b1, file_id=copy.get("id"))
+    C.refused("collaborator can't trash a LaTeX document", "trash_file", "", board_id=b1, file_id=paper_id)
+    O.ok("trash a LaTeX document", "trash_file", board_id=b1, file_id=paper_id)
     trash = O.ok("list the trash", "list_trash", board_id=b1).get("trash", [])
     kinds = {t.get("kind") for t in trash}
-    check("trash lists every kind trashed", {"page", "deck", "diagram", "presentation"} <= kinds, kinds)
+    check("trash lists every kind trashed", {"page", "deck", "diagram", "presentation", "latex"} <= kinds, kinds)
     check("each says how to restore it", all(t.get("restore_with", "").startswith("restore_") for t in trash), trash)
     check("files come back with restore_file", all(t.get("restore_with") == "restore_file" for t in trash
-                                                   if t.get("kind") in ("deck", "quiz", "diagram", "presentation")), trash)
-    O.ok("restore the page", "restore_page", board_id=b1, page_id=copy.get("id"))
+                                                   if t.get("kind") in ("page", "deck", "quiz", "diagram", "presentation", "latex")), trash)
+    O.ok("restore the page", "restore_file", board_id=b1, file_id=copy.get("id"))
+    O.ok("restore the LaTeX document", "restore_file", board_id=b1, file_id=paper_id)
     O.ok("restore the deck", "restore_file", board_id=b1, file_id=deck_id)
     files = O.ok("list files with the deck back", "list_files", board_id=b1, space_id=spaces["study"]).get("files", [])
     check("the deck brings its quiz back", {deck_id, quiz_id} <= {f.get("id") for f in files}, files)
@@ -427,7 +530,7 @@ try:
     png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=="
     pic = O.ok("upload a picture for a page", "upload_image", board_id=b1, page_id=page.get("id"), data=png, alt="Red square")
     check("picture comes back as Markdown", pic.get("markdown", "").startswith("![Red square](/api/card-images/"), pic)
-    O.ok("put it in the page", "update_page", board_id=b1, page_id=page.get("id"), body=pic.get("markdown", ""), mode="append")
+    append(O, "put it in the page", b1, page.get("id"), pic.get("markdown", ""))
     O.ok("data: URLs work too", "upload_image", board_id=b1, work_item=second.get("number"), data="data:image/png;base64," + png)
     O.refused("not a picture refused", "upload_image", "picture", board_id=b1, page_id=page.get("id"), data="aGVsbG8=")
     O.refused("needs exactly one target", "upload_image", "exactly one", board_id=b1, data=png)
@@ -438,15 +541,15 @@ try:
     O.ok("owner trashes a work item", "trash_work_item", board_id=b1, number=item.get("number"))
     O.refused("can't change a trashed work item", "update_work_item", "trash", board_id=b1, number=item.get("number"), title="y")
     sql(f"UPDATE spaces SET trashed_at = now() WHERE id = '{spaces['wiki']}';")
-    O.refused("can't add to a trashed space", "create_page", "trash", board_id=b1, space_id=spaces["wiki"], title="x")
-    ok, _ = O.call("update_page", board_id=b1, page_id=wiki.get("id"), body="changed")
+    O.refused("can't add to a trashed space", "create_file", "trash", board_id=b1, space_id=spaces["wiki"], kind="smd", content=page_text("x"))
+    ok, _ = O.call("edit_file", board_id=b1, file_id=wiki.get("id"), old_string="See", new_string="Read")
     check("can't edit a page in a trashed space", not ok)
     sql(f"UPDATE spaces SET trashed_at = NULL WHERE id = '{spaces['wiki']}';")
 
     # --- Collaborator: edits, but no deleting --------------------------------
-    C.ok("collaborator edits a page", "update_page", board_id=b1, page_id=page.get("id"), body="Rewritten.", mode="append")
+    append(C, "collaborator edits a page", b1, page.get("id"), "Rewritten.")
     C.ok("collaborator adds a space", "create_space", board_id=b1, kind="pages", title="Collab notes")
-    C.refused("collaborator can't trash a page", "trash_page", "", board_id=b1, page_id=child.get("id"))
+    C.refused("collaborator can't trash a page", "trash_file", "", board_id=b1, file_id=child.get("id"))
     C.ok("collaborator changes a card", "edit_file", board_id=b1, file_id=deck_id, old_string='"back": "Rain, snow, hail"',
          new_string='"back": "Rain, snow or hail"')
     # A card goes by writing its deck without it.
@@ -456,42 +559,43 @@ try:
     O.ok("owner drops that card", "write_file", board_id=b1, file_id=deck_id, version=now.get("version"), content=json.dumps(kept))
     left = content(O.ok("read the deck without it", "read_file", board_id=b1, file_id=deck_id)).get("cards", [])
     check("the card is gone and the others stay", len(left) == 2 and all(c.get("id") != card_id for c in left), left)
-    O.ok("owner can trash that page", "trash_page", board_id=b1, page_id=child.get("id"))
+    O.ok("owner can trash that page", "trash_file", board_id=b1, file_id=child.get("id"))
 
     # The board takes mcp.write away from collaborators.
     sql(f"""INSERT INTO board_role_permissions (board_id, role, permissions)
             VALUES ('{b1}', 'collaborator', ARRAY['content.edit', 'spaces.manage', 'meetings.schedule', 'mcp.read']);""")
-    C.refused("collaborator without mcp.write can't write", "update_page", "can read through MCP but not make changes",
-              board_id=b1, page_id=page.get("id"), body="nope")
-    C.ok("but can still read", "read_page", board_id=b1, page_id=page.get("id"))
+    C.refused("collaborator without mcp.write can't write", "edit_file", "can read through MCP but not make changes",
+              board_id=b1, file_id=page.get("id"), old_string="Launch", new_string="nope")
+    C.ok("but can still read", "read_file", board_id=b1, file_id=page.get("id"))
     ok, data = C.call("list_boards")
     b = {x["id"]: x for x in data["boards"]}.get(b1, {}) if ok else {}
     check("list_boards says the collaborator can't write", b.get("can_read") is True and b.get("can_write") is False, b)
     sql(f"UPDATE board_role_permissions SET permissions = ARRAY['content.edit'] WHERE board_id = '{b1}' AND role = 'collaborator';")
-    C.refused("collaborator without mcp.read can't read", "read_page", "doesn't include MCP access", board_id=b1, page_id=page.get("id"))
+    C.refused("collaborator without mcp.read can't read", "read_file", "doesn't include MCP access", board_id=b1, file_id=page.get("id"))
     sql(f"DELETE FROM board_role_permissions WHERE board_id = '{b1}';")
-    C.ok("collaborator back to the defaults", "read_page", board_id=b1, page_id=page.get("id"))
+    C.ok("collaborator back to the defaults", "read_file", board_id=b1, file_id=page.get("id"))
 
     # --- Private spaces -----------------------------------------------------
     mine = C.ok("collaborator adds a private pages space", "create_space", board_id=b1, kind="pages", title="My notes", private=True)
     check("private space says so", mine.get("private") is True, mine)
-    secret = C.ok("collaborator writes in it", "create_page", board_id=b1, space_id=mine.get("id"), title="Secret plan", body="zebra-umbrella")
-    C.ok("collaborator can trash in their own private space (no Delete in role)", "create_page", board_id=b1, space_id=mine.get("id"), title="Scrap")
-    scrap = [p for p in C.ok("list own private pages", "list_pages", board_id=b1, space_id=mine.get("id")).get("pages", []) if p["title"] == "Scrap"]
-    C.ok("trash a page in own private space", "trash_page", board_id=b1, page_id=scrap[0]["id"] if scrap else None)
-    C.refused("but still can't trash in a shared space", "trash_page", "", board_id=b1, page_id=page.get("id"))
+    secret = add_page(C, "collaborator writes in it", b1, mine.get("id"), "Secret plan", "zebra-umbrella")
+    add_page(C, "collaborator can trash in their own private space (no Delete in role)", b1, mine.get("id"), "Scrap")
+    scrap = [f for f in C.ok("list own private pages", "list_files", board_id=b1, space_id=mine.get("id")).get("files", [])
+             if f.get("path", "").endswith("/Scrap.smd")]
+    C.ok("trash a page in own private space", "trash_file", board_id=b1, file_id=scrap[0]["id"] if scrap else None)
+    C.refused("but still can't trash in a shared space", "trash_file", "", board_id=b1, file_id=page.get("id"))
     got = O.ok("owner reads the board", "get_board", board_id=b1)
     check("owner's get_board hides the private space", all(sp["id"] != mine.get("id") for sp in got.get("spaces", [])))
     got = C.ok("collaborator reads the board", "get_board", board_id=b1)
     check("collaborator's get_board shows it", any(sp["id"] == mine.get("id") and sp.get("private") for sp in got.get("spaces", [])))
-    O.refused("owner can't read a page in it", "read_page", "not found", board_id=b1, page_id=secret.get("id"))
-    O.refused("owner can't edit a page in it", "update_page", "not found", board_id=b1, page_id=secret.get("id"), body="x")
-    O.refused("owner can't trash a page in it", "trash_page", "", board_id=b1, page_id=secret.get("id"))
-    O.refused("owner can't add to it", "create_page", "not found", board_id=b1, space_id=mine.get("id"), title="x")
-    hidden = O.ok("owner lists pages in it", "list_pages", board_id=b1, space_id=mine.get("id"))
-    check("and sees none (as for a space that doesn't exist)", hidden.get("pages") == [], hidden)
-    listed = O.ok("owner lists all pages", "list_pages", board_id=b1)
-    check("owner's page list leaves out private pages", all(pg["id"] != secret.get("id") for pg in listed.get("pages", [])))
+    O.refused("owner can't read a page in it", "read_file", "not found", board_id=b1, file_id=secret.get("id"))
+    O.refused("owner can't edit a page in it", "edit_file", "not found", board_id=b1, file_id=secret.get("id"), old_string="zebra", new_string="x")
+    O.refused("owner can't see its history", "file_history", "not found", board_id=b1, file_id=secret.get("id"))
+    O.refused("owner can't trash a page in it", "trash_file", "", board_id=b1, file_id=secret.get("id"))
+    O.refused("owner can't add to it", "create_file", "no such space", board_id=b1, space_id=mine.get("id"), kind="smd", content=page_text("x"))
+    O.refused("owner can't list its files (as for a space that doesn't exist)", "list_files", "no such space", board_id=b1, space_id=mine.get("id"))
+    listed = O.ok("owner lists all files", "list_files", board_id=b1)
+    check("owner's file list leaves out private pages", all(f["id"] != secret.get("id") for f in listed.get("files", [])))
     found = O.ok("owner searches", "search", board_id=b1, query="zebra-umbrella")
     check("search doesn't find private pages for others", not found.get("pages"), found)
     found = C.ok("collaborator searches", "search", board_id=b1, query="zebra-umbrella")
@@ -533,8 +637,8 @@ try:
     sql(f"UPDATE board_members SET custom_role_id = '{mcp_role}' WHERE board_id = '{b1}' AND user_id = '{reader}';")
     R.refused("MCP-only role can't add a shared space", "create_space", "", board_id=b1, kind="pages")
     own = R.ok("MCP-only role adds a private space", "create_space", board_id=b1, kind="pages", private=True)
-    R.ok("and writes in it", "create_page", board_id=b1, space_id=own.get("id"), title="Mine")
-    R.refused("but not in shared spaces", "create_page", "", board_id=b1, space_id=spaces["pages"], title="x")
+    add_page(R, "and writes in it", b1, own.get("id"), "Mine")
+    R.refused("but not in shared spaces", "create_file", "", board_id=b1, space_id=spaces["pages"], kind="smd", content=page_text("x"))
     V.refused("viewer without MCP can't add a private space either", "create_space", "doesn't include MCP access", board_id=b1, kind="pages", private=True)
     O_read.refused("read-only token can't add a private space", "create_space", "read only", board_id=b1, kind="pages", private=True)
     sql(f"UPDATE board_members SET custom_role_id = '{role_id}' WHERE board_id = '{b1}' AND user_id = '{reader}';")
@@ -554,9 +658,11 @@ try:
     # --- Other roles and people --------------------------------------------
     V.refused("viewer has no MCP by default", "get_board", "doesn't include MCP access", board_id=b1)
     R.ok("custom role with mcp.read reads", "read_file", board_id=b1, file_id=diagram_id)
-    R.refused("custom role without mcp.write can't write", "create_page", "not make changes", board_id=b1, space_id=spaces["pages"], title="x")
-    U.ok("unverified member reads", "list_pages", board_id=b1)
-    U.refused("unverified member can't write", "create_page", "verify your email", board_id=b1, space_id=spaces["pages"], title="x")
+    R.refused("custom role without mcp.write can't write", "create_file", "not make changes", board_id=b1, space_id=spaces["pages"], kind="smd",
+              content=page_text("x"))
+    U.ok("unverified member reads", "list_files", board_id=b1)
+    U.refused("unverified member can't write", "create_file", "verify your email", board_id=b1, space_id=spaces["pages"], kind="smd",
+              content=page_text("x"))
     ok, data = U.call("list_boards")
     b = {x["id"]: x for x in data.get("boards", [])}.get(b1, {})
     check("unverified member: list_boards says can't write, and why", b.get("can_write") is False and "verify your email" in str(b.get("cant_write_because")), b)
@@ -565,17 +671,18 @@ try:
     check("outsider's list_boards doesn't show the board", ok and all(x["id"] != b1 for x in data["boards"]))
 
     # --- Token limits -----------------------------------------------------------
-    O_read.refused("read-only token can't write", "create_page", "read only", board_id=b1, space_id=spaces["pages"], title="x")
-    O_read.ok("read-only token reads", "read_page", board_id=b1, page_id=page.get("id"))
+    O_read.refused("read-only token can't write", "create_file", "read only", board_id=b1, space_id=spaces["pages"], kind="smd",
+                   content=page_text("x"))
+    O_read.ok("read-only token reads", "read_file", board_id=b1, file_id=page.get("id"))
     O_b2.refused("board-limited token refused elsewhere", "get_board", "isn't for that board", board_id=b1)
     ok, data = O_b2.call("list_boards")
     check("board-limited token lists only its board", ok and [x["id"] for x in data["boards"]] == [b2], data)
-    O_b2.refused("ids from another board don't work", "read_page", "no such page", board_id=b2, page_id=page.get("id"))
+    O_b2.refused("ids from another board don't work", "read_file", "no such file", board_id=b2, file_id=page.get("id"))
 
     # --- MCP off again stops everything ----------------------------------------
     sql(f"UPDATE boards SET mcp_enabled = false WHERE id = '{b1}';")
-    O.refused("owner refused once MCP is off", "read_page", "MCP is off", board_id=b1, page_id=page.get("id"))
-    C.refused("collaborator refused once MCP is off", "update_page", "MCP is off", board_id=b1, page_id=page.get("id"), body="x")
+    O.refused("owner refused once MCP is off", "read_file", "MCP is off", board_id=b1, file_id=page.get("id"))
+    C.refused("collaborator refused once MCP is off", "edit_file", "MCP is off", board_id=b1, file_id=page.get("id"), old_string="Launch", new_string="x")
     sql(f"UPDATE boards SET mcp_enabled = true WHERE id = '{b1}';")
 
     # --- Revoked token ------------------------------------------------------

@@ -1,11 +1,8 @@
-//! A board's pages, in its spaces: Markdown notes that nest. Any member can
-//! read them and their history; collaborators and up add, edit, duplicate
-//! and move them, and put back an old revision; editors and up trash them,
-//! put them back and delete them for good. The editor sends its typing as
-//! edits to the page's shared document (`api::docs`); the whole-body saves
-//! here (`save_page_over`, over the version they started from, and
-//! `save_page`) are for apps released before that, and the server merges
-//! them in as edits.
+//! A board's pages, in its spaces: Markdown notes that nest. Whoever sees
+//! a space can read its pages and their history; collaborators and up
+//! add, edit, duplicate and move them, and put back an old revision;
+//! editors and up trash them, put them back and delete them for good. The
+//! editor sends its typing as edits to the page's document (`api::docs`).
 //! The page trees come with the board's side panel (`boards::board_nav`).
 //!
 //! Wiki pages are read with what links to them (`wiki_page`), and pages in
@@ -17,15 +14,14 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::{
-    page::{Page, PageHistory, PageVisibility, RevisionView, Saved, TrashedPage},
-    space::Visibility,
+    page::{Page, PageHistory, RevisionView, TrashedPage},
     wiki::{WikiHit, WikiPageView},
 };
 
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
 #[cfg(feature = "server")]
-use models::{board::Permission, wiki};
+use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor},
@@ -35,7 +31,7 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
+use models::wiki;
 
 /// A page, in the trash or not (`trashed_at` says).
 #[get("/api/boards/{board}/pages/{page}", user: BoardUser, state: Extension<AppState>)]
@@ -51,33 +47,6 @@ pub async fn create_page(board: Uuid, space: Uuid, parent: Option<Uuid>, title: 
     Ok(actions::pages::create(&Actor::app(&state, &user), board, space, parent, &title, "").await?)
 }
 
-/// A page's version, so an editor can tell when someone else saved. For
-/// apps released before pages were edited together (`api::docs`).
-#[get("/api/boards/{board}/pages/{page}/version", user: BoardUser, state: Extension<AppState>)]
-pub async fn page_version(board: Uuid, page: Uuid) -> Result<i32, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Page(page), None).await?;
-    db::pages::version(&state.db, board, page).await.found_or("no such page")
-}
-
-/// Saves the title and body over version `base`: `Saved::Saved` with the
-/// page as saved, or `Saved::Behind` with someone else's newer one, to
-/// merge with and try again.
-#[post("/api/boards/{board}/pages/{page}/save", user: BoardUser, state: Extension<AppState>)]
-pub async fn save_page_over(board: Uuid, page: Uuid, base: i32, title: String, body: String) -> Result<Saved, HttpError> {
-    Ok(actions::pages::save(&Actor::app(&state, &user), board, page, Some(base), &title, &body).await?)
-}
-
-/// Saves the title and body over whatever's there, and returns the page as
-/// saved. Only for the apps released before pages had versions, which
-/// still call it; the app itself uses `api::docs`. Remove it once
-/// `MIN_APP_VERSION` is past them.
-#[post("/api/boards/{board}/pages/{page}", user: BoardUser, state: Extension<AppState>)]
-pub async fn save_page(board: Uuid, page: Uuid, title: String, body: String) -> Result<Page, HttpError> {
-    match actions::pages::save(&Actor::app(&state, &user), board, page, None, &title, &body).await? {
-        Saved::Saved { page } | Saved::Behind { latest: page } => Ok(page),
-    }
-}
-
 /// Gives the page a new title, leaving its body be.
 #[post("/api/boards/{board}/pages/{page}/rename", user: BoardUser, state: Extension<AppState>)]
 pub async fn rename_page(board: Uuid, page: Uuid, title: String) -> Result<(), HttpError> {
@@ -88,20 +57,6 @@ pub async fn rename_page(board: Uuid, page: Uuid, title: String) -> Result<(), H
 #[post("/api/boards/{board}/pages/{page}/emoji", user: BoardUser, state: Extension<AppState>)]
 pub async fn set_page_emoji(board: Uuid, page: Uuid, emoji: Option<String>) -> Result<(), HttpError> {
     Ok(actions::pages::set_emoji(&Actor::app(&state, &user), board, page, emoji.as_deref()).await?)
-}
-
-/// Who sees the page: its own limit, and who sees what it's in.
-#[get("/api/boards/{board}/pages/{page}/visibility", user: BoardUser, state: Extension<AppState>)]
-pub async fn page_visibility(board: Uuid, page: Uuid) -> Result<PageVisibility, HttpError> {
-    Ok(actions::pages::visibility(&Actor::app(&state, &user), board, page).await?)
-}
-
-/// Limits who sees the page (and the pages under it) to fewer than see
-/// what it's in, or (`None`) takes its limit away; answers the limit as
-/// saved (a list of people always has whoever chose them).
-#[post("/api/boards/{board}/pages/{page}/visibility", user: BoardUser, state: Extension<AppState>)]
-pub async fn set_page_visibility(board: Uuid, page: Uuid, to: Option<Visibility>) -> Result<Option<Visibility>, HttpError> {
-    Ok(actions::pages::set_visibility(&Actor::app(&state, &user), board, page, to).await?)
 }
 
 /// Makes the page a template (new pages can be made from it), or stops
@@ -162,8 +117,7 @@ pub async fn restore_page(board: Uuid, page: Uuid) -> Result<(), HttpError> {
 /// Deletes a page in the trash for good, with every page under it.
 #[post("/api/boards/{board}/pages/{page}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_page(board: Uuid, page: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Page(page), Some(Permission::Delete)).await?;
-    db::pages::delete(&state.db, board, page).await.found_or("no such page in the trash")
+    Ok(actions::pages::delete(&Actor::app(&state, &user), board, page).await?)
 }
 
 /// The page and its revisions, newest (the page as it is now) first.
@@ -194,8 +148,8 @@ pub async fn restore_revision(board: Uuid, page: Uuid, revision: Uuid) -> Result
 pub async fn wiki_page(board: Uuid, page: Uuid) -> Result<WikiPageView, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Page(page), None).await?;
     let found = db::pages::find(&state.db, board, page).await.found_or("no such page")?;
-    let pages = db::pages::in_space(&state.db, found.space_id, Some(user.0.id)).await.or_internal()?;
-    let mut linked_from = db::pages::linked_from(&state.db, board, page, Some(user.0.id)).await.or_internal()?;
+    let pages = db::pages::in_space(&state.db, found.space_id).await.or_internal()?;
+    let mut linked_from = db::pages::linked_from(&state.db, board, page).await.or_internal()?;
     wiki::sort_by_reading(&pages, &mut linked_from);
     Ok(WikiPageView { page: found, pages, linked_from })
 }
@@ -212,7 +166,7 @@ pub async fn search_wiki(board: Uuid, space: Uuid, query: String) -> Result<Vec<
     let Some(text) = wiki::search_text(&query) else {
         return Ok(Vec::new());
     };
-    db::pages::search_wiki(&state.db, space, Some((board, user.0.id)), &text, WIKI_HITS).await.or_internal()
+    db::pages::search_wiki(&state.db, space, Some(board), &text, WIKI_HITS).await.or_internal()
 }
 
 /// `search_wiki` in a public wiki, for anyone: nothing unless it's public.
@@ -230,14 +184,14 @@ pub async fn search_public_wiki(space: Uuid, query: String) -> Result<Vec<WikiHi
 pub async fn public_wiki_page(space: Uuid, page: Uuid) -> Result<WikiPageView, HttpError> {
     let wiki = db::spaces::public_wiki(&state.db, space).await.found_or("no such page")?;
     let found = db::pages::find(&state.db, wiki.space.board_id, page).await.or_internal()?;
-    // Its pages are those out of the trash without a limit (`PageLimit`).
+    // Its pages are those out of the trash.
     let listed = wiki.pages.iter().any(|listed| listed.id == page);
     let found = found.filter(|found| found.space_id == space && found.trashed_at.is_none() && listed);
     let mut found = found.or_not_found("no such page")?;
     // Readers outside the board don't need to know who wrote it.
     found.created_by = None;
     found.updated_by = None;
-    let mut linked_from = db::pages::linked_from(&state.db, wiki.space.board_id, page, None).await.or_internal()?;
+    let mut linked_from = db::pages::linked_from(&state.db, wiki.space.board_id, page).await.or_internal()?;
     wiki::sort_by_reading(&wiki.pages, &mut linked_from);
     Ok(WikiPageView { page: found, pages: wiki.pages, linked_from })
 }

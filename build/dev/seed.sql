@@ -496,6 +496,8 @@ INSERT INTO work_item_comments (id, board_id, work_item_id, author_id, body, cre
      '@priya thanks! I think the reload needs a lock. I''ll try that tonight.', now() - interval '16 hours')
 ON CONFLICT DO NOTHING;
 
+-- Pages and LaTeX documents are documents now (space_docs): these go in
+-- the old tables, and the dev worker moves them over, revisions and all.
 INSERT INTO board_pages (id, board_id, space_id, parent_id, title, body, created_by, updated_by, created_at, updated_at) VALUES
     ('5eed000a-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'pages'), NULL,
      'Game design',
@@ -565,8 +567,11 @@ INSERT INTO board_pages (id, board_id, space_id, parent_id, title, body, positio
 ON CONFLICT DO NOTHING;
 
 -- It opens on How to play, its home page.
+-- Once the dev worker has made the page a document (space_docs), on the
+-- next start after a fresh one.
 UPDATE spaces SET home_page_id = '5eed000a-0000-4000-8000-000000000006'
-WHERE id = pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'wiki') AND home_page_id IS NULL;
+WHERE id = pg_temp.space_of('5eed0006-0000-4000-8000-000000000001', 'wiki') AND home_page_id IS NULL
+  AND EXISTS (SELECT 1 FROM space_docs WHERE id = '5eed000a-0000-4000-8000-000000000006');
 
 -- Icons on a few of the pages, as someone would pick them (only where
 -- none's been set, so an existing database gets them too).
@@ -914,7 +919,8 @@ ON CONFLICT DO NOTHING;
 
 -- The field guide opens on its home page.
 UPDATE spaces SET home_page_id = '5eed000a-0000-4000-8000-000000000031'
-WHERE id = '5eed000c-0000-4000-8000-000000000012' AND home_page_id IS NULL;
+WHERE id = '5eed000c-0000-4000-8000-000000000012' AND home_page_id IS NULL
+  AND EXISTS (SELECT 1 FROM space_docs WHERE id = '5eed000a-0000-4000-8000-000000000031');
 
 INSERT INTO page_revisions (page_id, title, body, edited_by, created_at, updated_at)
 SELECT p.id, p.title, p.body, p.updated_by, p.updated_at, p.updated_at

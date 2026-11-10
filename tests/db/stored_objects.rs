@@ -108,7 +108,7 @@ async fn latex_files_and_pdfs_get_a_new_object_each_write(pool: PgPool) {
     let key_of = |path: &'static str| {
         let pool = pool.clone();
         async move {
-            match db::latex::read(&pool, doc.id, path).await.unwrap().unwrap().1 {
+            match db::latex::read(&pool, board, doc.id, path).await.unwrap().unwrap().1 {
                 Stored::Object { key, .. } => Some(key),
                 Stored::Text(_) => None,
             }
@@ -123,13 +123,19 @@ async fn latex_files_and_pdfs_get_a_new_object_each_write(pool: PgPool) {
     assert_ne!(first, second);
     clear(&pool).await;
     assert!(!kept(&pool, &first).await, "the old bytes went");
-    let files = db::latex::files(&pool, doc.id).await.unwrap();
+    let files = db::latex::files(&pool, board, doc.id).await.unwrap();
     assert_eq!(files.iter().find(|file| file.path == "fig.png").unwrap().size, 2);
-    // Text written over it: the object goes too.
-    db::latex::write(&pool, doc.id, "fig.png", &Stored::Text("now text".into()), maya.id).await.unwrap();
-    assert_eq!(key_of("fig.png").await, None);
+    // Deleted: the object goes too.
+    backend::actions::latex::delete_file(&owner, board, doc.id, "fig.png").await.unwrap();
     clear(&pool).await;
     assert!(!kept(&pool, &second).await);
+    // Text written over an upload (a .tex that wasn't UTF-8): so does its.
+    backend::actions::latex::write_file(&owner, board, doc.id, "notes.tex", vec![0xff]).await.unwrap();
+    let third = key_of("notes.tex").await.unwrap();
+    db::latex::write(&pool, board, doc.id, "notes.tex", &Stored::Text("now text".into()), maya.id).await.unwrap();
+    assert_eq!(key_of("notes.tex").await, None);
+    clear(&pool).await;
+    assert!(!kept(&pool, &third).await);
 
     // A compile's PDF, replaced by the next compile's.
     let result = BuildResult {

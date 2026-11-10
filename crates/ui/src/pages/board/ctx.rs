@@ -7,14 +7,13 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{channel_dialog::PeopleFor, space_dialog::IconFor, templates::TemplateFor, work_items::ItemsCtx};
+use crate::{Route, error_text, stored};
 use models::{
     board::{Access, Board, BoardNav, Permission},
     channel::Channel,
-    page::PageSummary,
     space::{Space, Visibility},
     work_item::WorkItemState,
 };
-use crate::{Route, error_text, stored};
 
 /// The open board and its side panel's contents, for everything inside it.
 /// Only exists for members.
@@ -48,9 +47,6 @@ pub(crate) struct BoardCtx {
     /// Where the template dialog's new page goes, and how many times it's
     /// been opened (`templates::open`).
     pub template: Signal<(u64, Option<TemplateFor>)>,
-    /// The page the page visibility dialog is about, and how many times
-    /// it's been opened (`visibility::open_page`).
-    pub page_visibility: Signal<(u64, Option<PageSummary>)>,
     /// The side panel's rows (spaces and pages, by id) opened or closed by
     /// hand, kept on this device (`load_expanded`, `set_expanded`). The
     /// rest go by their defaults.

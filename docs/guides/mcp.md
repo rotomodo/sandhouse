@@ -10,7 +10,7 @@ tools, adding one, and setting up each assistant. Board permissions are in
 | What | Where |
 |------|-------|
 | Endpoint, JSON-RPC, auth, origin check | `crates/backend/src/mcp/mod.rs` |
-| The tools: schemas, handlers | `crates/backend/src/mcp/tools/`, a file per area (`pages.rs`, `work_items.rs`, ...) |
+| The tools: schemas, handlers | `crates/backend/src/mcp/tools/`, a file per area (`files.rs`, `work_items.rs`, ...) |
 | What every tool shares: `Tool`, the catalog, `Ctx`, schema helpers, lookups | `crates/backend/src/mcp/tools.rs` |
 | Access checks, and the changes the app makes too | `crates/backend/src/actions/` ([Actions](actions.md)) |
 | Tokens (hash, list, revoke, authenticate) | `crates/backend/src/db/api_tokens.rs`, `crates/models/src/token.rs`, `crates/api/src/tokens.rs` |
@@ -105,40 +105,26 @@ Every change is logged with the tool, user and token.
 
 Read: `list_boards` (what the token can do on each board), `get_board`
 (spaces with their ids, members, your permissions), `search` (pages and
-work items), `list_pages` (with each page's `is_template`), `read_page`, `page_history`, `read_revision`
-(a revision's text and what it changed), `list_trash` (everything in the
-board's trash you can see, with the tool that restores each),
-`list_work_items` (with each item's sub-items done and total, labels and
-comment count), `get_work_item` (with its labels, its checklists and their
-sub-items' ids, and its comments), `list_labels`,
-`list_meetings`, `get_app` (a custom app's HTML), `get_app_data`, and
-`list_files` and `read_file` (below).
+work items), `list_trash` (everything in the board's trash you can see,
+with the tool that restores each), `list_work_items` (with each item's
+sub-items done and total, labels and comment count), `get_work_item`
+(with its labels, its checklists and their sub-items' ids, and its
+comments), `list_labels`, `list_meetings`, `get_app` (a custom app's
+HTML), `get_app_data`, and `list_files`, `read_file`, `file_history` and
+`read_file_version` (below).
 
-Write: `create_space`, `create_page` (with `template`, a copy of that
-page and the pages under it, placeholders filled in at UTC, through
-`actions::pages::create_from_template`), `update_page` (replace or append;
-each save is a revision, over the version it read, so a rename or an
-append never undoes someone's typing; with `version` it's refused if
-someone saved since; `emoji` sets the page's icon and `is_template`
-makes it a template, neither of which is a revision), `trash_page`, `create_work_item` (notifies the
-board, like the app), `update_work_item` (assign by username; labels by name, all of them),
-`trash_work_item`, `set_app` (writes a custom app's HTML;
-needs `spaces.manage`, like the app's own editor).
+Write: `create_space`, `create_work_item` (notifies the board, like the
+app), `update_work_item` (assign by username; labels by name, all of
+them), `trash_work_item`, `set_app` (writes a custom app's HTML; needs
+`spaces.manage`, like the app's own editor), and the file tools (below).
 
 More writes, each the same action as the app's (one file per area in
 `mcp/tools/`):
 
-- Pages (`tools/pages.rs`): `duplicate_page` (with the pages under it),
-  `move_page` (within its space: under another page or to the top, before
-  a sibling or last), `restore_page`, `restore_revision` (saved as a new
-  revision, so later history is kept), `set_page_visibility` (limit a page
-  and those under it to fewer than its space: `private`, chosen `members`
-  by username, `board` to keep it off a public wiki, or `none`; see
-  [Board spaces and roles](spaces-and-roles.md); `read_page` shows its
-  `limit`).
-- Files (`tools/files.rs`): space documents (`models::space_doc`; decks,
-  quizzes, diagrams and presentations so far) read and written as files,
-  below.
+- Files (`tools/files.rs`): every space document (`models::space_doc`:
+  pages, decks and quizzes, diagrams, presentations, LaTeX documents)
+  read and written as files, moved, copied, trashed and put back to an
+  old version, below.
 - Work items (`tools/work_items.rs`): `move_work_item` (another state's
   column, or a place in one), `restore_work_item`, `create_label` (on a
   todo board; the next color round if none is given) and
@@ -162,25 +148,29 @@ More writes, each the same action as the app's (one file per area in
   `cancel_meeting` (your own, or anyone's with `content.delete`),
   `answer_meeting` (going, maybe, not_going or none).
 - Pictures (`tools/images.rs`): `upload_image`, below.
-- LaTeX (`tools/latex.rs`): `list_latex_docs`, `get_latex_doc` (files,
-  main file, the last compile's errors with their lines),
-  `create_latex_doc`, `read_latex_file`, `write_latex_file` (`text`, or
-  `data` as base64 for a figure; merges into what people are typing),
-  `move_latex_file`, `delete_latex_file`, `compile_latex_doc` (the errors,
-  the end of the log and the PDF's address), `trash_latex_doc`, and the
-  space's library: `list_references`, `find_references` (DOI, arXiv id or
-  title), `add_references` (BibTeX) and `remove_reference`.
+- LaTeX (`tools/latex.rs`): `compile_latex_doc` (a `.stex` file's id;
+  the errors with their files and lines, the end of the log and the
+  PDF's address), and the space's library: `list_references`,
+  `find_references` (DOI, arXiv id or title), `add_references` (BibTeX)
+  and `remove_reference`. The documents and their files are files
+  (below).
 
 Not yet: channels and chats, and anything in a board's settings. Deleting anything for good stays
 in the app, as do settings, on purpose.
 
 ### Files
 
-Decks and quizzes, diagrams and presentations are space documents
+Everything spaces hold but work items and apps (pages, decks and
+quizzes, diagrams, presentations, LaTeX documents) is a space document
 ([the plan](../plans/document-store.md)), and assistants edit them as
 files, the way they edit code: one set of tools for every kind, each
-kind's file its JSON (`Kind::render`, `unrender`). How to write each
-kind (`Kind::guide`) is in `create_file`'s description of `content`.
+kind's file its text (`Kind::render`, `unrender`: JSON, or Markdown for
+a page). How to write each kind (`Kind::guide`) is in `create_file`'s
+description of `content`.
+
+- A page is `.smd` (`models::page::PageFile`): Markdown under a header,
+  `---`, `title:`, and if wanted `emoji:` and `template: true`, `---`.
+  Pages nest: one under another is in its folder.
 
 - A deck is `.sdek` (`models::study::DeckFile`: title, description,
   cards with their ids, fronts, backs and drawings); a quiz `.squiz`
@@ -195,12 +185,29 @@ kind (`Kind::guide`) is in `create_file`'s description of `content`.
 - A presentation is `.sslides` (`models::slides::PresentationFile`:
   title, theme, and slides each with an id, a layout, a title, Markdown
   `body` and `aside`, and `notes`).
+- A LaTeX document is `.stex` (`models::latex::LatexProject`: title, the
+  main file's path, and its text files, each an id, a path and a body),
+  one file for the whole project. Uploaded files (figures, fonts) aren't
+  in it: they're kept beside it (`latex_uploads`), and `read_file` lists
+  them with the last compile. With a `path`, `read_file`, `write_file`
+  and `edit_file` work on one file of it as it is (no JSON escaping of
+  backslashes): `write_file` with `content` or, for an upload, `data`
+  (base64), through `actions::latex::write_file`; `edit_file` edits that
+  file's body in the document from the version just read. `move_file`
+  with `path` and `to` renames one (uploads too), `trash_file` with
+  `path` deletes one. A text file is removed or renamed by writing the
+  whole `.stex` without it or with its new path; a whole write (or a
+  version put back) is refused if a text file would be where an upload
+  is (`actions::latex::check_texts_clear`).
 
 The tools:
 
 - `list_files`: the board's files (or one space's), as paths
   `<space>/<title>.<extension>` (`file_name`, ` (2)` after a repeated
-  title), with ids. A quiz is listed in its deck's space.
+  title in the same folder), with ids, in order. What's in another file
+  follows it, in its folder, with its `parent_id`: a page under a page at
+  `<space>/<page>/<title>.smd`, a deck's quizzes at
+  `<space>/<deck>/<quiz>.squiz`.
 - `read_file`: the text, and a `version` to write from
   (`space_doc::version`: Loro's frontiers, base64).
 - `write_file`: the whole text, with the `version` it was read at. It's
@@ -215,18 +222,34 @@ The tools:
 - `edit_file`: one `old_string` → `new_string` in the text, refused unless
   it's there exactly once, written from the version just read.
 - `create_file`: `kind` (the extension or the name), `content`, and for a
-  quiz `parent_id`, its deck in the same space.
+  quiz `parent_id`, its deck in the same space; for a page, `parent_id`
+  puts it under another page, and `template_id` makes it from a template
+  (`actions::pages::create_from_template`: a copy of that page and those
+  under it, placeholders filled in at UTC), `content` then written over
+  it if given.
 - `duplicate_file`: a copy in the same space, as "Copy of …" (a quiz's
-  on the same deck). Lists are oldest first, so it's last.
-- `trash_file`, `restore_file`: a deck takes its quizzes along; a
-  presentation stops being presented.
+  on the same deck), last. A page's is `actions::pages::duplicate`'s:
+  with the pages under it, right after it.
+- `move_file`: within its space (`actions::space_docs::place`): under
+  `parent_id` (kinds that nest: a page under a page) or at the top, just
+  before `before_id` or last. Not a quiz, which stays in its deck.
+- `trash_file`, `restore_file`: a deck takes its quizzes along, a page
+  the pages under it; a presentation stops being presented.
+- `file_history` (`db::space_docs::versions`: each stretch of someone's
+  editing is a version), `read_file_version` (the text then, and its
+  lines added and removed since the version before),
+  `restore_file_version` (`actions::space_docs::restore_version`: written
+  from the document as it is now as a version of its own, so the history
+  after it stays; like any write it takes `Delete` if it would take out
+  cards there now).
 
 There's no tool to rename: writing a new `title` does it.
 
-Each goes through `actions::space_docs`: reading
-takes what reading the space does, writing `Edit`, the trash `Delete`.
-Pictures on cards and slides are uploaded with `upload_image` (`deck_id`,
-`presentation_id`) and written into a side's or slide's Markdown.
+Each goes through `actions::space_docs`: reading (and the history)
+takes what reading the space does, writing and moving `Edit`, taking
+things out (cards) and the trash `Delete`.
+Pictures on pages, cards and slides are uploaded with `upload_image`
+(`page_id`, `deck_id`, `presentation_id`) and written into the Markdown.
 
 ### Pictures
 
@@ -332,8 +355,9 @@ role, custom roles with and without `mcp.read` and `mcp.write`, a board
 that takes `mcp.write` away from collaborators, an unconfirmed email,
 someone not on the board, read-only, board-limited and revoked tokens,
 private spaces (their owner's and someone else's, of every kind), the
-trash, page version conflicts, and deck, diagram and presentation files
-written from an older version keeping what changed since. It makes its own users and boards
+trash, page, deck, diagram and presentation files written from an older
+version keeping what changed since, a LaTeX document's files by path,
+moves, and putting back an old version. It makes its own users and boards
 in the dev database and deletes them afterwards.
 
 ```sh

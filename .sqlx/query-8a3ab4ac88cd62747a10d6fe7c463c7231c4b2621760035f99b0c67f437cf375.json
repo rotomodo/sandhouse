@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.space_id FROM space_docs d JOIN spaces s ON s.id = d.space_id\n         WHERE d.board_id = $1 AND d.id = $2 AND d.kind = $3 AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "space_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8a3ab4ac88cd62747a10d6fe7c463c7231c4b2621760035f99b0c67f437cf375"
+}

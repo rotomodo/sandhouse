@@ -29,6 +29,11 @@ pub trait Kind: Sync {
     fn parent(&self) -> Option<&'static str> {
         None
     }
+    /// Whether one may sit under another of its kind (a page under a
+    /// page), in the same space: optional, unlike `parent`.
+    fn nests(&self) -> bool {
+        false
+    }
     /// How its JSON maps onto Loro.
     fn shape(&self) -> &'static Shape;
     /// How to write one, for assistants (MCP's `create_file`).
@@ -58,6 +63,11 @@ pub trait Kind: Sync {
     /// How many things it holds (cards, questions), for lists to show.
     fn size(&self, _value: &Value) -> i32 {
         0
+    }
+    /// What lists show beside its title (a page's icon), kept for SQL as
+    /// the title is: a JSON object.
+    fn summary(&self, _value: &Value) -> Value {
+        Value::Object(serde_json::Map::new())
     }
 }
 

@@ -97,7 +97,6 @@ mod files;
 mod images;
 mod latex;
 mod meetings;
-mod pages;
 mod spaces;
 mod subitems;
 mod work_items;
@@ -105,12 +104,11 @@ mod work_items;
 /// Every tool, area by area, in the order `tools/list` gives them.
 const GROUPS: &[&[Tool]] = &[
     spaces::TOOLS,
-    pages::TOOLS,
+    files::TOOLS,
     work_items::TOOLS,
     subitems::TOOLS,
     meetings::TOOLS,
     apps::TOOLS,
-    files::TOOLS,
     images::TOOLS,
     latex::TOOLS,
 ];

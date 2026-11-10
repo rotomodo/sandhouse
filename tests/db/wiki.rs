@@ -3,11 +3,11 @@
 //! pages (`db::pages::linked_from`), and public wikis
 //! (`db::spaces::public_wiki`).
 
+use backend::db::{boards, pages, spaces};
 use models::{
     page::{DiffKind, Revision},
     space::SpaceKind,
 };
-use backend::db::{boards, pages, spaces};
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{notes, space_of, user};
@@ -26,9 +26,9 @@ async fn editors(pool: &PgPool, board: Uuid, page: Uuid) -> Vec<Uuid> {
 /// ago.
 async fn an_hour_later(pool: &PgPool, page: Uuid) {
     sqlx::query(
-        "UPDATE page_revisions
+        "UPDATE space_doc_versions
          SET created_at = created_at - interval '1 hour', updated_at = updated_at - interval '1 hour'
-         WHERE page_id = $1",
+         WHERE doc_id = $1",
     )
     .bind(page)
     .execute(pool)
@@ -43,11 +43,11 @@ async fn one_persons_stretch_of_saves_is_one_revision(pool: PgPool) {
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let wiki = space_of(&pool, board, SpaceKind::Wiki).await;
 
-    // An untitled, empty page has nothing to keep yet.
-    let blank = pages::create(&pool, board, wiki, None, maya.id, "").await.unwrap().unwrap();
-    assert!(history(&pool, board, blank).await.is_empty());
+    // Making a page, even untitled and empty, is where its history starts.
+    let blank = pages::create(&pool, board, wiki, None, maya.id, "", "").await.unwrap().unwrap();
+    assert_eq!(editors(&pool, board, blank).await, [maya.id]);
 
-    let rules = pages::create(&pool, board, wiki, None, maya.id, "Rules").await.unwrap().unwrap();
+    let rules = pages::create(&pool, board, wiki, None, maya.id, "Rules", "").await.unwrap().unwrap();
     assert!(pages::save(&pool, board, rules, maya.id, "Rules", "One").await.unwrap());
     assert!(pages::save(&pool, board, rules, maya.id, "Rules", "One sees").await.unwrap());
     assert_eq!(editors(&pool, board, rules).await, [maya.id], "creating and typing: one stretch");
@@ -76,9 +76,10 @@ async fn renames_are_kept_and_revisions_show_what_they_changed(pool: PgPool) {
     let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let wiki = space_of(&pool, board, SpaceKind::Wiki).await;
-    let setup = pages::create(&pool, board, wiki, None, maya.id, "Setup").await.unwrap().unwrap();
+    let setup = pages::create(&pool, board, wiki, None, maya.id, "Setup", "").await.unwrap().unwrap();
     assert!(pages::save(&pool, board, setup, jonah.id, "Setup", "one\ntwo").await.unwrap());
-    assert!(pages::rename(&pool, board, setup, maya.id, "Getting set up").await.unwrap());
+    let renamed = pages::edit(&pool, board, setup, maya.id, Some("Getting set up"), pages::Body::Keep).await.unwrap();
+    assert_eq!(renamed, backend::db::space_docs::Changed::Done(()));
 
     let revisions = history(&pool, board, setup).await;
     let titles: Vec<&str> = revisions.iter().map(|r| r.title.as_str()).collect();
@@ -103,7 +104,7 @@ async fn renames_are_kept_and_revisions_show_what_they_changed(pool: PgPool) {
 
     // A revision is only found through its own page and board.
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    let other = pages::create(&pool, board, wiki, None, maya.id, "Other").await.unwrap().unwrap();
+    let other = pages::create(&pool, board, wiki, None, maya.id, "Other", "").await.unwrap().unwrap();
     assert!(pages::revision(&pool, zine, setup, revisions[0].id).await.unwrap().is_none());
     assert!(pages::revision(&pool, board, other, revisions[0].id).await.unwrap().is_none());
 }
@@ -114,7 +115,7 @@ async fn restoring_a_revision_adds_one_and_loses_nothing(pool: PgPool) {
     let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let wiki = space_of(&pool, board, SpaceKind::Wiki).await;
-    let rules = pages::create(&pool, board, wiki, None, maya.id, "Rules").await.unwrap().unwrap();
+    let rules = pages::create(&pool, board, wiki, None, maya.id, "Rules", "").await.unwrap().unwrap();
     assert!(pages::save(&pool, board, rules, maya.id, "Rules", "v1").await.unwrap());
     assert!(pages::save(&pool, board, rules, jonah.id, "House rules", "v2").await.unwrap());
     let before = history(&pool, board, rules).await;
@@ -136,7 +137,7 @@ async fn restoring_a_revision_adds_one_and_loses_nothing(pool: PgPool) {
     assert_eq!(pages::find(&pool, board, rules).await.unwrap().unwrap().body, "v2");
 
     // Not another page's revision, nor into the trash.
-    let other = pages::create(&pool, board, wiki, None, maya.id, "Other").await.unwrap().unwrap();
+    let other = pages::create(&pool, board, wiki, None, maya.id, "Other", "").await.unwrap().unwrap();
     assert!(!pages::restore_revision(&pool, board, other, v1, maya.id).await.unwrap());
     assert!(pages::trash(&pool, board, rules, maya.id).await.unwrap());
     assert!(!pages::restore_revision(&pool, board, rules, v1, maya.id).await.unwrap());
@@ -148,7 +149,7 @@ async fn history_keeps_the_newest_two_hundred(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let jonah = user(&pool, "jonah").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
-    let page = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Log").await.unwrap().unwrap();
+    let page = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Log", "").await.unwrap().unwrap();
     // Taking turns, so each save is a revision: 201 with the first.
     for i in 0..200 {
         let by = if i % 2 == 0 { jonah.id } else { maya.id };
@@ -170,7 +171,7 @@ async fn linked_from_finds_links_in_the_same_space_outside_code(pool: PgPool) {
     let page = |title: &'static str, body: &'static str, parent: Option<Uuid>| {
         let pool = pool.clone();
         async move {
-            let id = pages::create(&pool, board, wiki, parent, me, title).await.unwrap().unwrap();
+            let id = pages::create(&pool, board, wiki, parent, me, title, "").await.unwrap().unwrap();
             assert!(pages::save(&pool, board, id, me, title, body).await.unwrap());
             id
         }
@@ -183,10 +184,11 @@ async fn linked_from_finds_links_in_the_same_space_outside_code(pool: PgPool) {
     let binned = page("Binned", "[[Setup]]", None).await;
     assert!(pages::trash(&pool, board, binned, maya.id).await.unwrap());
     // The same title in another space isn't a link to this one.
-    let other = pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Notes").await.unwrap().unwrap();
+    let other =
+        pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Notes", "").await.unwrap().unwrap();
     assert!(pages::save(&pool, board, other, maya.id, "Notes", "[[Setup]]").await.unwrap());
 
-    let mut found: Vec<Uuid> = pages::linked_from(&pool, board, setup, None).await.unwrap().iter().map(|p| p.id).collect();
+    let mut found: Vec<Uuid> = pages::linked_from(&pool, board, setup).await.unwrap().iter().map(|p| p.id).collect();
     found.sort();
     let mut expected = vec![intro, deeper];
     expected.sort();
@@ -194,10 +196,10 @@ async fn linked_from_finds_links_in_the_same_space_outside_code(pool: PgPool) {
 
     // Nothing links to an untitled page, and nothing's found through
     // another board.
-    let untitled = pages::create(&pool, board, wiki, None, maya.id, "").await.unwrap().unwrap();
-    assert!(pages::linked_from(&pool, board, untitled, None).await.unwrap().is_empty());
+    let untitled = pages::create(&pool, board, wiki, None, maya.id, "", "").await.unwrap().unwrap();
+    assert!(pages::linked_from(&pool, board, untitled).await.unwrap().is_empty());
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    assert!(pages::linked_from(&pool, zine, setup, None).await.unwrap().is_empty());
+    assert!(pages::linked_from(&pool, zine, setup).await.unwrap().is_empty());
 }
 
 #[sqlx::test]
@@ -206,9 +208,9 @@ async fn only_public_wikis_out_of_the_trash_can_be_read_by_anyone(pool: PgPool) 
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let wiki = space_of(&pool, board, SpaceKind::Wiki).await;
     let notes = notes(&pool, board).await;
-    let rules = pages::create(&pool, board, wiki, None, maya.id, "Rules").await.unwrap().unwrap();
-    let setup = pages::create(&pool, board, wiki, Some(rules), maya.id, "Setup").await.unwrap().unwrap();
-    let binned = pages::create(&pool, board, wiki, None, maya.id, "Binned").await.unwrap().unwrap();
+    let rules = pages::create(&pool, board, wiki, None, maya.id, "Rules", "").await.unwrap().unwrap();
+    let setup = pages::create(&pool, board, wiki, Some(rules), maya.id, "Setup", "").await.unwrap().unwrap();
+    let binned = pages::create(&pool, board, wiki, None, maya.id, "Binned", "").await.unwrap().unwrap();
     assert!(pages::trash(&pool, board, binned, maya.id).await.unwrap());
 
     // Members only, to start with.
@@ -216,8 +218,14 @@ async fn only_public_wikis_out_of_the_trash_can_be_read_by_anyone(pool: PgPool) 
 
     assert!(spaces::set_public(&pool, board, wiki, true).await.unwrap());
     let public = spaces::public_wiki(&pool, wiki).await.unwrap().unwrap();
-    assert_eq!((public.board_name.as_str(), public.space.kind, public.space.is_public), ("Co-op puzzle game", SpaceKind::Wiki, true));
-    assert_eq!(public.pages.iter().map(|p| (p.id, p.parent_id)).collect::<Vec<_>>(), [(rules, None), (setup, Some(rules))]);
+    assert_eq!(
+        (public.board_name.as_str(), public.space.kind, public.space.is_public),
+        ("Co-op puzzle game", SpaceKind::Wiki, true)
+    );
+    assert_eq!(
+        public.pages.iter().map(|p| (p.id, p.parent_id)).collect::<Vec<_>>(),
+        [(rules, None), (setup, Some(rules))]
+    );
     assert_eq!(public.space.count, 2);
 
     // Only wikis can be, and only through their own board.
@@ -242,11 +250,10 @@ async fn a_wiki_opens_on_a_home_page_of_its_own(pool: PgPool) {
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let wiki = space_of(&pool, board, SpaceKind::Wiki).await;
     let notes = notes(&pool, board).await;
-    let home = |pool: PgPool| async move {
-        spaces::find(&pool, board, wiki).await.unwrap().expect("wiki exists").0.home_page
-    };
-    let rules = pages::create(&pool, board, wiki, None, maya.id, "Rules").await.unwrap().unwrap();
-    let elsewhere = pages::create(&pool, board, notes, None, maya.id, "Plans").await.unwrap().unwrap();
+    let home =
+        |pool: PgPool| async move { spaces::find(&pool, board, wiki).await.unwrap().expect("wiki exists").0.home_page };
+    let rules = pages::create(&pool, board, wiki, None, maya.id, "Rules", "").await.unwrap().unwrap();
+    let elsewhere = pages::create(&pool, board, notes, None, maya.id, "Plans", "").await.unwrap().unwrap();
     assert_eq!(home(pool.clone()).await, None, "none until one's set");
 
     assert!(spaces::set_home(&pool, board, wiki, Some(rules)).await.unwrap());
@@ -257,7 +264,7 @@ async fn a_wiki_opens_on_a_home_page_of_its_own(pool: PgPool) {
     // Only one of its own pages, out of the trash, and only for a wiki.
     assert!(!spaces::set_home(&pool, board, wiki, Some(elsewhere)).await.unwrap());
     assert!(!spaces::set_home(&pool, board, notes, Some(elsewhere)).await.unwrap());
-    let old = pages::create(&pool, board, wiki, None, maya.id, "Old").await.unwrap().unwrap();
+    let old = pages::create(&pool, board, wiki, None, maya.id, "Old", "").await.unwrap().unwrap();
     assert!(pages::trash(&pool, board, old, maya.id).await.unwrap());
     assert!(!spaces::set_home(&pool, board, wiki, Some(old)).await.unwrap());
     assert_eq!(home(pool.clone()).await, Some(rules));
@@ -275,21 +282,20 @@ async fn a_wiki_opens_on_a_home_page_of_its_own(pool: PgPool) {
     assert_eq!(home(pool.clone()).await, None);
 
     // And it can be cleared by hand.
-    let again = pages::create(&pool, board, wiki, None, maya.id, "Again").await.unwrap().unwrap();
+    let again = pages::create(&pool, board, wiki, None, maya.id, "Again", "").await.unwrap().unwrap();
     assert!(spaces::set_home(&pool, board, wiki, Some(again)).await.unwrap());
     assert!(spaces::set_home(&pool, board, wiki, None).await.unwrap());
     assert_eq!(home(pool.clone()).await, None);
 }
 
 /// What a wiki search finds, by title.
-async fn found(pool: &PgPool, wiki: Uuid, member: Option<(Uuid, Uuid)>, text: &str) -> Vec<String> {
-    pages::search_wiki(pool, wiki, member, text, 10).await.unwrap().into_iter().map(|hit| hit.title).collect()
+async fn found(pool: &PgPool, wiki: Uuid, board: Option<Uuid>, text: &str) -> Vec<String> {
+    pages::search_wiki(pool, wiki, board, text, 10).await.unwrap().into_iter().map(|hit| hit.title).collect()
 }
 
 #[sqlx::test]
 async fn wiki_search_finds_titles_first_then_bodies_and_only_whats_shown(pool: PgPool) {
     use backend::actions::{self, Actor};
-    use models::space::Visibility;
 
     use crate::actions::{board_with, signed_in, state};
 
@@ -303,14 +309,13 @@ async fn wiki_search_finds_titles_first_then_bodies_and_only_whats_shown(pool: P
         |title: &'static str, body: &'static str| actions::pages::create(&as_maya, board, wiki, None, title, body);
     page("Setup", "Shuffle the dragon cards and deal five.").await.unwrap();
     page("Dragons", "The big ones.").await.unwrap();
-    let secret = page("Secret dragon", "Maya's notes.").await.unwrap();
+    page("Secret dragon", "Maya's notes.").await.unwrap();
     let gone = page("Old dragon rules", "").await.unwrap();
     page("Odds", "100% of the time, it works.").await.unwrap();
     assert!(pages::trash(&pool, board, gone, maya.id).await.unwrap());
-    actions::pages::set_visibility(&as_maya, board, secret, Some(Visibility::Private)).await.unwrap();
 
     // Titles first, then bodies; any case; not what's in the trash.
-    let member = Some((board, maya.id));
+    let member = Some(board);
     assert_eq!(found(&pool, wiki, member, "DRAGON").await, ["Secret dragon", "Dragons", "Setup"]);
     let hits = pages::search_wiki(&pool, wiki, member, "dragon cards", 10).await.unwrap();
     assert_eq!(hits.len(), 1);
@@ -319,14 +324,12 @@ async fn wiki_search_finds_titles_first_then_bodies_and_only_whats_shown(pool: P
     assert_eq!(found(&pool, wiki, member, "100%").await, ["Odds"]);
     assert!(found(&pool, wiki, member, "1_0").await.is_empty());
 
-    // Someone a page is kept from doesn't find it.
-    assert_eq!(found(&pool, wiki, Some((board, priya.id)), "dragon").await, ["Dragons", "Setup"]);
-    // Nor does anyone asking through another board.
+    // Nobody asking through another board finds anything.
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    assert!(found(&pool, wiki, Some((zine, maya.id)), "dragon").await.is_empty());
+    assert!(found(&pool, wiki, Some(zine), "dragon").await.is_empty());
 
-    // The public: nothing until it's public, then not what's limited.
+    // The public: nothing until it's public.
     assert!(found(&pool, wiki, None, "dragon").await.is_empty());
     assert!(spaces::set_public(&pool, board, wiki, true).await.unwrap());
-    assert_eq!(found(&pool, wiki, None, "dragon").await, ["Dragons", "Setup"]);
+    assert_eq!(found(&pool, wiki, None, "dragon").await, ["Secret dragon", "Dragons", "Setup"]);
 }

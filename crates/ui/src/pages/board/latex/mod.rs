@@ -12,14 +12,15 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    PaneHeader, pages_space::when_edited, refresh::use_refreshed, space::SpaceIcon, space_dialog::SpaceActions, use_board,
+    PaneHeader, pages_space::when_edited, refresh::use_refreshed, space::SpaceIcon, space_dialog::SpaceActions,
+    use_board,
 };
 use crate::{
     Route,
     cache::{Key, use_cached},
     components::{
-        TitleField,
-        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading,
+        Mutation, TitleField, ago,
         icon::{self, Icon},
         open_menu, use_mutation,
     },
@@ -39,7 +40,6 @@ mod refs;
 pub use doc::LatexDocPage;
 use refs::RefsDialog;
 
-
 /// `/boards/<id>/s/<space>` for a LaTeX space: its documents.
 #[component]
 pub fn LatexSpace(space: Space) -> Element {
@@ -57,8 +57,9 @@ pub fn LatexSpace(space: Space) -> Element {
     let loaded = use_cached((board, space_id), |(_, space)| Key::LatexSpace(*space), |_| true, load_docs)?;
     let loaded = use_refreshed(&loaded, (board, space_id), |_| false, load_docs);
     let refresh = loaded.refresh;
-    // A document added, renamed or trashed, here or elsewhere.
-    let news = use_topic(Topic::Space(space_id));
+    // A document added, renamed or trashed, here or elsewhere (the board's
+    // side panel hears of it).
+    let news = use_topic(Topic::BoardNav(board));
     use_future(move || async move {
         loop {
             news.changed(15_000).await;

@@ -1,7 +1,9 @@
 //! Space documents (`db::space_docs`), however they change: an app's raw
 //! edits (`api::space_docs`), a whole file written (MCP's file tools,
-//! imports), a new one made. Reading takes what reading its space does;
-//! anything else, `Permission::Edit`.
+//! imports), a new one made, an old version put back, one moved. Reading
+//! (and its history) takes what reading its space does; anything else,
+//! `Permission::Edit`, and `Delete` to take things out (cards out of a
+//! deck) or for the trash.
 
 use serde_json::Value;
 use uuid::Uuid;
@@ -9,11 +11,12 @@ use uuid::Uuid;
 use super::{ActionError, ActionResult, Actor, Found, Need, invalid};
 use crate::db::{
     self,
-    space_docs::{Place, Read, Saved},
+    space_docs::{Place, Read, Saved, Version},
     spaces::Holder,
 };
 use models::{
     board::Permission,
+    page::PAGE,
     space_doc::{self, DocState, Kind},
 };
 
@@ -71,9 +74,76 @@ pub async fn write(
     value: Value,
 ) -> ActionResult<String> {
     actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Edit)).await?;
+    super::latex::check_texts_clear(actor, doc, &value).await?;
     let may_remove = may_remove(actor, board, doc).await;
     let saved = db::space_docs::write_as(&actor.state.db, board, doc, base, value, actor.user, may_remove).await?;
     Ok(self::saved(actor, saved)?.1)
+}
+
+/// Document `doc`'s history, newest first (`db::space_docs::versions`).
+pub async fn versions(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<Vec<Version>> {
+    actor.within(board, Holder::SpaceDoc(doc), Need::Read).await?;
+    db::space_docs::versions(&actor.state.db, board, doc).await?.found(actor.say("no such document", "no such file"))
+}
+
+/// Document `doc` as it read at `version` of its history, with how it read
+/// at the version before (`None` for the first).
+pub async fn at_version(
+    actor: &Actor<'_>,
+    board: Uuid,
+    doc: Uuid,
+    version: Uuid,
+) -> ActionResult<(Version, Value, Option<Value>)> {
+    actor.within(board, Holder::SpaceDoc(doc), Need::Read).await?;
+    db::space_docs::at_version(&actor.state.db, board, doc, version)
+        .await?
+        .found(actor.say("no such version", "no such version of that file (see file_history)"))
+}
+
+/// Puts document `doc` back to how it read at `version`, as a new edit by
+/// the actor and a version of its own, so the history after it is kept
+/// (and this can be undone the same way). Like any write, it takes
+/// `Delete` if it would take things out that are in it now.
+pub async fn restore_version(actor: &Actor<'_>, board: Uuid, doc: Uuid, version: Uuid) -> ActionResult<String> {
+    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Edit)).await?;
+    let (_, value, _) = at_version(actor, board, doc, version).await?;
+    super::latex::check_texts_clear(actor, doc, &value).await?;
+    let may_remove = may_remove(actor, board, doc).await;
+    let saved = db::space_docs::write_apart(&actor.state.db, board, doc, value, actor.user, may_remove).await?;
+    Ok(self::saved(actor, saved)?.1)
+}
+
+/// Moves document `doc` within its space, with what's under it: under
+/// `parent` (another of its kind, for kinds that nest: a page under a
+/// page; `None` for the top), just before `before` there, or last.
+pub async fn place(
+    actor: &Actor<'_>,
+    board: Uuid,
+    doc: Uuid,
+    parent: Option<Uuid>,
+    before: Option<Uuid>,
+) -> ActionResult<()> {
+    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Edit)).await?;
+    let db = &actor.state.db;
+    let read = db::space_docs::read(db, board, doc).await?.found(actor.say("no such document", "no such file"))?;
+    if read.kind.parent().is_some() {
+        return Err(invalid(format!("a {} stays in its {}", read.kind.name(), read.kind.parent().unwrap_or_default())));
+    }
+    if parent.is_some() && !read.kind.nests() {
+        return Err(invalid(format!("a {} doesn't go in anything", read.kind.name())));
+    }
+    if db::space_docs::place(db, board, doc, read.kind, parent, before).await? {
+        return Ok(());
+    }
+    Err(invalid(
+        actor
+            .say(
+                "it can't go there: it or where it was going is gone or in the trash, or that's inside it",
+                "it can't go there: the file or parent_id is gone or in the trash, parent_id isn't one of its kind in \
+                 the same space, or parent_id is the file itself or one under it",
+            )
+            .into_owned(),
+    ))
 }
 
 /// Makes a new document of `kind` in `space`, holding `value`, and returns
@@ -110,6 +180,15 @@ pub async fn create(
             }
         }
         (Some(needed), None) => return Err(invalid(format!("a {} goes in a {needed}: say which", kind.name()))),
+        (None, Some(parent)) if kind.nests() => {
+            let read = db::space_docs::read(db, board, parent).await?;
+            let fits = read.is_some_and(|read| read.live && read.kind.name() == kind.name() && read.space == space);
+            if !fits {
+                return Err(ActionError::NotFound(
+                    format!("no such {} in that space, or it's in the trash", kind.name()).into(),
+                ));
+            }
+        }
         (None, Some(_)) => return Err(invalid(format!("a {} doesn't go in anything", kind.name()))),
     }
     space_doc::fill_ids(kind.shape(), &mut value);
@@ -155,6 +234,10 @@ pub async fn duplicate(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResul
     let read = read
         .filter(|read| read.live)
         .found(actor.say("no such document, or it's in the trash", "no such file, or it's in the trash"))?;
+    // A page's copy takes the pages under it along, right after it.
+    if read.kind.name() == PAGE.name() {
+        return super::pages::duplicate(actor, board, doc).await;
+    }
     let mut value = read.value;
     let most = match read.kind.shape().fields.iter().find(|(key, _)| *key == "title") {
         Some((_, space_doc::Field::Text { max })) => *max,

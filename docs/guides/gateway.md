@@ -22,9 +22,9 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
   conversation (`Conversation`, a direct chat as apps from before direct
   chats were channels listen for it), a board's side panel (`BoardNav`), a space's
   contents (work items, app data, a LaTeX space's documents), a user's
-  badges (`Inbox`), a page's edits (`Page`), a LaTeX document's edits,
-  files and compiles (`Latex`), and a space document's edits (`SpaceDoc`:
-  decks, quizzes, diagrams, presentations).
+  badges (`Inbox`), a LaTeX document's uploads and compiles (`Latex`),
+  and a space document's edits (`SpaceDoc`: pages, decks, quizzes,
+  diagrams, presentations, LaTeX documents' text files).
 - **Events are hints, not data.** `Changed { topic }` means "fetch this
   again", through the server functions the page already uses. A missed
   event costs a delay, never wrong data. That's also why nothing is
@@ -33,8 +33,7 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
 - **Triggers announce changes** (`migrations/…_change_notices.sql`), not
   the code that writes. Every way in is covered (the app, MCP, background
   jobs, cascades), and a notice only goes out once its transaction commits.
-  Only changes a page shows notify: not heartbeats, page bodies or
-  `updated_at`.
+  Only changes a page shows notify: not heartbeats or `updated_at`.
 - **The bus** (`backend::bus`) is one `LISTEN ant_changes` connection per
   server, passed on to that server's gateway connections through a
   broadcast channel. So a message sent through one server reaches clients

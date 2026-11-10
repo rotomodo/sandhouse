@@ -65,9 +65,9 @@ async fn a_new_board_has_no_spaces_until_one_is_added(pool: PgPool) {
     let input = |title: &str, state| WorkItemInput::new(title.into(), state);
     work_items::create(&pool, board, todo.id, maya.id, &input("Open", WorkItemState::Todo)).await.unwrap().unwrap();
     work_items::create(&pool, board, todo.id, maya.id, &input("Done", WorkItemState::Done)).await.unwrap().unwrap();
-    pages::create(&pool, board, notes.id, None, maya.id, "One").await.unwrap().unwrap();
-    pages::create(&pool, board, notes.id, None, maya.id, "Two").await.unwrap().unwrap();
-    pages::create(&pool, board, wiki.id, None, maya.id, "Home").await.unwrap().unwrap();
+    pages::create(&pool, board, notes.id, None, maya.id, "One", "").await.unwrap().unwrap();
+    pages::create(&pool, board, notes.id, None, maya.id, "Two", "").await.unwrap().unwrap();
+    pages::create(&pool, board, wiki.id, None, maya.id, "Home", "").await.unwrap().unwrap();
 
     let listed = spaces::list(&pool, board, ANYONE).await.unwrap();
     let shown = listed.iter().map(|space| (space.title.as_str(), space.count)).collect::<Vec<_>>();
@@ -97,18 +97,18 @@ async fn what_goes_in_a_space_stays_on_its_board_and_kind(pool: PgPool) {
 
     // Not another board's space, and pages don't go on a todo board nor
     // work items in pages.
-    assert!(pages::create(&pool, zine, notes.id, None, maya.id, "Sneaky").await.unwrap().is_none());
-    assert!(pages::create(&pool, puzzle, todo.id, None, maya.id, "Wrong kind").await.unwrap().is_none());
+    assert!(pages::create(&pool, zine, notes.id, None, maya.id, "Sneaky", "").await.unwrap().is_none());
+    assert!(pages::create(&pool, puzzle, todo.id, None, maya.id, "Wrong kind", "").await.unwrap().is_none());
     assert!(work_items::create(&pool, zine, todo.id, maya.id, &input).await.unwrap().is_none());
     assert!(work_items::create(&pool, puzzle, notes.id, maya.id, &input).await.unwrap().is_none());
     assert!(spaces::find(&pool, zine, notes.id).await.unwrap().is_none());
     assert!(!spaces::update(&pool, zine, notes.id, "Mine now", None).await.unwrap());
 
     // A page goes under pages of its own space only.
-    let design = pages::create(&pool, puzzle, notes.id, None, maya.id, "Design").await.unwrap().unwrap();
-    assert!(pages::create(&pool, puzzle, other.id, Some(design), maya.id, "Across").await.unwrap().is_none());
-    assert_eq!(pages::in_space(&pool, other.id, None).await.unwrap().len(), 0);
-    assert_eq!(pages::in_space(&pool, notes.id, None).await.unwrap().len(), 1);
+    let design = pages::create(&pool, puzzle, notes.id, None, maya.id, "Design", "").await.unwrap().unwrap();
+    assert!(pages::create(&pool, puzzle, other.id, Some(design), maya.id, "Across", "").await.unwrap().is_none());
+    assert_eq!(pages::in_space(&pool, other.id).await.unwrap().len(), 0);
+    assert_eq!(pages::in_space(&pool, notes.id).await.unwrap().len(), 1);
 
     // Each todo board has its own items; numbers are the board's.
     let second = spaces::create(&pool, puzzle, SpaceKind::Todo, "Later", None, maya.id, false).await.unwrap();
@@ -125,8 +125,8 @@ async fn a_trashed_space_takes_what_is_in_it_along(pool: PgPool) {
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let notes = spaces::create(&pool, board, SpaceKind::Pages, "Notes", None, maya.id, false).await.unwrap();
     let todo = spaces::create(&pool, board, SpaceKind::Todo, "Todo", None, maya.id, false).await.unwrap();
-    let design = pages::create(&pool, board, notes.id, None, maya.id, "Design").await.unwrap().unwrap();
-    let old = pages::create(&pool, board, notes.id, None, maya.id, "Old").await.unwrap().unwrap();
+    let design = pages::create(&pool, board, notes.id, None, maya.id, "Design", "").await.unwrap().unwrap();
+    let old = pages::create(&pool, board, notes.id, None, maya.id, "Old", "").await.unwrap().unwrap();
     assert!(pages::trash(&pool, board, old, maya.id).await.unwrap());
     let input = WorkItemInput::new("Title screen".into(), WorkItemState::Todo);
     let number = work_items::create(&pool, board, todo.id, maya.id, &input).await.unwrap().unwrap();
@@ -141,7 +141,7 @@ async fn a_trashed_space_takes_what_is_in_it_along(pool: PgPool) {
     assert!(pages::list(&pool, board, ANYONE).await.unwrap().is_empty());
     assert!(pages::trashed(&pool, board, ANYONE).await.unwrap().is_empty());
     assert!(work_items::trashed(&pool, board, ANYONE).await.unwrap().is_empty());
-    assert!(pages::create(&pool, board, notes.id, None, maya.id, "Late").await.unwrap().is_none());
+    assert!(pages::create(&pool, board, notes.id, None, maya.id, "Late", "").await.unwrap().is_none());
     assert!(work_items::create(&pool, board, todo.id, maya.id, &input).await.unwrap().is_none());
     assert!(!work_items::set_state(&pool, board, number, WorkItemState::Done).await.unwrap());
     assert!(!spaces::update(&pool, board, notes.id, "Renamed", None).await.unwrap());
@@ -164,8 +164,8 @@ async fn only_public_wikis_can_be_read_by_anyone(pool: PgPool) {
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let wiki = spaces::create(&pool, board, SpaceKind::Wiki, "Player guide", Some("🧩"), maya.id, false).await.unwrap();
     let notes = spaces::create(&pool, board, SpaceKind::Pages, "Notes", None, maya.id, false).await.unwrap();
-    let home = pages::create(&pool, board, wiki.id, None, maya.id, "How to play").await.unwrap().unwrap();
-    let gone = pages::create(&pool, board, wiki.id, None, maya.id, "Scrapped").await.unwrap().unwrap();
+    let home = pages::create(&pool, board, wiki.id, None, maya.id, "How to play", "").await.unwrap().unwrap();
+    let gone = pages::create(&pool, board, wiki.id, None, maya.id, "Scrapped", "").await.unwrap().unwrap();
     assert!(pages::trash(&pool, board, gone, maya.id).await.unwrap());
 
     // Private till made public; only wikis can be.
@@ -269,7 +269,7 @@ async fn a_private_space_is_its_creators_alone(pool: PgPool) {
     assert!(mine.private && !shared.private);
     assert_eq!(mine.created_by, Some(jonah.id));
 
-    let page = pages::create(&pool, board, mine.id, None, jonah.id, "Krebs cycle").await.unwrap().unwrap();
+    let page = pages::create(&pool, board, mine.id, None, jonah.id, "Krebs cycle", "").await.unwrap().unwrap();
     let input = WorkItemInput::new("Revise mitosis".into(), WorkItemState::Todo);
     let number = work_items::create(&pool, board, my_todo.id, jonah.id, &input).await.unwrap().unwrap();
     let item = work_items::find(&pool, board, number).await.unwrap().unwrap();

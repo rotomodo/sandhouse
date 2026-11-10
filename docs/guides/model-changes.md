@@ -169,14 +169,16 @@ and spaces and what's in them, which find theirs with `pg_temp.space_of`).
 
 Space documents (`space_docs`) are Loro's format, which only Rust writes,
 so moving rows into them (study decks, cards and quizzes; diagrams and
-presentations) can't be an SQL migration. It's a data migration, in `backend::migrate`
+presentations; pages and LaTeX documents) can't be an SQL migration.
+It's a data migration, in `backend::migrate`
 (`crates/backend/src/migrate/`):
 
 1. An SQL migration makes room for it (tables, columns) and leaves the old
    tables in place, unread; a later one drops them, once the move has run
    everywhere.
 2. The move goes in `migrate::ALL`, under that SQL migration's version,
-   with a module of its own (`migrate/study.rs`, `migrate/drawings.rs`). It reads the old tables,
+   with a module of its own (`migrate/study.rs`, `migrate/drawings.rs`,
+   `migrate/pages.rs`). It reads the old tables,
    skips what it has moved already (so running it again is safe), and
    checks what it wrote before it returns.
 3. `ant-worker migrate` applies the SQL migrations, then each move with

@@ -191,7 +191,7 @@ impl SharedText {
             }
             let opened = match opened {
                 Ok(doc) => {
-                    DocSync::open(&doc.state.0, doc.head, unsent.as_ref().map(|edit| edit.0.as_slice())).map_err(|err| err.to_string())
+                    DocSync::open(&doc.state.0, of.text_at(), doc.head, unsent.as_ref().map(|edit| edit.0.as_slice())).map_err(|err| err.to_string())
                 }
                 Err(err) if err.status.is_client_error() => {
                     return self.set_state(SyncState::Failed(error_text(&err)));

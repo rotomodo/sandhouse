@@ -1,28 +1,34 @@
 # Spaces as documents (plan)
 
-A plan, not built yet. Spaces' content moves out of per-kind tables into
-CRDT documents (Loro) stored in Postgres, each readable and writable as a
-file, so the app, the native apps (offline too) and agents all edit the
-same thing the same way. Goals: far fewer tables, queries and migrations
-per kind of space, and a handful of file tools for MCP in place of a tool
-per kind and action.
+A plan, built in part (see [Moving over](#moving-over)). Spaces' content
+moves out of per-kind tables into CRDT documents (Loro) stored in
+Postgres, each readable and writable as a file, so the app, the native
+apps (offline too) and agents all edit the same thing the same way. Goals:
+far fewer tables, queries and migrations per kind of space, and a handful
+of file tools for MCP in place of a tool per kind and action.
 
 ## Decided
 
 - **Store**: Postgres stays. Boards, members, roles and space permissions
   stay relational; a space's content is documents. One transaction still
   covers both (trashing a space, restoring a snapshot).
-- **CRDT**: Loro, for every kind, replacing yrs (`models::collab`,
-  `db::docs`). Its movable lists keep edits through concurrent moves, and
-  its tree can't be made into a loop by concurrent moves.
+- **CRDT**: Loro, for every kind. It replaced yrs for live text too
+  (`models::collab`, 20261208000001_loro_text.sql), and yrs is gone. Its
+  movable lists keep edits through concurrent moves, and its tree can't
+  be made into a loop by concurrent moves.
 - **Shape of a space**: a manifest document holding a Loro tree of entries
   (`{ id, kind, name }`); folders are entries with no document. Each file
   is its own document. The tree lives only in the manifest, never as a
-  `parent_id` column.
+  `parent_id` column. Until the manifest comes, pages nest by
+  `space_docs.parent_id` (kinds that `Kind::nests`) and keep their order
+  among siblings in `space_docs.position`, as they did in their old
+  table.
 - **Tables**: `space_docs` (one row per document: snapshot, edit counters,
   and copies for SQL that are only ever derived from the document: title,
-  plain text) and `space_doc_edits` (edits since the snapshot), the same
-  pattern as `docs` / `doc_edits` today.
+  plain text, `summary` for lists, like a page's icon) and
+  `space_doc_edits` (edits since the snapshot), the same pattern as
+  `docs` / `doc_edits`. `space_doc_versions` is every document's history
+  (below).
 - **Names**: a file's name is its title (`Membranes.smd`; a second one in
   the same folder gets ` (2)`). Every file also has a permanent id, which
   links use.
@@ -41,7 +47,20 @@ per kind and action.
 - **Editing only through SandHouse**: web, apps and MCP's file tools
   (list, read, write, edit, move, delete). No folder on disk to sync.
 - **Permissions are per space**, never per file. Per-page visibility and
-  members (`page_members`) go; their pages need a home when moving over.
+  members (`page_members`) are gone: the move put each page with a limit
+  of its own, and the pages under it, in a new space beside its old one
+  with that limit (`migrate::pages`), so nobody sees more than before.
+- **One document per LaTeX project** (`LATEX`, `.stex`): its title, main
+  file and text files, each live text in a movable list by id, so a
+  rename keeps the typing done meanwhile. Uploaded files (figures, fonts)
+  aren't in it: they're stored objects in `latex_uploads`, by path.
+- **History for every kind**: `space_doc_versions`, one row per stretch
+  of someone's editing (saves under 10 minutes apart, the last 200),
+  each pointing at a Loro version of the document, which keeps its whole
+  history; `db::space_docs::{versions, at_version}` read it back, and
+  putting one back is a new edit. A page's revisions are these
+  (`page_revisions` is no longer read; the move replayed old revisions
+  into the document as versions, with their authors and dates).
 - **Links**: the `item:<kind>/<id>` links `links.md` describes, UUIDs and
   all (nobody types them, and they work across boards), plus
   `#<object id>` for something inside a file (a card).
@@ -97,7 +116,9 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
   `.sslides`; their editors still save whole docs from a version, which
   the server merges through Loro and answers with `Saved::Merged`, until
   the client runs Loro, which comes with pages); then pages, wikis and
-  LaTeX (the editor's glue moves off yrs, and yrs goes); then work items'
+  LaTeX (done: `PAGE` `.smd`, Markdown under a header of title, emoji and
+  template; `LATEX` `.stex`; the text editor runs Loro on the text's place
+  in the document, `collab::TextAt`; `migrate::pages`); then work items'
   bodies.
 - **Conversions are Rust** (only Loro writes its format): steps numbered
   by the SQL migration that made room for them, in
@@ -122,7 +143,9 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
   that back as a new edit (`db::space_docs::bring_back`), so apps holding
   a later version merge it in rather than undo it. Old snapshots' study,
   diagram and presentation rows go through the same conversion on
-  restore (`history::restore::into_documents`).
+  restore (`history::restore::into_documents`), and so do pages and LaTeX
+  documents, but for a page with a limit of its own, which is left out
+  (logged): its new space isn't in the old snapshot.
 - **Before running on prod**: stop the server and worker; take a backup
   in PlanetScale and a `pg_dump -Fc` locally; restore the dump into a
   local database and run the conversion there first. Old tables stay,
@@ -131,17 +154,23 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
 
 ## Open
 
-- The manifest (a space's file tree) comes with pages, the first kind
-  that nests; documents list oldest first until then.
+- The manifest (a space's file tree): pages nest with `parent_id` and
+  `position` until then.
 - Making a document offline needs `push` to take new documents (with
   their space and kind) beside edits, in one transaction.
-- Migrating the remaining kinds, and the yrs documents, over.
+- Work items' bodies (their descriptions are still `db::docs`' own
+  documents).
+- Dropping the old tables (`board_pages`, `page_revisions`,
+  `page_members`, `latex_docs`, `latex_files`, the study and drawing
+  ones) once the moves have run everywhere.
 
 ## Later
 
 - **Cleaning up orphaned records**: a background job (`backend::jobs`)
   that deletes rows pointing at objects gone from their document for some
   time (`deck_progress` for a card deleted from its deck, ...).
-- **Versions from Loro's history**: page revisions (`page_revisions`),
-  some of board history, undo of only your own edits, and live cursors
-  (Loro's `EphemeralStore`, in place of `diagram_cursors`).
+- **More from Loro's history**: every document's versions come from it
+  now (`space_doc_versions`, page revisions too). Left: some of board
+  history, undo of only your own edits, and live cursors (Loro's
+  `EphemeralStore`, in place of `diagram_cursors`, and in the text
+  editors).

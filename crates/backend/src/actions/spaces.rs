@@ -6,12 +6,12 @@
 
 use uuid::Uuid;
 
-use super::{Actor, ActionResult, Found, Need, invalid};
+use super::{ActionResult, Actor, Found, Need, invalid};
+use crate::db::{self, spaces::Holder};
 use models::{
     board::Permission,
     space::{Space, SpaceKind, Visibility, clean_emoji},
 };
-use crate::db::{self, spaces::Holder};
 
 /// Adds a space after the others. With no title (or a blank one), it's
 /// named after its kind (`SpaceKind::default_title`). Any member can add a
@@ -38,12 +38,11 @@ pub async fn create(
     let mut tx = db.begin().await?;
     let mut space = db::spaces::create(&mut *tx, board, kind, &title, emoji.as_deref(), actor.user, private).await?;
     if kind == SpaceKind::Wiki
-        && let Some(page) = db::pages::create(&mut *tx, board, space.id, None, actor.user, HOME_TITLE).await?
+        && let Some(page) =
+            db::pages::create(&mut *tx, board, space.id, None, actor.user, HOME_TITLE, &home_body(&title)).await?
+        && db::spaces::set_home(&mut *tx, board, space.id, Some(page)).await?
     {
-        db::pages::save(&mut *tx, board, page, actor.user, HOME_TITLE, &home_body(&title)).await?;
-        if db::spaces::set_home(&mut *tx, board, space.id, Some(page)).await? {
-            space.home_page = Some(page);
-        }
+        space.home_page = Some(page);
     }
     tx.commit().await?;
     Ok(space)
@@ -129,9 +128,7 @@ pub async fn set_visibility(actor: &Actor<'_>, board: Uuid, space: Uuid, to: Vis
     }
     match &to {
         Visibility::Private if !creator => {
-            return Err(super::ActionError::Forbidden(
-                "only whoever added a space can make it private".into(),
-            ));
+            return Err(super::ActionError::Forbidden("only whoever added a space can make it private".into()));
         }
         Visibility::Private => {}
         Visibility::Members(_) if !creator => needs.push(Permission::Spaces),

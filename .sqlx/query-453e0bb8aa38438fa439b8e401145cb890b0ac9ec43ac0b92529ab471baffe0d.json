@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.size + (SELECT count(*) FROM latex_uploads u WHERE u.doc_id = d.id) AS \"files!\",\n                      EXISTS (SELECT 1 FROM latex_builds b WHERE b.doc_id = d.id AND b.pdf_key IS NOT NULL) AS \"compiled!\"\n               FROM space_docs d WHERE d.id = ANY($1) AND d.kind = 'latex'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "files!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "compiled!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "453e0bb8aa38438fa439b8e401145cb890b0ac9ec43ac0b92529ab471baffe0d"
+}
