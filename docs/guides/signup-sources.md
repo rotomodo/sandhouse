@@ -11,7 +11,7 @@ database.
 | Piece | Where |
 |---|---|
 | Reading the tag off a link, the cookie, noting it at sign-up | `crates/backend/src/signup_source.rs` |
-| The table (`signup_sources`) | `migrations/20261204000001_signup_sources.sql` |
+| The table (`signup_sources`) | `migrations/20261204000004_signup_sources.sql` |
 | The queries | `crates/backend/src/db/signup_sources.rs` |
 | Tests | `signup_source.rs` (tags), `tests/db/signup_sources.rs` (new accounts only) |
 | What the privacy policy says | `crates/ui/src/pages/privacy.md`, "How you use SandHouse" and the cookies line |
