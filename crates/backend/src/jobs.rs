@@ -264,6 +264,12 @@ async fn every_minute(db: PgPool) {
             Ok(count) => tracing::info!(count, "folded documents' edits"),
             Err(err) => tracing::warn!("folding documents' edits: {err}"),
         }
+        // Space documents' (decks, ...) likewise (db::space_docs).
+        match db::space_docs::fold(&db).await {
+            Ok(0) => {}
+            Ok(count) => tracing::info!(count, "folded space documents' edits"),
+            Err(err) => tracing::warn!("folding space documents' edits: {err}"),
+        }
         // Whatever the embedding queue's triggers missed (embed::worker).
         if minute % 5 == 0 {
             match embed::worker::sweep(&db).await {

@@ -46,6 +46,9 @@ pub enum Topic {
     /// (`api::diagrams::diagram_cursors`), kept apart so pointers moving
     /// don't make editors fetch the drawing.
     DiagramCursors(Uuid),
+    /// A space document (`models::space_doc`): edits to pull
+    /// (`api::space_docs`).
+    SpaceDoc(Uuid),
 }
 
 /// What the client says.
@@ -63,9 +66,13 @@ pub enum ToGateway {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum FromGateway {
     /// The answer to `Subscribe`: the topics now being heard about.
-    Subscribed { topics: Vec<Topic> },
+    Subscribed {
+        topics: Vec<Topic>,
+    },
     /// Something in `topic` changed: fetch it again.
-    Changed { topic: Topic },
+    Changed {
+        topic: Topic,
+    },
     /// Events may have been missed (the server fell behind, or lost its link
     /// to the other servers for a moment): fetch everything again.
     Resync,

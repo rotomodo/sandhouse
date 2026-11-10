@@ -1,0 +1,153 @@
+//! Kinds of space document, and what's the same for all of them: taking
+//! in an app's edit (`accept`), a whole file written (`Kind::parse`,
+//! `fill_ids`).
+
+use loro::LoroDoc;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::space::SpaceKind;
+
+use super::{DocError, Field, Shape, check_limits, check_shape, err, read};
+
+/// The largest edit (encoded) taken at once: a big paste, with room to
+/// spare.
+pub const MAX_EDIT: usize = 1024 * 1024;
+
+/// A kind of space document: a deck, a quiz, a page, ...
+pub trait Kind: Sync {
+    /// Its name, as `space_docs.kind` and `item:` links have it.
+    fn name(&self) -> &'static str;
+    /// Its files' extension, without the dot (`sdc`).
+    fn extension(&self) -> &'static str;
+    /// The kinds of space it can be made in.
+    fn spaces(&self) -> &'static [SpaceKind];
+    /// How its JSON maps onto Loro.
+    fn shape(&self) -> &'static Shape;
+    /// A whole document as written (by an assistant, or imported), checked
+    /// by the kind's own rules and put the way `read` gives it back:
+    /// refused if anything is out of place, unknown or too long.
+    fn parse(&self, value: Value) -> Result<Value, DocError>;
+    /// The file's text, from its JSON as `read` gives it: as `parse` takes
+    /// it back, keys in a readable order.
+    fn render(&self, value: &Value) -> String;
+    /// A file's text (`render`'s) as JSON, for `parse`.
+    fn unrender(&self, text: &str) -> Result<Value, DocError> {
+        serde_json::from_str(text).map_err(|e| err(format!("that isn't JSON: {e}")))
+    }
+    /// What it's called, from its JSON as `read` gives it.
+    fn title(&self, value: &Value) -> String;
+    /// Its words, for search and embeddings.
+    fn plain_text(&self, value: &Value) -> String;
+}
+
+/// `Kind::parse` for a kind whose file is `T`: read as `T` (which should
+/// refuse unknown keys), checked, and back to JSON, which settles how
+/// every value is written (a whole number as `2.0` where a number may be
+/// a fraction), so `write` sees no change where there's none.
+pub fn parse_as<T: Serialize + DeserializeOwned>(
+    value: Value,
+    check: impl Fn(&T) -> Result<(), String>,
+) -> Result<Value, DocError> {
+    let typed: T = serde_json::from_value(value).map_err(|e| err(e.to_string()))?;
+    check(&typed).map_err(DocError)?;
+    serde_json::to_value(&typed).map_err(|e| err(e.to_string()))
+}
+
+/// `Kind::render` for a kind whose file is `T`: its fields in order, as
+/// pretty JSON. Falls back to the JSON as it is if it doesn't read as `T`
+/// (a document an older kind wrote).
+pub fn render_as<T: Serialize + DeserializeOwned>(value: &Value) -> String {
+    let pretty = match serde_json::from_value::<T>(value.clone()) {
+        Ok(typed) => serde_json::to_string_pretty(&typed),
+        Err(_) => serde_json::to_string_pretty(value),
+    };
+    pretty.unwrap_or_default()
+}
+
+/// A file's name in a folder: its title (a `/` in it made `-`) and
+/// extension, with ` (2)`, ` (3)`, ... after the title if `taken` already
+/// has it. Adds it to `taken`.
+pub fn file_name(title: &str, extension: &str, taken: &mut std::collections::HashSet<String>) -> String {
+    let title = match title.trim() {
+        "" => "Untitled".to_owned(),
+        title => title.replace('/', "-"),
+    };
+    let mut name = format!("{title}.{extension}");
+    let mut n = 1;
+    while taken.contains(&name.to_lowercase()) {
+        n += 1;
+        name = format!("{title} ({n}).{extension}");
+    }
+    taken.insert(name.to_lowercase());
+    name
+}
+
+/// A new id for something in a document: eight characters, a-z and 2-7
+/// (no 0/O or 1/l to mix up), random, so devices offline make them
+/// without asking anyone. One in a trillion or so per pair.
+pub fn new_id() -> String {
+    const LETTERS: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
+    let bytes = Uuid::new_v4().into_bytes();
+    bytes[..8].iter().map(|byte| LETTERS[usize::from(byte % 32)] as char).collect()
+}
+
+/// Gives every list item that has no id one (`new_id`): an assistant
+/// adding a card needn't make one up.
+pub fn fill_ids(shape: &Shape, value: &mut Value) {
+    let Value::Object(object) = value else { return };
+    for (key, field) in shape.fields {
+        match (field, object.get_mut(*key)) {
+            (Field::Object(inner), Some(value)) => fill_ids(inner, value),
+            (Field::List { id, item, .. }, Some(Value::Array(items))) => {
+                for value in items {
+                    if let Value::Object(object) = value
+                        && !object.get(*id).is_some_and(Value::is_string)
+                    {
+                        object.insert((*id).to_owned(), Value::String(new_id()));
+                    }
+                    fill_ids(item, value);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Takes in an edit sent as raw Loro (by an app, a browser) if it keeps
+/// the document sound: built the way the kind's shape says, and within
+/// its limits. Limits are judged against what the sender had, not the
+/// merged result: two edits each fine on their own can merge to a text
+/// that's too long, and both are kept (the app shows it over). So when
+/// the merged document is over, the edit is tried again on its sender's
+/// version (`check_limits`).
+///
+/// On an error the document has the edit in it: throw it away.
+pub fn accept(doc: &LoroDoc, kind: &dyn Kind, edit: &[u8]) -> Result<(), DocError> {
+    if edit.len() > MAX_EDIT {
+        return Err(err("that edit is too big"));
+    }
+    let shape = kind.shape();
+    let before = read(doc);
+    let status = doc.import(edit).map_err(|_| err("that isn't an edit of this document"))?;
+    if status.pending.is_some() {
+        return Err(err("that edit builds on edits the server hasn't got"));
+    }
+    check_shape(doc, shape)?;
+    if check_limits(shape, Some(&before), &read(doc)).is_ok() {
+        return Ok(());
+    }
+    let meta = LoroDoc::decode_import_blob_meta(edit, false).map_err(|_| err("that isn't an edit of this document"))?;
+    let theirs = doc.fork_at(&meta.start_frontiers)?;
+    let had = read(&theirs);
+    theirs.import(edit).map_err(|_| err("that isn't an edit of this document"))?;
+    check_limits(shape, Some(&had), &read(&theirs))
+}
+
+impl std::fmt::Debug for dyn Kind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}

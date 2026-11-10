@@ -16,13 +16,13 @@
 use chrono::{DateTime, Utc};
 use sqlx::{PgExecutor, PgPool, types::Uuid};
 
+use super::{Affects, boards::lock_board, trash::trash_ops};
 use models::{
     order::insert_before,
     page::{PageLimit, PageSummary},
     space::{PublicWiki, Space, SpaceKind, TrashedSpace, Visibility},
     user::PublicUser,
 };
-use super::{Affects, boards::lock_board, trash::trash_ops};
 
 /// Builds a `Space` from a row with its columns and `count`. Each `query!`
 /// has its own row type, hence a macro. Reads give `home_page_id` only
@@ -289,7 +289,7 @@ pub async fn set_visibility(db: &PgPool, board: Uuid, id: Uuid, to: &Visibility,
 }
 
 /// Something that sits in a space, to find which.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Holder {
     Space(Uuid),
     Page(Uuid),
@@ -303,6 +303,8 @@ pub enum Holder {
     Presentation(Uuid),
     /// A LaTeX document.
     LatexDoc(Uuid),
+    /// A space document (`db::space_docs`): a deck, a quiz, ...
+    SpaceDoc(Uuid),
 }
 
 /// How `viewer` sees the space holding a thing (`sight`).
@@ -355,7 +357,8 @@ pub async fn sight(db: &PgPool, board: Uuid, thing: Holder, viewer: Uuid) -> sql
 /// Whether `viewer`, who sees the page's space, sees the page: passes the
 /// limits on it and the pages it's in (the database's `page_visible`).
 pub async fn page_visible(db: &PgPool, page: Uuid, viewer: Uuid) -> sqlx::Result<bool> {
-    let visible = sqlx::query_scalar!(r#"SELECT page_visible($1, $2) AS "visible!""#, page, viewer).fetch_one(db).await?;
+    let visible =
+        sqlx::query_scalar!(r#"SELECT page_visible($1, $2) AS "visible!""#, page, viewer).fetch_one(db).await?;
     Ok(visible)
 }
 
@@ -386,6 +389,11 @@ async fn space_of(db: &PgPool, board: Uuid, thing: Holder) -> sqlx::Result<Optio
             )
             .fetch_optional(db)
             .await?
+        }
+        Holder::SpaceDoc(id) => {
+            sqlx::query_scalar!("SELECT space_id FROM space_docs WHERE board_id = $1 AND id = $2", board, id)
+                .fetch_optional(db)
+                .await?
         }
         Holder::Deck(id) => {
             sqlx::query_scalar!(

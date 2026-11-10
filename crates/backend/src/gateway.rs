@@ -48,18 +48,24 @@ async fn may_hear(state: &AppState, me: Uuid, topic: Topic) -> bool {
             _ => false,
         },
         // A LaTeX document you may read.
-        Topic::Latex(id) => match db::items::find(&state.db, models::item::ItemRef::new(models::item::ItemKind::Latex, id)).await {
-            Ok(Some(found)) => actor.within(found.target.board_id, Holder::LatexDoc(id), Need::Read).await.is_ok(),
-            _ => false,
-        },
+        Topic::Latex(id) => {
+            match db::items::find(&state.db, models::item::ItemRef::new(models::item::ItemKind::Latex, id)).await {
+                Ok(Some(found)) => actor.within(found.target.board_id, Holder::LatexDoc(id), Need::Read).await.is_ok(),
+                _ => false,
+            }
+        }
         // A work item you may read.
-        Topic::WorkItem(id) => match db::items::find(&state.db, models::item::ItemRef::new(models::item::ItemKind::WorkItem, id)).await {
-            Ok(Some(found)) => match found.target.number {
-                Some(number) => actor.within(found.target.board_id, Holder::WorkItem(number), Need::Read).await.is_ok(),
-                None => false,
-            },
-            _ => false,
-        },
+        Topic::WorkItem(id) => {
+            match db::items::find(&state.db, models::item::ItemRef::new(models::item::ItemKind::WorkItem, id)).await {
+                Ok(Some(found)) => match found.target.number {
+                    Some(number) => {
+                        actor.within(found.target.board_id, Holder::WorkItem(number), Need::Read).await.is_ok()
+                    }
+                    None => false,
+                },
+                _ => false,
+            }
+        }
         // A diagram you may see.
         Topic::Diagram(id) | Topic::DiagramCursors(id) => {
             match db::items::find(&state.db, models::item::ItemRef::new(models::item::ItemKind::Diagram, id)).await {
@@ -67,10 +73,17 @@ async fn may_hear(state: &AppState, me: Uuid, topic: Topic) -> bool {
                 _ => false,
             }
         }
-        // A page you may read.
-        Topic::Page(id) => match db::items::find(&state.db, models::item::ItemRef::new(models::item::ItemKind::Page, id)).await {
-            Ok(Some(found)) => actor.within(found.target.board_id, Holder::Page(id), Need::Read).await.is_ok(),
+        // A space document you may read.
+        Topic::SpaceDoc(id) => match db::space_docs::board_of(&state.db, id).await {
+            Ok(Some(board)) => actor.within(board, Holder::SpaceDoc(id), Need::Read).await.is_ok(),
             _ => false,
         },
+        // A page you may read.
+        Topic::Page(id) => {
+            match db::items::find(&state.db, models::item::ItemRef::new(models::item::ItemKind::Page, id)).await {
+                Ok(Some(found)) => actor.within(found.target.board_id, Holder::Page(id), Need::Read).await.is_ok(),
+                _ => false,
+            }
+        }
     }
 }

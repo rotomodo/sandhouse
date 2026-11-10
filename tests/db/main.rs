@@ -57,6 +57,7 @@ mod safety;
 mod sitemap;
 mod space_members;
 mod space_order;
+mod space_docs;
 mod spaces;
 mod stored_objects;
 mod study;

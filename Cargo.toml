@@ -72,6 +72,7 @@ tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
 axum-extra.workspace = true
+loro.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
@@ -132,6 +133,9 @@ uuid = { version = "1.26.1", features = ["serde", "v4", "js"] }
 # Editing a page together (models::collab): the Yjs CRDT, the same code in
 # the browser, the apps and the server.
 yrs = "0.26.0"
+# Space documents (`models::space_doc`): every kind of space content as a
+# CRDT document. See docs/plans/document-store.md.
+loro = "1.17"
 
 # Browser only: timers for polling (new messages, badges).
 gloo-timers = { version = "0.3.0", features = ["futures"] }

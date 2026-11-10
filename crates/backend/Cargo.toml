@@ -12,6 +12,7 @@ publish = false
 
 [dependencies]
 models = { package = "ant-models", path = "../models", features = ["server"] }
+loro.workspace = true
 
 anyhow.workspace = true
 argon2.workspace = true

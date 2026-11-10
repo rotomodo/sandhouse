@@ -28,6 +28,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::space_doc::{Field, Shape as DocShape};
 use super::{item::ItemRef, merge, slug::slug_enum, user::PublicUser};
 
 mod drawio;
@@ -44,6 +45,11 @@ pub const MAX_TITLE: usize = 120;
 pub const MAX_SHAPES: usize = 1000;
 pub const MAX_EDGES: usize = 2000;
 pub const MAX_TEXT: usize = 2000;
+
+/// A shape's words, as live text in a space document (`models::space_doc`).
+pub static SHAPE_FIELDS: DocShape = DocShape { fields: &[("text", Field::Text { max: MAX_TEXT })] };
+/// An arrow's label, as live text in a space document.
+pub static EDGE_FIELDS: DocShape = DocShape { fields: &[("label", Field::Text { max: MAX_TEXT })] };
 /// How long a link or a picture's address may be.
 pub const MAX_ADDRESS: usize = 2048;
 /// How many bends a straight arrow may be given.

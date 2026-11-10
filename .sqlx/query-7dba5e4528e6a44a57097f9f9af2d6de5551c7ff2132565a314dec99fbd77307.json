@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.kind, d.space_id, d.snapshot, d.folded, d.head,\n                  (d.trashed_at IS NULL AND s.trashed_at IS NULL) AS \"live!\"\n           FROM space_docs d JOIN spaces s ON s.id = d.space_id\n           WHERE d.board_id = $1 AND d.id = $2\n           FOR UPDATE OF d",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "snapshot",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 3,
+        "name": "folded",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "head",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "live!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "7dba5e4528e6a44a57097f9f9af2d6de5551c7ff2132565a314dec99fbd77307"
+}
