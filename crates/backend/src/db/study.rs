@@ -1,9 +1,8 @@
 //! Study spaces: what's kept beside their decks and saved quizzes, which
 //! are space documents (`models::study::DECK`, `QUIZ`) that apps write on
 //! the device (`db::sync`): each member's progress through the cards and
-//! their quiz scores; and copying cards into a deck, and the trash.
-//! Callers check the person is on the board and may do what they ask (see
-//! `actions::study`); decks and quizzes are found by board and id, so one
+//! their quiz scores. Callers check the person is on the board and may do
+//! what they ask; decks and quizzes are found by board and id, so one
 //! board's can't be reached through another's.
 //!
 //! A deck in the trash takes its quizzes along and can't be studied; a
@@ -20,15 +19,12 @@ use chrono::Utc;
 use serde_json::Value;
 use sqlx::{PgPool, types::Uuid};
 
-use super::{
-    Affects,
-    space_docs::{self, Changed},
-};
+use super::{Affects, space_docs};
 use models::{
     space_doc::Kind,
     study::{
         CardProgress, DECK, DeckFile, DeckRecords, DeckStanding, MemberProgress, QUIZ, QuizInput, QuizScore,
-        SpaceRecords, TOP_BOX, TrashedDeck, TrashedQuiz, due_after, next_box,
+        SpaceRecords, TOP_BOX, due_after, next_box,
     },
     user::PublicUser,
 };
@@ -44,23 +40,6 @@ fn deck_file(value: Value) -> Option<DeckFile> {
 pub async fn deck(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<DeckFile>> {
     let read = space_docs::read(db, board, id).await?;
     Ok(read.filter(|read| read.kind.name() == DECK.name()).and_then(|read| deck_file(read.value)))
-}
-
-/// Changes deck `id`'s document (`space_docs::change`), by `by`.
-pub async fn change_deck<T>(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    by: Uuid,
-    edit: impl FnOnce(&mut DeckFile) -> Result<T, String>,
-) -> sqlx::Result<Changed<T>> {
-    space_docs::change(db, board, id, &DECK, by, |value| {
-        let mut file: DeckFile = serde_json::from_value(value.clone()).map_err(|err| err.to_string())?;
-        let answer = edit(&mut file)?;
-        *value = serde_json::to_value(&file).map_err(|err| err.to_string())?;
-        Ok(answer)
-    })
-    .await
 }
 
 /// `viewer`'s standing on each deck in a study space but those in the
@@ -199,46 +178,6 @@ async fn members(db: &PgPool, board: Uuid, deck: Uuid) -> sqlx::Result<Vec<Membe
         .collect())
 }
 
-/// The decks in the board's trash, most recently trashed first; not those
-/// in a space in the trash (they're in it with their space), nor in a
-/// space `viewer` can't see.
-pub async fn trashed_decks(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedDeck>> {
-    let trashed = space_docs::trashed(db, board, &DECK, viewer).await?;
-    Ok(trashed
-        .into_iter()
-        .map(|deck| TrashedDeck {
-            id: deck.id,
-            space_id: deck.space,
-            title: deck.title,
-            cards: i64::from(deck.size),
-            trashed_at: deck.trashed_at,
-            trashed_by: deck.trashed_by,
-        })
-        .collect())
-}
-
-/// The quizzes in the board's trash, as `trashed_decks`; not those whose
-/// deck is in the trash: they're in it with it.
-pub async fn trashed_quizzes(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedQuiz>> {
-    let trashed = space_docs::trashed(db, board, &QUIZ, viewer).await?;
-    Ok(trashed
-        .into_iter()
-        .filter_map(|quiz| {
-            let (deck_id, deck_title) = quiz.parent?;
-            Some(TrashedQuiz {
-                id: quiz.id,
-                deck_id,
-                deck_title,
-                space_id: quiz.space,
-                title: quiz.title,
-                questions: i64::from(quiz.size),
-                trashed_at: quiz.trashed_at,
-                trashed_by: quiz.trashed_by,
-            })
-        })
-        .collect())
-}
-
 /// `user` got card `card` of `deck` right or not: it moves up a box or back
 /// to the first (`models::study::next_box`), and is due again after its new
 /// box's wait, or at once if missed. A miss counts as a lapse once the card
@@ -340,27 +279,6 @@ pub async fn quiz(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<(Uu
         return Ok(None);
     };
     Ok(serde_json::from_value::<QuizInput>(read.value).ok().map(|file| (deck, file)))
-}
-
-/// The id of a saved quiz of `deck` asking exactly `questions`, if it has
-/// one out of the trash: what copying a quiz there would make.
-pub async fn same_quiz(db: &PgPool, board: Uuid, deck: Uuid, questions: &QuizInput) -> sqlx::Result<Option<Uuid>> {
-    let ids = sqlx::query_scalar!(
-        "SELECT id FROM space_docs
-         WHERE board_id = $1 AND parent_id = $2 AND kind = 'quiz' AND trashed_at IS NULL AND size = $3
-         ORDER BY created_at, id",
-        board,
-        deck,
-        i32::try_from(questions.questions.len()).unwrap_or(i32::MAX),
-    )
-    .fetch_all(db)
-    .await?;
-    for id in ids {
-        if quiz(db, board, id).await?.is_some_and(|(_, quiz)| quiz.questions == questions.questions) {
-            return Ok(Some(id));
-        }
-    }
-    Ok(None)
 }
 
 /// Forgets `user`'s progress through the deck's cards, so every card is

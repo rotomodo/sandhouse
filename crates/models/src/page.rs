@@ -87,7 +87,7 @@ pub struct Page {
     pub updated_by: Option<PublicUser>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
-    /// When it went in the trash, if it's there (see `TrashedPage`).
+    /// When it went in the trash, if it's there.
     pub trashed_at: Option<DateTime<Utc>>,
 }
 
@@ -117,29 +117,6 @@ impl Page {
         let keep = Self::MAX_TITLE - MARK.chars().count();
         let title: String = display_title(title).chars().take(keep).collect();
         format!("{}{MARK}", title.trim_end())
-    }
-}
-
-/// A page in the trash, as the trash lists it: one moved there by hand, with
-/// the pages under it that went along counted. They come back together, or
-/// go for good together.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct TrashedPage {
-    pub id: Uuid,
-    pub space_id: Uuid,
-    pub title: String,
-    #[serde(default)]
-    pub emoji: Option<String>,
-    pub trashed_at: DateTime<Utc>,
-    /// `None` if they've since deleted their account.
-    pub trashed_by: Option<PublicUser>,
-    /// How many pages under it went in with it.
-    pub inside: i64,
-}
-
-impl TrashedPage {
-    pub fn display_title(&self) -> &str {
-        display_title(&self.title)
     }
 }
 
@@ -207,41 +184,34 @@ pub fn display_title(title: &str) -> &str {
     if title.is_empty() { "Untitled" } else { title }
 }
 
-/// One stretch of someone's editing, as the page's history lists it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Revision {
-    pub id: Uuid,
+/// A version of a page (`space_doc::VersionView`) as its history shows
+/// it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PageVersion {
     pub title: String,
-    /// `None` if they've since deleted their account.
-    pub edited_by: Option<PublicUser>,
-    pub created_at: DateTime<Utc>,
-    /// Its last save.
-    pub updated_at: DateTime<Utc>,
-}
-
-impl Revision {
-    pub fn display_title(&self) -> &str {
-        display_title(&self.title)
-    }
-}
-
-/// A page's history: newest first, the first being the page as it is now.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PageHistory {
-    pub page: Page,
-    pub revisions: Vec<Revision>,
-}
-
-/// One revision in full, with what it changed from the one before.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct RevisionView {
-    pub revision: Revision,
     pub body: String,
-    /// The title before, if this revision changed it.
+    /// The title before, if this version changed it.
     pub old_title: Option<String>,
-    /// The body, line by line, against the revision before (all added for
+    /// The body, line by line, against the version before (all added for
     /// the first).
     pub diff: Vec<DiffLine>,
+}
+
+impl PageVersion {
+    pub fn of(view: &crate::space_doc::VersionView) -> PageVersion {
+        let said = |value: &serde_json::Value| {
+            let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
+            (text("title"), text("body"))
+        };
+        let (title, body) = said(&view.value);
+        let (old_title, old_body) = view.before.as_ref().map(said).unzip();
+        PageVersion {
+            diff: line_diff(old_body.as_deref().unwrap_or(""), &body),
+            old_title: old_title.filter(|old| *old != title),
+            title,
+            body,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -139,10 +139,10 @@ async fn a_page_made_with_a_body_keeps_it_as_a_revision(pool: PgPool) {
     let page = db::pages::find(&pool, board, id).await.unwrap().unwrap();
     assert_eq!((page.title.as_str(), page.body.as_str()), ("Level ideas", "Ice world."));
 
-    let history = db::pages::history(&pool, board, id).await.unwrap().unwrap();
-    let latest = db::pages::revision(&pool, board, id, history[0].id).await.unwrap().unwrap();
+    let history = db::space_docs::versions(&pool, board, id).await.unwrap().unwrap();
+    let latest = crate::page_version(&pool, board, id, history[0].id).await.unwrap();
     assert_eq!(latest.body, "Ice world.");
-    assert_eq!(latest.revision.edited_by.map(|by| by.id), Some(maya.id));
+    assert_eq!(history[0].edited_by.as_ref().map(|by| by.id), Some(maya.id));
 }
 
 #[sqlx::test]
@@ -190,7 +190,7 @@ async fn cards_are_edited_alike_from_the_app_and_mcp(pool: PgPool) {
     assert_eq!(cards[1].front_diagram.as_ref(), Some(&drawing));
 
     // In the trash with its deck: still read, no longer changed.
-    actions::study::trash_deck(&app, board, deck).await.unwrap();
+    actions::space_docs::trash(&app, board, deck).await.unwrap();
     let cards = deck_file(&pool, board, deck).await.cards;
     assert_eq!(cards[0].back_diagram.as_ref(), Some(&drawing));
     let file = actions::space_docs::read(&mcp, board, deck).await.unwrap().value;

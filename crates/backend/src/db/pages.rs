@@ -17,21 +17,17 @@
 //! the order they were dragged into (`space_docs.position`,
 //! `space_docs::place`); a new one goes last, and a copy right after its
 //! original.
-//!
-//! Every stretch of someone's editing is a version of the document
-//! (`space_docs::versions`), which the page's history lists as revisions.
 
 use serde_json::Value;
 use sqlx::{Acquire, PgPool, Postgres, Transaction, types::Uuid};
 
 use super::{
     boards::lock_board,
-    space_docs::{self, Changed, Place},
+    space_docs::{self, Place},
 };
 use models::{
-    page::{PAGE, Page, PageFile, PageSummary, Revision, RevisionView, TemplateFill, TrashedPage, line_diff},
+    page::{PAGE, Page, PageFile, PageSummary, TemplateFill},
     space_doc::{self, Kind},
-    user::PublicUser,
     wiki::{self, WikiHit, link_targets, title_key},
 };
 
@@ -100,17 +96,6 @@ pub async fn find(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Pag
         updated_at: read.updated_at,
         trashed_at: read.trashed_at,
     }))
-}
-
-/// Whether `id` is a page on `board`.
-async fn is_page(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = 'page') AS "is!""#,
-        board,
-        id,
-    )
-    .fetch_one(db)
-    .await
 }
 
 /// The pages of one space, but those in the trash, in tree order. Callers
@@ -316,146 +301,6 @@ pub async fn create_from_template(
     let made = copy(&mut tx, board, space, parent, pages, by).await?;
     tx.commit().await?;
     Ok(made)
-}
-
-/// Moves a page, with the pages under it, under `parent` (or to the top of
-/// its space), just before `before` there, or last if that's `None` (or
-/// isn't there). False if there's no such page, it (or its space) is in
-/// the trash, or `parent` can't take it: not a page or folder in the same
-/// space, in the trash, or the page itself or one under it.
-pub async fn place(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    parent: Option<Uuid>,
-    before: Option<Uuid>,
-) -> sqlx::Result<bool> {
-    space_docs::place(db, board, id, &PAGE, parent, before).await
-}
-
-/// Moves the page, and every page under it, to the trash
-/// (`space_docs::trash`). False if there's no such page, or it's there
-/// already.
-pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<bool> {
-    space_docs::trash(db, board, id, &PAGE, by).await
-}
-
-/// What's in the board's trash, most recently trashed first: each page that
-/// went in on its own, not the pages that went in with it. Pages in a space
-/// that's in the trash come back with the space, so they aren't listed,
-/// nor are those in a space `viewer` can't see.
-pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedPage>> {
-    let rows = sqlx::query!(
-        r#"SELECT d.id, d.space_id, d.title, d.summary->>'emoji' AS emoji, d.trashed_at AS "trashed_at!",
-                  u.id AS "u_id?", u.username AS "u_username?", u.avatar_url AS u_avatar_url,
-                  (SELECT count(*) FROM space_docs c
-                   WHERE c.space_id = d.space_id AND c.kind = 'page' AND c.trashed_at = d.trashed_at AND c.id <> d.id)
-                  AS "inside!"
-           FROM space_docs d
-           JOIN spaces s ON s.id = d.space_id
-           LEFT JOIN space_docs up ON up.id = d.parent_id
-           LEFT JOIN users u ON u.id = d.trashed_by
-           WHERE d.board_id = $1 AND d.kind = 'page' AND d.trashed_at IS NOT NULL AND s.trashed_at IS NULL
-             AND (up.id IS NULL OR up.trashed_at IS DISTINCT FROM d.trashed_at)
-             AND space_visible(s.id, s.private_to, s.members_only, $2)
-           ORDER BY d.trashed_at DESC, d.id"#,
-        board,
-        viewer,
-    )
-    .fetch_all(db)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| TrashedPage {
-            id: row.id,
-            space_id: row.space_id,
-            title: row.title,
-            emoji: row.emoji,
-            trashed_at: row.trashed_at,
-            trashed_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
-            inside: row.inside,
-        })
-        .collect())
-}
-
-/// Takes the page out of the trash, with the pages that went in with it.
-/// If the page it was in is still in the trash, it comes back at the top
-/// instead (`space_docs::restore`). False if there's no such page in the
-/// trash.
-pub async fn restore(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    space_docs::restore(db, board, id, &PAGE).await
-}
-
-/// Deletes the page for good, with every page under it. Only from the
-/// trash: false if there's no such page there.
-pub async fn delete(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    space_docs::delete(db, board, id, &PAGE).await
-}
-
-/// A version of a page's document, as its history lists it.
-fn as_revision(version: space_docs::Version) -> Revision {
-    Revision {
-        id: version.id,
-        title: version.title,
-        edited_by: version.edited_by,
-        created_at: version.created_at,
-        updated_at: version.updated_at,
-    }
-}
-
-/// The page's history, newest first; the first is the page as it is now.
-/// `None` if there's no such page.
-pub async fn history(db: &PgPool, board: Uuid, page: Uuid) -> sqlx::Result<Option<Vec<Revision>>> {
-    if !is_page(db, board, page).await? {
-        return Ok(None);
-    }
-    let versions = space_docs::versions(db, board, page).await?;
-    Ok(versions.map(|versions| versions.into_iter().map(as_revision).collect()))
-}
-
-/// What a page said at one version: its title and body.
-fn said(value: &Value) -> (String, String) {
-    let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
-    (text("title"), text("body"))
-}
-
-/// One revision in full, with what it changed from the one before it.
-pub async fn revision(db: &PgPool, board: Uuid, page: Uuid, id: Uuid) -> sqlx::Result<Option<RevisionView>> {
-    if !is_page(db, board, page).await? {
-        return Ok(None);
-    }
-    let Some((version, value, before)) = space_docs::at_version(db, board, page, id).await? else {
-        return Ok(None);
-    };
-    let (title, body) = said(&value);
-    let (old_title, old_body) = before.as_ref().map(said).unzip();
-    Ok(Some(RevisionView {
-        revision: as_revision(version),
-        diff: line_diff(old_body.as_deref().unwrap_or(""), &body),
-        old_title: old_title.filter(|old| *old != title),
-        body,
-    }))
-}
-
-/// Puts the page's title and body back to what revision `id` said, as a
-/// new edit by `by` and a revision of its own, so nothing after it is
-/// lost. False if there's no such revision, or the page (or its space) is
-/// in the trash.
-pub async fn restore_revision(db: &PgPool, board: Uuid, page: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<bool> {
-    if !is_page(db, board, page).await? {
-        return Ok(false);
-    }
-    let Some((_, value, _)) = space_docs::at_version(db, board, page, id).await? else {
-        return Ok(false);
-    };
-    let (title, body) = said(&value);
-    let restored = space_docs::change_apart(db, board, page, &PAGE, by, |page| {
-        page["title"] = Value::String(title);
-        page["body"] = Value::String(body);
-        Ok(())
-    })
-    .await?;
-    Ok(restored == Changed::Done(()))
 }
 
 /// The pages in the same space as `page` that link to it (`[[its

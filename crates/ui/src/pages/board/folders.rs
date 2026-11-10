@@ -7,7 +7,7 @@
 //! too; moves are the server's. The one open is in the address
 //! (`?folder=`).
 
-use dioxus::{core::spawn_forever, prelude::*};
+use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{BoardCtx, dnd::is_ancestor, pages_space::tree_rows, use_board};
@@ -18,7 +18,6 @@ use crate::{
         icon::{self, Icon},
         open_menu,
     },
-    error_text,
 };
 use models::{
     board::Permission,
@@ -75,18 +74,11 @@ pub(super) fn new_folder(
 }
 
 /// Moves document `doc` into folder `to` (`None`: the top of its space),
-/// last there, then `on_moved`. Shown there at once; the server's copy
-/// follows either way, which puts it back if the move failed.
-fn move_doc(ctx: BoardCtx, doc: Uuid, to: Option<Uuid>, onerror: EventHandler<String>, on_moved: EventHandler<()>) {
-    let board = ctx.id();
-    ctx.docs.moved(board, doc, to, None);
-    spawn(async move {
-        if let Err(err) = api::space_docs::move_space_doc(board, doc, to, None).await {
-            onerror.call(format!("Couldn't move it: {}", error_text(&err)));
-        }
-        ctx.docs.refresh(board);
-        on_moved.call(());
-    });
+/// last there (here at once, and on the server with the next push), then
+/// `on_moved`.
+fn move_doc(ctx: BoardCtx, doc: Uuid, to: Option<Uuid>, on_moved: EventHandler<()>) {
+    ctx.docs.place(ctx.id(), doc, to, None);
+    on_moved.call(());
 }
 
 /// A folder's name as a box to type a new one in: Enter or clicking away
@@ -108,10 +100,7 @@ pub(super) fn FolderRename(folder: PageSummary, class: &'static str, on_done: Ev
                 }
                 on_done.call(());
                 let Some(title) = next else { return };
-                let board = ctx.id();
-                spawn_forever(async move {
-                    let _ = ctx.docs.fetch_and_change::<FolderFile, _>(board, id, |folder| folder.title = title).await;
-                });
+                let _ = ctx.docs.change::<FolderFile, _>(ctx.id(), id, |folder| folder.title = title);
             },
         }
     }
@@ -240,13 +229,7 @@ pub(super) fn FolderMenu(
         Route::PageView { page, .. } | Route::WikiReader { page, .. } => Some(page),
         _ => None,
     };
-    let on_trash = move |_| {
-        spawn(async move {
-            if let Err(err) = super::page_actions::trash(ctx, id, open).await {
-                onerror.call(format!("Couldn't move it to the trash: {err}"));
-            }
-        });
-    };
+    let on_trash = move |_| super::page_actions::trash(ctx, id, open);
     rsx! {
         Dropdown {
             id: menu_id(place, id),
@@ -263,7 +246,7 @@ pub(super) fn FolderMenu(
                 span { class: "dropdown-item-text", "Rename" }
             }
             if move_to {
-                MoveTo { space, doc: id, parent: folder.parent_id, onerror, on_moved: |_| {} }
+                MoveTo { space, doc: id, parent: folder.parent_id, on_moved: |_| {} }
             }
             if can_delete {
                 DropdownSeparator {}
@@ -280,13 +263,7 @@ pub(super) fn FolderMenu(
 /// folders, but where `doc` is now (`parent`) and, for a folder, itself
 /// and those in it. Nothing if there's nowhere else. Then `on_moved`.
 #[component]
-pub(super) fn MoveTo(
-    space: Uuid,
-    doc: Uuid,
-    parent: Option<Uuid>,
-    onerror: EventHandler<String>,
-    on_moved: EventHandler<()>,
-) -> Element {
+pub(super) fn MoveTo(space: Uuid, doc: Uuid, parent: Option<Uuid>, on_moved: EventHandler<()>) -> Element {
     let ctx = use_board();
     let all = folders_in(ctx, space);
     let mut places: Vec<(Option<Uuid>, String, usize)> = Vec::new();
@@ -305,7 +282,7 @@ pub(super) fn MoveTo(
         DropdownSeparator {}
         DropdownLabel { "Move to" }
         for (to, title, depth) in places {
-            DropdownAction { key: "{to:?}", onclick: move |_| move_doc(ctx, doc, to, onerror, on_moved),
+            DropdownAction { key: "{to:?}", onclick: move |_| move_doc(ctx, doc, to, on_moved),
                 span { class: "fd-move", style: "padding-left: {depth * 12}px;",
                     Icon { paths: if to.is_some() { icon::FOLDER } else { icon::GRID }, size: 16 }
                 }

@@ -24,7 +24,7 @@ use crate::{
         icon::{self, Icon},
         popover, use_mutation,
     },
-    device_docs::{DeviceDocs, KeepPulled, use_device_docs},
+    device_docs::{DeviceDocs, use_device_docs},
     keyed,
 };
 use models::{
@@ -353,14 +353,13 @@ pub(super) fn QuizRow(
     };
     let about = rsx! {
         if renaming() {
-            // Its document, to rename, comes meanwhile.
-            KeepPulled { board, doc: id }
             TitleField { title: title.clone(), label: "Quiz title", max: MAX_QUIZ_TITLE, class: "dg-title-input st-rename", on_done: rename }
         } else {
             span { class: "st-quiz-title", "{title}" }
         }
         span { class: "st-hint",
             "{plural(quiz.questions, \"question\")}"
+            if let Some(by) = quiz.created_by.and_then(|user| ctx.member_name(user)) { " · by {by}" }
             " · changed {when_edited(&ago(quiz.updated_at))}"
             if quiz.taken > 0 { " · taken {plural(quiz.taken, \"time\")}" }
         }

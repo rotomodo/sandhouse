@@ -160,7 +160,7 @@ async fn a_page_copied_as_a_file_takes_its_pages_along(pool: PgPool) {
     actions::space_docs::create(&owner, board, space, Some(a), &PAGE, page("Under A")).await.unwrap();
     actions::space_docs::create(&owner, board, space, None, &PAGE, page("B")).await.unwrap();
 
-    let copy = actions::space_docs::duplicate(&owner, board, a).await.unwrap();
+    let copy = actions::space_docs::duplicate(&owner, board, a, None).await.unwrap();
     let listed = db::space_docs::listed(&pool, board, &[space]).await.unwrap();
     let top: Vec<&str> = listed.iter().filter(|doc| doc.parent.is_none()).map(|doc| doc.title.as_str()).collect();
     assert_eq!(top[..2], ["A", "A (copy)"], "{top:?}");
@@ -211,7 +211,7 @@ async fn a_latex_documents_copy_has_its_own_uploads(pool: PgPool) {
     let owner = Actor::app(&state, &signed_in(maya));
     let doc = crate::latex_doc(&owner, board, space, "Paper").await.unwrap().id;
     actions::latex::write_file(&owner, board, doc, "figures/plot.png", vec![1, 2, 3]).await.unwrap();
-    let copy = actions::space_docs::duplicate(&owner, board, doc).await.unwrap();
+    let copy = actions::space_docs::duplicate(&owner, board, doc, None).await.unwrap();
     let (theirs, ours) =
         (db::latex::uploads(&pool, doc).await.unwrap(), db::latex::uploads(&pool, copy).await.unwrap());
     assert_eq!((ours.len(), ours[0].path.as_str(), ours[0].size), (1, "figures/plot.png", 3));
@@ -304,7 +304,7 @@ async fn a_work_items_body_isnt_a_file_of_its_own(pool: PgPool) {
     bad_request(actions::space_docs::write(&owner, board, doc, None, body.clone()).await);
     bad_request(actions::space_docs::create(&owner, board, space, None, &WORK_ITEM, body).await);
     bad_request(actions::space_docs::restore_version(&owner, board, doc, version).await);
-    bad_request(actions::space_docs::duplicate(&owner, board, doc).await);
+    bad_request(actions::space_docs::duplicate(&owner, board, doc, None).await);
     bad_request(actions::space_docs::place(&owner, board, doc, None, None).await);
     bad_request(actions::space_docs::trash(&owner, board, doc).await);
     actions::work_items::trash(&owner, board, item.number).await.unwrap();

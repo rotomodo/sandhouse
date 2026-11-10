@@ -1,15 +1,17 @@
 //! `backend::actions::sync`: a board's documents for an app keeping them on
-//! the device, and its edits back, documents made there too.
+//! the device, and its changes back: edits, documents made there, moves
+//! and the trash.
 
 use backend::actions::{self, Actor};
 use loro::{ExportMode, LoroDoc};
 use models::{
     board::{Role, RoleRef},
     collab::Bytes,
+    folder::FOLDER,
     space::SpaceKind,
     space_doc::{self, Kind},
     study::DECK,
-    sync::{Known, NewDoc, PushDoc, Pushed},
+    sync::{DocPlace, Known, NewDoc, PushDoc, Pushed},
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
@@ -59,7 +61,7 @@ async fn a_document_made_on_a_device_is_taken_with_its_id_and_edits(pool: PgPool
     let id = Uuid::new_v4();
     let doc = deck_on_device("Verbs", &["a", "b"]);
     let new = Some(NewDoc { space: study, parent: None, kind: "deck".into() });
-    let push = PushDoc { id, new: new.clone(), edit: all(&doc) };
+    let push = PushDoc { id, new: new.clone(), edit: all(&doc), place: None, trash: None };
     assert_eq!(
         actions::sync::push(&app, board, std::slice::from_ref(&push)).await.unwrap(),
         [Pushed::Kept { head: 0 }]
@@ -73,22 +75,21 @@ async fn a_document_made_on_a_device_is_taken_with_its_id_and_edits(pool: PgPool
     let sent = doc.oplog_vv();
     write(&doc, "Verbs", &["a", "b", "c"]);
     let edit = Bytes(doc.export(ExportMode::updates(&sent)).unwrap());
-    let kept = actions::sync::push(&app, board, &[PushDoc { id, new, edit }]).await.unwrap();
+    let kept = actions::sync::push(&app, board, &[PushDoc { id, new, edit, place: None, trash: None }]).await.unwrap();
     assert!(matches!(kept[..], [Pushed::Kept { head } ] if head > 0), "{kept:?}");
     let value = actions::space_docs::read(&app, board, id).await.unwrap().value;
     assert_eq!(value, space_doc::read(&doc));
 
     // A pull lists it, and has its contents for an app that has none.
-    let pulled = actions::sync::pull(&app, board, &[], true, &[]).await.unwrap();
+    let pulled = actions::sync::pull(&app, board, &[], &[]).await.unwrap();
     let meta = pulled.docs.iter().find(|meta| meta.id == id).expect("listed");
     assert_eq!((meta.title.as_str(), meta.kind.as_str(), meta.size), ("Verbs", "deck", 3));
+    // Who made it, and changed it last.
+    assert_eq!((meta.created_by, meta.updated_by), (Some(app.user), Some(app.user)));
     assert!(pulled.states.iter().any(|(state, _)| *state == id));
     // Not for one that's caught up.
-    let caught_up = actions::sync::pull(&app, board, &[Known { id, head: meta.head }], true, &[]).await.unwrap();
+    let caught_up = actions::sync::pull(&app, board, &[Known { id, head: meta.head }], &[]).await.unwrap();
     assert!(!caught_up.states.iter().any(|(state, _)| *state == id));
-    // Nor, without `all`, for one not asked for.
-    let open_only = actions::sync::pull(&app, board, &[], false, &[]).await.unwrap();
-    assert!(open_only.states.is_empty());
 }
 
 #[sqlx::test]
@@ -125,15 +126,26 @@ async fn pushes_are_checked_one_document_at_a_time(pool: PgPool) {
         id: Uuid::new_v4(),
         new: Some(NewDoc { space: study, parent: None, kind: "deck".into() }),
         edit: all(&deck_on_device("Nouns", &[])),
+        place: None,
+        trash: None,
     };
     let viewer = Actor::app(&state, &signed_in(vic));
-    let pushed =
-        actions::sync::push(&viewer, board, &[PushDoc { id: deck, new: None, edit: removes.clone() }]).await.unwrap();
+    let pushed = actions::sync::push(
+        &viewer,
+        board,
+        &[PushDoc { id: deck, new: None, edit: removes.clone(), place: None, trash: None }],
+    )
+    .await
+    .unwrap();
     assert!(matches!(pushed[..], [Pushed::Refused(_)]), "{pushed:?}");
     let collaborator = Actor::app(&state, &signed_in(cole));
-    let pushed = actions::sync::push(&collaborator, board, &[PushDoc { id: deck, new: None, edit: removes }, new])
-        .await
-        .unwrap();
+    let pushed = actions::sync::push(
+        &collaborator,
+        board,
+        &[PushDoc { id: deck, new: None, edit: removes, place: None, trash: None }, new],
+    )
+    .await
+    .unwrap();
     assert!(matches!(pushed[..], [Pushed::Refused(_), Pushed::Kept { .. }]), "{pushed:?}");
 
     // Something that isn't a deck isn't taken as one; nor one in a space
@@ -142,12 +154,120 @@ async fn pushes_are_checked_one_document_at_a_time(pool: PgPool) {
         id: Uuid::new_v4(),
         new: Some(NewDoc { space: study, parent: None, kind: "deck".into() }),
         edit: Bytes(vec![1, 2, 3]),
+        place: None,
+        trash: None,
     };
     let nowhere = PushDoc {
         id: Uuid::new_v4(),
         new: Some(NewDoc { space: Uuid::new_v4(), parent: None, kind: "deck".into() }),
         edit: all(&deck_on_device("Lost", &[])),
+        place: None,
+        trash: None,
     };
     let pushed = actions::sync::push(&owner, board, &[junk, nowhere]).await.unwrap();
     assert!(matches!(pushed[..], [Pushed::Refused(_), Pushed::Gone]), "{pushed:?}");
+}
+
+/// Pushes `doc`'s change as `actor`'s app does: its `edit` (maybe none), a
+/// move and the trash.
+async fn push_one(
+    actor: &Actor<'_>,
+    board: Uuid,
+    id: Uuid,
+    edit: Bytes,
+    place: Option<DocPlace>,
+    trash: Option<bool>,
+) -> Pushed {
+    actions::sync::push(actor, board, &[PushDoc { id, new: None, edit, place, trash }]).await.unwrap().remove(0)
+}
+
+/// What a copy of the server's deck `id` adds when a card's put on it.
+async fn card_added(actor: &Actor<'_>, board: Uuid, id: Uuid, front: &str) -> Bytes {
+    let on_server = crate::pull_doc(actor, board, id, None).await.unwrap();
+    let copy = space_doc::load(&space_doc::whole(&on_server).unwrap()).unwrap();
+    copy.set_peer_id(11).unwrap();
+    let before = copy.oplog_vv();
+    let mut fronts: Vec<String> = space_doc::read(&copy)["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|card| card["front"].as_str().unwrap().to_owned())
+        .collect();
+    fronts.push(front.to_owned());
+    write(&copy, "Verbs", &fronts.iter().map(String::as_str).collect::<Vec<_>>());
+    Bytes(copy.export(ExportMode::updates(&before)).unwrap())
+}
+
+#[sqlx::test]
+async fn moves_and_the_trash_go_with_a_push(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let vic = user(&pool, "vic").await;
+    let cole = user(&pool, "cole").await;
+    let board = board_with(&pool, maya.id, &[vic.id, cole.id]).await;
+    assert!(backend::db::boards::set_role(&pool, board, vic.id, RoleRef::Builtin(Role::Viewer)).await.unwrap());
+    assert!(backend::db::boards::set_role(&pool, board, cole.id, RoleRef::Builtin(Role::Collaborator)).await.unwrap());
+    let study = space_of(&pool, board, SpaceKind::Study).await;
+    let owner = Actor::app(&state, &signed_in(maya.clone()));
+    let collaborator = Actor::app(&state, &signed_in(cole));
+    let viewer = Actor::app(&state, &signed_in(vic));
+    let shelf =
+        actions::space_docs::create(&owner, board, study, None, &FOLDER, json!({ "title": "Shelf" })).await.unwrap();
+    let deck = actions::space_docs::create(
+        &owner,
+        board,
+        study,
+        None,
+        &DECK,
+        json!({ "title": "Verbs", "cards": [{ "front": "a", "back": "b" }] }),
+    )
+    .await
+    .unwrap();
+    let read = async |id| backend::db::space_docs::read(&pool, board, id).await.unwrap().unwrap();
+    let fronts = async |id| read(id).await.value["cards"].as_array().unwrap().len();
+    let into = |parent| Some(DocPlace { parent: Some(parent), before: None });
+
+    // A move with an edit beside it: both land.
+    let edit = card_added(&collaborator, board, deck, "b").await;
+    let pushed = push_one(&collaborator, board, deck, edit, into(shelf), None).await;
+    assert!(matches!(pushed, Pushed::Kept { .. }), "{pushed:?}");
+    assert_eq!((read(deck).await.parent, fronts(deck).await), (Some(shelf), 2));
+
+    // Into itself, or by a viewer: not moved, but the edit stays.
+    let edit = card_added(&collaborator, board, deck, "c").await;
+    let pushed = push_one(&collaborator, board, deck, edit, into(deck), None).await;
+    assert!(matches!(pushed, Pushed::Unmoved { head, .. } if head > 0), "{pushed:?}");
+    assert_eq!((read(deck).await.parent, fronts(deck).await), (Some(shelf), 3));
+    let pushed =
+        push_one(&viewer, board, deck, Bytes::default(), Some(DocPlace { parent: None, before: None }), None).await;
+    assert!(matches!(pushed, Pushed::Unmoved { .. }), "{pushed:?}");
+    assert_eq!(read(deck).await.parent, Some(shelf));
+
+    // The trash takes an editor or up; twice is no harm.
+    let pushed = push_one(&collaborator, board, shelf, Bytes::default(), None, Some(true)).await;
+    assert!(matches!(pushed, Pushed::Unmoved { .. }), "{pushed:?}");
+    assert!(read(shelf).await.trashed_at.is_none());
+    for _ in 0..2 {
+        let pushed = push_one(&owner, board, shelf, Bytes::default(), None, Some(true)).await;
+        assert!(matches!(pushed, Pushed::Kept { .. }), "{pushed:?}");
+    }
+    let metas = backend::db::sync::metas(&pool, board, &[study]).await.unwrap();
+    let trashed: Vec<_> = metas.iter().map(|meta| (meta.id, meta.trashed_at.is_some(), meta.trashed_by)).collect();
+    assert!(trashed.contains(&(shelf, true, Some(maya.id))));
+    assert!(trashed.contains(&(deck, true, Some(maya.id))), "with what's in it");
+
+    // An edit to what's in the trash is gone; with a restore first, it's
+    // taken.
+    let edit = card_added(&owner, board, deck, "d").await;
+    let pushed = push_one(&owner, board, deck, edit.clone(), None, None).await;
+    assert!(matches!(pushed, Pushed::Gone), "{pushed:?}");
+    let pushed = push_one(&owner, board, shelf, Bytes::default(), None, Some(false)).await;
+    assert!(matches!(pushed, Pushed::Kept { .. }), "{pushed:?}");
+    assert!(read(deck).await.trashed_at.is_none(), "back with its folder");
+    let pushed = push_one(&owner, board, deck, Bytes::default(), None, Some(true)).await;
+    assert!(matches!(pushed, Pushed::Kept { .. }), "{pushed:?}");
+    let pushed = push_one(&owner, board, deck, edit, None, Some(false)).await;
+    assert!(matches!(pushed, Pushed::Kept { .. }), "{pushed:?}");
+    assert!(read(deck).await.live);
+    assert_eq!(fronts(deck).await, 4);
 }

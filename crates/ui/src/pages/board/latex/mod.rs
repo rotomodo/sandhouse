@@ -28,7 +28,6 @@ use crate::{
         icon::{self, Icon},
         open_menu, use_mutation,
     },
-    error_text,
 };
 use models::{
     board::Permission,
@@ -161,6 +160,7 @@ fn DocRow(doc: DocMeta, built: Option<CompileStatus>, can_edit: bool, can_delete
     let mut renaming = use_signal(|| false);
     let title = doc.title.clone();
     let edited = when_edited(&ago(doc.updated_at));
+    let by = doc.updated_by.and_then(|user| ctx.member_name(user));
     let files = if doc.size == 1 { "1 file".to_owned() } else { format!("{} files", doc.size) };
     let (state, state_class) = match built {
         Some(CompileStatus::Success) => ("Compiled", "lx-pill lx-pill-ok"),
@@ -176,17 +176,13 @@ fn DocRow(doc: DocMeta, built: Option<CompileStatus>, can_edit: bool, can_delete
             errors.fail(format!("Couldn't rename it: {err}"));
         }
     };
-    let on_trash = move |_| {
-        spawn(async move {
-            match api::latex::trash_latex_doc(board, id).await {
-                Ok(()) => docs.refresh(board),
-                Err(err) => errors.fail(format!("Couldn't move it to the trash: {}", error_text(&err))),
-            }
-        });
-    };
+    let on_trash = move |_| docs.trash(board, id, true);
 
     let meta = rsx! {
-        span { class: "lx-doc-meta", "{files} · Edited {edited}" }
+        span { class: "lx-doc-meta",
+            "{files} · Edited {edited}"
+            if let Some(by) = by { " by {by}" }
+        }
         span { class: state_class, "{state}" }
     };
     rsx! {
@@ -223,10 +219,7 @@ fn DocRow(doc: DocMeta, built: Option<CompileStatus>, can_edit: bool, can_delete
                                 Icon { paths: icon::PENCIL, size: 16 }
                                 span { class: "dropdown-item-text", "Rename" }
                             }
-                            MoveTo { space: doc.space, doc: id, parent: doc.parent,
-                                onerror: move |err| errors.fail(err),
-                                on_moved: |_| {},
-                            }
+                            MoveTo { space: doc.space, doc: id, parent: doc.parent, on_moved: |_| {} }
                             if can_delete {
                                 DropdownSeparator {}
                                 DropdownAction { danger: true, onclick: on_trash,

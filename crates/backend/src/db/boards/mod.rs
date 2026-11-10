@@ -300,10 +300,17 @@ pub async fn unlink_post(db: &PgPool, board: Uuid, post: Uuid) -> sqlx::Result<b
 /// renumbering.
 pub(crate) async fn lock_board(db: &PgPool, board: Uuid) -> sqlx::Result<Transaction<'static, Postgres>> {
     let mut tx = db.begin().await?;
-    sqlx::query!("SELECT id FROM boards WHERE id = $1 FOR NO KEY UPDATE", board)
-        .fetch_optional(&mut *tx)
-        .await?;
+    hold_board(&mut tx, board).await?;
     Ok(tx)
+}
+
+/// `lock_board`, in a transaction already started (before it locks
+/// anything else, so it takes its turn as `lock_board` does).
+pub(crate) async fn hold_board(tx: &mut Transaction<'_, Postgres>, board: Uuid) -> sqlx::Result<()> {
+    sqlx::query!("SELECT id FROM boards WHERE id = $1 FOR NO KEY UPDATE", board)
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 /// Deletes the board, with everything in it, if `owner` owns it. Posts

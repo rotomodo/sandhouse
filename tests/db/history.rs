@@ -10,7 +10,7 @@ use backend::{
     db::{self, latex::Contents, space_docs::Changed, stored_objects},
     history::{self, HistoryError, format::Rows, scope},
 };
-use models::{history::SnapshotKind, space::SpaceKind, study::CardInput};
+use models::{history::SnapshotKind, page::PAGE, space::SpaceKind, study::CardInput};
 use models::{
     space_doc::{self, Kind},
     study::DECK,
@@ -390,13 +390,13 @@ async fn restoring_brings_back_pages_in_their_place_and_a_wikis_home(pool: PgPoo
     let home = page(&pool, board, wiki, None, "Home", maya.id).await;
     let rules = page(&pool, board, wiki, None, "Rules", maya.id).await;
     let setup = page(&pool, board, wiki, Some(rules), "Setup", maya.id).await;
-    assert!(db::pages::place(&pool, board, rules, None, Some(home)).await.unwrap());
+    assert!(db::space_docs::place(&pool, board, rules, &PAGE, None, Some(home)).await.unwrap());
     assert!(db::spaces::set_home(&pool, board, wiki, Some(home)).await.unwrap());
     let snapshot = take(&pool, board, SnapshotKind::Daily).await.unwrap();
     let then = now(&pool, board).await;
 
-    assert!(db::pages::trash(&pool, board, home, maya.id).await.unwrap());
-    assert!(db::pages::delete(&pool, board, home).await.unwrap());
+    assert!(db::space_docs::trash(&pool, board, home, &PAGE, maya.id).await.unwrap());
+    assert!(db::space_docs::delete(&pool, board, home, &PAGE).await.unwrap());
     assert!(crate::save_page(&pool, board, setup, maya.id, "Setup", "wrecked").await.unwrap());
 
     history::restore(&state.files, &pool, board, snapshot, maya.id).await.unwrap();

@@ -3,12 +3,13 @@
 //! who may change that).
 
 use backend::db::{
-    boards, inbox, pages, spaces,
+    boards, inbox, pages, space_docs, spaces,
     spaces::{Holder, Sight},
     users, work_items,
 };
 use models::{
     board::{Role, RoleRef},
+    page::PAGE,
     space::SpaceKind,
     work_item::{WorkItemInput, WorkItemState},
 };
@@ -131,7 +132,7 @@ async fn a_trashed_space_takes_what_is_in_it_along(pool: PgPool) {
     let todo = spaces::create(&pool, board, SpaceKind::Todo, "Todo", None, maya.id, false).await.unwrap();
     let design = pages::create(&pool, board, notes.id, None, maya.id, "Design", "").await.unwrap().unwrap();
     let old = pages::create(&pool, board, notes.id, None, maya.id, "Old", "").await.unwrap().unwrap();
-    assert!(pages::trash(&pool, board, old, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, old, &PAGE, maya.id).await.unwrap());
     let input = WorkItemInput::new("Title screen".into(), WorkItemState::Todo);
     let number = work_items::create(&pool, board, todo.id, maya.id, &input).await.unwrap().unwrap();
 
@@ -143,7 +144,7 @@ async fn a_trashed_space_takes_what_is_in_it_along(pool: PgPool) {
     // Its pages and items leave the side panel and the trash's own lists,
     // and can't be changed or added to.
     assert!(crate::page_list(&pool, board, ANYONE).await.unwrap().is_empty());
-    assert!(pages::trashed(&pool, board, ANYONE).await.unwrap().is_empty());
+    assert!(crate::trashed(&pool, board, &PAGE, ANYONE).await.is_empty());
     assert!(work_items::trashed(&pool, board, ANYONE).await.unwrap().is_empty());
     assert!(pages::create(&pool, board, notes.id, None, maya.id, "Late", "").await.unwrap().is_none());
     assert!(work_items::create(&pool, board, todo.id, maya.id, &input).await.unwrap().is_none());
@@ -157,10 +158,7 @@ async fn a_trashed_space_takes_what_is_in_it_along(pool: PgPool) {
         crate::page_list(&pool, board, ANYONE).await.unwrap().iter().map(|page| page.id).collect::<Vec<_>>(),
         [design]
     );
-    assert_eq!(
-        pages::trashed(&pool, board, ANYONE).await.unwrap().iter().map(|page| page.id).collect::<Vec<_>>(),
-        [old]
-    );
+    assert_eq!(crate::trashed(&pool, board, &PAGE, ANYONE).await.iter().map(|page| page.id).collect::<Vec<_>>(), [old]);
 
     // Deleted for good, with its contents.
     assert!(spaces::delete(&pool, board, todo.id).await.unwrap());
@@ -176,7 +174,7 @@ async fn only_public_wikis_can_be_read_by_anyone(pool: PgPool) {
     let notes = spaces::create(&pool, board, SpaceKind::Pages, "Notes", None, maya.id, false).await.unwrap();
     let home = pages::create(&pool, board, wiki.id, None, maya.id, "How to play", "").await.unwrap().unwrap();
     let gone = pages::create(&pool, board, wiki.id, None, maya.id, "Scrapped", "").await.unwrap().unwrap();
-    assert!(pages::trash(&pool, board, gone, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, gone, &PAGE, maya.id).await.unwrap());
 
     // Private till made public; only wikis can be.
     assert!(spaces::public_wiki(&pool, wiki.id).await.unwrap().is_none());

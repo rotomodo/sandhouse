@@ -189,7 +189,6 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
     use_context_provider(|| templates);
     // Bumped by Enter in the title, to go on to the body.
     let mut to_body = use_signal(|| 0u64);
-    let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let emoji = file.emoji.clone();
 
@@ -227,18 +226,7 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
 
     // Into the trash, with the pages under it; then on to the page it was
     // in. Nothing to confirm: it can be put back from there.
-    let mut to_trash = move |()| {
-        if busy() {
-            return;
-        }
-        busy.set(true);
-        spawn(async move {
-            if let Err(err) = trash(ctx, page_id, Some(page_id)).await {
-                error.set(Some(format!("Couldn't move this page to the trash: {err}")));
-            }
-            busy.set(false);
-        });
-    };
+    let to_trash = move |()| trash(ctx, page_id, Some(page_id));
 
     // Ctrl/Cmd+S anywhere on the page writes the title now (the body's
     // written as it's typed), and keeps the browser's Save dialog away.
@@ -253,7 +241,10 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
     let shown_title =
         if current_title.trim().is_empty() { "Untitled".to_owned() } else { current_title.trim().to_owned() };
     let board_name = ctx.board.read().name.clone();
-    let byline = format!("Edited {}", when_edited(&ago(meta.updated_at)));
+    let byline = match meta.updated_by.and_then(|user| ctx.member_name(user)) {
+        Some(by) => format!("Edited {} by {by}", when_edited(&ago(meta.updated_at))),
+        None => format!("Edited {}", when_edited(&ago(meta.updated_at))),
+    };
     let problem = title_error().or_else(|| text.error.read().clone());
     let status = docs.status(board, page_id);
     let failed = problem.is_some() || status == crate::device_docs::SaveStatus::NotSent;
@@ -324,7 +315,6 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
                         r#type: "button",
                         title: "Move to trash",
                         "aria-label": "Move to trash",
-                        disabled: busy(),
                         onclick: move |_| to_trash(()),
                         Icon { paths: icon::TRASH, size: 16 }
                     }
@@ -345,8 +335,8 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
                         Icon { paths: icon::HISTORY, size: 16 }
                         "History"
                     }
-                    if can_delete && !busy() {
-                        DropdownAction { danger: true, onclick: to_trash,
+                    if can_delete {
+                        DropdownAction { danger: true, onclick: move |_| to_trash(()),
                             Icon { paths: icon::TRASH, size: 16 }
                             "Move to trash"
                         }

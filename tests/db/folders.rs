@@ -108,9 +108,9 @@ async fn folders_hold_files_and_folders_but_never_themselves(pool: PgPool) {
     assert_eq!(parent(&pool, board, deck).await, Some(shelf));
     let quiz = app::create_quiz(&owner, board, deck, quiz()).await.unwrap();
     bad_request(actions::space_docs::place(&owner, board, quiz, Some(shelf), None).await);
-    let copy = actions::space_docs::duplicate(&owner, board, deck).await.unwrap();
+    let copy = actions::space_docs::duplicate(&owner, board, deck, None).await.unwrap();
     assert_eq!(parent(&pool, board, copy).await, Some(shelf), "a copy stays in its folder");
-    bad_request(actions::space_docs::duplicate(&owner, board, shelf).await);
+    bad_request(actions::space_docs::duplicate(&owner, board, shelf, None).await);
     // Not into another space's folder, nor a deck into a page space's.
     bad_request(actions::space_docs::place(&owner, board, deck, Some(plans), None).await);
     let made =
@@ -147,10 +147,9 @@ async fn a_folder_goes_to_the_trash_and_back_with_whats_in_it(pool: PgPool) {
     assert!(db::study::space_records(&pool, board, study, maya.id).await.unwrap().decks.is_empty());
     assert!(db::space_docs::listed(&pool, board, &[study]).await.unwrap().is_empty());
     // Only the folder is listed in the trash: the rest went in with it.
-    let folders = db::space_docs::trashed_folders(&pool, board, maya.id).await.unwrap();
-    assert_eq!(folders.iter().map(|folder| folder.id).collect::<Vec<_>>(), [shelf]);
-    assert!(db::study::trashed_decks(&pool, board, maya.id).await.unwrap().is_empty());
-    assert!(db::pages::trashed(&pool, board, maya.id).await.unwrap().is_empty());
+    let trash = db::space_docs::trashed(&pool, board, maya.id).await.unwrap();
+    assert_eq!(trash.iter().map(|doc| doc.id).collect::<Vec<_>>(), [shelf]);
+    assert!(trash[0].inside > 0, "says what went in with it");
 
     actions::space_docs::restore(&owner, board, shelf).await.unwrap();
     for doc in [shelf, inner, note, deck, quiz] {

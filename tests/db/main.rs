@@ -82,10 +82,10 @@ use backend::{
 use models::{
     collab::Bytes,
     latex::{LATEX, LatexDoc, LatexProject},
-    page::{PAGE, PageSummary},
+    page::{PAGE, PageSummary, PageVersion},
     post::{PostInput, PostKind},
     space::SpaceKind,
-    space_doc::DocState,
+    space_doc::{DocState, VersionView},
     sync::{Known, PushDoc, Pushed},
     user::User,
 };
@@ -120,6 +120,18 @@ pub const ANYONE: Uuid = Uuid::nil();
 
 /// The board's first space of `kind`, made (by the board's owner, titled
 /// after the kind) if it has none yet.
+/// The documents of `kind` in the board's trash, as `viewer` sees it
+/// (`db::space_docs::trashed`).
+pub async fn trashed(
+    db: &PgPool,
+    board: Uuid,
+    kind: &dyn models::space_doc::Kind,
+    viewer: Uuid,
+) -> Vec<db::space_docs::Trashed> {
+    let trashed = db::space_docs::trashed(db, board, viewer).await.unwrap();
+    trashed.into_iter().filter(|doc| doc.kind.name() == kind.name()).collect()
+}
+
 pub async fn space_of(db: &PgPool, board: Uuid, kind: SpaceKind) -> Uuid {
     let spaces = db::spaces::list(db, board, ANYONE).await.unwrap();
     if let Some(space) = spaces.iter().find(|space| space.kind == kind) {
@@ -252,22 +264,39 @@ pub async fn retitle(actor: &Actor<'_>, board: Uuid, id: Uuid, title: &str) -> A
 /// Takes `edit` (raw Loro) into document `id` by `by`, as an app's push
 /// does (`db::sync::push`).
 pub async fn push_edit(db: &PgPool, board: Uuid, id: Uuid, edit: &[u8], by: Uuid) -> sqlx::Result<Pushed> {
-    let incoming = Incoming { id, new: None, edit, may_remove: true };
+    let incoming = Incoming { id, new: None, edit, may_remove: true, place: None, trash: None };
     Ok(db::sync::push(db, board, &[incoming], by).await?.remove(0))
 }
 
 /// Pushes `edit` to document `id` as `actor`'s app does
 /// (`actions::sync::push`).
 pub async fn push_doc(actor: &Actor<'_>, board: Uuid, id: Uuid, edit: &[u8]) -> ActionResult<Pushed> {
-    let push = PushDoc { id, new: None, edit: Bytes(edit.to_vec()) };
+    let push = PushDoc { id, new: None, edit: Bytes(edit.to_vec()), place: None, trash: None };
     Ok(backend::actions::sync::push(actor, board, &[push]).await?.remove(0))
+}
+
+/// Version `version` of page `page`'s history as the history page shows
+/// it; `None` if it isn't one of that page's (on `board`).
+pub async fn page_version(db: &PgPool, board: Uuid, page: Uuid, version: Uuid) -> Option<PageVersion> {
+    let (version, value, before) = db::space_docs::at_version(db, board, page, version).await.unwrap()?;
+    Some(PageVersion::of(&VersionView { version, value, before }))
+}
+
+/// Puts document `doc` back to `version` of its history, by `by`, as
+/// `actions::space_docs::restore_version` does: whether it was.
+pub async fn restore_version(db: &PgPool, board: Uuid, doc: Uuid, version: Uuid, by: Uuid) -> bool {
+    let Some((_, value, _)) = db::space_docs::at_version(db, board, doc, version).await.unwrap() else {
+        return false;
+    };
+    let saved = db::space_docs::write_apart(db, board, doc, value, by, true).await.unwrap();
+    matches!(saved, db::space_docs::Saved::Kept { .. })
 }
 
 /// What an app with document `id` up to edit `since` (or without it)
 /// pulls of it (`actions::sync::pull`).
 pub async fn pull_doc(actor: &Actor<'_>, board: Uuid, id: Uuid, since: Option<i64>) -> ActionResult<DocState> {
     let known: Vec<Known> = since.map(|head| Known { id, head }).into_iter().collect();
-    let pulled = backend::actions::sync::pull(actor, board, &known, false, &[id]).await?;
+    let pulled = backend::actions::sync::pull(actor, board, &known, &[id]).await?;
     let state = pulled.states.into_iter().find(|(doc, _)| *doc == id).map(|(_, state)| state);
     Ok(state.expect("pulled"))
 }

@@ -2,9 +2,12 @@
 //! renaming, icons, templates, history, duplicating, and the trash (with
 //! the shared `trash` tests).
 
-use backend::db::{boards, pages, space_docs::Changed};
+use backend::db::{
+    boards, pages,
+    space_docs::{self, Changed},
+};
 use models::{
-    page::{DiffKind, TemplateFill},
+    page::{DiffKind, PAGE, TemplateFill},
     space::SpaceKind,
 };
 use sqlx::{PgPool, types::Uuid};
@@ -27,16 +30,16 @@ impl Kind for Pages {
         (pages::create(pool, board, space, None, by, "Design", "").await.unwrap().unwrap(), space)
     }
     async fn trash(pool: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> bool {
-        pages::trash(pool, board, id, by).await.unwrap()
+        space_docs::trash(pool, board, id, &PAGE, by).await.unwrap()
     }
     async fn restore(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
-        pages::restore(pool, board, id).await.unwrap()
+        space_docs::restore(pool, board, id, &PAGE).await.unwrap()
     }
     async fn delete(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
-        pages::delete(pool, board, id).await.unwrap()
+        space_docs::delete(pool, board, id, &PAGE).await.unwrap()
     }
     async fn trashed(pool: &PgPool, board: Uuid, viewer: Uuid) -> Vec<(Uuid, Option<Uuid>)> {
-        let trashed = pages::trashed(pool, board, viewer).await.unwrap();
+        let trashed = crate::trashed(pool, board, &PAGE, viewer).await;
         trashed.into_iter().map(|p| (p.id, p.trashed_by.map(|by| by.id))).collect()
     }
     async fn listed(pool: &PgPool, _: Uuid, space: Uuid, _: Uuid) -> Vec<Uuid> {
@@ -94,12 +97,12 @@ async fn saving_records_who_and_deleting_takes_the_pages_under_it(pool: PgPool) 
     assert_eq!(page.updated_by.unwrap().id, jonah.id);
 
     // Only from the trash.
-    assert!(!pages::delete(&pool, board, design).await.unwrap());
-    assert!(pages::trash(&pool, board, design, maya.id).await.unwrap());
-    assert!(pages::delete(&pool, board, design).await.unwrap());
+    assert!(!space_docs::delete(&pool, board, design, &PAGE).await.unwrap());
+    assert!(space_docs::trash(&pool, board, design, &PAGE, maya.id).await.unwrap());
+    assert!(space_docs::delete(&pool, board, design, &PAGE).await.unwrap());
     assert!(pages::find(&pool, board, levels).await.unwrap().is_none());
     assert_eq!(crate::page_list(&pool, board, ANYONE).await.unwrap().iter().map(|p| p.id).collect::<Vec<_>>(), [other]);
-    assert!(!pages::delete(&pool, board, design).await.unwrap());
+    assert!(!space_docs::delete(&pool, board, design, &PAGE).await.unwrap());
 }
 
 #[sqlx::test]
@@ -119,13 +122,14 @@ async fn trashing_takes_the_pages_under_it_and_restoring_brings_them_back(pool: 
     let edited = pages::find(&pool, board, design).await.unwrap().unwrap().updated_at;
 
     // World 1 goes first, on its own; then Design, with Levels.
-    assert!(pages::trash(&pool, board, world, maya.id).await.unwrap());
-    assert!(pages::trash(&pool, board, design, maya.id).await.unwrap());
-    assert!(!pages::trash(&pool, board, design, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, world, &PAGE, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, design, &PAGE, maya.id).await.unwrap());
+    assert!(!space_docs::trash(&pool, board, design, &PAGE, maya.id).await.unwrap());
     assert!(crate::page_list(&pool, board, ANYONE).await.unwrap().is_empty());
 
-    let trash = pages::trashed(&pool, board, ANYONE).await.unwrap();
-    assert_eq!(trash.iter().map(|p| (p.id, p.inside)).collect::<Vec<_>>(), [(design, 1), (world, 0)]);
+    let trash = crate::trashed(&pool, board, &PAGE, ANYONE).await;
+    // World 1 is in a page in the trash: listed once that's back.
+    assert_eq!(trash.iter().map(|p| (p.id, p.inside)).collect::<Vec<_>>(), [(design, 1)]);
     assert_eq!(trash[0].trashed_by.as_ref().unwrap().id, maya.id);
 
     // In the trash: can be opened, not edited or added to.
@@ -143,17 +147,17 @@ async fn trashing_takes_the_pages_under_it_and_restoring_brings_them_back(pool: 
     );
 
     // Design comes back with Levels, but not World 1, trashed apart.
-    assert!(pages::restore(&pool, board, design).await.unwrap());
+    assert!(space_docs::restore(&pool, board, design, &PAGE).await.unwrap());
     let tree = crate::page_list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(tree.iter().map(|p| (p.id, p.parent_id)).collect::<Vec<_>>(), [(design, None), (levels, Some(design))]);
-    assert_eq!(pages::trashed(&pool, board, ANYONE).await.unwrap().iter().map(|p| p.id).collect::<Vec<_>>(), [world]);
+    assert_eq!(crate::trashed(&pool, board, &PAGE, ANYONE).await.iter().map(|p| p.id).collect::<Vec<_>>(), [world]);
     assert!(pages::find(&pool, board, design).await.unwrap().unwrap().trashed_at.is_none());
-    assert!(!pages::restore(&pool, board, design).await.unwrap());
+    assert!(!space_docs::restore(&pool, board, design, &PAGE).await.unwrap());
 
     // With the page it was in back in the trash, World 1 comes back at the
     // top.
-    assert!(pages::trash(&pool, board, levels, maya.id).await.unwrap());
-    assert!(pages::restore(&pool, board, world).await.unwrap());
+    assert!(space_docs::trash(&pool, board, levels, &PAGE, maya.id).await.unwrap());
+    assert!(space_docs::restore(&pool, board, world, &PAGE).await.unwrap());
     let tree = crate::page_list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(tree.iter().map(|p| (p.id, p.parent_id)).collect::<Vec<_>>(), [(design, None), (world, None)]);
 }
@@ -179,7 +183,7 @@ async fn duplicating_copies_the_pages_under_it_in_order(pool: PgPool) {
         .await
         .unwrap()
         .unwrap();
-    assert!(pages::trash(&pool, board, gone, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, gone, &PAGE, maya.id).await.unwrap());
 
     let copy = pages::duplicate(&pool, board, design, jonah.id).await.unwrap().unwrap();
     let page = pages::find(&pool, board, copy).await.unwrap().unwrap();
@@ -194,7 +198,7 @@ async fn duplicating_copies_the_pages_under_it_in_order(pool: PgPool) {
     assert_ne!(levels_copy, levels);
     assert_eq!(titles_under(levels_copy), ["World 1"]);
 
-    assert!(pages::trash(&pool, board, copy, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, copy, &PAGE, maya.id).await.unwrap());
     assert!(pages::duplicate(&pool, board, copy, maya.id).await.unwrap().is_none());
 }
 
@@ -231,7 +235,7 @@ async fn icons_show_everywhere_and_go_with_copies(pool: PgPool) {
     let page = pages::find(&pool, board, design).await.unwrap().unwrap();
     assert_eq!(page.emoji.as_deref(), Some("🎮"));
     // An edit like any other: in her stretch of editing.
-    assert_eq!(pages::history(&pool, board, design).await.unwrap().unwrap().len(), 1);
+    assert_eq!(space_docs::versions(&pool, board, design).await.unwrap().unwrap().len(), 1);
     let listed = crate::page_list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(listed[0].emoji.as_deref(), Some("🎮"));
 
@@ -247,13 +251,12 @@ async fn icons_show_everywhere_and_go_with_copies(pool: PgPool) {
         crate::set_page_field(&pool, zine, design, maya.id, "emoji", Some("📚".into())).await.unwrap(),
         Changed::Gone
     );
-    assert!(pages::trash(&pool, board, copy, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, copy, &PAGE, maya.id).await.unwrap());
     assert_eq!(
         crate::set_page_field(&pool, board, copy, maya.id, "emoji", Some("📚".into())).await.unwrap(),
         Changed::Gone
     );
-    let trashed = pages::trashed(&pool, board, ANYONE).await.unwrap();
-    assert_eq!(trashed[0].emoji.as_deref(), Some("🎮"));
+    assert_eq!(pages::find(&pool, board, copy).await.unwrap().unwrap().emoji.as_deref(), Some("🎮"));
     let long = "📚".repeat(17);
     assert!(matches!(
         crate::set_page_field(&pool, board, design, maya.id, "emoji", Some(long.clone().into())).await.unwrap(),
@@ -304,7 +307,7 @@ async fn templates_make_filled_in_copies_that_arent_templates(pool: PgPool) {
     assert_eq!(page.body, "By maya at 09:05\n\n{{other}}");
     assert_eq!((page.space_id, page.parent_id, page.emoji.as_deref()), (other, Some(parent), Some("🗓️")));
     assert!(!page.is_template, "copies aren't templates");
-    assert_eq!(pages::history(&pool, board, made).await.unwrap().unwrap().len(), 1);
+    assert_eq!(space_docs::versions(&pool, board, made).await.unwrap().unwrap().len(), 1);
     let tree = crate::page_list(&pool, board, maya.id).await.unwrap();
     let under = |parent| tree.iter().filter(|p| p.parent_id == Some(parent)).map(|p| p.id).collect::<Vec<_>>();
     assert_eq!(under(parent), [older, made], "after what's there");
@@ -335,7 +338,7 @@ async fn templates_make_filled_in_copies_that_arent_templates(pool: PgPool) {
             .unwrap()
             .is_none()
     );
-    assert!(pages::trash(&pool, board, template, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, template, &PAGE, maya.id).await.unwrap());
     assert!(pages::create_from_template(&pool, board, template, space, None, maya.id, &fill).await.unwrap().is_none());
     assert_eq!(
         crate::set_page_field(&pool, board, template, maya.id, "template", Some(false.into())).await.unwrap(),
@@ -368,22 +371,22 @@ async fn pages_move_and_keep_their_order(pool: PgPool) {
     assert_eq!(titles(&tree, None), ["Design", "Art", "Notes"], "new pages go last");
 
     // To the top, then under Design after Levels: moving isn't editing.
-    assert!(pages::place(&pool, board, memo, None, Some(design)).await.unwrap());
+    assert!(space_docs::place(&pool, board, memo, &PAGE, None, Some(design)).await.unwrap());
     assert_eq!(titles(&crate::page_list(&pool, board, ANYONE).await.unwrap(), None), ["Notes", "Design", "Art"]);
-    assert!(pages::place(&pool, board, memo, Some(design), None).await.unwrap());
+    assert!(space_docs::place(&pool, board, memo, &PAGE, Some(design), None).await.unwrap());
     let tree = crate::page_list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(titles(&tree, None), ["Design", "Art"]);
     assert_eq!(titles(&tree, Some(design)), ["Levels", "Notes"]);
     assert_eq!(pages::find(&pool, board, memo).await.unwrap().unwrap().updated_at, edited);
 
     // Not into itself or a page under it, another board's, or the trash.
-    assert!(!pages::place(&pool, board, design, Some(design), None).await.unwrap());
-    assert!(!pages::place(&pool, board, design, Some(levels), None).await.unwrap());
-    assert!(!pages::place(&pool, board, art, Some(cover), None).await.unwrap());
-    assert!(!pages::place(&pool, zine, art, None, None).await.unwrap());
-    assert!(pages::trash(&pool, board, levels, maya.id).await.unwrap());
-    assert!(!pages::place(&pool, board, art, Some(levels), None).await.unwrap());
-    assert!(!pages::place(&pool, board, levels, None, None).await.unwrap());
+    assert!(!space_docs::place(&pool, board, design, &PAGE, Some(design), None).await.unwrap());
+    assert!(!space_docs::place(&pool, board, design, &PAGE, Some(levels), None).await.unwrap());
+    assert!(!space_docs::place(&pool, board, art, &PAGE, Some(cover), None).await.unwrap());
+    assert!(!space_docs::place(&pool, zine, art, &PAGE, None, None).await.unwrap());
+    assert!(space_docs::trash(&pool, board, levels, &PAGE, maya.id).await.unwrap());
+    assert!(!space_docs::place(&pool, board, art, &PAGE, Some(levels), None).await.unwrap());
+    assert!(!space_docs::place(&pool, board, levels, &PAGE, None, None).await.unwrap());
 
     // A copy goes right after its original.
     let copy = pages::duplicate(&pool, board, design, maya.id).await.unwrap().unwrap();
@@ -420,7 +423,7 @@ async fn history_keeps_each_stretch_of_editing_and_puts_one_back(pool: PgPool) {
     let space = notes(&pool, board).await;
     let design = pages::create(&pool, board, space, None, maya.id, "Design", "").await.unwrap().unwrap();
     let other = pages::create(&pool, board, space, None, maya.id, "Other", "").await.unwrap().unwrap();
-    let history = || async { pages::history(&pool, board, design).await.unwrap().unwrap() };
+    let history = || async { space_docs::versions(&pool, board, design).await.unwrap().unwrap() };
 
     // Maya's saves, soon after making it, are one stretch; Jonah's rename
     // is a revision of its own.
@@ -436,26 +439,26 @@ async fn history_keeps_each_stretch_of_editing_and_puts_one_back(pool: PgPool) {
     assert_eq!(revisions[1].edited_by.as_ref().unwrap().id, maya.id);
 
     // Each reads as it was, with what it changed.
-    let first = pages::revision(&pool, board, design, revisions[1].id).await.unwrap().unwrap();
-    assert_eq!((first.revision.title.as_str(), first.body.as_str(), first.old_title), ("Design", "v1\nv2", None));
+    let first = crate::page_version(&pool, board, design, revisions[1].id).await.unwrap();
+    assert_eq!((first.title.as_str(), first.body.as_str(), first.old_title), ("Design", "v1\nv2", None));
     assert!(first.diff.iter().all(|line| line.kind == DiffKind::Added));
-    let rename = pages::revision(&pool, board, design, revisions[0].id).await.unwrap().unwrap();
+    let rename = crate::page_version(&pool, board, design, revisions[0].id).await.unwrap();
     assert_eq!(rename.old_title.as_deref(), Some("Design"));
     assert!(rename.diff.iter().all(|line| line.kind == DiffKind::Same));
     // Not another page's, nor through another board.
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    assert!(pages::revision(&pool, board, other, revisions[0].id).await.unwrap().is_none());
-    assert!(pages::revision(&pool, zine, design, revisions[0].id).await.unwrap().is_none());
-    assert!(pages::history(&pool, zine, design).await.unwrap().is_none());
+    assert!(crate::page_version(&pool, board, other, revisions[0].id).await.is_none());
+    assert!(crate::page_version(&pool, zine, design, revisions[0].id).await.is_none());
+    assert!(space_docs::versions(&pool, zine, design).await.unwrap().is_none());
 
     // Putting the first back is a new revision; moving the page isn't one.
-    assert!(pages::restore_revision(&pool, board, design, revisions[1].id, maya.id).await.unwrap());
+    assert!(crate::restore_version(&pool, board, design, revisions[1].id, maya.id).await);
     let page = pages::find(&pool, board, design).await.unwrap().unwrap();
     assert_eq!((page.title.as_str(), page.body.as_str()), ("Design", "v1\nv2"));
     assert_eq!(history().await.len(), 3);
-    assert!(pages::place(&pool, board, design, Some(other), None).await.unwrap());
+    assert!(space_docs::place(&pool, board, design, &PAGE, Some(other), None).await.unwrap());
     assert_eq!(history().await.len(), 3);
-    assert!(!pages::restore_revision(&pool, board, other, revisions[1].id, maya.id).await.unwrap());
+    assert!(!crate::restore_version(&pool, board, other, revisions[1].id, maya.id).await);
 }
 
 #[sqlx::test]
@@ -467,9 +470,9 @@ async fn editing_a_page_in_the_trash_finds_nothing(pool: PgPool) {
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
 
     assert!(!crate::save_page(&pool, zine, design, maya.id, "Design", "elsewhere").await.unwrap());
-    assert!(pages::trash(&pool, board, design, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, design, &PAGE, maya.id).await.unwrap());
     assert!(!crate::save_page(&pool, board, design, maya.id, "Design", "late edit").await.unwrap());
-    let first = pages::history(&pool, board, design).await.unwrap().unwrap()[0].id;
-    assert!(!pages::restore_revision(&pool, board, design, first, maya.id).await.unwrap());
+    let first = space_docs::versions(&pool, board, design).await.unwrap().unwrap()[0].id;
+    assert!(!crate::restore_version(&pool, board, design, first, maya.id).await);
     assert_eq!(pages::find(&pool, board, design).await.unwrap().unwrap().body, "");
 }

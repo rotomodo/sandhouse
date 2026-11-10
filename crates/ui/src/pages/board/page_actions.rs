@@ -8,7 +8,7 @@
 //! template are changes to its document on this device; duplicating,
 //! moving and trashing are the server's.
 
-use dioxus::{core::spawn_forever, prelude::*};
+use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
@@ -71,8 +71,11 @@ pub(super) fn PageActions(
     };
     let on_duplicate = move |_| {
         spawn(async move {
-            if let Err(err) = duplicate(ctx, id).await {
-                onerror.call(format!("Couldn't duplicate it: {err}"));
+            match ctx.docs.duplicate(ctx.id(), id, None).await {
+                Ok(copy) => {
+                    navigator().push(Route::PageView { id: ctx.id(), page: copy });
+                }
+                Err(err) => onerror.call(format!("Couldn't duplicate it: {}", error_text(&err))),
             }
         });
     };
@@ -86,20 +89,11 @@ pub(super) fn PageActions(
     };
     let is_template = page.is_template;
     let on_template = move |_| {
-        spawn(async move {
-            let set = ctx.docs.fetch_and_change::<PageFile, _>(ctx.id(), id, |page| page.template = !is_template);
-            if let Err(err) = set.await {
-                onerror.call(format!("Couldn't change that: {err}"));
-            }
-        });
+        if let Err(err) = ctx.docs.change::<PageFile, _>(ctx.id(), id, |page| page.template = !is_template) {
+            onerror.call(format!("Couldn't change that: {err}"));
+        }
     };
-    let on_trash = move |_| {
-        spawn(async move {
-            if let Err(err) = trash(ctx, id, open).await {
-                onerror.call(format!("Couldn't move it to the trash: {err}"));
-            }
-        });
-    };
+    let on_trash = move |_| trash(ctx, id, open);
 
     rsx! {
         span { class: "page-actions",
@@ -217,29 +211,15 @@ pub(super) fn RenameField(page: PageSummary, class: &'static str, on_done: Event
     }
 }
 
-/// Writes a new title to the page's document. Outlives the box it was
-/// typed in, which is gone by the time this finishes (on the website, a
-/// page not opened yet comes first).
+/// Writes a new title to the page's document.
 fn rename(ctx: BoardCtx, id: Uuid, title: String) {
-    let board = ctx.id();
-    spawn_forever(async move {
-        let _ = ctx.docs.fetch_and_change::<PageFile, _>(board, id, |page| page.title = title).await;
-    });
+    let _ = ctx.docs.change::<PageFile, _>(ctx.id(), id, |page| page.title = title);
 }
 
-/// Copies the page, with the pages under it, and opens the copy.
-async fn duplicate(ctx: BoardCtx, id: Uuid) -> Result<(), String> {
-    let board = ctx.id();
-    let copy = api::pages::duplicate_page(board, id).await.map_err(|err| error_text(&err))?;
-    ctx.docs.refresh(board);
-    navigator().push(Route::PageView { id: board, page: copy });
-    Ok(())
-}
-
-/// Moves the page (or folder), with what's under it, to the trash. If the
-/// open page (`open`) went with it, goes to the page it was in, or its
-/// space.
-pub(super) async fn trash(ctx: BoardCtx, id: Uuid, open: Option<Uuid>) -> Result<(), String> {
+/// Moves the page (or folder), with what's under it, to the trash (here at
+/// once, and on the server with the next push). If the open page (`open`)
+/// went with it, goes to the page it was in, or its space.
+pub(super) fn trash(ctx: BoardCtx, id: Uuid, open: Option<Uuid>) {
     let board = ctx.id();
     let (gone, parent, space) = {
         let pages = ctx.pages.peek();
@@ -249,8 +229,7 @@ pub(super) async fn trash(ctx: BoardCtx, id: Uuid, open: Option<Uuid>) -> Result
         let parent = parent.filter(|parent| pages.iter().any(|page| page.id == *parent && !page.folder));
         (gone, parent, page.map(|page| page.space_id))
     };
-    api::space_docs::trash_space_doc(board, id).await.map_err(|err| error_text(&err))?;
-    ctx.docs.refresh(board);
+    ctx.docs.trash(board, id, true);
     if gone {
         let space = space.and_then(|space| ctx.space(space));
         navigator().push(match (parent, space) {
@@ -259,5 +238,4 @@ pub(super) async fn trash(ctx: BoardCtx, id: Uuid, open: Option<Uuid>) -> Result
             (None, None) => Route::BoardPage { id: board },
         });
     }
-    Ok(())
 }

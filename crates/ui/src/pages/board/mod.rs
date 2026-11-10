@@ -235,6 +235,9 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
     // Its documents, kept in step with the server on this device.
     let board_id = board.id;
     crate::device_docs::use_board_sync(board_id);
+    // Pictures seen here are kept in its folder, to show offline.
+    #[cfg(feature = "native")]
+    crate::native::use_shown_board(board_id);
     let docs = crate::device_docs::use_device_docs();
     let pages = use_memo(move || models::page::summaries(docs.metas(board_id)));
     let board = use_signal(|| board);

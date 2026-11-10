@@ -1,5 +1,5 @@
-//! LaTeX spaces: their uploaded files, compiling, trashing, and the
-//! space's library of references, through `actions::latex` (which MCP uses
+//! LaTeX spaces: their uploaded files, compiling, and the space's library
+//! of references, through `actions::latex` (which MCP uses
 //! too). A document's title, main file and text files are the document's
 //! (`LATEX`), changed on the device and pushed with the board's other
 //! changes (`api::sync`).
@@ -13,20 +13,16 @@ use uuid::Uuid;
 use models::latex::{Build, FoundRef, LatexDoc, LatexDocSummary, LatexRef};
 
 #[cfg(feature = "server")]
-use crate::boards::ensure_in;
-#[cfg(feature = "server")]
 use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor},
     auth::session::BoardUser,
-    db::{self, spaces::Holder},
-    error::{Found, OrInternal},
     images,
     state::AppState,
 };
 #[cfg(feature = "server")]
-use models::{board::Permission, latex::MAX_UPLOAD};
+use models::latex::MAX_UPLOAD;
 
 /// The documents in a LaTeX space.
 #[get("/api/boards/{board}/spaces/{space}/latex", user: BoardUser, state: Extension<AppState>)]
@@ -38,23 +34,6 @@ pub async fn list_latex_docs(board: Uuid, space: Uuid) -> Result<Vec<LatexDocSum
 #[get("/api/boards/{board}/latex/{doc}", user: BoardUser, state: Extension<AppState>)]
 pub async fn get_latex_doc(board: Uuid, doc: Uuid) -> Result<LatexDoc, HttpError> {
     Ok(actions::latex::get(&Actor::app(&state, &user), board, doc).await?)
-}
-
-#[post("/api/boards/{board}/latex/{doc}/trash", user: BoardUser, state: Extension<AppState>)]
-pub async fn trash_latex_doc(board: Uuid, doc: Uuid) -> Result<(), HttpError> {
-    Ok(actions::latex::trash(&Actor::app(&state, &user), board, doc).await?)
-}
-
-#[post("/api/boards/{board}/latex/{doc}/restore", user: BoardUser, state: Extension<AppState>)]
-pub async fn restore_latex_doc(board: Uuid, doc: Uuid) -> Result<(), HttpError> {
-    Ok(actions::latex::restore(&Actor::app(&state, &user), board, doc).await?)
-}
-
-/// Deletes a document in the trash for good, with its files.
-#[post("/api/boards/{board}/latex/{doc}/delete", user: BoardUser, state: Extension<AppState>)]
-pub async fn delete_latex_doc(board: Uuid, doc: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::LatexDoc(doc), Some(Permission::Delete)).await?;
-    db::latex::delete(&state.db, board, doc).await.found_or("no such document in the trash")
 }
 
 /// Uploads a file (a figure, a font, a .bib or .cls to use) to `path`,
@@ -105,11 +84,4 @@ pub async fn add_latex_refs(board: Uuid, space: Uuid, bibtex: String) -> Result<
 #[post("/api/boards/{board}/spaces/{space}/references/{reference}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn remove_latex_ref(board: Uuid, space: Uuid, reference: Uuid) -> Result<(), HttpError> {
     Ok(actions::latex::remove_ref(&Actor::app(&state, &user), board, space, reference).await?)
-}
-
-/// The documents in the board's trash.
-#[get("/api/boards/{board}/latex-trash", user: BoardUser, state: Extension<AppState>)]
-pub async fn trashed_latex_docs(board: Uuid) -> Result<Vec<models::latex::TrashedLatexDoc>, HttpError> {
-    crate::boards::ensure_member(&state, board, user.0.id).await?;
-    db::latex::trashed(&state.db, board, user.0.id).await.or_internal()
 }

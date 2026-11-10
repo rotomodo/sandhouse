@@ -1,4 +1,4 @@
-//! `db::presentations` and `actions::slides`: presentations (space
+//! Presentations (space
 //! documents, `db::space_docs`, written whole as the app writes them) in
 //! their spaces, copies, the trash (with the shared `trash` tests),
 //! keeping each board's to itself, and private spaces' presentations
@@ -7,7 +7,7 @@
 use backend::{
     actions::{self, ActionError, ActionResult, Actor},
     db::{
-        boards, presentations, space_docs, spaces,
+        boards, space_docs, spaces,
         spaces::{Holder, Sight},
     },
 };
@@ -84,7 +84,7 @@ impl Kind for Presentations {
         space_docs::delete(pool, board, id, &PRESENTATION).await.unwrap()
     }
     async fn trashed(pool: &PgPool, board: Uuid, viewer: Uuid) -> Vec<(Uuid, Option<Uuid>)> {
-        let trashed = presentations::trashed(pool, board, viewer).await.unwrap();
+        let trashed = crate::trashed(pool, board, &PRESENTATION, viewer).await;
         trashed.into_iter().map(|d| (d.id, d.trashed_by.map(|by| by.id))).collect()
     }
     async fn listed(pool: &PgPool, board: Uuid, space: Uuid, _: Uuid) -> Vec<Uuid> {
@@ -177,16 +177,16 @@ async fn presentations_copy_and_stay_put_in_the_trash(pool: PgPool) {
     let last = new_presentation(&pool, board, space, maya.id, "Last", &SlideDoc::default()).await;
 
     // The copy goes after the others.
-    let copy = actions::slides::duplicate(&app, board, first).await.unwrap();
+    let copy = actions::space_docs::duplicate(&app, board, first, None).await.unwrap();
     let shown = listed(&pool, board, space).await;
     assert_eq!(shown.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [first, last, copy]);
     assert_eq!(shown[2].1.title, "Copy of Roadmap");
     assert_eq!(shown[2].1.doc, shown[0].1.doc);
 
     // In the trash: can't be written over.
-    actions::slides::trash(&app, board, copy).await.unwrap();
+    actions::space_docs::trash(&app, board, copy).await.unwrap();
     gone(write(&app, board, copy, "Nope", &SlideDoc::default()).await);
-    let trashed = presentations::trashed(&pool, board, ANYONE).await.unwrap();
+    let trashed = crate::trashed(&pool, board, &PRESENTATION, ANYONE).await;
     assert_eq!(trashed.iter().map(|d| (d.id, d.title.as_str())).collect::<Vec<_>>(), [(copy, "Copy of Roadmap")]);
     assert_eq!(listed(&pool, board, space).await.len(), 2);
 }

@@ -8,6 +8,7 @@ use backend::{
 use models::{
     diagram::{DIAGRAM, DiagramDoc, Shape, ShapeKind},
     item::{Audience, HiddenLinks, ItemKind, ItemRef, Preview},
+    page::PAGE,
     slides::{Slide, SlideDoc, SlideLayout},
     space::SpaceKind,
     study::CardInput,
@@ -105,9 +106,9 @@ async fn whats_in_the_trash_shows_as_gone(pool: PgPool) {
     let old = page(new_page(&pool, board, team, fred.id, "Old plan").await);
 
     assert_eq!(shown(&pool, plan, &[old]).await, [Some("Old plan".to_owned())]);
-    assert!(pages::trash(&pool, board, old.id, fred.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, old.id, &PAGE, fred.id).await.unwrap());
     assert_eq!(shown(&pool, plan, &[old]).await, [None]);
-    assert!(pages::restore(&pool, board, old.id).await.unwrap());
+    assert!(space_docs::restore(&pool, board, old.id, &PAGE).await.unwrap());
     assert_eq!(shown(&pool, plan, &[old]).await, [Some("Old plan".to_owned())]);
 }
 
@@ -124,7 +125,7 @@ async fn the_picker_finds_only_what_the_source_may_link_to(pool: PgPool) {
     new_page(&pool, board, freds, fred.id, "Plan B").await;
     new_page(&pool, board, rays, ray.id, "Plan C").await;
     let trashed = new_page(&pool, board, team, fred.id, "Plan D").await;
-    assert!(pages::trash(&pool, board, trashed, fred.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, trashed, &PAGE, fred.id).await.unwrap());
     let note = page(new_page(&pool, board, freds, fred.id, "Scratch").await);
 
     let titles =
@@ -171,8 +172,8 @@ async fn item_links_follow_the_text_and_go_with_what_they_link(pool: PgPool) {
     assert_eq!(items::links_from(&pool, plan).await.unwrap(), [(b, false)]);
 
     // Deleted for good, a target takes its links along.
-    assert!(pages::trash(&pool, board, b.id, fred.id).await.unwrap());
-    assert!(pages::delete(&pool, board, b.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, b.id, &PAGE, fred.id).await.unwrap());
+    assert!(space_docs::delete(&pool, board, b.id, &PAGE).await.unwrap());
     assert!(items::links_from(&pool, plan).await.unwrap().is_empty());
 }
 

@@ -82,7 +82,7 @@ impl Kind for Diagrams {
         space_docs::delete(pool, board, id, &DIAGRAM).await.unwrap()
     }
     async fn trashed(pool: &PgPool, board: Uuid, viewer: Uuid) -> Vec<(Uuid, Option<Uuid>)> {
-        let trashed = diagrams::trashed(pool, board, viewer).await.unwrap();
+        let trashed = crate::trashed(pool, board, &DIAGRAM, viewer).await;
         trashed.into_iter().map(|d| (d.id, d.trashed_by.map(|by| by.id))).collect()
     }
     async fn listed(pool: &PgPool, board: Uuid, space: Uuid, _: Uuid) -> Vec<Uuid> {
@@ -173,16 +173,16 @@ async fn diagrams_copy_and_stay_put_in_the_trash(pool: PgPool) {
     let last = new_diagram(&pool, board, space, maya.id, "Last", &DiagramDoc::default()).await;
 
     // The copy goes after the others.
-    let copy = actions::diagrams::duplicate(&app, board, first).await.unwrap();
+    let copy = actions::space_docs::duplicate(&app, board, first, None).await.unwrap();
     let shown = listed(&pool, board, space).await;
     assert_eq!(shown.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [first, last, copy]);
     assert_eq!(shown[2].1.title, "Copy of Flow");
     assert_eq!(shown[2].1.doc, shown[0].1.doc);
 
     // In the trash: can't be written over.
-    actions::diagrams::trash(&app, board, copy).await.unwrap();
+    actions::space_docs::trash(&app, board, copy).await.unwrap();
     gone(write(&app, board, copy, "Nope", &DiagramDoc::default()).await);
-    let trashed = diagrams::trashed(&pool, board, ANYONE).await.unwrap();
+    let trashed = crate::trashed(&pool, board, &DIAGRAM, ANYONE).await;
     assert_eq!(trashed.iter().map(|d| (d.id, d.title.as_str())).collect::<Vec<_>>(), [(copy, "Copy of Flow")]);
     assert_eq!(listed(&pool, board, space).await.len(), 2);
 }

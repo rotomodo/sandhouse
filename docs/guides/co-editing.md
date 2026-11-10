@@ -16,6 +16,7 @@ Nobody's change replaces changes it never saw.
 | Work items' other fields | in the item's row, each field saved on its own (`WorkItemChange`), so changing one never touches the rest | `db::work_items::change`, `api::work_items::change_work_item` |
 | Decks and their saved quizzes | a space document each (Loro), kept on the device (`ui::device_docs`): the app writes changes there, and they go up as edits, merged by field and by card id, as assistants' whole files are; a quiz's questions change as a whole, so the last write of them wins | `models::space_doc`, `ui::device_docs`, `db::space_docs`, `actions::space_docs`, `actions::sync` |
 | Diagrams, presentations | a space document each, kept on the device as decks are: merged by shape and arrow id, or slide id. The editors write the whole drawing or deck of slides to the device's copy (below) | `ui::device_docs::use_synced`, `board/diagram/editor/save.rs`, `board/slides/editor.rs` |
+| Where a document sits, and the trash | its row's (`space_docs.parent_id`, `position`, `trashed_at`), changed by a device's push (`PushDoc::place`, `trash`) or MCP's file tools: the last to reach the server wins, and a device shows its own until the server has it | `ui::device_docs::pending`, `db::sync::push`, `actions::space_docs` |
 
 ### Diagram and slide editors
 
@@ -129,7 +130,9 @@ are then merged in.
   vector (`Held::server`) doesn't include the device's, so a push that
   may or may not have landed just goes again, harmlessly. In the apps
   it's kept on disk and goes once there's a connection; on the website
-  it's in memory, so a closed tab loses what hadn't gone.
+  it's in memory, and while it's unsent in the browser's storage too
+  (`device_docs::browser`), so a tab closed before the push sends it
+  when the board is next opened there.
 - A push the server refuses starts that document over from the server's
   copy; the editor holds back a text over its kind's limit instead
   (`DocKind::fits`), so a big paste isn't lost.
@@ -154,7 +157,8 @@ Put it in a space document:
 ### Older ways in
 
 None: the old page, LaTeX file, checklist and whole-item endpoints went
-with the move to documents on the device, so older apps need
+with the move to documents on the device, and the per-kind trash, copy
+and history ones with moves and the trash going into the push, so older apps need
 `MIN_APP_VERSION` raised (see
 [Native apps](native-apps.md#versions-and-updates)). MCP's `write_file`
 writes a document whole (from the version it read), and

@@ -11,7 +11,6 @@
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -231,17 +230,6 @@ impl SlideDoc {
             slides: merge::merge_list(&base.slides, &mine.slides, &theirs.slides, |slide| slide.id),
         }
     }
-}
-
-/// A presentation in the board's trash.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct TrashedPresentation {
-    pub id: Uuid,
-    pub space_id: Uuid,
-    pub space_title: String,
-    pub title: String,
-    pub trashed_at: DateTime<Utc>,
-    pub trashed_by: Option<PublicUser>,
 }
 
 /// A trimmed title, or why it won't do.

@@ -4,15 +4,12 @@
 //! wanted. To assistants a folder is a directory (MCP's `list_files`),
 //! and its text is its name.
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use crate::{
     space::SpaceKind,
     space_doc::{DocError, Field, Kind, Shape, err},
-    user::PublicUser,
 };
 
 /// The longest a folder's name may be.
@@ -35,17 +32,6 @@ pub fn validate_title(title: &str) -> Result<(), String> {
         n if n > MAX_TITLE => Err(format!("folder names are at most {MAX_TITLE} characters")),
         _ => Ok(()),
     }
-}
-
-/// A folder in the board's trash.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct TrashedFolder {
-    pub id: Uuid,
-    pub space_id: Uuid,
-    pub space_title: String,
-    pub title: String,
-    pub trashed_at: DateTime<Utc>,
-    pub trashed_by: Option<PublicUser>,
 }
 
 static FOLDER_SHAPE: Shape = Shape { fields: &[("title", Field::Text { max: MAX_TITLE })] };

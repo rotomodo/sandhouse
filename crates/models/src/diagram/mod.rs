@@ -23,12 +23,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::space_doc::{Field, Shape as DocShape};
-use super::{item::ItemRef, merge, slug::slug_enum, user::PublicUser};
+use super::{item::ItemRef, merge, slug::slug_enum};
 
 mod drawio;
 mod file;
@@ -925,17 +924,6 @@ impl Cursor {
 /// moves; and how long one counts as there after it last moved.
 pub const CURSOR_EVERY_MS: u32 = 200;
 pub const CURSOR_SECS: i64 = 30;
-
-/// A diagram in the board's trash.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct TrashedDiagram {
-    pub id: Uuid,
-    pub space_id: Uuid,
-    pub space_title: String,
-    pub title: String,
-    pub trashed_at: DateTime<Utc>,
-    pub trashed_by: Option<PublicUser>,
-}
 
 /// A trimmed title, or why it won't do.
 pub fn validate_title(title: &str) -> Result<(), String> {

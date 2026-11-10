@@ -1,46 +1,11 @@
-//! Diagram spaces' diagrams (`api::diagrams`), which are space documents
-//! written on the device (`actions::sync`; MCP's file tools use
-//! `actions::space_docs`): copying them, the trash, and the pointers on
-//! them.
+//! The pointers on diagrams (`api::diagrams`), which are space documents
+//! like any other (`actions::sync`, `actions::space_docs`).
 
 use uuid::Uuid;
 
-use super::{ActionResult, Actor, Found, Need, invalid};
+use super::{ActionResult, Actor, Need, invalid};
 use crate::db::{self, spaces::Holder};
-use models::{
-    board::Permission,
-    diagram::{Cursor, DIAGRAM},
-};
-
-/// Copies a diagram into its space, and returns the copy's id.
-pub async fn duplicate(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<Uuid> {
-    actor.within(board, Holder::Diagram(diagram), Need::Read).await?;
-    super::space_docs::duplicate(actor, board, diagram).await
-}
-
-/// Moves a diagram to the trash.
-pub async fn trash(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Delete)).await?;
-    db::space_docs::trash(&actor.state.db, board, diagram, &DIAGRAM, actor.user)
-        .await?
-        .found("no such diagram, or it's in the trash already".into())
-}
-
-/// Takes a diagram out of the trash.
-pub async fn restore(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Delete)).await?;
-    db::space_docs::restore(&actor.state.db, board, diagram, &DIAGRAM)
-        .await?
-        .found("no such diagram in the trash".into())
-}
-
-/// Deletes a diagram in the trash for good.
-pub async fn delete(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Delete)).await?;
-    db::space_docs::delete(&actor.state.db, board, diagram, &DIAGRAM)
-        .await?
-        .found("no such diagram in the trash".into())
-}
+use models::diagram::Cursor;
 
 /// Says where their pointer is on a diagram they can see, for the others
 /// there (`Topic::DiagramCursors`).

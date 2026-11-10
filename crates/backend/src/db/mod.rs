@@ -43,7 +43,6 @@ pub mod password_resets;
 pub mod passwords;
 pub mod post_images;
 pub mod posts;
-pub mod presentations;
 pub mod push;
 pub mod rate_limits;
 pub mod reports;

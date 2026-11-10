@@ -26,10 +26,7 @@ use super::{
     space_docs::{self, Changed, Open},
 };
 use models::{
-    latex::{
-        Build, BuildResult, LATEX, LatexDoc, LatexDocSummary, LatexFile, LatexProject, LatexRef, ProjectText,
-        TrashedLatexDoc,
-    },
+    latex::{Build, BuildResult, LATEX, LatexDoc, LatexDocSummary, LatexFile, LatexProject, LatexRef, ProjectText},
     space_doc::{self, Kind, object_uuid},
     user::PublicUser,
 };
@@ -474,42 +471,6 @@ pub async fn pdf(db: &PgPool, doc: Uuid) -> sqlx::Result<Option<String>> {
         .fetch_optional(db)
         .await?
         .flatten())
-}
-
-/// Moves a document to the trash. False if there's no such document, or
-/// it's there already.
-pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Result<bool> {
-    space_docs::trash(db, board, id, &LATEX, by).await
-}
-
-/// Takes a document out of the trash. False if there's no such document
-/// there.
-pub async fn restore(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    space_docs::restore(db, board, id, &LATEX).await
-}
-
-/// Deletes a document for good, with its uploads and last compile. Only
-/// from the trash: false if there's no such document there.
-pub async fn delete(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    space_docs::delete(db, board, id, &LATEX).await
-}
-
-/// The documents in the board's trash, most recently trashed first. Not
-/// those in a space that's in the trash, nor those in a space `viewer`
-/// can't see.
-pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedLatexDoc>> {
-    let trashed = space_docs::trashed(db, board, &LATEX, viewer).await?;
-    Ok(trashed
-        .into_iter()
-        .map(|doc| TrashedLatexDoc {
-            id: doc.id,
-            space_id: doc.space,
-            space_title: doc.space_title,
-            title: doc.title,
-            trashed_at: doc.trashed_at,
-            trashed_by: doc.trashed_by,
-        })
-        .collect())
 }
 
 /// A space's library, by key.

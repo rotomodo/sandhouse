@@ -152,6 +152,7 @@ fn DiagramCard(diagram: DocMeta, errors: Mutation, on_change: EventHandler<()>) 
     let file = use_device_doc(board, id).and_then(|value| serde_json::from_value::<DiagramFile>(value).ok());
     let title = diagram.title.clone();
     let edited = when_edited(&ago(diagram.updated_at));
+    let by = diagram.updated_by.and_then(|user| ctx.member_name(user));
     let inside = rsx! {
         div { class: "dg-card-thumb",
             if let Some(file) = file {
@@ -174,7 +175,10 @@ fn DiagramCard(diagram: DocMeta, errors: Mutation, on_change: EventHandler<()>) 
             } else {
                 span { class: "dg-card-title", "{title}" }
             }
-            span { class: "dg-card-meta", "Edited {edited}" }
+            span { class: "dg-card-meta",
+                "Edited {edited}"
+                if let Some(by) = by { " by {by}" }
+            }
         }
     };
     rsx! {
@@ -240,18 +244,13 @@ fn DiagramMenu(
     let can_delete = ctx.can_in(space, Permission::Delete) && !trashed;
 
     let on_duplicate = move |_| {
-        menu.run_as("duplicate it", api::diagrams::duplicate_diagram(board, diagram), move |copy| {
-            ctx.refresh_nav();
-            docs.refresh(board);
+        menu.run_as("duplicate it", docs.duplicate(board, diagram, None), move |copy| {
             navigator().push(Route::DiagramPage { id: board, diagram: copy });
         });
     };
     let on_trash = move |_| {
-        menu.run_as("move it to the trash", api::diagrams::trash_diagram(board, diagram), move |()| {
-            ctx.refresh_nav();
-            docs.refresh(board);
-            on_trashed.call(());
-        });
+        docs.trash(board, diagram, true);
+        on_trashed.call(());
     };
     rsx! {
         Dropdown {
@@ -293,12 +292,7 @@ fn DiagramMenu(
                 }
             }
             if can_edit && place == "card" {
-                MoveTo { space, doc: diagram, parent, onerror: move |err| menu.fail(err),
-                    on_moved: move |_| {
-                        docs.refresh(board);
-                        on_trashed.call(());
-                    },
-                }
+                MoveTo { space, doc: diagram, parent, on_moved: move |_| on_trashed.call(()) }
             }
             if can_delete {
                 DropdownSeparator {}
@@ -387,12 +381,7 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
     let title = found.title.clone();
     let space_id = found.space;
 
-    let on_restore = move |_| {
-        menu.run_as("put it back", api::diagrams::restore_diagram(id, diagram), move |()| {
-            ctx.refresh_nav();
-            docs.refresh(id);
-        });
-    };
+    let on_restore = move |_| docs.trash(id, diagram, false);
     rsx! {
         document::Title { "{title} · {board_name} · SandHouse" }
         PaneHeader {

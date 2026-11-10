@@ -561,7 +561,7 @@ async fn restore_file(ctx: &Ctx<'_>, args: FileArgs) -> ToolResult {
 }
 
 async fn duplicate_file(ctx: &Ctx<'_>, args: FileArgs) -> ToolResult {
-    let id = actions::space_docs::duplicate(&ctx.actor, args.board_id, args.file_id).await?;
+    let id = actions::space_docs::duplicate(&ctx.actor, args.board_id, args.file_id, None).await?;
     Ok(json!({ "id": id }))
 }
 

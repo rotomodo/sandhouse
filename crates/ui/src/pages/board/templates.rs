@@ -185,10 +185,7 @@ async fn create(ctx: BoardCtx, template: Uuid, target: TemplateFor, me: &str) ->
     };
     let mut made: Vec<(Uuid, Uuid)> = Vec::with_capacity(tree.len());
     for (old, parent) in tree {
-        if !ctx.docs.fetch(board, old).await {
-            return Err("the template isn't on this device, and the server can't be reached".to_owned());
-        }
-        let value = ctx.docs.peek_value(board, old).ok_or("that template is gone")?;
+        let value = ctx.docs.peek_value(board, old).ok_or("that template isn't here yet")?;
         let mut file: PageFile = serde_json::from_value(value).map_err(|err| err.to_string())?;
         file.title = fill.title(&file.title);
         file.body = fill.fill(&file.body).chars().take(Page::MAX_BODY).collect();

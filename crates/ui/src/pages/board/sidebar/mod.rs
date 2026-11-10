@@ -122,12 +122,7 @@ fn TrashLink() -> Element {
         match dragged {
             Some(Drag::Page(id)) => {
                 error.set(None);
-                spawn(async move {
-                    match page_actions::trash(ctx, id, open).await {
-                        Ok(()) => *trashed.write() += 1,
-                        Err(err) => error.set(Some(format!("Couldn't move it to the trash: {err}"))),
-                    }
-                });
+                page_actions::trash(ctx, id, open);
             }
             Some(Drag::Space(id)) => {
                 error.set(None);

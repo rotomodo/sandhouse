@@ -66,26 +66,26 @@ async fn diagrams_are_renamed_copied_trashed_and_restored(pool: PgPool) {
     assert_eq!(title(&pool, board, diagram).await, ("Login flow".into(), false));
     forbidden(crate::retitle(&viewer, board, diagram, "Mine").await);
 
-    let copy = actions::diagrams::duplicate(&collaborator, board, diagram).await.unwrap();
+    let copy = actions::space_docs::duplicate(&collaborator, board, diagram, None).await.unwrap();
     assert_ne!(copy, diagram);
     assert_eq!(count(&pool, board, space, &DIAGRAM).await, 2);
-    forbidden(actions::diagrams::duplicate(&viewer, board, diagram).await);
+    forbidden(actions::space_docs::duplicate(&viewer, board, diagram, None).await);
 
     // Trashing takes an editor or up; collaborators may not.
-    forbidden(actions::diagrams::trash(&collaborator, board, diagram).await);
+    forbidden(actions::space_docs::trash(&collaborator, board, diagram).await);
     let token = bearer(maya.id, true);
     let mcp = Actor::mcp(&state, &token);
-    actions::diagrams::trash(&mcp, board, diagram).await.unwrap();
+    actions::space_docs::trash(&mcp, board, diagram).await.unwrap();
     assert!(title(&pool, board, diagram).await.1);
-    not_found(actions::diagrams::trash(&owner, board, diagram).await);
+    not_found(actions::space_docs::trash(&owner, board, diagram).await);
     // A trashed one can't be renamed or copied.
     not_found(crate::retitle(&mcp, board, diagram, "Gone").await);
-    not_found(actions::diagrams::duplicate(&mcp, board, diagram).await);
+    not_found(actions::space_docs::duplicate(&mcp, board, diagram, None).await);
 
-    forbidden(actions::diagrams::restore(&collaborator, board, diagram).await);
-    actions::diagrams::restore(&mcp, board, diagram).await.unwrap();
+    forbidden(actions::space_docs::restore(&collaborator, board, diagram).await);
+    actions::space_docs::restore(&mcp, board, diagram).await.unwrap();
     assert!(!title(&pool, board, diagram).await.1);
-    not_found(actions::diagrams::restore(&owner, board, diagram).await);
+    not_found(actions::space_docs::restore(&owner, board, diagram).await);
 }
 
 #[sqlx::test]
@@ -104,22 +104,22 @@ async fn presentations_are_renamed_copied_trashed_and_restored(pool: PgPool) {
     assert_eq!(title(&pool, board, presentation).await, ("Investor pitch".into(), false));
     forbidden(crate::retitle(&viewer, board, presentation, "Mine").await);
 
-    let copy = actions::slides::duplicate(&collaborator, board, presentation).await.unwrap();
+    let copy = actions::space_docs::duplicate(&collaborator, board, presentation, None).await.unwrap();
     assert_ne!(copy, presentation);
     assert_eq!(count(&pool, board, space, &PRESENTATION).await, 2);
-    forbidden(actions::slides::duplicate(&viewer, board, presentation).await);
+    forbidden(actions::space_docs::duplicate(&viewer, board, presentation, None).await);
 
-    forbidden(actions::slides::trash(&collaborator, board, presentation).await);
+    forbidden(actions::space_docs::trash(&collaborator, board, presentation).await);
     let token = bearer(maya.id, true);
     let mcp = Actor::mcp(&state, &token);
-    actions::slides::trash(&mcp, board, presentation).await.unwrap();
+    actions::space_docs::trash(&mcp, board, presentation).await.unwrap();
     assert!(title(&pool, board, presentation).await.1);
     not_found(crate::retitle(&mcp, board, presentation, "Gone").await);
 
-    forbidden(actions::slides::restore(&collaborator, board, presentation).await);
-    actions::slides::restore(&mcp, board, presentation).await.unwrap();
+    forbidden(actions::space_docs::restore(&collaborator, board, presentation).await);
+    actions::space_docs::restore(&mcp, board, presentation).await.unwrap();
     assert!(!title(&pool, board, presentation).await.1);
-    not_found(actions::slides::restore(&owner, board, presentation).await);
+    not_found(actions::space_docs::restore(&owner, board, presentation).await);
 }
 
 #[sqlx::test]
@@ -140,18 +140,18 @@ async fn decks_are_changed_trashed_and_restored(pool: PgPool) {
     assert!(matches!(app::update_deck(&collaborator, board, deck, "", "").await, Err(ActionError::BadRequest(_))));
     forbidden(app::update_deck(&viewer, board, deck, "Mine", "").await);
 
-    forbidden(actions::study::trash_deck(&collaborator, board, deck).await);
+    forbidden(actions::space_docs::trash(&collaborator, board, deck).await);
     let token = bearer(maya.id, true);
     let mcp = Actor::mcp(&state, &token);
-    actions::study::trash_deck(&mcp, board, deck).await.unwrap();
+    actions::space_docs::trash(&mcp, board, deck).await.unwrap();
     assert!(title(&pool, board, deck).await.1);
     not_found(app::update_deck(&mcp, board, deck, "Gone", "").await);
-    not_found(actions::study::trash_deck(&owner, board, deck).await);
+    not_found(actions::space_docs::trash(&owner, board, deck).await);
 
-    forbidden(actions::study::restore_deck(&collaborator, board, deck).await);
-    actions::study::restore_deck(&mcp, board, deck).await.unwrap();
+    forbidden(actions::space_docs::restore(&collaborator, board, deck).await);
+    actions::space_docs::restore(&mcp, board, deck).await.unwrap();
     assert!(!title(&pool, board, deck).await.1);
-    not_found(actions::study::restore_deck(&owner, board, deck).await);
+    not_found(actions::space_docs::restore(&owner, board, deck).await);
 }
 
 #[sqlx::test]

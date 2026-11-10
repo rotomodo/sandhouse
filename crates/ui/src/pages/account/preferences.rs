@@ -39,7 +39,7 @@ fn DeviceSection() -> Element {
     rsx! {
         section { class: "card", "aria-labelledby": "device-heading",
             h2 { id: "device-heading", "On this device" }
-            p { class: "form-hint", "Your boards' pages and documents, kept here to open offline." }
+            p { class: "form-hint", "Your boards' documents and pictures, kept here to open offline." }
             if kept.read().is_empty() {
                 p { class: "form-hint", "Nothing yet." }
             }

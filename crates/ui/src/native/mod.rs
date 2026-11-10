@@ -16,7 +16,9 @@
 //!   under the form why it couldn't.
 //! - **`/api/...` URLs in the page.** Avatars, post and card images and the
 //!   like are relative URLs, which the web view would look for in the app
-//!   bundle. `use_api_proxy` fetches them from the server instead.
+//!   bundle. `use_api_proxy` fetches them from the server instead, and
+//!   keeps pictures and LaTeX files in the board's folder on the device
+//!   (`device_docs::keep_file`), to show offline.
 //!
 //! And what only the apps do:
 //!
@@ -329,7 +331,9 @@ fn session_from_set_cookie(header: &str) -> Option<String> {
 
 /// Serves the page's relative `/api/...` URLs (images, mostly) from the
 /// server, signed in, so they load as they would on the website. Only
-/// GETs: forms that post go through `use_form_submit`.
+/// GETs: forms that post go through `use_form_submit`. Pictures and LaTeX
+/// files are kept on the device as they come (`kept_where`), and served
+/// from there when the server can't be reached.
 pub fn use_api_proxy() {
     platform::use_asset_handler("api", move |request, responder| {
         let path = request.uri().path_and_query().map(|p| p.as_str().to_owned()).unwrap_or_default();
@@ -354,18 +358,74 @@ async fn get(path: &str) -> reqwest::Result<reqwest::Response> {
 
 type ProxyResponse = platform::wry::http::Response<Vec<u8>>;
 
+/// The board open in this window (`use_shown_board`), whose folder keeps
+/// the pictures fetched meanwhile.
+static SHOWN_BOARD: Mutex<Option<uuid::Uuid>> = Mutex::new(None);
+
+/// Notes `board` as the one open while the component is there.
+pub fn use_shown_board(board: uuid::Uuid) {
+    use_hook(move || {
+        if let Ok(mut shown) = SHOWN_BOARD.lock() {
+            *shown = Some(board);
+        }
+    });
+    use_drop(move || {
+        if let Ok(mut shown) = SHOWN_BOARD.lock()
+            && *shown == Some(board)
+        {
+            *shown = None;
+        }
+    });
+}
+
+/// Whether what `path` serves is kept on the device to show offline, and
+/// in which board's folder: a LaTeX document's file (its board is in the
+/// path), or an uploaded picture (on cards, pages and slides) seen while a
+/// board is open.
+fn kept_where(path: &str) -> Option<Option<uuid::Uuid>> {
+    if let Some(rest) = path.strip_prefix("/api/boards/") {
+        let (board, rest) = rest.split_once('/')?;
+        let (_doc, file) = rest.strip_prefix("latex/")?.split_once('/')?;
+        return file.starts_with("raw?").then(|| board.parse().ok());
+    }
+    models::study::card_image_id(path)?;
+    Some(SHOWN_BOARD.lock().ok().and_then(|shown| *shown))
+}
+
+/// What's kept of `path` on the device, if it's kept (`kept_where`).
+fn kept(path: &str) -> Option<ProxyResponse> {
+    let (content_type, body) = crate::device_docs::kept_file(kept_where(path)?, path)?;
+    platform::wry::http::Response::builder().header("Content-Type", content_type).body(body).ok()
+}
+
 async fn fetch(path: &str) -> ProxyResponse {
     let Ok(response) = get(path).await else {
-        return status(502);
+        return kept(path).unwrap_or_else(|| status(502));
     };
     let code = response.status().as_u16();
+    if code >= 500
+        && let Some(kept) = kept(path)
+    {
+        return kept;
+    }
     let header = |name| response.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
     let content_type = header(CONTENT_TYPE);
     // A file sent in a channel downloads under its name.
     let disposition = header(CONTENT_DISPOSITION);
     let Ok(body) = response.bytes().await else {
-        return status(502);
+        return kept(path).unwrap_or_else(|| status(502));
     };
+    if code == 200
+        && let Some(Some(board)) = kept_where(path)
+    {
+        let (path, content_type, body) = (
+            path.to_owned(),
+            content_type.clone().unwrap_or_else(|| "application/octet-stream".to_owned()),
+            body.clone(),
+        );
+        // Off the UI's thread.
+        std::thread::spawn(move || crate::device_docs::keep_file(board, &path, &content_type, &body));
+    }
     let mut builder = platform::wry::http::Response::builder().status(code);
     if let Some(content_type) = content_type {
         builder = builder.header("Content-Type", content_type);

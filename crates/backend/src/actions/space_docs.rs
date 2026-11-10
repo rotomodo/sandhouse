@@ -143,25 +143,36 @@ pub async fn place(
     parent: Option<Uuid>,
     before: Option<Uuid>,
 ) -> ActionResult<()> {
-    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Edit)).await?;
-    let db = &actor.state.db;
-    let read = db::space_docs::read(db, board, doc).await?.found(actor.say("no such document", "no such file"))?;
-    not_record(actor, read.kind)?;
-    if read.kind.parent().is_some() {
-        return Err(invalid(format!("a {} stays in its {}", read.kind.name(), read.kind.parent().unwrap_or_default())));
-    }
-    if db::space_docs::place(db, board, doc, read.kind, parent, before).await? {
+    let kind = check_place(actor, board, doc).await?;
+    if db::space_docs::place(&actor.state.db, board, doc, kind, parent, before).await? {
         return Ok(());
     }
-    Err(invalid(
-        actor
-            .say(
-                "it can't go there: it or where it was going is gone or in the trash, or that's inside it",
-                "it can't go there: the file or parent_id is gone or in the trash, parent_id isn't a folder (or, for \
-                 a page, a page) in the same space, or parent_id is the file itself or one under it",
-            )
-            .into_owned(),
-    ))
+    Err(invalid(cant_go_there(actor)))
+}
+
+/// Document `doc`'s kind, if the actor may move it (`place`, and a move
+/// an app pushes, `actions::sync`).
+pub(crate) async fn check_place(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<&'static dyn Kind> {
+    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Edit)).await?;
+    let kind = db::space_docs::kind_of(&actor.state.db, board, doc)
+        .await?
+        .found(actor.say("no such document", "no such file"))?;
+    not_record(actor, kind)?;
+    if let Some(parent) = kind.parent() {
+        return Err(invalid(format!("a {} stays in its {parent}", kind.name())));
+    }
+    Ok(kind)
+}
+
+/// Why a move `db::space_docs::place` turned down didn't happen.
+pub(crate) fn cant_go_there(actor: &Actor<'_>) -> String {
+    actor
+        .say(
+            "it can't go there: it or where it was going is gone or in the trash, or that's inside it",
+            "it can't go there: the file or parent_id is gone or in the trash, parent_id isn't a folder (or, for \
+             a page, a page) in the same space, or parent_id is the file itself or one under it",
+        )
+        .into_owned()
 }
 
 /// Makes a new document of `kind` in `space`, holding `value`, and returns
@@ -237,44 +248,53 @@ pub(crate) async fn check_new(
 
 /// Moves document `doc`, and what belongs to it, to the trash.
 pub async fn trash(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Delete)).await?;
-    let db = &actor.state.db;
-    let read = db::space_docs::read(db, board, doc).await?.found(actor.say("no such document", "no such file"))?;
-    not_record(actor, read.kind)?;
-    db::space_docs::trash(db, board, doc, read.kind, actor.user)
+    let kind = check_bin(actor, board, doc).await?;
+    db::space_docs::trash(&actor.state.db, board, doc, kind, actor.user)
         .await?
         .found(actor.say("that's in the trash already", "that file is in the trash already"))?;
-    // Nobody presents a presentation in the trash.
-    actor.state.presenting.end(doc);
+    trashed(actor, doc);
     Ok(())
+}
+
+/// What follows document `doc` going in the trash: nobody presents a
+/// presentation there.
+pub(crate) fn trashed(actor: &Actor<'_>, doc: Uuid) {
+    actor.state.presenting.end(doc);
 }
 
 /// Takes document `doc` out of the trash.
 pub async fn restore(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Delete)).await?;
-    let db = &actor.state.db;
-    let read = db::space_docs::read(db, board, doc).await?.found(actor.say("no such document", "no such file"))?;
-    not_record(actor, read.kind)?;
-    db::space_docs::restore(db, board, doc, read.kind)
+    let kind = check_bin(actor, board, doc).await?;
+    db::space_docs::restore(&actor.state.db, board, doc, kind)
         .await?
         .found(actor.say("that isn't in the trash", "that file isn't in the trash"))
 }
 
+/// Document `doc`'s kind, if the actor may put it in the trash, take it
+/// out or delete it (`trash`, `restore`, `delete`, and an app's push).
+pub(crate) async fn check_bin(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<&'static dyn Kind> {
+    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Delete)).await?;
+    let kind = db::space_docs::kind_of(&actor.state.db, board, doc)
+        .await?
+        .found(actor.say("no such document", "no such file"))?;
+    not_record(actor, kind)?;
+    Ok(kind)
+}
+
 /// Deletes document `doc`, in the trash, for good, with what's under it.
 pub async fn delete(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Delete)).await?;
-    let db = &actor.state.db;
-    let read = db::space_docs::read(db, board, doc).await?.found(actor.say("no such document", "no such file"))?;
-    not_record(actor, read.kind)?;
-    db::space_docs::delete(db, board, doc, read.kind)
+    let kind = check_bin(actor, board, doc).await?;
+    db::space_docs::delete(&actor.state.db, board, doc, kind)
         .await?
         .found(actor.say("that isn't in the trash", "that file isn't in the trash"))
 }
 
 /// Copies document `doc` (which the actor may read) into its space, as
 /// "Copy of …", by the actor (who may add there), and returns the copy's
-/// id. What it belongs to (a quiz's deck), it belongs to as well.
-pub async fn duplicate(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<Uuid> {
+/// id. What it belongs to (a quiz's deck), it belongs to as well. Copied
+/// `into` another parent (a quiz into another deck, anything into a
+/// folder), it goes there, in that one's space, keeping its title.
+pub async fn duplicate(actor: &Actor<'_>, board: Uuid, doc: Uuid, into: Option<Uuid>) -> ActionResult<Uuid> {
     actor.within(board, Holder::SpaceDoc(doc), Need::Read).await?;
     let db = &actor.state.db;
     let read = db::space_docs::read(db, board, doc).await?;
@@ -287,16 +307,31 @@ pub async fn duplicate(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResul
     }
     // A page's copy takes the pages under it along, right after it.
     if read.kind.name() == PAGE.name() {
+        if into.is_some() {
+            return Err(invalid("a page's copy goes beside it".into()));
+        }
         return super::pages::duplicate(actor, board, doc).await;
     }
     let mut value = read.value;
-    let most = match read.kind.shape().fields.iter().find(|(key, _)| *key == "title") {
-        Some((_, space_doc::Field::Text { max })) => *max,
-        _ => usize::MAX,
+    let (space, parent) = match into {
+        Some(into) => {
+            let target = db::space_docs::read(db, board, into).await?;
+            let target = target.filter(|target| target.live).found(
+                actor.say("where it was going is gone or in the trash", "no such parent, or it's in the trash"),
+            )?;
+            (target.space, Some(into))
+        }
+        None => {
+            let most = match read.kind.shape().fields.iter().find(|(key, _)| *key == "title") {
+                Some((_, space_doc::Field::Text { max })) => *max,
+                _ => usize::MAX,
+            };
+            let title = format!("Copy of {}", read.kind.title(&value)).chars().take(most).collect::<String>();
+            value["title"] = Value::String(title);
+            (read.space, read.parent)
+        }
     };
-    let title = format!("Copy of {}", read.kind.title(&value)).chars().take(most).collect::<String>();
-    value["title"] = Value::String(title);
-    let copy = create(actor, board, read.space, read.parent, read.kind, value).await?;
+    let copy = create(actor, board, space, parent, read.kind, value).await?;
     // A LaTeX document's uploads aren't in it: copied beside it.
     if read.kind.name() == models::latex::LATEX.name() {
         super::latex::copy_uploads(actor, board, doc, copy).await?;

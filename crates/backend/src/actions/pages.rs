@@ -1,9 +1,8 @@
-//! A board's pages beyond what the device does to their documents
-//! (`actions::sync`): MCP makes them from templates here (the app fills a
-//! template in itself), and copies, puts back, deletes and restores
-//! revisions of them. MCP writes them as `.smd` files through
-//! `actions::space_docs`. Pages are space documents (`db::pages`). Who may
-//! see a page is who may see its space.
+//! A board's pages beyond what any document does (`actions::sync`,
+//! `actions::space_docs`): MCP makes them from templates here (the app
+//! fills a template in itself), and a page's copy takes the pages under
+//! it along. Pages are space documents (`db::pages`). Who may see a page
+//! is who may see its space.
 
 use uuid::Uuid;
 
@@ -46,30 +45,4 @@ pub async fn duplicate(actor: &Actor<'_>, board: Uuid, page: Uuid) -> ActionResu
     db::pages::duplicate(&actor.state.db, board, page, actor.user)
         .await?
         .found(actor.say("no such page", "no such page on this board, or it's in the trash"))
-}
-
-/// Takes the page out of the trash, with the pages that went in with it.
-pub async fn restore(actor: &Actor<'_>, board: Uuid, page: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::Page(page), Need::Write(Permission::Delete)).await?;
-    db::pages::restore(&actor.state.db, board, page)
-        .await?
-        .found(actor.say("no such page in the trash", "no such page in the board's trash"))
-}
-
-/// Deletes a page in the trash for good, with every page under it.
-pub async fn delete(actor: &Actor<'_>, board: Uuid, page: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::Page(page), Need::Write(Permission::Delete)).await?;
-    db::pages::delete(&actor.state.db, board, page)
-        .await?
-        .found(actor.say("no such page in the trash", "no such page in the board's trash"))
-}
-
-/// Puts the page's title and body back to what `revision` said, as a new
-/// edit in the caller's name, so nothing after it is lost.
-pub async fn restore_revision(actor: &Actor<'_>, board: Uuid, page: Uuid, revision: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::Page(page), Need::Write(Permission::Edit)).await?;
-    db::pages::restore_revision(&actor.state.db, board, page, revision, actor.user).await?.found(actor.say(
-        "no such revision, or the page is in the trash",
-        "no such revision of that page, or the page is in the trash",
-    ))
 }

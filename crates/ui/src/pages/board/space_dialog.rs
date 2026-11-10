@@ -578,28 +578,20 @@ fn IconForm(space: Space) -> Element {
 #[component]
 fn PageIconForm(page: PageSummary) -> Element {
     let ctx = use_board();
-    let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let board = ctx.id();
     let id = page.id;
     let before = page.emoji.clone();
     let pick = move |picked: Option<String>| {
-        if busy() {
-            return;
-        }
         if picked == before {
             popover::hide(ICON_DIALOG);
             return;
         }
-        busy.set(true);
         error.set(None);
-        spawn(async move {
-            match ctx.docs.fetch_and_change::<PageFile, _>(board, id, |page| page.emoji = picked).await {
-                Ok(()) => popover::hide(ICON_DIALOG),
-                Err(err) => error.set(Some(capitalized(&err))),
-            }
-            busy.set(false);
-        });
+        match ctx.docs.change::<PageFile, _>(board, id, |page| page.emoji = picked) {
+            Ok(()) => popover::hide(ICON_DIALOG),
+            Err(err) => error.set(Some(capitalized(&err))),
+        }
     };
     rsx! {
         div { class: "form space-form",

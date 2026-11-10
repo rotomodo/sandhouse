@@ -17,11 +17,11 @@ use backend::{
 };
 
 /// Every document on the board you see, with the contents of those `known`
-/// is behind on: of all of them if `all`, or else of those in `wanted`.
-/// `more`: ask again for the rest.
+/// is behind on: of those out of the trash, and those in `wanted` (open,
+/// maybe in the trash). `more`: ask again for the rest.
 #[post("/api/boards/{board}/sync/pull", user: BoardUser, state: Extension<AppState>)]
-pub async fn pull_board(board: Uuid, known: Vec<Known>, all: bool, wanted: Vec<Uuid>) -> Result<BoardDocs, HttpError> {
-    Ok(actions::sync::pull(&Actor::app(&state, &user), board, &known, all, &wanted).await?)
+pub async fn pull_board(board: Uuid, known: Vec<Known>, wanted: Vec<Uuid>) -> Result<BoardDocs, HttpError> {
+    Ok(actions::sync::pull(&Actor::app(&state, &user), board, &known, &wanted).await?)
 }
 
 /// Edits to the board's documents (new ones with where they go), in one

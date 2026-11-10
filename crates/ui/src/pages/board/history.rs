@@ -1,19 +1,16 @@
-//! `/boards/<id>/pages/<page>/history`: a page's revisions, for pages of
-//! every kind of space. Each is a stretch of one person's editing (see
-//! `db::pages::record`), newest first, the first being the page as it is
-//! now. Picking one shows what it changed from the one before, line by
-//! line, or how it read; collaborators and up can put the page back to it,
-//! which adds a revision rather than dropping the ones since.
+//! `/boards/<id>/pages/<page>/history`: a page's versions, for pages of
+//! every kind of space. Each is a stretch of one person's editing (any
+//! document's history, `api::space_docs::doc_versions`), newest first,
+//! the first being the page as it is now. Picking one shows what it
+//! changed from the one before, line by line, or how it read;
+//! collaborators and up can put the page back to it, which adds a version
+//! rather than dropping the ones since.
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{PaneHeader, page::SpaceCrumb, pages_space::when_edited, use_board};
-use models::{
-    board::Permission,
-    page::{DiffKind, DiffLine, PageHistory, Revision, display_title},
-};
 use crate::{
     Route,
     cache::use_reloaded,
@@ -24,14 +21,21 @@ use crate::{
     },
     error_text, keyed,
 };
+use models::{
+    board::Permission,
+    page::{DiffKind, DiffLine, PAGE, PageVersion, display_title},
+    space_doc::{DocAction, Kind, Version},
+    sync::DocMeta,
+};
 
 /// Unchanged lines kept around each change; longer runs fold away.
 const CONTEXT: usize = 3;
 
 #[component]
 pub fn History(id: Uuid, page: Uuid) -> Element {
+    let ctx = use_board();
     let Some(mut loaded) = use_reloaded(use_reactive!(|(id, page)| async move {
-        api::pages::page_history(id, page).await.map_err(not_found)
+        api::space_docs::doc_versions(id, page).await.map(|versions| (page, versions)).map_err(not_found)
     }))?
     else {
         return rsx! {
@@ -39,43 +43,45 @@ pub fn History(id: Uuid, page: Uuid) -> Element {
             Loading {}
         };
     };
-
-    match &*loaded.read() {
-        Some(Ok(history)) if history.page.id == page => keyed(rsx! {
-            HistoryView { key: "{page}", history: history.clone(), on_restored: move |_| loaded.restart() }
-        }),
-        None | Some(Ok(_)) => rsx! {
-            PaneHeader { span { class: "wk-crumb", "History" } }
-            Loading {}
-        },
-        Some(Err((true, _))) => rsx! {
-            PaneHeader { span { class: "wk-crumb", "History" } }
-            div { class: "bw-scroll",
-                NotHere { icon: icon::HISTORY, noun: "page", back: Route::BoardPage { id },
-                    hint: "It may have been deleted for good, and its history with it.",
-                }
+    let meta = ctx.docs.meta(id, page).filter(|meta| meta.kind == PAGE.name());
+    let gone = rsx! {
+        PaneHeader { span { class: "wk-crumb", "History" } }
+        div { class: "bw-scroll",
+            NotHere { icon: icon::HISTORY, noun: "page", back: Route::BoardPage { id },
+                hint: "It may have been deleted for good, and its history with it.",
             }
-        },
-        Some(Err((false, err))) => rsx! {
+        }
+    };
+
+    match (&*loaded.read(), meta) {
+        (Some(Ok((of, versions))), Some(meta)) if *of == page => keyed(rsx! {
+            HistoryView { key: "{page}", meta, versions: versions.clone(), on_restored: move |_| loaded.restart() }
+        }),
+        (Some(Err((true, _))), _) => gone,
+        (Some(Ok(_)), None) if ctx.docs.listed(id) => gone,
+        (Some(Err((false, err))), _) => rsx! {
             PaneHeader { span { class: "wk-crumb", "History" } }
             LoadError { what: "load the history", err }
+        },
+        _ => rsx! {
+            PaneHeader { span { class: "wk-crumb", "History" } }
+            Loading {}
         },
     }
 }
 
 #[component]
-fn HistoryView(history: PageHistory, on_restored: EventHandler<()>) -> Element {
+fn HistoryView(meta: DocMeta, versions: Vec<Version>, on_restored: EventHandler<()>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
-    let page = history.page.clone();
-    let page_id = page.id;
-    let revisions = history.revisions.clone();
-    let current = revisions.first().map(|revision| revision.id);
+    let page_id = meta.id;
+    let current = versions.first().map(|version| version.id);
     let mut selected = use_signal(|| current);
-    let can_restore = ctx.can_in(page.space_id, Permission::Edit) && page.trashed_at.is_none();
-    let title = page.display_title().to_owned();
+    let trashed = meta.trashed_at.is_some();
+    let can_restore = ctx.can_in(meta.space, Permission::Edit) && !trashed;
+    let title = display_title(&meta.title).to_owned();
     let board_name = ctx.board.read().name.clone();
-    let open = revisions.iter().find(|revision| Some(revision.id) == selected()).cloned();
+    let open = versions.iter().find(|version| Some(version.id) == selected()).cloned();
 
     rsx! {
         document::Title { "History of {title} · {board_name} · SandHouse" }
@@ -83,7 +89,7 @@ fn HistoryView(history: PageHistory, on_restored: EventHandler<()>) -> Element {
             actions: rsx! {
                 Link { class: "button button-ghost button-small", to: Route::PageView { id: board, page: page_id }, "Back to the page" }
             },
-            SpaceCrumb { space: page.space_id }
+            SpaceCrumb { space: meta.space }
             span { class: "wk-sep", "aria-hidden": "true", "›" }
             Link { class: "wk-crumb", to: Route::PageView { id: board, page: page_id },
                 span { class: "wk-crumb-label", "{title}" }
@@ -92,37 +98,37 @@ fn HistoryView(history: PageHistory, on_restored: EventHandler<()>) -> Element {
             span { class: "wk-crumb wk-crumb-here", "aria-current": "page", span { class: "wk-crumb-label", "History" } }
         }
         div { class: "bw-scroll",
-            if page.trashed_at.is_some() {
+            if trashed {
                 div { class: "wk-trashed-banner", role: "status",
                     Icon { paths: icon::TRASH, size: 16 }
                     span { class: "wk-trashed-text", "This page is in the trash. Put it back to restore an old version." }
                 }
             }
-            if revisions.is_empty() {
+            if versions.is_empty() {
                 EmptyState { icon: icon::HISTORY, title: "No history yet",
                     "Each stretch of editing is kept here once the page has something in it."
                 }
             } else {
                 div { class: "hs",
-                    ol { class: "hs-list", "aria-label": "Revisions, newest first",
-                        for (i, revision) in revisions.iter().enumerate() {
-                            li { key: "{revision.id}",
+                    ol { class: "hs-list", "aria-label": "Versions, newest first",
+                        for (i, version) in versions.iter().enumerate() {
+                            li { key: "{version.id}",
                                 RevisionRow {
-                                    revision: revision.clone(),
+                                    revision: version.clone(),
                                     is_current: i == 0,
-                                    is_open: Some(revision.id) == selected(),
+                                    is_open: Some(version.id) == selected(),
                                     onpick: move |id| selected.set(Some(id)),
                                 }
                             }
                         }
                     }
-                    if let Some(revision) = open {
+                    if let Some(version) = open {
                         RevisionPane {
-                            key: "{revision.id}",
+                            key: "{version.id}",
                             page: page_id,
-                            is_current: Some(revision.id) == current,
+                            is_current: Some(version.id) == current,
                             can_restore,
-                            revision,
+                            revision: version,
                             on_restored: move |_| on_restored.call(()),
                         }
                     }
@@ -134,7 +140,7 @@ fn HistoryView(history: PageHistory, on_restored: EventHandler<()>) -> Element {
 
 /// Who edited, and when: one save, or from the first save of the stretch
 /// to its last.
-fn when(revision: &Revision) -> String {
+fn when(revision: &Version) -> String {
     let last = when_edited(&ago(revision.updated_at));
     if (revision.updated_at - revision.created_at).num_seconds() < 60 {
         return last;
@@ -149,7 +155,7 @@ fn exact(at: DateTime<Utc>) -> String {
     at.format("%b %-d, %Y, %H:%M UTC").to_string()
 }
 
-fn editor_name(revision: &Revision) -> String {
+fn editor_name(revision: &Version) -> String {
     match &revision.edited_by {
         Some(user) => user.display_name().to_owned(),
         None => "Someone who's left".to_owned(),
@@ -157,7 +163,7 @@ fn editor_name(revision: &Revision) -> String {
 }
 
 #[component]
-fn RevisionRow(revision: Revision, is_current: bool, is_open: bool, onpick: EventHandler<Uuid>) -> Element {
+fn RevisionRow(revision: Version, is_current: bool, is_open: bool, onpick: EventHandler<Uuid>) -> Element {
     let id = revision.id;
     let name = editor_name(&revision);
     let span = format!("{} to {}", exact(revision.created_at), exact(revision.updated_at));
@@ -185,27 +191,37 @@ fn RevisionRow(revision: Revision, is_current: bool, is_open: bool, onpick: Even
 
 /// One revision: what it changed, or how it read, and putting it back.
 #[component]
-fn RevisionPane(page: Uuid, revision: Revision, is_current: bool, can_restore: bool, on_restored: EventHandler<()>) -> Element {
+fn RevisionPane(
+    page: Uuid,
+    revision: Version,
+    is_current: bool,
+    can_restore: bool,
+    on_restored: EventHandler<()>,
+) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let id = revision.id;
-    let loaded = use_resource(move || async move { api::pages::page_revision(board, page, id).await.map_err(|err| error_text(&err)) });
+    let loaded = use_resource(move || async move {
+        api::space_docs::doc_version(board, page, id)
+            .await
+            .map(|view| PageVersion::of(&view))
+            .map_err(|err| error_text(&err))
+    });
     let mut preview = use_signal(|| false);
     let mut confirming = use_signal(|| false);
     let restoring = use_mutation();
     let name = editor_name(&revision);
 
     let restore = move |_| {
-        restoring.run_as("restore it", api::pages::restore_revision(board, page, id), move |()| {
-            // Still busy until the page reloads.
-            let mut busy = restoring.busy;
-            busy.set(true);
-            spawn(async move {
-                // The page's title may be back to an old one.
-                ctx.fetch_nav().await;
+        restoring.run_as(
+            "restore it",
+            api::space_docs::doc_action(board, page, DocAction::RestoreVersion(id)),
+            move |_| {
+                // The page comes back with the next pull.
+                ctx.docs.refresh(board);
                 on_restored.call(());
-            });
-        });
+            },
+        );
     };
 
     let content = match &*loaded.read() {
@@ -220,12 +236,12 @@ fn RevisionPane(page: Uuid, revision: Revision, is_current: bool, can_restore: b
                         "Renamed from "
                         q { "{display_title(&old)}" }
                         " to "
-                        q { "{view.revision.display_title()}" }
+                        q { "{display_title(&view.title)}" }
                     }
                 }
                 if preview() {
                     div { class: "hs-preview",
-                        h1 { class: "wk-title-static", "{view.revision.display_title()}" }
+                        h1 { class: "wk-title-static", "{display_title(&view.title)}" }
                         Markdown { source: view.body.clone(), empty: "This version was empty." }
                     }
                 } else if !changed {
@@ -411,7 +427,12 @@ mod tests {
 
     #[test]
     fn short_runs_and_no_changes_stay_put() {
-        let lines = vec![line(DiffKind::Added, "x"), line(DiffKind::Same, "s1"), line(DiffKind::Same, "s2"), line(DiffKind::Added, "y")];
+        let lines = vec![
+            line(DiffKind::Added, "x"),
+            line(DiffKind::Same, "s1"),
+            line(DiffKind::Same, "s2"),
+            line(DiffKind::Added, "y"),
+        ];
         assert_eq!(shape(&chunks(&lines, 3)), ["x,s1,s2,y"]);
         let same: Vec<DiffLine> = (0..2).map(|i| line(DiffKind::Same, &format!("s{i}"))).collect();
         assert_eq!(shape(&chunks(&same, 3)), ["s0,s1"]);

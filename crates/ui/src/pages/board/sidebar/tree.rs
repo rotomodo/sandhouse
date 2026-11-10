@@ -221,7 +221,7 @@ pub(super) fn PageTreeItem(
                                     if zone == Zone::Inside {
                                         ctx.set_expanded(id, true);
                                     }
-                                    drop_page(ctx, dragged, id, zone, error);
+                                    drop_page(ctx, dragged, id, zone);
                                 }
                             },
                         }

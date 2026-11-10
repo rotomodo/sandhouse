@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use models::{
     space_doc::{self, Kind},
-    sync::{DocMeta, Known, MAX_STATES, Pushed},
+    sync::{DocMeta, DocPlace, Known, MAX_STATES, Pushed},
 };
 
 use super::space_docs::{self, Place};
@@ -18,7 +18,7 @@ use super::space_docs::{self, Place};
 pub async fn metas(db: &PgPool, board: Uuid, spaces: &[Uuid]) -> sqlx::Result<Vec<DocMeta>> {
     let rows = sqlx::query!(
         r#"SELECT d.id, d.space_id, d.parent_id, d.kind, d.title, d.summary, d.size, d.position, d.head, d.updated_at,
-                  d.trashed_at
+                  d.trashed_at, d.trashed_by, d.created_by, d.updated_by
            FROM space_docs d
            WHERE d.board_id = $1 AND d.space_id = ANY($2)
            ORDER BY d.space_id, d.position, d.created_at, d.id"#,
@@ -41,6 +41,9 @@ pub async fn metas(db: &PgPool, board: Uuid, spaces: &[Uuid]) -> sqlx::Result<Ve
             trashed_at: row.trashed_at,
             head: row.head,
             updated_at: row.updated_at,
+            created_by: row.created_by,
+            updated_by: row.updated_by,
+            trashed_by: row.trashed_by,
         })
         .collect())
 }
@@ -80,15 +83,27 @@ pub struct Incoming<'a> {
     /// made unless it's there already (the app sent it before, and didn't
     /// hear back).
     pub new: Option<(Place, &'static dyn Kind)>,
+    /// Empty if only its place or the trash changes.
     pub edit: &'a [u8],
     /// Whether its writer may take things out of it (cards out of a deck).
     pub may_remove: bool,
+    /// Where it moves, which its writer may do
+    /// (`actions::space_docs::check_place`), and what to say if it can't
+    /// go there.
+    pub place: Option<(DocPlace, String)>,
+    /// Into the trash (`true`) or out of it, which its writer may do.
+    pub trash: Option<bool>,
 }
 
-/// Takes in each document's edits, by `by`, in one transaction: what
+/// Takes in each document's changes, by `by`, in one transaction: what
 /// became of each, in order. One refused leaves the others be.
 pub async fn push(db: &PgPool, board: Uuid, docs: &[Incoming<'_>], by: Uuid) -> sqlx::Result<Vec<Pushed>> {
     let mut tx = db.begin().await?;
+    // Moves take turns on a board (`space_docs::place`), before any row's
+    // locked here.
+    if docs.iter().any(|doc| doc.place.is_some()) {
+        super::boards::hold_board(&mut tx, board).await?;
+    }
     let mut outcomes = Vec::with_capacity(docs.len());
     for doc in docs {
         outcomes.push(push_one(&mut tx, board, doc, by).await?);
@@ -97,6 +112,8 @@ pub async fn push(db: &PgPool, board: Uuid, docs: &[Incoming<'_>], by: Uuid) -> 
     Ok(outcomes)
 }
 
+/// One document's changes: out of the trash first, then its edits, then
+/// where it goes, then into the trash.
 async fn push_one(
     tx: &mut Transaction<'_, Postgres>,
     board: Uuid,
@@ -116,19 +133,41 @@ async fn push_one(
         space_docs::create_from(tx, place, incoming.id, kind, &doc, by).await?;
         return Ok(Pushed::Kept { head: 0 });
     }
+    let Some(kind) = exists.as_deref().and_then(space_doc::kind) else {
+        return Ok(Pushed::Gone);
+    };
+    // Out of the trash (or already), so its edits can follow.
+    if incoming.trash == Some(false) {
+        space_docs::restore(&mut **tx, board, incoming.id, kind).await?;
+    }
     let Some(mut open) = space_docs::open(tx, board, incoming.id).await? else {
         return Ok(Pushed::Gone);
     };
-    if !open.live {
-        return Ok(Pushed::Gone);
+    if !incoming.edit.is_empty() {
+        if !open.live {
+            return Ok(Pushed::Gone);
+        }
+        let before = open.kind.item_ids(&space_doc::read(&open.doc));
+        if let Err(err) = space_doc::accept(&open.doc, open.kind, incoming.edit) {
+            return Ok(Pushed::Refused(err.0));
+        }
+        if !incoming.may_remove && space_docs::removes(&open, &before) {
+            return Ok(Pushed::Refused(models::board::Permission::Delete.refusal().into()));
+        }
+        space_docs::save(tx, &mut open, by).await?;
     }
-    let before = open.kind.item_ids(&space_doc::read(&open.doc));
-    if let Err(err) = space_doc::accept(&open.doc, open.kind, incoming.edit) {
-        return Ok(Pushed::Refused(err.0));
+    let mut unmoved = None;
+    if let Some((to, refused)) = &incoming.place
+        && !space_docs::place_in(tx, board, incoming.id, open.kind, to.parent, to.before).await?
+    {
+        unmoved = Some(refused.clone());
     }
-    if !incoming.may_remove && space_docs::removes(&open, &before) {
-        return Ok(Pushed::Refused(models::board::Permission::Delete.refusal().into()));
+    // Into the trash (or already there).
+    if incoming.trash == Some(true) {
+        space_docs::trash(&mut **tx, board, incoming.id, open.kind, by).await?;
     }
-    space_docs::save(tx, &mut open, by).await?;
-    Ok(Pushed::Kept { head: open.head })
+    Ok(match unmoved {
+        None => Pushed::Kept { head: open.head },
+        Some(why) => Pushed::Unmoved { head: open.head, why },
+    })
 }

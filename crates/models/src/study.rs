@@ -214,30 +214,6 @@ pub struct MemberProgress {
     pub last_studied: Option<DateTime<Utc>>,
 }
 
-/// A deck in the board's trash.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct TrashedDeck {
-    pub id: Uuid,
-    pub space_id: Uuid,
-    pub title: String,
-    pub cards: i64,
-    pub trashed_at: DateTime<Utc>,
-    pub trashed_by: Option<PublicUser>,
-}
-
-/// A saved quiz in the board's trash (not one in there with its deck).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct TrashedQuiz {
-    pub id: Uuid,
-    pub deck_id: Uuid,
-    pub deck_title: String,
-    pub space_id: Uuid,
-    pub title: String,
-    pub questions: i64,
-    pub trashed_at: DateTime<Utc>,
-    pub trashed_by: Option<PublicUser>,
-}
-
 pub const MAX_DECK_TITLE: usize = 120;
 pub const MAX_DECK_DESCRIPTION: usize = 2000;
 pub const MAX_FRONT: usize = 5000;
@@ -312,6 +288,23 @@ pub struct CardFile {
     pub front_diagram: Option<DiagramDoc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back_diagram: Option<DiagramDoc>,
+}
+
+impl DeckFile {
+    /// Adds copies of `from`'s cards that this deck doesn't have already
+    /// (the same front, back and drawings) to its end, in order, each with
+    /// an id of its own: how many. Progress on them isn't copied.
+    pub fn copy_cards(&mut self, from: &DeckFile) -> usize {
+        let mut copied = 0;
+        for card in &from.cards {
+            let input = card.input();
+            if !self.cards.iter().any(|there| there.input() == input) {
+                self.cards.push(CardFile { id: super::space_doc::new_id(), ..card.clone() });
+                copied += 1;
+            }
+        }
+        copied
+    }
 }
 
 impl CardFile {
@@ -759,6 +752,8 @@ pub struct QuizSummary {
     pub title: String,
     pub questions: i64,
     pub updated_at: DateTime<Utc>,
+    /// Who made it, if they're still around.
+    pub created_by: Option<Uuid>,
     /// The viewer's latest score on it, as (right, out of).
     pub last_score: Option<(i16, i16)>,
     /// How many times anyone has finished it.
@@ -1113,6 +1108,24 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copying_cards_adds_only_those_missing_with_ids_of_their_own() {
+        let card = |id: &str, front: &str| CardFile {
+            id: id.into(),
+            front: front.into(),
+            back: "b".into(),
+            front_diagram: None,
+            back_diagram: None,
+        };
+        let from =
+            DeckFile { title: "A".into(), description: String::new(), cards: vec![card("a", "1"), card("b", "2")] };
+        let mut to = DeckFile { title: "B".into(), description: String::new(), cards: vec![card("c", "2")] };
+        assert_eq!(to.copy_cards(&from), 1);
+        assert_eq!(to.cards.iter().map(|card| card.front.as_str()).collect::<Vec<_>>(), ["2", "1"]);
+        assert!(to.cards[1].id != "a" && !to.cards[1].id.is_empty());
+        assert_eq!(to.copy_cards(&from), 0, "nothing twice");
+    }
 
     #[test]
     fn card_images_are_found_in_markdown() {

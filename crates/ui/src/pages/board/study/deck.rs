@@ -33,7 +33,7 @@ use crate::{
         use_mutation,
     },
     device_docs::use_device_docs,
-    error_text, keyed,
+    keyed,
 };
 use models::{
     board::Permission,
@@ -135,22 +135,13 @@ fn DeckView(deck: Deck) -> Element {
         fit_to_text(DESCRIPTION_ID);
     });
 
-    // Trashing or restoring changes the side panel either way, and what
-    // this device has of it.
-    let reload = move |()| {
-        docs.refresh(board);
-        ctx.refresh_nav();
+    let trash = move |_| {
+        confirming.set(false);
+        docs.trash(board, id, true);
     };
-    let failed = move |what: &'static str| {
-        move |err: HttpError| {
-            reload(());
-            Some(format!("Couldn't {what}: {}", error_text(&err)))
-        }
-    };
-    let trash = move |_| action.run_with(api::study::trash_deck(board, id), reload, failed("move it to the trash"));
-    let restore = move |_| action.run_with(api::study::restore_deck(board, id), reload, failed("put it back"));
+    let restore = move |_| docs.trash(board, id, false);
     let delete = move |_| {
-        action.run_as("delete it", api::study::delete_deck(board, id), move |()| {
+        action.run_as("delete it", docs.delete(board, id), move |()| {
             navigator().replace(Route::Trash { id: board });
         });
     };

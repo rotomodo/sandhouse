@@ -563,6 +563,7 @@ fn quiz_summary(meta: &DocMeta, scores: &[QuizScore]) -> QuizSummary {
         title: meta.title.clone(),
         questions: i64::from(meta.size),
         updated_at: meta.updated_at,
+        created_by: meta.created_by,
         last_score: score.and_then(|score| score.last_score),
         taken: score.map_or(0, |score| score.taken),
     }

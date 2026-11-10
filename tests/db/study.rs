@@ -1,5 +1,5 @@
-//! `db::study` and `actions::study`: what's kept beside decks and quizzes
-//! (each member's progress, quiz scores), copying between decks, the trash
+//! `db::study`: what's kept beside decks and quizzes (each member's
+//! progress, quiz scores), copying quizzes between decks, the trash
 //! (with the shared `trash` tests), and keeping each board's decks to
 //! itself. The documents themselves are written as the app writes them,
 //! whole, through `actions::space_docs` (`app`).
@@ -17,7 +17,7 @@ use backend::{
 use chrono::Utc;
 use models::{
     space::SpaceKind,
-    study::{CardInput, DeckRecords, QuizInput, QuizQuestion, TOP_BOX, interval},
+    study::{CardInput, DECK, DeckRecords, QUIZ, QuizInput, QuizQuestion, TOP_BOX, interval},
 };
 use sqlx::{PgPool, types::Uuid};
 
@@ -256,16 +256,16 @@ impl Kind for Decks {
     }
     async fn trash(pool: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> bool {
         let (state, by) = app_user(pool, by).await;
-        found(actions::study::trash_deck(&Actor::app(&state, &by), board, id).await)
+        found(actions::space_docs::trash(&Actor::app(&state, &by), board, id).await)
     }
     async fn restore(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
-        owner_does(pool, board, async |actor| actions::study::restore_deck(actor, board, id).await).await
+        owner_does(pool, board, async |actor| actions::space_docs::restore(actor, board, id).await).await
     }
     async fn delete(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
-        owner_does(pool, board, async |actor| actions::study::delete_deck(actor, board, id).await).await
+        owner_does(pool, board, async |actor| actions::space_docs::delete(actor, board, id).await).await
     }
     async fn trashed(pool: &PgPool, board: Uuid, viewer: Uuid) -> Vec<(Uuid, Option<Uuid>)> {
-        let trashed = study::trashed_decks(pool, board, viewer).await.unwrap();
+        let trashed = crate::trashed(pool, board, &DECK, viewer).await;
         trashed.into_iter().map(|d| (d.id, d.trashed_by.map(|by| by.id))).collect()
     }
     async fn listed(pool: &PgPool, board: Uuid, space: Uuid, viewer: Uuid) -> Vec<Uuid> {
@@ -410,7 +410,7 @@ async fn decks_in_the_trash_cant_be_changed_or_studied(pool: PgPool) {
     let app = Actor::app(&state, &signed_in(maya.clone()));
     let (board, space, deck, ids) = deck_of_three(&pool, &app).await;
 
-    actions::study::trash_deck(&app, board, deck).await.unwrap();
+    actions::space_docs::trash(&app, board, deck).await.unwrap();
 
     // Still opens, cards and all, says so, and can't be changed or studied.
     assert_eq!(opened(&pool, board, deck).await, Some(true));
@@ -419,10 +419,9 @@ async fn decks_in_the_trash_cant_be_changed_or_studied(pool: PgPool) {
     assert!(study::record_answer(&pool, board, deck, &ids[0], maya.id, true).await.unwrap().is_none());
     assert!(!study::record_quiz(&pool, board, deck, maya.id, None, 1, 1).await.unwrap());
 
-    // The trash counts its cards.
-    let trashed = study::trashed_decks(&pool, board, ANYONE).await.unwrap();
-    assert_eq!(trashed.iter().map(|d| (d.id, d.cards)).collect::<Vec<_>>(), [(deck, 3)]);
-    actions::study::restore_deck(&app, board, deck).await.unwrap();
+    let trashed = crate::trashed(&pool, board, &DECK, ANYONE).await;
+    assert_eq!(trashed.iter().map(|d| d.id).collect::<Vec<_>>(), [deck]);
+    actions::space_docs::restore(&app, board, deck).await.unwrap();
     assert_eq!(standings(&pool, board, space, maya.id).await.len(), 1);
 }
 
@@ -574,17 +573,17 @@ async fn quizzes_are_scored_and_trashed(pool: PgPool) {
     assert_eq!(in_space.len(), 2);
 
     // In the trash: off the list, can't be changed or scored.
-    actions::study::trash_quiz(&app, board, first).await.unwrap();
+    actions::space_docs::trash(&app, board, first).await.unwrap();
     assert_eq!(opened(&pool, board, first).await, Some(true));
     assert_eq!(scores(&pool, board, deck, maya.id).await.len(), 1);
     gone(app::update_quiz(&app, board, first, quiz_of("Late", 1)).await);
     assert!(!study::record_quiz(&pool, board, deck, maya.id, Some(first), 1, 1).await.unwrap());
-    let trashed = study::trashed_quizzes(&pool, board, maya.id).await.unwrap();
-    let shown: Vec<_> = trashed.iter().map(|q| (q.id, q.deck_id, q.deck_title.as_str(), q.questions)).collect();
-    assert_eq!(shown, [(first, deck, "Cells", 3)]);
+    let trashed = crate::trashed(&pool, board, &QUIZ, maya.id).await;
+    let shown: Vec<_> = trashed.iter().map(|q| (q.id, q.parent.clone())).collect();
+    assert_eq!(shown, [(first, Some((deck, "Cells".to_owned())))]);
 
     // Deleted for good, its scores stay in the deck's progress.
-    actions::study::delete_quiz(&app, board, first).await.unwrap();
+    actions::space_docs::delete(&app, board, first).await.unwrap();
     assert!(study::quiz(&pool, board, first).await.unwrap().is_none());
     let members = records(&pool, board, deck, maya.id).await.members;
     assert_eq!(members.iter().map(|m| (m.user.id, m.last_quiz)).collect::<Vec<_>>(), [(maya.id, Some((3, 3)))]);
@@ -600,59 +599,20 @@ async fn quizzes_copy_to_another_deck(pool: PgPool) {
     let quiz = app::create_quiz(&app, board, deck, quiz_of("Unit 1", 3)).await.unwrap();
     assert!(study::record_quiz(&pool, board, deck, maya.id, Some(quiz), 2, 3).await.unwrap());
 
-    let (copy, new) = actions::study::copy_quiz(&app, board, quiz, other).await.unwrap();
-    assert!(new);
-    // Not twice: the deck has it now.
-    assert_eq!(actions::study::copy_quiz(&app, board, quiz, other).await.unwrap(), (copy, false));
+    let copy = actions::space_docs::duplicate(&app, board, quiz, Some(other)).await.unwrap();
     let (of, copied) = study::quiz(&pool, board, copy).await.unwrap().unwrap();
-    assert_eq!((of, copied), (other, quiz_of("Unit 1", 3)));
+    assert_eq!((of, copied), (other, quiz_of("Unit 1", 3)), "its title and all");
     // Its scores aren't copied.
     assert_eq!(scores(&pool, board, other, maya.id).await, [(copy, 0, None)]);
 
     // Not into a deck in the trash, whose quizzes leave the space's
     // records, nor across boards.
-    actions::study::trash_deck(&app, board, other).await.unwrap();
+    actions::space_docs::trash(&app, board, other).await.unwrap();
     let in_space = study::space_records(&pool, board, space, maya.id).await.unwrap().quizzes;
     assert_eq!(in_space.iter().map(|score| score.quiz).collect::<Vec<_>>(), [quiz]);
-    gone(actions::study::copy_quiz(&app, board, quiz, other).await);
+    gone(actions::space_docs::duplicate(&app, board, quiz, Some(other)).await);
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    gone(actions::study::copy_quiz(&app, zine, quiz, deck).await);
-}
-
-#[sqlx::test]
-async fn cards_are_copied_to_another_deck(pool: PgPool) {
-    let state = state(&pool);
-    let maya = user(&pool, "maya").await;
-    let app = Actor::app(&state, &signed_in(maya.clone()));
-    let (board, space, deck, ids) = deck_of_three(&pool, &app).await;
-    let other =
-        app::create_deck(&app, board, space, "Everything", "All of it", &cards(&[("Gene", "unit of heredity")]))
-            .await
-            .unwrap();
-    study::record_answer(&pool, board, deck, &ids[0], maya.id, true).await.unwrap();
-
-    // Copied after what's there, in order, without anyone's progress.
-    assert_eq!(actions::study::copy_cards(&app, board, deck, other).await.unwrap(), 3);
-    let full = deck_file(&pool, board, other).await;
-    let fronts: Vec<&str> = full.cards.iter().map(|card| card.front.as_str()).collect();
-    assert_eq!(fronts, ["Gene", "ATP", "Mitosis", "Osmosis"]);
-    assert!(records(&pool, board, other, maya.id).await.cards.is_empty());
-    assert!(full.cards.iter().all(|card| !ids.contains(&card.id)), "the copies are cards of their own");
-    // Copying again adds none: the deck has them all now.
-    assert_eq!(actions::study::copy_cards(&app, board, deck, other).await.unwrap(), 0);
-    assert_eq!(deck_file(&pool, board, other).await.cards.len(), 4);
-    // The originals are untouched; nor into itself.
-    assert_eq!(deck_file(&pool, board, deck).await.cards.len(), 3);
-    let result = actions::study::copy_cards(&app, board, deck, deck).await;
-    assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
-
-    // Not into a deck in the trash, nor from another board's.
-    let private = new_space(&pool, board, SpaceKind::Study, maya.id, true).await;
-    let mine = app::create_deck(&app, board, private, "Mine", "", &[]).await.unwrap();
-    actions::study::trash_deck(&app, board, other).await.unwrap();
-    gone(actions::study::copy_cards(&app, board, deck, other).await);
-    let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    gone(actions::study::copy_cards(&app, zine, deck, mine).await);
+    gone(actions::space_docs::duplicate(&app, zine, quiz, Some(deck)).await);
 }
 
 /// Saved quizzes in the trash, as every kind with a trash is tested.
@@ -679,16 +639,16 @@ mod quizzes {
         }
         async fn trash(pool: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> bool {
             let (state, by) = app_user(pool, by).await;
-            found(actions::study::trash_quiz(&Actor::app(&state, &by), board, id).await)
+            found(actions::space_docs::trash(&Actor::app(&state, &by), board, id).await)
         }
         async fn restore(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
-            owner_does(pool, board, async |actor| actions::study::restore_quiz(actor, board, id).await).await
+            owner_does(pool, board, async |actor| actions::space_docs::restore(actor, board, id).await).await
         }
         async fn delete(pool: &PgPool, board: Uuid, id: Uuid) -> bool {
-            owner_does(pool, board, async |actor| actions::study::delete_quiz(actor, board, id).await).await
+            owner_does(pool, board, async |actor| actions::space_docs::delete(actor, board, id).await).await
         }
         async fn trashed(pool: &PgPool, board: Uuid, viewer: Uuid) -> Vec<(Uuid, Option<Uuid>)> {
-            let trashed = study::trashed_quizzes(pool, board, viewer).await.unwrap();
+            let trashed = crate::trashed(pool, board, &models::study::QUIZ, viewer).await;
             trashed.into_iter().map(|q| (q.id, q.trashed_by.map(|by| by.id))).collect()
         }
         async fn listed(pool: &PgPool, board: Uuid, space: Uuid, viewer: Uuid) -> Vec<Uuid> {
@@ -712,20 +672,20 @@ async fn quizzes_go_with_their_deck(pool: PgPool) {
     let quiz = app::create_quiz(&app, board, deck, quiz_of("Unit 1", 2)).await.unwrap();
 
     // In the trash: still there to open, but not to change or add to.
-    actions::study::trash_deck(&app, board, deck).await.unwrap();
+    actions::space_docs::trash(&app, board, deck).await.unwrap();
     assert!(study::quiz(&pool, board, quiz).await.unwrap().is_some());
     gone(app::create_quiz(&app, board, deck, quiz_of("Late", 1)).await);
     gone(app::update_quiz(&app, board, quiz, quiz_of("Late", 1)).await);
-    gone(actions::study::delete_quiz(&app, board, quiz).await);
+    gone(actions::space_docs::delete(&app, board, quiz).await);
     assert!(!study::record_quiz(&pool, board, deck, maya.id, Some(quiz), 1, 2).await.unwrap());
-    assert!(study::trashed_quizzes(&pool, board, maya.id).await.unwrap().is_empty(), "in there with its deck");
+    assert!(crate::trashed(&pool, board, &QUIZ, maya.id).await.is_empty(), "in there with its deck");
 
-    actions::study::restore_deck(&app, board, deck).await.unwrap();
+    actions::space_docs::restore(&app, board, deck).await.unwrap();
     app::update_quiz(&app, board, quiz, quiz_of("Back", 1)).await.unwrap();
 
     // Deleted with the deck.
-    actions::study::trash_deck(&app, board, deck).await.unwrap();
-    actions::study::delete_deck(&app, board, deck).await.unwrap();
+    actions::space_docs::trash(&app, board, deck).await.unwrap();
+    actions::space_docs::delete(&app, board, deck).await.unwrap();
     assert!(study::quiz(&pool, board, quiz).await.unwrap().is_none());
 }
 
@@ -743,7 +703,7 @@ async fn one_boards_quizzes_cant_be_reached_through_another(pool: PgPool) {
     assert!(records(&pool, zine, deck, maya.id).await.quizzes.is_empty());
     assert!(study::quiz(&pool, zine, quiz).await.unwrap().is_none());
     gone(app::update_quiz(&app, zine, quiz, quiz_of("Sneaky", 1)).await);
-    gone(actions::study::delete_quiz(&app, zine, quiz).await);
+    gone(actions::space_docs::delete(&app, zine, quiz).await);
     assert!(study::quiz(&pool, board, quiz).await.unwrap().is_some());
 
     // In a private space, a quiz is its owner's, as its deck is.

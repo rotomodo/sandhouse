@@ -1,7 +1,7 @@
 //! Keeping a board's space documents on a device (docs/plans/document-store.md,
 //! "Sync" and "Offline"): what an app asks for (`Known`), what it gets
-//! (`BoardDocs`), and what it sends (`PushDoc`), several documents at once,
-//! new ones too, in one transaction.
+//! (`BoardDocs`), and what it sends (`PushDoc`: edits, moves and the
+//! trash), several documents at once, new ones too, in one transaction.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,15 @@ pub struct DocMeta {
     /// The edit it's at on the server.
     pub head: i64,
     pub updated_at: DateTime<Utc>,
+    /// Who made it, and who last changed it (`None` once they've gone, or
+    /// in copies kept before these were).
+    #[serde(default)]
+    pub created_by: Option<Uuid>,
+    #[serde(default)]
+    pub updated_by: Option<Uuid>,
+    /// Who put it in the trash, while it's there.
+    #[serde(default)]
+    pub trashed_by: Option<Uuid>,
 }
 
 /// A document an app has, up to edit `head`.
@@ -62,12 +71,28 @@ pub struct NewDoc {
     pub kind: String,
 }
 
-/// One document's edits from a device (all of them, for a `new` one).
+/// Where a document goes in its space: under `parent` (a folder, or for
+/// kinds that nest, one of its kind; `None` for the top), just before
+/// `before` there, or last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocPlace {
+    pub parent: Option<Uuid>,
+    pub before: Option<Uuid>,
+}
+
+/// One document's changes from a device: its edits (all of them, for a
+/// `new` one; empty if only its place or the trash changed), where it was
+/// moved, and whether it went in the trash (`true`) or came out (`false`).
+/// The server takes them in that order, but a restore first.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PushDoc {
     pub id: Uuid,
     pub new: Option<NewDoc>,
     pub edit: Bytes,
+    #[serde(default)]
+    pub place: Option<DocPlace>,
+    #[serde(default)]
+    pub trash: Option<bool>,
 }
 
 /// What became of one `PushDoc`.
@@ -75,6 +100,9 @@ pub struct PushDoc {
 pub enum Pushed {
     /// Kept (or already had): the document is at edit `head`.
     Kept { head: i64 },
+    /// Its edits kept (it's at edit `head`), but not its move, trash or
+    /// restore, for this reason: it stays where the server has it.
+    Unmoved { head: i64, why: String },
     /// No such document, or it (or its space) is in the trash; for a new
     /// one, its space or parent is.
     Gone,

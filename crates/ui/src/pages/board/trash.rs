@@ -10,10 +10,11 @@
 //! dragged onto the side panel's Trash. A space takes everything in it
 //! along, so what's in a trashed space isn't listed on its own.
 //!
-//! Every kind is listed by the same `TrashRow`. Another kind that can go in
-//! the trash takes a `TrashTarget` arm (putting it back, deleting it), a
-//! `TrashEntry` constructor (how its row looks) and a `Trashed` field (its
-//! fetch, and its heading in `sections`).
+//! Every kind is listed by the same `TrashRow`. Documents (folders, pages,
+//! decks, ...) are as this device has them (`DeviceDocs::metas`), and go
+//! back from here on it like any move (`DeviceDocs::trash`); spaces and
+//! work items are the server's. Another kind of document takes a line in
+//! `DOC_KINDS` and in `TrashEntry::doc`.
 
 use std::future::Future;
 
@@ -38,13 +39,14 @@ use crate::{
 };
 use models::{
     board::Permission,
-    diagram::TrashedDiagram,
-    folder::TrashedFolder,
-    latex::TrashedLatexDoc,
-    page::{PageFile, TrashedPage, display_title},
-    slides::TrashedPresentation,
+    diagram::DIAGRAM,
+    folder::FOLDER,
+    latex::LATEX,
+    page::{PAGE, PageFile, display_title},
+    slides::PRESENTATION,
     space::{Space, TrashedSpace},
-    study::{TrashedDeck, TrashedQuiz},
+    space_doc::Kind,
+    study::{DECK, QUIZ},
     sync::DocMeta,
     user::PublicUser,
     work_item::TrashedWorkItem,
@@ -55,6 +57,7 @@ pub fn Trash(id: Uuid) -> Element {
     let ctx = use_board();
     // Refetched when something's dropped on the side panel's Trash.
     let thrown = (ctx.trashed)();
+    let metas = ctx.docs.metas(id);
     // `None` while it loads again: the list is swapped for `Loading`.
     let loaded = use_reloaded(use_reactive!(|id, thrown| async move {
         let _ = thrown;
@@ -68,7 +71,7 @@ pub fn Trash(id: Uuid) -> Element {
         None => rsx! { Loading {} },
         Some(Err(err)) => rsx! { LoadError { what: "open the trash", err: err.clone() } },
         Some(Ok(trashed)) => {
-            let sections = trashed.sections(ctx);
+            let sections = trashed.sections(ctx, &metas);
             if sections.iter().all(|(_, entries)| entries.is_empty()) {
                 let kinds = kinds_line(sections.iter().map(|(heading, _)| *heading));
                 rsx! {
@@ -107,52 +110,54 @@ pub fn Trash(id: Uuid) -> Element {
     }
 }
 
-/// Everything in the trash, by kind, as the page loads it.
+/// The spaces and work items in the trash, as the page loads them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Trashed {
     spaces: Vec<TrashedSpace>,
-    folders: Vec<TrashedFolder>,
-    pages: Vec<TrashedPage>,
-    decks: Vec<TrashedDeck>,
-    quizzes: Vec<TrashedQuiz>,
-    diagrams: Vec<TrashedDiagram>,
-    presentations: Vec<TrashedPresentation>,
-    latex: Vec<TrashedLatexDoc>,
     items: Vec<TrashedWorkItem>,
+}
+
+/// Each kind of document the trash lists, and its heading, in order.
+fn doc_kinds() -> [(&'static dyn Kind, &'static str); 7] {
+    [
+        (&FOLDER, "Folders"),
+        (&PAGE, "Pages"),
+        (&DECK, "Decks"),
+        (&QUIZ, "Quizzes"),
+        (&DIAGRAM, "Diagrams"),
+        (&PRESENTATION, "Presentations"),
+        (&LATEX, "LaTeX documents"),
+    ]
 }
 
 impl Trashed {
     async fn fetch(board: Uuid) -> Result<Self, HttpError> {
         Ok(Self {
             spaces: api::spaces::trashed_spaces(board).await?,
-            folders: api::space_docs::trashed_folders(board).await?,
-            pages: api::pages::trashed_pages(board).await?,
-            decks: api::study::trashed_decks(board).await?,
-            quizzes: api::study::trashed_quizzes(board).await?,
-            diagrams: api::diagrams::trashed_diagrams(board).await?,
-            presentations: api::slides::trashed_presentations(board).await?,
-            latex: api::latex::trashed_latex_docs(board).await?,
             items: api::work_items::trashed_work_items(board).await?,
         })
     }
 
     /// Each kind's heading and rows, in the order the page lists them
-    /// (empty ones too: the empty trash names them all).
-    fn sections(&self, ctx: BoardCtx) -> Vec<(&'static str, Vec<TrashEntry>)> {
-        fn rows<T>(all: &[T], entry: impl Fn(&T) -> TrashEntry) -> Vec<TrashEntry> {
-            all.iter().map(entry).collect()
+    /// (empty ones too: the empty trash names them all): the board's
+    /// documents (`metas`) that went in on their own, most recently first.
+    fn sections(&self, ctx: BoardCtx, metas: &[DocMeta]) -> Vec<(&'static str, Vec<TrashEntry>)> {
+        let mut docs: Vec<&DocMeta> = metas
+            .iter()
+            .filter(|meta| meta.trashed_at.is_some() && ctx.space(meta.space).is_some())
+            .filter(|meta| {
+                let parent = meta.parent.and_then(|parent| metas.iter().find(|up| up.id == parent));
+                parent.is_none_or(|parent| parent.trashed_at.is_none())
+            })
+            .collect();
+        docs.sort_by(|a, b| b.trashed_at.cmp(&a.trashed_at));
+        let mut sections = vec![("Spaces", self.spaces.iter().map(|space| TrashEntry::space(space, ctx)).collect())];
+        for (kind, heading) in doc_kinds() {
+            let rows = docs.iter().filter(|meta| meta.kind == kind.name());
+            sections.push((heading, rows.map(|meta| TrashEntry::doc(meta, metas, ctx)).collect()));
         }
-        vec![
-            ("Spaces", rows(&self.spaces, |space| TrashEntry::space(space, ctx))),
-            ("Folders", rows(&self.folders, |folder| TrashEntry::folder(folder, ctx))),
-            ("Pages", rows(&self.pages, |page| TrashEntry::page(page, ctx))),
-            ("Decks", rows(&self.decks, |deck| TrashEntry::deck(deck, ctx))),
-            ("Quizzes", rows(&self.quizzes, |quiz| TrashEntry::quiz(quiz, ctx))),
-            ("Diagrams", rows(&self.diagrams, |diagram| TrashEntry::diagram(diagram, ctx))),
-            ("Presentations", rows(&self.presentations, |presentation| TrashEntry::presentation(presentation, ctx))),
-            ("LaTeX documents", rows(&self.latex, |doc| TrashEntry::latex(doc, ctx))),
-            ("Work items", rows(&self.items, |item| TrashEntry::item(item, ctx))),
-        ]
+        sections.push(("Work items", self.items.iter().map(|item| TrashEntry::item(item, ctx)).collect()));
+        sections
     }
 }
 
@@ -160,13 +165,8 @@ impl Trashed {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum TrashTarget {
     Space(Uuid),
-    Folder(Uuid),
-    Page(Uuid),
-    Deck(Uuid),
-    Quiz(Uuid),
-    Diagram(Uuid),
-    Presentation(Uuid),
-    Latex(Uuid),
+    /// A document: a folder, a page, a deck, ...
+    Doc(Uuid),
     Item(i32),
 }
 
@@ -174,22 +174,14 @@ impl TrashTarget {
     /// Its row's key, unique in its list.
     fn key(self) -> String {
         match self {
-            Self::Space(id)
-            | Self::Folder(id)
-            | Self::Page(id)
-            | Self::Deck(id)
-            | Self::Quiz(id)
-            | Self::Diagram(id)
-            | Self::Presentation(id)
-            | Self::Latex(id) => id.to_string(),
+            Self::Space(id) | Self::Doc(id) => id.to_string(),
             Self::Item(number) => number.to_string(),
         }
     }
 
-    /// Takes it out of the trash, then brings the side panel up to date:
-    /// waiting for it with spaces and pages, which it lists, and not with
-    /// decks, diagrams and presentations, which only change their space's
-    /// count.
+    /// Takes it out of the trash: a document here at once (and on the
+    /// server with the next push); a space, waiting for the side panel to
+    /// list it again.
     fn restore(self, ctx: BoardCtx) -> impl Future<Output = Result<(), HttpError>> {
         let board = ctx.id();
         async move {
@@ -198,48 +190,18 @@ impl TrashTarget {
                     api::spaces::restore_space(board, id).await?;
                     ctx.fetch_nav().await;
                 }
-                Self::Folder(id) => {
-                    api::space_docs::restore_space_doc(board, id).await?;
-                    ctx.docs.refresh(board);
-                }
-                Self::Page(id) => {
-                    api::pages::restore_page(board, id).await?;
-                    ctx.docs.refresh(board);
-                }
-                Self::Deck(id) => {
-                    api::study::restore_deck(board, id).await?;
-                    ctx.refresh_nav();
-                }
-                // Its deck's Quizzes page lists it again; nothing else.
-                Self::Quiz(id) => api::study::restore_quiz(board, id).await?,
-                Self::Diagram(id) => {
-                    api::diagrams::restore_diagram(board, id).await?;
-                    ctx.refresh_nav();
-                }
-                Self::Presentation(id) => {
-                    api::slides::restore_presentation(board, id).await?;
-                    ctx.refresh_nav();
-                }
-                Self::Latex(id) => {
-                    api::latex::restore_latex_doc(board, id).await?;
-                    ctx.refresh_nav();
-                }
+                Self::Doc(id) => ctx.docs.trash(board, id, false),
                 Self::Item(number) => api::work_items::restore_work_item(board, number).await?,
             }
             Ok(())
         }
     }
 
-    async fn delete(self, board: Uuid) -> Result<(), HttpError> {
+    async fn delete(self, ctx: BoardCtx) -> Result<(), HttpError> {
+        let board = ctx.id();
         match self {
             Self::Space(id) => api::spaces::delete_space(board, id).await,
-            Self::Folder(id) => api::space_docs::delete_space_doc(board, id).await,
-            Self::Page(id) => api::pages::delete_page(board, id).await,
-            Self::Deck(id) => api::study::delete_deck(board, id).await,
-            Self::Quiz(id) => api::study::delete_quiz(board, id).await,
-            Self::Diagram(id) => api::diagrams::delete_diagram(board, id).await,
-            Self::Presentation(id) => api::slides::delete_presentation(board, id).await,
-            Self::Latex(id) => api::latex::delete_latex_doc(board, id).await,
+            Self::Doc(id) => ctx.docs.delete(board, id).await,
             Self::Item(number) => api::work_items::delete_work_item(board, number).await,
         }
     }
@@ -291,7 +253,7 @@ impl TrashEntry {
             untitled: false,
             badge: None,
             kind: Some(space.kind.label()),
-            meta: trashed_line(space.trashed_at, space.trashed_by.as_ref(), 0),
+            meta: trashed_line(space.trashed_at, space.trashed_by.as_ref().map(PublicUser::display_name), 0),
             link: None,
             // A private space is its creator's, whatever their role (and
             // only they see it).
@@ -300,128 +262,75 @@ impl TrashEntry {
         }
     }
 
-    fn folder(folder: &TrashedFolder, ctx: BoardCtx) -> Self {
-        Self {
-            target: TrashTarget::Folder(folder.id),
+    /// A document (`meta`, one of `metas`).
+    fn doc(meta: &DocMeta, metas: &[DocMeta], ctx: BoardCtx) -> Self {
+        let board = ctx.id();
+        let id = meta.id;
+        let at = meta.trashed_at.unwrap_or_default();
+        let by = meta.trashed_by.and_then(|by| ctx.member_name(by));
+        let space = ctx.space(meta.space).map(|space| space.title).unwrap_or_default();
+        let in_space = format!("in {space} · {}", trashed_line(at, by.as_deref(), 0));
+        let mut entry = Self {
+            target: TrashTarget::Doc(id),
             leading: rsx! { Icon { paths: icon::FOLDER, size: 16 } },
-            title: folder.title.clone(),
+            title: meta.title.clone(),
             untitled: false,
             badge: None,
             kind: None,
-            meta: format!(
-                "in {} · {}",
-                folder.space_title,
-                trashed_line(folder.trashed_at, folder.trashed_by.as_ref(), 0)
-            ),
+            meta: in_space,
             link: None,
-            can_delete: ctx.can_in(folder.space_id, Permission::Delete),
+            can_delete: ctx.can_in(meta.space, Permission::Delete),
             prompt: "Delete it and everything in it for good?".into(),
+        };
+        let icon = |paths| rsx! { Icon { paths, size: 16 } };
+        match meta.kind.as_str() {
+            kind if kind == PAGE.name() => {
+                // The pages that went in with it.
+                let inside = i64::try_from(pages_with(metas, id, at)).unwrap_or(i64::MAX);
+                let emoji = meta.summary["emoji"].as_str().map(str::to_owned);
+                entry.leading = rsx! { PageIcon { emoji } };
+                entry.title = display_title(&meta.title).to_owned();
+                entry.untitled = meta.title.is_empty();
+                entry.meta = trashed_line(at, by.as_deref(), inside);
+                entry.link = Some(Route::PageView { id: board, page: id });
+                entry.prompt = delete_prompt(inside);
+            }
+            kind if kind == DECK.name() => {
+                entry.leading = icon(icon::DECK);
+                entry.meta = format!("{} · {}", count(meta.size, "card"), trashed_line(at, by.as_deref(), 0));
+                entry.link = Some(Route::DeckPage { id: board, deck: id });
+                entry.prompt = "Delete it and its cards for good?".into();
+            }
+            kind if kind == QUIZ.name() => {
+                let deck = meta.parent.unwrap_or_default();
+                let deck_title = metas.iter().find(|up| up.id == deck).map(|up| up.title.clone()).unwrap_or_default();
+                entry.leading = icon(icon::DECK);
+                entry.meta = format!(
+                    "{}, on {deck_title} · {}",
+                    count(meta.size, "question"),
+                    trashed_line(at, by.as_deref(), 0)
+                );
+                entry.link = Some(Route::QuizPage { id: board, deck, quiz: id });
+                entry.prompt = "Delete it for good? Scores on it stay.".into();
+            }
+            kind if kind == DIAGRAM.name() => {
+                entry.leading = icon(icon::DIAGRAM);
+                entry.link = Some(Route::DiagramPage { id: board, diagram: id });
+                entry.prompt = "Delete this diagram for good?".into();
+            }
+            kind if kind == PRESENTATION.name() => {
+                entry.leading = icon(icon::SLIDES);
+                entry.link = Some(Route::PresentationPage { id: board, presentation: id });
+                entry.prompt = "Delete this presentation for good?".into();
+            }
+            kind if kind == LATEX.name() => {
+                entry.leading = icon(icon::LATEX);
+                entry.link = Some(Route::LatexDocPage { id: board, doc: id });
+                entry.prompt = "Delete this document and its files for good?".into();
+            }
+            _ => {}
         }
-    }
-
-    fn page(page: &TrashedPage, ctx: BoardCtx) -> Self {
-        Self {
-            target: TrashTarget::Page(page.id),
-            leading: rsx! { PageIcon { emoji: page.emoji.clone() } },
-            title: page.display_title().to_owned(),
-            untitled: page.title.is_empty(),
-            badge: None,
-            kind: None,
-            meta: trashed_line(page.trashed_at, page.trashed_by.as_ref(), page.inside),
-            link: Some(Route::PageView { id: ctx.id(), page: page.id }),
-            can_delete: ctx.can_in(page.space_id, Permission::Delete),
-            prompt: delete_prompt(page.inside),
-        }
-    }
-
-    fn deck(deck: &TrashedDeck, ctx: BoardCtx) -> Self {
-        let cards = if deck.cards == 1 { "1 card".to_owned() } else { format!("{} cards", deck.cards) };
-        Self {
-            target: TrashTarget::Deck(deck.id),
-            leading: rsx! { Icon { paths: icon::DECK, size: 16 } },
-            title: deck.title.clone(),
-            untitled: false,
-            badge: None,
-            kind: None,
-            meta: format!("{cards} · {}", trashed_line(deck.trashed_at, deck.trashed_by.as_ref(), 0)),
-            link: Some(Route::DeckPage { id: ctx.id(), deck: deck.id }),
-            can_delete: ctx.can_in(deck.space_id, Permission::Delete),
-            prompt: "Delete it and its cards for good?".into(),
-        }
-    }
-
-    fn quiz(quiz: &TrashedQuiz, ctx: BoardCtx) -> Self {
-        let questions =
-            if quiz.questions == 1 { "1 question".to_owned() } else { format!("{} questions", quiz.questions) };
-        Self {
-            target: TrashTarget::Quiz(quiz.id),
-            leading: rsx! { Icon { paths: icon::DECK, size: 16 } },
-            title: quiz.title.clone(),
-            untitled: false,
-            badge: None,
-            kind: None,
-            meta: format!(
-                "{questions}, on {} · {}",
-                quiz.deck_title,
-                trashed_line(quiz.trashed_at, quiz.trashed_by.as_ref(), 0)
-            ),
-            link: Some(Route::QuizPage { id: ctx.id(), deck: quiz.deck_id, quiz: quiz.id }),
-            can_delete: ctx.can_in(quiz.space_id, Permission::Delete),
-            prompt: "Delete it for good? Scores on it stay.".into(),
-        }
-    }
-
-    fn diagram(diagram: &TrashedDiagram, ctx: BoardCtx) -> Self {
-        Self {
-            target: TrashTarget::Diagram(diagram.id),
-            leading: rsx! { Icon { paths: icon::DIAGRAM, size: 16 } },
-            title: diagram.title.clone(),
-            untitled: false,
-            badge: None,
-            kind: None,
-            meta: format!(
-                "in {} · {}",
-                diagram.space_title,
-                trashed_line(diagram.trashed_at, diagram.trashed_by.as_ref(), 0)
-            ),
-            link: Some(Route::DiagramPage { id: ctx.id(), diagram: diagram.id }),
-            can_delete: ctx.can_in(diagram.space_id, Permission::Delete),
-            prompt: "Delete this diagram for good?".into(),
-        }
-    }
-
-    fn latex(doc: &TrashedLatexDoc, ctx: BoardCtx) -> Self {
-        Self {
-            target: TrashTarget::Latex(doc.id),
-            leading: rsx! { Icon { paths: icon::LATEX, size: 16 } },
-            title: doc.title.clone(),
-            untitled: false,
-            badge: None,
-            kind: None,
-            meta: format!("in {} · {}", doc.space_title, trashed_line(doc.trashed_at, doc.trashed_by.as_ref(), 0)),
-            link: Some(Route::LatexDocPage { id: ctx.id(), doc: doc.id }),
-            can_delete: ctx.can_in(doc.space_id, Permission::Delete),
-            prompt: "Delete this document and its files for good?".into(),
-        }
-    }
-
-    fn presentation(presentation: &TrashedPresentation, ctx: BoardCtx) -> Self {
-        Self {
-            target: TrashTarget::Presentation(presentation.id),
-            leading: rsx! { Icon { paths: icon::SLIDES, size: 16 } },
-            title: presentation.title.clone(),
-            untitled: false,
-            badge: None,
-            kind: None,
-            meta: format!(
-                "in {} · {}",
-                presentation.space_title,
-                trashed_line(presentation.trashed_at, presentation.trashed_by.as_ref(), 0)
-            ),
-            link: Some(Route::PresentationPage { id: ctx.id(), presentation: presentation.id }),
-            can_delete: ctx.can_in(presentation.space_id, Permission::Delete),
-            prompt: "Delete this presentation for good?".into(),
-        }
+        entry
     }
 
     fn item(item: &TrashedWorkItem, ctx: BoardCtx) -> Self {
@@ -432,7 +341,7 @@ impl TrashEntry {
             untitled: false,
             badge: Some(format!("#{}", item.number)),
             kind: None,
-            meta: trashed_line(item.trashed_at, item.trashed_by.as_ref(), 0),
+            meta: trashed_line(item.trashed_at, item.trashed_by.as_ref().map(PublicUser::display_name), 0),
             link: Some(Route::WorkItemPage { id: ctx.id(), number: item.number }),
             can_delete: ctx.can_in(item.space_id, Permission::Delete),
             prompt: "Delete for good?".into(),
@@ -504,7 +413,7 @@ fn TrashRow(entry: TrashEntry, error: Signal<Option<String>>, on_change: EventHa
                                 "Restore"
                             }
                         },
-                        on_confirm: move |_| action.run_as("delete it", target.delete(board), on_change),
+                        on_confirm: move |_| action.run_as("delete it", target.delete(ctx), on_change),
                         Icon { paths: icon::TRASH, size: 16 }
                     }
                 }
@@ -520,7 +429,7 @@ fn TrashRow(entry: TrashEntry, error: Signal<Option<String>>, on_change: EventHa
 pub(super) fn TrashedView(meta: DocMeta, file: PageFile) -> Element {
     let ctx = use_board();
     let board = ctx.id();
-    let target = TrashTarget::Page(meta.id);
+    let target = TrashTarget::Doc(meta.id);
     let action = use_mutation();
     let title = display_title(&file.title).to_owned();
     let board_name = ctx.board.read().name.clone();
@@ -548,7 +457,7 @@ pub(super) fn TrashedView(meta: DocMeta, file: PageFile) -> Element {
                 mutation: action,
                 on_restore: move |_| action.run_as("put it back", target.restore(ctx), move |()| {}),
                 on_delete: move |_| {
-                    action.run_as("delete it", target.delete(board), move |()| {
+                    action.run_as("delete it", target.delete(ctx), move |()| {
                         navigator().replace(Route::Trash { id: board });
                     })
                 },
@@ -578,11 +487,29 @@ fn kinds_line<'a>(headings: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
+/// "1 card", "3 cards".
+fn count(n: i32, one: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
+}
+
+/// The pages under page `id` that went in the trash with it, at `at`.
+fn pages_with(metas: &[DocMeta], id: Uuid, at: DateTime<Utc>) -> usize {
+    let mut with = vec![id];
+    let mut next = 0;
+    while next < with.len() {
+        let parent = with[next];
+        let under = metas.iter().filter(|meta| meta.parent == Some(parent) && meta.trashed_at == Some(at));
+        with.extend(under.filter(|meta| meta.kind == PAGE.name()).map(|meta| meta.id));
+        next += 1;
+    }
+    with.len() - 1
+}
+
 /// "Trashed 5m ago by maya, with 2 pages inside".
-fn trashed_line(at: DateTime<Utc>, by: Option<&PublicUser>, inside: i64) -> String {
+fn trashed_line(at: DateTime<Utc>, by: Option<&str>, inside: i64) -> String {
     let mut line = format!("Trashed {}", when_edited(&ago(at)));
     if let Some(by) = by {
-        line.push_str(&format!(" by {}", by.display_name()));
+        line.push_str(&format!(" by {by}"));
     }
     match inside {
         0 => {}
@@ -605,16 +532,12 @@ fn delete_prompt(inside: i64) -> String {
 mod tests {
     use super::*;
 
-    fn maya() -> PublicUser {
-        PublicUser { id: Uuid::nil(), username: Some("maya".to_owned()), avatar_url: None }
-    }
-
     #[test]
     fn the_trash_says_who_when_and_whats_inside() {
         let now = Utc::now();
-        assert_eq!(trashed_line(now, Some(&maya()), 0), "Trashed just now by maya");
+        assert_eq!(trashed_line(now, Some("maya"), 0), "Trashed just now by maya");
         assert_eq!(trashed_line(now, None, 1), "Trashed just now, with 1 page inside");
-        assert_eq!(trashed_line(now, Some(&maya()), 3), "Trashed just now by maya, with 3 pages inside");
+        assert_eq!(trashed_line(now, Some("maya"), 3), "Trashed just now by maya, with 3 pages inside");
         assert_eq!(delete_prompt(0), "Delete for good?");
         assert_eq!(delete_prompt(2), "Delete it and the 2 pages inside for good?");
     }

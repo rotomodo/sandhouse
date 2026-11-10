@@ -122,6 +122,12 @@ impl BoardCtx {
         self.board.read().access.clone().unwrap_or_default()
     }
 
+    /// A board member's name, if they're still on it.
+    pub fn member_name(self, id: Uuid) -> Option<String> {
+        let board = self.board.read();
+        board.members.iter().find(|member| member.id == id).map(|member| member.display_name().to_owned())
+    }
+
     /// One of the board's spaces, as the side panel has it; `None` if it's
     /// not there (in the trash, or gone).
     pub fn space(self, id: Uuid) -> Option<Space> {

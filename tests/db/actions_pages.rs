@@ -48,21 +48,22 @@ async fn pages_are_copied_by_collaborators_in_the_app_and_through_mcp(pool: PgPo
     let top = page(&pool, board, &maya, None, "Levels").await;
     page(&pool, board, &maya, Some(top), "Ice world").await;
 
-    let copy = actions::pages::duplicate(&Actor::app(&state, &signed_in(priya.clone())), board, top).await.unwrap();
+    let copy =
+        actions::space_docs::duplicate(&Actor::app(&state, &signed_in(priya.clone())), board, top, None).await.unwrap();
     assert_ne!(copy, top);
     let pages = crate::page_list(&pool, board, priya.id).await.unwrap();
     assert_eq!(pages.iter().filter(|p| p.parent_id == Some(copy)).count(), 1, "the page under it comes along");
 
     let bearer = token(priya.id);
-    let again = actions::pages::duplicate(&Actor::mcp(&state, &bearer), board, top).await.unwrap();
+    let again = actions::space_docs::duplicate(&Actor::mcp(&state, &bearer), board, top, None).await.unwrap();
     assert!(db::pages::find(&pool, board, again).await.unwrap().is_some());
 
-    forbidden(actions::pages::duplicate(&Actor::app(&state, &signed_in(vic.clone())), board, top).await);
-    forbidden(actions::pages::duplicate(&Actor::mcp(&state, &token(vic.id)), board, top).await);
+    forbidden(actions::space_docs::duplicate(&Actor::app(&state, &signed_in(vic.clone())), board, top, None).await);
+    forbidden(actions::space_docs::duplicate(&Actor::mcp(&state, &token(vic.id)), board, top, None).await);
 
     // The app wants a confirmed email to add a copy.
     let unconfirmed = CurrentUser(priya);
-    forbidden(actions::pages::duplicate(&Actor::app(&state, &unconfirmed), board, top).await);
+    forbidden(actions::space_docs::duplicate(&Actor::app(&state, &unconfirmed), board, top, None).await);
 }
 
 #[sqlx::test]
@@ -99,16 +100,16 @@ async fn editors_restore_pages_from_the_trash(pool: PgPool) {
     let owner = Actor::app(&state, &signed_in(maya.clone()));
 
     // Not in the trash yet.
-    let result = actions::pages::restore(&owner, board, levels).await;
+    let result = actions::space_docs::restore(&owner, board, levels).await;
     assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
 
     actions::space_docs::trash(&owner, board, levels).await.unwrap();
     // Collaborators can't take things out of the trash, as in the app.
-    forbidden(actions::pages::restore(&Actor::app(&state, &signed_in(priya.clone())), board, levels).await);
-    forbidden(actions::pages::restore(&Actor::mcp(&state, &token(priya.id)), board, levels).await);
+    forbidden(actions::space_docs::restore(&Actor::app(&state, &signed_in(priya.clone())), board, levels).await);
+    forbidden(actions::space_docs::restore(&Actor::mcp(&state, &token(priya.id)), board, levels).await);
 
     let bearer = token(maya.id);
-    actions::pages::restore(&Actor::mcp(&state, &bearer), board, levels).await.unwrap();
+    actions::space_docs::restore(&Actor::mcp(&state, &bearer), board, levels).await.unwrap();
     assert!(db::pages::find(&pool, board, levels).await.unwrap().unwrap().trashed_at.is_none());
 }
 
@@ -117,21 +118,21 @@ async fn an_old_revision_comes_back_as_a_new_one(pool: PgPool) {
     let state = state(&pool);
     let (board, maya, priya, vic) = board(&pool).await;
     let levels = page(&pool, board, &maya, None, "Levels").await;
-    let first = db::pages::history(&pool, board, levels).await.unwrap().unwrap()[0].id;
+    let first = db::space_docs::versions(&pool, board, levels).await.unwrap().unwrap()[0].id;
     // A later save by someone else, which makes a revision of its own.
     let app = Actor::app(&state, &signed_in(priya.clone()));
     crate::edit_page(&pool, board, levels, priya.id, Some("Levels"), crate::Body::Replace("Rewritten.")).await.unwrap();
-    let before = db::pages::history(&pool, board, levels).await.unwrap().unwrap().len();
+    let before = db::space_docs::versions(&pool, board, levels).await.unwrap().unwrap().len();
     assert!(before >= 2, "the edit by someone else is a revision of its own");
 
     let bearer = token(priya.id);
-    actions::pages::restore_revision(&Actor::mcp(&state, &bearer), board, levels, first).await.unwrap();
+    actions::space_docs::restore_version(&Actor::mcp(&state, &bearer), board, levels, first).await.unwrap();
     let page = db::pages::find(&pool, board, levels).await.unwrap().unwrap();
     assert_eq!(page.body, "Some text.");
-    let history = db::pages::history(&pool, board, levels).await.unwrap().unwrap();
+    let history = db::space_docs::versions(&pool, board, levels).await.unwrap().unwrap();
     assert!(history.len() > before, "kept as a new revision, the later one still there");
 
-    let result = actions::pages::restore_revision(&app, board, levels, Uuid::new_v4()).await;
+    let result = actions::space_docs::restore_version(&app, board, levels, Uuid::new_v4()).await;
     assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
-    forbidden(actions::pages::restore_revision(&Actor::app(&state, &signed_in(vic)), board, levels, first).await);
+    forbidden(actions::space_docs::restore_version(&Actor::app(&state, &signed_in(vic)), board, levels, first).await);
 }

@@ -12,7 +12,7 @@ pages already used, so swapping one in changes nothing on screen.
 ```rust
 let restore = use_mutation();
 // …in a handler:
-restore.run_as("put it back", api::study::restore_deck(board, id), move |()| docs.refresh(board));
+restore.run_as("put it back", api::spaces::restore_space(board, id), move |()| ctx.refresh_nav());
 // …in the markup:
 button { disabled: restore.busy(), if restore.busy() { "Restoring…" } else { "Restore" } }
 ErrorLine { error: restore.error() }

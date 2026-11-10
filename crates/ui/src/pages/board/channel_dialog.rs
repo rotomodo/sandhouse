@@ -57,13 +57,7 @@ pub(super) fn channel_route(ctx: BoardCtx, channel: &Channel) -> Route {
 
 /// What to call a channel or chat here: a chat by who else is in it.
 pub(super) fn channel_title(ctx: BoardCtx, me: Option<Uuid>, channel: &Channel) -> String {
-    channel.title(me, |id| member_name(ctx, id))
-}
-
-/// A board member's name, if they're still on it.
-pub(super) fn member_name(ctx: BoardCtx, id: Uuid) -> Option<String> {
-    let board = ctx.board.read();
-    board.members.iter().find(|member| member.id == id).map(|member| member.display_name().to_owned())
+    channel.title(me, |id| ctx.member_name(id))
 }
 
 /// What a chat among `people` (besides you) is called without a name: the
@@ -73,7 +67,7 @@ fn people_title(ctx: BoardCtx, people: &[Uuid]) -> String {
         return String::new();
     }
     let names: Vec<String> =
-        people.iter().map(|id| member_name(ctx, *id).unwrap_or_else(|| "someone who left".to_owned())).collect();
+        people.iter().map(|id| ctx.member_name(*id).unwrap_or_else(|| "someone who left".to_owned())).collect();
     Channel::people_title(&names)
 }
 

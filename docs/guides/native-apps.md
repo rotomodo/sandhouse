@@ -421,7 +421,10 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   link icons, the LaTeX PDF pane and its pictures) would resolve inside
   the app bundle. `use_api_proxy` fetches them from the server, signed
   in. So the page asks for a path (`/api/...`), never the server's full
-  address, which the web view would fetch without the session.
+  address, which the web view would fetch without the session. Uploaded
+  pictures (cards, pages, slides) and LaTeX files are kept as they come,
+  in the open board's folder on the device (`device_docs::keep_file`), and
+  served from there when the server can't be reached.
 - **After signing in or out**, everything under `ui::Session` is rebuilt,
   so every page loads again as the new user.
 - **Downloads** (`components::download`, `native::download`): the web

@@ -21,12 +21,11 @@ use chrono::{DateTime, Utc};
 use loro::{ExportMode, LoroDoc, VersionVector};
 use models::{
     collab::Bytes,
-    folder::{FOLDER, TrashedFolder},
     space_doc::{self, DocState, Kind},
     user::PublicUser,
 };
 use serde_json::Value;
-use sqlx::{PgConnection, PgPool, Postgres, Transaction, types::Uuid};
+use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction, types::Uuid};
 
 use super::Affects;
 
@@ -682,7 +681,13 @@ pub async fn listed(db: &PgPool, board: Uuid, spaces: &[Uuid]) -> sqlx::Result<V
 /// the same moment, which is how `restore` knows them. Those already there
 /// keep their own. False if there's no such document, or it's there
 /// already.
-pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, kind: &dyn Kind, by: Uuid) -> sqlx::Result<bool> {
+pub async fn trash<'c>(
+    db: impl PgExecutor<'c>,
+    board: Uuid,
+    id: Uuid,
+    kind: &dyn Kind,
+    by: Uuid,
+) -> sqlx::Result<bool> {
     sqlx::query!(
         "WITH RECURSIVE sub AS (
              SELECT id FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = $3 AND trashed_at IS NULL
@@ -703,7 +708,7 @@ pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, kind: &dyn Kind, by: Uuid
 /// that went in with it (`trash`). One whose parent is still in the trash
 /// comes back at the top of its space, unless it's bound to that parent (a
 /// quiz to its deck). False if there's no such document there.
-pub async fn restore(db: &PgPool, board: Uuid, id: Uuid, kind: &dyn Kind) -> sqlx::Result<bool> {
+pub async fn restore<'c>(db: impl PgExecutor<'c>, board: Uuid, id: Uuid, kind: &dyn Kind) -> sqlx::Result<bool> {
     sqlx::query!(
         "WITH RECURSIVE root AS (
              SELECT id, trashed_at FROM space_docs
@@ -753,67 +758,62 @@ pub async fn delete(db: &PgPool, board: Uuid, id: Uuid, kind: &dyn Kind) -> sqlx
 #[derive(Debug)]
 pub struct Trashed {
     pub id: Uuid,
+    pub kind: &'static dyn Kind,
     pub space: Uuid,
     pub space_title: String,
-    /// What it belongs to, with that's title.
+    /// What it's in or belongs to, with that's title.
     pub parent: Option<(Uuid, String)>,
     pub title: String,
-    pub size: i32,
+    /// How many documents under it went in the trash with it.
+    pub inside: i64,
     pub trashed_at: DateTime<Utc>,
     pub trashed_by: Option<PublicUser>,
 }
 
-/// The documents of `kind` in the board's trash, most recently trashed
-/// first. Not those whose space or parent is in the trash: they're in it
-/// with them. Nor those in a space `viewer` can't see.
-pub async fn trashed(db: &PgPool, board: Uuid, kind: &dyn Kind, viewer: Uuid) -> sqlx::Result<Vec<Trashed>> {
+/// The documents in the board's trash, of every kind but records' (which
+/// go with their rows), most recently trashed first. Not those whose space
+/// or parent is in the trash: they're in it with them. Nor those in a
+/// space `viewer` can't see.
+pub async fn trashed(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Trashed>> {
+    let records: Vec<String> =
+        space_doc::kinds().iter().filter(|kind| kind.record()).map(|kind| kind.name().to_owned()).collect();
     let rows = sqlx::query!(
-        r#"SELECT d.id, d.space_id, s.title AS space_title, d.title, d.size, d.trashed_at AS "trashed_at!",
+        r#"SELECT d.id, d.kind, d.space_id, s.title AS space_title, d.title, d.trashed_at AS "trashed_at!",
                   p.id AS "parent_id?", p.title AS "parent_title?",
-                  u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
+                  u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url,
+                  (WITH RECURSIVE sub AS (
+                       SELECT c.id FROM space_docs c WHERE c.parent_id = d.id AND c.trashed_at = d.trashed_at
+                       UNION
+                       SELECT c.id FROM space_docs c JOIN sub ON c.parent_id = sub.id WHERE c.trashed_at = d.trashed_at
+                   ) SELECT count(*) FROM sub) AS "inside!"
            FROM space_docs d
            JOIN spaces s ON s.id = d.space_id
            LEFT JOIN space_docs p ON p.id = d.parent_id
            LEFT JOIN users u ON u.id = d.trashed_by
-           WHERE d.board_id = $1 AND d.kind = $2 AND d.trashed_at IS NOT NULL AND s.trashed_at IS NULL
+           WHERE d.board_id = $1 AND d.kind <> ALL($2) AND d.trashed_at IS NOT NULL AND s.trashed_at IS NULL
              AND p.trashed_at IS NULL AND space_visible(s.id, s.private_to, s.members_only, $3)
            ORDER BY d.trashed_at DESC, d.id"#,
         board,
-        kind.name(),
+        &records,
         viewer,
     )
     .fetch_all(db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| Trashed {
-            id: row.id,
-            space: row.space_id,
-            space_title: row.space_title,
-            parent: row.parent_id.zip(row.parent_title),
-            title: row.title,
-            size: row.size,
-            trashed_at: row.trashed_at,
-            trashed_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
+    rows.into_iter()
+        .map(|row| {
+            Ok(Trashed {
+                id: row.id,
+                kind: kind_named(&row.kind)?,
+                space: row.space_id,
+                space_title: row.space_title,
+                parent: row.parent_id.zip(row.parent_title),
+                title: row.title,
+                inside: row.inside,
+                trashed_at: row.trashed_at,
+                trashed_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
+            })
         })
-        .collect())
-}
-
-/// The folders in the board's trash (`trashed`), most recently trashed
-/// first.
-pub async fn trashed_folders(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedFolder>> {
-    let trashed = trashed(db, board, &FOLDER, viewer).await?;
-    Ok(trashed
-        .into_iter()
-        .map(|folder| TrashedFolder {
-            id: folder.id,
-            space_id: folder.space,
-            space_title: folder.space_title,
-            title: folder.title,
-            trashed_at: folder.trashed_at,
-            trashed_by: folder.trashed_by,
-        })
-        .collect())
+        .collect()
 }
 
 /// Document `id`'s JSON, wherever it is, for callers that have already
@@ -955,18 +955,7 @@ pub async fn of_kind(db: &PgPool, board: Uuid, space: Uuid, kind: &dyn Kind) -> 
     Ok(listed)
 }
 
-/// One stretch of someone's editing, as a document's history lists it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Version {
-    pub id: Uuid,
-    /// The document's title then.
-    pub title: String,
-    /// `None` if they've since deleted their account.
-    pub edited_by: Option<PublicUser>,
-    pub created_at: DateTime<Utc>,
-    /// Its last save.
-    pub updated_at: DateTime<Utc>,
-}
+pub use models::space_doc::Version;
 
 /// Document `id`'s history on `board`, newest first (the first being how
 /// it is now, unless someone's changed it some other way since). `None`

@@ -1,0 +1,90 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.kind, d.space_id, s.title AS space_title, d.title, d.trashed_at AS \"trashed_at!\",\n                  p.id AS \"parent_id?\", p.title AS \"parent_title?\",\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url,\n                  (WITH RECURSIVE sub AS (\n                       SELECT c.id FROM space_docs c WHERE c.parent_id = d.id AND c.trashed_at = d.trashed_at\n                       UNION\n                       SELECT c.id FROM space_docs c JOIN sub ON c.parent_id = sub.id WHERE c.trashed_at = d.trashed_at\n                   ) SELECT count(*) FROM sub) AS \"inside!\"\n           FROM space_docs d\n           JOIN spaces s ON s.id = d.space_id\n           LEFT JOIN space_docs p ON p.id = d.parent_id\n           LEFT JOIN users u ON u.id = d.trashed_by\n           WHERE d.board_id = $1 AND d.kind <> ALL($2) AND d.trashed_at IS NOT NULL AND s.trashed_at IS NULL\n             AND p.trashed_at IS NULL AND space_visible(s.id, s.private_to, s.members_only, $3)\n           ORDER BY d.trashed_at DESC, d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "space_title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "trashed_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "parent_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "parent_title?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "u_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "u_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "u_avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "inside!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "53a8a0c3314288b889d9567c48e1a87e02c0c2e724653bfb209c91b45db6c844"
+}

@@ -165,7 +165,8 @@ Links to what's in it from texts that can then no longer see it say \"no longer 
         run: handler!(list_trash),
         title: "List the trash",
         description: "Everything in a board's trash that you can see: pages, work items, study decks and quizzes, diagrams, presentations, LaTeX documents, folders and whole spaces, most recently trashed first. \
-Each says its kind, id (a number for work items), title, when and by whom it was trashed, and `restore_with`: the tool that puts it back.",
+Each says its kind, id (a number for work items), title, when and by whom it was trashed, and `restore_with`: the tool that puts it back. \
+A file also says its space, what it's in (`parent_id`, `parent_title`: a quiz's deck, say) and how many files went in with it (`inside`).",
         writes: false,
         destructive: false,
         schema: || object(json!({ "board_id": board_id() }), &["board_id"]),
@@ -411,20 +412,23 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
 
     // (when, entry), sorted newest first below.
     let mut trash = Vec::new();
-    for page in db::pages::trashed(db, board, user).await? {
-        trash.push((
-            page.trashed_at,
-            json!({
-                "kind": "page",
-                "id": page.id,
-                "space_id": page.space_id,
-                "title": page.display_title(),
-                "pages_inside": page.inside,
-                "trashed_at": page.trashed_at,
-                "trashed_by": by(&page.trashed_by),
-                "restore_with": "restore_file",
-            }),
-        ));
+    for doc in db::space_docs::trashed(db, board, user).await? {
+        let mut entry = json!({
+            "kind": doc.kind.name(),
+            "id": doc.id,
+            "space_id": doc.space,
+            "space_title": doc.space_title,
+            "title": models::page::display_title(&doc.title),
+            "inside": doc.inside,
+            "trashed_at": doc.trashed_at,
+            "trashed_by": by(&doc.trashed_by),
+            "restore_with": "restore_file",
+        });
+        if let Some((parent, title)) = doc.parent {
+            entry["parent_id"] = json!(parent);
+            entry["parent_title"] = json!(title);
+        }
+        trash.push((doc.trashed_at, entry));
     }
     for item in db::work_items::trashed(db, board, user).await? {
         trash.push((
@@ -438,98 +442,6 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
                 "trashed_at": item.trashed_at,
                 "trashed_by": by(&item.trashed_by),
                 "restore_with": "restore_work_item",
-            }),
-        ));
-    }
-    for deck in db::study::trashed_decks(db, board, user).await? {
-        trash.push((
-            deck.trashed_at,
-            json!({
-                "kind": "deck",
-                "id": deck.id,
-                "space_id": deck.space_id,
-                "title": deck.title,
-                "cards": deck.cards,
-                "trashed_at": deck.trashed_at,
-                "trashed_by": by(&deck.trashed_by),
-                "restore_with": "restore_file",
-            }),
-        ));
-    }
-    for quiz in db::study::trashed_quizzes(db, board, user).await? {
-        trash.push((
-            quiz.trashed_at,
-            json!({
-                "kind": "quiz",
-                "id": quiz.id,
-                "deck_id": quiz.deck_id,
-                "deck_title": quiz.deck_title,
-                "space_id": quiz.space_id,
-                "title": quiz.title,
-                "questions": quiz.questions,
-                "trashed_at": quiz.trashed_at,
-                "trashed_by": by(&quiz.trashed_by),
-                "restore_with": "restore_file",
-            }),
-        ));
-    }
-    for diagram in db::diagrams::trashed(db, board, user).await? {
-        trash.push((
-            diagram.trashed_at,
-            json!({
-                "kind": "diagram",
-                "id": diagram.id,
-                "space_id": diagram.space_id,
-                "space_title": diagram.space_title,
-                "title": diagram.title,
-                "trashed_at": diagram.trashed_at,
-                "trashed_by": by(&diagram.trashed_by),
-                "restore_with": "restore_file",
-            }),
-        ));
-    }
-    for presentation in db::presentations::trashed(db, board, user).await? {
-        trash.push((
-            presentation.trashed_at,
-            json!({
-                "kind": "presentation",
-                "id": presentation.id,
-                "space_id": presentation.space_id,
-                "space_title": presentation.space_title,
-                "title": presentation.title,
-                "trashed_at": presentation.trashed_at,
-                "trashed_by": by(&presentation.trashed_by),
-                "restore_with": "restore_file",
-            }),
-        ));
-    }
-    for doc in db::latex::trashed(db, board, user).await? {
-        trash.push((
-            doc.trashed_at,
-            json!({
-                "kind": "latex",
-                "id": doc.id,
-                "space_id": doc.space_id,
-                "space_title": doc.space_title,
-                "title": doc.title,
-                "trashed_at": doc.trashed_at,
-                "trashed_by": by(&doc.trashed_by),
-                "restore_with": "restore_file",
-            }),
-        ));
-    }
-    for folder in db::space_docs::trashed_folders(db, board, user).await? {
-        trash.push((
-            folder.trashed_at,
-            json!({
-                "kind": "folder",
-                "id": folder.id,
-                "space_id": folder.space_id,
-                "space_title": folder.space_title,
-                "title": folder.title,
-                "trashed_at": folder.trashed_at,
-                "trashed_by": by(&folder.trashed_by),
-                "restore_with": "restore_file",
             }),
         ));
     }

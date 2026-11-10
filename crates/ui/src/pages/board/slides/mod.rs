@@ -198,6 +198,7 @@ fn PresentationCard(
     let file = use_device_doc(board, id).and_then(|value| serde_json::from_value::<PresentationFile>(value).ok());
     let title = presentation.title.clone();
     let edited = when_edited(&ago(presentation.updated_at));
+    let by = presentation.updated_by.and_then(|user| ctx.member_name(user));
     let slides = if presentation.size == 1 { "1 slide".to_owned() } else { format!("{} slides", presentation.size) };
     let theme = file.as_ref().map(|file| file.doc.theme).unwrap_or_default();
     let first = file.and_then(|file| file.doc.slides.into_iter().next());
@@ -231,7 +232,10 @@ fn PresentationCard(
             } else {
                 span { class: "sl-card-title", "{title}" }
             }
-            span { class: "sl-card-meta", "{slides} · Edited {edited}" }
+            span { class: "sl-card-meta",
+                "{slides} · Edited {edited}"
+                if let Some(by) = by { " by {by}" }
+            }
         }
     };
     rsx! {
@@ -295,18 +299,13 @@ fn PresentationMenu(
     let can_delete = ctx.can_in(space, Permission::Delete) && !trashed;
 
     let on_duplicate = move |_| {
-        menu.run_as("duplicate it", api::slides::duplicate_presentation(board, presentation), move |copy| {
-            ctx.refresh_nav();
-            docs.refresh(board);
+        menu.run_as("duplicate it", docs.duplicate(board, presentation, None), move |copy| {
             navigator().push(Route::PresentationPage { id: board, presentation: copy });
         });
     };
     let on_trash = move |_| {
-        menu.run_as("move it to the trash", api::slides::trash_presentation(board, presentation), move |()| {
-            ctx.refresh_nav();
-            docs.refresh(board);
-            on_trashed.call(());
-        });
+        docs.trash(board, presentation, true);
+        on_trashed.call(());
     };
 
     rsx! {
@@ -335,12 +334,7 @@ fn PresentationMenu(
                 }
             }
             if can_edit && place == "card" {
-                MoveTo { space, doc: presentation, parent, onerror: move |err| menu.fail(err),
-                    on_moved: move |_| {
-                        docs.refresh(board);
-                        on_trashed.call(());
-                    },
-                }
+                MoveTo { space, doc: presentation, parent, on_moved: move |_| on_trashed.call(()) }
             }
             if can_delete {
                 DropdownSeparator {}
@@ -415,12 +409,7 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
         .find(|session| session.presentation == presentation_id && Some(session.presenter.id) != me)
         .cloned();
 
-    let on_restore = move |_| {
-        menu.run_as("put it back", api::slides::restore_presentation(id, presentation_id), move |()| {
-            ctx.refresh_nav();
-            docs.refresh(id);
-        });
-    };
+    let on_restore = move |_| docs.trash(id, presentation_id, false);
     rsx! {
         document::Title { "{title} · {board_name} · SandHouse" }
         PaneHeader {

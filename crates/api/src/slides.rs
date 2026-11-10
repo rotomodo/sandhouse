@@ -1,8 +1,6 @@
 //! Slide spaces: presentations, made together on the device (`api::sync`)
-//! and presented; here, what the server does with them: copying, the
-//! trash, pictures and presenting. Any member can look at them and present
-//! them; collaborators and up copy them; editors and up trash, put back
-//! and delete them for good.
+//! and presented; here, what the server does with them: pictures and
+//! presenting. Any member can look at them and present them.
 //!
 //! Presenting live goes over websockets (`present_live`, `follow_live`),
 //! through `backend::presenting`.
@@ -13,7 +11,7 @@ use dioxus::{
 };
 use uuid::Uuid;
 
-use models::slides::{LiveSession, LiveToBrowser, LiveToServer, TrashedPresentation};
+use models::slides::{LiveSession, LiveToBrowser, LiveToServer};
 
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
@@ -27,37 +25,6 @@ use backend::{
     error::{Found, OrInternal},
     state::AppState,
 };
-
-/// Copies a presentation, and returns the copy's id.
-#[post("/api/boards/{board}/presentations/{presentation}/duplicate", user: BoardUser, state: Extension<AppState>)]
-pub async fn duplicate_presentation(board: Uuid, presentation: Uuid) -> Result<Uuid, HttpError> {
-    Ok(actions::slides::duplicate(&Actor::app(&state, &user), board, presentation).await?)
-}
-
-/// Moves a presentation to the trash, ending it if it's being presented.
-#[post("/api/boards/{board}/presentations/{presentation}/trash", user: BoardUser, state: Extension<AppState>)]
-pub async fn trash_presentation(board: Uuid, presentation: Uuid) -> Result<(), HttpError> {
-    Ok(actions::slides::trash(&Actor::app(&state, &user), board, presentation).await?)
-}
-
-/// The presentations in the board's trash, most recently trashed first.
-#[get("/api/boards/{board}/presentations-trash", user: BoardUser, state: Extension<AppState>)]
-pub async fn trashed_presentations(board: Uuid) -> Result<Vec<TrashedPresentation>, HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
-    db::presentations::trashed(&state.db, board, user.0.id).await.or_internal()
-}
-
-#[post("/api/boards/{board}/presentations/{presentation}/restore", user: BoardUser, state: Extension<AppState>)]
-pub async fn restore_presentation(board: Uuid, presentation: Uuid) -> Result<(), HttpError> {
-    Ok(actions::slides::restore(&Actor::app(&state, &user), board, presentation).await?)
-}
-
-#[post("/api/boards/{board}/presentations/{presentation}/delete", user: BoardUser, state: Extension<AppState>)]
-pub async fn delete_presentation(board: Uuid, presentation: Uuid) -> Result<(), HttpError> {
-    actions::slides::delete(&Actor::app(&state, &user), board, presentation).await?;
-    state.presenting.end(presentation);
-    Ok(())
-}
 
 /// Uploads a picture to put on a slide, and returns its address, for the
 /// slide's Markdown (`![](…)`). Kept and served like flash cards' pictures

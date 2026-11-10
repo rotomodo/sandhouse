@@ -1,20 +1,21 @@
 //! Wikis, and what wiki pages have that other pages share: page history
-//! (`db::pages::{history, revision, restore_revision}`), links between
+//! (`db::space_docs::{versions, at_version}`), links between
 //! pages (`db::pages::linked_from`), and public wikis
 //! (`db::spaces::public_wiki`).
 
-use backend::db::{boards, pages, spaces};
+use backend::db::{boards, pages, space_docs, spaces};
 use models::{
-    page::{DiffKind, Revision},
+    page::{DiffKind, PAGE},
     space::SpaceKind,
+    space_doc::Version,
 };
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{notes, space_of, user};
 
 /// The page's revisions, newest first.
-async fn history(pool: &PgPool, board: Uuid, page: Uuid) -> Vec<Revision> {
-    pages::history(pool, board, page).await.unwrap().expect("page exists")
+async fn history(pool: &PgPool, board: Uuid, page: Uuid) -> Vec<Version> {
+    space_docs::versions(pool, board, page).await.unwrap().expect("page exists")
 }
 
 /// Who made each revision, newest first.
@@ -52,7 +53,7 @@ async fn one_persons_stretch_of_saves_is_one_revision(pool: PgPool) {
     assert!(crate::save_page(&pool, board, rules, maya.id, "Rules", "One sees").await.unwrap());
     assert_eq!(editors(&pool, board, rules).await, [maya.id], "creating and typing: one stretch");
     let newest = &history(&pool, board, rules).await[0];
-    let view = pages::revision(&pool, board, rules, newest.id).await.unwrap().unwrap();
+    let view = crate::page_version(&pool, board, rules, newest.id).await.unwrap();
     assert_eq!(view.body, "One sees", "brought up to date");
 
     // Someone else's save is theirs.
@@ -67,7 +68,7 @@ async fn one_persons_stretch_of_saves_is_one_revision(pool: PgPool) {
 
     // Not another board's page.
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    assert!(pages::history(&pool, zine, rules).await.unwrap().is_none());
+    assert!(space_docs::versions(&pool, zine, rules).await.unwrap().is_none());
 }
 
 #[sqlx::test]
@@ -88,26 +89,26 @@ async fn renames_are_kept_and_revisions_show_what_they_changed(pool: PgPool) {
     assert_eq!(editors(&pool, board, setup).await, [maya.id, jonah.id, maya.id]);
 
     // The rename: a new title, the same text.
-    let renamed = pages::revision(&pool, board, setup, revisions[0].id).await.unwrap().unwrap();
+    let renamed = crate::page_version(&pool, board, setup, revisions[0].id).await.unwrap();
     assert_eq!(renamed.old_title.as_deref(), Some("Setup"));
     assert!(renamed.diff.iter().all(|line| line.kind == DiffKind::Same));
     assert_eq!(renamed.diff.len(), 2);
 
     // Jonah's save: the text, against the empty page before it.
-    let saved = pages::revision(&pool, board, setup, revisions[1].id).await.unwrap().unwrap();
+    let saved = crate::page_version(&pool, board, setup, revisions[1].id).await.unwrap();
     assert_eq!(saved.old_title, None);
     let added: Vec<(DiffKind, &str)> = saved.diff.iter().map(|l| (l.kind, l.text.as_str())).collect();
     assert_eq!(added, [(DiffKind::Added, "one"), (DiffKind::Added, "two")]);
 
     // The first has nothing before it.
-    let first = pages::revision(&pool, board, setup, revisions[2].id).await.unwrap().unwrap();
+    let first = crate::page_version(&pool, board, setup, revisions[2].id).await.unwrap();
     assert_eq!((first.old_title, first.diff.len()), (None, 0));
 
     // A revision is only found through its own page and board.
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
     let other = pages::create(&pool, board, wiki, None, maya.id, "Other", "").await.unwrap().unwrap();
-    assert!(pages::revision(&pool, zine, setup, revisions[0].id).await.unwrap().is_none());
-    assert!(pages::revision(&pool, board, other, revisions[0].id).await.unwrap().is_none());
+    assert!(crate::page_version(&pool, zine, setup, revisions[0].id).await.is_none());
+    assert!(crate::page_version(&pool, board, other, revisions[0].id).await.is_none());
 }
 
 #[sqlx::test]
@@ -125,23 +126,23 @@ async fn restoring_a_revision_adds_one_and_loses_nothing(pool: PgPool) {
 
     // Maya's restore follows Jonah's save, but even right after her own
     // it's a revision of its own.
-    assert!(pages::restore_revision(&pool, board, rules, v1, maya.id).await.unwrap());
+    assert!(crate::restore_version(&pool, board, rules, v1, maya.id).await);
     let page = pages::find(&pool, board, rules).await.unwrap().unwrap();
     assert_eq!((page.title.as_str(), page.body.as_str()), ("Rules", "v1"));
     assert_eq!(page.updated_by.unwrap().id, maya.id);
-    assert!(pages::restore_revision(&pool, board, rules, before[0].id, maya.id).await.unwrap());
+    assert!(crate::restore_version(&pool, board, rules, before[0].id, maya.id).await);
     let after = history(&pool, board, rules).await;
     assert_eq!(after.len(), 4);
     assert_eq!(after[2..].iter().map(|r| r.id).collect::<Vec<_>>(), before.iter().map(|r| r.id).collect::<Vec<_>>());
-    let restored = pages::revision(&pool, board, rules, after[1].id).await.unwrap().unwrap();
+    let restored = crate::page_version(&pool, board, rules, after[1].id).await.unwrap();
     assert_eq!((restored.body.as_str(), restored.old_title.as_deref()), ("v1", Some("House rules")));
     assert_eq!(pages::find(&pool, board, rules).await.unwrap().unwrap().body, "v2");
 
     // Not another page's revision, nor into the trash.
     let other = pages::create(&pool, board, wiki, None, maya.id, "Other", "").await.unwrap().unwrap();
-    assert!(!pages::restore_revision(&pool, board, other, v1, maya.id).await.unwrap());
-    assert!(pages::trash(&pool, board, rules, maya.id).await.unwrap());
-    assert!(!pages::restore_revision(&pool, board, rules, v1, maya.id).await.unwrap());
+    assert!(!crate::restore_version(&pool, board, other, v1, maya.id).await);
+    assert!(space_docs::trash(&pool, board, rules, &PAGE, maya.id).await.unwrap());
+    assert!(!crate::restore_version(&pool, board, rules, v1, maya.id).await);
     assert_eq!(history(&pool, board, rules).await.len(), 4);
 }
 
@@ -158,8 +159,8 @@ async fn history_keeps_the_newest_two_hundred(pool: PgPool) {
     }
     let revisions = history(&pool, board, page).await;
     assert_eq!(revisions.len(), 200);
-    let newest = pages::revision(&pool, board, page, revisions[0].id).await.unwrap().unwrap();
-    let oldest = pages::revision(&pool, board, page, revisions[199].id).await.unwrap().unwrap();
+    let newest = crate::page_version(&pool, board, page, revisions[0].id).await.unwrap();
+    let oldest = crate::page_version(&pool, board, page, revisions[199].id).await.unwrap();
     assert_eq!((newest.body.as_str(), oldest.body.as_str()), ("199", "0"), "the empty first one went");
 }
 
@@ -183,7 +184,7 @@ async fn linked_from_finds_links_in_the_same_space_outside_code(pool: PgPool) {
     page("Code", "`[[Setup]]` and\n\n```\n[[Setup]]\n```", None).await;
     page("Elsewhere", "[[Rules]] and [Setup](https://example.com)", None).await;
     let binned = page("Binned", "[[Setup]]", None).await;
-    assert!(pages::trash(&pool, board, binned, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, binned, &PAGE, maya.id).await.unwrap());
     // The same title in another space isn't a link to this one.
     let other =
         pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Notes", "").await.unwrap().unwrap();
@@ -212,7 +213,7 @@ async fn only_public_wikis_out_of_the_trash_can_be_read_by_anyone(pool: PgPool) 
     let rules = pages::create(&pool, board, wiki, None, maya.id, "Rules", "").await.unwrap().unwrap();
     let setup = pages::create(&pool, board, wiki, Some(rules), maya.id, "Setup", "").await.unwrap().unwrap();
     let binned = pages::create(&pool, board, wiki, None, maya.id, "Binned", "").await.unwrap().unwrap();
-    assert!(pages::trash(&pool, board, binned, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, binned, &PAGE, maya.id).await.unwrap());
 
     // Members only, to start with.
     assert!(spaces::public_wiki(&pool, wiki).await.unwrap().is_none());
@@ -266,20 +267,20 @@ async fn a_wiki_opens_on_a_home_page_of_its_own(pool: PgPool) {
     assert!(!spaces::set_home(&pool, board, wiki, Some(elsewhere)).await.unwrap());
     assert!(!spaces::set_home(&pool, board, notes, Some(elsewhere)).await.unwrap());
     let old = pages::create(&pool, board, wiki, None, maya.id, "Old", "").await.unwrap().unwrap();
-    assert!(pages::trash(&pool, board, old, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, old, &PAGE, maya.id).await.unwrap());
     assert!(!spaces::set_home(&pool, board, wiki, Some(old)).await.unwrap());
     assert_eq!(home(pool.clone()).await, Some(rules));
 
     // In the trash, it isn't offered as the home (links to the wiki go to
     // its space again), and it is once it's back.
-    assert!(pages::trash(&pool, board, rules, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, rules, &PAGE, maya.id).await.unwrap());
     assert_eq!(home(pool.clone()).await, None);
-    assert!(pages::restore(&pool, board, rules).await.unwrap());
+    assert!(space_docs::restore(&pool, board, rules, &PAGE).await.unwrap());
     assert_eq!(home(pool.clone()).await, Some(rules));
 
     // Deleted for good, it's no longer anyone's home.
-    assert!(pages::trash(&pool, board, rules, maya.id).await.unwrap());
-    assert!(pages::delete(&pool, board, rules).await.unwrap());
+    assert!(space_docs::trash(&pool, board, rules, &PAGE, maya.id).await.unwrap());
+    assert!(space_docs::delete(&pool, board, rules, &PAGE).await.unwrap());
     assert_eq!(home(pool.clone()).await, None);
 
     // And it can be cleared by hand.
@@ -312,7 +313,7 @@ async fn wiki_search_finds_titles_first_then_bodies_and_only_whats_shown(pool: P
     page("Secret dragon", "Maya's notes.").await.unwrap();
     let gone = page("Old dragon rules", "").await.unwrap();
     page("Odds", "100% of the time, it works.").await.unwrap();
-    assert!(pages::trash(&pool, board, gone, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, gone, &PAGE, maya.id).await.unwrap());
 
     // Titles first, then bodies; any case; not what's in the trash.
     let member = Some(board);

@@ -223,9 +223,14 @@ pub fn Shell() -> Element {
     use_effect(use_reactive!(|route| {
         let _ = route;
         spawn(async move {
-            if let Ok(fresh) = api::current_user().await
-                && *me.peek() != fresh
-            {
+            let Ok(fresh) = api::current_user().await else { return };
+            // Signed out (on the website, the page loads again after it):
+            // the unsent changes kept here go.
+            #[cfg(not(feature = "native"))]
+            if fresh.is_none() {
+                crate::device_docs::wipe();
+            }
+            if *me.peek() != fresh {
                 if fresh.is_none() {
                     forget_saved(cache, my_boards);
                 }

@@ -328,17 +328,6 @@ pub struct FoundRef {
     pub source: String,
 }
 
-/// A document in the board's trash.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct TrashedLatexDoc {
-    pub id: Uuid,
-    pub space_id: Uuid,
-    pub space_title: String,
-    pub title: String,
-    pub trashed_at: DateTime<Utc>,
-    pub trashed_by: Option<PublicUser>,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CompileRequest {
     /// The file to compile, e.g. `main.tex`: one of `files`.

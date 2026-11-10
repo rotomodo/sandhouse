@@ -21,7 +21,11 @@ use crate::{
     },
     device_docs::use_device_docs,
 };
-use models::{board::Permission, space_doc::Kind, study::DECK};
+use models::{
+    board::Permission,
+    space_doc::Kind,
+    study::{DECK, DeckFile},
+};
 
 /// A deck to copy into: what it's called and which study space it's in.
 #[derive(Clone, PartialEq)]
@@ -108,17 +112,14 @@ pub(super) fn StudyMenu(
     if !can_edit && !can_delete {
         return rsx! {};
     }
-    let trashed = move |()| {
-        docs.refresh(board);
-        on_trashed.call(());
-    };
-    let on_trash = move |_| match thing {
-        Thing::Deck(deck) => menu.run_as("move it to the trash", api::study::trash_deck(board, deck), move |()| {
-            // The side panel counts a space's decks.
-            ctx.refresh_nav();
-            trashed(());
-        }),
-        Thing::Quiz { id, .. } => menu.run_as("move it to the trash", api::study::trash_quiz(board, id), trashed),
+    let trashed = move |()| on_trashed.call(());
+    let on_trash = move |_| {
+        let id = match thing {
+            Thing::Deck(id) => id,
+            Thing::Quiz { id, .. } => id,
+        };
+        docs.trash(board, id, true);
+        trashed(());
     };
     rsx! {
         Dropdown {
@@ -141,7 +142,7 @@ pub(super) fn StudyMenu(
                 span { class: "dropdown-item-text", "Copy to another deck" }
             }
             if let (Thing::Deck(deck), true) = (thing, can_edit) {
-                MoveTo { space, doc: deck, parent, onerror: move |err| menu.fail(err), on_moved: trashed }
+                MoveTo { space, doc: deck, parent, on_moved: trashed }
             }
             if can_delete {
                 DropdownSeparator {}
@@ -156,9 +157,8 @@ pub(super) fn StudyMenu(
 
 /// Picking the deck to copy `copying` to: the board's other decks you can
 /// add to, by space, found by typing part of a title. A deck's cards the
-/// one picked doesn't have are added to its end; a quiz is copied onto
-/// it, unless it has the same one. Says what
-/// it did through `on_copied`.
+/// one picked doesn't have are added to its end; a quiz is copied onto it.
+/// Says what it did through `on_copied`.
 #[component]
 pub(super) fn CopyDialog(copying: Signal<Option<Copying>>, on_copied: EventHandler<String>) -> Element {
     let ctx = use_board();
@@ -204,23 +204,28 @@ pub(super) fn CopyDialog(copying: Signal<Option<Copying>>, on_copied: EventHandl
     let pick = move |to: DeckChoice| {
         let target = to.title.clone();
         match thing {
-            Thing::Deck(from) => copy.run_as("copy them", api::study::copy_cards(board, from, to.id), move |copied| {
-                docs.refresh(board);
+            // On this device, like any change to the deck.
+            Thing::Deck(from) => {
+                let source =
+                    docs.peek_value(board, from).and_then(|value| serde_json::from_value::<DeckFile>(value).ok());
+                let copied = source
+                    .ok_or_else(|| "that deck isn't on this device yet".to_owned())
+                    .and_then(|source| docs.change::<DeckFile, _>(board, to.id, |deck| deck.copy_cards(&source)));
+                match copied {
+                    Ok(copied) => {
+                        popover::hide(COPY_DIALOG);
+                        on_copied.call(if copied == 0 {
+                            format!("“{target}” has all these cards already.")
+                        } else {
+                            format!("Copied {} to “{target}”.", plural(copied as i64, "card"))
+                        });
+                    }
+                    Err(err) => copy.fail(format!("Couldn't copy them: {err}")),
+                }
+            }
+            Thing::Quiz { id, .. } => copy.run_as("copy it", docs.duplicate(board, id, Some(to.id)), move |_| {
                 popover::hide(COPY_DIALOG);
-                on_copied.call(if copied == 0 {
-                    format!("“{target}” has all these cards already.")
-                } else {
-                    format!("Copied {} to “{target}”.", plural(copied, "card"))
-                });
-            }),
-            Thing::Quiz { id, .. } => copy.run_as("copy it", api::study::copy_quiz(board, id, to.id), move |copied| {
-                docs.refresh(board);
-                popover::hide(COPY_DIALOG);
-                on_copied.call(if copied {
-                    format!("Copied the quiz to “{target}”.")
-                } else {
-                    format!("“{target}” has this quiz already.")
-                });
+                on_copied.call(format!("Copied the quiz to “{target}”."));
             }),
         }
     };

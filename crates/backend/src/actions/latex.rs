@@ -2,7 +2,7 @@
 //! `compile_latex_doc` and the references tools): documents and their
 //! files, compiling them, and the space's library of references. Reading
 //! takes being able to see the space; changing anything (files, the main
-//! file, compiling, the library) takes `Edit`, and the trash `Delete`.
+//! file, compiling, the library) takes `Edit`.
 //!
 //! A document is a space document (`models::latex::LATEX`): made, renamed
 //! and its text files edited on the device and pushed with the board's
@@ -84,18 +84,6 @@ async fn live_doc(actor: &Actor<'_>, board: Uuid, doc: Uuid, need: Need) -> Acti
         Some(found) if found.trashed_at.is_none() => Ok(found),
         _ => Err(gone(actor)),
     }
-}
-
-pub async fn trash(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::LatexDoc(doc), Need::Write(Permission::Delete)).await?;
-    db::latex::trash(&actor.state.db, board, doc, actor.user)
-        .await?
-        .found("no such document, or it's in the trash already".into())
-}
-
-pub async fn restore(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::LatexDoc(doc), Need::Write(Permission::Delete)).await?;
-    db::latex::restore(&actor.state.db, board, doc).await?.found("no such document in the trash".into())
 }
 
 /// One of a document's files as kept: its text, or the object its bytes

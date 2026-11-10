@@ -1,9 +1,10 @@
 //! `db::sitemap`: the sitemap lists only what anyone may open without
 //! signing in, so it never sends a search engine to a "not here" page.
 
-use backend::db::{boards, pages, posts, sitemap, spaces};
+use backend::db::{boards, pages, posts, sitemap, space_docs, spaces};
 use models::{
     board::{JoinPolicy, Visibility},
+    page::PAGE,
     post::{PostKind, PostStatus},
     space::SpaceKind,
 };
@@ -47,7 +48,7 @@ async fn only_pages_of_public_wikis_out_of_the_trash_are_listed(pool: PgPool) {
     let notes = spaces::create(&pool, board, SpaceKind::Pages, "Notes", None, maya.id, false).await.unwrap();
     let how = pages::create(&pool, board, guide.id, None, maya.id, "How to play", "").await.unwrap().unwrap();
     let gone = pages::create(&pool, board, guide.id, None, maya.id, "Scrapped", "").await.unwrap().unwrap();
-    assert!(pages::trash(&pool, board, gone, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, gone, &PAGE, maya.id).await.unwrap());
     pages::create(&pool, board, draft.id, None, maya.id, "Backstory", "").await.unwrap().unwrap();
     pages::create(&pool, board, notes.id, None, maya.id, "Ideas", "").await.unwrap().unwrap();
     assert!(spaces::set_public(&pool, board, guide.id, true).await.unwrap());

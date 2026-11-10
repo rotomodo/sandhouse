@@ -1,10 +1,8 @@
-//! A board's pages, in its spaces: Markdown notes that nest. Whoever sees
-//! a space can read its pages and their history; collaborators and up
-//! add, edit, duplicate and move them, and put back an old revision;
-//! editors and up trash them, put them back and delete them for good. A
-//! page's title, icon and text are its document's (`PAGE`), made and
-//! changed on the device and pushed with the board's other changes
-//! (`api::sync`), as are new pages and the page trees.
+//! A board's pages, in its spaces: Markdown notes that nest. A page's
+//! title, icon and text are its document's (`PAGE`), made, changed, moved
+//! and trashed on the device and pushed with the board's other changes
+//! (`api::sync`); copies and history are any document's
+//! (`api::space_docs`).
 //!
 //! Wiki pages are read with what links to them (`wiki_page`), and pages in
 //! a public wiki by anyone (`public_wiki_page`). A wiki is searched by its
@@ -13,18 +11,14 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::{
-    page::{PageHistory, RevisionView, TrashedPage},
-    wiki::{WikiHit, WikiPageView},
-};
+use models::wiki::{WikiHit, WikiPageView};
 
 #[cfg(feature = "server")]
-use crate::boards::{ensure_in, ensure_member};
+use crate::boards::ensure_in;
 #[cfg(feature = "server")]
 use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
-    actions::{self, Actor},
     auth::session::BoardUser,
     db::{self, spaces::Holder},
     error::{Found, OrInternal},
@@ -32,53 +26,6 @@ use backend::{
 };
 #[cfg(feature = "server")]
 use models::wiki;
-
-/// Copies the page, with every page under it, and returns the copy's id.
-#[post("/api/boards/{board}/pages/{page}/duplicate", user: BoardUser, state: Extension<AppState>)]
-pub async fn duplicate_page(board: Uuid, page: Uuid) -> Result<Uuid, HttpError> {
-    Ok(actions::pages::duplicate(&Actor::app(&state, &user), board, page).await?)
-}
-
-/// The pages in the board's trash, most recently trashed first.
-#[get("/api/boards/{board}/trash", user: BoardUser, state: Extension<AppState>)]
-pub async fn trashed_pages(board: Uuid) -> Result<Vec<TrashedPage>, HttpError> {
-    ensure_member(&state, board, user.0.id).await?;
-    db::pages::trashed(&state.db, board, user.0.id).await.or_internal()
-}
-
-/// Takes the page out of the trash, with the pages that went in with it.
-#[post("/api/boards/{board}/pages/{page}/restore", user: BoardUser, state: Extension<AppState>)]
-pub async fn restore_page(board: Uuid, page: Uuid) -> Result<(), HttpError> {
-    Ok(actions::pages::restore(&Actor::app(&state, &user), board, page).await?)
-}
-
-/// Deletes a page in the trash for good, with every page under it.
-#[post("/api/boards/{board}/pages/{page}/delete", user: BoardUser, state: Extension<AppState>)]
-pub async fn delete_page(board: Uuid, page: Uuid) -> Result<(), HttpError> {
-    Ok(actions::pages::delete(&Actor::app(&state, &user), board, page).await?)
-}
-
-/// The page and its revisions, newest (the page as it is now) first.
-#[get("/api/boards/{board}/pages/{page}/history", user: BoardUser, state: Extension<AppState>)]
-pub async fn page_history(board: Uuid, page: Uuid) -> Result<PageHistory, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Page(page), None).await?;
-    let found = db::pages::find(&state.db, board, page).await.found_or("no such page")?;
-    let revisions = db::pages::history(&state.db, board, page).await.or_internal()?.unwrap_or_default();
-    Ok(PageHistory { page: found, revisions })
-}
-
-/// One revision in full, with what it changed.
-#[get("/api/boards/{board}/pages/{page}/history/{revision}", user: BoardUser, state: Extension<AppState>)]
-pub async fn page_revision(board: Uuid, page: Uuid, revision: Uuid) -> Result<RevisionView, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Page(page), None).await?;
-    db::pages::revision(&state.db, board, page, revision).await.found_or("no such revision")
-}
-
-/// Puts the page back to what a revision said, as a new revision.
-#[post("/api/boards/{board}/pages/{page}/history/{revision}/restore", user: BoardUser, state: Extension<AppState>)]
-pub async fn restore_revision(board: Uuid, page: Uuid, revision: Uuid) -> Result<(), HttpError> {
-    Ok(actions::pages::restore_revision(&Actor::app(&state, &user), board, page, revision).await?)
-}
 
 /// A page read as a wiki page: with its space's pages, for the contents
 /// and links, and the pages linking to it.

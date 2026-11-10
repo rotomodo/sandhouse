@@ -49,10 +49,7 @@ impl TemplateSource {
 
     /// Template `id`'s text, its placeholders filled in for now and here.
     pub async fn text(self, id: Uuid) -> Result<String, String> {
-        if !self.docs.fetch(self.board, id).await {
-            return Err("the template isn't on this device, and the server can't be reached".to_owned());
-        }
-        let value = self.docs.peek_value(self.board, id).ok_or("that template is gone")?;
+        let value = self.docs.peek_value(self.board, id).ok_or("that template isn't here yet")?;
         let page: PageFile = serde_json::from_value(value).map_err(|err| err.to_string())?;
         let fill = TemplateFill::at(local_now().await, &self.me.peek());
         Ok(fill.fill(&page.body))

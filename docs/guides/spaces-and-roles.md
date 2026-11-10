@@ -203,7 +203,7 @@ likes (`"api"`, `"db"`) and arrows point at those
 
 ## Slide spaces
 
-A slide space holds presentations (`models::slides`, `db::presentations`),
+A slide space holds presentations (`models::slides`),
 each a space document (`PRESENTATION`, `PresentationFile`, a `.sslides`
 file to MCP): a title, a theme, and slides that each pick a layout
 (title, content, two columns, section, picture) and fill it with a title,

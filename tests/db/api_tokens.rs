@@ -3,9 +3,10 @@
 
 use backend::{
     auth::session::hash_token,
-    db::{api_tokens, boards, pages, work_items},
+    db::{api_tokens, boards, pages, space_docs, work_items},
 };
 use models::{
+    page::PAGE,
     token::{NewToken, TokenAccess},
     work_item::{WorkItemInput, WorkItemState},
 };
@@ -121,7 +122,7 @@ async fn search_finds_pages_and_work_items_out_of_the_trash(pool: PgPool) {
     assert_eq!(pages::search(&pool, board, ANYONE, "100%", 10).await.unwrap().len(), 1);
     assert!(pages::search(&pool, board, ANYONE, "_", 10).await.unwrap().is_empty());
 
-    assert!(pages::trash(&pool, board, art, maya.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, art, &PAGE, maya.id).await.unwrap());
     assert_eq!(pages::search(&pool, board, ANYONE, "lever", 10).await.unwrap().len(), 1);
 
     let items = todo(&pool, board).await;

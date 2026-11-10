@@ -101,7 +101,7 @@ of file tools for MCP in place of a tool per kind and action.
   last confirmed; what's past it is unsent, so there's no separate store
   of unsent edits. Importing an update twice does nothing, deletions
   included. `push` takes several documents in one transaction, new ones
-  among them.
+  among them, with their moves and the trash.
 
 - **On the device** (`ui::device_docs`): the app keeps each board's
   documents whole as Loro documents, with how far the server has each
@@ -123,29 +123,48 @@ of file tools for MCP in place of a tool per kind and action.
   An editor's quiet status line says "Not sent yet" while its changes
   wait for the server. The apps keep every board's documents, on disk
   (`docs/<server>/<board>/`, gone on sign-out), each board synced from
-  the shell (`BoardSyncs`); the website keeps the open board's, in
-  memory, and fetches one not yet opened before changing it
-  (`DeviceDocs::fetch`). Every kind is read and written there: decks,
-  quizzes, diagrams, slides, pages, folders, LaTeX documents and work
-  items' bodies. A page's, LaTeX file's or work item's text is edited in
-  place (`shared_text`, see [Editing together](../guides/co-editing.md));
+  the shell (`BoardSyncs`); the website keeps the open board's, all of
+  them, in memory, and what's unsent in the browser's storage too
+  (`device_docs::browser`, only until it's sent, and gone on sign-out),
+  so a tab closed before its push sends it the next time. Every kind is
+  read and written there: decks, quizzes, diagrams, slides, pages,
+  folders, LaTeX documents and work items' bodies. A page's, LaTeX
+  file's or work item's text is edited in place (`shared_text`, see
+  [Editing together](../guides/co-editing.md));
   the side panel's page trees and a LaTeX space's list are the device's
-  `DocMeta`s.
+  `DocMeta`s (with who made and last changed each, for bylines), and so
+  is the board's trash (`trashed_at`, `trashed_by`). Moving a document
+  (`DeviceDocs::place`) and the trash (`DeviceDocs::trash`, both ways)
+  are the device's too: kept beside the unsent edits until the server
+  takes them (`device_docs::pending`; on disk in the apps, in memory on
+  the website), shown in `metas` at once and again over every pull, and
+  sent with the next push. One made here moves in the push after its
+  first, and a move into a folder made here waits for it.
 
 - **Push**: several documents in one transaction; each one's outcome
   apart (`models::sync::Pushed`), so one refused leaves the rest. A
   refused or gone document is dropped on the device and loaded again
   from the server's. Making one takes what `space_docs::create` takes;
-  its edit is checked against an empty document of its kind.
+  its edit is checked against an empty document of its kind. A
+  `PushDoc` also carries where it was moved (`DocPlace`: parent, and the
+  sibling it goes before) and whether it went in the trash or came out:
+  the server takes a restore first, then the edit (which may be empty),
+  then the move, then the trash, with the checks `space_docs::place`,
+  `trash` and `restore` make (`check_place`, `check_bin`; a move holds the
+  board's lock, `boards::hold_board`). One it won't make leaves the edit
+  beside it kept (`Pushed::Unmoved`); the device drops it, and its next
+  list shows where the document is.
 
-- **Online only**: moving, trashing, restoring, duplicating, copying
-  between decks and history, which are the server's (they change rows,
-  not documents; a move shows at once, `DeviceDocs::moved`, and the next
-  pull settles it), records (work items' rows and new items, a
-  sub-item moved to another item or made an item, study progress and
-  quiz scores: `api::study::space_records`, `deck_records`), diagram
-  pointers, LaTeX uploads and compiles. A document made offline can't be
-  moved or trashed until it has gone up.
+- **Online only**: what only the server can do to a document, through
+  one endpoint as MCP's file tools do it (`api::space_docs::doc_action`
+  with a `DocAction`: delete for good, duplicate, beside it or into
+  another parent, as a quiz into another deck; and put back a version),
+  and its history (`doc_versions`, `doc_version`, which a page's history
+  shows); records (work items' rows and new items, a sub-item moved to
+  another item or made an item, study progress and quiz scores:
+  `api::study::space_records`, `deck_records`), diagram pointers, LaTeX
+  uploads and compiles. Copying cards into another deck is a change to
+  that deck on the device (`DeckFile::copy_cards`).
 
 - **Offline**: every device keeps every board's documents, without their
   history (a board of a few hundred is tens of MB at most). Files and
@@ -154,8 +173,13 @@ of file tools for MCP in place of a tool per kind and action.
   100 MB. With it off, files once opened stay cached. Built so far: the
   apps keep and sync every board you're on; Preferences → "On this
   device" lists each with its size, and "Remove from this device" drops
-  it (`DeviceDocs::drop_board`) until it's opened again. Files and
-  pictures aren't kept yet.
+  it (`DeviceDocs::drop_board`) until it's opened again. Uploaded
+  pictures (cards, pages, slides) and LaTeX files seen in the apps are
+  kept in the board's folder (`files/`, by a hash of the address) as the
+  app's proxy fetches them (`native::use_api_proxy`), served from there
+  when the server can't be reached, counted in the board's size and gone
+  with it. Not yet: fetching a board's files before they're seen, and
+  the per-board toggle.
 
 ## Moving over
 
@@ -218,12 +242,11 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
 
 ## Open
 
-- Files and pictures on the device (the per-board toggle above).
+- Files and pictures on the device: fetching them before they're seen,
+  and the per-board toggle (above).
 - `MIN_APP_VERSION`: the old per-document endpoints (`api::docs`, page
   renames and icons, LaTeX renames, checklists) are gone; raise it once
   the matching app is out.
-- The website keeps unsent changes in memory only: a tab closed before
-  its push loses them (the apps keep them on disk).
 
 ## Later
 

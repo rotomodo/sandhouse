@@ -20,11 +20,9 @@ pub mod images;
 pub mod latex;
 pub mod meetings;
 pub mod pages;
-pub mod slides;
 pub mod space_docs;
 pub mod spaces;
 pub mod sync;
-pub mod study;
 pub mod work_items;
 
 use std::borrow::Cow;

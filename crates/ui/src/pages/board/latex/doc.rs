@@ -51,6 +51,7 @@ use models::{
         Build, CompileStatus, Diagnostic, LATEX, LatexDoc, LatexFile, LatexProject, LatexRef, MAX_TITLE, MAX_UPLOAD,
         ProjectText, Severity, check_path, clean_path, is_text_path,
     },
+    space_doc::DocAction,
     sync::DocMeta,
 };
 
@@ -718,12 +719,10 @@ fn DocHead(work: Work, meta: DocMeta, title: String, has_pdf: bool, can_edit: bo
     let title_pdf = title.clone();
 
     let on_trash = move |_| {
-        menu.run_as("move it to the trash", api::latex::trash_latex_doc(board, doc_id), move |()| {
-            let to = match ctx.space(space) {
-                Some(space) => space_route(&space),
-                None => Route::BoardPage { id: board },
-            };
-            navigator().push(to);
+        work.docs.trash(board, doc_id, true);
+        navigator().push(match ctx.space(space) {
+            Some(space) => space_route(&space),
+            None => Route::BoardPage { id: board },
         });
     };
     let saving = work.docs.status(board, doc_id).line(work.text.error.read().as_deref(), can_edit);
@@ -841,14 +840,9 @@ fn DocTrashed(work: Work, at: DateTime<Utc>, can_delete: bool) -> Element {
             can_delete,
             delete_prompt: "Delete it and its files for good?",
             mutation: action,
-            on_restore: move |()| {
-                action.run_as("put it back", api::latex::restore_latex_doc(board, doc), move |()| {
-                    work.docs.refresh(board);
-                    spawn(async move { work.fetch().await });
-                });
-            },
+            on_restore: move |()| work.docs.trash(board, doc, false),
             on_delete: move |()| {
-                action.run_as("delete it", api::latex::delete_latex_doc(board, doc), move |()| {
+                action.run_as("delete it", api::space_docs::doc_action(board, doc, DocAction::Delete), move |_| {
                     navigator().replace(Route::Trash { id: board });
                 });
             },

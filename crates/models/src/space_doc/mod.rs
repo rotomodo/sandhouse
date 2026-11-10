@@ -32,7 +32,9 @@ use serde_json::{Map, Value};
 #[cfg(test)]
 mod tests;
 
+mod action;
 mod kind;
+pub use action::{DocAction, Version, VersionView};
 pub use kind::{Kind, MAX_EDIT, accept, file_name, fill_ids, new_id, object_uuid, parse_as, render_as};
 
 /// Every kind of space document.

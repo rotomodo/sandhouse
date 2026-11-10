@@ -11,7 +11,7 @@ can't drift apart.
 |------|-------|
 | Who's asking, and may they (`Actor`, `Need`, `Via`) | `crates/backend/src/actions/actor.rs` |
 | `ActionError`, and how it becomes an HTTP status | `crates/backend/src/actions/mod.rs` |
-| The actions, one module per kind of thing | `crates/backend/src/actions/{spaces,pages,work_items,study,space_docs,sync,diagrams,slides,apps,meetings,images,latex,chats}.rs` |
+| The actions, one module per kind of thing | `crates/backend/src/actions/{spaces,pages,work_items,space_docs,sync,diagrams,apps,meetings,images,latex,chats}.rs` |
 
 ## Adding a change both the app and MCP make
 
@@ -35,7 +35,7 @@ Write one action and two thin adapters.
 2. **The server function** builds the actor and calls the action:
 
    ```rust
-   Ok(actions::pages::trash(&Actor::app(&state, &user), board, page).await?)
+   Ok(actions::spaces::trash(&Actor::app(&state, &user), board, space).await?)
    ```
 
    `ActionError` becomes `HttpError`: `BadRequest` 400, `NotFound` 404,

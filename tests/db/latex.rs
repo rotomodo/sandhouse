@@ -15,6 +15,7 @@ use models::{
     board::{Role, RoleRef},
     collab::{PageDoc, TextAt},
     item::{ItemKind, ItemRef, Preview},
+    latex::LATEX,
     space::SpaceKind,
     space_doc,
     sync::Pushed,
@@ -126,18 +127,18 @@ async fn documents_and_their_files(pool: PgPool) {
     assert_eq!(counted.iter().find(|it| it.id == space).unwrap().count, 1);
 
     // The trash: only editors and up; then nothing changes it.
-    forbidden(actions::latex::trash(&collaborator, board, doc.id).await);
-    actions::latex::trash(&owner, board, doc.id).await.unwrap();
+    forbidden(actions::space_docs::trash(&collaborator, board, doc.id).await);
+    actions::space_docs::trash(&owner, board, doc.id).await.unwrap();
     not_found(actions::latex::write_file(&owner, board, doc.id, "a.tex", b"a".to_vec()).await);
-    let trashed = db::latex::trashed(&pool, board, maya.id).await.unwrap();
+    let trashed = crate::trashed(&pool, board, &LATEX, maya.id).await;
     assert_eq!(trashed.iter().map(|it| it.id).collect::<Vec<_>>(), [doc.id]);
     assert!(actions::latex::list(&owner, board, space).await.unwrap().is_empty());
-    actions::latex::restore(&owner, board, doc.id).await.unwrap();
+    actions::space_docs::restore(&owner, board, doc.id).await.unwrap();
     actions::latex::write_file(&owner, board, doc.id, "a.tex", b"a".to_vec()).await.unwrap();
     // Deleted for good only from the trash, files and all.
-    assert!(!db::latex::delete(&pool, board, doc.id).await.unwrap());
-    actions::latex::trash(&owner, board, doc.id).await.unwrap();
-    assert!(db::latex::delete(&pool, board, doc.id).await.unwrap());
+    assert!(!db::space_docs::delete(&pool, board, doc.id, &LATEX).await.unwrap());
+    actions::space_docs::trash(&owner, board, doc.id).await.unwrap();
+    assert!(db::space_docs::delete(&pool, board, doc.id, &LATEX).await.unwrap());
     assert!(db::latex::all_contents(&pool, board, doc.id).await.unwrap().is_empty());
     assert!(db::latex::uploads(&pool, doc.id).await.unwrap().is_empty());
 }
@@ -295,7 +296,7 @@ async fn text_files_are_edited_together(pool: PgPool) {
     assert_eq!(d.text(), body);
 
     // In the trash: gone.
-    actions::latex::trash(&owner, board, doc.id).await.unwrap();
+    actions::space_docs::trash(&owner, board, doc.id).await.unwrap();
     assert!(matches!(push(c.edit_to("gone").unwrap()).await, Pushed::Gone));
 }
 
