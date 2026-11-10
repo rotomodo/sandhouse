@@ -9,7 +9,7 @@
 use uuid::Uuid;
 
 use super::{ActionError, ActionResult, Actor, Found, Need, invalid};
-use crate::db::{self, cycles::Added, labels::Saved, spaces::Holder, subitems::Outcome};
+use crate::db::{self, cycles::Added, labels::Saved, space_docs::Changed, spaces::Holder, subitems::Outcome};
 use models::{
     board::Permission,
     inbox::NoticeKind,
@@ -40,9 +40,8 @@ pub async fn create(actor: &Actor<'_>, board: Uuid, space: Uuid, input: WorkItem
 pub async fn update(actor: &Actor<'_>, board: Uuid, number: i32, input: WorkItemInput) -> ActionResult<WorkItem> {
     let input = checked(actor, board, Holder::WorkItem(number), input).await?;
     let db = &actor.state.db;
-    db::work_items::update(db, board, number, &input)
-        .await?
-        .found(actor.say("no such work item, or it's in the trash", "that work item is gone or in the trash"))?;
+    let gone = actor.say("no such work item, or it's in the trash", "that work item is gone or in the trash");
+    changed(db::work_items::update(db, board, number, &input, actor.user).await?, gone)?;
     db::work_items::find(db, board, number)
         .await?
         .found(actor.say("no such work item", format!("no work item #{number} on this board")))
@@ -90,7 +89,7 @@ pub async fn restore(actor: &Actor<'_>, board: Uuid, number: i32) -> ActionResul
 }
 
 /// Changes one field of an item (`WorkItemChange`), and returns it as it
-/// is now. Its description is edited together instead (`db::docs`).
+/// is now. Its description is edited together instead (`api::docs`).
 pub async fn change(actor: &Actor<'_>, board: Uuid, number: i32, change: WorkItemChange) -> ActionResult<WorkItem> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
     let change = change.trimmed();
@@ -121,8 +120,18 @@ pub async fn change(actor: &Actor<'_>, board: Uuid, number: i32, change: WorkIte
     let gone = || {
         actor.say("no such work item, or it's in the trash", format!("no work item #{number}, or it's in the trash"))
     };
-    db::work_items::change(db, board, number, &change).await?.found(gone())?;
+    changed(db::work_items::change(db, board, number, &change, actor.user).await?, gone())?;
     db::work_items::find(db, board, number).await?.found(gone())
+}
+
+/// What a change to an item came to, as an answer: `gone` if there was no
+/// such item to change.
+fn changed(changed: Changed<()>, gone: std::borrow::Cow<'static, str>) -> ActionResult<()> {
+    match changed {
+        Changed::Done(()) => Ok(()),
+        Changed::Gone => Err(ActionError::NotFound(gone)),
+        Changed::Refused(why) => Err(invalid(why)),
+    }
 }
 
 /// That `user` is on the board, to be an item's assignee.
@@ -159,6 +168,17 @@ fn full(what: &str) -> ActionError {
     ActionError::BadRequest(format!("{what} has {} sub-items already, the most it can have", SubItem::MAX_PER_ITEM))
 }
 
+/// What a change to a sub-item or checklist came to, as an answer: `gone`
+/// if there was no such thing, `full` if there's no room.
+fn outcome<T>(outcome: Outcome<T>, gone: ActionError, full: impl FnOnce() -> ActionError) -> ActionResult<T> {
+    match outcome {
+        Outcome::Done(done) => Ok(done),
+        Outcome::Gone => Err(gone),
+        Outcome::Full => Err(full()),
+        Outcome::Refused(why) => Err(invalid(why)),
+    }
+}
+
 /// Adds a sub-item to the end of checklist `checklist` on item `number`,
 /// or of its last checklist (made if it has none) if that's `None`.
 pub async fn add_subitem(
@@ -171,14 +191,12 @@ pub async fn add_subitem(
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
     let title = title.trim().to_owned();
     SubItem::validate_title(&title).map_err(invalid)?;
-    match db::subitems::add(&actor.state.db, board, number, checklist, actor.user, &title).await? {
-        Outcome::Done(subitem) => Ok(subitem),
-        Outcome::Gone => Err(ActionError::NotFound(actor.say(
-            "no such work item or checklist, or it's in the trash",
-            format!("no such checklist on work item #{number}, or it's in the trash"),
-        ))),
-        Outcome::Full => Err(full("this work item")),
-    }
+    let gone = ActionError::NotFound(actor.say(
+        "no such work item or checklist, or it's in the trash",
+        format!("no such checklist on work item #{number}, or it's in the trash"),
+    ));
+    let added = db::subitems::add(&actor.state.db, board, number, checklist, actor.user, &title).await?;
+    outcome(added, gone, || full("this work item"))
 }
 
 /// Renames a sub-item or ticks it.
@@ -192,11 +210,8 @@ pub async fn change_subitem(
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
     let change = change.trimmed();
     change.validate().map_err(invalid)?;
-    if db::subitems::change(&actor.state.db, board, number, id, &change).await? {
-        Ok(())
-    } else {
-        Err(subitem_gone(actor, number))
-    }
+    let changed = db::subitems::change(&actor.state.db, board, number, id, &change, actor.user).await?;
+    outcome(changed, subitem_gone(actor, number), || full("this work item"))
 }
 
 /// Puts a sub-item into checklist `checklist` on its item (its own if
@@ -210,11 +225,8 @@ pub async fn place_subitem(
     before: Option<Uuid>,
 ) -> ActionResult<()> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
-    if db::subitems::place(&actor.state.db, board, number, id, checklist, before).await? {
-        Ok(())
-    } else {
-        Err(subitem_gone(actor, number))
-    }
+    let placed = db::subitems::place(&actor.state.db, board, number, id, checklist, before, actor.user).await?;
+    outcome(placed, subitem_gone(actor, number), || full("this work item"))
 }
 
 /// Moves a sub-item to the end of another work item's checklist, on the
@@ -222,14 +234,12 @@ pub async fn place_subitem(
 pub async fn move_subitem(actor: &Actor<'_>, board: Uuid, number: i32, id: Uuid, to: i32) -> ActionResult<()> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
     actor.within(board, Holder::WorkItem(to), Need::Write(Permission::Edit)).await?;
-    match db::subitems::move_to(&actor.state.db, board, number, id, to).await? {
-        Outcome::Done(()) => Ok(()),
-        Outcome::Gone => Err(ActionError::NotFound(actor.say(
-            "no such sub-item, or one of the work items is in the trash",
-            format!("no such sub-item on #{number}, or #{number} or #{to} is in the trash"),
-        ))),
-        Outcome::Full => Err(full(&format!("#{to}"))),
-    }
+    let gone = ActionError::NotFound(actor.say(
+        "no such sub-item, or one of the work items is in the trash",
+        format!("no such sub-item on #{number}, or #{number} or #{to} is in the trash"),
+    ));
+    let moved = db::subitems::move_to(&actor.state.db, board, number, id, to, actor.user).await?;
+    outcome(moved, gone, || full(&format!("#{to}")))
 }
 
 /// Makes a sub-item a work item of its own on the same todo board, and
@@ -238,10 +248,8 @@ pub async fn promote_subitem(actor: &Actor<'_>, board: Uuid, number: i32, id: Uu
     actor.require_verified()?;
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
     let db = &actor.state.db;
-    let created = match db::subitems::promote(db, board, number, id, actor.user).await? {
-        Outcome::Done(created) => created,
-        Outcome::Gone | Outcome::Full => return Err(subitem_gone(actor, number)),
-    };
+    let promoted = db::subitems::promote(db, board, number, id, actor.user).await?;
+    let created = outcome(promoted, subitem_gone(actor, number), || subitem_gone(actor, number))?;
     let item = db::work_items::find(db, board, created)
         .await?
         .found(actor.say("no such work item", "the work item vanished as it was made"))?;
@@ -252,11 +260,8 @@ pub async fn promote_subitem(actor: &Actor<'_>, board: Uuid, number: i32, id: Uu
 /// Deletes a sub-item.
 pub async fn delete_subitem(actor: &Actor<'_>, board: Uuid, number: i32, id: Uuid) -> ActionResult<()> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
-    if db::subitems::delete(&actor.state.db, board, number, id).await? {
-        Ok(())
-    } else {
-        Err(subitem_gone(actor, number))
-    }
+    let deleted = db::subitems::delete(&actor.state.db, board, number, id, actor.user).await?;
+    outcome(deleted, subitem_gone(actor, number), || subitem_gone(actor, number))
 }
 
 // --- Checklists ---------------------------------------------------------------
@@ -279,19 +284,16 @@ fn checklist_title(title: &str) -> ActionResult<String> {
 pub async fn add_checklist(actor: &Actor<'_>, board: Uuid, number: i32, title: String) -> ActionResult<Checklist> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
     let title = checklist_title(&title)?;
-    match db::subitems::add_checklist(&actor.state.db, board, number, actor.user, &title).await? {
-        Outcome::Done(checklist) => Ok(checklist),
-        Outcome::Gone => {
-            Err(ActionError::NotFound(actor.say(
-                "no such work item, or it's in the trash",
-                format!("no work item #{number}, or it's in the trash"),
-            )))
-        }
-        Outcome::Full => Err(ActionError::BadRequest(format!(
+    let gone = ActionError::NotFound(
+        actor.say("no such work item, or it's in the trash", format!("no work item #{number}, or it's in the trash")),
+    );
+    let added = db::subitems::add_checklist(&actor.state.db, board, number, actor.user, &title).await?;
+    outcome(added, gone, || {
+        ActionError::BadRequest(format!(
             "this work item has {} checklists already, the most it can have",
             Checklist::MAX_PER_ITEM
-        ))),
-    }
+        ))
+    })
 }
 
 /// Renames one of item `number`'s checklists.
@@ -304,21 +306,15 @@ pub async fn rename_checklist(
 ) -> ActionResult<()> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
     let title = checklist_title(&title)?;
-    if db::subitems::rename_checklist(&actor.state.db, board, number, id, &title).await? {
-        Ok(())
-    } else {
-        Err(checklist_gone(actor, number))
-    }
+    let renamed = db::subitems::rename_checklist(&actor.state.db, board, number, id, &title, actor.user).await?;
+    outcome(renamed, checklist_gone(actor, number), || checklist_gone(actor, number))
 }
 
 /// Deletes one of item `number`'s checklists, with its sub-items.
 pub async fn delete_checklist(actor: &Actor<'_>, board: Uuid, number: i32, id: Uuid) -> ActionResult<()> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
-    if db::subitems::delete_checklist(&actor.state.db, board, number, id).await? {
-        Ok(())
-    } else {
-        Err(checklist_gone(actor, number))
-    }
+    let deleted = db::subitems::delete_checklist(&actor.state.db, board, number, id, actor.user).await?;
+    outcome(deleted, checklist_gone(actor, number), || checklist_gone(actor, number))
 }
 
 // --- Comments -----------------------------------------------------------------

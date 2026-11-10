@@ -26,9 +26,10 @@ of file tools for MCP in place of a tool per kind and action.
 - **Tables**: `space_docs` (one row per document: snapshot, edit counters,
   and copies for SQL that are only ever derived from the document: title,
   plain text, `summary` for lists, like a page's icon) and
-  `space_doc_edits` (edits since the snapshot), the same pattern as
-  `docs` / `doc_edits`. `space_doc_versions` is every document's history
-  (below).
+  `space_doc_edits` (edits since the snapshot). `space_doc_versions` is
+  every document's history (below). All text edited together is in them
+  (`docs` and `doc_edits`, work items' descriptions' own store, are gone,
+  20261210000001_work_item_documents.sql).
 - **Names**: a file's name is its title (`Membranes.smd`; a second one in
   the same folder gets ` (2)`). Every file also has a permanent id, which
   links use.
@@ -71,6 +72,8 @@ of file tools for MCP in place of a tool per kind and action.
   (number, state, priority, assignee, due date, labels, cycle); its
   document holds title, description, checklist and subitems. Agents see
   one file either way: the row as the header, the document as the body.
+  (Not yet: for now the body isn't listed as a file; `read_file` reads it
+  by the item's id, and the work item tools change it.)
 - **Records stay relational**: per-person and per-event data (study
   progress, quiz attempts, comments, reactions) keeps its tables, with a
   real foreign key to the document and the object inside it as plain text
@@ -119,7 +122,13 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
   LaTeX (done: `PAGE` `.smd`, Markdown under a header of title, emoji and
   template; `LATEX` `.stex`; the text editor runs Loro on the text's place
   in the document, `collab::TextAt`; `migrate::pages`); then work items'
-  bodies.
+  bodies (done: `WORK_ITEM` `.sitem`, a record's document, `Kind::record`:
+  made, trashed and deleted only with its row, in one transaction
+  (`db::work_items`), and not a file; checklists and sub-items in it by
+  id (`db::subitems`); the row keeps what's queried plus a copy of the
+  title and description, which every save of the document writes
+  (`space_docs::mirror`) for search, links, the inbox and notifications;
+  `migrate::work_items`).
 - **Conversions are Rust** (only Loro writes its format): steps numbered
   by the SQL migration that made room for them, in
   `crates/backend/src/migrate/`, logged in `data_migrations`, each in one
@@ -143,9 +152,10 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
   that back as a new edit (`db::space_docs::bring_back`), so apps holding
   a later version merge it in rather than undo it. Old snapshots' study,
   diagram and presentation rows go through the same conversion on
-  restore (`history::restore::into_documents`), and so do pages and LaTeX
-  documents, but for a page with a limit of its own, which is left out
-  (logged): its new space isn't in the old snapshot.
+  restore (`history::restore::into_documents`), and so do pages, LaTeX
+  documents and work items' bodies, but for a page with a limit of its
+  own, which is left out (logged): its new space isn't in the old
+  snapshot.
 - **Before running on prod**: stop the server and worker; take a backup
   in PlanetScale and a `pg_dump -Fc` locally; restore the dump into a
   local database and run the conversion there first. Old tables stay,
@@ -158,11 +168,12 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
   `position` until then.
 - Making a document offline needs `push` to take new documents (with
   their space and kind) beside edits, in one transaction.
-- Work items' bodies (their descriptions are still `db::docs`' own
-  documents).
 - Dropping the old tables (`board_pages`, `page_revisions`,
   `page_members`, `latex_docs`, `latex_files`, the study and drawing
-  ones) once the moves have run everywhere.
+  ones, `work_item_checklists` and `work_item_subitems`) once prod has
+  run on documents a while.
+- A foreign key from `work_items` to its document in `space_docs`, once
+  the dev seed no longer inserts work items without bodies.
 
 ## Later
 

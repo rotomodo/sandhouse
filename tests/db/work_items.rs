@@ -2,7 +2,7 @@
 //! `trash` tests), and keeping each board's items to itself.
 
 use models::work_item::{Priority, WorkItemChange, WorkItemInput, WorkItemState};
-use backend::db::{boards, work_items};
+use backend::db::{boards, space_docs::Changed, work_items};
 use chrono::NaiveDate;
 use models::space::SpaceKind;
 use sqlx::{PgPool, types::Uuid};
@@ -84,7 +84,7 @@ async fn changes_save_the_whole_item(pool: PgPool) {
         assignee_id: Some(maya.id),
         due_on: Some(due),
     };
-    assert!(work_items::update(&pool, board, number, &change).await.unwrap());
+    assert_eq!(work_items::update(&pool, board, number, &change, maya.id).await.unwrap(), Changed::Done(()));
     let item = work_items::find(&pool, board, number).await.unwrap().unwrap();
     assert_eq!(WorkItemInput::from_item(&item), change);
     assert_eq!(item.assignee.unwrap().id, maya.id);
@@ -111,7 +111,7 @@ async fn a_change_touches_only_its_own_field(pool: PgPool) {
         WorkItemChange::Due(Some(due)),
         WorkItemChange::State(WorkItemState::InProgress),
     ] {
-        assert!(work_items::change(&pool, board, number, &change).await.unwrap(), "{change:?}");
+        assert_eq!(work_items::change(&pool, board, number, &change, maya.id).await.unwrap(), Changed::Done(()), "{change:?}");
     }
     let item = work_items::find(&pool, board, number).await.unwrap().unwrap();
     assert_eq!(
@@ -122,9 +122,9 @@ async fn a_change_touches_only_its_own_field(pool: PgPool) {
 
     // Not through another board, nor in the trash.
     let elsewhere = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    assert!(!work_items::change(&pool, elsewhere, number, &WorkItemChange::Priority(Priority::Low)).await.unwrap());
+    assert_eq!(work_items::change(&pool, elsewhere, number, &WorkItemChange::Priority(Priority::Low), maya.id).await.unwrap(), Changed::Gone);
     assert!(work_items::trash(&pool, board, number, maya.id).await.unwrap());
-    assert!(!work_items::change(&pool, board, number, &WorkItemChange::Priority(Priority::Low)).await.unwrap());
+    assert_eq!(work_items::change(&pool, board, number, &WorkItemChange::Priority(Priority::Low), maya.id).await.unwrap(), Changed::Gone);
 }
 
 #[sqlx::test]
@@ -136,7 +136,7 @@ async fn one_boards_items_cant_be_reached_through_another(pool: PgPool) {
     let number = work_items::create(&pool, puzzle, todo(&pool, puzzle).await, maya.id, &input).await.unwrap().unwrap();
 
     assert!(work_items::find(&pool, zine, number).await.unwrap().is_none());
-    assert!(!work_items::update(&pool, zine, number, &input).await.unwrap());
+    assert_eq!(work_items::update(&pool, zine, number, &input, maya.id).await.unwrap(), Changed::Gone);
     assert!(!work_items::set_state(&pool, zine, number, WorkItemState::Done).await.unwrap());
     assert!(!work_items::place(&pool, zine, number, WorkItemState::Done, None).await.unwrap());
     assert!(work_items::find(&pool, puzzle, number).await.unwrap().is_some());
@@ -178,7 +178,7 @@ async fn items_keep_the_order_theyre_dragged_into(pool: PgPool) {
     // A new state from the item's page puts it on top too.
     let mut input = WorkItemInput::from_item(&work_items::find(&pool, board, 1).await.unwrap().unwrap());
     input.state = WorkItemState::Done;
-    assert!(work_items::update(&pool, board, 1, &input).await.unwrap());
+    assert_eq!(work_items::update(&pool, board, 1, &input, maya.id).await.unwrap(), Changed::Done(()));
     assert_eq!(order(&pool, board, WorkItemState::Done).await, [1, 2, 3]);
 
     assert!(!work_items::place(&pool, board, 99, WorkItemState::Todo, None).await.unwrap());
@@ -196,7 +196,7 @@ async fn trashed_items_cant_change_and_come_back_on_top(pool: PgPool) {
     assert_eq!(order(&pool, board, WorkItemState::Todo).await, [2]);
 
     // Can't be changed or moved.
-    assert!(!work_items::update(&pool, board, 1, &input("Changed")).await.unwrap());
+    assert_eq!(work_items::update(&pool, board, 1, &input("Changed"), maya.id).await.unwrap(), Changed::Gone);
     assert!(!work_items::set_state(&pool, board, 1, WorkItemState::Done).await.unwrap());
     assert!(!work_items::place(&pool, board, 1, WorkItemState::Todo, None).await.unwrap());
 

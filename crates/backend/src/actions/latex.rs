@@ -483,6 +483,23 @@ pub async fn remove_ref(actor: &Actor<'_>, board: Uuid, space: Uuid, reference: 
         .found("no such reference in this library".into())
 }
 
+/// Copies document `from`'s uploads into `to` (its new copy), each into an
+/// object of its own: a shared one would go when either copy dropped it.
+pub(super) async fn copy_uploads(actor: &Actor<'_>, board: Uuid, from: Uuid, to: Uuid) -> ActionResult<()> {
+    for upload in db::latex::uploads(&actor.state.db, from).await? {
+        let Some(bytes) = actor.state.files.get(&upload.key).await? else { continue };
+        let key = keys::latex_file(board, to);
+        actor.state.files.put(&key, "application/octet-stream", bytes).await?;
+        let stored = Stored::Object { key: key.clone(), size: upload.size };
+        let written = db::latex::write(&actor.state.db, board, to, &upload.path, &stored, actor.user).await;
+        if !matches!(written, Ok(Changed::Done(_))) {
+            actor.state.files.discard(&key).await;
+        }
+        changed(actor, written?)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM space_docs\n         WHERE id = (SELECT id FROM work_items WHERE board_id = $1 AND number = $2 AND trashed_at IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fa105e5c34d0701e5ba64e29c21856da222367a673dec36839c5c4858082c561"
+}

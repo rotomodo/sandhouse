@@ -159,8 +159,7 @@ To show it in place (a diagram's drawing, a presentation's first slide), embed i
         name: "duplicate_file",
         run: handler!(duplicate_file),
         title: "Copy a file",
-        description: "Copies a file into its space, as \"Copy of …\", and returns the copy's id. A page's copy (\"… (copy)\") takes the pages under it along, and goes right after it. \
-A LaTeX document's uploaded files aren't copied.",
+        description: "Copies a file into its space, as \"Copy of …\", and returns the copy's id. A page's copy (\"… (copy)\") takes the pages under it along, and goes right after it; a LaTeX document's, its uploaded files.",
         writes: true,
         destructive: false,
         schema: || object(json!({ "board_id": board_id(), "file_id": file_id() }), &["board_id", "file_id"]),

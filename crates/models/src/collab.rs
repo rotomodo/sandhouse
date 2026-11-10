@@ -5,13 +5,12 @@
 //! merge in any order to the same text, so nobody's typing is ever saved
 //! over anyone else's.
 //!
-//! The same code runs in the browser, the apps and the server. The server
-//! keeps each document's edits in order (`backend::db::docs`) and writes
-//! the plain text back to where it lives (`board_pages.body`, ...) as they
-//! come, for everything that reads it. Editors send edits (`api::docs`);
-//! anything that writes a whole text instead (assistants, restoring a
-//! revision, older apps) has the difference made into edits on the server
-//! (`PageDoc::edit_to`), so it merges the same way.
+//! The same code runs in the browser, the apps and the server. Each text is
+//! a field (or a LaTeX file) of a space document (`TextAt`), which the
+//! server keeps with its edits in order (`backend::db::space_docs`).
+//! Editors send edits (`api::docs`); anything that writes a whole text
+//! instead (assistants, restoring a version) has the difference made into
+//! edits on the server, so it merges the same way.
 //!
 //! See `docs/guides/co-editing.md`.
 
@@ -46,7 +45,7 @@ fn bad(err: impl fmt::Display) -> BadUpdate {
 /// Where in its document a text is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextAt {
-    /// The document's one text (a work item's description, in `db::docs`).
+    /// The document's one text: a document of text alone (tests, tools).
     Own,
     /// A field of a space document (`space_doc`): a page's `body`.
     Field(&'static str),
@@ -291,7 +290,7 @@ impl DocOf {
         match self {
             DocOf::Page(_) => TextAt::Field("body"),
             DocOf::LatexFile { file, .. } => TextAt::File(file),
-            DocOf::WorkItem(_) => TextAt::Own,
+            DocOf::WorkItem(_) => TextAt::Field("description"),
         }
     }
 
@@ -304,9 +303,8 @@ impl DocOf {
     }
 }
 
-/// The kinds of text edited together (`docs.kind` on the server).
+/// The kinds of text edited together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "doc_kind", rename_all = "snake_case"))]
 pub enum DocKind {
     Page,
     LatexFile,
@@ -355,7 +353,7 @@ pub struct DocState {
 pub enum Pulled {
     /// The edits after the one it had, in order, up to `head`.
     Edits { edits: Vec<Bytes>, head: i64 },
-    /// Those have been folded away (`backend::db::docs::fold`): the
+    /// Those have been folded away (`backend::db::space_docs::fold`): the
     /// whole document instead, which takes in the same.
     Whole(DocState),
 }

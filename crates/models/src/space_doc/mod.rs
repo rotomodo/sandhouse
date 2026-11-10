@@ -43,6 +43,7 @@ static KINDS: &[&dyn Kind] = &[
     &crate::slides::PRESENTATION,
     &crate::page::PAGE,
     &crate::latex::LATEX,
+    &crate::work_item::WORK_ITEM,
 ];
 
 /// Every kind of space document.

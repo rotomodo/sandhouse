@@ -1,10 +1,12 @@
 //! `db::subitems` and `db::cycles`: a work item's checklists and their
 //! sub-items (adding, ticking, reordering, moving between checklists and
-//! to another item, becoming an item of its own) and a todo board's cycles, each kept to its own board.
+//! to another item, becoming an item of its own), kept in the item's
+//! document, and a todo board's cycles, each kept to its own board.
 
 use backend::db::{
     boards,
     cycles::{self, Added},
+    space_docs::{self, Changed},
     subitems::{self, Outcome},
     work_items,
 };
@@ -45,9 +47,15 @@ async fn subitems_go_in_order_tick_off_and_count(pool: PgPool) {
     let music = add(&pool, board, number, maya.id, "Music").await;
     assert_eq!(titles(&pool, board, number).await, ["Sketch it", "Pixel it", "Music"]);
 
-    assert!(subitems::change(&pool, board, number, sketch.id, &SubItemChange::Done(true)).await.unwrap());
-    assert!(
-        subitems::change(&pool, board, number, pixels.id, &SubItemChange::Title("Pixel art".into())).await.unwrap()
+    assert_eq!(
+        subitems::change(&pool, board, number, sketch.id, &SubItemChange::Done(true), maya.id).await.unwrap(),
+        Outcome::Done(())
+    );
+    assert_eq!(
+        subitems::change(&pool, board, number, pixels.id, &SubItemChange::Title("Pixel art".into()), maya.id)
+            .await
+            .unwrap(),
+        Outcome::Done(())
     );
     let item = work_items::find(&pool, board, number).await.unwrap().unwrap();
     assert_eq!((item.subitems.done, item.subitems.total), (1, 3));
@@ -55,12 +63,15 @@ async fn subitems_go_in_order_tick_off_and_count(pool: PgPool) {
     assert_eq!((listed[0].subitems.done, listed[0].subitems.total), (1, 3));
 
     // Music to the top, then sketching last.
-    assert!(subitems::place(&pool, board, number, music.id, None, Some(sketch.id)).await.unwrap());
-    assert!(subitems::place(&pool, board, number, sketch.id, None, None).await.unwrap());
+    assert_eq!(
+        subitems::place(&pool, board, number, music.id, None, Some(sketch.id), maya.id).await.unwrap(),
+        Outcome::Done(())
+    );
+    assert_eq!(subitems::place(&pool, board, number, sketch.id, None, None, maya.id).await.unwrap(), Outcome::Done(()));
     assert_eq!(titles(&pool, board, number).await, ["Music", "Pixel art", "Sketch it"]);
 
-    assert!(subitems::delete(&pool, board, number, music.id).await.unwrap());
-    assert!(!subitems::delete(&pool, board, number, music.id).await.unwrap());
+    assert_eq!(subitems::delete(&pool, board, number, music.id, maya.id).await.unwrap(), Outcome::Done(()));
+    assert_eq!(subitems::delete(&pool, board, number, music.id, maya.id).await.unwrap(), Outcome::Gone);
     assert_eq!(titles(&pool, board, number).await, ["Pixel art", "Sketch it"]);
 }
 
@@ -73,27 +84,33 @@ async fn subitems_move_between_items_on_the_same_board_only(pool: PgPool) {
     let to = item(&pool, board, space, maya.id, "Level 1").await;
     let existing = add(&pool, board, to, maya.id, "Layout").await;
     let moving = add(&pool, board, from, maya.id, "Enemies").await;
-    assert!(subitems::change(&pool, board, from, moving.id, &SubItemChange::Done(true)).await.unwrap());
+    assert_eq!(
+        subitems::change(&pool, board, from, moving.id, &SubItemChange::Done(true), maya.id).await.unwrap(),
+        Outcome::Done(())
+    );
 
     // To another todo board on the same board too.
     let other_space = new_space(&pool, board, SpaceKind::Todo, maya.id, false).await;
     let elsewhere = item(&pool, board, other_space, maya.id, "Art").await;
 
-    assert_eq!(subitems::move_to(&pool, board, from, moving.id, to).await.unwrap(), Outcome::Done(()));
+    assert_eq!(subitems::move_to(&pool, board, from, moving.id, to, maya.id).await.unwrap(), Outcome::Done(()));
     assert!(titles(&pool, board, from).await.is_empty());
     let there = subitems::list(&pool, board, to).await.unwrap();
     assert_eq!(there.iter().map(|subitem| subitem.id).collect::<Vec<_>>(), [existing.id, moving.id]);
     assert!(there[1].done, "it keeps its tick");
-    assert_eq!(subitems::move_to(&pool, board, to, moving.id, elsewhere).await.unwrap(), Outcome::Done(()));
+    assert_eq!(subitems::move_to(&pool, board, to, moving.id, elsewhere, maya.id).await.unwrap(), Outcome::Done(()));
     assert_eq!(titles(&pool, board, elsewhere).await, ["Enemies"]);
 
     // Not from an item it isn't on, nor through another board.
-    assert_eq!(subitems::move_to(&pool, board, from, existing.id, elsewhere).await.unwrap(), Outcome::Gone);
+    assert_eq!(subitems::move_to(&pool, board, from, existing.id, elsewhere, maya.id).await.unwrap(), Outcome::Gone);
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
     let theirs = item(&pool, zine, todo(&pool, zine).await, maya.id, "Cover").await;
-    assert_eq!(subitems::move_to(&pool, zine, elsewhere, moving.id, theirs).await.unwrap(), Outcome::Gone);
+    assert_eq!(subitems::move_to(&pool, zine, elsewhere, moving.id, theirs, maya.id).await.unwrap(), Outcome::Gone);
     assert!(subitems::list(&pool, zine, elsewhere).await.unwrap().is_empty());
-    assert!(!subitems::change(&pool, zine, elsewhere, moving.id, &SubItemChange::Done(false)).await.unwrap());
+    assert_eq!(
+        subitems::change(&pool, zine, elsewhere, moving.id, &SubItemChange::Done(false), maya.id).await.unwrap(),
+        Outcome::Gone
+    );
 }
 
 #[sqlx::test]
@@ -108,14 +125,17 @@ async fn an_item_holds_so_many_and_none_while_trashed(pool: PgPool) {
     }
     assert_eq!(subitems::add(&pool, board, full, None, maya.id, "One more").await.unwrap(), Outcome::Full);
     let extra = add(&pool, board, other, maya.id, "Extra").await;
-    assert_eq!(subitems::move_to(&pool, board, other, extra.id, full).await.unwrap(), Outcome::Full);
+    assert_eq!(subitems::move_to(&pool, board, other, extra.id, full, maya.id).await.unwrap(), Outcome::Full);
 
     // In the trash: still listed, but can't be changed.
     assert!(work_items::trash(&pool, board, other, maya.id).await.unwrap());
     assert_eq!(titles(&pool, board, other).await, ["Extra"]);
     assert_eq!(subitems::add(&pool, board, other, None, maya.id, "Nope").await.unwrap(), Outcome::Gone);
-    assert!(!subitems::change(&pool, board, other, extra.id, &SubItemChange::Done(true)).await.unwrap());
-    assert!(!subitems::delete(&pool, board, other, extra.id).await.unwrap());
+    assert_eq!(
+        subitems::change(&pool, board, other, extra.id, &SubItemChange::Done(true), maya.id).await.unwrap(),
+        Outcome::Gone
+    );
+    assert_eq!(subitems::delete(&pool, board, other, extra.id, maya.id).await.unwrap(), Outcome::Gone);
 
     // Deleted for good, they go with it.
     assert!(work_items::delete(&pool, board, other).await.unwrap());
@@ -129,9 +149,15 @@ async fn a_subitem_becomes_an_item_in_the_same_cycle(pool: PgPool) {
     let space = todo(&pool, board).await;
     let number = item(&pool, board, space, maya.id, "Title screen").await;
     let sprint = cycle(&pool, board, space, maya.id, "Sprint 1").await;
-    assert!(work_items::change(&pool, board, number, &WorkItemChange::Cycle(Some(sprint))).await.unwrap());
+    assert_eq!(
+        work_items::change(&pool, board, number, &WorkItemChange::Cycle(Some(sprint)), maya.id).await.unwrap(),
+        Changed::Done(())
+    );
     let ticked = add(&pool, board, number, maya.id, "Logo").await;
-    assert!(subitems::change(&pool, board, number, ticked.id, &SubItemChange::Done(true)).await.unwrap());
+    assert_eq!(
+        subitems::change(&pool, board, number, ticked.id, &SubItemChange::Done(true), maya.id).await.unwrap(),
+        Outcome::Done(())
+    );
 
     let Outcome::Done(made) = subitems::promote(&pool, board, number, ticked.id, maya.id).await.unwrap() else {
         panic!("not made");
@@ -167,7 +193,10 @@ async fn cycles_count_their_items_and_stay_on_their_todo_board(pool: PgPool) {
     let b = item(&pool, board, space, maya.id, "Level 1").await;
     item(&pool, board, space, maya.id, "Unplanned").await;
     for number in [a, b] {
-        assert!(work_items::change(&pool, board, number, &WorkItemChange::Cycle(Some(sprint))).await.unwrap());
+        assert_eq!(
+            work_items::change(&pool, board, number, &WorkItemChange::Cycle(Some(sprint)), maya.id).await.unwrap(),
+            Changed::Done(())
+        );
     }
     assert!(work_items::set_state(&pool, board, a, WorkItemState::Done).await.unwrap());
     let listed = cycles::list(&pool, board, space).await.unwrap();
@@ -178,7 +207,10 @@ async fn cycles_count_their_items_and_stay_on_their_todo_board(pool: PgPool) {
     // board.
     let other_space = new_space(&pool, board, SpaceKind::Todo, maya.id, false).await;
     let theirs = cycle(&pool, board, other_space, maya.id, "Art sprint").await;
-    assert!(!work_items::change(&pool, board, b, &WorkItemChange::Cycle(Some(theirs))).await.unwrap());
+    assert_eq!(
+        work_items::change(&pool, board, b, &WorkItemChange::Cycle(Some(theirs)), maya.id).await.unwrap(),
+        Changed::Gone
+    );
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
     assert_eq!(cycles::space_of(&pool, zine, sprint).await.unwrap(), None);
     assert!(!cycles::delete(&pool, zine, sprint).await.unwrap());
@@ -253,8 +285,11 @@ async fn subitems_go_in_the_checklist_named_or_the_last_one(pool: PgPool) {
     let other = item(&pool, board, space, maya.id, "Level 1").await;
     assert_eq!(subitems::add(&pool, board, other, Some(qa), maya.id, "Nope").await.unwrap(), Outcome::Gone);
 
-    assert!(subitems::rename_checklist(&pool, board, number, qa, "Testing").await.unwrap());
-    assert!(!subitems::rename_checklist(&pool, board, other, qa, "Nope").await.unwrap());
+    assert_eq!(
+        subitems::rename_checklist(&pool, board, number, qa, "Testing", maya.id).await.unwrap(),
+        Outcome::Done(())
+    );
+    assert_eq!(subitems::rename_checklist(&pool, board, other, qa, "Nope", maya.id).await.unwrap(), Outcome::Gone);
     assert_eq!(lists(&pool, board, number).await[1].0, "Testing");
 }
 
@@ -271,21 +306,30 @@ async fn subitems_move_between_checklists_and_go_with_theirs(pool: PgPool) {
     let play = add_to(&pool, board, number, qa, maya.id, "Play").await;
 
     // Ink to QA, before Play; Sketch to the end of QA.
-    assert!(subitems::place(&pool, board, number, ink.id, Some(qa), Some(play.id)).await.unwrap());
-    assert!(subitems::place(&pool, board, number, sketch.id, Some(qa), None).await.unwrap());
+    assert_eq!(
+        subitems::place(&pool, board, number, ink.id, Some(qa), Some(play.id), maya.id).await.unwrap(),
+        Outcome::Done(())
+    );
+    assert_eq!(
+        subitems::place(&pool, board, number, sketch.id, Some(qa), None, maya.id).await.unwrap(),
+        Outcome::Done(())
+    );
     assert_eq!(lists(&pool, board, number).await, [named("Art", &[]), named("QA", &["Ink", "Play", "Sketch"])]);
     // Not into another item's checklist.
     let other = item(&pool, board, space, maya.id, "Level 1").await;
     let theirs = checklist(&pool, board, other, maya.id, "Theirs").await;
-    assert!(!subitems::place(&pool, board, number, ink.id, Some(theirs), None).await.unwrap());
+    assert_eq!(
+        subitems::place(&pool, board, number, ink.id, Some(theirs), None, maya.id).await.unwrap(),
+        Outcome::Gone
+    );
 
     // Moved to another item: into its last checklist.
-    assert_eq!(subitems::move_to(&pool, board, number, play.id, other).await.unwrap(), Outcome::Done(()));
+    assert_eq!(subitems::move_to(&pool, board, number, play.id, other, maya.id).await.unwrap(), Outcome::Done(()));
     assert_eq!(lists(&pool, board, other).await, [named("Theirs", &["Play"])]);
 
     // A checklist deleted takes its sub-items.
-    assert!(subitems::delete_checklist(&pool, board, number, qa).await.unwrap());
-    assert!(!subitems::delete_checklist(&pool, board, number, qa).await.unwrap());
+    assert_eq!(subitems::delete_checklist(&pool, board, number, qa, maya.id).await.unwrap(), Outcome::Done(()));
+    assert_eq!(subitems::delete_checklist(&pool, board, number, qa, maya.id).await.unwrap(), Outcome::Gone);
     assert_eq!(lists(&pool, board, number).await, [named("Art", &[])]);
     let item = work_items::find(&pool, board, number).await.unwrap().unwrap();
     assert_eq!(item.subitems.total, 0);
@@ -306,7 +350,101 @@ async fn an_item_holds_so_many_checklists_and_none_while_trashed(pool: PgPool) {
     let list = checklist(&pool, board, other, maya.id, "Steps").await;
     assert!(work_items::trash(&pool, board, other, maya.id).await.unwrap());
     assert_eq!(subitems::add_checklist(&pool, board, other, maya.id, "Nope").await.unwrap(), Outcome::Gone);
-    assert!(!subitems::rename_checklist(&pool, board, other, list, "Nope").await.unwrap());
-    assert!(!subitems::delete_checklist(&pool, board, other, list).await.unwrap());
+    assert_eq!(subitems::rename_checklist(&pool, board, other, list, "Nope", maya.id).await.unwrap(), Outcome::Gone);
+    assert_eq!(subitems::delete_checklist(&pool, board, other, list, maya.id).await.unwrap(), Outcome::Gone);
     assert_eq!(lists(&pool, board, other).await, [named("Steps", &[])]);
+}
+
+/// A move or a promotion changes both items, or neither.
+#[sqlx::test]
+async fn moving_and_promoting_change_both_or_neither(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let space = todo(&pool, board).await;
+    let from = item(&pool, board, space, maya.id, "Title screen").await;
+    let full = item(&pool, board, space, maya.id, "Big one").await;
+    for n in 0..SubItem::MAX_PER_ITEM {
+        add(&pool, board, full, maya.id, &format!("Step {n}")).await;
+    }
+    let logo = add(&pool, board, from, maya.id, "Logo").await;
+
+    // Refused: it stays where it was.
+    assert_eq!(subitems::move_to(&pool, board, from, logo.id, full, maya.id).await.unwrap(), Outcome::Full);
+    assert_eq!(titles(&pool, board, from).await, ["Logo"]);
+    let trashed = item(&pool, board, space, maya.id, "Trashed").await;
+    assert!(work_items::trash(&pool, board, trashed, maya.id).await.unwrap());
+    assert_eq!(subitems::move_to(&pool, board, from, logo.id, trashed, maya.id).await.unwrap(), Outcome::Gone);
+    assert_eq!(titles(&pool, board, from).await, ["Logo"]);
+    assert!(titles(&pool, board, trashed).await.is_empty());
+
+    // Moves the other way round at once both go through, neither waiting
+    // on the other for good.
+    let to = item(&pool, board, space, maya.id, "Level 1").await;
+    let enemies = add(&pool, board, to, maya.id, "Enemies").await;
+    let (there, back) = tokio::join!(
+        subitems::move_to(&pool, board, from, logo.id, to, maya.id),
+        subitems::move_to(&pool, board, to, enemies.id, from, maya.id),
+    );
+    assert_eq!((there.unwrap(), back.unwrap()), (Outcome::Done(()), Outcome::Done(())));
+    assert_eq!(titles(&pool, board, from).await, ["Enemies"]);
+    assert_eq!(titles(&pool, board, to).await, ["Logo"]);
+
+    // Promoted twice at once: one new item, and the sub-item gone.
+    let before = work_items::list(&pool, board, space).await.unwrap().len();
+    let (a, b) = tokio::join!(
+        subitems::promote(&pool, board, to, logo.id, maya.id),
+        subitems::promote(&pool, board, to, logo.id, maya.id),
+    );
+    let made: Vec<i32> = [a.unwrap(), b.unwrap()]
+        .into_iter()
+        .filter_map(|outcome| match outcome {
+            Outcome::Done(number) => Some(number),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(made.len(), 1, "only once");
+    assert_eq!(work_items::list(&pool, board, space).await.unwrap().len(), before + 1);
+    assert!(titles(&pool, board, to).await.is_empty());
+    // The new item has its document, which takes changes.
+    let made = work_items::find(&pool, board, made[0]).await.unwrap().unwrap();
+    let body = space_docs::read(&pool, board, made.id).await.unwrap().expect("its document");
+    assert_eq!((body.kind.name(), body.value["title"].as_str()), ("work-item", Some("Logo")));
+    add(&pool, board, made.number, maya.id, "Redraw").await;
+    assert_eq!(work_items::find(&pool, board, made.number).await.unwrap().unwrap().subitems.total, 1);
+}
+
+/// A work item's title, description and checklists are its document; the
+/// row keeps a copy of the title and description, written with it.
+#[sqlx::test]
+async fn an_items_body_is_its_document(pool: PgPool) {
+    let maya = user(&pool, "maya").await;
+    let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
+    let space = todo(&pool, board).await;
+    let mut input = WorkItemInput::new("Title screen".into(), WorkItemState::Todo);
+    input.description = "Pixel art".into();
+    let number = work_items::create(&pool, board, space, maya.id, &input).await.unwrap().unwrap();
+    let sketch = add(&pool, board, number, maya.id, "Sketch").await;
+    let id = work_items::id_of(&pool, board, number).await.unwrap().unwrap();
+
+    let read = space_docs::read(&pool, board, id).await.unwrap().unwrap();
+    assert_eq!(read.space, space);
+    assert_eq!(read.value["description"], "Pixel art");
+    assert_eq!(read.value["checklists"][0]["items"][0]["id"], sketch.id.to_string());
+
+    // Renamed: the document, then the row's copy.
+    let renamed = WorkItemChange::Title("Draw the title screen".into());
+    assert_eq!(work_items::change(&pool, board, number, &renamed, maya.id).await.unwrap(), Changed::Done(()));
+    let read = space_docs::read(&pool, board, id).await.unwrap().unwrap();
+    assert_eq!(read.value["title"], "Draw the title screen");
+    assert_eq!(work_items::find(&pool, board, number).await.unwrap().unwrap().title, "Draw the title screen");
+
+    // Trashed, back and deleted with it.
+    assert!(work_items::trash(&pool, board, number, maya.id).await.unwrap());
+    let read = space_docs::read(&pool, board, id).await.unwrap().unwrap();
+    assert!(!read.live && read.trashed_at.is_some());
+    assert!(work_items::restore(&pool, board, number).await.unwrap());
+    assert!(space_docs::read(&pool, board, id).await.unwrap().unwrap().live);
+    assert!(work_items::trash(&pool, board, number, maya.id).await.unwrap());
+    assert!(work_items::delete(&pool, board, number).await.unwrap());
+    assert!(space_docs::read(&pool, board, id).await.unwrap().is_none());
 }

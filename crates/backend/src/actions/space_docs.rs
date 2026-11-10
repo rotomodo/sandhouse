@@ -4,6 +4,12 @@
 //! (and its history) takes what reading its space does; anything else,
 //! `Permission::Edit`, and `Delete` to take things out (cards out of a
 //! deck) or for the trash.
+//!
+//! A record's document (`Kind::record`: a work item's body) is made,
+//! trashed, put back, deleted and moved only with its row, by its own
+//! actions (`actions::work_items`), and written whole only by them too:
+//! these refuse to (`not_record`). Reading it, its history, and an app's
+//! live edits to it (`push`) are as for any document.
 
 use serde_json::Value;
 use uuid::Uuid;
@@ -24,6 +30,33 @@ fn gone(actor: &Actor<'_>) -> ActionError {
     ActionError::NotFound(
         actor.say("this has been moved to the trash or deleted", "no such file, or it's in the trash"),
     )
+}
+
+/// Refuses what only a record's own actions do to its document
+/// (`Kind::record`).
+fn not_record(actor: &Actor<'_>, kind: &dyn Kind) -> ActionResult<()> {
+    if !kind.record() {
+        return Ok(());
+    }
+    let what = kind.name().replace('-', " ");
+    Err(invalid(
+        actor
+            .say(
+                format!("this is a {what}'s; change it from the {what}"),
+                format!("that's a {what}'s body, not a file of its own: change it with the {what} tools"),
+            )
+            .into_owned(),
+    ))
+}
+
+/// Document `doc`'s kind, which the actor may write; refused if it's a
+/// record's (`not_record`).
+async fn writable_kind(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<&'static dyn Kind> {
+    let kind = db::space_docs::kind_of(&actor.state.db, board, doc)
+        .await?
+        .found(actor.say("no such document", "no such file"))?;
+    not_record(actor, kind)?;
+    Ok(kind)
 }
 
 /// What a write came to: the document's new `version`, to write from next.
@@ -74,6 +107,7 @@ pub async fn write(
     value: Value,
 ) -> ActionResult<String> {
     actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Edit)).await?;
+    writable_kind(actor, board, doc).await?;
     super::latex::check_texts_clear(actor, doc, &value).await?;
     let may_remove = may_remove(actor, board, doc).await;
     let saved = db::space_docs::write_as(&actor.state.db, board, doc, base, value, actor.user, may_remove).await?;
@@ -106,6 +140,7 @@ pub async fn at_version(
 /// `Delete` if it would take things out that are in it now.
 pub async fn restore_version(actor: &Actor<'_>, board: Uuid, doc: Uuid, version: Uuid) -> ActionResult<String> {
     actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Edit)).await?;
+    writable_kind(actor, board, doc).await?;
     let (_, value, _) = at_version(actor, board, doc, version).await?;
     super::latex::check_texts_clear(actor, doc, &value).await?;
     let may_remove = may_remove(actor, board, doc).await;
@@ -126,6 +161,7 @@ pub async fn place(
     actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Edit)).await?;
     let db = &actor.state.db;
     let read = db::space_docs::read(db, board, doc).await?.found(actor.say("no such document", "no such file"))?;
+    not_record(actor, read.kind)?;
     if read.kind.parent().is_some() {
         return Err(invalid(format!("a {} stays in its {}", read.kind.name(), read.kind.parent().unwrap_or_default())));
     }
@@ -159,6 +195,7 @@ pub async fn create(
 ) -> ActionResult<Uuid> {
     actor.require_verified()?;
     actor.within(board, Holder::Space(space), Need::Write(Permission::Edit)).await?;
+    not_record(actor, kind)?;
     let db = &actor.state.db;
     let (found, trashed) =
         db::spaces::find(db, board, space).await?.found(actor.say("no such space", "no such space"))?;
@@ -206,6 +243,7 @@ pub async fn trash(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<()
     actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Delete)).await?;
     let db = &actor.state.db;
     let read = db::space_docs::read(db, board, doc).await?.found(actor.say("no such document", "no such file"))?;
+    not_record(actor, read.kind)?;
     db::space_docs::trash(db, board, doc, read.kind, actor.user)
         .await?
         .found(actor.say("that's in the trash already", "that file is in the trash already"))?;
@@ -219,6 +257,7 @@ pub async fn restore(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<
     actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Delete)).await?;
     let db = &actor.state.db;
     let read = db::space_docs::read(db, board, doc).await?.found(actor.say("no such document", "no such file"))?;
+    not_record(actor, read.kind)?;
     db::space_docs::restore(db, board, doc, read.kind)
         .await?
         .found(actor.say("that isn't in the trash", "that file isn't in the trash"))
@@ -234,6 +273,7 @@ pub async fn duplicate(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResul
     let read = read
         .filter(|read| read.live)
         .found(actor.say("no such document, or it's in the trash", "no such file, or it's in the trash"))?;
+    not_record(actor, read.kind)?;
     // A page's copy takes the pages under it along, right after it.
     if read.kind.name() == PAGE.name() {
         return super::pages::duplicate(actor, board, doc).await;
@@ -245,13 +285,19 @@ pub async fn duplicate(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResul
     };
     let title = format!("Copy of {}", read.kind.title(&value)).chars().take(most).collect::<String>();
     value["title"] = Value::String(title);
-    create(actor, board, read.space, read.parent, read.kind, value).await
+    let copy = create(actor, board, read.space, read.parent, read.kind, value).await?;
+    // A LaTeX document's uploads aren't in it: copied beside it.
+    if read.kind.name() == models::latex::LATEX.name() {
+        super::latex::copy_uploads(actor, board, doc, copy).await?;
+    }
+    Ok(copy)
 }
 
 /// Gives document `doc`, of `kind`, a new title (already checked), its
 /// content left be.
 pub async fn retitle(actor: &Actor<'_>, board: Uuid, doc: Uuid, kind: &dyn Kind, title: &str) -> ActionResult<()> {
     actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Edit)).await?;
+    not_record(actor, kind)?;
     let changed = db::space_docs::change(&actor.state.db, board, doc, kind, actor.user, |value| {
         value["title"] = Value::String(title.to_owned());
         Ok(())

@@ -15,11 +15,11 @@
 //! Someone changing a row meanwhile makes the commit fail rather than be
 //! lost: the restore starts over, saving again. Rows added meanwhile, which
 //! it can't see, stay. Everything worked out from the rows (links, search,
-//! live pages, shared documents' text) follows from the tables' triggers,
-//! as for any other write; text written this way bumps its `version`, so
-//! open editors merge it in. Space documents (`scope::DOCS`) are written
-//! back as new edits (`db::space_docs::bring_back`), which apps merge in
-//! like anyone's.
+//! activity) follows from the tables' triggers, as for any other write.
+//! Space documents (`scope::DOCS`) are written back as new edits
+//! (`db::space_docs::bring_back`), which apps merge in like anyone's,
+//! after the rows: a work item's document, saved, writes its row's copy
+//! of its title and description again.
 
 use std::collections::{HashMap, HashSet};
 
@@ -152,7 +152,8 @@ fn upgrade(rows: &mut Parsed, from: i64) {
 
 /// Rows of kinds that became documents, from their old tables, as the
 /// documents `migrate` made of them: decks (their cards' ids and all) and
-/// quizzes, diagrams and presentations, and pages.
+/// quizzes, diagrams and presentations, pages and LaTeX, and work items'
+/// bodies.
 fn into_documents(rows: &mut Parsed) {
     let mut docs = Vec::new();
     // A diagram's or presentation's row holds its title, and its content
@@ -172,6 +173,58 @@ fn into_documents(rows: &mut Parsed) {
     pages_into_documents(rows);
     latex_into_documents(rows);
     study_into_documents(rows);
+    work_items_into_documents(rows);
+}
+
+/// Work items' bodies, from their rows' title and description and from
+/// `work_item_checklists` and `work_item_subitems` (ids kept), as
+/// `migrate` made them, for each work item the snapshot has no document
+/// for. Its row stays, with what's queried.
+fn work_items_into_documents(rows: &mut Parsed) {
+    let mut lists = rows.remove("work_item_checklists").unwrap_or_default();
+    let mut subitems = rows.remove("work_item_subitems").unwrap_or_default();
+    let text = |row: &Map<String, Value>, column: &str| row.get(column).cloned().unwrap_or(Value::Null);
+    let id_of = |row: &Map<String, Value>| row.get("id").and_then(Value::as_str).map(str::to_owned);
+    let have: HashSet<String> = rows.get(scope::DOCS).into_iter().flatten().filter_map(|(_, row)| id_of(row)).collect();
+    // In their order.
+    let order = |row: &Map<String, Value>| {
+        (
+            row.get("position").and_then(Value::as_i64).unwrap_or(0),
+            text(row, "created_at").to_string(),
+            text(row, "id").to_string(),
+        )
+    };
+    lists.sort_by_key(|(_, row)| order(row));
+    subitems.sort_by_key(|(_, row)| order(row));
+    let mut docs = Vec::new();
+    for (_, item) in rows.get("work_items").into_iter().flatten() {
+        let Some(id) = id_of(item).filter(|id| !have.contains(id)) else { continue };
+        let checklists: Vec<Value> = lists
+            .iter()
+            .filter(|(_, list)| list.get("work_item_id").and_then(Value::as_str) == Some(&id))
+            .map(|(_, list)| {
+                let items: Vec<Value> = subitems
+                    .iter()
+                    .filter(|(_, sub)| sub.get("checklist_id").is_some_and(|of| Some(of) == list.get("id")))
+                    .map(|(_, sub)| {
+                        let done = sub.get("done").and_then(Value::as_bool).unwrap_or(false);
+                        serde_json::json!({ "id": text(sub, "id"), "title": text(sub, "title"), "done": done })
+                    })
+                    .collect();
+                serde_json::json!({ "id": text(list, "id"), "title": text(list, "title"), "items": items })
+            })
+            .collect();
+        let description = item.get("description").filter(|text| text.is_string()).cloned();
+        let value = serde_json::json!({
+            "title": text(item, "title"),
+            "description": description.unwrap_or_else(|| Value::String(String::new())),
+            "checklists": checklists,
+        });
+        let mut doc = doc_row(item, "work-item", text(item, "space_id"), Value::Null, value);
+        doc.1.insert("position".into(), text(item, "position"));
+        docs.push(doc);
+    }
+    rows.entry(scope::DOCS.to_owned()).or_default().extend(docs);
 }
 
 /// LaTeX documents, from `latex_docs` and `latex_files`, as `migrate` made
@@ -598,16 +651,82 @@ mod tests {
             ],
         );
         upgrade(&mut rows, 20261203000001);
-        let lists = &rows["work_item_checklists"];
+        // Then into the item's document, as everything since.
+        let docs = &rows[scope::DOCS];
+        assert_eq!(docs.len(), 1);
+        let lists = docs[0].1["value"]["checklists"].as_array().unwrap();
         assert_eq!(lists.len(), 1);
-        assert_eq!(lists[0].0, format!("[\"{item}\"]"));
-        assert_eq!(lists[0].1["board_id"], board);
-        assert!(rows["work_item_subitems"].iter().all(|(_, sub)| sub["checklist_id"] == item));
+        assert_eq!((lists[0]["id"].as_str(), lists[0]["title"].as_str()), (Some(item), Some("Checklist")));
+        let ids: Vec<&str> =
+            lists[0]["items"].as_array().unwrap().iter().filter_map(|sub| sub["id"].as_str()).collect();
+        assert_eq!(ids, ["a", "b"]);
+        assert_eq!(docs[0].1["board_id"], board);
 
         // Snapshots from since are left alone.
         let mut since: Parsed = HashMap::new();
         upgrade(&mut since, 20261204000001);
         assert!(!since.contains_key("work_item_checklists"));
+    }
+
+    #[test]
+    fn work_items_from_before_documents_get_their_bodies() {
+        use serde_json::json;
+        let (board, space) = ("00000000-0000-0000-0000-0000000000b0", "00000000-0000-0000-0000-0000000000c0");
+        let (item, kept) = ("00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002");
+        let (list, first, second) = (
+            "00000000-0000-4000-8000-0000000000a1",
+            "00000000-0000-4000-8000-0000000000a2",
+            "00000000-0000-4000-8000-0000000000a3",
+        );
+        let mut rows = Parsed::new();
+        rows.insert(
+            "work_items".into(),
+            vec![
+                row(json!({ "id": item, "board_id": board, "space_id": space, "number": 1, "title": "Title screen",
+                             "description": "Pixel art", "position": -2, "trashed_at": null })),
+                row(json!({ "id": kept, "board_id": board, "space_id": space, "number": 2, "title": "Level 1",
+                             "description": "", "position": -1 })),
+            ],
+        );
+        rows.insert(
+            "work_item_checklists".into(),
+            vec![row(json!({ "id": list, "board_id": board, "work_item_id": item, "title": "Art", "position": 1 }))],
+        );
+        rows.insert(
+            "work_item_subitems".into(),
+            vec![
+                row(json!({ "id": second, "work_item_id": item, "checklist_id": list, "title": "Ink", "done": false,
+                             "position": 2 })),
+                row(json!({ "id": first, "work_item_id": item, "checklist_id": list, "title": "Sketch", "done": true,
+                             "position": 1 })),
+            ],
+        );
+        // One with its document already (a snapshot since) keeps it.
+        rows.insert(
+            scope::DOCS.into(),
+            vec![row(json!({ "id": kept, "kind": "work-item", "value": { "title": "Level 1 (kept)" } }))],
+        );
+        upgrade(&mut rows, 20261209000001);
+        assert!(!rows.contains_key("work_item_checklists") && !rows.contains_key("work_item_subitems"));
+        assert_eq!(rows["work_items"].len(), 2, "the rows stay");
+        let docs = &rows[scope::DOCS];
+        assert_eq!(docs.len(), 2);
+        assert_eq!(docs[0].1["value"]["title"], "Level 1 (kept)");
+        let (key, made) = &docs[1];
+        assert_eq!(key, &format!("[\"{item}\"]"));
+        assert_eq!(
+            (made["kind"].as_str(), made["space_id"].as_str(), made["position"].as_i64()),
+            (Some("work-item"), Some(space), Some(-2))
+        );
+        assert_eq!(
+            made["value"],
+            json!({ "title": "Title screen", "description": "Pixel art", "checklists": [{ "id": list, "title": "Art", "items": [
+                { "id": first, "title": "Sketch", "done": true },
+                { "id": second, "title": "Ink", "done": false },
+            ] }] })
+        );
+        use models::space_doc::Kind;
+        assert_eq!(models::work_item::WORK_ITEM.parse(made["value"].clone()).unwrap(), made["value"], "ids kept");
     }
 
     #[test]

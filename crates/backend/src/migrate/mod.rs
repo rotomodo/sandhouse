@@ -18,6 +18,7 @@ use crate::Pools;
 mod drawings;
 mod pages;
 mod study;
+mod work_items;
 
 pub use study::card_id;
 
@@ -32,6 +33,7 @@ pub const ALL: &[DataMigration] = &[
     DataMigration { version: 20261206000001, description: "study decks and quizzes to documents" },
     DataMigration { version: 20261207000001, description: "diagrams and presentations to documents" },
     DataMigration { version: 20261209000001, description: "pages and LaTeX documents to documents" },
+    DataMigration { version: 20261210000001, description: "work items' bodies to documents" },
 ];
 
 /// Whether a move has anything to do.
@@ -40,6 +42,7 @@ async fn needed(migration: &DataMigration, db: &mut sqlx::PgConnection) -> sqlx:
         20261206000001 => study::needed(db).await,
         20261207000001 => drawings::needed(db).await,
         20261209000001 => pages::needed(db).await,
+        20261210000001 => work_items::needed(db).await,
         _ => Ok(false),
     }
 }
@@ -50,6 +53,7 @@ async fn apply(migration: &DataMigration, tx: &mut Transaction<'_, Postgres>) ->
         20261206000001 => study::run(tx).await,
         20261207000001 => drawings::run(tx).await,
         20261209000001 => pages::run(tx).await,
+        20261210000001 => work_items::run(tx).await,
         version => anyhow::bail!("no data migration {version}"),
     }
 }

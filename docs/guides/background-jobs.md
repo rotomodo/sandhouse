@@ -20,7 +20,7 @@ runs the jobs.
 |---|---|---|
 | Embedding posts, people and boards (`embed::worker`) | As jobs are queued | Every process taking part, side by side |
 | Pushes to phones ([Notifications](notifications.md)) | As messages and notices arrive, and every 30 s | One process at a time |
-| Meeting reminders; folding space documents' and work items' descriptions' edit logs | Every minute | One process at a time |
+| Meeting reminders; folding space documents' edit logs | Every minute | One process at a time |
 | The embedding queue's sweep | Every 5 minutes | One process at a time |
 | Channel files never sent, moving uploaded files kept in Postgres to R2, and deleting those nothing uses ([Uploaded files](file-storage.md#clearing-out)) | Every 10 minutes | One process at a time |
 | Snapshots of boards whose spaces changed; hourly, pruning old ones ([Board history](board-history.md)) | Every 5 minutes | One process at a time |

@@ -34,6 +34,12 @@ pub trait Kind: Sync {
     fn nests(&self) -> bool {
         false
     }
+    /// Whether it's the body of a row of its own (a work item's: the row
+    /// holds what's queried, the document what's written): not a file in
+    /// its space, and made, trashed and deleted only with its row.
+    fn record(&self) -> bool {
+        false
+    }
     /// How its JSON maps onto Loro.
     fn shape(&self) -> &'static Shape;
     /// How to write one, for assistants (MCP's `create_file`).

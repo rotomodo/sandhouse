@@ -10,7 +10,7 @@
 //! text to show, when an edit lands, when others' edits come in. A page's
 //! editor shows `shown` (the `LiveEditor`'s `source`); a LaTeX file's sends
 //! it to its own bridge. A new kind of text to edit together needs nothing
-//! here, only a `DocOf` variant (and the server's side, `backend::db::docs`).
+//! here, only a `DocOf` variant with where its text is (`DocOf::text_at`).
 //!
 //! See `docs/guides/co-editing.md`.
 

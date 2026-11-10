@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, time::Duration};
 
 use backend::{
     actions::{self, Actor},
-    db::{self, latex::Contents, stored_objects},
+    db::{self, latex::Contents, space_docs::Changed, stored_objects},
     history::{self, HistoryError, format::Rows, scope},
 };
 use models::{history::SnapshotKind, space::SpaceKind, study::CardInput};
@@ -73,15 +73,8 @@ async fn restoring_brings_the_spaces_back_and_can_be_undone(pool: PgPool) {
     let top = page(&pool, board, pages, None, "Plan", maya.id).await;
     page(&pool, board, pages, Some(top), "Details", maya.id).await;
     let work = todo(&pool, board).await;
-    sqlx::query(
-        "INSERT INTO work_items (board_id, space_id, number, title, created_by) VALUES ($1, $2, 1, 'Ship it', $3)",
-    )
-    .bind(board)
-    .bind(work)
-    .bind(maya.id)
-    .execute(&pool)
-    .await
-    .unwrap();
+    let input = models::work_item::WorkItemInput::new("Ship it".into(), models::work_item::WorkItemState::Todo);
+    db::work_items::create(&pool, board, work, maya.id, &input).await.unwrap().unwrap();
     let study = space_of(&pool, board, SpaceKind::Study).await;
     let owner = Actor::app(&state, &signed_in(maya.clone()));
     let cards = [CardInput::text("hund", "x"), CardInput::text("katt", "x")];
@@ -92,7 +85,8 @@ async fn restoring_brings_the_spaces_back_and_can_be_undone(pool: PgPool) {
     // Someone wrecks it: a page tree deleted for good, an item renamed, a
     // card gone, the study space deleted, a page added.
     exec(&pool, "DELETE FROM space_docs WHERE board_id = $1 AND kind = 'page' AND parent_id IS NULL", board).await;
-    exec(&pool, "UPDATE work_items SET title = 'lol' WHERE board_id = $1", board).await;
+    let lol = models::work_item::WorkItemChange::Title("lol".into());
+    db::work_items::change(&pool, board, 1, &lol, maya.id).await.unwrap();
     exec(&pool, "DELETE FROM spaces WHERE board_id = $1 AND kind = 'study'", board).await;
     page(&pool, board, pages, None, "Spam", maya.id).await;
     let wrecked = now(&pool, board).await;
@@ -342,22 +336,44 @@ async fn restoring_brings_back_checklists_and_labels(pool: PgPool) {
         panic!("no label");
     };
     let change = WorkItemChange::Labels(vec![bug.id]);
-    assert!(db::work_items::change(&pool, board, number, &change).await.unwrap());
+    assert_eq!(db::work_items::change(&pool, board, number, &change, maya.id).await.unwrap(), Changed::Done(()));
+    let gone =
+        db::work_items::create(&pool, board, work, maya.id, &WorkItemInput::new("Gone".into(), WorkItemState::Todo))
+            .await
+            .unwrap()
+            .unwrap();
     let snapshot = take(&pool, board, SnapshotKind::Daily).await.expect("a first snapshot");
     let then = now(&pool, board).await;
-    for table in ["work_item_checklists", "work_item_subitems", "work_item_labels", "work_item_label_links"] {
+    for table in ["work_item_labels", "work_item_label_links"] {
         assert_eq!(then.get(table).map(Vec::len), Some(1), "{table}");
     }
+    // The checklists are in the item's document.
+    assert!(!then.contains_key("work_item_checklists") && !then.contains_key("work_item_subitems"));
+    let bodies = then[scope::DOCS].iter().filter(|row| row.json.contains("\"kind\":\"work-item\"")).count();
+    assert_eq!(bodies, 2);
 
-    // The checklist and the label deleted, the item renamed.
-    assert!(subitems::delete_checklist(&pool, board, number, qa.id).await.unwrap());
+    // The checklist and the label deleted, the item renamed, another item
+    // deleted for good.
+    let deleted = subitems::delete_checklist(&pool, board, number, qa.id, maya.id).await.unwrap();
+    assert_eq!(deleted, subitems::Outcome::Done(()));
     assert!(labels::delete(&pool, board, bug.id).await.unwrap());
+    let renamed = WorkItemChange::Title("Wrecked".into());
+    assert_eq!(db::work_items::change(&pool, board, number, &renamed, maya.id).await.unwrap(), Changed::Done(()));
+    assert!(db::work_items::trash(&pool, board, gone, maya.id).await.unwrap());
+    assert!(db::work_items::delete(&pool, board, gone).await.unwrap());
 
     history::restore(&state.files, &pool, board, snapshot, maya.id).await.unwrap();
     assert_eq!(content(&now(&pool, board).await), content(&then), "back as it was");
     let lists = subitems::checklists(&pool, board, number).await.unwrap();
     assert_eq!((lists[0].title.as_str(), lists[0].items.len()), ("QA", 1));
-    assert_eq!(db::work_items::find(&pool, board, number).await.unwrap().unwrap().labels, [bug.id]);
+    let item = db::work_items::find(&pool, board, number).await.unwrap().unwrap();
+    assert_eq!((item.title.as_str(), item.labels.as_slice()), ("Ship it", [bug.id].as_slice()));
+    assert_eq!((item.subitems.done, item.subitems.total), (0, 1));
+    // The one deleted is back, row and document, and can be changed.
+    let back = db::work_items::find(&pool, board, gone).await.unwrap().expect("its row back");
+    assert_eq!(back.title, "Gone");
+    let added = subitems::add(&pool, board, gone, None, maya.id, "Again").await.unwrap();
+    assert!(matches!(added, subitems::Outcome::Done(_)), "{added:?}");
 }
 
 /// Pages are documents: a page tree deleted since comes back where it was,

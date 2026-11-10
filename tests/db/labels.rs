@@ -4,6 +4,7 @@
 use backend::db::{
     boards,
     labels::{self, Saved},
+    space_docs::Changed,
     work_items,
 };
 use models::{
@@ -75,7 +76,7 @@ async fn items_carry_their_own_todo_boards_labels(pool: PgPool) {
     let number = item(&pool, board, space, maya.id, "Title screen").await;
 
     let change = WorkItemChange::Labels(vec![bug, art, theirs]);
-    assert!(work_items::change(&pool, board, number, &change).await.unwrap());
+    assert_eq!(work_items::change(&pool, board, number, &change, maya.id).await.unwrap(), Changed::Done(()));
     let mut carried = work_items::find(&pool, board, number).await.unwrap().unwrap().labels;
     carried.sort();
     let mut mine = vec![bug, art];
@@ -85,7 +86,10 @@ async fn items_carry_their_own_todo_boards_labels(pool: PgPool) {
     assert_eq!(listed[0].labels.len(), 2);
 
     // Set again: exactly those.
-    assert!(work_items::change(&pool, board, number, &WorkItemChange::Labels(vec![art])).await.unwrap());
+    assert_eq!(
+        work_items::change(&pool, board, number, &WorkItemChange::Labels(vec![art]), maya.id).await.unwrap(),
+        Changed::Done(())
+    );
     assert_eq!(work_items::find(&pool, board, number).await.unwrap().unwrap().labels, [art]);
 
     // A label deleted comes off.
@@ -94,5 +98,8 @@ async fn items_carry_their_own_todo_boards_labels(pool: PgPool) {
 
     // Not while it's in the trash.
     assert!(work_items::trash(&pool, board, number, maya.id).await.unwrap());
-    assert!(!work_items::change(&pool, board, number, &WorkItemChange::Labels(vec![bug])).await.unwrap());
+    assert_eq!(
+        work_items::change(&pool, board, number, &WorkItemChange::Labels(vec![bug]), maya.id).await.unwrap(),
+        Changed::Gone
+    );
 }

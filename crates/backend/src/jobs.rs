@@ -110,7 +110,8 @@ impl Lock {
     /// for good, since an advisory lock belongs to the connection.
     pub async fn try_take(db: &PgPool) -> sqlx::Result<Option<Lock>> {
         let mut conn = db.acquire().await?.detach();
-        let got = sqlx::query_scalar!(r#"SELECT pg_try_advisory_lock($1) AS "got!""#, LOCK).fetch_one(&mut conn).await?;
+        let got =
+            sqlx::query_scalar!(r#"SELECT pg_try_advisory_lock($1) AS "got!""#, LOCK).fetch_one(&mut conn).await?;
         Ok(got.then_some(Lock(conn)))
     }
 
@@ -245,8 +246,8 @@ async fn move_to_r2(db: &PgPool, r2: &R2) -> sqlx::Result<u64> {
     }
 }
 
-/// Meetings' "starting soon" notices and folding pages' and LaTeX files'
-/// edit logs, every minute; every five, the embedding queue's sweep; and
+/// Meetings' "starting soon" notices and folding space documents' edit
+/// logs, every minute; every five, the embedding queue's sweep; and
 /// once an hour clearing out what's past: old meetings, and rate limit hits
 /// that no longer count. Each reminder goes once however many run this (see
 /// `db::meetings::send_reminders`).
@@ -257,14 +258,8 @@ async fn every_minute(db: PgPool) {
             Ok(count) => tracing::info!(count, "sent meeting reminders"),
             Err(err) => tracing::warn!("sending meeting reminders: {err}"),
         }
-        // Shared documents' edit logs (pages, LaTeX files, work items'
-        // descriptions), into their snapshots (db::docs).
-        match db::docs::fold(&db).await {
-            Ok(0) => {}
-            Ok(count) => tracing::info!(count, "folded documents' edits"),
-            Err(err) => tracing::warn!("folding documents' edits: {err}"),
-        }
-        // Space documents' (decks, ...) likewise (db::space_docs).
+        // Space documents' edit logs, into their snapshots
+        // (db::space_docs).
         match db::space_docs::fold(&db).await {
             Ok(0) => {}
             Ok(count) => tracing::info!(count, "folded space documents' edits"),

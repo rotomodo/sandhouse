@@ -168,6 +168,13 @@ kind's file its text (`Kind::render`, `unrender`: JSON, or Markdown for
 a page). How to write each kind (`Kind::guide`) is in `create_file`'s
 description of `content`.
 
+A work item's body (`models::work_item::WORK_ITEM`: title, description,
+checklists) is a space document too, with the item's id, but not a file:
+`list_files` leaves it out, `read_file`, `file_history` and
+`read_file_version` take its id, and the rest refuse it
+(`actions::space_docs::not_record`); the work item and sub-item tools
+change it.
+
 - A page is `.smd` (`models::page::PageFile`): Markdown under a header,
   `---`, `title:`, and if wanted `emoji:` and `template: true`, `---`.
   Pages nest: one under another is in its folder.
@@ -229,7 +236,8 @@ The tools:
   it if given.
 - `duplicate_file`: a copy in the same space, as "Copy of …" (a quiz's
   on the same deck), last. A page's is `actions::pages::duplicate`'s:
-  with the pages under it, right after it.
+  with the pages under it, right after it. A LaTeX document's takes
+  copies of its uploads.
 - `move_file`: within its space (`actions::space_docs::place`): under
   `parent_id` (kinds that nest: a page under a page) or at the top, just
   before `before_id` or last. Not a quiz, which stays in its deck.

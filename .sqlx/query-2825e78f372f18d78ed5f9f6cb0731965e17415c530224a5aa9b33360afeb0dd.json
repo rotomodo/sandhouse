@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id, d.space_id, d.parent_id, d.kind, d.title, d.updated_at FROM space_docs d\n         WHERE d.board_id = $1 AND d.space_id = ANY($2) AND d.trashed_at IS NULL\n           AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL)\n         ORDER BY d.space_id, d.position, d.created_at, d.id",
+  "query": "SELECT d.id, d.space_id, d.parent_id, d.kind, d.title, d.updated_at FROM space_docs d\n         WHERE d.board_id = $1 AND d.space_id = ANY($2) AND d.trashed_at IS NULL AND d.kind <> 'work-item'\n           AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL)\n         ORDER BY d.space_id, d.position, d.created_at, d.id",
   "describe": {
     "columns": [
       {
@@ -49,5 +49,5 @@
       false
     ]
   },
-  "hash": "951cbcf4640d8cb570c3c33489d758ffcf47bc1dac7857f96f02656302b33883"
+  "hash": "2825e78f372f18d78ed5f9f6cb0731965e17415c530224a5aa9b33360afeb0dd"
 }

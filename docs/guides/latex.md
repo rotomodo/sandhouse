@@ -27,6 +27,8 @@ everyone with the document open, the way pages are; see
 [Editing together](co-editing.md#shared-documents). Pictures, fonts and
 other binary files are uploaded and replaced whole, beside the document
 (`latex_uploads`); a path is a text file or an upload, never both. A
+copy of a document (MCP's `duplicate_file`) gets copies of its uploads,
+each an object of its own (`actions::latex::copy_uploads`). A
 document's main file is the one compiled; it can't be deleted, and
 renaming it keeps it the main file.
 
@@ -157,7 +159,8 @@ prints the `CompileResult`. For example:
 - **Where others are**: their cursors and selections in the editor.
 - **`[@key]` in pages**: citing a LaTeX space's library from Markdown, with
   hayagriva formatting the references (and in the PDF export).
-- **A whole-project download** (a zip), and copying a document.
+- **A whole-project download** (a zip), and copying a document in the
+  app.
 - The service itself doesn't do biblatex with `biber` yet (BibTeX styles
   and `biblatex` with `backend=bibtex` work), `.blg` warnings in the
   diagnostics, caching between compiles of the same document, or a CI

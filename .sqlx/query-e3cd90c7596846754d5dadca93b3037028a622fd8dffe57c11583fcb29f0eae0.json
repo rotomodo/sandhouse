@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT t.id, t.title, t.done, t.checklist_id FROM work_item_subitems t\n         JOIN work_items w ON w.id = t.work_item_id\n         WHERE w.board_id = $1 AND w.number = $2\n         ORDER BY t.position, t.created_at",
+  "query": "SELECT id, title, done FROM work_item_subitems WHERE checklist_id = $1 ORDER BY position, created_at, id",
   "describe": {
     "columns": [
       {
@@ -17,25 +17,18 @@
         "ordinal": 2,
         "name": "done",
         "type_info": "Bool"
-      },
-      {
-        "ordinal": 3,
-        "name": "checklist_id",
-        "type_info": "Uuid"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Int4"
+        "Uuid"
       ]
     },
     "nullable": [
       false,
       false,
-      false,
       false
     ]
   },
-  "hash": "16760727e8ffdca12733e82abd45b2b9b765cb4ec8ecd228fa74010a3e2669fb"
+  "hash": "e3cd90c7596846754d5dadca93b3037028a622fd8dffe57c11583fcb29f0eae0"
 }

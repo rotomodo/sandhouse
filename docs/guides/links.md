@@ -114,7 +114,8 @@ embeds don't listen on it). PDFs print an embed as a link.
   and slides pages. Elsewhere (a page's history) links show as their
   words, and `/link` and `/embed` aren't offered.
 - **`item_links`** is rebuilt by triggers on every write to a work
-  item's description or a page, deck, diagram or presentation (its
+  item's description (the row's copy of its document's,
+  `work_items_relink`) or a page, deck, diagram or presentation (its
   document's text, `space_docs.plain_text`, by `space_docs_relink`: a
   page's title and body; a deck's title, description and every card's
   sides; a presentation's slides; a diagram's shapes' links, below),

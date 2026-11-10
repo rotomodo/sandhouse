@@ -12,7 +12,7 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 | Kind  | Label      | Holds                                   | UI                          |
 |-------|------------|-----------------------------------------|-----------------------------|
 | pages | Pages      | pages, a tree of Markdown notes, as space documents (`space_docs`, `models::page::PAGE`; a page's `parent_id` is the page above it, `position` its place among its siblings) | `board/pages_space.rs`      |
-| todo  | Todo board | `work_items`, as a list or a kanban     | `board/work_items/`         |
+| todo  | Todo board | work items, as a list or a kanban: a `work_items` row each (number, state, assignee, labels, ...) and a space document with the row's id for its body (`models::work_item::WORK_ITEM`: title, description, checklists), not a file of its own (`Kind::record`) | `board/work_items/`         |
 | wiki  | Wiki       | pages, as a pages space's, read like a docs site, opening on `spaces.home_page_id` (`wiki::home`) | `board/wiki.rs`, `pages/public_wiki.rs` |
 | study | Study      | decks and their quizzes, as space documents (`space_docs`; [Flash cards](#flash-cards)), plus notes (pages) | `board/study/`, `pages/public_items.rs` |
 | diagram | Diagrams | diagrams, each a canvas of shapes and arrows, as space documents (`space_docs`; [Diagram spaces](#diagram-spaces)) | `board/diagram/`, `pages/public_items.rs` |

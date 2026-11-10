@@ -54,6 +54,14 @@ pub async fn board_of(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar!("SELECT board_id FROM space_docs WHERE id = $1", id).fetch_optional(db).await
 }
 
+/// The kind of document `id` on `board`, if there's one.
+pub async fn kind_of(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<&'static dyn Kind>> {
+    let kind = sqlx::query_scalar!("SELECT kind FROM space_docs WHERE board_id = $1 AND id = $2", board, id)
+        .fetch_optional(db)
+        .await?;
+    kind.map(|kind| kind_named(&kind)).transpose()
+}
+
 /// A document, open in a transaction that holds its row.
 pub struct Open {
     pub id: Uuid,
@@ -263,7 +271,27 @@ pub(crate) async fn save_as(
     .execute(&mut **tx)
     .await?;
     open.opened_at = open.doc.oplog_vv();
+    if kind.record() {
+        mirror(tx, open.id, kind, &value).await?;
+    }
     record_version(tx, open.id, &space_doc::version(&open.doc), &kind.title(&value), by, apart).await
+}
+
+/// Writes what a record's row keeps of its document (`Kind::record`): a
+/// work item's title and description, which search, links and the inbox
+/// read from the row. The row's own triggers tell the app.
+async fn mirror(tx: &mut Transaction<'_, Postgres>, id: Uuid, kind: &dyn Kind, value: &Value) -> sqlx::Result<()> {
+    if kind.name() == models::work_item::WORK_ITEM.name() {
+        sqlx::query!(
+            "UPDATE work_items SET title = $2, description = $3, updated_at = now() WHERE id = $1",
+            id,
+            kind.title(value),
+            value["description"].as_str().unwrap_or_default(),
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
 }
 
 /// What became of a change.
@@ -648,7 +676,7 @@ pub struct Listed {
 pub async fn listed(db: &PgPool, board: Uuid, spaces: &[Uuid]) -> sqlx::Result<Vec<Listed>> {
     let rows = sqlx::query!(
         "SELECT d.id, d.space_id, d.parent_id, d.kind, d.title, d.updated_at FROM space_docs d
-         WHERE d.board_id = $1 AND d.space_id = ANY($2) AND d.trashed_at IS NULL
+         WHERE d.board_id = $1 AND d.space_id = ANY($2) AND d.trashed_at IS NULL AND d.kind <> 'work-item'
            AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL)
          ORDER BY d.space_id, d.position, d.created_at, d.id",
         board,

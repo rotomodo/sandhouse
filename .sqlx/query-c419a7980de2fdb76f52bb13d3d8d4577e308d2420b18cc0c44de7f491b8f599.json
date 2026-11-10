@@ -1,12 +1,12 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT version FROM work_items WHERE board_id = $1 AND id = $2",
+  "query": "SELECT kind FROM space_docs WHERE board_id = $1 AND id = $2",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "version",
-        "type_info": "Int4"
+        "name": "kind",
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -19,5 +19,5 @@
       false
     ]
   },
-  "hash": "758cb4c2c1dc67da8403858ca850a396a3d59844a0bf70093c7f6ec63192f378"
+  "hash": "c419a7980de2fdb76f52bb13d3d8d4577e308d2420b18cc0c44de7f491b8f599"
 }

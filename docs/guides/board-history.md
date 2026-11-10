@@ -10,16 +10,15 @@ Schema: `migrations/20261129000001_board_history.sql`.
 ## What's in a snapshot
 
 The rows of every table in `history::scope::TABLES`: the spaces themselves
-and everything in them (work items, checklists and their sub-items, labels
-and which items carry them, cycles, space documents (pages, decks and
-their quizzes, diagrams, presentations, LaTeX documents), LaTeX documents'
+and everything in them (work items, labels and which items carry them,
+cycles, space documents (pages, decks and their quizzes, diagrams,
+presentations, LaTeX documents, work items' bodies), LaTeX documents'
 uploaded files and libraries, apps and their data). Not members, roles,
 settings, channels, meetings, posts or work items' comments, and nothing
 worked out from the rows (search vectors, links, activity, study progress
 and quiz scores, LaTeX builds, documents' histories
-(`space_doc_versions`), work items' shared documents and space documents'
-edit logs): a restore rebuilds those through the tables' triggers like any
-other write.
+(`space_doc_versions`) and space documents' edit logs): a restore
+rebuilds those through the tables' triggers like any other write.
 
 Each row is kept as Postgres writes it (`to_jsonb(row)`), column names and
 all, and the snapshot notes the schema it was taken under (the latest
@@ -48,8 +47,10 @@ That's what lets a snapshot outlive schema changes:
   `presentations`, whose `doc` and `title` become the document;
   `pages_into_documents` for `board_pages`; `latex_into_documents` for
   `latex_docs` and `latex_files`, text files into the document with their
-  ids, uploaded ones into `latex_uploads`). Use the same code as the move
-  (`migrate::card_id`), so the two agree. `page_members` goes, and a page
+  ids, uploaded ones into `latex_uploads`; `work_items_into_documents`
+  for `work_items`' title and description and `work_item_checklists` and
+  `work_item_subitems`, ids kept, the rows staying). Use the same code
+  as the move (`migrate::card_id`), so the two agree. `page_members` goes, and a page
   that had a limit of its own is left out (logged), with the pages under
   it: the move gave such pages spaces of their own, which an old snapshot
   doesn't have, and back in their old space more people would see them.
@@ -123,15 +124,15 @@ order):
 3. **Delete** the rows that aren't in the snapshot, children first, and
    **upsert** the snapshot's, only where they differ, so what's the same
    isn't touched (and keeps its study progress, comments, notifications).
-   Each row written gets a higher `version`, never an old one, so a work
-   item's description document turns the new text into an edit that
-   merges with anyone typing.
+   A row with a `version` (a custom app's) gets a higher one, never an
+   old one.
 4. **Bring back space documents** (`db::space_docs::bring_back`), parents
    first: the kept JSON is written as a new edit by whoever restores, so
    apps holding a later version merge it in rather than undo it; one
    that's gone is made again, and its space, parent, position and trash
    go back to the kept row's. Those not in the snapshot were deleted in
-   step 3.
+   step 3. A work item's document, saved, writes its row's copy of the
+   title and description again.
 
 If someone changes a row the restore also changes, the commit fails
 rather than lose their edit, and the restore starts over (saving again),

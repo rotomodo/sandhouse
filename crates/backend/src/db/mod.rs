@@ -19,7 +19,6 @@ pub mod comments;
 pub mod cycles;
 pub mod diagrams;
 pub mod direct;
-pub mod docs;
 pub mod email_verifications;
 pub mod embed_jobs;
 pub mod embeddings;

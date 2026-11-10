@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE space_docs SET trashed_at = NULL, trashed_by = NULL\n         WHERE id = (SELECT id FROM work_items WHERE board_id = $1 AND number = $2) AND trashed_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "681f28e873b6004da45f6fb871c4f8615078f0c24cfef44abbf501a8a873cf27"
+}

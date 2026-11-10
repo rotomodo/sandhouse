@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT w.id, w.board_id, w.space_id, w.number, w.title, w.description,\n                  w.state AS \"state: WorkItemState\", w.priority AS \"priority: Priority\",\n                  w.due_on, w.created_at, w.updated_at, w.trashed_at, w.cycle_id,\n                  (SELECT count(*) FILTER (WHERE t.done) FROM work_item_subitems t WHERE t.work_item_id = w.id)::int AS \"sub_done!\",\n                  (SELECT count(*) FROM work_item_subitems t WHERE t.work_item_id = w.id)::int AS \"sub_total!\",\n                  ARRAY(SELECT l.label_id FROM work_item_label_links l WHERE l.work_item_id = w.id) AS \"labels!\",\n                  (SELECT count(*) FROM work_item_comments k WHERE k.work_item_id = w.id)::int AS \"comments!\",\n                  a.id AS \"a_id?\", a.username AS a_username, a.avatar_url AS a_avatar_url,\n                  c.id AS \"c_id?\", c.username AS c_username, c.avatar_url AS c_avatar_url\n           FROM work_items w\n           LEFT JOIN users a ON a.id = w.assignee_id\n           LEFT JOIN users c ON c.id = w.created_by\n           WHERE w.board_id = $1 AND w.number = $2",
+  "query": "SELECT w.id, w.board_id, w.space_id, w.number, w.title, w.description,\n                  w.state AS \"state: WorkItemState\", w.priority AS \"priority: Priority\",\n                  w.due_on, w.created_at, w.updated_at, w.trashed_at, w.cycle_id,\n                  COALESCE((d.summary->>'done')::int, 0) AS \"sub_done!\",\n                  COALESCE((d.summary->>'total')::int, 0) AS \"sub_total!\",\n                  ARRAY(SELECT l.label_id FROM work_item_label_links l WHERE l.work_item_id = w.id) AS \"labels!\",\n                  (SELECT count(*) FROM work_item_comments k WHERE k.work_item_id = w.id)::int AS \"comments!\",\n                  a.id AS \"a_id?\", a.username AS a_username, a.avatar_url AS a_avatar_url,\n                  c.id AS \"c_id?\", c.username AS c_username, c.avatar_url AS c_avatar_url\n           FROM work_items w\n           LEFT JOIN space_docs d ON d.id = w.id\n           LEFT JOIN users a ON a.id = w.assignee_id\n           LEFT JOIN users c ON c.id = w.created_by\n           WHERE w.board_id = $1 AND w.number = $2",
   "describe": {
     "columns": [
       {
@@ -177,5 +177,5 @@
       true
     ]
   },
-  "hash": "a41fff1372ade2e6ba0b8a58ccf8024facb4b3cd4429c3667b5a391829d0d2e5"
+  "hash": "1f9c229f9c60eb4fd56367eeefea3ba527ccf7115e34fb78dfe340c9410727a4"
 }

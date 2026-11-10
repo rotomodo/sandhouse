@@ -46,10 +46,9 @@ second doc of a new kind shows up.
     it, adding a tool, and setting up each assistant.
   - [Editing together](guides/co-editing.md): pages, LaTeX files and work
     items' descriptions edited live (Loro), on one set of code
-    (`models::collab`, `api::docs`, `SharedText`), in space documents or
-    (work items) documents of their own, what writes the text some other
-    way, adding a new kind, and how the diagram and slide editors' whole
-    saves merge on the server.
+    (`models::collab`, `api::docs`, `SharedText`), in space documents,
+    what writes the text some other way, adding a new kind, and how the
+    diagram and slide editors' whole saves merge on the server.
   - [Links between things](guides/links.md): how pages, work items,
     diagrams, decks and slides link to and embed each other (`item:`
     links, `/link`, `/embed`), who sees what a link points at, across

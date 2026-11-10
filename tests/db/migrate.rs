@@ -2,8 +2,9 @@
 //! become decks and quizzes (documents), with everyone's progress and
 //! scores; diagrams and presentations become documents with their ids,
 //! drawings and slides; pages, with their revisions as versions (limited
-//! ones in spaces of their own). Each once, however often it's run; a new database
-//! has nothing to move.
+//! ones in spaces of their own); work items' bodies, with their checklists
+//! and sub-items. Each once, however often it's run; a new database has
+//! nothing to move.
 
 use backend::{Pools, db, migrate};
 use models::{
@@ -389,4 +390,104 @@ async fn pages_move_to_documents_once_with_their_history(pool: PgPool) {
         count("SELECT count(*) FROM spaces").await,
     );
     assert_eq!(after, before);
+}
+
+#[sqlx::test]
+async fn work_items_bodies_move_to_documents_once(pool: PgPool) {
+    let pools = Pools { db: pool.clone(), direct: pool.clone() };
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let todo = space_of(&pool, board, SpaceKind::Todo).await;
+    let (item, bare, trashed) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    for (id, number, title, gone) in
+        [(item, 1, "Title screen", false), (bare, 2, " Level 1 ", false), (trashed, 3, "Old", true)]
+    {
+        sqlx::query(
+            "INSERT INTO work_items (id, board_id, space_id, number, title, description, created_by, trashed_at, trashed_by)
+             VALUES ($1, $2, $3, $4, $5, 'Pixel art', $6, CASE WHEN $7 THEN now() END, CASE WHEN $7 THEN $6 END)",
+        )
+        .bind(id)
+        .bind(board)
+        .bind(todo)
+        .bind(number)
+        .bind(title)
+        .bind(maya.id)
+        .bind(gone)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let (art, qa) = (Uuid::new_v4(), Uuid::new_v4());
+    for (id, title, position) in [(qa, "QA", 2), (art, "Art", 1)] {
+        sqlx::query(
+            "INSERT INTO work_item_checklists (id, board_id, work_item_id, title, position, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(id)
+        .bind(board)
+        .bind(item)
+        .bind(title)
+        .bind(position)
+        .bind(maya.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let (sketch, ink, play) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    for (id, list, title, done, position) in
+        [(ink, art, "Ink", false, 2), (sketch, art, "Sketch", true, 1), (play, qa, "Play", false, 1)]
+    {
+        sqlx::query(
+            "INSERT INTO work_item_subitems (id, work_item_id, checklist_id, title, done, position, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(id)
+        .bind(item)
+        .bind(list)
+        .bind(title)
+        .bind(done)
+        .bind(position)
+        .bind(maya.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    assert!(!migrate::pending(&pool).await.unwrap().is_empty());
+
+    migrate::run(&pools).await.unwrap();
+    assert!(migrate::pending(&pool).await.unwrap().is_empty());
+    let lists = db::subitems::checklists(&pool, board, 1).await.unwrap();
+    type Items<'a> = Vec<(Uuid, &'a str, bool)>;
+    let shape: Vec<(Uuid, &str, Items)> = lists
+        .iter()
+        .map(|list| {
+            let items = list.items.iter().map(|it| (it.id, it.title.as_str(), it.done)).collect();
+            (list.id, list.title.as_str(), items)
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        [(art, "Art", vec![(sketch, "Sketch", true), (ink, "Ink", false)]), (qa, "QA", vec![(play, "Play", false)])],
+        "in their order, with their ids"
+    );
+    let found = db::work_items::find(&pool, board, 1).await.unwrap().unwrap();
+    assert_eq!((found.description.as_str(), found.subitems.done, found.subitems.total), ("Pixel art", 1, 3));
+    let read = db::space_docs::read(&pool, board, bare).await.unwrap().expect("one with no checklists too");
+    assert_eq!((read.value["title"].as_str(), read.space), (Some("Level 1"), todo));
+    let read = db::space_docs::read(&pool, board, trashed).await.unwrap().unwrap();
+    assert!(read.trashed_at.is_some(), "in the trash with its row");
+    // Changed as any other since.
+    let moved = db::subitems::change(&pool, board, 1, play, &models::work_item::SubItemChange::Done(true), maya.id);
+    assert_eq!(moved.await.unwrap(), db::subitems::Outcome::Done(()));
+    assert_eq!(db::work_items::find(&pool, board, 1).await.unwrap().unwrap().subitems.done, 2);
+
+    // Again: nothing more, nothing twice.
+    let version = db::space_docs::read(&pool, board, item).await.unwrap().unwrap().version;
+    migrate::run(&pools).await.unwrap();
+    let count = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM space_docs WHERE kind = 'work-item'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 3);
+    assert_eq!(db::space_docs::read(&pool, board, item).await.unwrap().unwrap().version, version);
 }

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.space_id, w.cycle_id FROM work_items w JOIN spaces s ON s.id = w.space_id\n         WHERE w.id = $1 AND w.trashed_at IS NULL AND s.trashed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "cycle_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "ce145d4e8d0412d41fed0efb680ef372d7bfb717dc83aa54c6aa5bc7c07bb3a8"
+}

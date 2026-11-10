@@ -1,6 +1,7 @@
 //! `backend::actions::space_docs` for what MCP's file tools do to any kind
 //! of document: putting back an old version, moving one, copying a page,
-//! and a LaTeX document written whole (see actions.rs for the shared
+//! and a LaTeX document written whole; a work item's body, which only its
+//! own actions change but for live edits (see actions.rs for the shared
 //! setup).
 
 use backend::{
@@ -9,9 +10,12 @@ use backend::{
 };
 use models::{
     board::{Role, RoleRef},
+    collab::{PageDoc, TextAt},
     page::PAGE,
     space::SpaceKind,
+    space_doc,
     study::DECK,
+    work_item::{WORK_ITEM, WorkItemChange, WorkItemInput, WorkItemState},
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
@@ -197,4 +201,116 @@ async fn a_latex_text_file_cant_go_where_an_upload_is(pool: PgPool) {
     actions::latex::write_file(&owner, board, doc, "notes.tex", vec![0xff]).await.unwrap();
     let why = bad_request(actions::space_docs::restore_version(&owner, board, doc, with_notes).await);
     assert!(why.contains("uploaded"), "{why}");
+}
+
+#[sqlx::test]
+async fn a_latex_documents_copy_has_its_own_uploads(pool: PgPool) {
+    let state = state(&pool);
+    let (board, maya, _, _) = people(&pool).await;
+    let space = space_of(&pool, board, SpaceKind::Latex).await;
+    let owner = Actor::app(&state, &signed_in(maya));
+    let doc = actions::latex::create(&owner, board, space, "Paper").await.unwrap().id;
+    actions::latex::write_file(&owner, board, doc, "figures/plot.png", vec![1, 2, 3]).await.unwrap();
+    let copy = actions::space_docs::duplicate(&owner, board, doc).await.unwrap();
+    let (theirs, ours) =
+        (db::latex::uploads(&pool, doc).await.unwrap(), db::latex::uploads(&pool, copy).await.unwrap());
+    assert_eq!((ours.len(), ours[0].path.as_str(), ours[0].size), (1, "figures/plot.png", 3));
+    assert_ne!(ours[0].key, theirs[0].key, "an object of its own");
+    assert_eq!(state.files.get(&ours[0].key).await.unwrap().unwrap(), vec![1, 2, 3]);
+    // Dropping the original's leaves the copy's.
+    actions::latex::delete_file(&owner, board, doc, "figures/plot.png").await.unwrap();
+    assert_eq!(db::latex::uploads(&pool, copy).await.unwrap().len(), 1);
+}
+
+/// An editor of a work item's description, opened on its document as the
+/// server has it (what `api::docs` sends for `DocOf::WorkItem`).
+async fn description_editor(actor: &Actor<'_>, board: Uuid, item: Uuid) -> (PageDoc, i64) {
+    let state = actions::space_docs::state(actor, board, item, None).await.unwrap();
+    (PageDoc::from_state_at(&space_doc::whole(&state).unwrap(), TextAt::Field("description")).unwrap(), state.head)
+}
+
+/// Takes in what's come since `head`, and returns the head it's at.
+async fn catch_up(actor: &Actor<'_>, board: Uuid, item: Uuid, editor: &mut PageDoc, head: i64) -> i64 {
+    let state = actions::space_docs::state(actor, board, item, Some(head)).await.unwrap();
+    match &state.snapshot {
+        None => state.edits.iter().for_each(|edit| editor.apply(&edit.0).unwrap()),
+        Some(_) => editor.apply(&space_doc::whole(&state).unwrap()).unwrap(),
+    }
+    state.head
+}
+
+#[sqlx::test]
+async fn a_work_items_description_is_edited_together_in_its_document(pool: PgPool) {
+    let state = state(&pool);
+    let (board, maya, cole, vic) = people(&pool).await;
+    let space = space_of(&pool, board, SpaceKind::Todo).await;
+    let (owner, collaborator, viewer) = (
+        Actor::app(&state, &signed_in(maya)),
+        Actor::app(&state, &signed_in(cole)),
+        Actor::app(&state, &signed_in(vic)),
+    );
+    let mut input = WorkItemInput::new("Title screen".into(), WorkItemState::Todo);
+    input.description = "One\nTwo".into();
+    let item = actions::work_items::create(&owner, board, space, input).await.unwrap();
+
+    let (mut a, head_a) = description_editor(&owner, board, item.id).await;
+    let (mut b, head_b) = description_editor(&collaborator, board, item.id).await;
+    assert_eq!(a.text(), "One\nTwo");
+    actions::space_docs::push(&owner, board, item.id, &a.edit_to("One, by A\nTwo").unwrap()).await.unwrap();
+    actions::space_docs::push(&collaborator, board, item.id, &b.edit_to("One\nTwo, by B").unwrap()).await.unwrap();
+    forbidden(actions::space_docs::push(&viewer, board, item.id, &b.edit_to("Mine").unwrap()).await);
+
+    // Both kept, and the row's copy follows.
+    let merged = "One, by A\nTwo, by B";
+    let found = db::work_items::find(&pool, board, item.number).await.unwrap().unwrap();
+    assert_eq!((found.title.as_str(), found.description.as_str()), ("Title screen", merged));
+    catch_up(&owner, board, item.id, &mut a, head_a).await;
+    let mut b = description_editor(&collaborator, board, item.id).await.0;
+    catch_up(&collaborator, board, item.id, &mut b, head_b).await;
+    assert_eq!((a.text().as_str(), b.text().as_str()), (merged, merged));
+
+    // Its title changed meanwhile leaves the description be, and the
+    // editor takes it in.
+    let renamed = WorkItemChange::Title("Draw it".into());
+    actions::work_items::change(&owner, board, item.number, renamed).await.unwrap();
+    let head = description_editor(&owner, board, item.id).await.1;
+    actions::space_docs::push(&owner, board, item.id, &a.edit_to("Zero\nOne, by A\nTwo, by B").unwrap()).await.unwrap();
+    let mut late = description_editor(&owner, board, item.id).await.0;
+    catch_up(&owner, board, item.id, &mut late, head).await;
+    let found = db::work_items::find(&pool, board, item.number).await.unwrap().unwrap();
+    assert_eq!((found.title.as_str(), found.description.as_str()), ("Draw it", "Zero\nOne, by A\nTwo, by B"));
+    assert_eq!(late.text(), found.description);
+}
+
+#[sqlx::test]
+async fn a_work_items_body_isnt_a_file_of_its_own(pool: PgPool) {
+    let state = state(&pool);
+    let (board, maya, _, _) = people(&pool).await;
+    let space = space_of(&pool, board, SpaceKind::Todo).await;
+    let owner = Actor::app(&state, &signed_in(maya));
+    let input = WorkItemInput::new("Title screen".into(), WorkItemState::Todo);
+    let item = actions::work_items::create(&owner, board, space, input).await.unwrap();
+    let doc = item.id;
+
+    // Read, its history too.
+    let read = actions::space_docs::read(&owner, board, doc).await.unwrap();
+    assert_eq!(read.value["title"], "Title screen");
+    let version = actions::space_docs::versions(&owner, board, doc).await.unwrap()[0].id;
+    actions::space_docs::at_version(&owner, board, doc, version).await.unwrap();
+
+    // But only changed with its row.
+    let body = json!({ "title": "Written", "description": "", "checklists": [] });
+    bad_request(actions::space_docs::write(&owner, board, doc, None, body.clone()).await);
+    bad_request(actions::space_docs::create(&owner, board, space, None, &WORK_ITEM, body).await);
+    bad_request(actions::space_docs::restore_version(&owner, board, doc, version).await);
+    bad_request(actions::space_docs::duplicate(&owner, board, doc).await);
+    bad_request(actions::space_docs::place(&owner, board, doc, None, None).await);
+    bad_request(actions::space_docs::trash(&owner, board, doc).await);
+    actions::work_items::trash(&owner, board, item.number).await.unwrap();
+    bad_request(actions::space_docs::restore(&owner, board, doc).await);
+    actions::work_items::restore(&owner, board, item.number).await.unwrap();
+    let found = db::work_items::find(&pool, board, item.number).await.unwrap().unwrap();
+    assert_eq!((found.title.as_str(), found.trashed_at), ("Title screen", None));
+    // Nor listed among the space's files.
+    assert!(db::space_docs::listed(&pool, board, &[space]).await.unwrap().is_empty());
 }

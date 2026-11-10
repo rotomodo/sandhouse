@@ -33,10 +33,11 @@ pub const TABLES: &[Table] = &[
     Table { name: "work_item_labels", scope: "t.board_id = $1" },
     Table { name: "work_items", scope: "t.board_id = $1" },
     Table { name: "work_item_label_links", scope: "t.board_id = $1" },
-    Table { name: "work_item_checklists", scope: "t.board_id = $1" },
-    Table { name: "work_item_subitems", scope: "t.work_item_id IN (SELECT id FROM work_items WHERE board_id = $1)" },
     Table { name: DOCS, scope: "t.board_id = $1" },
-    Table { name: "latex_uploads", scope: "t.doc_id IN (SELECT id FROM space_docs WHERE board_id = $1 AND kind = 'latex')" },
+    Table {
+        name: "latex_uploads",
+        scope: "t.doc_id IN (SELECT id FROM space_docs WHERE board_id = $1 AND kind = 'latex')",
+    },
     Table { name: "latex_refs", scope: "t.board_id = $1" },
 ];
 
