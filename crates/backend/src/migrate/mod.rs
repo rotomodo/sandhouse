@@ -15,47 +15,26 @@ use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::Pools;
 
-mod drawings;
-mod pages;
-mod study;
-mod work_items;
-
-pub use study::card_id;
-
 /// A data move, by the version of the SQL migration that made room for it.
 pub struct DataMigration {
     pub version: i64,
     pub description: &'static str,
 }
 
-/// Every data move, oldest first.
-pub const ALL: &[DataMigration] = &[
-    DataMigration { version: 20261206000001, description: "study decks and quizzes to documents" },
-    DataMigration { version: 20261207000001, description: "diagrams and presentations to documents" },
-    DataMigration { version: 20261209000001, description: "pages and LaTeX documents to documents" },
-    DataMigration { version: 20261210000001, description: "work items' bodies to documents" },
-];
+/// Every data move, oldest first. Each is a module here, with a `needed`
+/// and a `run` that the two functions below call by version. The last
+/// ones (spaces' content into documents) went with the tables they read
+/// (`migrations/20261211000001_drop_old_document_tables.sql`).
+pub const ALL: &[DataMigration] = &[];
 
 /// Whether a move has anything to do.
-async fn needed(migration: &DataMigration, db: &mut sqlx::PgConnection) -> sqlx::Result<bool> {
-    match migration.version {
-        20261206000001 => study::needed(db).await,
-        20261207000001 => drawings::needed(db).await,
-        20261209000001 => pages::needed(db).await,
-        20261210000001 => work_items::needed(db).await,
-        _ => Ok(false),
-    }
+async fn needed(_migration: &DataMigration, _db: &mut sqlx::PgConnection) -> sqlx::Result<bool> {
+    Ok(false)
 }
 
 /// What a move did, in a line, for the log.
-async fn apply(migration: &DataMigration, tx: &mut Transaction<'_, Postgres>) -> anyhow::Result<String> {
-    match migration.version {
-        20261206000001 => study::run(tx).await,
-        20261207000001 => drawings::run(tx).await,
-        20261209000001 => pages::run(tx).await,
-        20261210000001 => work_items::run(tx).await,
-        version => anyhow::bail!("no data migration {version}"),
-    }
+async fn apply(migration: &DataMigration, _tx: &mut Transaction<'_, Postgres>) -> anyhow::Result<String> {
+    anyhow::bail!("no data migration {}", migration.version)
 }
 
 /// Postgres's advisory lock key for running them, so two at once wait.

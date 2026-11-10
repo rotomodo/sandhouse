@@ -48,21 +48,21 @@ async fn one_persons_stretch_of_saves_is_one_revision(pool: PgPool) {
     assert_eq!(editors(&pool, board, blank).await, [maya.id]);
 
     let rules = pages::create(&pool, board, wiki, None, maya.id, "Rules", "").await.unwrap().unwrap();
-    assert!(pages::save(&pool, board, rules, maya.id, "Rules", "One").await.unwrap());
-    assert!(pages::save(&pool, board, rules, maya.id, "Rules", "One sees").await.unwrap());
+    assert!(crate::save_page(&pool, board, rules, maya.id, "Rules", "One").await.unwrap());
+    assert!(crate::save_page(&pool, board, rules, maya.id, "Rules", "One sees").await.unwrap());
     assert_eq!(editors(&pool, board, rules).await, [maya.id], "creating and typing: one stretch");
     let newest = &history(&pool, board, rules).await[0];
     let view = pages::revision(&pool, board, rules, newest.id).await.unwrap().unwrap();
     assert_eq!(view.body, "One sees", "brought up to date");
 
     // Someone else's save is theirs.
-    assert!(pages::save(&pool, board, rules, jonah.id, "Rules", "One sees the room").await.unwrap());
-    assert!(pages::save(&pool, board, rules, jonah.id, "Rules", "One sees the room.").await.unwrap());
+    assert!(crate::save_page(&pool, board, rules, jonah.id, "Rules", "One sees the room").await.unwrap());
+    assert!(crate::save_page(&pool, board, rules, jonah.id, "Rules", "One sees the room.").await.unwrap());
     assert_eq!(editors(&pool, board, rules).await, [jonah.id, maya.id]);
 
     // And after a pause, the same person's is a new stretch.
     an_hour_later(&pool, rules).await;
-    assert!(pages::save(&pool, board, rules, jonah.id, "Rules", "Two see the room.").await.unwrap());
+    assert!(crate::save_page(&pool, board, rules, jonah.id, "Rules", "Two see the room.").await.unwrap());
     assert_eq!(editors(&pool, board, rules).await, [jonah.id, jonah.id, maya.id]);
 
     // Not another board's page.
@@ -77,8 +77,9 @@ async fn renames_are_kept_and_revisions_show_what_they_changed(pool: PgPool) {
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let wiki = space_of(&pool, board, SpaceKind::Wiki).await;
     let setup = pages::create(&pool, board, wiki, None, maya.id, "Setup", "").await.unwrap().unwrap();
-    assert!(pages::save(&pool, board, setup, jonah.id, "Setup", "one\ntwo").await.unwrap());
-    let renamed = pages::edit(&pool, board, setup, maya.id, Some("Getting set up"), pages::Body::Keep).await.unwrap();
+    assert!(crate::save_page(&pool, board, setup, jonah.id, "Setup", "one\ntwo").await.unwrap());
+    let renamed =
+        crate::edit_page(&pool, board, setup, maya.id, Some("Getting set up"), crate::Body::Keep).await.unwrap();
     assert_eq!(renamed, backend::db::space_docs::Changed::Done(()));
 
     let revisions = history(&pool, board, setup).await;
@@ -116,8 +117,8 @@ async fn restoring_a_revision_adds_one_and_loses_nothing(pool: PgPool) {
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let wiki = space_of(&pool, board, SpaceKind::Wiki).await;
     let rules = pages::create(&pool, board, wiki, None, maya.id, "Rules", "").await.unwrap().unwrap();
-    assert!(pages::save(&pool, board, rules, maya.id, "Rules", "v1").await.unwrap());
-    assert!(pages::save(&pool, board, rules, jonah.id, "House rules", "v2").await.unwrap());
+    assert!(crate::save_page(&pool, board, rules, maya.id, "Rules", "v1").await.unwrap());
+    assert!(crate::save_page(&pool, board, rules, jonah.id, "House rules", "v2").await.unwrap());
     let before = history(&pool, board, rules).await;
     assert_eq!(before.len(), 2);
     let v1 = before[1].id;
@@ -153,7 +154,7 @@ async fn history_keeps_the_newest_two_hundred(pool: PgPool) {
     // Taking turns, so each save is a revision: 201 with the first.
     for i in 0..200 {
         let by = if i % 2 == 0 { jonah.id } else { maya.id };
-        assert!(pages::save(&pool, board, page, by, "Log", &i.to_string()).await.unwrap());
+        assert!(crate::save_page(&pool, board, page, by, "Log", &i.to_string()).await.unwrap());
     }
     let revisions = history(&pool, board, page).await;
     assert_eq!(revisions.len(), 200);
@@ -172,7 +173,7 @@ async fn linked_from_finds_links_in_the_same_space_outside_code(pool: PgPool) {
         let pool = pool.clone();
         async move {
             let id = pages::create(&pool, board, wiki, parent, me, title, "").await.unwrap().unwrap();
-            assert!(pages::save(&pool, board, id, me, title, body).await.unwrap());
+            assert!(crate::save_page(&pool, board, id, me, title, body).await.unwrap());
             id
         }
     };
@@ -186,7 +187,7 @@ async fn linked_from_finds_links_in_the_same_space_outside_code(pool: PgPool) {
     // The same title in another space isn't a link to this one.
     let other =
         pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Notes", "").await.unwrap().unwrap();
-    assert!(pages::save(&pool, board, other, maya.id, "Notes", "[[Setup]]").await.unwrap());
+    assert!(crate::save_page(&pool, board, other, maya.id, "Notes", "[[Setup]]").await.unwrap());
 
     let mut found: Vec<Uuid> = pages::linked_from(&pool, board, setup).await.unwrap().iter().map(|p| p.id).collect();
     found.sort();
@@ -295,7 +296,7 @@ async fn found(pool: &PgPool, wiki: Uuid, board: Option<Uuid>, text: &str) -> Ve
 
 #[sqlx::test]
 async fn wiki_search_finds_titles_first_then_bodies_and_only_whats_shown(pool: PgPool) {
-    use backend::actions::{self, Actor};
+    use backend::actions::Actor;
 
     use crate::actions::{board_with, signed_in, state};
 
@@ -305,8 +306,7 @@ async fn wiki_search_finds_titles_first_then_bodies_and_only_whats_shown(pool: P
     let board = board_with(&pool, maya.id, &[priya.id]).await;
     let wiki = space_of(&pool, board, SpaceKind::Wiki).await;
     let as_maya = Actor::app(&state, &signed_in(maya.clone()));
-    let page =
-        |title: &'static str, body: &'static str| actions::pages::create(&as_maya, board, wiki, None, title, body);
+    let page = |title: &'static str, body: &'static str| crate::new_page(&as_maya, board, wiki, None, title, body);
     page("Setup", "Shuffle the dragon cards and deal five.").await.unwrap();
     page("Dragons", "The big ones.").await.unwrap();
     page("Secret dragon", "Maya's notes.").await.unwrap();

@@ -21,6 +21,11 @@
 //! `ant-worker migrate` instead applies the migrations, then the data moves
 //! done in Rust (`backend::migrate`) that haven't run, and exits. Back up
 //! first. `DATA_MIGRATIONS=auto` (dev) runs them before the jobs too.
+//!
+//! `ant-worker seed [dir]` fills a dev database with example data
+//! (`backend::seed`, from `dir`: `DEV_SEED`, or else build/dev/seed), and
+//! exits. With `DEV_SEED` set, the worker seeds before the jobs too (after
+//! the data moves), and carries on if that fails.
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -35,11 +40,21 @@ fn main() -> anyhow::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(async {
         let pools = backend::connect()?;
-        if std::env::args().nth(1).as_deref() == Some("migrate") {
-            return backend::migrate::run(&pools).await;
+        let dev_seed = std::env::var("DEV_SEED").ok().filter(|dir| !dir.trim().is_empty());
+        match std::env::args().nth(1).as_deref() {
+            Some("migrate") => return backend::migrate::run(&pools).await,
+            Some("seed") => {
+                let dir = std::env::args().nth(2).or(dev_seed).unwrap_or_else(|| "build/dev/seed".to_owned());
+                println!("{}", backend::seed::run(&pools.direct, dir.as_ref()).await?);
+                return Ok(());
+            }
+            _ => {}
         }
         if std::env::var("DATA_MIGRATIONS").is_ok_and(|value| value == "auto") {
             backend::migrate::run(&pools).await?;
+        }
+        if let Some(dir) = dev_seed {
+            backend::seed::run_logged(&pools.direct, dir.as_ref()).await;
         }
         let embedder = backend::embed::Embedder::from_env().await;
         backend::jobs::run(pools, embedder).await;

@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 
 mod cache;
 mod components;
+mod device_docs;
 mod gateway;
 mod history;
 mod haptics;
@@ -169,9 +170,10 @@ enum Route {
                 MeetingsPage { id: Uuid },
                 // A project space; what it shows depends on its kind. For
                 // todo boards, `layout` is "list" or "kanban"; anything
-                // else (usually nothing) is the one you last used.
-                #[route("/s/:space?:layout")]
-                SpacePage { id: Uuid, space: Uuid, layout: String },
+                // else (usually nothing) is the one you last used. For
+                // document spaces, `folder` is the folder open in it.
+                #[route("/s/:space?:folder&:layout")]
+                SpacePage { id: Uuid, space: Uuid, folder: Option<Uuid>, layout: String },
                 // Where work items and pages were before spaces: to the
                 // board's first todo board or pages space.
                 #[route("/items?:layout")]
@@ -459,7 +461,7 @@ pub(crate) fn item_route(target: &LinkTarget, public: bool) -> Route {
         ItemKind::Page => Route::PageView { id, page: thing },
         ItemKind::WorkItem => match target.number {
             Some(number) => Route::WorkItemPage { id, number },
-            None => Route::SpacePage { id, space: target.space_id, layout: String::new() },
+            None => Route::SpacePage { id, space: target.space_id, folder: None, layout: String::new() },
         },
         ItemKind::Diagram => Route::DiagramPage { id, diagram: thing },
         ItemKind::Slides => Route::PresentationPage { id, presentation: thing },

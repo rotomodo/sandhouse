@@ -60,6 +60,9 @@ pub async fn restore(
     if manifest.board != board {
         return Err(HistoryError::Broken("the snapshot is another board's".into()));
     }
+    if manifest.schema_version < DOCUMENTS_SINCE {
+        return Err(HistoryError::Broken("this snapshot is from before spaces were documents".into()));
+    }
     let target = load(files, &manifest).await?;
     let mut attempt = 0;
     loop {
@@ -127,12 +130,16 @@ fn parse(rows: &Rows) -> Result<Parsed, HistoryError> {
         .collect()
 }
 
+/// The first schema whose snapshots have spaces' content as documents:
+/// older ones held it in tables since dropped, and can't be restored.
+const DOCUMENTS_SINCE: i64 = 20261210000001;
+
 /// Brings rows kept under an older schema (`from`, the migration they were
-/// taken after) up to today's. Columns added since need nothing (they take
-/// their default), nor do columns dropped (they're left out); but a
-/// migration that renames or splits a column or table in `scope::TABLES`,
-/// or changes what a column holds, adds a step here for snapshots taken
-/// before it, like:
+/// taken after, `DOCUMENTS_SINCE` or later) up to today's. Columns added since need nothing (they take their
+/// default), nor do columns dropped (they're left out); but a migration
+/// that renames or splits a column or table in `scope::TABLES`, or changes
+/// what a column holds, adds a step here for snapshots taken before it,
+/// like:
 ///
 /// ```ignore
 /// if from < 20270101000001 {
@@ -141,257 +148,7 @@ fn parse(rows: &Rows) -> Result<Parsed, HistoryError> {
 ///     }
 /// }
 /// ```
-fn upgrade(rows: &mut Parsed, from: i64) {
-    if from < 20261204000001 {
-        into_checklists(rows);
-    }
-    // Study rows from before decks and quizzes were documents, whenever
-    // the snapshot was taken: none is taken while that move is waiting.
-    into_documents(rows);
-}
-
-/// Rows of kinds that became documents, from their old tables, as the
-/// documents `migrate` made of them: decks (their cards' ids and all) and
-/// quizzes, diagrams and presentations, pages and LaTeX, and work items'
-/// bodies.
-fn into_documents(rows: &mut Parsed) {
-    let mut docs = Vec::new();
-    // A diagram's or presentation's row holds its title, and its content
-    // whole in `doc`.
-    for (table, kind) in [("diagrams", "diagram"), ("presentations", "slides")] {
-        for (_, row) in rows.remove(table).unwrap_or_default() {
-            let mut value = match row.get("doc") {
-                Some(Value::Object(doc)) => doc.clone(),
-                _ => Map::new(),
-            };
-            value.insert("title".into(), row.get("title").cloned().unwrap_or(Value::Null));
-            let space = row.get("space_id").cloned().unwrap_or(Value::Null);
-            docs.push(doc_row(&row, kind, space, Value::Null, Value::Object(value)));
-        }
-    }
-    rows.entry(scope::DOCS.to_owned()).or_default().extend(docs);
-    pages_into_documents(rows);
-    latex_into_documents(rows);
-    study_into_documents(rows);
-    work_items_into_documents(rows);
-}
-
-/// Work items' bodies, from their rows' title and description and from
-/// `work_item_checklists` and `work_item_subitems` (ids kept), as
-/// `migrate` made them, for each work item the snapshot has no document
-/// for. Its row stays, with what's queried.
-fn work_items_into_documents(rows: &mut Parsed) {
-    let mut lists = rows.remove("work_item_checklists").unwrap_or_default();
-    let mut subitems = rows.remove("work_item_subitems").unwrap_or_default();
-    let text = |row: &Map<String, Value>, column: &str| row.get(column).cloned().unwrap_or(Value::Null);
-    let id_of = |row: &Map<String, Value>| row.get("id").and_then(Value::as_str).map(str::to_owned);
-    let have: HashSet<String> = rows.get(scope::DOCS).into_iter().flatten().filter_map(|(_, row)| id_of(row)).collect();
-    // In their order.
-    let order = |row: &Map<String, Value>| {
-        (
-            row.get("position").and_then(Value::as_i64).unwrap_or(0),
-            text(row, "created_at").to_string(),
-            text(row, "id").to_string(),
-        )
-    };
-    lists.sort_by_key(|(_, row)| order(row));
-    subitems.sort_by_key(|(_, row)| order(row));
-    let mut docs = Vec::new();
-    for (_, item) in rows.get("work_items").into_iter().flatten() {
-        let Some(id) = id_of(item).filter(|id| !have.contains(id)) else { continue };
-        let checklists: Vec<Value> = lists
-            .iter()
-            .filter(|(_, list)| list.get("work_item_id").and_then(Value::as_str) == Some(&id))
-            .map(|(_, list)| {
-                let items: Vec<Value> = subitems
-                    .iter()
-                    .filter(|(_, sub)| sub.get("checklist_id").is_some_and(|of| Some(of) == list.get("id")))
-                    .map(|(_, sub)| {
-                        let done = sub.get("done").and_then(Value::as_bool).unwrap_or(false);
-                        serde_json::json!({ "id": text(sub, "id"), "title": text(sub, "title"), "done": done })
-                    })
-                    .collect();
-                serde_json::json!({ "id": text(list, "id"), "title": text(list, "title"), "items": items })
-            })
-            .collect();
-        let description = item.get("description").filter(|text| text.is_string()).cloned();
-        let value = serde_json::json!({
-            "title": text(item, "title"),
-            "description": description.unwrap_or_else(|| Value::String(String::new())),
-            "checklists": checklists,
-        });
-        let mut doc = doc_row(item, "work-item", text(item, "space_id"), Value::Null, value);
-        doc.1.insert("position".into(), text(item, "position"));
-        docs.push(doc);
-    }
-    rows.entry(scope::DOCS.to_owned()).or_default().extend(docs);
-}
-
-/// LaTeX documents, from `latex_docs` and `latex_files`, as `migrate` made
-/// them: text files into the document (their ids kept), uploaded ones into
-/// `latex_uploads`.
-fn latex_into_documents(rows: &mut Parsed) {
-    let docs = rows.remove("latex_docs").unwrap_or_default();
-    let files = rows.remove("latex_files").unwrap_or_default();
-    let mut made = Vec::new();
-    let mut uploads = Vec::new();
-    for (_, doc) in &docs {
-        let Some(id) = doc.get("id").cloned() else { continue };
-        let mut texts = Vec::new();
-        for (key, file) in files.iter().filter(|(_, file)| file.get("doc_id") == Some(&id)) {
-            let path = file.get("path").cloned().unwrap_or(Value::Null);
-            match (
-                file.get("body").filter(|body| body.is_string()),
-                file.get("object_key").filter(|key| key.is_string()),
-            ) {
-                (Some(body), _) => {
-                    texts.push(serde_json::json!({ "id": file.get("id"), "path": path, "body": body }));
-                }
-                (None, Some(object_key)) => {
-                    let mut row = Map::new();
-                    for column in ["id", "doc_id", "path", "updated_by", "created_at", "updated_at"] {
-                        row.insert(column.into(), file.get(column).cloned().unwrap_or(Value::Null));
-                    }
-                    row.insert("object_key".into(), object_key.clone());
-                    row.insert("data_size".into(), file.get("data_size").cloned().unwrap_or(Value::from(0)));
-                    uploads.push((key.clone(), row));
-                }
-                (None, None) => {}
-            }
-        }
-        // The file it compiles, or (if that's gone) its first .tex.
-        let main = doc.get("main_file").and_then(Value::as_str).unwrap_or("main.tex").to_owned();
-        let has = |path: &str| texts.iter().any(|file| file["path"] == path);
-        let main = if texts.is_empty() || has(&main) {
-            main
-        } else {
-            texts
-                .iter()
-                .filter_map(|file| file["path"].as_str())
-                .find(|path| path.ends_with(".tex"))
-                .or_else(|| texts[0]["path"].as_str())
-                .unwrap_or_default()
-                .to_owned()
-        };
-        let value = serde_json::json!({ "title": doc.get("title"), "main": main, "files": texts });
-        let space = doc.get("space_id").cloned().unwrap_or(Value::Null);
-        let mut row = doc_row(doc, "latex", space, Value::Null, value);
-        row.1.insert("position".into(), doc.get("position").cloned().unwrap_or(Value::Null));
-        made.push(row);
-    }
-    rows.entry(scope::DOCS.to_owned()).or_default().extend(made);
-    rows.entry("latex_uploads".to_owned()).or_default().extend(uploads);
-}
-
-/// Pages, from `board_pages`, as `into_documents`: where they sat (space,
-/// parent, order) stays their row's. Permissions are per space now, so
-/// `page_members` goes, and a page limited to fewer people than its space
-/// is left out, with the pages under it (`fit` drops those, their parent
-/// not coming back): the data move gave such pages spaces of their own,
-/// which an old snapshot doesn't have, and back in their old space more
-/// people would see them than did.
-fn pages_into_documents(rows: &mut Parsed) {
-    rows.remove("page_members");
-    let mut docs = Vec::new();
-    for (_, page) in rows.remove("board_pages").unwrap_or_default() {
-        if page.get("limit_level").is_some_and(|limit| !limit.is_null()) {
-            tracing::warn!(page = ?page.get("id"), "a snapshot's page had a limit of its own; left out");
-            continue;
-        }
-        let text = |column: &str| page.get(column).filter(|text| text.is_string()).cloned();
-        let mut value = Map::new();
-        value.insert("title".into(), text("title").unwrap_or_else(|| Value::String(String::new())));
-        if let Some(emoji) = text("emoji") {
-            value.insert("emoji".into(), emoji);
-        }
-        if page.get("is_template") == Some(&Value::Bool(true)) {
-            value.insert("template".into(), Value::Bool(true));
-        }
-        value.insert("body".into(), text("body").unwrap_or_else(|| Value::String(String::new())));
-        let space = page.get("space_id").cloned().unwrap_or(Value::Null);
-        let parent = page.get("parent_id").cloned().unwrap_or(Value::Null);
-        let mut doc = doc_row(&page, "page", space, parent, Value::Object(value));
-        doc.1.insert("position".into(), page.get("position").cloned().unwrap_or(Value::Null));
-        docs.push(doc);
-    }
-    rows.entry(scope::DOCS.to_owned()).or_default().extend(docs);
-}
-
-/// Decks, their cards and saved quizzes, as `into_documents`.
-fn study_into_documents(rows: &mut Parsed) {
-    let decks = rows.remove("study_decks").unwrap_or_default();
-    let mut cards = rows.remove("study_cards").unwrap_or_default();
-    let quizzes = rows.remove("study_quizzes").unwrap_or_default();
-    if decks.is_empty() {
-        return;
-    }
-    let text = |row: &Map<String, Value>, column: &str| row.get(column).cloned().unwrap_or(Value::Null);
-    // In each deck's order.
-    cards.sort_by(|(_, a), (_, b)| {
-        let order = |row: &Map<String, Value>| {
-            (
-                row.get("position").and_then(Value::as_i64).unwrap_or(0),
-                text(row, "created_at").to_string(),
-                text(row, "id").to_string(),
-            )
-        };
-        order(a).cmp(&order(b))
-    });
-    let mut docs = Vec::new();
-    let mut spaces: HashMap<String, Value> = HashMap::new();
-    for (_, deck) in &decks {
-        let Some(id) = deck.get("id").and_then(Value::as_str) else { continue };
-        spaces.insert(id.to_owned(), text(deck, "space_id"));
-        let deck_cards: Vec<Value> = cards
-            .iter()
-            .filter(|(_, card)| card.get("deck_id").and_then(Value::as_str) == Some(id))
-            .filter_map(|(_, card)| {
-                let old = card.get("id")?.as_str()?.parse().ok()?;
-                let mut file = Map::new();
-                file.insert("id".into(), Value::String(crate::migrate::card_id(old)));
-                for side in ["front", "back"] {
-                    file.insert(side.into(), card.get(side).cloned().unwrap_or_else(|| Value::String(String::new())));
-                }
-                for drawing in ["front_diagram", "back_diagram"] {
-                    if let Some(doc) = card.get(drawing).filter(|doc| !doc.is_null()) {
-                        file.insert(drawing.into(), doc.clone());
-                    }
-                }
-                Some(Value::Object(file))
-            })
-            .collect();
-        let value = serde_json::json!({
-            "title": text(deck, "title"),
-            "description": text(deck, "description"),
-            "cards": deck_cards,
-        });
-        docs.push(doc_row(deck, "deck", text(deck, "space_id"), Value::Null, value));
-    }
-    for (_, quiz) in &quizzes {
-        let Some(deck) = quiz.get("deck_id").and_then(Value::as_str) else { continue };
-        let Some(space) = spaces.get(deck) else { continue };
-        let value = serde_json::json!({ "title": text(quiz, "title"), "questions": text(quiz, "questions") });
-        docs.push(doc_row(quiz, "quiz", space.clone(), Value::String(deck.to_owned()), value));
-    }
-    rows.entry(scope::DOCS.to_owned()).or_default().extend(docs);
-}
-
-/// A document's row as a snapshot keeps it (`scope::export`), from an old
-/// table's row.
-fn doc_row(old: &Map<String, Value>, kind: &str, space: Value, parent: Value, value: Value) -> ParsedRow {
-    let id = old.get("id").cloned().unwrap_or(Value::Null);
-    let mut row = Map::new();
-    for column in ["id", "board_id", "created_by", "created_at", "updated_at", "trashed_at", "trashed_by"] {
-        row.insert(column.into(), old.get(column).cloned().unwrap_or(Value::Null));
-    }
-    let updated_by = old.get("updated_by").filter(|by| !by.is_null()).or_else(|| old.get("created_by"));
-    row.insert("updated_by".into(), updated_by.cloned().unwrap_or(Value::Null));
-    row.insert("space_id".into(), space);
-    row.insert("parent_id".into(), parent);
-    row.insert("kind".into(), Value::String(kind.into()));
-    row.insert("value".into(), value);
-    (serde_json::to_string(&[id]).unwrap_or_default(), row)
-}
+fn upgrade(_rows: &mut Parsed, _from: i64) {}
 
 /// Writes the snapshot's documents back (`db::space_docs::bring_back`),
 /// those that others belong to first. `apply` has deleted those it hasn't.
@@ -425,45 +182,27 @@ async fn bring_back_docs(
             })
         })
         .collect::<Result<_, HistoryError>>()?;
-    kept.sort_by_key(|doc| doc.place.parent.is_some());
+    parents_first(&mut kept);
     for doc in &kept {
         db::space_docs::bring_back(tx, doc, by).await?;
     }
     Ok(())
 }
 
-/// Sub-items from before checklists: each item's go in one checklist
-/// named "Checklist" with the item's own id, as the migration that brought
-/// checklists in did (`migrations/20261204000001_work_item_checklists.sql`).
-fn into_checklists(rows: &mut Parsed) {
-    let boards: HashMap<String, Value> = rows
-        .get("work_items")
-        .into_iter()
-        .flatten()
-        .filter_map(|(_, row)| Some((row.get("id")?.as_str()?.to_owned(), row.get("board_id")?.clone())))
-        .collect();
-    let mut items: Vec<String> = Vec::new();
-    for (_, row) in rows.get_mut("work_item_subitems").into_iter().flatten() {
-        let Some(item) = row.get("work_item_id").and_then(Value::as_str).map(str::to_owned) else { continue };
-        row.insert("checklist_id".into(), Value::String(item.clone()));
-        if !items.contains(&item) {
-            items.push(item);
+/// Puts each document after those above it (its folder, the folder that's
+/// in, ...), however deep: by how many of its parents are among `kept`.
+fn parents_first(kept: &mut [db::space_docs::Kept]) {
+    let parents: HashMap<Uuid, Option<Uuid>> = kept.iter().map(|doc| (doc.id, doc.place.parent)).collect();
+    let depth = |mut at: Option<Uuid>| {
+        let mut depth = 0;
+        // Bounded, in case of a loop.
+        while let Some(up) = at.and_then(|id| parents.get(&id)).filter(|_| depth < parents.len()) {
+            depth += 1;
+            at = *up;
         }
-    }
-    let checklists = items
-        .into_iter()
-        .filter_map(|item| {
-            let board = boards.get(&item)?.clone();
-            let mut row = Map::new();
-            row.insert("id".into(), Value::String(item.clone()));
-            row.insert("board_id".into(), board);
-            row.insert("work_item_id".into(), Value::String(item.clone()));
-            row.insert("title".into(), Value::String(models::work_item::Checklist::DEFAULT_TITLE.into()));
-            row.insert("position".into(), Value::from(1));
-            Some((serde_json::to_string(&[Value::String(item)]).unwrap_or_default(), row))
-        })
-        .collect();
-    rows.insert("work_item_checklists".into(), checklists);
+        depth
+    };
+    kept.sort_by_cached_key(|doc| depth(doc.place.parent));
 }
 
 /// Makes the rows fit the database as it is now: a column pointing at
@@ -632,247 +371,31 @@ async fn apply(
 mod tests {
     use super::*;
 
-    fn row(json: Value) -> ParsedRow {
-        let Value::Object(map) = json else { unreachable!() };
-        (String::new(), map)
+    fn doc(id: u128, parent: Option<u128>) -> db::space_docs::Kept {
+        db::space_docs::Kept {
+            id: Uuid::from_u128(id),
+            place: db::space_docs::Place {
+                board: Uuid::nil(),
+                space: Uuid::nil(),
+                parent: parent.map(Uuid::from_u128),
+            },
+            kind: "folder".into(),
+            value: Value::Null,
+            created_by: None,
+            created_at: Utc::now(),
+            trashed_at: None,
+            trashed_by: None,
+            position: None,
+        }
     }
 
     #[test]
-    fn sub_items_from_before_checklists_go_in_one_per_item() {
-        let item = "00000000-0000-0000-0000-000000000001";
-        let board = "00000000-0000-0000-0000-0000000000b0";
-        let mut rows: Parsed = HashMap::new();
-        rows.insert("work_items".into(), vec![row(serde_json::json!({ "id": item, "board_id": board }))]);
-        rows.insert(
-            "work_item_subitems".into(),
-            vec![
-                row(serde_json::json!({ "id": "a", "work_item_id": item })),
-                row(serde_json::json!({ "id": "b", "work_item_id": item })),
-            ],
-        );
-        upgrade(&mut rows, 20261203000001);
-        // Then into the item's document, as everything since.
-        let docs = &rows[scope::DOCS];
-        assert_eq!(docs.len(), 1);
-        let lists = docs[0].1["value"]["checklists"].as_array().unwrap();
-        assert_eq!(lists.len(), 1);
-        assert_eq!((lists[0]["id"].as_str(), lists[0]["title"].as_str()), (Some(item), Some("Checklist")));
-        let ids: Vec<&str> =
-            lists[0]["items"].as_array().unwrap().iter().filter_map(|sub| sub["id"].as_str()).collect();
-        assert_eq!(ids, ["a", "b"]);
-        assert_eq!(docs[0].1["board_id"], board);
-
-        // Snapshots from since are left alone.
-        let mut since: Parsed = HashMap::new();
-        upgrade(&mut since, 20261204000001);
-        assert!(!since.contains_key("work_item_checklists"));
-    }
-
-    #[test]
-    fn work_items_from_before_documents_get_their_bodies() {
-        use serde_json::json;
-        let (board, space) = ("00000000-0000-0000-0000-0000000000b0", "00000000-0000-0000-0000-0000000000c0");
-        let (item, kept) = ("00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002");
-        let (list, first, second) = (
-            "00000000-0000-4000-8000-0000000000a1",
-            "00000000-0000-4000-8000-0000000000a2",
-            "00000000-0000-4000-8000-0000000000a3",
-        );
-        let mut rows = Parsed::new();
-        rows.insert(
-            "work_items".into(),
-            vec![
-                row(json!({ "id": item, "board_id": board, "space_id": space, "number": 1, "title": "Title screen",
-                             "description": "Pixel art", "position": -2, "trashed_at": null })),
-                row(json!({ "id": kept, "board_id": board, "space_id": space, "number": 2, "title": "Level 1",
-                             "description": "", "position": -1 })),
-            ],
-        );
-        rows.insert(
-            "work_item_checklists".into(),
-            vec![row(json!({ "id": list, "board_id": board, "work_item_id": item, "title": "Art", "position": 1 }))],
-        );
-        rows.insert(
-            "work_item_subitems".into(),
-            vec![
-                row(json!({ "id": second, "work_item_id": item, "checklist_id": list, "title": "Ink", "done": false,
-                             "position": 2 })),
-                row(json!({ "id": first, "work_item_id": item, "checklist_id": list, "title": "Sketch", "done": true,
-                             "position": 1 })),
-            ],
-        );
-        // One with its document already (a snapshot since) keeps it.
-        rows.insert(
-            scope::DOCS.into(),
-            vec![row(json!({ "id": kept, "kind": "work-item", "value": { "title": "Level 1 (kept)" } }))],
-        );
-        upgrade(&mut rows, 20261209000001);
-        assert!(!rows.contains_key("work_item_checklists") && !rows.contains_key("work_item_subitems"));
-        assert_eq!(rows["work_items"].len(), 2, "the rows stay");
-        let docs = &rows[scope::DOCS];
-        assert_eq!(docs.len(), 2);
-        assert_eq!(docs[0].1["value"]["title"], "Level 1 (kept)");
-        let (key, made) = &docs[1];
-        assert_eq!(key, &format!("[\"{item}\"]"));
-        assert_eq!(
-            (made["kind"].as_str(), made["space_id"].as_str(), made["position"].as_i64()),
-            (Some("work-item"), Some(space), Some(-2))
-        );
-        assert_eq!(
-            made["value"],
-            json!({ "title": "Title screen", "description": "Pixel art", "checklists": [{ "id": list, "title": "Art", "items": [
-                { "id": first, "title": "Sketch", "done": true },
-                { "id": second, "title": "Ink", "done": false },
-            ] }] })
-        );
-        use models::space_doc::Kind;
-        assert_eq!(models::work_item::WORK_ITEM.parse(made["value"].clone()).unwrap(), made["value"], "ids kept");
-    }
-
-    #[test]
-    fn study_rows_from_before_documents_become_decks_and_quizzes() {
-        let (board, space) = ("00000000-0000-0000-0000-0000000000b0", "00000000-0000-0000-0000-0000000000c0");
-        let deck = "00000000-0000-0000-0000-0000000000d0";
-        let (first, second) = ("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002");
-        let mut rows: Parsed = HashMap::new();
-        rows.insert(
-            "study_decks".into(),
-            vec![row(serde_json::json!({
-                "id": deck, "board_id": board, "space_id": space, "title": "Cells", "description": "",
-                "created_at": "2026-11-01T00:00:00Z", "trashed_at": null,
-            }))],
-        );
-        rows.insert(
-            "study_cards".into(),
-            vec![
-                row(serde_json::json!({ "id": second, "deck_id": deck, "front": "b", "back": "2", "position": 2 })),
-                row(serde_json::json!({ "id": first, "deck_id": deck, "front": "a", "back": "1", "position": 1 })),
-            ],
-        );
-        rows.insert(
-            "study_quizzes".into(),
-            vec![row(serde_json::json!({ "id": "00000000-0000-0000-0000-0000000000e0", "deck_id": deck,
-                                         "board_id": board, "title": "Quiz", "questions": [] }))],
-        );
-        upgrade(&mut rows, 20261205000001);
-        assert!(!rows.contains_key("study_decks") && !rows.contains_key("study_cards"));
-        let docs = &rows[scope::DOCS];
-        assert_eq!(docs.len(), 2);
-        let (key, deck_row) = &docs[0];
-        assert_eq!(key, &format!("[\"{deck}\"]"));
-        assert_eq!(deck_row["kind"], "deck");
-        let cards = deck_row["value"]["cards"].as_array().unwrap();
-        // In their order, with the ids the data move gave them.
-        assert_eq!(cards[0]["front"], "a");
-        assert_eq!(cards[0]["id"], crate::migrate::card_id(first.parse().unwrap()));
-        assert_eq!(docs[1].1["kind"], "quiz");
-        assert_eq!(docs[1].1["parent_id"], deck);
-        assert_eq!(docs[1].1["space_id"], space);
-    }
-
-    #[test]
-    fn diagrams_and_presentations_from_before_documents_become_documents() {
-        let board = "00000000-0000-0000-0000-0000000000b0";
-        let mut rows: Parsed = HashMap::new();
-        rows.insert(
-            "diagrams".into(),
-            vec![row(serde_json::json!({
-                "id": "00000000-0000-0000-0000-0000000000d1", "board_id": board, "space_id": board, "title": "Flow",
-                "doc": { "shapes": [], "edges": [] }, "updated_by": board,
-            }))],
-        );
-        rows.insert(
-            "presentations".into(),
-            vec![row(serde_json::json!({
-                "id": "00000000-0000-0000-0000-0000000000d2", "board_id": board, "space_id": board, "title": "Talk",
-                "doc": { "theme": "night", "slides": [] },
-            }))],
-        );
-        upgrade(&mut rows, 20261206000001);
-        assert!(!rows.contains_key("diagrams") && !rows.contains_key("presentations"));
-        let docs = &rows[scope::DOCS];
-        assert_eq!((docs[0].1["kind"].as_str(), docs[0].1["value"]["title"].as_str()), (Some("diagram"), Some("Flow")));
-        assert_eq!(docs[0].1["updated_by"], board);
-        assert_eq!((docs[1].1["kind"].as_str(), docs[1].1["value"]["theme"].as_str()), (Some("slides"), Some("night")));
-        // And they read as their kinds have them.
-        use models::space_doc::Kind;
-        models::diagram::DIAGRAM.parse(docs[0].1["value"].clone()).unwrap();
-        models::slides::PRESENTATION.parse(docs[1].1["value"].clone()).unwrap();
-    }
-
-    #[test]
-    fn latex_from_before_documents_becomes_a_document_and_its_uploads() {
-        use serde_json::json;
-        let doc = "00000000-0000-4000-8000-0000000000d1";
-        let mut rows = Parsed::new();
-        rows.insert(
-            "latex_docs".into(),
-            vec![row(json!({ "id": doc, "board_id": "b", "space_id": "s", "title": "Thesis", "main_file": "gone.tex",
-                             "position": 2, "created_by": "u", "created_at": "t", "updated_at": "t" }))],
-        );
-        rows.insert(
-            "latex_files".into(),
-            vec![
-                row(json!({ "id": "f1", "doc_id": doc, "path": "main.tex", "body": "\\begin", "object_key": null })),
-                row(json!({ "id": "f2", "doc_id": doc, "path": "fig.png", "body": null, "object_key": "k", "data_size": 9 })),
-            ],
-        );
-        into_documents(&mut rows);
-        assert!(!rows.contains_key("latex_docs") && !rows.contains_key("latex_files"));
-        let docs = &rows[scope::DOCS];
-        assert_eq!(docs.len(), 1);
-        let made = &docs[0].1;
-        assert_eq!((made["kind"].as_str(), made["position"].as_i64()), (Some("latex"), Some(2)));
-        assert_eq!(made["value"]["main"], "main.tex", "the first .tex, as the main file was gone");
-        assert_eq!(made["value"]["files"][0]["id"], "f1");
-        let uploads = &rows["latex_uploads"];
-        assert_eq!((uploads.len(), uploads[0].1["object_key"].as_str()), (1, Some("k")));
-    }
-
-    #[test]
-    fn pages_from_before_documents_become_documents_but_not_limited_ones() {
-        let (board, space) = ("00000000-0000-0000-0000-0000000000b0", "00000000-0000-0000-0000-0000000000c0");
-        let (top, under, mine) = (
-            "00000000-0000-0000-0000-0000000000a1",
-            "00000000-0000-0000-0000-0000000000a2",
-            "00000000-0000-0000-0000-0000000000a3",
-        );
-        let mut rows: Parsed = HashMap::new();
-        rows.insert(
-            "board_pages".into(),
-            vec![
-                row(serde_json::json!({
-                    "id": top, "board_id": board, "space_id": space, "parent_id": null, "title": "Plan",
-                    "body": "# Plan", "emoji": "🧪", "is_template": true, "position": 3, "limit_level": null,
-                })),
-                row(serde_json::json!({
-                    "id": under, "board_id": board, "space_id": space, "parent_id": top, "title": "Details",
-                    "body": "", "emoji": null, "is_template": false, "position": 0, "limit_level": null,
-                })),
-                row(serde_json::json!({
-                    "id": mine, "board_id": board, "space_id": space, "parent_id": null, "title": "Diary",
-                    "body": "", "position": 4, "limit_level": "private", "private_to": board,
-                })),
-            ],
-        );
-        rows.insert("page_members".into(), vec![row(serde_json::json!({ "page_id": mine, "user_id": board }))]);
-        upgrade(&mut rows, 20261208000001);
-        assert!(!rows.contains_key("board_pages") && !rows.contains_key("page_members"));
-        let docs = &rows[scope::DOCS];
-        assert_eq!(docs.len(), 2, "the limited page is left out");
-        let (key, plan) = &docs[0];
-        assert_eq!(key, &format!("[\"{top}\"]"));
-        assert_eq!(
-            (plan["kind"].as_str(), plan["position"].as_i64(), plan["space_id"].as_str()),
-            (Some("page"), Some(3), Some(space))
-        );
-        assert_eq!(
-            plan["value"],
-            serde_json::json!({ "title": "Plan", "emoji": "🧪", "template": true, "body": "# Plan" })
-        );
-        assert_eq!(docs[1].1["parent_id"], top);
-        use models::space_doc::Kind;
-        models::page::PAGE.parse(plan["value"].clone()).unwrap();
-        models::page::PAGE.parse(docs[1].1["value"].clone()).unwrap();
+    fn parents_come_back_before_what_is_in_them() {
+        let mut kept = vec![doc(4, Some(3)), doc(3, Some(2)), doc(2, Some(1)), doc(1, None), doc(5, Some(9))];
+        parents_first(&mut kept);
+        let order: Vec<u128> = kept.iter().map(|doc| doc.id.as_u128()).collect();
+        assert_eq!(order, [1, 5, 2, 3, 4]);
+        // A loop doesn't hang.
+        parents_first(&mut [doc(6, Some(7)), doc(7, Some(6))]);
     }
 }

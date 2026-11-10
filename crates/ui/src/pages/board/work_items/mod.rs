@@ -577,7 +577,7 @@ fn LayoutLink(
     rsx! {
         Link {
             class: if on { "wi-layout wi-layout-on" } else { "wi-layout" },
-            to: Route::SpacePage { id, space, layout: layout.slug().to_owned() },
+            to: Route::SpacePage { id, space, folder: None, layout: layout.slug().to_owned() },
             title: "{label}",
             "aria-label": "{label}",
             "aria-current": if on { "page" },

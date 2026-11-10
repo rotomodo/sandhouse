@@ -1,0 +1,36 @@
+{
+  "title": "Scene tree check",
+  "questions": [
+    {
+      "prompt": "Which runs once a node **and all its children** are in the tree?",
+      "prompt_diagram": null,
+      "choices": [
+        "`_init()`",
+        "`_ready()`",
+        "`_process(delta)`"
+      ],
+      "answer": 1,
+      "explanation": "`_init()` runs when the object is made, before it's in any tree."
+    },
+    {
+      "prompt": "What does `delta` hold in `_process(delta)`?",
+      "prompt_diagram": null,
+      "choices": [
+        "The frame number",
+        "Seconds since the last frame",
+        "Milliseconds since the game started"
+      ],
+      "answer": 1,
+      "explanation": ""
+    },
+    {
+      "prompt": "What gives each player their own screen in our split view?",
+      "prompt_diagram": null,
+      "choices": [
+        "SubViewport"
+      ],
+      "answer": 0,
+      "explanation": "Each SubViewport renders its own world."
+    }
+  ]
+}

@@ -164,7 +164,7 @@ Links to what's in it from texts that can then no longer see it say \"no longer 
         name: "list_trash",
         run: handler!(list_trash),
         title: "List the trash",
-        description: "Everything in a board's trash that you can see: pages, work items, study decks and quizzes, diagrams, presentations, LaTeX documents and whole spaces, most recently trashed first. \
+        description: "Everything in a board's trash that you can see: pages, work items, study decks and quizzes, diagrams, presentations, LaTeX documents, folders and whole spaces, most recently trashed first. \
 Each says its kind, id (a number for work items), title, when and by whom it was trashed, and `restore_with`: the tool that puts it back.",
         writes: false,
         destructive: false,
@@ -514,6 +514,21 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
                 "title": doc.title,
                 "trashed_at": doc.trashed_at,
                 "trashed_by": by(&doc.trashed_by),
+                "restore_with": "restore_file",
+            }),
+        ));
+    }
+    for folder in db::space_docs::trashed_folders(db, board, user).await? {
+        trash.push((
+            folder.trashed_at,
+            json!({
+                "kind": "folder",
+                "id": folder.id,
+                "space_id": folder.space_id,
+                "space_title": folder.space_title,
+                "title": folder.title,
+                "trashed_at": folder.trashed_at,
+                "trashed_by": by(&folder.trashed_by),
                 "restore_with": "restore_file",
             }),
         ));

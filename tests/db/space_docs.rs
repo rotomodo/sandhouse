@@ -14,6 +14,7 @@ use models::{
     space::SpaceKind,
     space_doc::{self, DocState, Kind},
     study::{DECK, QUIZ},
+    sync::Pushed,
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
@@ -108,8 +109,8 @@ async fn an_apps_edit_lands_once_however_often_its_sent(pool: PgPool) {
     let edit = type_front(&app, 1, " Where?");
     for _ in 0..3 {
         assert!(matches!(
-            space_docs::push(&pool, f.board, f.deck, &edit, f.by).await.unwrap(),
-            Saved::Kept { head: 1, .. }
+            crate::push_edit(&pool, f.board, f.deck, &edit, f.by).await.unwrap(),
+            Pushed::Kept { head: 1 }
         ));
     }
     assert_eq!(read(&pool, &f).await["cards"][1]["front"], "Nucleus? Where?");
@@ -121,8 +122,8 @@ async fn a_refused_edit_leaves_nothing(pool: PgPool) {
     let f = fixture(&pool).await;
     let (app, _) = app_copy(&pool, &f).await;
     let edit = type_front(&app, 0, &"x".repeat(models::study::MAX_FRONT));
-    assert!(matches!(space_docs::push(&pool, f.board, f.deck, &edit, f.by).await.unwrap(), Saved::Refused(_)));
-    assert!(matches!(space_docs::push(&pool, f.board, f.deck, b"junk", f.by).await.unwrap(), Saved::Refused(_)));
+    assert!(matches!(crate::push_edit(&pool, f.board, f.deck, &edit, f.by).await.unwrap(), Pushed::Refused(_)));
+    assert!(matches!(crate::push_edit(&pool, f.board, f.deck, b"junk", f.by).await.unwrap(), Pushed::Refused(_)));
     assert_eq!(read(&pool, &f).await, DECK.parse(cells()).unwrap());
     assert_eq!(row(&pool, f.deck).await.2, 0);
 }
@@ -135,7 +136,7 @@ async fn a_whole_write_from_an_old_version_keeps_edits_made_since(pool: PgPool) 
     // ...someone types in the app...
     let (app, _) = app_copy(&pool, &f).await;
     let edit = type_front(&app, 0, " Explain.");
-    space_docs::push(&pool, f.board, f.deck, &edit, f.by).await.unwrap();
+    crate::push_edit(&pool, f.board, f.deck, &edit, f.by).await.unwrap();
     // ...and the assistant writes back what it read, with a card added
     // (no id: it's given one) and a title change.
     let mut written = cells();
@@ -170,7 +171,7 @@ async fn catching_up_gives_the_same_document(pool: PgPool) {
     let (other, _) = app_copy(&pool, &f).await;
     for word in ["one", "two", "three"] {
         let edit = type_front(&other, 0, word);
-        space_docs::push(&pool, f.board, f.deck, &edit, f.by).await.unwrap();
+        crate::push_edit(&pool, f.board, f.deck, &edit, f.by).await.unwrap();
     }
     let missing = space_docs::state(&pool, f.board, f.deck, Some(head)).await.unwrap().unwrap();
     assert!(missing.snapshot.is_none());
@@ -189,7 +190,7 @@ async fn folding_loses_nothing(pool: PgPool) {
     let edits = usize::try_from(FOLD_AFTER).unwrap() + 5;
     for _ in 0..edits {
         let edit = type_front(&app, 0, "!");
-        space_docs::push(&pool, f.board, f.deck, &edit, f.by).await.unwrap();
+        crate::push_edit(&pool, f.board, f.deck, &edit, f.by).await.unwrap();
     }
     assert_eq!(space_docs::fold(&pool).await.unwrap(), 1);
     let left = sqlx::query_scalar!("SELECT count(*) FROM space_doc_edits WHERE doc_id = $1", f.deck)
@@ -205,7 +206,7 @@ async fn folding_loses_nothing(pool: PgPool) {
     assert_eq!(space_doc::read(&apply(space_doc::new_doc(), &state))["cards"][0]["front"], expected);
     // And it keeps taking edits after.
     let edit = type_front(&app, 1, "?");
-    assert!(matches!(space_docs::push(&pool, f.board, f.deck, &edit, f.by).await.unwrap(), Saved::Kept { .. }));
+    assert!(matches!(crate::push_edit(&pool, f.board, f.deck, &edit, f.by).await.unwrap(), Pushed::Kept { .. }));
 }
 
 #[sqlx::test]
@@ -214,10 +215,10 @@ async fn nothing_lands_in_a_trashed_space_or_on_another_board(pool: PgPool) {
     let (app, _) = app_copy(&pool, &f).await;
     let edit = type_front(&app, 0, "!");
     let elsewhere = boards::create(&pool, f.by, "Elsewhere").await.unwrap();
-    assert_eq!(space_docs::push(&pool, elsewhere, f.deck, &edit, f.by).await.unwrap(), Saved::Gone);
+    assert_eq!(crate::push_edit(&pool, elsewhere, f.deck, &edit, f.by).await.unwrap(), Pushed::Gone);
     assert!(space_docs::read(&pool, elsewhere, f.deck).await.unwrap().is_none());
     assert!(spaces::trash(&pool, f.board, f.space, f.by).await.unwrap());
-    assert_eq!(space_docs::push(&pool, f.board, f.deck, &edit, f.by).await.unwrap(), Saved::Gone);
+    assert_eq!(crate::push_edit(&pool, f.board, f.deck, &edit, f.by).await.unwrap(), Pushed::Gone);
     assert_eq!(space_docs::write(&pool, f.board, f.deck, None, cells(), f.by).await.unwrap(), Saved::Gone);
     assert!(!space_docs::read(&pool, f.board, f.deck).await.unwrap().unwrap().live);
 }
@@ -252,11 +253,12 @@ mod actions {
         forbidden(actions::space_docs::write(&viewer, board, deck, Some(&read.version), renamed.clone()).await);
         actions::space_docs::write(&owner, board, deck, Some(&read.version), renamed).await.unwrap();
 
-        let state_now = actions::space_docs::state(&viewer, board, deck, None).await.unwrap();
+        let state_now = crate::pull_doc(&viewer, board, deck, None).await.unwrap();
         let app = apply(space_doc::new_doc(), &state_now);
         let edit = type_front(&app, 0, "!");
-        forbidden(actions::space_docs::push(&viewer, board, deck, &edit).await);
-        assert_eq!(actions::space_docs::push(&owner, board, deck, &edit).await.unwrap(), 2);
+        let refused = crate::push_doc(&viewer, board, deck, &edit).await.unwrap();
+        assert!(matches!(refused, Pushed::Refused(_)), "{refused:?}");
+        assert_eq!(crate::push_doc(&owner, board, deck, &edit).await.unwrap(), Pushed::Kept { head: 2 });
     }
 
     #[sqlx::test]

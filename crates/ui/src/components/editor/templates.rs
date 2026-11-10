@@ -7,9 +7,9 @@ use chrono::{NaiveDateTime, Utc};
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::page::{TemplateFill, display_title};
+use models::page::{PageFile, TemplateFill, display_title};
 
-use crate::error_text;
+use crate::device_docs::DeviceDocs;
 
 /// A template to choose: a page marked as one.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +28,8 @@ pub struct TemplateChoice {
 #[derive(Clone, Copy, PartialEq)]
 pub struct TemplateSource {
     pub board: Uuid,
+    /// Where the templates are read: the board's documents on this device.
+    pub(crate) docs: DeviceDocs,
     pub choices: Memo<Vec<TemplateChoice>>,
     pub me: Memo<String>,
 }
@@ -47,7 +49,11 @@ impl TemplateSource {
 
     /// Template `id`'s text, its placeholders filled in for now and here.
     pub async fn text(self, id: Uuid) -> Result<String, String> {
-        let page = api::pages::get_page(self.board, id).await.map_err(|err| error_text(&err))?;
+        if !self.docs.fetch(self.board, id).await {
+            return Err("the template isn't on this device, and the server can't be reached".to_owned());
+        }
+        let value = self.docs.peek_value(self.board, id).ok_or("that template is gone")?;
+        let page: PageFile = serde_json::from_value(value).map_err(|err| err.to_string())?;
         let fill = TemplateFill::at(local_now().await, &self.me.peek());
         Ok(fill.fill(&page.body))
     }

@@ -1,0 +1,154 @@
+{
+  "edges": [
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0000-4000-8000-000000000001",
+      "id": "5eed0023-0000-4000-8000-000000000001",
+      "label": "Play",
+      "routing": "elbow",
+      "start_head": "none",
+      "to": "5eed0022-0000-4000-8000-000000000002"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0000-4000-8000-000000000002",
+      "id": "5eed0023-0000-4000-8000-000000000002",
+      "label": "",
+      "routing": "elbow",
+      "start_head": "none",
+      "to": "5eed0022-0000-4000-8000-000000000003"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0000-4000-8000-000000000003",
+      "id": "5eed0023-0000-4000-8000-000000000003",
+      "label": "",
+      "routing": "elbow",
+      "start_head": "none",
+      "to": "5eed0022-0000-4000-8000-000000000004"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0000-4000-8000-000000000004",
+      "id": "5eed0023-0000-4000-8000-000000000004",
+      "label": "yes",
+      "routing": "elbow",
+      "start_head": "none",
+      "to": "5eed0022-0000-4000-8000-000000000005"
+    },
+    {
+      "dashed": true,
+      "end_head": "arrow",
+      "from": "5eed0022-0000-4000-8000-000000000004",
+      "id": "5eed0023-0000-4000-8000-000000000005",
+      "label": "no, retry",
+      "routing": "elbow",
+      "start_head": "none",
+      "to": "5eed0022-0000-4000-8000-000000000002"
+    },
+    {
+      "dashed": true,
+      "end_head": "arrow",
+      "from": "5eed0022-0000-4000-8000-000000000002",
+      "id": "5eed0023-0000-4000-8000-000000000006",
+      "label": "",
+      "routing": "straight",
+      "start_head": "arrow",
+      "to": "5eed0022-0000-4000-8000-000000000006"
+    }
+  ],
+  "shapes": [
+    {
+      "bold": true,
+      "fill": "#dbe9fb",
+      "h": 60.0,
+      "id": "5eed0022-0000-4000-8000-000000000001",
+      "kind": "rounded",
+      "stroke": null,
+      "text": "Title screen",
+      "text_size": "medium",
+      "w": 140.0,
+      "x": 0.0,
+      "y": 40.0
+    },
+    {
+      "bold": false,
+      "fill": null,
+      "h": 60.0,
+      "id": "5eed0022-0000-4000-8000-000000000002",
+      "kind": "rect",
+      "stroke": null,
+      "text": "Level select",
+      "text_size": "medium",
+      "w": 140.0,
+      "x": 220.0,
+      "y": 40.0
+    },
+    {
+      "bold": false,
+      "fill": null,
+      "h": 60.0,
+      "id": "5eed0022-0000-4000-8000-000000000003",
+      "kind": "rect",
+      "stroke": null,
+      "text": "Level (two players)",
+      "text_size": "medium",
+      "w": 140.0,
+      "x": 440.0,
+      "y": 40.0
+    },
+    {
+      "bold": false,
+      "fill": null,
+      "h": 90.0,
+      "id": "5eed0022-0000-4000-8000-000000000004",
+      "kind": "diamond",
+      "stroke": null,
+      "text": "Solved?",
+      "text_size": "medium",
+      "w": 120.0,
+      "x": 450.0,
+      "y": 170.0
+    },
+    {
+      "bold": false,
+      "fill": "#d7f2df",
+      "h": 60.0,
+      "id": "5eed0022-0000-4000-8000-000000000005",
+      "kind": "rounded",
+      "stroke": null,
+      "text": "Next level",
+      "text_size": "medium",
+      "w": 140.0,
+      "x": 660.0,
+      "y": 185.0
+    },
+    {
+      "bold": false,
+      "fill": null,
+      "h": 100.0,
+      "id": "5eed0022-0000-4000-8000-000000000006",
+      "kind": "cylinder",
+      "stroke": null,
+      "text": "Save data",
+      "text_size": "medium",
+      "w": 90.0,
+      "x": 245.0,
+      "y": 170.0
+    },
+    {
+      "bold": false,
+      "fill": null,
+      "h": 110.0,
+      "id": "5eed0022-0000-4000-8000-000000000007",
+      "kind": "note",
+      "stroke": null,
+      "text": "Both players have to stand on their plates at once to open the door.",
+      "text_size": "medium",
+      "w": 160.0,
+      "x": 660.0,
+      "y": 20.0
+    }
+  ],
+  "title": "Scene flow"
+}

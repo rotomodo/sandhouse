@@ -22,13 +22,15 @@ use crate::{
         pictures::{PictureTarget, use_pictures},
         take_dropped_files, take_picked_files, use_mutation,
     },
+    device_docs::use_device_docs,
     error_text, keyed,
     pages::board::diagram::{DiagramCanvas, DiagramState, DiagramThumb, use_diagram_state},
 };
 use models::{
     diagram::DiagramDoc,
     post::POST_IMAGE_MAX_BYTES,
-    study::{Card, CardInput, MAX_BACK, MAX_FRONT},
+    space_doc::new_id,
+    study::{Card, CardFile, CardInput, DeckFile, MAX_BACK, MAX_FRONT},
 };
 
 /// One side of a card: its Markdown, then its drawing.
@@ -123,17 +125,18 @@ fn use_draft(text: &str, diagram: Option<DiagramDoc>) -> Draft {
 
 /// Adding a card to `deck` (`card` is `None`) or changing `card`: a popup
 /// as big as the card is when studying, with its front and back a tab
-/// each. `on_saved` hears the card as saved; for a new card the popup
-/// then empties for the next, unless it was "Save".
+/// each. `on_added` hears a new card's id; the popup then empties for the
+/// next, unless it was "Save".
 #[component]
 pub(super) fn CardDialog(
     deck: Uuid,
     card: Option<Card>,
-    on_saved: EventHandler<Card>,
+    on_added: EventHandler<String>,
     on_close: EventHandler<()>,
 ) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let docs = use_device_docs();
     // Where `/image` keeps its pictures, like the Picture button.
     use_pictures(PictureTarget::Deck { board, deck });
     let editing = card.clone();
@@ -179,29 +182,34 @@ pub(super) fn CardDialog(
             return;
         }
         let editing = editing_for_save.peek().clone();
-        let call = async move {
-            match &editing {
-                Some(old) => api::study::update_card(board, deck, old.id.clone(), card)
-                    .await
-                    .map(|saved| saved.into_card(old.id.clone(), old.progress)),
-                None => api::study::add_card(board, deck, card).await,
-            }
+        let id = editing.as_ref().map_or_else(new_id, |old| old.id.clone());
+        let file = CardFile {
+            id: id.clone(),
+            front: card.front,
+            back: card.back,
+            front_diagram: card.front_diagram,
+            back_diagram: card.back_diagram,
         };
-        saving.run_with(
-            call,
-            move |saved| {
-                on_saved.call(saved);
-                if another {
-                    front.reset("", None);
-                    back.reset("", None);
-                    face.set(Face::Front);
-                    front.focus();
-                } else {
-                    on_close.call(());
-                }
-            },
-            |err| Some(capitalized(&error_text(&err))),
-        );
+        let written =
+            docs.change::<DeckFile, _>(board, deck, |deck| match deck.cards.iter_mut().find(|there| there.id == id) {
+                Some(there) => *there = file,
+                None => deck.cards.push(file),
+            });
+        if let Err(err) = written {
+            return saving.fail(capitalized(&err));
+        }
+        saving.clear();
+        if editing.is_none() {
+            on_added.call(id);
+        }
+        if another {
+            front.reset("", None);
+            back.reset("", None);
+            face.set(Face::Front);
+            front.focus();
+        } else {
+            on_close.call(());
+        }
     };
 
     // A picture: uploaded, then put in the text where the cursor is.

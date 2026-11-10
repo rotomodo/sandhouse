@@ -13,7 +13,7 @@ or a type the browser sees.
 | Query cache | `.sqlx/` | What those checks use when no database is reachable. Committed. |
 | Server functions | `crates/api/src/` | What the UI calls. Validate input here, again. |
 | UI | `crates/ui/src/` | Pages and components. |
-| Dev data | `build/dev/seed.sql` | Dev only. Idempotent: fixed ids, `ON CONFLICT DO NOTHING`. |
+| Dev data | `build/dev/seed/` | Dev only. Rows in `seed.sql` and `after.sql`, documents as files in `files/` (`backend::seed`). Idempotent: fixed ids, `ON CONFLICT DO NOTHING`. |
 
 ## Checklist
 
@@ -61,14 +61,17 @@ or a type the browser sees.
    `.sqlx/`.
 6. **Update server functions and UI**: `crates/api/src/`, then
    `crates/ui/src/`.
-7. **Update the seed** if the table is one `build/dev/seed.sql` fills: new
-   `NOT NULL` columns without a default need a value there, and any example
-   data is worth adding. Its inserts skip rows that exist, so new columns
-   stay empty on an existing dev database; to fill one on seeded rows, add
-   an `UPDATE` that only touches rows still empty (see how the seed links
-   posts to their boards). To run it now:
-   `docker exec -i ant_dev_app sh -c 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1' < build/dev/seed.sql`
-   (piped in: the container's mounted copy can be stale until it restarts).
+7. **Update the seed** if the table is one `build/dev/seed/seed.sql` (or
+   `after.sql`, for rows that point into documents) fills: new `NOT NULL`
+   columns without a default need a value there, and any example data is
+   worth adding. Its inserts skip rows that exist, so new columns stay
+   empty on an existing dev database; to fill one on seeded rows, add an
+   `UPDATE` that only touches rows still empty (see how the seed links
+   posts to their boards). What's in spaces is documents, as files in
+   `seed/files/` (layout in `backend::seed`); a kind of document whose
+   file changes needs them to still read. The dev worker seeds on every
+   start; to run it now:
+   `docker exec ant_dev_worker /worker-target/debug/ant-worker seed`.
 8. **Test it.** New or changed queries get a database test in `tests/db/`
    (see [Testing](testing.md)); validation gets unit tests next to it.
 9. **Verify on the host:**
@@ -168,27 +171,29 @@ and spaces and what's in them, which find theirs with `pg_temp.space_of`).
 ### Data SQL can't move
 
 Space documents (`space_docs`) are Loro's format, which only Rust writes,
-so moving rows into them (study decks, cards and quizzes; diagrams and
-presentations; pages and LaTeX documents; work items' bodies) can't be an
-SQL migration.
+so moving rows into them (as spaces' content was: study, diagrams and
+slides, pages and LaTeX, work items' bodies) can't be an SQL migration.
 It's a data migration, in `backend::migrate`
 (`crates/backend/src/migrate/`):
 
 1. An SQL migration makes room for it (tables, columns) and leaves the old
-   tables in place, unread; a later one drops them, once the move has run
-   everywhere.
+   tables in place, unread; a later one, in a release of its own, drops
+   them, refusing to run while anything is unmoved (as
+   `20261211000001_drop_old_document_tables.sql` does), and the move's
+   code goes with them.
 2. The move goes in `migrate::ALL`, under that SQL migration's version,
-   with a module of its own (`migrate/study.rs`, `migrate/drawings.rs`,
-   `migrate/pages.rs`, `migrate/work_items.rs`). It reads the old tables,
+   with a module of its own, which `needed` and `apply` call by version
+   (git history has the last ones, e.g. `migrate/pages.rs` before
+   20261211000001). It reads the old tables,
    skips what it has moved already (so running it again is safe), and
    checks what it wrote before it returns.
 3. `ant-worker migrate` applies the SQL migrations, then each move with
    something left to move (`needed`: never, on a new database), each in
    one transaction (under an advisory lock, so two at once take turns),
    and logs it in `data_migrations`. In dev the worker does the
-   same when it starts (`DATA_MIGRATIONS=auto`), after the app's
-   entrypoint has run the seed, so the seed can keep filling the old
-   tables and the move carries them over. To run one now:
+   same when it starts (`DATA_MIGRATIONS=auto`), then seeds
+   (`DEV_SEED`). The seed writes documents itself, from files, so it
+   never fills the old tables. To run one now:
    `docker exec ant_dev_worker cargo run --locked -p ant-worker -- migrate`.
 4. Until a move has run, what it moves isn't in the app: the app logs an
    error at startup (`migrate::warn_pending`), and board history neither
@@ -198,7 +203,7 @@ It's a data migration, in `backend::migrate`
    ([CI and deploying](ci-and-deploy.md#a-release-with-a-data-migration)).
 5. If the old tables were in board history's scope, convert their rows in
    `history::restore::upgrade` too, with the same code as the move, so
-   older snapshots restore as documents.
+   older snapshots restore as documents, until the old tables go.
 
 ### Lists of plain values
 

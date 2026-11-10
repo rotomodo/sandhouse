@@ -1,0 +1,62 @@
+{
+  "title": "Group presentation: coral bleaching",
+  "theme": "ocean",
+  "slides": [
+    {
+      "id": "5eed0026-0011-4000-8000-000000000001",
+      "layout": "title",
+      "title": "Why reefs turn white",
+      "body": "Coral bleaching: causes and recovery\n\nMARB 210 · Group 4",
+      "aside": "",
+      "notes": "Introduce everyone. We have ten minutes, including questions."
+    },
+    {
+      "id": "5eed0026-0011-4000-8000-000000000002",
+      "layout": "content",
+      "title": "What bleaching is",
+      "body": "- Corals and their algae, the **zooxanthellae**, live as partners\n- Under stress, the coral **expels** the algae\n- Without them the white skeleton shows through, and the coral starts to starve",
+      "aside": "",
+      "notes": "Point at the photo on the next slide."
+    },
+    {
+      "id": "5eed0026-0011-4000-8000-000000000003",
+      "layout": "columns",
+      "title": "Healthy vs bleached",
+      "body": "**Healthy**\n\n- Brown, green or gold\n- Algae make up to 90% of its food\n- Grows 1 to 3 cm a year",
+      "aside": "**Bleached**\n\n- White skeleton showing\n- Living on its reserves\n- Can recover, if the stress ends soon",
+      "notes": "Stress that bleached is not dead."
+    },
+    {
+      "id": "5eed0026-0011-4000-8000-000000000004",
+      "layout": "section",
+      "title": "What drives it",
+      "body": "Heat, light and what washes off the land",
+      "aside": "",
+      "notes": ""
+    },
+    {
+      "id": "5eed0026-0011-4000-8000-000000000005",
+      "layout": "content",
+      "title": "The causes",
+      "body": "1. **Marine heatwaves**: 1°C over the summer high for a few weeks is enough\n2. **Strong sunlight** in calm, clear water\n3. **Runoff**: sediment and fertiliser from farms\n4. **Acidification**: less carbonate to build skeletons",
+      "aside": "",
+      "notes": "Heat is by far the biggest one; the rest make it worse."
+    },
+    {
+      "id": "5eed0026-0011-4000-8000-000000000006",
+      "layout": "content",
+      "title": "What helps reefs recover",
+      "body": "- Cutting runoff, so the water is clear and clean\n- Protecting **parrotfish** and **urchins**, which keep seaweed down\n- Growing heat-tolerant corals in nurseries and replanting them\n- Above all: cooler water, which means cutting emissions",
+      "aside": "",
+      "notes": "Sam: check this slide, as you said in #exam-2."
+    },
+    {
+      "id": "5eed0026-0011-4000-8000-000000000007",
+      "layout": "content",
+      "title": "Questions?",
+      "body": "Our sources and notes are on the board: **Lecture notes** and the **Reef field guide**.",
+      "aside": "",
+      "notes": "Thank everyone."
+    }
+  ]
+}

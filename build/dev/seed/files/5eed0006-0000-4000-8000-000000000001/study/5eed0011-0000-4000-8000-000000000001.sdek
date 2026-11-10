@@ -1,0 +1,46 @@
+{
+  "title": "Godot 4 basics",
+  "description": "The engine ideas we keep looking up: nodes, scenes and signals.",
+  "cards": [
+    {
+      "id": "tf4dryls",
+      "front": "Node",
+      "back": "The building block: everything in a scene is a tree of nodes."
+    },
+    {
+      "id": "426bljr7",
+      "front": "Scene",
+      "back": "A saved tree of nodes, reusable as a single node elsewhere."
+    },
+    {
+      "id": "inhgv2dj",
+      "front": "Signal",
+      "back": "A message a node sends when something happens, for other nodes to connect to."
+    },
+    {
+      "id": "m3qcwt4z",
+      "front": "_ready()",
+      "back": "Called once a node and all its children have entered the scene tree."
+    },
+    {
+      "id": "qedjm2fm",
+      "front": "_process(delta)",
+      "back": "Called every frame; delta is the seconds since the last one."
+    },
+    {
+      "id": "he6dkpte",
+      "front": "Autoload",
+      "back": "A scene or script loaded at start and reachable from anywhere: a singleton."
+    },
+    {
+      "id": "q4nmqpmi",
+      "front": "SubViewport",
+      "back": "Renders its own world, which is how each player gets their own screen."
+    },
+    {
+      "id": "b744btnt",
+      "front": "@export",
+      "back": "Shows a script variable in the inspector, to tweak per instance."
+    }
+  ]
+}

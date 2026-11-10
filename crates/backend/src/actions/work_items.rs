@@ -89,7 +89,7 @@ pub async fn restore(actor: &Actor<'_>, board: Uuid, number: i32) -> ActionResul
 }
 
 /// Changes one field of an item (`WorkItemChange`), and returns it as it
-/// is now. Its description is edited together instead (`api::docs`).
+/// is now. Its description is its body document's (`actions::sync`).
 pub async fn change(actor: &Actor<'_>, board: Uuid, number: i32, change: WorkItemChange) -> ActionResult<WorkItem> {
     actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
     let change = change.trimmed();
@@ -266,13 +266,6 @@ pub async fn delete_subitem(actor: &Actor<'_>, board: Uuid, number: i32, id: Uui
 
 // --- Checklists ---------------------------------------------------------------
 
-fn checklist_gone(actor: &Actor<'_>, number: i32) -> ActionError {
-    ActionError::NotFound(actor.say(
-        "no such checklist, or its work item is in the trash",
-        format!("no such checklist on #{number}, or it's in the trash"),
-    ))
-}
-
 /// Trims and checks a checklist's title.
 fn checklist_title(title: &str) -> ActionResult<String> {
     let title = title.trim().to_owned();
@@ -294,27 +287,6 @@ pub async fn add_checklist(actor: &Actor<'_>, board: Uuid, number: i32, title: S
             Checklist::MAX_PER_ITEM
         ))
     })
-}
-
-/// Renames one of item `number`'s checklists.
-pub async fn rename_checklist(
-    actor: &Actor<'_>,
-    board: Uuid,
-    number: i32,
-    id: Uuid,
-    title: String,
-) -> ActionResult<()> {
-    actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
-    let title = checklist_title(&title)?;
-    let renamed = db::subitems::rename_checklist(&actor.state.db, board, number, id, &title, actor.user).await?;
-    outcome(renamed, checklist_gone(actor, number), || checklist_gone(actor, number))
-}
-
-/// Deletes one of item `number`'s checklists, with its sub-items.
-pub async fn delete_checklist(actor: &Actor<'_>, board: Uuid, number: i32, id: Uuid) -> ActionResult<()> {
-    actor.within(board, Holder::WorkItem(number), Need::Write(Permission::Edit)).await?;
-    let deleted = db::subitems::delete_checklist(&actor.state.db, board, number, id, actor.user).await?;
-    outcome(deleted, checklist_gone(actor, number), || checklist_gone(actor, number))
 }
 
 // --- Comments -----------------------------------------------------------------

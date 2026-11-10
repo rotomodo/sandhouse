@@ -1,0 +1,43 @@
+{
+  "title": "Draw the title screen",
+  "description": "Pixel art, **four colours**. See the Art direction page.",
+  "checklists": [
+    {
+      "id": "5eed0031-0000-4000-8000-000000000001",
+      "title": "Art",
+      "items": [
+        {
+          "id": "5eed0032-0000-4000-8000-000000000001",
+          "title": "Sketch three layouts",
+          "done": true
+        },
+        {
+          "id": "5eed0032-0000-4000-8000-000000000002",
+          "title": "Pick the palette",
+          "done": true
+        },
+        {
+          "id": "5eed0032-0000-4000-8000-000000000003",
+          "title": "Pixel the logo",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": "5eed0031-0000-4000-8000-000000000002",
+      "title": "Before it ships",
+      "items": [
+        {
+          "id": "5eed0032-0000-4000-8000-000000000004",
+          "title": "Check it at 720p",
+          "done": false
+        },
+        {
+          "id": "5eed0032-0000-4000-8000-000000000005",
+          "title": "Get a second opinion",
+          "done": false
+        }
+      ]
+    }
+  ]
+}

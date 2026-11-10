@@ -1,0 +1,5 @@
+---
+title: "Data sources"
+---
+- GTFS-realtime vehicle positions, every 30 s
+- Static GTFS for stop sequences

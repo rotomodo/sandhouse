@@ -1,7 +1,10 @@
 //! A board's work items, on its todo boards: list, add, change, move and
 //! reorder (collaborators and up), trash, put back and delete for good
 //! (editors and up); on your own private todo board, all of it. Assignees
-//! must be on the board too. Their checklists, sub-items and comments, and
+//! must be on the board too. An item's title, description and checklists
+//! are its body document's (`WORK_ITEM`), changed on the device and pushed
+//! with the board's other changes (`api::sync`); moving a sub-item to
+//! another item or making it an item of its own are here. Comments, and
 //! the todo boards' cycles and labels, need what changing an item does
 //! (but a comment is its author's to change, and theirs or an editor's to
 //! delete).
@@ -10,8 +13,8 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use models::work_item::{
-    Checklist, Comment, Cycle, CycleInput, Label, LabelInput, SubItem, SubItemChange, TrashedWorkItem, WorkItem,
-    WorkItemChange, WorkItemInput, WorkItemState,
+    Comment, Cycle, CycleInput, Label, LabelInput, TrashedWorkItem, WorkItem, WorkItemChange, WorkItemInput,
+    WorkItemState,
 };
 
 #[cfg(feature = "server")]
@@ -52,19 +55,11 @@ pub async fn create_work_item(board: Uuid, space: Uuid, input: WorkItemInput) ->
 }
 
 /// Changes one field of an item, leaving the rest (and others' changes to
-/// them) as they are, and returns it as it is now. Its description is
-/// edited together instead (`api::docs`, `DocOf::WorkItem`).
+/// them) as they are, and returns it as it is now. Its title, description
+/// and checklists are its body document's (`api::sync`).
 #[post("/api/boards/{board}/items/{number}/change", user: BoardUser, state: Extension<AppState>)]
 pub async fn change_work_item(board: Uuid, number: i32, change: WorkItemChange) -> Result<WorkItem, HttpError> {
     Ok(actions::work_items::change(&Actor::app(&state, &user), board, number, change).await?)
-}
-
-/// Saves the whole item as changed, and returns it as saved: for apps
-/// released before `change_work_item` and the description edited
-/// together. Its description, if changed, merges into the shared one.
-#[post("/api/boards/{board}/items/{number}", user: BoardUser, state: Extension<AppState>)]
-pub async fn update_work_item(board: Uuid, number: i32, input: WorkItemInput) -> Result<WorkItem, HttpError> {
-    Ok(actions::work_items::update(&Actor::app(&state, &user), board, number, input).await?)
 }
 
 /// Moves an item to the top of another state's, without touching the rest
@@ -105,81 +100,6 @@ pub async fn delete_work_item(board: Uuid, number: i32) -> Result<(), HttpError>
     db::work_items::delete(&state.db, board, number).await.found_or("no such work item in the trash")
 }
 
-/// Item `number`'s sub-items, in order, in the trash or not.
-#[get("/api/boards/{board}/items/{number}/subitems", user: BoardUser, state: Extension<AppState>)]
-pub async fn list_subitems(board: Uuid, number: i32) -> Result<Vec<SubItem>, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::WorkItem(number), None).await?;
-    db::subitems::list(&state.db, board, number).await.or_internal()
-}
-
-/// Adds a sub-item to the end of item `number`'s last checklist (made if
-/// it has none), and returns it. Apps from before checklists use it.
-#[post("/api/boards/{board}/items/{number}/subitems", user: BoardUser, state: Extension<AppState>)]
-pub async fn add_subitem(board: Uuid, number: i32, title: String) -> Result<SubItem, HttpError> {
-    Ok(actions::work_items::add_subitem(&Actor::app(&state, &user), board, number, None, title).await?)
-}
-
-/// Item `number`'s checklists, in order, each with its sub-items.
-#[get("/api/boards/{board}/items/{number}/checklists", user: BoardUser, state: Extension<AppState>)]
-pub async fn list_checklists(board: Uuid, number: i32) -> Result<Vec<Checklist>, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::WorkItem(number), None).await?;
-    db::subitems::checklists(&state.db, board, number).await.or_internal()
-}
-
-/// Adds an empty checklist to the end of item `number`'s, and returns it.
-#[post("/api/boards/{board}/items/{number}/checklists", user: BoardUser, state: Extension<AppState>)]
-pub async fn add_checklist(board: Uuid, number: i32, title: String) -> Result<Checklist, HttpError> {
-    Ok(actions::work_items::add_checklist(&Actor::app(&state, &user), board, number, title).await?)
-}
-
-#[post("/api/boards/{board}/items/{number}/checklists/{id}", user: BoardUser, state: Extension<AppState>)]
-pub async fn rename_checklist(board: Uuid, number: i32, id: Uuid, title: String) -> Result<(), HttpError> {
-    Ok(actions::work_items::rename_checklist(&Actor::app(&state, &user), board, number, id, title).await?)
-}
-
-/// Deletes a checklist and its sub-items.
-#[post("/api/boards/{board}/items/{number}/checklists/{id}/delete", user: BoardUser, state: Extension<AppState>)]
-pub async fn delete_checklist(board: Uuid, number: i32, id: Uuid) -> Result<(), HttpError> {
-    Ok(actions::work_items::delete_checklist(&Actor::app(&state, &user), board, number, id).await?)
-}
-
-/// Adds a sub-item to the end of checklist `checklist`, and returns it.
-#[post("/api/boards/{board}/items/{number}/checklists/{checklist}/items", user: BoardUser, state: Extension<AppState>)]
-pub async fn add_checklist_item(
-    board: Uuid,
-    number: i32,
-    checklist: Uuid,
-    title: String,
-) -> Result<SubItem, HttpError> {
-    Ok(actions::work_items::add_subitem(&Actor::app(&state, &user), board, number, Some(checklist), title).await?)
-}
-
-/// Puts a sub-item into checklist `checklist` on the same item, just
-/// before `before` there, or last.
-#[post("/api/boards/{board}/items/{number}/subitems/{id}/place-in", user: BoardUser, state: Extension<AppState>)]
-pub async fn place_checklist_item(
-    board: Uuid,
-    number: i32,
-    id: Uuid,
-    checklist: Uuid,
-    before: Option<Uuid>,
-) -> Result<(), HttpError> {
-    Ok(actions::work_items::place_subitem(&Actor::app(&state, &user), board, number, id, Some(checklist), before)
-        .await?)
-}
-
-/// Renames a sub-item or ticks it.
-#[post("/api/boards/{board}/items/{number}/subitems/{id}", user: BoardUser, state: Extension<AppState>)]
-pub async fn change_subitem(board: Uuid, number: i32, id: Uuid, change: SubItemChange) -> Result<(), HttpError> {
-    Ok(actions::work_items::change_subitem(&Actor::app(&state, &user), board, number, id, change).await?)
-}
-
-/// Puts a sub-item just before `before` among its item's, or last.
-#[post("/api/boards/{board}/items/{number}/subitems/{id}/place", user: BoardUser, state: Extension<AppState>)]
-pub async fn place_subitem(board: Uuid, number: i32, id: Uuid, before: Option<Uuid>) -> Result<(), HttpError> {
-    Ok(actions::work_items::place_subitem(&Actor::app(&state, &user), board, number, id, None, before).await?)
-}
-
 /// Moves a sub-item to the end of work item `to`'s, on the same board.
 #[post("/api/boards/{board}/items/{number}/subitems/{id}/move", user: BoardUser, state: Extension<AppState>)]
 pub async fn move_subitem(board: Uuid, number: i32, id: Uuid, to: i32) -> Result<(), HttpError> {
@@ -190,11 +110,6 @@ pub async fn move_subitem(board: Uuid, number: i32, id: Uuid, to: i32) -> Result
 #[post("/api/boards/{board}/items/{number}/subitems/{id}/promote", user: BoardUser, state: Extension<AppState>)]
 pub async fn promote_subitem(board: Uuid, number: i32, id: Uuid) -> Result<WorkItem, HttpError> {
     Ok(actions::work_items::promote_subitem(&Actor::app(&state, &user), board, number, id).await?)
-}
-
-#[post("/api/boards/{board}/items/{number}/subitems/{id}/delete", user: BoardUser, state: Extension<AppState>)]
-pub async fn delete_subitem(board: Uuid, number: i32, id: Uuid) -> Result<(), HttpError> {
-    Ok(actions::work_items::delete_subitem(&Actor::app(&state, &user), board, number, id).await?)
 }
 
 /// Item `number`'s comments, oldest first.

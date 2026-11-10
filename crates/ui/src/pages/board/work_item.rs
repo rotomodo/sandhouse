@@ -8,15 +8,18 @@
 //! underneath. Linear's keys open the menus: `S` state, `P` priority, `A`
 //! assignee, `L` labels; `M` goes to the comment box.
 //!
-//! Each field saves on its own as it's changed (`change_work_item`), so it
-//! never touches the others, and a failed save puts just that one back and
-//! says why. The description is edited together, as pages are
-//! (`SharedText`): typing goes out a moment after each pause and merges
-//! with anyone else's. Others' changes come in as they're made (the
-//! gateway's `Topic::WorkItem`, or every few seconds without it). "Move to trash" sends it to the
-//! board's trash; opened from there, it says so, with Restore and Delete
-//! for good, and can't be changed until it's put back. Viewers read it
-//! only; the trash is for editors and up.
+//! What people write (its title, description and checklists) is the item's
+//! body, a document on the device (`WORK_ITEM`, `device_docs`): written
+//! there, offline too, and sent with the board's next push. The
+//! description is edited together, as pages are (`SharedText`). The rest
+//! is its row's: each field saves on its own as it's changed
+//! (`change_work_item`), so it never touches the others, and a failed save
+//! puts just that one back and says why. Others' changes come in as
+//! they're made (the board's pulls for the body; the gateway's
+//! `Topic::WorkItem`, or every few seconds without it, for the row).
+//! "Move to trash" sends it to the board's trash; opened from there, it
+//! says so, with Restore and Delete for good, and can't be changed until
+//! it's put back. Viewers read it only; the trash is for editors and up.
 
 use chrono::NaiveDate;
 use dioxus::prelude::*;
@@ -26,7 +29,7 @@ use super::{
     PaneHeader,
     item_comments::{Comments, use_comments},
     pages_space::when_edited,
-    shared_text::{CHECK_MS, Hooks, SharedText, SyncState, use_shared_text},
+    shared_text::{Hooks, SharedText, use_shared_text},
     space::{SpaceIcon, space_route},
     subitems::{SubItems, use_subitems},
     use_board,
@@ -44,6 +47,7 @@ use crate::{
         pictures::{PictureTarget, use_pictures},
         use_mutation, use_shortcuts,
     },
+    device_docs::use_doc,
     error_text,
     gateway::use_topic,
     keyed,
@@ -54,8 +58,12 @@ use models::{
     gateway::Topic,
     item::{ItemKind, ItemRef},
     user::PublicUser,
-    work_item::{Label, WorkItem, WorkItemChange, WorkItemInput},
+    work_item::{Label, WORK_ITEM, WorkItem, WorkItemBody, WorkItemChange, WorkItemInput},
 };
+
+/// How often the row's fields, comments and cycles are fetched while the
+/// gateway isn't telling.
+const CHECK_MS: u32 = 4_000;
 
 /// A clock face: when it was added and changed.
 const CLOCK: &[&str] = &["M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z", "M10 6.5V10l2.5 1.5"];
@@ -157,8 +165,8 @@ struct Editor {
 }
 
 impl Editor {
-    /// Changes one field, shown at once, and saves just that one, so it
-    /// never touches the others or the description (or anyone else's
+    /// Changes one of the row's fields, shown at once, and saves just that
+    /// one, so it never touches the others or the body (or anyone else's
     /// changes to them). A failed save puts that field back. `assignee` is
     /// who a `WorkItemChange::Assignee` names, to show.
     fn change(self, change: WorkItemChange, assignee: Option<PublicUser>) {
@@ -201,6 +209,12 @@ impl Editor {
                 }
             }
         });
+    }
+
+    /// Says why something couldn't be saved.
+    fn fail(self, err: String) {
+        let mut status = self.status;
+        status.set(SaveStatus::Failed(err));
     }
 
     /// The item as fetched (someone else's changes, or our own coming
@@ -247,20 +261,11 @@ fn ItemView(item: WorkItem, stale: bool) -> Element {
         saving: use_signal(|| 0),
         status: use_signal(|| SaveStatus::Idle),
     };
-    // The description, edited together.
-    let saved = use_callback(move |at| {
-        let mut item = editor.item;
-        item.write().updated_at = at;
-    });
-    let text = use_shared_text(
-        board,
-        Some(DocOf::WorkItem(number)),
-        &item.description,
-        Hooks { saved: Some(saved), ..Hooks::default() },
-    );
-    use_effect(move || text.start());
-    use_drop(move || text.leave());
-    let subitems = use_subitems(board, number);
+    // Its body, on this device: the title, the description (edited
+    // together) and the checklists.
+    let body = use_doc::<WorkItemBody>(board, item.id, &WORK_ITEM).and_then(Result::ok).map(|(_, body)| body);
+    let text = use_shared_text(board, Some(DocOf::WorkItem(item.id)), &item.description, Hooks::default());
+    let subitems = use_subitems(board, number, item.id);
     let comments = use_comments(board, number);
     // The todo board's cycles and labels, for their menus.
     let space = item.space_id;
@@ -304,21 +309,16 @@ fn ItemView(item: WorkItem, stale: bool) -> Element {
         }
         loop {
             news.changed(CHECK_MS).await;
-            text.pull().await;
             editor.fetch().await;
-            subitems.fetch().await;
             comments.fetch().await;
             fetch_cycles().await;
         }
     });
     // What's shown is what's kept, so coming back shows the latest: the
-    // fields as changed here or fetched, and the description as shown.
+    // fields as changed here or fetched (the body's on the device).
     let cache = use_cache();
     use_effect(move || {
-        let mut kept = editor.item.read().clone();
-        if *text.ready.read() {
-            kept.description = text.shown.read().clone();
-        }
+        let kept = editor.item.read().clone();
         cache.put(CacheKey::WorkItem(board, number), Some(kept));
     });
 
@@ -335,19 +335,19 @@ fn ItemView(item: WorkItem, stale: bool) -> Element {
         action.run_with(
             api::work_items::trash_work_item(board, number),
             move |()| {
-                navigator().push(Route::SpacePage { id: board, space, layout: String::new() });
+                navigator().push(Route::SpacePage { id: board, space, folder: None, layout: String::new() });
             },
             failed,
         );
     };
 
     let current = editor.item.read().clone();
-    let saving = status() == SaveStatus::Saving || *text.state.read() == SyncState::Saving;
-    let note = match (status(), text.state.read().clone()) {
-        _ if saving => "Saving…",
-        (_, SyncState::Offline) => "Not connected: saved on this device",
-        (_, SyncState::Updated) => "Updated with others' changes",
-        (SaveStatus::Saved, _) | (_, SyncState::Saved) => "Saved",
+    let docs = ctx.docs;
+    let body_status = docs.status(board, current.id);
+    let note = match (status(), body_status) {
+        (SaveStatus::Saving, _) | (_, crate::device_docs::SaveStatus::Saving) => "Saving…",
+        (_, crate::device_docs::SaveStatus::NotSent) => "Not sent yet",
+        (SaveStatus::Saved, _) => "Saved",
         _ => "",
     };
     let actions = match current.trashed_at {
@@ -366,11 +366,12 @@ fn ItemView(item: WorkItem, stale: bool) -> Element {
         },
         Some(_) => rsx! {},
     };
-    let title = if current.title.is_empty() { format!("#{number}") } else { format!("#{number} {}", current.title) };
-    let error = match (status(), text.state.read().clone()) {
-        (SaveStatus::Failed(err), _) | (_, SyncState::Failed(err)) => Some(err),
-        (_, SyncState::Opening(Some(err))) => Some(format!("{err}. Trying again…")),
-        _ => None,
+    // The title as the body has it, once it's here.
+    let item_title = body.as_ref().map_or(current.title.clone(), |body| body.title.clone());
+    let title = if item_title.is_empty() { format!("#{number}") } else { format!("#{number} {item_title}") };
+    let error = match status() {
+        SaveStatus::Failed(err) => Some(err),
+        _ => text.error.read().clone(),
     };
 
     rsx! {
@@ -417,7 +418,7 @@ fn ItemView(item: WorkItem, stale: bool) -> Element {
                         }
                     }
                 }
-                TitleField { editor, saved_title: current.title.clone() }
+                TitleField { editor, saved_title: item_title.clone() }
                 Description { editor, text, editable: editor.can_edit && current.trashed_at.is_none() }
                 SubItems { state: subitems, space, editable: editor.can_edit && current.trashed_at.is_none() }
                 Comments { state: comments, space, editable: editor.can_edit && current.trashed_at.is_none() }
@@ -451,16 +452,24 @@ fn TitleField(editor: Editor, saved_title: String) -> Element {
         grow("wi-title");
     }));
 
+    let docs = use_board().docs;
+    let saved = saved_title.clone();
     let mut commit = move || {
         let title = draft.read().trim().to_owned();
         if title.is_empty() {
             // Not an error worth showing: just keep what it was.
-            draft.set(editor.item.peek().title.clone());
+            draft.set(saved.clone());
             grow("wi-title");
             return;
         }
         draft.set(title.clone());
-        editor.change(WorkItemChange::Title(title), None);
+        if title == saved || !editor.can_edit || editor.item.peek().trashed_at.is_some() {
+            return;
+        }
+        let (board, id) = (editor.board, editor.item.peek().id);
+        if let Err(err) = docs.change::<WorkItemBody, _>(board, id, |body| body.title = title) {
+            editor.fail(err);
+        }
     };
 
     rsx! {
@@ -490,7 +499,7 @@ fn TitleField(editor: Editor, saved_title: String) -> Element {
                         document::eval("document.getElementById('wi-title')?.blur()");
                     }
                     Key::Escape => {
-                        draft.set(editor.item.peek().title.clone());
+                        draft.set(saved_title.clone());
                         grow("wi-title");
                         document::eval("document.getElementById('wi-title')?.blur()");
                     }
@@ -503,7 +512,7 @@ fn TitleField(editor: Editor, saved_title: String) -> Element {
 
 /// The description: rendered Markdown that becomes its text where you
 /// click it. Edited together, as pages are (`SharedText`): typing goes out
-/// a moment after each pause, and others' edits come in as they're made.
+/// with the board's next push, and others' edits come in as they're made.
 #[component]
 fn Description(editor: Editor, text: SharedText, editable: bool) -> Element {
     // Its links to other things, as its readers see them, made with `/link`.
@@ -526,7 +535,6 @@ fn Description(editor: Editor, text: SharedText, editable: bool) -> Element {
                 editable: editable && ready,
                 empty: "No description.",
                 on_change: move |typed: String| text.typed(typed),
-                on_leave: move |_| text.push(),
                 on_shown: move |shown: String| text.took(shown),
             }
         }

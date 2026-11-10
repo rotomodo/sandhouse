@@ -173,7 +173,7 @@ async fn a_latex_text_file_cant_go_where_an_upload_is(pool: PgPool) {
     let (board, maya, cole, _) = people(&pool).await;
     let space = space_of(&pool, board, SpaceKind::Latex).await;
     let owner = Actor::app(&state, &signed_in(maya));
-    let doc = actions::latex::create(&owner, board, space, "Paper").await.unwrap().id;
+    let doc = crate::latex_doc(&owner, board, space, "Paper").await.unwrap().id;
     // Not UTF-8, so an upload, though .txt is a text file's extension.
     actions::latex::write_file(&owner, board, doc, "data.txt", vec![0xff, 0xfe]).await.unwrap();
     actions::latex::write_file(&owner, board, doc, "figures/plot.png", vec![1, 2, 3]).await.unwrap();
@@ -209,7 +209,7 @@ async fn a_latex_documents_copy_has_its_own_uploads(pool: PgPool) {
     let (board, maya, _, _) = people(&pool).await;
     let space = space_of(&pool, board, SpaceKind::Latex).await;
     let owner = Actor::app(&state, &signed_in(maya));
-    let doc = actions::latex::create(&owner, board, space, "Paper").await.unwrap().id;
+    let doc = crate::latex_doc(&owner, board, space, "Paper").await.unwrap().id;
     actions::latex::write_file(&owner, board, doc, "figures/plot.png", vec![1, 2, 3]).await.unwrap();
     let copy = actions::space_docs::duplicate(&owner, board, doc).await.unwrap();
     let (theirs, ours) =
@@ -222,16 +222,16 @@ async fn a_latex_documents_copy_has_its_own_uploads(pool: PgPool) {
     assert_eq!(db::latex::uploads(&pool, copy).await.unwrap().len(), 1);
 }
 
-/// An editor of a work item's description, opened on its document as the
-/// server has it (what `api::docs` sends for `DocOf::WorkItem`).
+/// An editor of a work item's description, opened on its document as an
+/// app pulls it.
 async fn description_editor(actor: &Actor<'_>, board: Uuid, item: Uuid) -> (PageDoc, i64) {
-    let state = actions::space_docs::state(actor, board, item, None).await.unwrap();
+    let state = crate::pull_doc(actor, board, item, None).await.unwrap();
     (PageDoc::from_state_at(&space_doc::whole(&state).unwrap(), TextAt::Field("description")).unwrap(), state.head)
 }
 
 /// Takes in what's come since `head`, and returns the head it's at.
 async fn catch_up(actor: &Actor<'_>, board: Uuid, item: Uuid, editor: &mut PageDoc, head: i64) -> i64 {
-    let state = actions::space_docs::state(actor, board, item, Some(head)).await.unwrap();
+    let state = crate::pull_doc(actor, board, item, Some(head)).await.unwrap();
     match &state.snapshot {
         None => state.edits.iter().for_each(|edit| editor.apply(&edit.0).unwrap()),
         Some(_) => editor.apply(&space_doc::whole(&state).unwrap()).unwrap(),
@@ -256,9 +256,10 @@ async fn a_work_items_description_is_edited_together_in_its_document(pool: PgPoo
     let (mut a, head_a) = description_editor(&owner, board, item.id).await;
     let (mut b, head_b) = description_editor(&collaborator, board, item.id).await;
     assert_eq!(a.text(), "One\nTwo");
-    actions::space_docs::push(&owner, board, item.id, &a.edit_to("One, by A\nTwo").unwrap()).await.unwrap();
-    actions::space_docs::push(&collaborator, board, item.id, &b.edit_to("One\nTwo, by B").unwrap()).await.unwrap();
-    forbidden(actions::space_docs::push(&viewer, board, item.id, &b.edit_to("Mine").unwrap()).await);
+    crate::push_doc(&owner, board, item.id, &a.edit_to("One, by A\nTwo").unwrap()).await.unwrap();
+    crate::push_doc(&collaborator, board, item.id, &b.edit_to("One\nTwo, by B").unwrap()).await.unwrap();
+    let refused = crate::push_doc(&viewer, board, item.id, &b.edit_to("Mine").unwrap()).await.unwrap();
+    assert!(matches!(refused, models::sync::Pushed::Refused(_)), "{refused:?}");
 
     // Both kept, and the row's copy follows.
     let merged = "One, by A\nTwo, by B";
@@ -274,7 +275,7 @@ async fn a_work_items_description_is_edited_together_in_its_document(pool: PgPoo
     let renamed = WorkItemChange::Title("Draw it".into());
     actions::work_items::change(&owner, board, item.number, renamed).await.unwrap();
     let head = description_editor(&owner, board, item.id).await.1;
-    actions::space_docs::push(&owner, board, item.id, &a.edit_to("Zero\nOne, by A\nTwo, by B").unwrap()).await.unwrap();
+    crate::push_doc(&owner, board, item.id, &a.edit_to("Zero\nOne, by A\nTwo, by B").unwrap()).await.unwrap();
     let mut late = description_editor(&owner, board, item.id).await.0;
     catch_up(&owner, board, item.id, &mut late, head).await;
     let found = db::work_items::find(&pool, board, item.number).await.unwrap().unwrap();

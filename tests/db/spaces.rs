@@ -2,19 +2,23 @@
 //! trash (with the shared `trash` tests), public wikis) and roles in `db::boards` (who joins as what, and
 //! who may change that).
 
-use models::{
-    board::{Role, RoleRef},
-    space::SpaceKind,
-    work_item::{WorkItemInput, WorkItemState},
-};
 use backend::db::{
     boards, inbox, pages, spaces,
     spaces::{Holder, Sight},
     users, work_items,
 };
+use models::{
+    board::{Role, RoleRef},
+    space::SpaceKind,
+    work_item::{WorkItemInput, WorkItemState},
+};
 use sqlx::{PgPool, types::Uuid};
 
-use crate::{ANYONE, trash::{Kind, new_space, trash_contract}, user};
+use crate::{
+    ANYONE,
+    trash::{Kind, new_space, trash_contract},
+    user,
+};
 
 struct Spaces;
 
@@ -138,7 +142,7 @@ async fn a_trashed_space_takes_what_is_in_it_along(pool: PgPool) {
 
     // Its pages and items leave the side panel and the trash's own lists,
     // and can't be changed or added to.
-    assert!(pages::list(&pool, board, ANYONE).await.unwrap().is_empty());
+    assert!(crate::page_list(&pool, board, ANYONE).await.unwrap().is_empty());
     assert!(pages::trashed(&pool, board, ANYONE).await.unwrap().is_empty());
     assert!(work_items::trashed(&pool, board, ANYONE).await.unwrap().is_empty());
     assert!(pages::create(&pool, board, notes.id, None, maya.id, "Late", "").await.unwrap().is_none());
@@ -149,8 +153,14 @@ async fn a_trashed_space_takes_what_is_in_it_along(pool: PgPool) {
 
     // Back with everything, the page trashed on its own still in the trash.
     assert!(spaces::restore(&pool, board, notes.id).await.unwrap());
-    assert_eq!(pages::list(&pool, board, ANYONE).await.unwrap().iter().map(|page| page.id).collect::<Vec<_>>(), [design]);
-    assert_eq!(pages::trashed(&pool, board, ANYONE).await.unwrap().iter().map(|page| page.id).collect::<Vec<_>>(), [old]);
+    assert_eq!(
+        crate::page_list(&pool, board, ANYONE).await.unwrap().iter().map(|page| page.id).collect::<Vec<_>>(),
+        [design]
+    );
+    assert_eq!(
+        pages::trashed(&pool, board, ANYONE).await.unwrap().iter().map(|page| page.id).collect::<Vec<_>>(),
+        [old]
+    );
 
     // Deleted for good, with its contents.
     assert!(spaces::delete(&pool, board, todo.id).await.unwrap());
@@ -196,7 +206,10 @@ async fn people_join_in_the_boards_default_role(pool: PgPool) {
     let sam = user(&pool, "sam").await;
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     assert_eq!(boards::role(&pool, board, maya.id).await.unwrap(), Some(Role::Owner));
-    assert_eq!(boards::find(&pool, Some(maya.id), board).await.unwrap().unwrap().access.map(|a| a.role), Some(Role::Owner));
+    assert_eq!(
+        boards::find(&pool, Some(maya.id), board).await.unwrap().unwrap().access.map(|a| a.role),
+        Some(Role::Owner)
+    );
 
     // Collaborator, unless the board says otherwise.
     assert!(boards::request(&pool, board, priya.id).await.unwrap());
@@ -278,8 +291,8 @@ async fn a_private_space_is_its_creators_alone(pool: PgPool) {
     let titles = |list: Vec<models::space::Space>| list.into_iter().map(|space| space.title).collect::<Vec<_>>();
     assert_eq!(titles(spaces::list(&pool, board, jonah.id).await.unwrap()), ["Group todo", "My notes", "My todo"]);
     assert_eq!(titles(spaces::list(&pool, board, maya.id).await.unwrap()), ["Group todo"]);
-    assert_eq!(pages::list(&pool, board, jonah.id).await.unwrap().len(), 1);
-    assert!(pages::list(&pool, board, maya.id).await.unwrap().is_empty());
+    assert_eq!(crate::page_list(&pool, board, jonah.id).await.unwrap().len(), 1);
+    assert!(crate::page_list(&pool, board, maya.id).await.unwrap().is_empty());
     assert_eq!(pages::search(&pool, board, jonah.id, "krebs", 10).await.unwrap().len(), 1);
     assert!(pages::search(&pool, board, maya.id, "krebs", 10).await.unwrap().is_empty());
     assert!(work_items::search(&pool, board, maya.id, "mitosis", 10).await.unwrap().is_empty());

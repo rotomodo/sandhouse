@@ -33,18 +33,21 @@ pub enum Topic {
     /// A user's badge counts (inbox, unread messages); only ever your own.
     Inbox(Uuid),
     /// A LaTeX document's uploads and last compile (`api::latex`); its
-    /// title and text files are its space document's (`SpaceDoc`).
+    /// title and text files are its space document's (`BoardDocs`).
     Latex(Uuid),
-    /// A work item, by its id: its description's edits to pull
-    /// (`api::docs`), or its other fields changed.
+    /// A work item, by its id: its row's fields changed (its body is a
+    /// space document, `BoardDocs`).
     WorkItem(Uuid),
     /// Where people's pointers are on a diagram
     /// (`api::diagrams::diagram_cursors`), kept apart so pointers moving
     /// don't make editors fetch the drawing.
     DiagramCursors(Uuid),
-    /// A space document (`models::space_doc`): edits to pull
-    /// (`api::space_docs`).
+    /// A space document (`models::space_doc`) changed. The apps follow
+    /// `BoardDocs` instead; nothing listens for this one now.
     SpaceDoc(Uuid),
+    /// Any of a board's space documents, for apps keeping them all
+    /// (`models::sync`): one added, removed, edited or moved.
+    BoardDocs(Uuid),
 }
 
 /// What the client says.

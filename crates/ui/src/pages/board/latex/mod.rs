@@ -2,36 +2,40 @@
 //! compiled to PDF by the LaTeX service (`crates/latex`).
 //!
 //! - `/boards/<id>/s/<space>` (`LatexSpace`, here): the space's documents,
-//!   and its library of references (`refs.rs`), shared by all of them.
+//!   as on this device (`device_docs`), and its library of references
+//!   (`refs.rs`), shared by all of them.
 //! - `/boards/<id>/latex/<doc>` (`LatexDocPage`, `doc.rs`): one, with its
 //!   files on the left, the open file in the editor (CodeMirror, through
 //!   `bridge.js`) and the PDF on the right. Text files are edited by
-//!   everyone at once, as pages are (`page_sync::DocSync`).
+//!   everyone at once, as pages are (`shared_text`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    PaneHeader, pages_space::when_edited, refresh::use_refreshed, space::SpaceIcon, space_dialog::SpaceActions,
+    PaneHeader,
+    folders::{self, FolderBar, MoveTo},
+    pages_space::when_edited,
+    space::SpaceIcon,
+    space_dialog::SpaceActions,
     use_board,
 };
 use crate::{
     Route,
-    cache::{Key, use_cached},
     components::{
-        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading,
-        Mutation, TitleField, ago,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, Loading, Mutation,
+        TitleField, ago,
         icon::{self, Icon},
         open_menu, use_mutation,
     },
     error_text,
-    gateway::use_topic,
 };
 use models::{
     board::Permission,
-    gateway::Topic,
-    latex::{CompileStatus, LatexDocSummary},
+    latex::{CompileStatus, LATEX, LatexProject},
     space::Space,
+    space_doc::Kind,
+    sync::DocMeta,
 };
 
 mod doc;
@@ -40,9 +44,13 @@ mod refs;
 pub use doc::LatexDocPage;
 use refs::RefsDialog;
 
-/// `/boards/<id>/s/<space>` for a LaTeX space: its documents.
+/// A new document's title, until it's renamed.
+const NEW_TITLE: &str = "Untitled document";
+
+/// `/boards/<id>/s/<space>` for a LaTeX space: its documents, in `folder`
+/// if one's open.
 #[component]
-pub fn LatexSpace(space: Space) -> Element {
+pub fn LatexSpace(space: Space, folder: Option<Uuid>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let space_id = space.id;
@@ -52,56 +60,67 @@ pub fn LatexSpace(space: Space) -> Element {
     let board_name = ctx.board.read().name.clone();
     let mut library = use_signal(|| false);
 
-    // Seen before: shown at once, from the cache, and fetched again in the
-    // background (`use_refreshed`), here and when anything changes it.
-    let loaded = use_cached((board, space_id), |(_, space)| Key::LatexSpace(*space), |_| true, load_docs)?;
-    let loaded = use_refreshed(&loaded, (board, space_id), |_| false, load_docs);
-    let refresh = loaded.refresh;
-    // A document added, renamed or trashed, here or elsewhere (the board's
-    // side panel hears of it).
-    let news = use_topic(Topic::BoardNav(board));
-    use_future(move || async move {
-        loop {
-            news.changed(15_000).await;
-            refresh.refetch();
-        }
-    });
-
-    // Made at once as "Untitled document" (named by the server) and opened;
-    // it's renamed from its title there, or from its ⋯ here.
-    let add = move |_| {
-        adding.run_as("add a document", api::latex::create_latex_doc(board, space_id, String::new()), move |doc| {
-            navigator().push(Route::LatexDocPage { id: board, doc: doc.id });
-        });
+    // As they are on this device; how each last compiled, from the server
+    // when it can be reached.
+    let docs = ctx.docs;
+    let listed = docs.listed(board);
+    let mut all: Vec<DocMeta> = docs
+        .metas(board)
+        .into_iter()
+        .filter(|meta| meta.space == space_id && meta.kind == LATEX.name() && meta.trashed_at.is_none())
+        .collect();
+    all.sort_by_key(|meta| meta.position);
+    let any = !all.is_empty();
+    all.retain(|meta| meta.parent == folder);
+    let builds = use_resource(use_reactive!(|(board, space_id)| async move {
+        api::latex::list_latex_docs(board, space_id).await.ok()
+    }));
+    let built = move |id: Uuid| {
+        builds.read().clone().flatten().and_then(|docs| docs.into_iter().find(|doc| doc.id == id)).and_then(|doc| doc.built)
     };
 
+    // Made at once as "Untitled document", from a small article, and
+    // opened; it's renamed from its title there, or from its ⋯ here.
+    let add = move |_| {
+        let made = serde_json::to_value(LatexProject::starter(NEW_TITLE))
+            .map_err(|err| err.to_string())
+            .and_then(|value| docs.create(board, space_id, folder, &LATEX, &value));
+        match made {
+            Ok(doc) => {
+                navigator().push(Route::LatexDocPage { id: board, doc });
+            }
+            Err(err) => adding.fail(format!("Couldn't add a document: {err}")),
+        }
+    };
+    let bare = folder.is_none() && folders::folders_in(ctx, space_id).is_empty();
+
     let new_button = rsx! {
-        button { class: "button button-primary button-small", r#type: "button", disabled: adding.busy(),
+        button { class: "button button-primary button-small", r#type: "button",
             onclick: add,
             Icon { paths: icon::PLUS, size: 14 }
             "New document"
         }
     };
 
-    let body = match &loaded.result {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "open this space", err } },
-        Some(Ok(docs)) if docs.is_empty() => rsx! {
+    let body = if !listed {
+        rsx! { Loading {} }
+    } else if !any && bare {
+        rsx! {
             EmptyState { icon: icon::LATEX, title: "No documents yet",
                 action: rsx! { if can_edit { {new_button.clone()} } },
                 "Write papers, theses and reports in LaTeX together: everyone types in the same files at once, "
                 "and compiling shows the PDF beside them. References you add to the space's library can be cited in any of its documents."
             }
-        },
-        Some(Ok(docs)) => rsx! {
+        }
+    } else {
+        rsx! {
+            FolderBar { space: space.clone(), folder, onerror: move |err| adding.fail(err) }
             ul { class: "lx-docs",
-                for doc in docs.clone() {
-                    DocRow { key: "{doc.id}", doc, can_edit, can_delete, errors: adding,
-                        on_change: move |_| refresh.refetch(),
-                    }
+                for doc in all {
+                    DocRow { key: "{doc.id}", built: built(doc.id), doc, can_edit, can_delete, errors: adding }
                 }
             }
-        },
+        }
     };
 
     rsx! {
@@ -130,35 +149,20 @@ pub fn LatexSpace(space: Space) -> Element {
     }
 }
 
-async fn load_docs((board, space): (Uuid, Uuid)) -> Result<Vec<LatexDocSummary>, String> {
-    api::latex::list_latex_docs(board, space).await.map_err(|err| error_text(&err))
-}
-
 /// One document: a link to it, with a ⋯ (rename, copy link, move to the
-/// trash) on hovering or right-clicking it for those who can edit. A new title shows at once,
-/// until the list has it or the save fails.
+/// trash) on hovering or right-clicking it for those who can edit.
+/// `built`: how it last compiled, if the server's said.
 #[component]
-fn DocRow(
-    doc: LatexDocSummary,
-    can_edit: bool,
-    can_delete: bool,
-    errors: Mutation,
-    on_change: EventHandler<()>,
-) -> Element {
+fn DocRow(doc: DocMeta, built: Option<CompileStatus>, can_edit: bool, can_delete: bool, errors: Mutation) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let docs = ctx.docs;
     let id = doc.id;
     let mut renaming = use_signal(|| false);
-    // (the title it had, the one typed), while the list still has the first.
-    let mut renamed = use_signal(|| None::<(String, String)>);
-    let title = match &*renamed.read() {
-        Some((before, next)) if *before == doc.title => next.clone(),
-        _ => doc.title.clone(),
-    };
+    let title = doc.title.clone();
     let edited = when_edited(&ago(doc.updated_at));
-    let by = doc.updated_by.as_ref().map(|user| user.display_name());
-    let files = if doc.files == 1 { "1 file".to_owned() } else { format!("{} files", doc.files) };
-    let (state, state_class) = match doc.built {
+    let files = if doc.size == 1 { "1 file".to_owned() } else { format!("{} files", doc.size) };
+    let (state, state_class) = match built {
         Some(CompileStatus::Success) => ("Compiled", "lx-pill lx-pill-ok"),
         Some(CompileStatus::Failed) => ("Has errors", "lx-pill lx-pill-bad"),
         Some(CompileStatus::TooBig | CompileStatus::Invalid) => ("Didn't compile", "lx-pill lx-pill-bad"),
@@ -168,32 +172,21 @@ fn DocRow(
     let rename = move |next: Option<String>| {
         renaming.set(false);
         let Some(next) = next else { return };
-        let before = doc.title.clone();
-        renamed.set(Some((before, next.clone())));
-        spawn(async move {
-            match api::latex::rename_latex_doc(board, id, next).await {
-                Ok(()) => on_change.call(()),
-                Err(err) => {
-                    renamed.set(None);
-                    errors.fail(format!("Couldn't rename it: {}", error_text(&err)));
-                }
-            }
-        });
+        if let Err(err) = docs.change::<LatexProject, _>(board, id, |project| project.title = next) {
+            errors.fail(format!("Couldn't rename it: {err}"));
+        }
     };
     let on_trash = move |_| {
         spawn(async move {
             match api::latex::trash_latex_doc(board, id).await {
-                Ok(()) => on_change.call(()),
+                Ok(()) => docs.refresh(board),
                 Err(err) => errors.fail(format!("Couldn't move it to the trash: {}", error_text(&err))),
             }
         });
     };
 
     let meta = rsx! {
-        span { class: "lx-doc-meta",
-            "{files} · Edited {edited}"
-            if let Some(by) = by { " by {by}" }
-        }
+        span { class: "lx-doc-meta", "{files} · Edited {edited}" }
         span { class: state_class, "{state}" }
     };
     rsx! {
@@ -229,6 +222,10 @@ fn DocRow(
                             DropdownAction { onclick: move |_| renaming.set(true),
                                 Icon { paths: icon::PENCIL, size: 16 }
                                 span { class: "dropdown-item-text", "Rename" }
+                            }
+                            MoveTo { space: doc.space, doc: id, parent: doc.parent,
+                                onerror: move |err| errors.fail(err),
+                                on_moved: |_| {},
                             }
                             if can_delete {
                                 DropdownSeparator {}

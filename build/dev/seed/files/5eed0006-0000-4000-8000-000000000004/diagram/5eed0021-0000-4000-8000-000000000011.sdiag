@@ -1,0 +1,340 @@
+{
+  "edges": [
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-000000000002",
+      "id": "5eed0023-0011-4000-8000-000000000001",
+      "label": "",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-000000000003"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-000000000002",
+      "id": "5eed0023-0011-4000-8000-000000000002",
+      "label": "",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-000000000004"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-000000000002",
+      "id": "5eed0023-0011-4000-8000-000000000003",
+      "label": "",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-000000000005"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-000000000003",
+      "id": "5eed0023-0011-4000-8000-000000000004",
+      "label": "sugars",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-000000000006"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-000000000004",
+      "id": "5eed0023-0011-4000-8000-000000000005",
+      "label": "",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-000000000007"
+    },
+    {
+      "dashed": true,
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-000000000007",
+      "id": "5eed0023-0011-4000-8000-000000000006",
+      "label": "at night",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-000000000006"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-000000000005",
+      "id": "5eed0023-0011-4000-8000-000000000007",
+      "label": "",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-000000000008"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-000000000005",
+      "id": "5eed0023-0011-4000-8000-000000000008",
+      "label": "",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-000000000009"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-000000000006",
+      "id": "5eed0023-0011-4000-8000-000000000009",
+      "label": "",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-00000000000a"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-000000000007",
+      "id": "5eed0023-0011-4000-8000-00000000000a",
+      "label": "",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-00000000000b"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-000000000008",
+      "id": "5eed0023-0011-4000-8000-00000000000b",
+      "label": "",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-00000000000c"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-00000000000b",
+      "id": "5eed0023-0011-4000-8000-00000000000c",
+      "label": "",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-00000000000c"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-00000000000b",
+      "id": "5eed0023-0011-4000-8000-00000000000d",
+      "label": "",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-00000000000d"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-00000000000c",
+      "id": "5eed0023-0011-4000-8000-00000000000e",
+      "label": "",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-00000000000d"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0011-4000-8000-00000000000a",
+      "id": "5eed0023-0011-4000-8000-00000000000f",
+      "label": "",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0011-4000-8000-00000000000d"
+    }
+  ],
+  "shapes": [
+    {
+      "align": "left",
+      "bold": true,
+      "fill": null,
+      "h": 40.0,
+      "id": "5eed0022-0011-4000-8000-000000000001",
+      "kind": "text",
+      "stroke": null,
+      "text": "Coral reef food web",
+      "text_size": "large",
+      "w": 320.0,
+      "x": 0.0,
+      "y": -70.0
+    },
+    {
+      "bold": true,
+      "fill": "#fff1b8",
+      "h": 70.0,
+      "id": "5eed0022-0011-4000-8000-000000000002",
+      "kind": "ellipse",
+      "stroke": null,
+      "text": "Sunlight",
+      "text_size": "medium",
+      "w": 140.0,
+      "x": 385.0,
+      "y": 0.0
+    },
+    {
+      "bold": false,
+      "fill": "#d7f2df",
+      "h": 60.0,
+      "id": "5eed0022-0011-4000-8000-000000000003",
+      "kind": "rounded",
+      "stroke": null,
+      "text": "Zooxanthellae",
+      "text_size": "medium",
+      "w": 150.0,
+      "x": 105.0,
+      "y": 140.0
+    },
+    {
+      "bold": false,
+      "fill": "#d7f2df",
+      "h": 60.0,
+      "id": "5eed0022-0011-4000-8000-000000000004",
+      "kind": "rounded",
+      "stroke": null,
+      "text": "Phytoplankton",
+      "text_size": "medium",
+      "w": 150.0,
+      "x": 380.0,
+      "y": 140.0
+    },
+    {
+      "bold": false,
+      "fill": "#d7f2df",
+      "h": 60.0,
+      "id": "5eed0022-0011-4000-8000-000000000005",
+      "kind": "rounded",
+      "stroke": null,
+      "text": "Turf algae",
+      "text_size": "medium",
+      "w": 150.0,
+      "x": 655.0,
+      "y": 140.0
+    },
+    {
+      "bold": false,
+      "fill": "#dbe9fb",
+      "h": 60.0,
+      "id": "5eed0022-0011-4000-8000-000000000006",
+      "kind": "rect",
+      "stroke": null,
+      "text": "Coral polyps",
+      "text_size": "medium",
+      "w": 150.0,
+      "x": 0.0,
+      "y": 290.0
+    },
+    {
+      "bold": false,
+      "fill": "#dbe9fb",
+      "h": 60.0,
+      "id": "5eed0022-0011-4000-8000-000000000007",
+      "kind": "rect",
+      "stroke": null,
+      "text": "Zooplankton",
+      "text_size": "medium",
+      "w": 150.0,
+      "x": 250.0,
+      "y": 290.0
+    },
+    {
+      "bold": false,
+      "fill": "#dbe9fb",
+      "h": 60.0,
+      "id": "5eed0022-0011-4000-8000-000000000008",
+      "kind": "rect",
+      "stroke": null,
+      "text": "Parrotfish",
+      "text_size": "medium",
+      "w": 150.0,
+      "x": 500.0,
+      "y": 290.0
+    },
+    {
+      "bold": false,
+      "fill": "#dbe9fb",
+      "h": 60.0,
+      "id": "5eed0022-0011-4000-8000-000000000009",
+      "kind": "rect",
+      "stroke": null,
+      "text": "Sea urchins",
+      "text_size": "medium",
+      "w": 150.0,
+      "x": 750.0,
+      "y": 290.0
+    },
+    {
+      "bold": false,
+      "fill": "#fde2cf",
+      "h": 60.0,
+      "id": "5eed0022-0011-4000-8000-00000000000a",
+      "kind": "rect",
+      "stroke": null,
+      "text": "Butterflyfish",
+      "text_size": "medium",
+      "w": 150.0,
+      "x": 105.0,
+      "y": 440.0
+    },
+    {
+      "bold": false,
+      "fill": "#fde2cf",
+      "h": 60.0,
+      "id": "5eed0022-0011-4000-8000-00000000000b",
+      "kind": "rect",
+      "stroke": null,
+      "text": "Damselfish",
+      "text_size": "medium",
+      "w": 150.0,
+      "x": 380.0,
+      "y": 440.0
+    },
+    {
+      "bold": false,
+      "fill": "#fde2cf",
+      "h": 60.0,
+      "id": "5eed0022-0011-4000-8000-00000000000c",
+      "kind": "rect",
+      "stroke": null,
+      "text": "Grouper",
+      "text_size": "medium",
+      "w": 150.0,
+      "x": 655.0,
+      "y": 440.0
+    },
+    {
+      "bold": true,
+      "fill": "#f8d0d6",
+      "h": 60.0,
+      "id": "5eed0022-0011-4000-8000-00000000000d",
+      "kind": "rounded",
+      "stroke": null,
+      "text": "Reef shark",
+      "text_size": "medium",
+      "w": 150.0,
+      "x": 380.0,
+      "y": 590.0
+    },
+    {
+      "bold": false,
+      "fill": null,
+      "h": 110.0,
+      "id": "5eed0022-0011-4000-8000-00000000000e",
+      "kind": "note",
+      "stroke": null,
+      "text": "Arrows follow the energy: from what's eaten to what eats it.",
+      "text_size": "medium",
+      "w": 170.0,
+      "x": 740.0,
+      "y": -70.0
+    },
+    {
+      "align": "left",
+      "bold": false,
+      "fill": null,
+      "h": 80.0,
+      "id": "5eed0022-0011-4000-8000-00000000000f",
+      "kind": "text",
+      "stroke": null,
+      "text": "Green: producers\nBlue: grazers and filter feeders\nOrange: predators\nPink: apex predator",
+      "text_size": "small",
+      "w": 250.0,
+      "x": 0.0,
+      "y": 590.0
+    }
+  ],
+  "title": "Reef food web"
+}

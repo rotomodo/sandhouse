@@ -23,6 +23,7 @@ pub mod pages;
 pub mod slides;
 pub mod space_docs;
 pub mod spaces;
+pub mod sync;
 pub mod study;
 pub mod work_items;
 

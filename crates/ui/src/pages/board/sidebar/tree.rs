@@ -3,8 +3,9 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::super::{
-    ctx::{Drag, DropTarget, Zone, use_board},
+    ctx::{Drag, DropTarget, Zone, new_page, use_board},
     dnd::{DropArea, drop_page, is_ancestor, start_drag},
+    folders::{self, FolderMenu, FolderRename},
     page_actions::{PageActions, RenameField, menu_id},
 };
 use crate::{
@@ -17,12 +18,12 @@ use crate::{
 };
 use models::{board::Permission, page::PageSummary};
 
-/// A page in its space's tree, indented by `depth`; one with pages under it
-/// has its icon turn into the chevron that shows them, as spaces do
-/// (`SpaceItem`). A wiki's `home` page has a house for its icon. Wiki
-/// pages open at the
-/// wiki's address (`wiki`), which is the editor for those who can edit it
-/// and the reader for everyone else; others in the editor.
+/// A page or folder in its space's tree, indented by `depth`; one with
+/// pages under it has its icon turn into the chevron that shows them, as
+/// spaces do (`SpaceItem`). A wiki's `home` page has a house for its icon.
+/// Wiki pages open at the wiki's address (`wiki`), which is the editor for
+/// those who can edit it and the reader for everyone else; others in the
+/// editor. A folder opens and closes.
 #[component]
 pub(super) fn PageTreeItem(
     page: PageSummary,
@@ -43,25 +44,27 @@ pub(super) fn PageTreeItem(
         _ => None,
     };
     let draggable = ctx.can_in(page.space_id, Permission::Edit);
-    let (children, holds_open, takes) = {
-        let nav = ctx.nav.read();
+    let (children, holds_open, takes, takes_inside) = {
+        let pages = ctx.pages.read();
         let children: Vec<PageSummary> =
-            nav.pages.iter().filter(|child| child.parent_id == Some(page.id)).cloned().collect();
+            pages.iter().filter(|child| child.parent_id == Some(page.id)).cloned().collect();
         // Opened from elsewhere (a link, a new subpage): show the way down
         // to it.
-        let holds_open = open_page.is_some_and(|open| open != page.id && is_ancestor(&nav.pages, page.id, open));
+        let holds_open = open_page.is_some_and(|open| open != page.id && is_ancestor(&pages, page.id, open));
         // Somewhere the dragged page can go: in the same space, and not
-        // itself or a page under it.
-        let takes = dragging.is_some_and(|dragged| {
-            dragged != page.id
-                && nav.pages.iter().any(|p| p.id == dragged && p.space_id == page.space_id)
-                && !is_ancestor(&nav.pages, dragged, page.id)
+        // itself or a page under it; inside a folder, or a page inside a
+        // page.
+        let dragged = dragging.and_then(|dragged| pages.iter().find(|p| p.id == dragged));
+        let takes = dragged.is_some_and(|dragged| {
+            dragged.id != page.id && dragged.space_id == page.space_id && !is_ancestor(&pages, dragged.id, page.id)
         });
-        (children, holds_open, takes)
+        let inside = page.folder || dragged.is_some_and(|dragged| !dragged.folder);
+        (children, holds_open, takes, inside)
     };
     // Open on the way down to the open page until toggled by hand (kept on
     // the device: `BoardCtx::set_expanded`).
     let mut renaming = use_signal(|| false);
+    let editing = renaming() || (ctx.renaming)() == Some((page.id, "tree"));
     let shown = ctx.expanded(page.id).unwrap_or(holds_open);
     let indent = depth * 16;
     let on = open_page == Some(page.id);
@@ -81,15 +84,26 @@ pub(super) fn PageTreeItem(
         class.push_str(" bw-tree-row-drop-inside");
     }
     let title = page.display_title().to_owned();
+    let is_folder = page.folder;
     // Its emoji, if it has one; otherwise a wiki's home shows as one.
-    let page_icon = if home == Some(id) { icon::HOME } else { icon::PAGE };
+    let page_icon = match (page.folder, home == Some(id)) {
+        (true, _) => icon::FOLDER,
+        (false, true) => icon::HOME,
+        (false, false) => icon::PAGE,
+    };
+    let space = page.space_id;
+    let add_inside = move |_| {
+        if let Err(err) = new_page(ctx, space, Some(id)) {
+            error.set(Some(format!("Couldn't add a page: {err}")));
+        }
+    };
 
     rsx! {
         li {
             div {
                 class,
                 style: "padding-left: {indent}px;",
-                draggable: if renaming() || !draggable { "false" } else { "true" },
+                draggable: if editing || !draggable { "false" } else { "true" },
                 ondragstart: move |event| {
                     if draggable {
                         start_drag(ctx, &event, Drag::Page(id), &title);
@@ -97,9 +111,9 @@ pub(super) fn PageTreeItem(
                 },
                 ondragend: move |_| ctx.end_drag(),
                 oncontextmenu: move |event| {
-                    if draggable && !renaming() {
+                    if draggable && !editing {
                         event.prevent_default();
-                        open_menu(&menu_id("tree", id));
+                        open_menu(&if is_folder { folders::menu_id("tree", id) } else { menu_id("tree", id) });
                     }
                 },
                 if let Some(zone @ (Zone::Before | Zone::After)) = hint {
@@ -119,14 +133,43 @@ pub(super) fn PageTreeItem(
                         Icon { paths: icon::CHEVRON_RIGHT, size: 14 }
                     }
                 }
-                if renaming() {
+                if editing {
                     div { class: "bw-link bw-link-renaming",
                         if page.emoji.is_some() {
                             PageIcon { emoji: page.emoji.clone() }
                         } else {
                             Icon { paths: page_icon, size: 16 }
                         }
-                        RenameField { page: page.clone(), class: "bw-rename", on_done: move |_| renaming.set(false) }
+                        if is_folder {
+                            FolderRename { folder: page.clone(), class: "bw-rename", on_done: move |_| renaming.set(false) }
+                        } else {
+                            RenameField { page: page.clone(), class: "bw-rename", on_done: move |_| renaming.set(false) }
+                        }
+                    }
+                } else if is_folder {
+                    button {
+                        class: "bw-link",
+                        r#type: "button",
+                        "aria-expanded": shown,
+                        onclick: move |_| ctx.set_expanded(id, !shown),
+                        Icon { paths: page_icon, size: 16 }
+                        span { class: "bw-link-label", "{page.title}" }
+                    }
+                    if draggable {
+                        span { class: "page-actions",
+                            FolderMenu { folder: page.clone(), place: "tree",
+                                on_rename: move |_| renaming.set(true),
+                                onerror: move |err| error.set(Some(err)),
+                            }
+                            button {
+                                class: "page-action",
+                                r#type: "button",
+                                title: "Add a page inside",
+                                "aria-label": "Add a page inside {page.title}",
+                                onclick: add_inside,
+                                Icon { paths: icon::PLUS, size: 16 }
+                            }
+                        }
                     }
                 } else {
                     Link {
@@ -155,15 +198,18 @@ pub(super) fn PageTreeItem(
                     }
                 }
                 // While another page is dragged: its top, middle and bottom,
-                // laid over the row, say where it would go.
+                // laid over the row, say where it would go (a folder over a
+                // page: only its top and bottom halves).
                 if takes {
-                    for zone in [Zone::Before, Zone::Inside, Zone::After] {
+                    for zone in [Zone::Before, Zone::Inside, Zone::After].into_iter().filter(|zone| takes_inside || *zone != Zone::Inside) {
                         DropArea {
                             key: "{zone:?}",
-                            class: match zone {
-                                Zone::Before => "bw-drop bw-drop-before",
-                                Zone::Inside => "bw-drop bw-drop-inside",
-                                Zone::After => "bw-drop bw-drop-after",
+                            class: match (zone, takes_inside) {
+                                (Zone::Before, true) => "bw-drop bw-drop-before",
+                                (Zone::Before, false) => "bw-drop bw-drop-half-top",
+                                (Zone::Inside, _) => "bw-drop bw-drop-inside",
+                                (Zone::After, true) => "bw-drop bw-drop-after",
+                                (Zone::After, false) => "bw-drop bw-drop-half-bottom",
                             },
                             target: DropTarget::Page { row: id, zone },
                             ondrop: move |event: DragEvent| {

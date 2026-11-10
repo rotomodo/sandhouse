@@ -33,11 +33,11 @@ use dioxus::prelude::*;
 use futures_channel::{mpsc, oneshot};
 use futures_util::future::{Either, select};
 
+use crate::sleep;
 use models::{
     gateway::{FromGateway, MAX_TOPICS, SAFETY_POLL_MS, Topic},
     user::User,
 };
-use crate::sleep;
 
 /// The shell's gateway: what's wanted and what's been heard. `Copy`, for
 /// loops and drops to hold.
@@ -127,6 +127,19 @@ impl TopicWatch {
     /// connected: for a fetch that also does something on a clock.
     pub async fn changed_or_every(self, every_ms: u32) {
         self.wait(every_ms, every_ms).await;
+    }
+
+    /// Whether the topic has changed since this last returned (or `changed`
+    /// did), without waiting: for a loop that wakes on its own clock.
+    pub fn moved(self) -> bool {
+        let (Some(gateway), Some(topic)) = (self.gateway, self.topic) else { return false };
+        let Some(generation) = gateway.with(|hub| hub.generation(topic)) else { return false };
+        let mut seen = self.seen;
+        if generation == *seen.peek() {
+            return false;
+        }
+        seen.set(generation);
+        true
     }
 
     async fn wait(self, poll_ms: u32, heard_ms: u32) {
@@ -324,12 +337,12 @@ mod connection {
     use futures_channel::mpsc::UnboundedReceiver;
     use futures_util::{FutureExt, StreamExt, select};
 
+    use super::{Gateway, now_ms};
+    use crate::sleep;
     use models::{
         gateway::{FromGateway, PING_SECS, ToGateway, Topic},
         user::User,
     };
-    use super::{Gateway, now_ms};
-    use crate::sleep;
 
     /// The wait before trying again after a drop, doubling each failed try
     /// up to the last.
@@ -366,7 +379,11 @@ mod connection {
     }
 
     /// One connection, until it drops. True if the gateway answered.
-    async fn connected(gateway: Gateway, socket: &Websocket<ToGateway, FromGateway>, kicks: &mut UnboundedReceiver<()>) -> bool {
+    async fn connected(
+        gateway: Gateway,
+        socket: &Websocket<ToGateway, FromGateway>,
+        kicks: &mut UnboundedReceiver<()>,
+    ) -> bool {
         // What's wanted now is sent in full, whatever changed before.
         while kicks.try_recv().is_ok() {}
         let Some(mut sent) = gateway.with(|hub| hub.connect()) else {

@@ -229,6 +229,9 @@ pub struct LatexDocSummary {
     pub updated_by: Option<PublicUser>,
     /// How its last compile went, if it's been compiled.
     pub built: Option<CompileStatus>,
+    /// The folder it's in (`models::folder`); `None` at the top of its space.
+    #[serde(default)]
+    pub parent_id: Option<Uuid>,
 }
 
 /// A document, with its files (not what's in them) and its last compile.
@@ -428,6 +431,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn titles_go_into_tex_safely() {
+        assert_eq!(tex_text("R&D: 100% of #1_x"), r"R\&D: 100\% of \#1\_x");
+        assert_eq!(tex_text(r"a\b^c"), "a b c");
+        let starter = LatexProject::starter(" R&D ");
+        assert_eq!((starter.title.as_str(), starter.main.as_str()), ("R&D", "main.tex"));
+        assert!(starter.files[0].body.contains(r"\title{R\&D}"));
+    }
+
+    #[test]
     fn paths_are_tidied_and_checked() {
         assert_eq!(clean_path(" ./chapters\\intro.tex "), "chapters/intro.tex");
         assert!(check_path("chapters/intro.tex").is_ok());
@@ -457,6 +469,33 @@ pub struct LatexProject {
     pub main: String,
     #[serde(default)]
     pub files: Vec<ProjectText>,
+}
+
+impl LatexProject {
+    /// A new document called `title`: a small article (`STARTER`) with
+    /// that title, as `main.tex`.
+    pub fn starter(title: &str) -> LatexProject {
+        let title = title.trim();
+        let body = STARTER.replace("\\title{Untitled}", &format!("\\title{{{}}}", tex_text(title)));
+        let main = "main.tex".to_owned();
+        LatexProject {
+            title: title.to_owned(),
+            main: main.clone(),
+            files: vec![ProjectText { id: Uuid::new_v4().to_string(), path: main, body }],
+        }
+    }
+}
+
+/// A title as TeX text: its special characters escaped.
+fn tex_text(title: &str) -> String {
+    title
+        .chars()
+        .flat_map(|c| match c {
+            '&' | '%' | '#' | '_' | '$' | '{' | '}' => vec!['\\', c],
+            '\\' | '^' | '~' => vec![' '],
+            c => vec![c],
+        })
+        .collect()
 }
 
 /// One of a `LatexProject`'s text files.

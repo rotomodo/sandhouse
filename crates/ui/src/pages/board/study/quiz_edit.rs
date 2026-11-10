@@ -13,18 +13,20 @@ use uuid::Uuid;
 
 use super::{
     super::{PaneHeader, use_board},
-    DeckCrumbs, DeckMissing, capitalized, load_deck,
-    quiz::load_quiz,
+    DeckCrumbs, DeckMissing, capitalized,
+    quiz::use_quiz,
+    quizzes::add_quiz,
+    use_deck,
 };
 use crate::{
     Route,
-    cache::use_reloaded,
     components::{
         EmptyState, ErrorLine,
         icon::{self, Icon},
         use_mutation,
     },
-    error_text, keyed,
+    device_docs::use_device_docs,
+    keyed,
 };
 use models::{
     board::Permission,
@@ -36,29 +38,22 @@ use models::{
 
 #[component]
 pub fn NewQuiz(id: Uuid, deck: Uuid) -> Element {
-    let Some(loaded) = use_reloaded(use_reactive!(|(id, deck)| load_deck(id, deck)))? else {
-        return rsx! { DeckMissing { error: None } };
-    };
-    match &*loaded.read() {
-        Some(Ok(found)) if found.id == deck => keyed(rsx! {
-            EditorPage { key: "{found.id}", deck: found.clone(), quiz: None }
-        }),
-        None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
-        Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
+    match use_deck(id, deck).deck {
+        Some(Ok(found)) => keyed(rsx! { EditorPage { key: "{found.id}", deck: found, quiz: None } }),
+        None => rsx! { DeckMissing { error: None } },
+        Some(Err(err)) => rsx! { DeckMissing { error: Some(err) } },
     }
 }
 
 #[component]
 pub fn EditQuiz(id: Uuid, deck: Uuid, quiz: Uuid) -> Element {
-    let Some(loaded) = use_reloaded(use_reactive!(|(id, deck, quiz)| load_quiz(id, deck, quiz)))? else {
-        return rsx! { DeckMissing { error: None } };
-    };
-    match &*loaded.read() {
-        Some(Ok((found, saved))) if saved.id == quiz => keyed(rsx! {
-            EditorPage { key: "{saved.id}", deck: found.clone(), quiz: Some(saved.clone()) }
+    let found = use_deck(id, deck).deck;
+    match (found, use_quiz(id, deck, quiz)) {
+        (Some(Ok(found)), Some(Ok(saved))) => keyed(rsx! {
+            EditorPage { key: "{saved.id}", deck: found, quiz: Some(saved) }
         }),
-        None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
-        Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
+        (Some(Err(err)), _) | (_, Some(Err(err))) => rsx! { DeckMissing { error: Some(err) } },
+        _ => rsx! { DeckMissing { error: None } },
     }
 }
 
@@ -90,7 +85,7 @@ fn EditorPage(deck: Deck, quiz: Option<Quiz>) -> Element {
                 if can_edit {
                     QuizEditor {
                         board,
-                        deck: deck.id,
+                        deck: deck.clone(),
                         quiz,
                         on_saved: {
                             let back = back.clone();
@@ -127,11 +122,14 @@ enum Focus {
 #[component]
 fn QuizEditor(
     board: Uuid,
-    deck: Uuid,
+    deck: Deck,
     quiz: Option<Quiz>,
     on_saved: EventHandler<Uuid>,
     on_cancel: EventHandler<()>,
 ) -> Element {
+    let docs = use_device_docs();
+    // As it was when opened: changes made meanwhile are written over.
+    let quiz = use_hook(|| quiz);
     let existing = quiz.as_ref().map(|quiz| quiz.id);
     let mut title = use_signal(|| quiz.as_ref().map(|quiz| quiz.title.clone()).unwrap_or_default());
     let mut questions =
@@ -146,17 +144,13 @@ fn QuizEditor(
             saving.fail(capitalized(&err));
             return;
         }
-        match existing {
-            Some(quiz) => saving.run_with(
-                api::study::update_quiz(board, quiz, input),
-                move |_| on_saved.call(quiz),
-                |err| Some(capitalized(&error_text(&err))),
-            ),
-            None => saving.run_with(
-                api::study::create_quiz(board, deck, input),
-                move |quiz| on_saved.call(quiz),
-                |err| Some(capitalized(&error_text(&err))),
-            ),
+        let saved = match existing {
+            Some(quiz) => docs.change::<QuizInput, _>(board, quiz, |there| *there = input).map(|()| quiz),
+            None => add_quiz(docs, board, &deck, input),
+        };
+        match saved {
+            Ok(quiz) => on_saved.call(quiz),
+            Err(err) => saving.fail(capitalized(&err)),
         }
     };
     let count = questions.read().len();
@@ -204,8 +198,8 @@ fn QuizEditor(
                         if count == 1 { "1 question" } else { "{count} questions" }
                     }
                     button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_cancel.call(()), "Cancel" }
-                    button { class: "button button-primary button-small", r#type: "submit", disabled: saving.busy(),
-                        if saving.busy() { "Saving…" } else if existing.is_some() { "Save changes" } else { "Save quiz" }
+                    button { class: "button button-primary button-small", r#type: "submit",
+                        if existing.is_some() { "Save changes" } else { "Save quiz" }
                     }
                 }
             }

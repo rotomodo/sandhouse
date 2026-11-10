@@ -53,6 +53,7 @@ pub mod sitemap;
 pub mod space_order;
 pub mod space_docs;
 pub mod spaces;
+pub mod sync;
 pub mod stored_objects;
 pub mod study;
 pub mod subitems;

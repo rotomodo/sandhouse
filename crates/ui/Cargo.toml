@@ -14,7 +14,7 @@ publish = false
 web = ["dioxus/web", "dep:gloo-timers"]
 # Server-side rendering: data loaded on the server and handed to the
 # browser, real status codes for missing pages.
-server = ["dioxus/server", "api/server", "dep:serde_json"]
+server = ["dioxus/server", "api/server"]
 # The native apps: timers, the session token in the OS's credential store
 # (each platform only gets its own; see the target tables below), Apple's
 # APIs (the share sheet, notifications, and Sign in with Apple's sheet on
@@ -25,7 +25,6 @@ native = [
     "dep:tokio",
     "dep:dirs",
     "dep:webbrowser",
-    "dep:serde_json",
     "dep:rand",
     "dep:sha2",
     "dep:base64",
@@ -51,7 +50,6 @@ mobile = ["dioxus/mobile", "native"]
 desktop = [
     "dioxus/desktop",
     "native",
-    "dep:serde_json",
     "dep:cargo-packager-updater",
     "dep:gtk",
     "dep:tauri-winrt-notification",
@@ -69,14 +67,15 @@ dioxus = { workspace = true, features = ["fullstack"] }
 emojis.workspace = true
 futures-channel.workspace = true
 futures-util.workspace = true
+loro.workspace = true
 pulldown-cmark.workspace = true
 pulldown-latex.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 url.workspace = true
 uuid.workspace = true
 
 gloo-timers = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true }
 # Plus a socket for Google sign-in's answer (native::google).
 tokio = { workspace = true, optional = true, features = ["net", "io-util"] }
 dirs = { workspace = true, optional = true }

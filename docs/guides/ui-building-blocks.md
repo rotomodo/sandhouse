@@ -10,12 +10,12 @@ pages already used, so swapping one in changes nothing on screen.
 `run` to send a server function's future.
 
 ```rust
-let save = use_mutation();
+let restore = use_mutation();
 // …in a handler:
-save.run_as("save", api::study::update_deck(board, id, title, description), move |()| edited.set(false));
+restore.run_as("put it back", api::study::restore_deck(board, id), move |()| docs.refresh(board));
 // …in the markup:
-button { disabled: save.busy(), if save.busy() { "Saving…" } else { "Save" } }
-ErrorLine { error: save.error() }
+button { disabled: restore.busy(), if restore.busy() { "Restoring…" } else { "Restore" } }
+ErrorLine { error: restore.error() }
 ```
 
 - `run(call, on_ok)` shows the server's message on failure; `run_as(what, …)`
@@ -206,6 +206,13 @@ page, a channel, a deck…) starts with `DropdownNewTab { to }` and a
 separator: a new browser tab on the web, a tab in the desktop app's strip
 (`native::tabs`), nothing in the iOS app or on phone-sized screens. Not in
 the menu in the thing's own header, where it's open already.
+
+A document space's list of cards (decks, diagrams, presentations, LaTeX
+documents) puts `folders::FolderBar` atop them, shows only those whose
+`parent_id` is the open folder (`?folder=`), and gives each card's menu
+`folders::MoveTo`; a document made there goes in it (`DeviceDocs::create`
+with the folder as its parent; the LaTeX list, not on the device yet,
+uses `folders::made_in`).
 
 ## Links
 

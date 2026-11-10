@@ -64,6 +64,7 @@ mod channel_to_item;
 mod ctx;
 mod diagram;
 mod dnd;
+mod folders;
 mod history;
 mod item_comments;
 mod latex;
@@ -72,7 +73,6 @@ mod notify_menu;
 mod overview;
 mod page;
 mod page_actions;
-mod page_sync;
 mod pages_space;
 mod refresh;
 mod settings;
@@ -84,6 +84,7 @@ mod space_dialog;
 mod study;
 mod subitems;
 mod templates;
+mod text_sync;
 mod trash;
 mod visibility;
 mod voice;
@@ -231,6 +232,11 @@ fn BoardLoader(id: Uuid) -> Element {
 /// is, below).
 #[component]
 fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
+    // Its documents, kept in step with the server on this device.
+    let board_id = board.id;
+    crate::device_docs::use_board_sync(board_id);
+    let docs = crate::device_docs::use_device_docs();
+    let pages = use_memo(move || models::page::summaries(docs.metas(board_id)));
     let board = use_signal(|| board);
     let nav = use_signal(|| nav);
     let drag = use_signal(|| None);
@@ -243,9 +249,12 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
     let people = use_signal(|| (0, None));
     let template = use_signal(|| (0, None));
     let expanded = use_signal(HashMap::new);
+    let renaming = use_signal(|| None);
     let ctx = use_context_provider(|| BoardCtx {
         board,
         nav,
+        docs,
+        pages,
         drag,
         target,
         trashed,
@@ -256,6 +265,7 @@ fn BoardFrame(board: Board, nav: BoardNav, stale: bool) -> Element {
         people,
         template,
         expanded,
+        renaming,
     });
     let my_boards = use_my_boards();
     let voice = use_voice();

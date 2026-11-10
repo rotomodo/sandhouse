@@ -2,11 +2,10 @@
 //! them, draw.io style but simpler. A diagram is a space document
 //! (`DIAGRAM`, `.sdiag`; `file.rs`).
 //!
-//! Two people can draw at once: the editor saves the drawing whole, saying
-//! which version it started from, and the server merges it with what
-//! others changed since (`Saved::Merged`), which the editor takes in over
-//! its own unsaved changes (`DiagramDoc::merge`, shape by shape and arrow
-//! by arrow).
+//! Two people can draw at once: the editor writes the drawing whole to the
+//! copy on the device, which goes up as Loro edits; others' changes come
+//! down the same way, and the editor takes them in over its own unwritten
+//! ones (`DiagramDoc::merge`, shape by shape and arrow by arrow).
 //!
 //! Coordinates are canvas units (pixels at 100%), y down. Shapes are drawn
 //! in the order they're listed, so the last is on top.
@@ -926,44 +925,6 @@ impl Cursor {
 /// moves; and how long one counts as there after it last moved.
 pub const CURSOR_EVERY_MS: u32 = 200;
 pub const CURSOR_SECS: i64 = 30;
-
-/// A diagram, as its space lists it: with the drawing itself, small enough
-/// to show a thumbnail of.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DiagramSummary {
-    pub id: Uuid,
-    pub space_id: Uuid,
-    pub title: String,
-    pub doc: DiagramDoc,
-    pub updated_at: DateTime<Utc>,
-    /// `None` if they've since deleted their account, or nobody's saved it.
-    pub updated_by: Option<PublicUser>,
-}
-
-/// A diagram, to draw on.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Diagram {
-    pub id: Uuid,
-    pub space_id: Uuid,
-    pub title: String,
-    pub doc: DiagramDoc,
-    /// The document's version (`space_doc::version`), which a save says
-    /// it started from.
-    pub version: String,
-    pub updated_at: DateTime<Utc>,
-    pub updated_by: Option<PublicUser>,
-    pub trashed_at: Option<DateTime<Utc>>,
-}
-
-/// What came of a save.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Saved {
-    /// It's saved, as this version, as sent.
-    Saved { version: String },
-    /// Others had changed it since the version the save started from: it's
-    /// saved merged with theirs, as `doc`.
-    Merged { version: String, doc: DiagramDoc },
-}
 
 /// A diagram in the board's trash.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

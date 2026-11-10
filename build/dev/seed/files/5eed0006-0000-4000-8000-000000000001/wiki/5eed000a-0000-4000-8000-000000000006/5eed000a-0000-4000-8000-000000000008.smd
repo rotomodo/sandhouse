@@ -1,0 +1,12 @@
+---
+title: "The rules screen"
+---
+The rules player's screen is a book of what everything in the room does.
+
+## Colours
+
+Each room uses four colours. A colour can mean *safe*, *danger*, *key* or *door*, and it changes from room to room.
+
+## Marks
+
+Mark a rule to tell the room player you're sure of it. Marks carry over when you retry.

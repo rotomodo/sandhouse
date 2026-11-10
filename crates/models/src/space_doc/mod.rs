@@ -44,6 +44,7 @@ static KINDS: &[&dyn Kind] = &[
     &crate::page::PAGE,
     &crate::latex::LATEX,
     &crate::work_item::WORK_ITEM,
+    &crate::folder::FOLDER,
 ];
 
 /// Every kind of space document.
@@ -54,6 +55,17 @@ pub fn kinds() -> &'static [&'static dyn Kind] {
 /// The kind named `name` (`Kind::name`).
 pub fn kind(name: &str) -> Option<&'static dyn Kind> {
     KINDS.iter().copied().find(|kind| kind.name() == name)
+}
+
+/// Whether a document of kind `child` may sit under one of kind `parent`
+/// in the same space, by being moved there: in a folder, anything that's
+/// a file of its own and not bound to a parent (a quiz, to its deck); and
+/// under one of its own kind, a kind that `nests` (a page under a page).
+pub fn goes_under(child: &dyn Kind, parent: &dyn Kind) -> bool {
+    if child.parent().is_some() || child.record() {
+        return false;
+    }
+    parent.name() == crate::folder::FOLDER.name() || (child.nests() && child.name() == parent.name())
 }
 
 /// A JSON object.

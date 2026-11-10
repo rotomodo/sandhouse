@@ -1,9 +1,9 @@
 //! Slide spaces' presentations: decks of slides, each a layout filled in
 //! with Markdown, to make together and present. A presentation is a space
-//! document (`PRESENTATION`, `.sslides`). The editor saves it whole, saying
-//! which version it started from; the server merges that with what others
-//! changed since (`Saved::Merged`), which the editor takes in over its own
-//! unsaved changes (`SlideDoc::merge`, slide by slide).
+//! document (`PRESENTATION`, `.sslides`). The editor writes it whole to the
+//! copy on the device, which goes up as Loro edits; others' changes come
+//! down the same way, and the editor takes them in over its own unwritten
+//! ones (`SlideDoc::merge`, slide by slide).
 //!
 //! Presenting live (`LiveToServer`, `LiveToBrowser`) lets the board follow
 //! along: whoever presents sends which slide they're on, and everyone
@@ -231,61 +231,6 @@ impl SlideDoc {
             slides: merge::merge_list(&base.slides, &mine.slides, &theirs.slides, |slide| slide.id),
         }
     }
-}
-
-/// A presentation, as its space lists it: with its first slide, for a
-/// thumbnail.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PresentationSummary {
-    pub id: Uuid,
-    pub space_id: Uuid,
-    pub title: String,
-    pub theme: SlideTheme,
-    pub first: Option<Slide>,
-    pub slide_count: usize,
-    pub updated_at: DateTime<Utc>,
-    /// `None` if they've since deleted their account, or nobody's saved it.
-    pub updated_by: Option<PublicUser>,
-}
-
-impl PresentationSummary {
-    pub fn of(
-        id: Uuid,
-        space_id: Uuid,
-        title: String,
-        doc: SlideDoc,
-        updated_at: DateTime<Utc>,
-        updated_by: Option<PublicUser>,
-    ) -> Self {
-        let slide_count = doc.slides.len();
-        let first = doc.slides.into_iter().next();
-        PresentationSummary { id, space_id, title, theme: doc.theme, first, slide_count, updated_at, updated_by }
-    }
-}
-
-/// A presentation, to edit or present.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Presentation {
-    pub id: Uuid,
-    pub space_id: Uuid,
-    pub title: String,
-    pub doc: SlideDoc,
-    /// The document's version (`space_doc::version`), which a save says
-    /// it started from.
-    pub version: String,
-    pub updated_at: DateTime<Utc>,
-    pub updated_by: Option<PublicUser>,
-    pub trashed_at: Option<DateTime<Utc>>,
-}
-
-/// What came of a save.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Saved {
-    /// It's saved, as this version, as sent.
-    Saved { version: String },
-    /// Others had changed it since the version the save started from: it's
-    /// saved merged with theirs, as `doc`.
-    Merged { version: String, doc: SlideDoc },
 }
 
 /// A presentation in the board's trash.

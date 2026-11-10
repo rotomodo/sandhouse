@@ -7,10 +7,11 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{channel_dialog::PeopleFor, space_dialog::IconFor, templates::TemplateFor, work_items::ItemsCtx};
-use crate::{Route, error_text, stored};
+use crate::{Route, device_docs::DeviceDocs, stored};
 use models::{
     board::{Access, Board, BoardNav, Permission},
     channel::Channel,
+    page::{PAGE, PageFile, PageSummary},
     space::{Space, Visibility},
     work_item::WorkItemState,
 };
@@ -21,6 +22,11 @@ use models::{
 pub(crate) struct BoardCtx {
     pub board: Signal<Board>,
     pub nav: Signal<BoardNav>,
+    /// The board's documents on this device (`device_docs`).
+    pub docs: DeviceDocs,
+    /// Its pages and folders, out of the trash, from the documents on this
+    /// device (`models::page::summaries`): the side panel's trees, made here or not.
+    pub pages: Memo<Vec<PageSummary>>,
     /// What's being dragged, if anything.
     pub drag: Signal<Option<Drag>>,
     /// Where it would land if let go now, for the drop targets to light up.
@@ -51,6 +57,10 @@ pub(crate) struct BoardCtx {
     /// hand, kept on this device (`load_expanded`, `set_expanded`). The
     /// rest go by their defaults.
     pub expanded: Signal<HashMap<Uuid, bool>>,
+    /// A folder just made, which shows its name as a box to type a new
+    /// one in where it was made: the side panel's tree (`"tree"`) or the
+    /// space's own list (`"list"`; `folders::new_folder`).
+    pub renaming: Signal<Option<(Uuid, &'static str)>>,
 }
 
 /// Something being dragged around the board.
@@ -131,7 +141,8 @@ impl BoardCtx {
             let nav = self.nav.peek();
             let mut rows = rows.write();
             rows.insert(id, open);
-            rows.retain(|id, _| nav.spaces.iter().any(|s| s.id == *id) || nav.pages.iter().any(|p| p.id == *id));
+            let pages = self.pages.peek();
+            rows.retain(|id, _| nav.spaces.iter().any(|s| s.id == *id) || pages.iter().any(|p| p.id == *id));
         }
         stored::save(&expanded_key(self.id()), Some(&write_rows(&rows.peek())));
     }
@@ -148,7 +159,7 @@ impl BoardCtx {
     }
 
     /// Refetches the side panel's contents, after something that changes
-    /// them: a channel or page added, renamed or removed.
+    /// them: a channel or space added, renamed or removed.
     pub fn refresh_nav(self) {
         spawn(self.fetch_nav());
     }
@@ -194,12 +205,17 @@ pub(crate) fn use_board() -> BoardCtx {
     use_context()
 }
 
-/// Adds an untitled page to `space` (under `parent`, if given) and opens
-/// it, for the side panel's and the pages list's "New page".
-pub(crate) async fn new_page(ctx: BoardCtx, space: Uuid, parent: Option<Uuid>) -> Result<(), String> {
+/// Adds an untitled page to `space` (under `parent`, if given) on this
+/// device and opens it, for the side panel's and the pages list's "New
+/// page". It goes to the server with the board's next push.
+pub(crate) fn new_page(ctx: BoardCtx, space: Uuid, parent: Option<Uuid>) -> Result<(), String> {
     let board = ctx.id();
-    let page = api::pages::create_page(board, space, parent, String::new()).await.map_err(|err| error_text(&err))?;
-    ctx.fetch_nav().await;
+    let empty = PageFile { title: String::new(), emoji: None, template: false, body: String::new() };
+    let value = serde_json::to_value(empty).map_err(|err| err.to_string())?;
+    let page = ctx.docs.create(board, space, parent, &PAGE, &value)?;
+    if let Some(parent) = parent {
+        ctx.set_expanded(parent, true);
+    }
     navigator().push(Route::PageView { id: board, page });
     Ok(())
 }

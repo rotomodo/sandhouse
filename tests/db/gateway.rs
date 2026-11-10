@@ -115,14 +115,22 @@ async fn the_nav_hears_of_renames_but_not_of_page_bodies_or_heartbeats(pool: PgP
     assert!(channels::join_voice(&pool, lounge, maya.id).await.unwrap());
     let mut listener = listen(&pool).await;
 
-    assert!(pages::save(&pool, board, page, maya.id, "Ideas", "Ice world, lava world.").await.unwrap());
+    assert!(crate::save_page(&pool, board, page, maya.id, "Ideas", "Ice world, lava world.").await.unwrap());
     assert!(channels::voice_heartbeat(&pool, lounge, maya.id, false).await.unwrap());
-    // Only the page's own editors hear of its body (to pull its edits).
-    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::SpaceDoc(page)]), "nothing the nav shows changed");
+    // Only the page's own editors hear of its body (to pull its edits),
+    // and apps keeping the board's documents.
+    assert_eq!(
+        heard(&mut listener).await,
+        HashSet::from([Topic::SpaceDoc(page), Topic::BoardDocs(board)]),
+        "nothing the nav shows changed"
+    );
 
-    let renamed = pages::edit(&pool, board, page, maya.id, Some("Level ideas"), pages::Body::Keep).await.unwrap();
+    let renamed = crate::edit_page(&pool, board, page, maya.id, Some("Level ideas"), crate::Body::Keep).await.unwrap();
     assert_eq!(renamed, backend::db::space_docs::Changed::Done(()));
-    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board), Topic::SpaceDoc(page)]));
+    assert_eq!(
+        heard(&mut listener).await,
+        HashSet::from([Topic::BoardNav(board), Topic::SpaceDoc(page), Topic::BoardDocs(board)])
+    );
     // Muting shows next to your name.
     assert!(channels::voice_heartbeat(&pool, lounge, maya.id, true).await.unwrap());
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));
@@ -139,7 +147,8 @@ async fn a_work_item_reaches_its_space(pool: PgPool) {
 
     let item = WorkItemInput::new("Fix the lever".into(), WorkItemState::Todo);
     work_items::create(&pool, board, items, maya.id, &item).await.unwrap().unwrap();
-    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Space(items)]));
+    // And its body, a document of the board's.
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Space(items), Topic::BoardDocs(board)]));
 }
 
 #[sqlx::test]
@@ -148,13 +157,13 @@ async fn a_diagram_save_and_a_pointer_reach_their_own_topics(pool: PgPool) {
     let board = boards::create(&pool, maya.id, "Platform team").await.unwrap();
     let space = space_of(&pool, board, SpaceKind::Diagram).await;
     let id = new_diagram(&pool, board, space, maya.id, "Architecture", &DiagramDoc::default()).await;
-    let at = diagrams::version(&pool, board, id).await.unwrap().unwrap();
     let mut listener = listen(&pool).await;
 
     // A diagram is a space document: a save is announced as one.
     let doc = DiagramDoc { shapes: vec![Shape::new(ShapeKind::Rect, 0.0, 0.0, 100.0, 60.0)], edges: Vec::new() };
-    diagrams::save(&pool, board, id, &at, &doc, maya.id).await.unwrap().unwrap().unwrap();
-    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::SpaceDoc(id)]));
+    let file = serde_json::json!({ "title": "Architecture", "shapes": doc.shapes, "edges": doc.edges });
+    backend::db::space_docs::write(&pool, board, id, None, file, maya.id).await.unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::SpaceDoc(id), Topic::BoardDocs(board)]));
 
     // A pointer moving isn't a change to the drawing.
     diagrams::point(&pool, id, maya.id, 10.0, 20.0).await.unwrap();

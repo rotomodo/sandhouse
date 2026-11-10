@@ -1,10 +1,8 @@
-//! Slide spaces: presentations, made together and presented. Any member can
-//! look at them and present them; collaborators and up add, edit, rename
-//! and copy them; editors and up trash, put back and delete them for good.
-//!
-//! Saves are of the whole presentation over the version they started from;
-//! if someone saved in between, the save comes back with theirs to merge
-//! with (`models::slides::SlideDoc::merge`) and try again.
+//! Slide spaces: presentations, made together on the device (`api::sync`)
+//! and presented; here, what the server does with them: copying, the
+//! trash, pictures and presenting. Any member can look at them and present
+//! them; collaborators and up copy them; editors and up trash, put back
+//! and delete them for good.
 //!
 //! Presenting live goes over websockets (`present_live`, `follow_live`),
 //! through `backend::presenting`.
@@ -15,9 +13,7 @@ use dioxus::{
 };
 use uuid::Uuid;
 
-use models::slides::{
-    LiveSession, LiveToBrowser, LiveToServer, Presentation, PresentationSummary, Saved, SlideDoc, TrashedPresentation,
-};
+use models::slides::{LiveSession, LiveToBrowser, LiveToServer, TrashedPresentation};
 
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
@@ -31,63 +27,6 @@ use backend::{
     error::{Found, OrInternal},
     state::AppState,
 };
-#[cfg(feature = "server")]
-use models::space::SpaceKind;
-
-/// A slide space's presentations, each with its first slide for a
-/// thumbnail.
-#[get("/api/boards/{board}/spaces/{space}/presentations", user: BoardUser, state: Extension<AppState>)]
-pub async fn slide_space(board: Uuid, space: Uuid) -> Result<Vec<PresentationSummary>, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
-    let found = db::spaces::find(&state.db, board, space).await.or_internal()?;
-    let live = found.is_some_and(|(found, trashed_at)| found.kind == SpaceKind::Slides && trashed_at.is_none());
-    live.or_not_found("no such slide space, or it's in the trash")?;
-    db::presentations::list(&state.db, board, space).await.or_internal()
-}
-
-/// Adds a presentation to a slide space, after the others, starting with a
-/// title slide, and returns its id. With no title, it's "Untitled
-/// presentation".
-#[post("/api/boards/{board}/spaces/{space}/presentations", user: BoardUser, state: Extension<AppState>)]
-pub async fn create_presentation(board: Uuid, space: Uuid, title: String) -> Result<Uuid, HttpError> {
-    let title = match title.trim() {
-        "" => "Untitled presentation",
-        typed => typed,
-    };
-    Ok(actions::slides::create(&Actor::app(&state, &user), board, space, title, &SlideDoc::starter()).await?)
-}
-
-/// A presentation, in the trash or not (`trashed_at` says).
-#[get("/api/boards/{board}/presentations/{presentation}", user: BoardUser, state: Extension<AppState>)]
-pub async fn get_presentation(board: Uuid, presentation: Uuid) -> Result<Presentation, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Presentation(presentation), None).await?;
-    db::presentations::find(&state.db, board, presentation).await.found_or("no such presentation")
-}
-
-/// A presentation's version, so the editor can tell when someone else
-/// saved.
-#[get("/api/boards/{board}/presentations/{presentation}/version", user: BoardUser, state: Extension<AppState>)]
-pub async fn presentation_version(board: Uuid, presentation: Uuid) -> Result<String, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Presentation(presentation), None).await?;
-    db::presentations::version(&state.db, board, presentation).await.found_or("no such presentation")
-}
-
-/// Saves the slides, made from version `base`: `Saved::Saved` with the
-/// new version, or `Saved::Merged` with others' changes since in too.
-#[post("/api/boards/{board}/presentations/{presentation}", user: BoardUser, state: Extension<AppState>)]
-pub async fn save_presentation(
-    board: Uuid,
-    presentation: Uuid,
-    base: String,
-    doc: SlideDoc,
-) -> Result<Saved, HttpError> {
-    Ok(actions::slides::save(&Actor::app(&state, &user), board, presentation, &base, &doc).await?)
-}
-
-#[post("/api/boards/{board}/presentations/{presentation}/rename", user: BoardUser, state: Extension<AppState>)]
-pub async fn rename_presentation(board: Uuid, presentation: Uuid, title: String) -> Result<(), HttpError> {
-    Ok(actions::slides::rename(&Actor::app(&state, &user), board, presentation, &title).await?)
-}
 
 /// Copies a presentation, and returns the copy's id.
 #[post("/api/boards/{board}/presentations/{presentation}/duplicate", user: BoardUser, state: Extension<AppState>)]
@@ -162,8 +101,8 @@ pub async fn present_live(
     use models::user::PublicUser;
 
     ensure_in(&state, board, user.0.id, Holder::Presentation(presentation), None).await?;
-    let found = db::presentations::find(&state.db, board, presentation).await.found_or("no such presentation")?;
-    found.trashed_at.is_none().or_bad_request("this presentation is in the trash")?;
+    let found = db::space_docs::read(&state.db, board, presentation).await.found_or("no such presentation")?;
+    found.live.or_bad_request("this presentation is in the trash")?;
     let me = PublicUser::new(user.0.id, user.0.username.clone(), user.0.avatar_url.clone());
 
     Ok(options.on_upgrade(move |mut socket| async move {

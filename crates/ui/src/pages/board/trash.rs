@@ -1,9 +1,9 @@
-//! `/boards/<id>/trash`: the board's spaces, pages, decks, quizzes, diagrams, presentations, LaTeX documents
-//! and work items
+//! `/boards/<id>/trash`: the board's spaces, folders, pages, decks, quizzes, diagrams, presentations, LaTeX
+//! documents and work items
 //! in the trash, to put back or delete for good (editors and up; everyone
 //! else just sees them), and what a page in the trash shows when it's
 //! opened (`TrashedView`), read-only. Spaces go there from their ⋯ menu
-//! (`space_dialog.rs`), pages from theirs (`page_actions.rs`) or their own
+//! (`space_dialog.rs`), folders from theirs (`folders.rs`), pages from theirs (`page_actions.rs`) or their own
 //! page, decks and quizzes from their ⋯ (`study/`), diagrams from theirs
 //! (`diagram/mod.rs`), LaTeX documents from theirs (`latex/doc.rs`), work items from
 //! theirs (`work_item.rs`), and spaces, pages and work items by being
@@ -22,17 +22,9 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{BoardCtx, PaneHeader, page::SpaceCrumb, pages_space::when_edited, space::SpaceIcon, use_board, work_items::StateIcon};
-use models::{
-    board::Permission,
-    diagram::TrashedDiagram,
-    latex::TrashedLatexDoc,
-    slides::TrashedPresentation,
-    page::{Page, TrashedPage},
-    space::{Space, TrashedSpace},
-    study::{TrashedDeck, TrashedQuiz},
-    user::PublicUser,
-    work_item::TrashedWorkItem,
+use super::{
+    BoardCtx, PaneHeader, page::SpaceCrumb, pages_space::when_edited, space::SpaceIcon, use_board,
+    work_items::StateIcon,
 };
 use crate::{
     Route,
@@ -43,6 +35,19 @@ use crate::{
         use_mutation,
     },
     error_text,
+};
+use models::{
+    board::Permission,
+    diagram::TrashedDiagram,
+    folder::TrashedFolder,
+    latex::TrashedLatexDoc,
+    page::{PageFile, TrashedPage, display_title},
+    slides::TrashedPresentation,
+    space::{Space, TrashedSpace},
+    study::{TrashedDeck, TrashedQuiz},
+    sync::DocMeta,
+    user::PublicUser,
+    work_item::TrashedWorkItem,
 };
 
 #[component]
@@ -106,6 +111,7 @@ pub fn Trash(id: Uuid) -> Element {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Trashed {
     spaces: Vec<TrashedSpace>,
+    folders: Vec<TrashedFolder>,
     pages: Vec<TrashedPage>,
     decks: Vec<TrashedDeck>,
     quizzes: Vec<TrashedQuiz>,
@@ -119,6 +125,7 @@ impl Trashed {
     async fn fetch(board: Uuid) -> Result<Self, HttpError> {
         Ok(Self {
             spaces: api::spaces::trashed_spaces(board).await?,
+            folders: api::space_docs::trashed_folders(board).await?,
             pages: api::pages::trashed_pages(board).await?,
             decks: api::study::trashed_decks(board).await?,
             quizzes: api::study::trashed_quizzes(board).await?,
@@ -137,6 +144,7 @@ impl Trashed {
         }
         vec![
             ("Spaces", rows(&self.spaces, |space| TrashEntry::space(space, ctx))),
+            ("Folders", rows(&self.folders, |folder| TrashEntry::folder(folder, ctx))),
             ("Pages", rows(&self.pages, |page| TrashEntry::page(page, ctx))),
             ("Decks", rows(&self.decks, |deck| TrashEntry::deck(deck, ctx))),
             ("Quizzes", rows(&self.quizzes, |quiz| TrashEntry::quiz(quiz, ctx))),
@@ -152,6 +160,7 @@ impl Trashed {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum TrashTarget {
     Space(Uuid),
+    Folder(Uuid),
     Page(Uuid),
     Deck(Uuid),
     Quiz(Uuid),
@@ -166,14 +175,13 @@ impl TrashTarget {
     fn key(self) -> String {
         match self {
             Self::Space(id)
+            | Self::Folder(id)
             | Self::Page(id)
             | Self::Deck(id)
             | Self::Quiz(id)
             | Self::Diagram(id)
             | Self::Presentation(id)
-            | Self::Latex(id) => {
-                id.to_string()
-            }
+            | Self::Latex(id) => id.to_string(),
             Self::Item(number) => number.to_string(),
         }
     }
@@ -190,9 +198,13 @@ impl TrashTarget {
                     api::spaces::restore_space(board, id).await?;
                     ctx.fetch_nav().await;
                 }
+                Self::Folder(id) => {
+                    api::space_docs::restore_space_doc(board, id).await?;
+                    ctx.docs.refresh(board);
+                }
                 Self::Page(id) => {
                     api::pages::restore_page(board, id).await?;
-                    ctx.fetch_nav().await;
+                    ctx.docs.refresh(board);
                 }
                 Self::Deck(id) => {
                     api::study::restore_deck(board, id).await?;
@@ -221,6 +233,7 @@ impl TrashTarget {
     async fn delete(self, board: Uuid) -> Result<(), HttpError> {
         match self {
             Self::Space(id) => api::spaces::delete_space(board, id).await,
+            Self::Folder(id) => api::space_docs::delete_space_doc(board, id).await,
             Self::Page(id) => api::pages::delete_page(board, id).await,
             Self::Deck(id) => api::study::delete_deck(board, id).await,
             Self::Quiz(id) => api::study::delete_quiz(board, id).await,
@@ -287,6 +300,25 @@ impl TrashEntry {
         }
     }
 
+    fn folder(folder: &TrashedFolder, ctx: BoardCtx) -> Self {
+        Self {
+            target: TrashTarget::Folder(folder.id),
+            leading: rsx! { Icon { paths: icon::FOLDER, size: 16 } },
+            title: folder.title.clone(),
+            untitled: false,
+            badge: None,
+            kind: None,
+            meta: format!(
+                "in {} · {}",
+                folder.space_title,
+                trashed_line(folder.trashed_at, folder.trashed_by.as_ref(), 0)
+            ),
+            link: None,
+            can_delete: ctx.can_in(folder.space_id, Permission::Delete),
+            prompt: "Delete it and everything in it for good?".into(),
+        }
+    }
+
     fn page(page: &TrashedPage, ctx: BoardCtx) -> Self {
         Self {
             target: TrashTarget::Page(page.id),
@@ -319,7 +351,8 @@ impl TrashEntry {
     }
 
     fn quiz(quiz: &TrashedQuiz, ctx: BoardCtx) -> Self {
-        let questions = if quiz.questions == 1 { "1 question".to_owned() } else { format!("{} questions", quiz.questions) };
+        let questions =
+            if quiz.questions == 1 { "1 question".to_owned() } else { format!("{} questions", quiz.questions) };
         Self {
             target: TrashTarget::Quiz(quiz.id),
             leading: rsx! { Icon { paths: icon::DECK, size: 16 } },
@@ -346,7 +379,11 @@ impl TrashEntry {
             untitled: false,
             badge: None,
             kind: None,
-            meta: format!("in {} · {}", diagram.space_title, trashed_line(diagram.trashed_at, diagram.trashed_by.as_ref(), 0)),
+            meta: format!(
+                "in {} · {}",
+                diagram.space_title,
+                trashed_line(diagram.trashed_at, diagram.trashed_by.as_ref(), 0)
+            ),
             link: Some(Route::DiagramPage { id: ctx.id(), diagram: diagram.id }),
             can_delete: ctx.can_in(diagram.space_id, Permission::Delete),
             prompt: "Delete this diagram for good?".into(),
@@ -415,6 +452,12 @@ impl TrashEntry {
 fn TrashRow(entry: TrashEntry, error: Signal<Option<String>>, on_change: EventHandler<()>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    // What this device has of the board's documents changes too.
+    let docs = crate::device_docs::use_device_docs();
+    let on_change = move |()| {
+        docs.refresh(board);
+        on_change.call(());
+    };
     let action = Mutation { busy: use_signal(|| false), error };
     let target = entry.target;
     let name = entry.name().to_owned();
@@ -456,12 +499,12 @@ fn TrashRow(entry: TrashEntry, error: Signal<Option<String>>, on_change: EventHa
                                 class: "button button-ghost button-small",
                                 r#type: "button",
                                 disabled: action.busy(),
-                                onclick: move |_| action.run_as("put it back", target.restore(ctx), move |()| on_change.call(())),
+                                onclick: move |_| action.run_as("put it back", target.restore(ctx), on_change),
                                 Icon { paths: icon::RESTORE, size: 14 }
                                 "Restore"
                             }
                         },
-                        on_confirm: move |_| action.run_as("delete it", target.delete(board), move |()| on_change.call(())),
+                        on_confirm: move |_| action.run_as("delete it", target.delete(board), on_change),
                         Icon { paths: icon::TRASH, size: 16 }
                     }
                 }
@@ -470,22 +513,23 @@ fn TrashRow(entry: TrashEntry, error: Signal<Option<String>>, on_change: EventHa
     }
 }
 
-/// A page in the trash, opened: what it says, with Restore and Delete for
-/// good on top. `on_restored` reloads it, to edit again.
+/// A page in the trash, opened (`meta` and `file`, as on this device):
+/// what it says, with Restore and Delete for good on top. Once it's back,
+/// the device's copy says so, and it opens to edit.
 #[component]
-pub(super) fn TrashedView(page: Page, on_restored: EventHandler<()>) -> Element {
+pub(super) fn TrashedView(meta: DocMeta, file: PageFile) -> Element {
     let ctx = use_board();
     let board = ctx.id();
-    let target = TrashTarget::Page(page.id);
+    let target = TrashTarget::Page(meta.id);
     let action = use_mutation();
-    let title = page.display_title().to_owned();
+    let title = display_title(&file.title).to_owned();
     let board_name = ctx.board.read().name.clone();
-    let when = page.trashed_at.map(|at| when_edited(&ago(at))).unwrap_or_default();
+    let when = meta.trashed_at.map(|at| when_edited(&ago(at))).unwrap_or_default();
 
     rsx! {
         document::Title { "{title} (in the trash) · {board_name} · SandHouse" }
         PaneHeader {
-            SpaceCrumb { space: page.space_id }
+            SpaceCrumb { space: meta.space }
             span { class: "wk-sep", "aria-hidden": "true", "›" }
             Link { class: "wk-crumb", to: Route::Trash { id: board },
                 span { class: "wk-crumb-label", "Trash" }
@@ -499,10 +543,10 @@ pub(super) fn TrashedView(page: Page, on_restored: EventHandler<()>) -> Element 
             TrashedBanner {
                 noun: "page",
                 when,
-                can_delete: ctx.can_in(page.space_id, Permission::Delete),
+                can_delete: ctx.can_in(meta.space, Permission::Delete),
                 delete_prompt: "Delete it for good?",
                 mutation: action,
-                on_restore: move |_| action.run_as("put it back", target.restore(ctx), move |()| on_restored.call(())),
+                on_restore: move |_| action.run_as("put it back", target.restore(ctx), move |()| {}),
                 on_delete: move |_| {
                     action.run_as("delete it", target.delete(board), move |()| {
                         navigator().replace(Route::Trash { id: board });
@@ -511,8 +555,8 @@ pub(super) fn TrashedView(page: Page, on_restored: EventHandler<()>) -> Element 
             }
             ErrorLine { error: action.error(), class: "form-error wk-list-error" }
             article { class: "wk-doc",
-                h1 { class: if page.title.is_empty() { "wk-title wk-title-static wk-untitled" } else { "wk-title wk-title-static" }, "{title}" }
-                div { class: "wk-body", Markdown { source: page.body.clone(), empty: "This page was empty." } }
+                h1 { class: if file.title.is_empty() { "wk-title wk-title-static wk-untitled" } else { "wk-title wk-title-static" }, "{title}" }
+                div { class: "wk-body", Markdown { source: file.body.clone(), empty: "This page was empty." } }
             }
         }
     }
@@ -579,7 +623,16 @@ mod tests {
     fn the_empty_trash_names_every_kind() {
         let line = |headings: &[&'static str]| kinds_line(headings.iter().copied());
         assert_eq!(
-            line(&["Spaces", "Pages", "Decks", "Quizzes", "Diagrams", "Presentations", "LaTeX documents", "Work items"]),
+            line(&[
+                "Spaces",
+                "Pages",
+                "Decks",
+                "Quizzes",
+                "Diagrams",
+                "Presentations",
+                "LaTeX documents",
+                "Work items"
+            ]),
             "Spaces, pages, decks, quizzes, diagrams, presentations, LaTeX documents and work items"
         );
         assert_eq!(line(&["Spaces", "Pages"]), "Spaces and pages");

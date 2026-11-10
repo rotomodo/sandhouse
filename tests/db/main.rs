@@ -28,6 +28,7 @@ mod diagrams;
 mod direct;
 mod email_verifications;
 mod embed_jobs;
+mod folders;
 mod friends;
 mod gateway;
 mod guests;
@@ -43,7 +44,6 @@ mod link_sites;
 mod match_profiles;
 mod match_settings;
 mod meetings;
-mod migrate;
 mod oauth;
 mod pages;
 mod password_resets;
@@ -54,6 +54,7 @@ mod push;
 mod rate_limits;
 mod roles;
 mod safety;
+mod seed;
 mod sitemap;
 mod space_members;
 mod space_order;
@@ -61,6 +62,7 @@ mod space_docs;
 mod spaces;
 mod stored_objects;
 mod study;
+mod sync;
 mod subitems;
 mod threads;
 mod trash;
@@ -68,12 +70,26 @@ mod users;
 mod wiki;
 mod work_items;
 
-use backend::db;
+use backend::{
+    actions::{ActionResult, Actor},
+    db::{
+        self,
+        latex::{Contents, Stored},
+        space_docs::Changed,
+        sync::Incoming,
+    },
+};
 use models::{
+    collab::Bytes,
+    latex::{LATEX, LatexDoc, LatexProject},
+    page::{PAGE, PageSummary},
     post::{PostInput, PostKind},
     space::SpaceKind,
+    space_doc::DocState,
+    sync::{Known, PushDoc, Pushed},
     user::User,
 };
+use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
 
 /// A signed-up user called `username`, with a matching email.
@@ -121,4 +137,137 @@ pub async fn notes(db: &PgPool, board: Uuid) -> Uuid {
 /// The board's todo board, for work item tests.
 pub async fn todo(db: &PgPool, board: Uuid) -> Uuid {
     space_of(db, board, SpaceKind::Todo).await
+}
+
+/// A new page in `space` (under `parent`), made as an app or MCP makes
+/// one: a document (`actions::space_docs::create`).
+pub async fn new_page(
+    actor: &Actor<'_>,
+    board: Uuid,
+    space: Uuid,
+    parent: Option<Uuid>,
+    title: &str,
+    body: &str,
+) -> ActionResult<Uuid> {
+    backend::actions::space_docs::create(actor, board, space, parent, &PAGE, json!({ "title": title, "body": body })).await
+}
+
+/// What `edit_page` does to a page's body.
+#[derive(Clone, Copy, Debug)]
+pub enum Body<'a> {
+    Keep,
+    Replace(&'a str),
+    /// Added after what's there, a blank line between.
+    Append(&'a str),
+}
+
+/// Changes page `id`'s title (if given) and body by `by`, as the device's
+/// edits would: on the page as it is now.
+pub async fn edit_page(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    by: Uuid,
+    title: Option<&str>,
+    body: Body<'_>,
+) -> sqlx::Result<Changed<()>> {
+    db::space_docs::change(db, board, id, &PAGE, by, |page| {
+        if let Some(title) = title {
+            page["title"] = Value::String(title.to_owned());
+        }
+        let now = page["body"].as_str().unwrap_or_default();
+        let body = match body {
+            Body::Keep => return Ok(()),
+            Body::Replace(body) => body.to_owned(),
+            Body::Append(more) if now.trim().is_empty() => more.to_owned(),
+            Body::Append(more) => format!("{}\n\n{more}", now.trim_end()),
+        };
+        page["body"] = Value::String(body);
+        Ok(())
+    })
+    .await
+}
+
+/// Sets page `id`'s title and body; false if it's gone or in the trash.
+pub async fn save_page(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, title: &str, body: &str) -> sqlx::Result<bool> {
+    Ok(edit_page(db, board, id, by, Some(title), Body::Replace(body)).await? == Changed::Done(()))
+}
+
+/// Changes one field of page `id` (its `emoji`, `template`), or with
+/// `None` takes it away.
+pub async fn set_page_field(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    by: Uuid,
+    field: &str,
+    value: Option<Value>,
+) -> sqlx::Result<Changed<()>> {
+    db::space_docs::change(db, board, id, &PAGE, by, |page| {
+        match value {
+            Some(value) => page[field] = value,
+            None => {
+                if let Value::Object(page) = page {
+                    page.remove(field);
+                }
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// The board's pages and folders `viewer` sees, out of the trash, as an
+/// app's side panel lists them from its documents.
+pub async fn page_list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<PageSummary>> {
+    let spaces: Vec<Uuid> = db::spaces::list(db, board, viewer).await?.into_iter().map(|space| space.id).collect();
+    Ok(models::page::summaries(db::sync::metas(db, board, &spaces).await?))
+}
+
+/// A new LaTeX document called `title` in `space`, as the app makes one
+/// (`LatexProject::starter`).
+pub async fn latex_doc(actor: &Actor<'_>, board: Uuid, space: Uuid, title: &str) -> ActionResult<LatexDoc> {
+    let value = serde_json::to_value(LatexProject::starter(title)).unwrap();
+    let id = backend::actions::space_docs::create(actor, board, space, None, &LATEX, value).await?;
+    backend::actions::latex::get(actor, board, id).await
+}
+
+/// What's in file `path` of a LaTeX document: its text, or an upload's
+/// bytes.
+pub async fn latex_file(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str) -> ActionResult<Contents> {
+    Ok(match backend::actions::latex::read_stored(actor, board, doc, path).await? {
+        Stored::Text(text) => Contents::Text(text),
+        Stored::Object { key, .. } => Contents::Bytes(actor.state.files.get(&key).await?.expect("its object is kept")),
+    })
+}
+
+/// Gives document `id` a new title as MCP's file tools would: read, then
+/// written whole from the version read.
+pub async fn retitle(actor: &Actor<'_>, board: Uuid, id: Uuid, title: &str) -> ActionResult<String> {
+    let mut read = backend::actions::space_docs::read(actor, board, id).await?;
+    read.value["title"] = Value::String(title.to_owned());
+    backend::actions::space_docs::write(actor, board, id, Some(&read.version), read.value).await
+}
+
+/// Takes `edit` (raw Loro) into document `id` by `by`, as an app's push
+/// does (`db::sync::push`).
+pub async fn push_edit(db: &PgPool, board: Uuid, id: Uuid, edit: &[u8], by: Uuid) -> sqlx::Result<Pushed> {
+    let incoming = Incoming { id, new: None, edit, may_remove: true };
+    Ok(db::sync::push(db, board, &[incoming], by).await?.remove(0))
+}
+
+/// Pushes `edit` to document `id` as `actor`'s app does
+/// (`actions::sync::push`).
+pub async fn push_doc(actor: &Actor<'_>, board: Uuid, id: Uuid, edit: &[u8]) -> ActionResult<Pushed> {
+    let push = PushDoc { id, new: None, edit: Bytes(edit.to_vec()) };
+    Ok(backend::actions::sync::push(actor, board, &[push]).await?.remove(0))
+}
+
+/// What an app with document `id` up to edit `since` (or without it)
+/// pulls of it (`actions::sync::pull`).
+pub async fn pull_doc(actor: &Actor<'_>, board: Uuid, id: Uuid, since: Option<i64>) -> ActionResult<DocState> {
+    let known: Vec<Known> = since.map(|head| Known { id, head }).into_iter().collect();
+    let pulled = backend::actions::sync::pull(actor, board, &known, false, &[id]).await?;
+    let state = pulled.states.into_iter().find(|(doc, _)| *doc == id).map(|(_, state)| state);
+    Ok(state.expect("pulled"))
 }

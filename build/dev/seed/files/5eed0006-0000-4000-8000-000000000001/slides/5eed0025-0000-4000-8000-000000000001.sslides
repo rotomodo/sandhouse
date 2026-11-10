@@ -1,0 +1,46 @@
+{
+  "title": "Playtest pitch",
+  "theme": "ocean",
+  "slides": [
+    {
+      "id": "5eed0026-0000-4000-8000-000000000001",
+      "layout": "title",
+      "title": "Pressure Plates",
+      "body": "A co-op puzzle game for two\n\nPlaytest pitch",
+      "aside": "",
+      "notes": "Thank everyone for coming. Keep this under a minute."
+    },
+    {
+      "id": "5eed0026-0000-4000-8000-000000000002",
+      "layout": "content",
+      "title": "The idea",
+      "body": "- Two players, one level, no talking through walls\n- Every door needs **both** of you on a plate\n- Short levels: 2 to 5 minutes each",
+      "aside": "",
+      "notes": "The hook is the second bullet."
+    },
+    {
+      "id": "5eed0026-0000-4000-8000-000000000003",
+      "layout": "columns",
+      "title": "What works, what doesn't",
+      "body": "**Works**\n\n- Levels 1 to 4\n- The swap mechanic",
+      "aside": "**Doesn't yet**\n\n- Level 5 is too long\n- Nobody finds the hint button",
+      "notes": "Ask the room about level 5."
+    },
+    {
+      "id": "5eed0026-0000-4000-8000-000000000004",
+      "layout": "section",
+      "title": "Playtest plan",
+      "body": "Saturday, 2pm",
+      "aside": "",
+      "notes": ""
+    },
+    {
+      "id": "5eed0026-0000-4000-8000-000000000005",
+      "layout": "content",
+      "title": "What we need",
+      "body": "1. Four pairs of players\n2. Someone to take notes\n3. A build with the new hint button",
+      "aside": "",
+      "notes": "Sign-up sheet is on the todo board."
+    }
+  ]
+}

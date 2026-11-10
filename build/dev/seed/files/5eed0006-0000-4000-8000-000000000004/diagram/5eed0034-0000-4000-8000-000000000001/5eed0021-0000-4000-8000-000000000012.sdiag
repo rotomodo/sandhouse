@@ -1,0 +1,211 @@
+{
+  "edges": [
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0012-4000-8000-000000000002",
+      "id": "5eed0023-0012-4000-8000-000000000001",
+      "label": "",
+      "routing": "elbow",
+      "start_head": "none",
+      "to": "5eed0022-0012-4000-8000-000000000003"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0012-4000-8000-000000000003",
+      "id": "5eed0023-0012-4000-8000-000000000002",
+      "label": "",
+      "routing": "elbow",
+      "start_head": "none",
+      "to": "5eed0022-0012-4000-8000-000000000004"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0012-4000-8000-000000000004",
+      "id": "5eed0023-0012-4000-8000-000000000003",
+      "label": "",
+      "routing": "elbow",
+      "start_head": "none",
+      "to": "5eed0022-0012-4000-8000-000000000005"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0012-4000-8000-000000000005",
+      "id": "5eed0023-0012-4000-8000-000000000004",
+      "label": "",
+      "routing": "elbow",
+      "start_head": "none",
+      "to": "5eed0022-0012-4000-8000-000000000006"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0012-4000-8000-000000000006",
+      "id": "5eed0023-0012-4000-8000-000000000005",
+      "label": "yes",
+      "routing": "elbow",
+      "start_head": "none",
+      "to": "5eed0022-0012-4000-8000-000000000007"
+    },
+    {
+      "dashed": true,
+      "end_head": "arrow",
+      "from": "5eed0022-0012-4000-8000-000000000007",
+      "id": "5eed0023-0012-4000-8000-000000000006",
+      "label": "months to years",
+      "routing": "straight",
+      "start_head": "none",
+      "to": "5eed0022-0012-4000-8000-000000000002"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0012-4000-8000-000000000006",
+      "id": "5eed0023-0012-4000-8000-000000000007",
+      "label": "no",
+      "routing": "elbow",
+      "start_head": "none",
+      "to": "5eed0022-0012-4000-8000-000000000008"
+    },
+    {
+      "end_head": "arrow",
+      "from": "5eed0022-0012-4000-8000-000000000008",
+      "id": "5eed0023-0012-4000-8000-000000000008",
+      "label": "",
+      "routing": "elbow",
+      "start_head": "none",
+      "to": "5eed0022-0012-4000-8000-000000000009"
+    }
+  ],
+  "shapes": [
+    {
+      "align": "left",
+      "bold": true,
+      "fill": null,
+      "h": 40.0,
+      "id": "5eed0022-0012-4000-8000-000000000001",
+      "kind": "text",
+      "stroke": null,
+      "text": "Coral bleaching",
+      "text_size": "large",
+      "w": 260.0,
+      "x": 0.0,
+      "y": -50.0
+    },
+    {
+      "bold": true,
+      "fill": "#d7f2df",
+      "h": 60.0,
+      "id": "5eed0022-0012-4000-8000-000000000002",
+      "kind": "rounded",
+      "stroke": null,
+      "text": "Healthy coral",
+      "text_size": "medium",
+      "w": 150.0,
+      "x": 0.0,
+      "y": 40.0
+    },
+    {
+      "bold": false,
+      "fill": "#fde2cf",
+      "h": 70.0,
+      "id": "5eed0022-0012-4000-8000-000000000003",
+      "kind": "parallelogram",
+      "stroke": null,
+      "text": "Water 1°C+ over the summer high for weeks",
+      "text_size": "medium",
+      "w": 190.0,
+      "x": 220.0,
+      "y": 40.0
+    },
+    {
+      "bold": false,
+      "fill": "#dbe9fb",
+      "h": 70.0,
+      "id": "5eed0022-0012-4000-8000-000000000004",
+      "kind": "rect",
+      "stroke": null,
+      "text": "Corals expel their zooxanthellae",
+      "text_size": "medium",
+      "w": 170.0,
+      "x": 480.0,
+      "y": 40.0
+    },
+    {
+      "bold": true,
+      "fill": "#fafafa",
+      "h": 60.0,
+      "id": "5eed0022-0012-4000-8000-000000000005",
+      "kind": "rounded",
+      "stroke": null,
+      "text": "Bleached coral",
+      "text_size": "medium",
+      "w": 150.0,
+      "x": 720.0,
+      "y": 40.0
+    },
+    {
+      "bold": false,
+      "fill": null,
+      "h": 100.0,
+      "id": "5eed0022-0012-4000-8000-000000000006",
+      "kind": "diamond",
+      "stroke": null,
+      "text": "Cools in time?",
+      "text_size": "medium",
+      "w": 130.0,
+      "x": 730.0,
+      "y": 180.0
+    },
+    {
+      "bold": false,
+      "fill": "#d7f2df",
+      "h": 70.0,
+      "id": "5eed0022-0012-4000-8000-000000000007",
+      "kind": "rounded",
+      "stroke": null,
+      "text": "Algae return, coral recovers",
+      "text_size": "medium",
+      "w": 180.0,
+      "x": 0.0,
+      "y": 195.0
+    },
+    {
+      "bold": false,
+      "fill": "#f8d0d6",
+      "h": 60.0,
+      "id": "5eed0022-0012-4000-8000-000000000008",
+      "kind": "rect",
+      "stroke": null,
+      "text": "Coral starves and dies",
+      "text_size": "medium",
+      "w": 180.0,
+      "x": 705.0,
+      "y": 350.0
+    },
+    {
+      "bold": false,
+      "fill": "#e6e6e6",
+      "h": 60.0,
+      "id": "5eed0022-0012-4000-8000-000000000009",
+      "kind": "rect",
+      "stroke": null,
+      "text": "Seaweed overgrows the reef",
+      "text_size": "medium",
+      "w": 200.0,
+      "x": 450.0,
+      "y": 350.0
+    },
+    {
+      "bold": false,
+      "fill": null,
+      "h": 120.0,
+      "id": "5eed0022-0012-4000-8000-00000000000a",
+      "kind": "note",
+      "stroke": null,
+      "text": "Bleached isn't dead yet: corals can recover if the water cools within a few weeks.",
+      "text_size": "medium",
+      "w": 190.0,
+      "x": 0.0,
+      "y": 340.0
+    }
+  ],
+  "title": "Coral bleaching"
+}

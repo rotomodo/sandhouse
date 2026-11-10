@@ -4,11 +4,11 @@
 //! takes being able to see the space; changing anything (files, the main
 //! file, compiling, the library) takes `Edit`, and the trash `Delete`.
 //!
-//! A document is a space document (`models::latex::LATEX`): its text
-//! files are edited live through it (`api::docs`, with
-//! `DocOf::LatexFile`); `write_file` here replaces a file whole, merged
-//! with what people are typing. Uploaded files are kept beside it
-//! (`db::latex`).
+//! A document is a space document (`models::latex::LATEX`): made, renamed
+//! and its text files edited on the device and pushed with the board's
+//! other changes (`actions::sync`); `write_file` here replaces a file
+//! whole, merged with what people are typing. Uploaded files are kept
+//! beside it (`db::latex`).
 
 use std::collections::BTreeSet;
 
@@ -30,9 +30,9 @@ use crate::{
 use models::{
     board::Permission,
     latex::{
-        Build, BuildResult, CompileRequest, CompileStatus, FileContents, FoundRef, LATEX, LIBRARY_BIB, LatexDoc,
-        LatexDocSummary, LatexProject, LatexRef, MAX_FILES, MAX_PROJECT_BYTES, MAX_REFS, MAX_TEXT_FILE, MAX_UPLOAD,
-        ProjectFile, ProjectText, STARTER, check_path, clean_path, is_text_path,
+        Build, BuildResult, CompileRequest, CompileStatus, FileContents, FoundRef, LIBRARY_BIB, LatexDoc,
+        LatexDocSummary, LatexRef, MAX_FILES, MAX_PROJECT_BYTES, MAX_REFS, MAX_TEXT_FILE, MAX_UPLOAD, ProjectFile,
+        check_path, clean_path, is_text_path,
     },
     space::SpaceKind,
 };
@@ -71,43 +71,6 @@ pub async fn list(actor: &Actor<'_>, board: Uuid, space: Uuid) -> ActionResult<V
     Ok(db::latex::list(&actor.state.db, board, space).await?)
 }
 
-/// Adds a document to a LaTeX space, starting from a small article
-/// (`STARTER`), and returns it.
-pub async fn create(actor: &Actor<'_>, board: Uuid, space: Uuid, title: &str) -> ActionResult<LatexDoc> {
-    actor.require_verified()?;
-    latex_space(actor, board, space, Need::Write(Permission::Edit)).await?;
-    let title = checked_title(title)?;
-    let starter = STARTER.replace("\\title{Untitled}", &format!("\\title{{{}}}", tex_text(&title)));
-    let main = "main.tex".to_owned();
-    let project = LatexProject {
-        title,
-        main: main.clone(),
-        files: vec![ProjectText { id: Uuid::new_v4().to_string(), path: main, body: starter }],
-    };
-    let value = serde_json::to_value(project).map_err(|err| ActionError::Internal(sqlx::Error::Decode(err.into())))?;
-    let id = super::space_docs::create(actor, board, space, None, &LATEX, value).await?;
-    tracing::info!(board = %board, doc = %id, "LaTeX document made");
-    db::latex::find(&actor.state.db, board, id).await?.found("no such document".into())
-}
-
-/// A title as TeX text: its special characters escaped.
-fn tex_text(title: &str) -> String {
-    title
-        .chars()
-        .flat_map(|c| match c {
-            '&' | '%' | '#' | '_' | '$' | '{' | '}' => vec!['\\', c],
-            '\\' | '^' | '~' => vec![' '],
-            c => vec![c],
-        })
-        .collect()
-}
-
-fn checked_title(title: &str) -> ActionResult<String> {
-    let title = title.trim().to_owned();
-    LatexDoc::validate_title(&title).map_err(invalid)?;
-    Ok(title)
-}
-
 /// A document with its files (not what's in them) and its last compile.
 pub async fn get(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<LatexDoc> {
     actor.within(board, Holder::LatexDoc(doc), Need::Read).await?;
@@ -123,12 +86,6 @@ async fn live_doc(actor: &Actor<'_>, board: Uuid, doc: Uuid, need: Need) -> Acti
     }
 }
 
-pub async fn rename(actor: &Actor<'_>, board: Uuid, doc: Uuid, title: &str) -> ActionResult<()> {
-    actor.within(board, Holder::LatexDoc(doc), Need::Write(Permission::Edit)).await?;
-    let title = checked_title(title)?;
-    super::space_docs::retitle(actor, board, doc, &LATEX, &title).await
-}
-
 pub async fn trash(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<()> {
     actor.within(board, Holder::LatexDoc(doc), Need::Write(Permission::Delete)).await?;
     db::latex::trash(&actor.state.db, board, doc, actor.user)
@@ -139,12 +96,6 @@ pub async fn trash(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<()
 pub async fn restore(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<()> {
     actor.within(board, Holder::LatexDoc(doc), Need::Write(Permission::Delete)).await?;
     db::latex::restore(&actor.state.db, board, doc).await?.found("no such document in the trash".into())
-}
-
-/// What's in one of a document's files.
-pub async fn read_file(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str) -> ActionResult<Contents> {
-    let stored = read_stored(actor, board, doc, path).await?;
-    read_object(actor, stored).await
 }
 
 /// One of a document's files as kept: its text, or the object its bytes
@@ -292,17 +243,6 @@ pub async fn delete_file(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str) 
     let path = clean_path(path);
     let removed = db::latex::remove(&actor.state.db, board, doc, &path, actor.user).await?;
     changed(actor, removed)?.found(format!("there's no `{path}` in this document").into())
-}
-
-/// Makes `path`, one of its .tex files, the one that's compiled.
-pub async fn set_main(actor: &Actor<'_>, board: Uuid, doc: Uuid, path: &str) -> ActionResult<()> {
-    live_doc(actor, board, doc, Need::Write(Permission::Edit)).await?;
-    let path = clean_path(path);
-    if !path.ends_with(".tex") {
-        return Err(invalid("the main file should be a .tex file".into()));
-    }
-    let set = db::latex::set_main(&actor.state.db, board, doc, &path, actor.user).await?;
-    changed(actor, set)?.found(format!("there's no `{path}` in this document").into())
 }
 
 /// Compiles the document as it is now, with the space's library as
@@ -503,12 +443,6 @@ pub(super) async fn copy_uploads(actor: &Actor<'_>, board: Uuid, from: Uuid, to:
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn titles_go_into_tex_safely() {
-        assert_eq!(tex_text("R&D: 100% of #1_x"), r"R\&D: 100\% of \#1\_x");
-        assert_eq!(tex_text(r"a\b^c"), "a b c");
-    }
 
     #[test]
     fn paths_clash_but_for_case_or_as_folders() {

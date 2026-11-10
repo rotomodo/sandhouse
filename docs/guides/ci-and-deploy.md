@@ -226,6 +226,11 @@ stopped: old copies still running write to the old tables, and while a
 deck they add is picked up by running it again, a change to one already
 moved is lost.
 
+The migration that later drops the old tables goes out in a release of
+its own, after that. It refuses to run while anything is unmoved (so the
+release's copies fail their health check and the old ones stay up):
+deploy the release with the move and run it first.
+
 ### Is it all up?
 
 `/isalive` (`backend::routes::isalive`) checks everything at once from the

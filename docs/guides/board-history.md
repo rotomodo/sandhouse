@@ -40,20 +40,13 @@ That's what lets a snapshot outlive schema changes:
   one): add it to `TABLES` (after those it points at) and to the trigger
   list in a migration (the `note_board_content_changed` trigger). Older
   snapshots don't have it, and restoring them leaves it alone.
-- **Rows moved into space documents** (by a data migration, `backend::migrate`): `upgrade`
-  turns a snapshot's old rows into the documents the move made of them,
-  ids and all, whenever the snapshot was taken (`into_documents`, for
-  `study_decks`, `study_cards` and `study_quizzes`, and `diagrams` and
-  `presentations`, whose `doc` and `title` become the document;
-  `pages_into_documents` for `board_pages`; `latex_into_documents` for
-  `latex_docs` and `latex_files`, text files into the document with their
-  ids, uploaded ones into `latex_uploads`; `work_items_into_documents`
-  for `work_items`' title and description and `work_item_checklists` and
-  `work_item_subitems`, ids kept, the rows staying). Use the same code
-  as the move (`migrate::card_id`), so the two agree. `page_members` goes, and a page
-  that had a limit of its own is left out (logged), with the pages under
-  it: the move gave such pages spaces of their own, which an old snapshot
-  doesn't have, and back in their old space more people would see them.
+- **Rows moved into space documents** (by a data migration,
+  `backend::migrate`): until the old tables go, `upgrade` turns a
+  snapshot's old rows into the documents the move made of them, with the
+  move's own code, so the two agree. Once they've gone, snapshots from
+  before the move are refused (`restore::DOCUMENTS_SINCE`: spaces' content
+  went into documents, then the old tables were dropped in
+  `20261211000001_drop_old_document_tables.sql`).
 - **A document kind that reads its JSON differently**: a restore runs the
   kept JSON through the kind's checks; a document they refuse is left as
   it is now, or not made again if it's gone (logged), though where it is

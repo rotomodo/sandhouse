@@ -1,17 +1,17 @@
 //! Personal access tokens for MCP clients (`db::api_tokens`), the board's
 //! MCP switch, and the searches MCP tools use.
 
-use models::{
-    token::{NewToken, TokenAccess},
-    work_item::{WorkItemInput, WorkItemState},
-};
 use backend::{
     auth::session::hash_token,
     db::{api_tokens, boards, pages, work_items},
 };
+use models::{
+    token::{NewToken, TokenAccess},
+    work_item::{WorkItemInput, WorkItemState},
+};
 use sqlx::PgPool;
 
-use crate::{notes, todo, user, ANYONE};
+use crate::{ANYONE, notes, todo, user};
 
 fn input(name: &str, access: TokenAccess) -> NewToken {
     NewToken { name: name.into(), access, boards: None, expires_in_days: Some(30) }
@@ -21,7 +21,8 @@ fn input(name: &str, access: TokenAccess) -> NewToken {
 async fn a_token_authenticates_until_revoked(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let hash = hash_token("sh_pat_secret");
-    let id = api_tokens::create(&pool, maya.id, &input("Claude", TokenAccess::Write), &hash, "sh_pat_secr").await.unwrap();
+    let id =
+        api_tokens::create(&pool, maya.id, &input("Claude", TokenAccess::Write), &hash, "sh_pat_secr").await.unwrap();
 
     let listed = api_tokens::list(&pool, maya.id).await.unwrap();
     assert_eq!(listed.len(), 1);
@@ -49,7 +50,11 @@ async fn expired_tokens_and_suspended_users_get_nothing(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let hash = hash_token("sh_pat_old");
     let id = api_tokens::create(&pool, maya.id, &input("Old", TokenAccess::Read), &hash, "sh_pat_old").await.unwrap();
-    sqlx::query("UPDATE api_tokens SET expires_at = now() - interval '1 day' WHERE id = $1").bind(id).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE api_tokens SET expires_at = now() - interval '1 day' WHERE id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert!(api_tokens::authenticate(&pool, &hash).await.unwrap().is_none());
     assert_eq!(api_tokens::list(&pool, maya.id).await.unwrap().len(), 1, "still listed, to remove");
 
@@ -101,9 +106,11 @@ async fn search_finds_pages_and_work_items_out_of_the_trash(pool: PgPool) {
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let space = notes(&pool, board).await;
     let level = pages::create(&pool, board, space, None, maya.id, "Level design", "").await.unwrap().unwrap();
-    pages::save(&pool, board, level, maya.id, "Level design", "Each level has a lever puzzle and 100% secrets.").await.unwrap();
+    crate::save_page(&pool, board, level, maya.id, "Level design", "Each level has a lever puzzle and 100% secrets.")
+        .await
+        .unwrap();
     let art = pages::create(&pool, board, space, None, maya.id, "Art", "").await.unwrap().unwrap();
-    pages::save(&pool, board, art, maya.id, "Art", "Levers glow when pulled.").await.unwrap();
+    crate::save_page(&pool, board, art, maya.id, "Art", "Levers glow when pulled.").await.unwrap();
 
     let found = pages::search(&pool, board, ANYONE, "LEVER", 10).await.unwrap();
     assert_eq!(found.iter().map(|page| page.id).collect::<Vec<_>>().len(), 2);

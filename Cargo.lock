@@ -265,6 +265,7 @@ dependencies = [
  "gloo-timers",
  "gtk",
  "keyring-core",
+ "loro",
  "notify-rust",
  "objc2",
  "objc2-app-kit",

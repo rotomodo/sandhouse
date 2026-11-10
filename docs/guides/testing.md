@@ -54,8 +54,8 @@ database is left behind for a look, and cleaned up on a later run.
 Only the SQL migrations run there, not the data migrations in Rust
 (`backend::migrate`). That's fine: a data migration is pending only while
 its old tables hold something it hasn't moved, which a new database
-doesn't. A test that fills old tables (`tests/db/migrate.rs`) runs it
-with `migrate::run`.
+doesn't. A test of one fills its old tables, then runs it with
+`migrate::run`.
 
 ### Layout
 

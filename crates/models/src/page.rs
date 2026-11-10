@@ -15,7 +15,8 @@ use super::user::PublicUser;
 pub struct PageSummary {
     pub id: Uuid,
     pub space_id: Uuid,
-    /// The page it sits under, in the same space; `None` at the top.
+    /// The page or folder it sits under, in the same space; `None` at the
+    /// top.
     pub parent_id: Option<Uuid>,
     pub title: String,
     /// Shown in place of the page icon (`Page::emoji`).
@@ -25,6 +26,36 @@ pub struct PageSummary {
     #[serde(default)]
     pub is_template: bool,
     pub updated_at: DateTime<Utc>,
+    /// A folder (`models::folder`), not a page: pages and folders sit in
+    /// it. Only the side panel's list has them (`summaries`).
+    #[serde(default)]
+    pub folder: bool,
+}
+
+/// The pages and folders among a board's documents (`DocMeta`, as an app
+/// keeps them) that aren't in the trash, in their order: the side panel's
+/// trees.
+pub fn summaries(metas: impl IntoIterator<Item = crate::sync::DocMeta>) -> Vec<PageSummary> {
+    use crate::space_doc::Kind;
+    let folder = crate::folder::FOLDER.name();
+    let mut metas: Vec<_> = metas
+        .into_iter()
+        .filter(|meta| (meta.kind == PAGE.name() || meta.kind == folder) && meta.trashed_at.is_none())
+        .collect();
+    metas.sort_by_key(|meta| meta.position);
+    metas
+        .into_iter()
+        .map(|meta| PageSummary {
+            emoji: meta.summary["emoji"].as_str().map(str::to_owned),
+            is_template: meta.summary["template"].as_bool() == Some(true),
+            folder: meta.kind == folder,
+            id: meta.id,
+            space_id: meta.space,
+            parent_id: meta.parent,
+            title: meta.title,
+            updated_at: meta.updated_at,
+        })
+        .collect()
 }
 
 impl PageSummary {
@@ -58,19 +89,6 @@ pub struct Page {
     pub updated_at: DateTime<Utc>,
     /// When it went in the trash, if it's there (see `TrashedPage`).
     pub trashed_at: Option<DateTime<Utc>>,
-}
-
-/// A page's own limit on who sees it, from before pages were space
-/// documents (`board_pages.limit_level`): only the data move reads it,
-/// which gives limited pages spaces of their own. Who sees a page is who
-/// sees its space.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[cfg_attr(feature = "server", derive(sqlx::Type), sqlx(type_name = "page_limit", rename_all = "lowercase"))]
-pub enum PageLimit {
-    Private,
-    Members,
-    Board,
 }
 
 impl Page {

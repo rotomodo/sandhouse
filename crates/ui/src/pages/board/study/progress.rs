@@ -9,12 +9,11 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    super::{PaneHeader, pages_space::when_edited, refresh::use_refreshed, use_board},
-    DeckCrumbs, DeckMissing, box_title, due_in, learned_percent, load_deck,
+    super::{PaneHeader, pages_space::when_edited, use_board},
+    DeckCrumbs, DeckMissing, box_title, due_in, learned_percent, use_deck,
 };
 use crate::{
     Route,
-    cache::{Key as CacheKey, use_cached},
     components::{
         Avatar, ConfirmAction, EmptyState, ErrorLine, ago,
         icon::{self, Icon},
@@ -26,16 +25,15 @@ use models::study::{Card, Deck, MemberProgress, TOP_BOX};
 
 #[component]
 pub fn DeckProgress(id: Uuid, deck: Uuid) -> Element {
-    // The deck page's copy: seen before, shown at once and fetched again.
-    let loaded = use_cached((id, deck), |(_, deck)| CacheKey::Deck(*deck), |_| true, |(id, deck)| load_deck(id, deck))?;
-    let shown = use_refreshed(&loaded, (id, deck), |(gone, _)| *gone, |(id, deck)| load_deck(id, deck));
-    let refresh = shown.refresh;
-    match &shown.result {
-        Some(Ok(found)) if found.id == deck => keyed(rsx! {
-            ProgressView { key: "{found.id}", deck: found.clone(), on_reload: move |_| refresh.restart() }
+    let used = use_deck(id, deck);
+    let mut records = used.records;
+    let settled = used.settled();
+    match used.deck {
+        Some(Ok(found)) if settled => keyed(rsx! {
+            ProgressView { key: "{found.id}", deck: found, on_reload: move |_| records.restart() }
         }),
         None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
-        Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
+        Some(Err(err)) => rsx! { DeckMissing { error: Some(err) } },
     }
 }
 

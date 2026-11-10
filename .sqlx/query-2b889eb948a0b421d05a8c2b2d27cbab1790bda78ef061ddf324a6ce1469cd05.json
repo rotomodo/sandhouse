@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM spaces\n                          WHERE id = $2 AND board_id = $1 AND kind IN ('pages', 'wiki', 'study') AND trashed_at IS NULL)\n                  AND ($3::uuid IS NULL\n                       OR EXISTS (SELECT 1 FROM space_docs\n                                  WHERE id = $3 AND space_id = $2 AND kind IN ('page', 'folder')\n                                    AND trashed_at IS NULL))\n                  AS \"takes!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "takes!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2b889eb948a0b421d05a8c2b2d27cbab1790bda78ef061ddf324a6ce1469cd05"
+}

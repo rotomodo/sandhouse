@@ -1,0 +1,17 @@
+---
+title: "Game design"
+---
+# The idea
+
+Two players, two screens. One sees **the room**, the other sees **the rules**. Neither can solve a level alone.
+
+## Principles
+
+- Every level needs both players to talk
+- No timers in the first world
+- Fail fast, retry instantly
+
+## Open questions
+
+- [x] Local co-op first?
+- [ ] Should the rules player ever see the room?

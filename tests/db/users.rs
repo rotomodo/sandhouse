@@ -112,7 +112,7 @@ async fn deleting_an_account_deletes_its_boards_with_everything_in_them(pool: Pg
         answer: 0,
         ..QuizQuestion::default()
     }];
-    let quiz = backend::actions::study::create_quiz(
+    let quiz = crate::study::app::create_quiz(
         &Actor::app(&state, &as_maya),
         board,
         deck,
@@ -120,7 +120,7 @@ async fn deleting_an_account_deletes_its_boards_with_everything_in_them(pool: Pg
     )
     .await
     .unwrap();
-    let card = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().cards[0].id.clone();
+    let card = crate::study::deck_file(&pool, board, deck).await.cards[0].id.clone();
     db::study::record_answer(&pool, board, deck, &card, maya.id, true).await.unwrap().unwrap();
     assert!(db::study::record_quiz(&pool, board, deck, maya.id, Some(quiz), 1, 1).await.unwrap());
     crate::diagrams::new_diagram(&pool, board, diagram, maya.id, "Map", &DiagramDoc::default()).await;

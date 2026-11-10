@@ -21,7 +21,12 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 | latex | LaTeX | LaTeX documents, each a space document of its text files (`models::latex::LATEX`) with its uploads beside it, compiled to PDF, and a library of references (`latex_refs`); see [LaTeX spaces](latex.md) | `board/latex/` |
 
 A board can have several spaces of one kind. `/boards/<id>/s/<space>` shows
-any space; `board/space.rs` picks the component by kind.
+any space; `board/space.rs` picks the component by kind. Every space that
+holds documents (all but todo boards and apps) can have folders
+(`models::folder`, `?folder=<id>` in its address): a document of their own
+that others sit under by `parent_id`. The side panel's tree shows them for
+pages and wikis; the other spaces' lists show the open folder's folders
+atop their cards (`board/folders.rs`), and a card's ⋯ moves it into one.
 
 Things to keep true:
 
@@ -129,11 +134,13 @@ with their edits in `space_doc_edits`. A deck (`models::study::DECK`,
 `DeckFile`, a `.sdek` file to MCP) holds its title, description and cards
 in order; a quiz (`QUIZ`, `QuizInput`, `.squiz`) its title and questions,
 and its row's `parent_id` is its deck, so it goes to the trash and is
-deleted with it. The app's server functions (`api::study`; a card's under
-its deck, `/api/boards/{board}/decks/{deck}/cards/{card}`) change them
-through `db::study::change_deck` and `change_quiz`, which edit the JSON
-and keep the difference as an edit; MCP writes whole files
-([MCP](mcp.md#files)).
+deleted with it. The app keeps them on the device (`ui::device_docs`):
+it lists them from the board's metas, reads and writes them there, and
+the device sends its changes up as edits; MCP writes whole files
+([MCP](mcp.md#files)). What isn't in the documents stays online: each
+person's progress and quiz scores (`api::study::space_records`,
+`deck_records`, `answer_card`, `finish_quiz`), and copying between decks,
+trash, restore and delete.
 
 Each side of a card is
 Markdown, written in the same live editor as pages
@@ -173,13 +180,11 @@ text) and arrows between them. Each is a space document
 The editor is `board/diagram/editor/`; drawing, shared with the
 thumbnails, is `canvas.rs`. Things to keep true:
 
-- **Saves merge.** The editor saves the whole drawing with the version it
-  started from, and `db::diagrams::save` writes it as an edit from that
-  version, merged with what others changed since; it answers
-  `Saved::Merged` with the result when that isn't what was sent, and the
-  editor takes it in over its unsaved changes (`DiagramDoc::merge`). See
-  [Editing together](co-editing.md#diagram-and-slide-editors). MCP writes
-  the same document as a file ([MCP](mcp.md#files)).
+- **Changes merge.** The editor writes the whole drawing to the device's
+  copy (`ui::device_docs`), which sends it up as Loro edits, and takes
+  others' changes in over its own unwritten ones (`DiagramDoc::merge`).
+  See [Editing together](co-editing.md#diagram-and-slide-editors). MCP
+  writes the same document as a file ([MCP](mcp.md#files)).
 - **Arrows stick to shapes by id.** An end with `shape` set follows the
   shape; `DiagramDoc::remove` and `merge` drop arrows whose shape is
   gone, and `validate` refuses one that points nowhere.
@@ -187,7 +192,7 @@ thumbnails, is `canvas.rs`. Things to keep true:
   features), so a shape keeps its id from the moment it's drawn, and
   merges can match it.
 - **One check for both sides.** `DiagramDoc::validate` (sizes, counts,
-  colors as `#rrggbb`, finite numbers) runs in the browser before saving
+  colors as `#rrggbb`, finite numbers) runs on the device before writing
   and on the server before writing.
 - **Who may:** any member looks; `Permission::Edit` draws, renames and
   copies; `Permission::Delete` trashes, restores and deletes.
@@ -205,16 +210,15 @@ file to MCP): a title, a theme, and slides that each pick a layout
 Markdown and speaker notes. The editor and the present modes are
 `board/slides/`. Things to keep true:
 
-- **Saves merge**, exactly as for diagrams: `db::presentations::save`
-  merges a save from an older version with what others changed since, and
-  the editor takes in `Saved::Merged` slide by slide (`SlideDoc::merge`,
-  via `models::merge`).
+- **Changes merge**, exactly as for diagrams: the editor writes to the
+  device's copy and takes others' changes in slide by slide
+  (`SlideDoc::merge`, via `models::merge`).
 - **Slides keep their ids.** The browser makes them (`Slide::new`), MCP
   keeps the ones it's sent back, and merging and following a live
   presentation both find slides by id, so a slide moved or edited mid-talk
   is still the slide people are on.
 - **One check for both sides.** `SlideDoc::validate` (counts, lengths,
-  unique ids) runs in the browser before saving and on the server before
+  unique ids) runs on the device before writing and on the server before
   writing.
 - **Pictures** are uploaded like flash cards' (`api::slides::upload_slide_image`
   stores them in `card_images`), so only the board's members see them.
@@ -384,8 +388,10 @@ Roles tab, and members in its Members tab.
 
 The migration that added spaces gave existing boards a Todo and a Pages
 space, with random ids; on a fresh database it runs before the seed, when
-there are no boards. So `build/dev/seed.sql` adds spaces only where the
-board has none of that kind, and seeded pages and work items find theirs
-with `pg_temp.space_of(board, kind)`, defined in the seed. Use it for
-anything new that goes in a space. See "Rows a migration also makes" in
-[Model changes](model-changes.md).
+there are no boards. So `build/dev/seed/seed.sql` adds spaces only where
+the board has none of that kind, and seeded rows (work items, labels) find
+theirs with `pg_temp.space_of(board, kind)`, defined in the seed. Use it
+for anything new that goes in a space. The seed's documents
+(`seed/files/<board>/<space kind>/`) go in the same space, the board's
+first of that kind (`backend::seed`). See "Rows a migration also makes"
+in [Model changes](model-changes.md).

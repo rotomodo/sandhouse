@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::diagram::{self, DiagramDoc};
 use super::space_doc::{DocError, Field, Kind, Shape, parse_as, render_as};
-use super::{page::PageSummary, user::PublicUser};
+use super::user::PublicUser;
 
 /// The highest box; a card there counts as learned.
 pub const TOP_BOX: i16 = 5;
@@ -46,19 +46,42 @@ pub fn due_after(box_: i16, right: bool, now: DateTime<Utc>) -> DateTime<Utc> {
     if right { now + interval(box_) } else { now }
 }
 
-/// A deck, as its study space lists it, with the viewer's progress.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DeckSummary {
-    pub id: Uuid,
-    pub space_id: Uuid,
-    pub title: String,
-    pub description: String,
-    pub cards: i64,
-    /// Cards the viewer has due, plus those they haven't seen.
-    pub due: i64,
-    /// Cards the viewer has in the top box.
+/// Your standing on a deck, as its study space shows it: how many of its
+/// cards you've studied and aren't due yet (the rest are to study), and
+/// how many you've learned.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeckStanding {
+    pub deck: Uuid,
+    pub waiting: i64,
     pub learned: i64,
-    pub updated_at: DateTime<Utc>,
+}
+
+/// Your latest score on a saved quiz, and how many times anyone has
+/// finished it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuizScore {
+    pub quiz: Uuid,
+    /// As (right, out of).
+    pub last_score: Option<(i16, i16)>,
+    pub taken: i64,
+}
+
+/// What's kept of you in a study space beside its documents: your standing
+/// on each deck and your quiz scores.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SpaceRecords {
+    pub decks: Vec<DeckStanding>,
+    pub quizzes: Vec<QuizScore>,
+}
+
+/// What's kept beside a deck's document: your progress on each card (by
+/// its id; rows for cards since deleted too), how the board's members are
+/// getting on, and your scores on its quizzes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeckRecords {
+    pub cards: Vec<(String, CardProgress)>,
+    pub members: Vec<MemberProgress>,
+    pub quizzes: Vec<QuizScore>,
 }
 
 /// A card. Each side is Markdown (pictures included, as links to
@@ -162,19 +185,18 @@ impl Card {
     }
 }
 
-/// A deck in full: its cards, with the viewer's progress on each, and how
-/// the board's members are getting on with it.
+/// A deck in full, as the app shows it: its document's cards, with the
+/// viewer's progress on each, and how the board's members are getting on
+/// with it (`DeckRecords`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Deck {
     pub id: Uuid,
-    pub board_id: Uuid,
     pub space_id: Uuid,
     pub title: String,
     pub description: String,
     pub cards: Vec<Card>,
     /// Everyone who's studied it or taken its quiz, most learned first.
     pub members: Vec<MemberProgress>,
-    pub created_by: Option<PublicUser>,
     pub updated_at: DateTime<Utc>,
     pub trashed_at: Option<DateTime<Utc>>,
 }
@@ -190,13 +212,6 @@ pub struct MemberProgress {
     /// Their latest quiz, as (right, out of).
     pub last_quiz: Option<(i16, i16)>,
     pub last_studied: Option<DateTime<Utc>>,
-}
-
-/// A study space's front page: its decks and its notes.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct StudySpace {
-    pub decks: Vec<DeckSummary>,
-    pub notes: Vec<PageSummary>,
 }
 
 /// A deck in the board's trash.
@@ -221,16 +236,6 @@ pub struct TrashedQuiz {
     pub questions: i64,
     pub trashed_at: DateTime<Utc>,
     pub trashed_by: Option<PublicUser>,
-}
-
-/// A deck to pick, copying something into it: what it's called and which
-/// study space it's in.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DeckChoice {
-    pub id: Uuid,
-    pub title: String,
-    pub space_id: Uuid,
-    pub space_title: String,
 }
 
 pub const MAX_DECK_TITLE: usize = 120;
@@ -753,7 +758,6 @@ pub struct QuizSummary {
     pub deck_id: Uuid,
     pub title: String,
     pub questions: i64,
-    pub created_by: Option<PublicUser>,
     pub updated_at: DateTime<Utc>,
     /// The viewer's latest score on it, as (right, out of).
     pub last_score: Option<(i16, i16)>,
@@ -765,11 +769,9 @@ pub struct QuizSummary {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Quiz {
     pub id: Uuid,
-    pub board_id: Uuid,
     pub deck_id: Uuid,
     pub title: String,
     pub questions: Vec<QuizQuestion>,
-    pub created_by: Option<PublicUser>,
     pub updated_at: DateTime<Utc>,
     /// In the trash on its own (not with its deck) since then.
     #[serde(default)]

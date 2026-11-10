@@ -1,8 +1,8 @@
-//! LaTeX spaces: their documents and files, compiling, the shared editing
-//! of text files, and the space's library of references. All of it goes
-//! through `actions::latex` (which MCP uses too), but the editing of text
-//! files, which goes through the document as a space document, as pages'
-//! does; see `api::docs`.
+//! LaTeX spaces: their uploaded files, compiling, trashing, and the
+//! space's library of references, through `actions::latex` (which MCP uses
+//! too). A document's title, main file and text files are the document's
+//! (`LATEX`), changed on the device and pushed with the board's other
+//! changes (`api::sync`).
 //!
 //! The compiled PDF and uploaded files are served by plain routes
 //! (`backend::routes::latex`), since they answer files.
@@ -20,8 +20,8 @@ use axum::Extension;
 use backend::{
     actions::{self, Actor},
     auth::session::BoardUser,
-    db::{self, latex::Contents, spaces::Holder},
-    error::{Found, OrInternal, bad_request},
+    db::{self, spaces::Holder},
+    error::{Found, OrInternal},
     images,
     state::AppState,
 };
@@ -34,26 +34,10 @@ pub async fn list_latex_docs(board: Uuid, space: Uuid) -> Result<Vec<LatexDocSum
     Ok(actions::latex::list(&Actor::app(&state, &user), board, space).await?)
 }
 
-/// A new document in a LaTeX space, starting from a small article. A blank
-/// `title` makes it "Untitled document", to rename later.
-#[post("/api/boards/{board}/spaces/{space}/latex", user: BoardUser, state: Extension<AppState>)]
-pub async fn create_latex_doc(board: Uuid, space: Uuid, title: String) -> Result<LatexDoc, HttpError> {
-    let title = match title.trim() {
-        "" => "Untitled document",
-        typed => typed,
-    };
-    Ok(actions::latex::create(&Actor::app(&state, &user), board, space, title).await?)
-}
-
 /// A document: its files (not what's in them) and its last compile.
 #[get("/api/boards/{board}/latex/{doc}", user: BoardUser, state: Extension<AppState>)]
 pub async fn get_latex_doc(board: Uuid, doc: Uuid) -> Result<LatexDoc, HttpError> {
     Ok(actions::latex::get(&Actor::app(&state, &user), board, doc).await?)
-}
-
-#[post("/api/boards/{board}/latex/{doc}/rename", user: BoardUser, state: Extension<AppState>)]
-pub async fn rename_latex_doc(board: Uuid, doc: Uuid, title: String) -> Result<(), HttpError> {
-    Ok(actions::latex::rename(&Actor::app(&state, &user), board, doc, &title).await?)
 }
 
 #[post("/api/boards/{board}/latex/{doc}/trash", user: BoardUser, state: Extension<AppState>)]
@@ -73,13 +57,6 @@ pub async fn delete_latex_doc(board: Uuid, doc: Uuid) -> Result<(), HttpError> {
     db::latex::delete(&state.db, board, doc).await.found_or("no such document in the trash")
 }
 
-/// Writes a text file whole (a new one, usually), making it if there's
-/// none at `path`. Returns the path as kept.
-#[post("/api/boards/{board}/latex/{doc}/files", user: BoardUser, state: Extension<AppState>)]
-pub async fn write_latex_file(board: Uuid, doc: Uuid, path: String, text: String) -> Result<String, HttpError> {
-    Ok(actions::latex::write_file(&Actor::app(&state, &user), board, doc, &path, text.into_bytes()).await?)
-}
-
 /// Uploads a file (a figure, a font, a .bib or .cls to use) to `path`,
 /// over whatever's there. Returns the path as kept.
 #[post("/api/boards/{board}/latex/{doc}/upload?path", user: BoardUser, state: Extension<AppState>)]
@@ -97,22 +74,6 @@ pub async fn move_latex_file(board: Uuid, doc: Uuid, from: String, to: String) -
 #[post("/api/boards/{board}/latex/{doc}/files/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_latex_file(board: Uuid, doc: Uuid, path: String) -> Result<(), HttpError> {
     Ok(actions::latex::delete_file(&Actor::app(&state, &user), board, doc, &path).await?)
-}
-
-/// Makes `path`, one of its .tex files, the one that's compiled.
-#[post("/api/boards/{board}/latex/{doc}/main", user: BoardUser, state: Extension<AppState>)]
-pub async fn set_latex_main(board: Uuid, doc: Uuid, path: String) -> Result<(), HttpError> {
-    Ok(actions::latex::set_main(&Actor::app(&state, &user), board, doc, &path).await?)
-}
-
-/// What's in a text file, for reading (editors use the shared document:
-/// `open_latex_file`). An error for a file that isn't text.
-#[get("/api/boards/{board}/latex/{doc}/text?path", user: BoardUser, state: Extension<AppState>)]
-pub async fn read_latex_text(board: Uuid, doc: Uuid, path: String) -> Result<String, HttpError> {
-    match actions::latex::read_file(&Actor::app(&state, &user), board, doc, &path).await? {
-        Contents::Text(text) => Ok(text),
-        Contents::Bytes(_) => Err(bad_request("that file isn't text".to_owned())),
-    }
 }
 
 /// Compiles the document as it is now, and returns how it went; the PDF

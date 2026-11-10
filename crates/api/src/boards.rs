@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use models::{
     board::{
-        Board, BoardBackground, BoardNav, BoardPost, BoardSettings, BoardTheme, CustomRoleInput, JoinPolicy, Membership, MyBoards,
-        Permissions, Role, RoleRef, Visibility,
+        Board, BoardBackground, BoardNav, BoardPost, BoardSettings, BoardTheme, CustomRoleInput, JoinPolicy,
+        Membership, MyBoards, Permissions, Role, RoleRef, Visibility,
     },
     inbox::Invited,
 };
@@ -20,11 +20,7 @@ use models::{
 #[cfg(feature = "server")]
 use crate::safety::ensure_not_blocked;
 #[cfg(feature = "server")]
-use models::{
-    board::{Access, BoardImageKind, CustomRole, Permission, TILE_COLORS, validate_description, validate_name},
-    post::POST_IMAGE_MAX_BYTES,
-    inbox::NoticeKind,
-};
+use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     actions::{Actor, Need},
@@ -34,7 +30,11 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
+use models::{
+    board::{Access, BoardImageKind, CustomRole, Permission, TILE_COLORS, validate_description, validate_name},
+    inbox::NoticeKind,
+    post::POST_IMAGE_MAX_BYTES,
+};
 
 /// The boards you're on; `None` when signed out (a guest's boards when
 /// this browser started some signed out).
@@ -75,7 +75,8 @@ pub async fn get_board(id: Uuid) -> Result<Board, HttpError> {
 /// anything else is turned away.
 #[post("/api/boards/{id}/place", user: BoardUser, state: Extension<AppState>)]
 pub async fn record_place(id: Uuid, path: String) -> Result<(), HttpError> {
-    let path = (state.site.board_place)(id, &path).ok_or_else(|| bad_request("not a place in this board".to_owned()))?;
+    let path =
+        (state.site.board_place)(id, &path).ok_or_else(|| bad_request("not a place in this board".to_owned()))?;
     db::boards::place(&state.db, id, user.0.id, &path).await.or_internal()
 }
 
@@ -108,7 +109,10 @@ pub async fn join_board(id: Uuid) -> Result<Membership, HttpError> {
             match policy {
                 JoinPolicy::Invite => return Err(HttpError::new(StatusCode::FORBIDDEN, "this board is invite only")),
                 JoinPolicy::Open => {
-                    db::boards::join_open(&state.db, id, user.0.id).await.or_internal()?.or_forbidden("you can't join this board")?;
+                    db::boards::join_open(&state.db, id, user.0.id)
+                        .await
+                        .or_internal()?
+                        .or_forbidden("you can't join this board")?;
                     joined(&state, id, user.0.id, None).await?;
                     return Ok(Membership::Member);
                 }
@@ -244,10 +248,13 @@ pub async fn remove_member(id: Uuid, member: Uuid) -> Result<(), HttpError> {
 pub async fn set_default_role(id: Uuid, role: RoleRef) -> Result<(), HttpError> {
     let mine = ensure_can(&state, id, user.0.id, Permission::Members).await?;
     if let RoleRef::Builtin(role) = role {
-        Role::DEFAULTS.contains(&role).or_bad_request("people who join can start as a viewer, collaborator or editor, or one of the board's own roles")?;
+        Role::DEFAULTS.contains(&role).or_bad_request(
+            "people who join can start as a viewer, collaborator or editor, or one of the board's own roles",
+        )?;
     }
     let allows = db::boards::role_permissions(&state.db, id, role).await.found_or("no such role on this board")?;
-    mine.can_grant(Permission::Members, allows).or_forbidden("people who join can only start with a role allowing less than yours")?;
+    mine.can_grant(Permission::Members, allows)
+        .or_forbidden("people who join can only start with a role allowing less than yours")?;
     db::boards::set_default_role(&state.db, id, role).await.found_or("no such board")
 }
 
@@ -271,7 +278,8 @@ pub async fn create_custom_role(id: Uuid, mut input: CustomRoleInput) -> Result<
     let mine = ensure_can(&state, id, user.0.id, Permission::Roles).await?;
     input.normalize();
     input.validate().map_err(bad_request)?;
-    mine.can_grant(Permission::Roles, input.permissions).or_forbidden("a role you make can only allow less than yours")?;
+    mine.can_grant(Permission::Roles, input.permissions)
+        .or_forbidden("a role you make can only allow less than yours")?;
     let count = db::boards::custom_role_count(&state.db, id).await.or_internal()?;
     (count < CustomRole::MAX_PER_BOARD).or_bad_request("that's as many roles as a board can have")?;
     role_written(db::boards::create_custom_role(&state.db, id, &input).await.or_internal()?)
@@ -284,7 +292,9 @@ pub async fn update_custom_role(id: Uuid, role: Uuid, mut input: CustomRoleInput
     let mine = ensure_can(&state, id, user.0.id, Permission::Roles).await?;
     input.normalize();
     input.validate().map_err(bad_request)?;
-    let before = db::boards::role_permissions(&state.db, id, RoleRef::Custom(role)).await.found_or("no such role on this board")?;
+    let before = db::boards::role_permissions(&state.db, id, RoleRef::Custom(role))
+        .await
+        .found_or("no such role on this board")?;
     (mine.can_grant(Permission::Roles, before) && mine.can_grant(Permission::Roles, input.permissions))
         .or_forbidden("you can only change roles that allow less than yours, and only to less than yours")?;
     role_written(db::boards::update_custom_role(&state.db, id, role, &input).await.or_internal()?).map(|_| ())
@@ -294,7 +304,9 @@ pub async fn update_custom_role(id: Uuid, role: Uuid, mut input: CustomRoleInput
 #[post("/api/boards/{id}/roles/{role}/delete", user: CurrentUser, state: Extension<AppState>)]
 pub async fn delete_custom_role(id: Uuid, role: Uuid) -> Result<(), HttpError> {
     let mine = ensure_can(&state, id, user.0.id, Permission::Roles).await?;
-    let before = db::boards::role_permissions(&state.db, id, RoleRef::Custom(role)).await.found_or("no such role on this board")?;
+    let before = db::boards::role_permissions(&state.db, id, RoleRef::Custom(role))
+        .await
+        .found_or("no such role on this board")?;
     mine.can_grant(Permission::Roles, before).or_forbidden("you can only delete roles that allow less than yours")?;
     db::boards::delete_custom_role(&state.db, id, role).await.found_or("no such role on this board")
 }
@@ -321,7 +333,12 @@ pub async fn update_board_profile(id: Uuid, name: String, description: String) -
 /// The tile color (`None` picks one by the board's id), the accent theme,
 /// and what's behind the panes.
 #[post("/api/boards/{id}/look", user: BoardUser, state: Extension<AppState>)]
-pub async fn set_board_look(id: Uuid, color: Option<i16>, theme: BoardTheme, background: BoardBackground) -> Result<(), HttpError> {
+pub async fn set_board_look(
+    id: Uuid,
+    color: Option<i16>,
+    theme: BoardTheme,
+    background: BoardBackground,
+) -> Result<(), HttpError> {
     ensure_can(&state, id, user.0.id, Permission::Customize).await?;
     if let Some(color) = color {
         (0..TILE_COLORS).contains(&color).or_bad_request("no such color")?;
@@ -424,8 +441,8 @@ pub async fn set_mcp_enabled(id: Uuid, enabled: bool) -> Result<(), HttpError> {
     db::boards::set_mcp_enabled(&state.db, id, enabled).await.found_or("no such board")
 }
 
-/// What goes down the side of a board (channels, who's in voice, spaces
-/// and their pages) and who's active along its top. The board's open while it's being fetched
+/// What goes down the side of a board (channels, who's in voice, spaces;
+/// their pages are documents, `api::sync`) and who's active along its top. The board's open while it's being fetched
 /// (the browser refetches it every few seconds), so it also counts you as
 /// active.
 #[get("/api/boards/{id}/nav", user: BoardUser, state: Extension<AppState>)]
@@ -436,7 +453,6 @@ pub async fn board_nav(id: Uuid) -> Result<BoardNav, HttpError> {
         channels: db::channels::list_for(&state.db, id, user.0.id).await.or_internal()?,
         voice: db::channels::voice_members(&state.db, id).await.or_internal()?,
         spaces: db::spaces::list(&state.db, id, user.0.id).await.or_internal()?,
-        pages: db::pages::list(&state.db, id, user.0.id).await.or_internal()?,
         active: db::boards::active(&state.db, id).await.or_internal()?,
         space_order: backend::space_order::order(&state.db, id).await.or_internal()?,
         notify: db::notify::settings(&state.db, id, user.0.id).await.or_internal()?,
@@ -454,7 +470,12 @@ pub(crate) async fn ensure_member(state: &AppState, board: Uuid, user: Uuid) -> 
 
 /// `ensure_member`, and 403 unless their role allows `permission`.
 #[cfg(feature = "server")]
-pub(crate) async fn ensure_can(state: &AppState, board: Uuid, user: Uuid, permission: Permission) -> Result<Access, HttpError> {
+pub(crate) async fn ensure_can(
+    state: &AppState,
+    board: Uuid,
+    user: Uuid,
+    permission: Permission,
+) -> Result<Access, HttpError> {
     Ok(Actor::checking(state, user).board(board, Need::Write(permission)).await?)
 }
 

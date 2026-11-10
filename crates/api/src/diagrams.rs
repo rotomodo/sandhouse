@@ -1,77 +1,25 @@
-//! Diagram spaces: diagrams, drawn together. Any member can look at them;
-//! collaborators and up add, draw on, rename and copy them; editors and up
-//! trash, put back and delete them for good.
-//!
-//! Saves are of the whole drawing over the version they started from; if
-//! someone saved in between, the save comes back with theirs to merge with
-//! (`models::diagram::DiagramDoc::merge`) and try again.
+//! Diagram spaces: diagrams, drawn together on the device (`api::sync`);
+//! here, what the server does with them: copying, the trash, and where
+//! everyone's pointer is. Any member can look at them; collaborators and
+//! up copy them; editors and up trash, put back and delete them for good.
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::diagram::{Cursor, Diagram, DiagramDoc, DiagramSummary, Saved, TrashedDiagram};
+use models::diagram::{Cursor, TrashedDiagram};
 
 #[cfg(feature = "server")]
-use crate::boards::{ensure_in, ensure_member};
+use crate::boards::ensure_member;
 #[cfg(feature = "server")]
 use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor},
     auth::session::BoardUser,
-    db::{self, spaces::Holder},
-    error::{Found, OrInternal},
+    db,
+    error::OrInternal,
     state::AppState,
 };
-#[cfg(feature = "server")]
-use models::space::SpaceKind;
-
-/// A diagram space's diagrams, each with its drawing for a thumbnail.
-#[get("/api/boards/{board}/spaces/{space}/diagrams", user: BoardUser, state: Extension<AppState>)]
-pub async fn diagram_space(board: Uuid, space: Uuid) -> Result<Vec<DiagramSummary>, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Space(space), None).await?;
-    let found = db::spaces::find(&state.db, board, space).await.or_internal()?;
-    let live = found.is_some_and(|(found, trashed_at)| found.kind == SpaceKind::Diagram && trashed_at.is_none());
-    live.or_not_found("no such diagram space, or it's in the trash")?;
-    db::diagrams::list(&state.db, board, space).await.or_internal()
-}
-
-/// Adds an empty diagram to a diagram space, after the others, and returns
-/// its id. With no title, it's "Untitled diagram".
-#[post("/api/boards/{board}/spaces/{space}/diagrams", user: BoardUser, state: Extension<AppState>)]
-pub async fn create_diagram(board: Uuid, space: Uuid, title: String) -> Result<Uuid, HttpError> {
-    let title = match title.trim() {
-        "" => "Untitled diagram",
-        typed => typed,
-    };
-    Ok(actions::diagrams::create(&Actor::app(&state, &user), board, space, title, &DiagramDoc::default()).await?)
-}
-
-/// A diagram, in the trash or not (`trashed_at` says).
-#[get("/api/boards/{board}/diagrams/{diagram}", user: BoardUser, state: Extension<AppState>)]
-pub async fn get_diagram(board: Uuid, diagram: Uuid) -> Result<Diagram, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), None).await?;
-    db::diagrams::find(&state.db, board, diagram).await.found_or("no such diagram")
-}
-
-/// A diagram's version, so the editor can tell when someone else saved.
-#[get("/api/boards/{board}/diagrams/{diagram}/version", user: BoardUser, state: Extension<AppState>)]
-pub async fn diagram_version(board: Uuid, diagram: Uuid) -> Result<String, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), None).await?;
-    db::diagrams::version(&state.db, board, diagram).await.found_or("no such diagram")
-}
-
-/// Saves the drawing, made from version `base`: `Saved::Saved` with the
-/// new version, or `Saved::Merged` with others' changes since in too.
-#[post("/api/boards/{board}/diagrams/{diagram}", user: BoardUser, state: Extension<AppState>)]
-pub async fn save_diagram(board: Uuid, diagram: Uuid, base: String, doc: DiagramDoc) -> Result<Saved, HttpError> {
-    Ok(actions::diagrams::save(&Actor::app(&state, &user), board, diagram, &base, &doc).await?)
-}
-
-#[post("/api/boards/{board}/diagrams/{diagram}/rename", user: BoardUser, state: Extension<AppState>)]
-pub async fn rename_diagram(board: Uuid, diagram: Uuid, title: String) -> Result<(), HttpError> {
-    Ok(actions::diagrams::rename(&Actor::app(&state, &user), board, diagram, &title).await?)
-}
 
 /// Copies a diagram, and returns the copy's id.
 #[post("/api/boards/{board}/diagrams/{diagram}/duplicate", user: BoardUser, state: Extension<AppState>)]

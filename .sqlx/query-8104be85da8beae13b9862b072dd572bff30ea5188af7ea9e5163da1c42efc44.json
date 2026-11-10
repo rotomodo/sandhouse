@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.card_id, p.box, p.due_at, p.reviews, p.lapses FROM deck_progress p\n         JOIN space_docs d ON d.id = p.deck_id\n         WHERE d.board_id = $1 AND p.deck_id = $2 AND p.user_id = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "card_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "box",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 2,
+        "name": "due_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "reviews",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "lapses",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8104be85da8beae13b9862b072dd572bff30ea5188af7ea9e5163da1c42efc44"
+}

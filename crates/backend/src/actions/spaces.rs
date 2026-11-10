@@ -172,8 +172,8 @@ pub async fn trash(actor: &Actor<'_>, board: Uuid, space: Uuid) -> ActionResult<
         actor.say("no such space, or it's in the trash already", "no such space, or it's in the trash already"),
     )?;
     for session in state.presenting.live(board) {
-        if let Ok(Some(found)) = db::presentations::find(&state.db, board, session.presentation).await
-            && found.space_id == space
+        if let Ok(Some(found)) = db::space_docs::read(&state.db, board, session.presentation).await
+            && found.space == space
         {
             state.presenting.end(session.presentation);
         }

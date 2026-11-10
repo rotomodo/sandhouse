@@ -23,7 +23,11 @@ use models::{
 };
 use sqlx::{PgPool, types::Uuid};
 
-use crate::{notes, space_of, todo, user};
+use crate::{
+    notes, space_of,
+    study::{app, deck_file},
+    todo, user,
+};
 
 /// The server's state around `pool`, with nothing optional configured: no
 /// mail (it's logged), no Google, no embedding model, no PDF service, and
@@ -131,7 +135,7 @@ async fn a_page_made_with_a_body_keeps_it_as_a_revision(pool: PgPool) {
     let space = notes(&pool, board).await;
 
     let actor = Actor::app(&state, &signed_in(maya.clone()));
-    let id = actions::pages::create(&actor, board, space, None, " Level ideas ", "Ice world.").await.unwrap();
+    let id = crate::new_page(&actor, board, space, None, " Level ideas ", "Ice world.").await.unwrap();
     let page = db::pages::find(&pool, board, id).await.unwrap().unwrap();
     assert_eq!((page.title.as_str(), page.body.as_str()), ("Level ideas", "Ice world."));
 
@@ -139,27 +143,6 @@ async fn a_page_made_with_a_body_keeps_it_as_a_revision(pool: PgPool) {
     let latest = db::pages::revision(&pool, board, id, history[0].id).await.unwrap().unwrap();
     assert_eq!(latest.body, "Ice world.");
     assert_eq!(latest.revision.edited_by.map(|by| by.id), Some(maya.id));
-}
-
-#[sqlx::test]
-async fn a_deck_comes_with_its_cards_checked(pool: PgPool) {
-    let state = state(&pool);
-    let maya = user(&pool, "maya").await;
-    let board = board_with(&pool, maya.id, &[]).await;
-    let space = space_of(&pool, board, SpaceKind::Study).await;
-    let actor = Actor::app(&state, &signed_in(maya.clone()));
-
-    let cards = [CardInput::text(" hola ", " hello "), CardInput::text("adiós", "goodbye")];
-    let deck = actions::study::create_deck(&actor, board, space, "Spanish", "", &cards).await.unwrap();
-    let saved = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap();
-    let fronts: Vec<(&str, &str)> = saved.cards.iter().map(|c| (c.front.as_str(), c.back.as_str())).collect();
-    assert_eq!(fronts, [("hola", "hello"), ("adiós", "goodbye")]);
-
-    // A bad card refuses the whole deck.
-    let bad = [CardInput::text("hola", "hello"), CardInput::text("", "nothing")];
-    let result = actions::study::create_deck(&actor, board, space, "French", "", &bad).await;
-    assert!(matches!(result, Err(ActionError::BadRequest(message)) if message.starts_with("card 2:")));
-    assert_eq!(db::study::decks(&pool, board, space, maya.id).await.unwrap().len(), 1);
 }
 
 #[sqlx::test]
@@ -177,10 +160,9 @@ async fn cards_are_edited_alike_from_the_app_and_mcp(pool: PgPool) {
 
     let drawing = DiagramDoc { shapes: vec![Shape::new(ShapeKind::Ellipse, 0.0, 0.0, 80.0, 40.0)], edges: vec![] };
     let drawn = CardInput { back_diagram: Some(drawing.clone()), ..CardInput::text("What's this cell part?", "") };
-    let deck = actions::study::create_deck(&app, board, space, "Cells", "", &[drawn, CardInput::text("ATP", "energy")])
-        .await
-        .unwrap();
-    let cards = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().cards;
+    let deck =
+        app::create_deck(&app, board, space, "Cells", "", &[drawn, CardInput::text("ATP", "energy")]).await.unwrap();
+    let cards = deck_file(&pool, board, deck).await.cards;
     let (drawn, plain) = (cards[0].id.clone(), cards[1].id.clone());
     assert_eq!((cards[0].front_diagram.as_ref(), cards[0].back_diagram.as_ref()), (None, Some(&drawing)));
 
@@ -190,7 +172,7 @@ async fn cards_are_edited_alike_from_the_app_and_mcp(pool: PgPool) {
     let mut file = read.value.clone();
     file["cards"][0]["front"] = "Nucleus?".into();
     actions::space_docs::write(&mcp, board, deck, Some(&read.version), file).await.unwrap();
-    let cards = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().cards;
+    let cards = deck_file(&pool, board, deck).await.cards;
     assert_eq!((cards[0].front.as_str(), cards[0].back_diagram.as_ref()), ("Nucleus?", Some(&drawing)));
     assert_eq!(cards[0].id, drawn);
     // A side with neither is refused, either way in.
@@ -198,17 +180,18 @@ async fn cards_are_edited_alike_from_the_app_and_mcp(pool: PgPool) {
     file["cards"][1]["back"] = "".into();
     let result = actions::space_docs::write(&mcp, board, deck, None, file).await;
     assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
-    let result = actions::study::update_card(&app, board, deck, &plain, CardInput::text("", "energy")).await;
+    let result = app::update_card(&app, board, deck, &plain, CardInput::text("", "energy")).await;
     assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
 
     // The app's editor writes drawings too.
     let input = CardInput { front_diagram: Some(drawing.clone()), ..CardInput::text("", "energy") };
-    let saved = actions::study::update_card(&app, board, deck, &plain, input).await.unwrap();
-    assert_eq!(saved.front_diagram.as_ref(), Some(&drawing));
+    app::update_card(&app, board, deck, &plain, input).await.unwrap();
+    let cards = deck_file(&pool, board, deck).await.cards;
+    assert_eq!(cards[1].front_diagram.as_ref(), Some(&drawing));
 
     // In the trash with its deck: still read, no longer changed.
     actions::study::trash_deck(&app, board, deck).await.unwrap();
-    let cards = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().cards;
+    let cards = deck_file(&pool, board, deck).await.cards;
     assert_eq!(cards[0].back_diagram.as_ref(), Some(&drawing));
     let file = actions::space_docs::read(&mcp, board, deck).await.unwrap().value;
     let result = actions::space_docs::write(&mcp, board, deck, None, file).await;
@@ -235,7 +218,7 @@ async fn a_new_wiki_starts_on_its_home_page(pool: PgPool) {
     assert!(db::pages::in_space(&pool, notes.id).await.unwrap().is_empty());
 
     // Changing it is a setting of the wiki's: not for viewers.
-    let other = actions::pages::create(&actor, board, wiki.id, None, "Rules", "").await.unwrap();
+    let other = crate::new_page(&actor, board, wiki.id, None, "Rules", "").await.unwrap();
     forbidden(actions::spaces::set_home(&Actor::app(&state, &signed_in(vic)), board, wiki.id, Some(other)).await);
     actions::spaces::set_home(&actor, board, wiki.id, Some(other)).await.unwrap();
     assert_eq!(db::spaces::find(&pool, board, wiki.id).await.unwrap().unwrap().0.home_page, Some(other));
@@ -274,7 +257,7 @@ async fn things_in_someone_elses_private_space_are_not_there(pool: PgPool) {
     db::boards::set_mcp_enabled(&pool, board, true).await.unwrap();
     let token = bearer(maya.id, true);
     for actor in [Actor::app(&state, &signed_in(maya.clone())), Actor::mcp(&state, &token)] {
-        let result = actions::pages::create(&actor, board, hers.id, None, "Peek", "").await;
+        let result = crate::new_page(&actor, board, hers.id, None, "Peek", "").await;
         assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
     }
     assert!(db::pages::in_space(&pool, hers.id).await.unwrap().is_empty());
@@ -288,8 +271,7 @@ async fn the_app_wants_a_confirmed_email_to_add_things(pool: PgPool) {
     let space = notes(&pool, board).await;
 
     let unconfirmed = CurrentUser(User { email_verified: false, ..maya });
-    let message =
-        forbidden(actions::pages::create(&Actor::app(&state, &unconfirmed), board, space, None, "Ideas", "").await);
+    let message = forbidden(crate::new_page(&Actor::app(&state, &unconfirmed), board, space, None, "Ideas", "").await);
     assert!(message.contains("confirm your email"), "{message}");
 }
 
@@ -302,7 +284,7 @@ async fn mcp_changes_need_the_switch_on_a_role_that_writes_and_a_verified_email(
     let space = notes(&pool, board).await;
     let create = |token: Bearer| {
         let state = &state;
-        async move { actions::pages::create(&Actor::mcp(state, &token), board, space, None, "Ideas", "").await }
+        async move { crate::new_page(&Actor::mcp(state, &token), board, space, None, "Ideas", "").await }
     };
 
     // MCP is off until the board turns it on.

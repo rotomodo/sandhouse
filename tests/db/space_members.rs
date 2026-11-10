@@ -145,7 +145,7 @@ async fn links_from_and_to_a_members_space_show_only_to_those_who_see_both(pool:
 
     // Taking Ray off the trio's list hides it from the duo's notes.
     let now = Audience::members(board, vec![fred.id, maya.id]);
-    assert!(pages::save(&pool, board, secret, fred.id, "Duo notes", &page(shared).markdown()).await.unwrap());
+    assert!(crate::save_page(&pool, board, secret, fred.id, "Duo notes", &page(shared).markdown()).await.unwrap());
     assert_eq!(items::hidden_by(&pool, board, trio, &now).await.unwrap(), HiddenLinks { here: 1, elsewhere: 0 });
     // Adding someone hides nothing.
     let wider = Audience::members(board, vec![fred.id, ray.id, maya.id]);

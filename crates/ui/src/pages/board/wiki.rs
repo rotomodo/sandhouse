@@ -15,14 +15,8 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    PageView, PaneHeader, new_page, page::SpaceCrumb, pages_space::when_edited, refresh::use_refreshed, space::SpaceIcon,
-    space_dialog::SpaceActions, use_board,
-};
-use models::{
-    board::Permission,
-    page::PageSummary,
-    space::{Space, SpaceKind},
-    wiki,
+    PageView, PaneHeader, new_page, page::SpaceCrumb, pages_space::when_edited, refresh::use_refreshed,
+    space::SpaceIcon, space_dialog::SpaceActions, use_board,
 };
 use crate::{
     Route,
@@ -35,18 +29,30 @@ use crate::{
     keyed,
     pages::public_wiki::{ReadAt, WikiReading},
 };
+use models::{
+    board::Permission,
+    page::PageSummary,
+    space::{Space, SpaceKind},
+    wiki,
+};
 
 /// `/boards/<id>/s/<space>` for a wiki: on to its home page's own address
 /// (showing it meanwhile), or a way to start one.
 #[component]
 pub fn WikiHome(space: Space) -> Element {
     let ctx = use_board();
-    let first = {
-        let nav = ctx.nav.read();
-        let mine: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == space.id).cloned().collect();
+    let listed = ctx.docs.listed(space.board_id);
+    let first = if listed {
+        let mine: Vec<PageSummary> =
+            ctx.pages.read().iter().filter(|page| page.space_id == space.id && !page.folder).cloned().collect();
         wiki::home(&mine, space.home_page).map(|page| page.id)
+    } else {
+        // The one set, before the board's documents are listed here (and
+        // in the server's render).
+        space.home_page
     };
     match first {
+        None if !listed => rsx! { Loading {} },
         Some(page) => keyed(rsx! {
             Redirect { key: "{page}", to: Route::WikiReader { id: space.board_id, page },
                 WikiReader { id: space.board_id, page }
@@ -60,23 +66,15 @@ pub fn WikiHome(space: Space) -> Element {
 #[component]
 fn EmptyWiki(space: Space) -> Element {
     let ctx = use_board();
-    let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let board_name = ctx.board.read().name.clone();
     let can_edit = ctx.can_in(space.id, Permission::Edit);
     let space_id = space.id;
     let start = move |_| {
-        if busy() {
-            return;
-        }
-        busy.set(true);
         error.set(None);
-        spawn(async move {
-            if let Err(err) = new_page(ctx, space_id, None).await {
-                error.set(Some(format!("Couldn't add a page: {err}")));
-            }
-            busy.set(false);
-        });
+        if let Err(err) = new_page(ctx, space_id, None) {
+            error.set(Some(format!("Couldn't add a page: {err}")));
+        }
     };
     rsx! {
         document::Title { "{space.title} · {board_name} · SandHouse" }
@@ -104,7 +102,7 @@ fn EmptyWiki(space: Space) -> Element {
                     }
                 }
                 if can_edit {
-                    button { class: "button button-primary button-small", r#type: "button", disabled: busy(), onclick: start,
+                    button { class: "button button-primary button-small", r#type: "button", onclick: start,
                         Icon { paths: icon::PLUS, size: 14 }
                         "Write the home page"
                     }
@@ -119,9 +117,11 @@ fn EmptyWiki(space: Space) -> Element {
 #[component]
 pub fn WikiReader(id: Uuid, page: Uuid) -> Element {
     let ctx = use_board();
-    // From the side panel, which has the board's pages that aren't in the
-    // trash: a trashed one falls through to the reader's notice.
-    let space = ctx.nav.read().pages.iter().find(|found| found.id == page).map(|found| found.space_id);
+    // From the board's documents on this device, which have its pages
+    // that aren't in the trash: a trashed one falls through to the
+    // reader's notice. Until they're listed (and in the server's render)
+    // the reader decides, from the page it loads.
+    let space = ctx.pages.read().iter().find(|found| found.id == page).map(|found| found.space_id);
     if space.is_some_and(|space| ctx.can_in(space, Permission::Edit)) {
         return rsx! { PageView { id, page } };
     }
@@ -131,6 +131,7 @@ pub fn WikiReader(id: Uuid, page: Uuid) -> Element {
 /// One wiki page, read.
 #[component]
 fn WikiPageReader(id: Uuid, page: Uuid) -> Element {
+    let ctx = use_board();
     // A page read before shows at once, from the cache, and is fetched
     // again in the background (`use_refreshed`).
     let loaded = use_cached((id, page), |(_, page)| Key::WikiPage(*page), |_| true, load_wiki_page)?;
@@ -139,6 +140,10 @@ fn WikiPageReader(id: Uuid, page: Uuid) -> Element {
     match &shown.result {
         Some(Ok(view)) if view.page.id == page && view.page.trashed_at.is_some() => rsx! {
             TrashedNotice { key: "{page}-trashed", view: view.clone() }
+        },
+        // Theirs to edit, as the board's documents weren't listed yet.
+        Some(Ok(view)) if view.page.id == page && ctx.can_in(view.page.space_id, Permission::Edit) => rsx! {
+            PageView { id, page }
         },
         // Keyed, so the reader (and what it listens for) starts fresh on
         // each page.

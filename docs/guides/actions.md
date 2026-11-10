@@ -11,7 +11,7 @@ can't drift apart.
 |------|-------|
 | Who's asking, and may they (`Actor`, `Need`, `Via`) | `crates/backend/src/actions/actor.rs` |
 | `ActionError`, and how it becomes an HTTP status | `crates/backend/src/actions/mod.rs` |
-| The actions, one module per kind of thing | `crates/backend/src/actions/{spaces,pages,work_items,study,space_docs,diagrams,slides,apps,meetings,images,latex}.rs` |
+| The actions, one module per kind of thing | `crates/backend/src/actions/{spaces,pages,work_items,study,space_docs,sync,diagrams,slides,apps,meetings,images,latex,chats}.rs` |
 
 ## Adding a change both the app and MCP make
 
@@ -73,11 +73,11 @@ Write one action and two thin adapters.
   opens one (`actor.state.db.begin()`) and passes `&mut *tx` to each `db`
   function, which takes `impl PgExecutor` or `impl Acquire` for that (see
   `crates/backend/src/db/mod.rs`); a failure halfway then leaves nothing
-  half made. `actions::pages::create` is the pattern.
+  half made. `actions::space_docs::create` is the pattern.
 - **Reads stay where they are.** They share only the access check and a
   `db` lookup; the app wants the wire type, an assistant a JSON shape made
   for it.
 - **Test the action** like any server code: pure helpers with unit tests
-  next to them (`actions::study::checked_cards`), the queries it uses with
+  next to them (`actions::spaces`' `checked`), the queries it uses with
   [database tests](testing.md), and the action itself, from both ways in,
   in `tests/db/actions.rs`.

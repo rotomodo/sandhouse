@@ -1,36 +1,60 @@
-//! Space documents (`models::space_doc`): an app opens one, catches up on
-//! it and sends its edits (raw Loro), which the server checks and keeps in
-//! order (`backend::actions::space_docs`). The gateway's `Topic::SpaceDoc`
-//! says when to catch up.
-//!
-//! Reading takes what reading its space does; sending edits,
-//! `Permission::Edit`.
+//! Space documents (`models::space_doc`) that aren't edits (those go with
+//! the board's sync, `api::sync`): moving, trashing and deleting any
+//! document, for kinds with no calls of their own for it, and folders in
+//! the trash (`models::folder`).
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::{collab::Bytes, space_doc::DocState};
+use models::folder::TrashedFolder;
 
+#[cfg(feature = "server")]
+use crate::boards::ensure_member;
 #[cfg(feature = "server")]
 use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor},
     auth::session::BoardUser,
+    db,
+    error::OrInternal,
     state::AppState,
 };
 
-/// What an app with edits up to `since` is missing; with `None`, the whole
-/// document, to start from.
-#[post("/api/boards/{board}/space-docs/state", user: BoardUser, state: Extension<AppState>)]
-pub async fn space_doc_state(board: Uuid, doc: Uuid, since: Option<i64>) -> Result<DocState, HttpError> {
-    Ok(actions::space_docs::state(&Actor::app(&state, &user), board, doc, since).await?)
+/// Moves a document (a page, a folder, a deck, ...) within its space:
+/// into folder `parent` (or a page under a page; `None` for the top), just
+/// before `before` there, or last.
+#[post("/api/boards/{board}/space-docs/move", user: BoardUser, state: Extension<AppState>)]
+pub async fn move_space_doc(
+    board: Uuid,
+    doc: Uuid,
+    parent: Option<Uuid>,
+    before: Option<Uuid>,
+) -> Result<(), HttpError> {
+    Ok(actions::space_docs::place(&Actor::app(&state, &user), board, doc, parent, before).await?)
 }
 
-/// An app's edits (any number put together), returning the edit the
-/// document is then at. Safe to send again: what it already has changes
-/// nothing. A refused one (400) means start over from the server's.
-#[post("/api/boards/{board}/space-docs/push", user: BoardUser, state: Extension<AppState>)]
-pub async fn push_space_doc(board: Uuid, doc: Uuid, edit: Bytes) -> Result<i64, HttpError> {
-    Ok(actions::space_docs::push(&Actor::app(&state, &user), board, doc, &edit.0).await?)
+/// Moves a document, with everything in it, to the trash.
+#[post("/api/boards/{board}/space-docs/trash", user: BoardUser, state: Extension<AppState>)]
+pub async fn trash_space_doc(board: Uuid, doc: Uuid) -> Result<(), HttpError> {
+    Ok(actions::space_docs::trash(&Actor::app(&state, &user), board, doc).await?)
+}
+
+/// Takes a document out of the trash, with what went in with it.
+#[post("/api/boards/{board}/space-docs/restore", user: BoardUser, state: Extension<AppState>)]
+pub async fn restore_space_doc(board: Uuid, doc: Uuid) -> Result<(), HttpError> {
+    Ok(actions::space_docs::restore(&Actor::app(&state, &user), board, doc).await?)
+}
+
+/// Deletes a document in the trash for good, with what's in it.
+#[post("/api/boards/{board}/space-docs/delete", user: BoardUser, state: Extension<AppState>)]
+pub async fn delete_space_doc(board: Uuid, doc: Uuid) -> Result<(), HttpError> {
+    Ok(actions::space_docs::delete(&Actor::app(&state, &user), board, doc).await?)
+}
+
+/// The folders in the board's trash, most recently trashed first.
+#[get("/api/boards/{board}/folders-trash", user: BoardUser, state: Extension<AppState>)]
+pub async fn trashed_folders(board: Uuid) -> Result<Vec<TrashedFolder>, HttpError> {
+    ensure_member(&state, board, user.0.id).await?;
+    db::space_docs::trashed_folders(&state.db, board, user.0.id).await.or_internal()
 }

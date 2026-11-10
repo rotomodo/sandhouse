@@ -4,7 +4,9 @@
 //! making a wiki's page its home, move to the trash), shown on hovering its
 //! row, and on right-clicking it (`menu_id`). Used by the side panel's trees and
 //! by the pages list (`pages_space.rs`). Only for members who can edit;
-//! Move to trash only for editors and up.
+//! Move to trash only for editors and up. Renaming and making it a
+//! template are changes to its document on this device; duplicating,
+//! moving and trashing are the server's.
 
 use dioxus::{core::spawn_forever, prelude::*};
 use uuid::Uuid;
@@ -27,7 +29,7 @@ use crate::{
 };
 use models::{
     board::Permission,
-    page::{Page, PageSummary},
+    page::{Page, PageFile, PageSummary},
 };
 
 /// The + and ⋯ for `page`. `place` tells this list's menus from another's
@@ -63,11 +65,9 @@ pub(super) fn PageActions(
     let icon_of = page.clone();
 
     let add = move |_| {
-        spawn(async move {
-            if let Err(err) = new_page(ctx, space, Some(id)).await {
-                onerror.call(format!("Couldn't add a page: {err}"));
-            }
-        });
+        if let Err(err) = new_page(ctx, space, Some(id)) {
+            onerror.call(format!("Couldn't add a page: {err}"));
+        }
     };
     let on_duplicate = move |_| {
         spawn(async move {
@@ -87,7 +87,8 @@ pub(super) fn PageActions(
     let is_template = page.is_template;
     let on_template = move |_| {
         spawn(async move {
-            if let Err(err) = set_template(ctx, id, !is_template).await {
+            let set = ctx.docs.fetch_and_change::<PageFile, _>(ctx.id(), id, |page| page.template = !is_template);
+            if let Err(err) = set.await {
                 onerror.call(format!("Couldn't change that: {err}"));
             }
         });
@@ -216,57 +217,40 @@ pub(super) fn RenameField(page: PageSummary, class: &'static str, on_done: Event
     }
 }
 
-/// Saves a new title, showing it in the tree straight away. Outlives the
-/// box it was typed in, which is gone by the time this finishes.
+/// Writes a new title to the page's document. Outlives the box it was
+/// typed in, which is gone by the time this finishes (on the website, a
+/// page not opened yet comes first).
 fn rename(ctx: BoardCtx, id: Uuid, title: String) {
-    let mut nav = ctx.nav;
-    if let Some(page) = nav.write().pages.iter_mut().find(|page| page.id == id) {
-        page.title = title.clone();
-    }
     let board = ctx.id();
     spawn_forever(async move {
-        let _ = api::pages::rename_page(board, id, title).await;
-        // The server's copy either way: the new title and edited time, or
-        // the old title back if it failed.
-        ctx.fetch_nav().await;
+        let _ = ctx.docs.fetch_and_change::<PageFile, _>(board, id, |page| page.title = title).await;
     });
-}
-
-/// Makes the page a template or not, showing it in the tree straight away
-/// (and back as it was if that fails).
-async fn set_template(ctx: BoardCtx, id: Uuid, template: bool) -> Result<(), String> {
-    let mut nav = ctx.nav;
-    if let Some(page) = nav.write().pages.iter_mut().find(|page| page.id == id) {
-        page.is_template = template;
-    }
-    let done = api::pages::set_page_template(ctx.id(), id, template).await.map_err(|err| error_text(&err));
-    if done.is_err() {
-        ctx.fetch_nav().await;
-    }
-    done
 }
 
 /// Copies the page, with the pages under it, and opens the copy.
 async fn duplicate(ctx: BoardCtx, id: Uuid) -> Result<(), String> {
     let board = ctx.id();
     let copy = api::pages::duplicate_page(board, id).await.map_err(|err| error_text(&err))?;
-    ctx.fetch_nav().await;
+    ctx.docs.refresh(board);
     navigator().push(Route::PageView { id: board, page: copy });
     Ok(())
 }
 
-/// Moves the page, with the pages under it, to the trash. If the open page
-/// (`open`) went with it, goes to the page it was in, or its space.
+/// Moves the page (or folder), with what's under it, to the trash. If the
+/// open page (`open`) went with it, goes to the page it was in, or its
+/// space.
 pub(super) async fn trash(ctx: BoardCtx, id: Uuid, open: Option<Uuid>) -> Result<(), String> {
     let board = ctx.id();
     let (gone, parent, space) = {
-        let nav = ctx.nav.peek();
-        let gone = open.is_some_and(|open| open == id || is_ancestor(&nav.pages, id, open));
-        let page = nav.pages.iter().find(|page| page.id == id);
-        (gone, page.and_then(|page| page.parent_id), page.map(|page| page.space_id))
+        let pages = ctx.pages.peek();
+        let gone = open.is_some_and(|open| open == id || is_ancestor(&pages, id, open));
+        let page = pages.iter().find(|page| page.id == id);
+        let parent = page.and_then(|page| page.parent_id);
+        let parent = parent.filter(|parent| pages.iter().any(|page| page.id == *parent && !page.folder));
+        (gone, parent, page.map(|page| page.space_id))
     };
-    api::pages::trash_page(board, id).await.map_err(|err| error_text(&err))?;
-    ctx.fetch_nav().await;
+    api::space_docs::trash_space_doc(board, id).await.map_err(|err| error_text(&err))?;
+    ctx.docs.refresh(board);
     if gone {
         let space = space.and_then(|space| ctx.space(space));
         navigator().push(match (parent, space) {

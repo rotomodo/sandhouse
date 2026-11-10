@@ -9,7 +9,6 @@ use super::{
     },
     tree::PageTreeItem,
 };
-use models::{board::Permission, page::PageSummary, space::Space, wiki};
 use crate::{
     Route,
     components::{
@@ -18,6 +17,7 @@ use crate::{
         open_menu,
     },
 };
+use models::{board::Permission, page::PageSummary, space::Space, wiki};
 
 /// The board's project spaces, with a + for a new one (the space dialog).
 /// Pages spaces and wikis open into their page trees.
@@ -84,13 +84,14 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
         _ => None,
     };
     let (top, holds_open, home) = {
-        let nav = ctx.nav.read();
+        let pages = ctx.pages.read();
         let top: Vec<PageSummary> =
-            nav.pages.iter().filter(|page| page.space_id == id && page.parent_id.is_none()).cloned().collect();
-        let holds_open = open_page.is_some_and(|open| nav.pages.iter().any(|page| page.id == open && page.space_id == id));
+            pages.iter().filter(|page| page.space_id == id && page.parent_id.is_none()).cloned().collect();
+        let holds_open = open_page.is_some_and(|open| pages.iter().any(|page| page.id == open && page.space_id == id));
         // Where a wiki opens, marked with a house.
         let home = space.kind.reads_as_wiki().then(|| {
-            let mine: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == id).cloned().collect();
+            let mine: Vec<PageSummary> =
+                pages.iter().filter(|page| page.space_id == id && !page.folder).cloned().collect();
             wiki::home(&mine, space.home_page).map(|page| page.id)
         });
         (top, holds_open, home.flatten())
@@ -109,11 +110,9 @@ fn SpaceItem(space: Space, error: Signal<Option<String>>) -> Element {
     let title = space.title.clone();
 
     let add = move |_| {
-        spawn(async move {
-            if let Err(err) = new_page(ctx, id, None).await {
-                error.set(Some(format!("Couldn't add a page: {err}")));
-            }
-        });
+        if let Err(err) = new_page(ctx, id, None) {
+            error.set(Some(format!("Couldn't add a page: {err}")));
+        }
     };
 
     rsx! {

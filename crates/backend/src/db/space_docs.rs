@@ -21,6 +21,7 @@ use chrono::{DateTime, Utc};
 use loro::{ExportMode, LoroDoc, VersionVector};
 use models::{
     collab::Bytes,
+    folder::{FOLDER, TrashedFolder},
     space_doc::{self, DocState, Kind},
     user::PublicUser,
 };
@@ -144,15 +145,28 @@ pub async fn create(
     let doc = space_doc::new_doc();
     space_doc::check_value(kind.shape(), value).map_err(corrupt)?;
     space_doc::write(&doc, kind.shape(), value).map_err(corrupt)?;
+    create_from(tx, place, id, kind, &doc, by).await
+}
+
+/// `create`, from a document already made (on a device, which keeps
+/// editing its copy: the server's has to be that one, edits and all).
+pub async fn create_from(
+    tx: &mut Transaction<'_, Postgres>,
+    place: Place,
+    id: Uuid,
+    kind: &dyn Kind,
+    doc: &LoroDoc,
+    by: Uuid,
+) -> sqlx::Result<()> {
     let snapshot = doc.export(ExportMode::Snapshot).map_err(corrupt)?;
-    let value = space_doc::read(&doc);
-    // Last among what's beside it.
+    let value = space_doc::read(doc);
+    // Last among what's beside it, of any kind.
     sqlx::query!(
         "INSERT INTO space_docs (id, board_id, space_id, parent_id, kind, snapshot, title, plain_text, item_ids, size,
                                  summary, position, created_by, updated_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
                  (SELECT COALESCE(MAX(position) + 1, 0) FROM space_docs
-                  WHERE space_id = $3 AND parent_id IS NOT DISTINCT FROM $4 AND kind = $5),
+                  WHERE space_id = $3 AND parent_id IS NOT DISTINCT FROM $4),
                  $12, $12)",
         id,
         place.board,
@@ -169,7 +183,7 @@ pub async fn create(
     )
     .execute(&mut **tx)
     .await?;
-    record_version(tx, id, &space_doc::version(&doc), &kind.title(&value), by, false).await
+    record_version(tx, id, &space_doc::version(doc), &kind.title(&value), by, false).await
 }
 
 /// Notes that `by` brought document `id` to `version`: their latest
@@ -309,41 +323,6 @@ pub enum Saved {
     Removes,
 }
 
-/// Takes `edit` (raw Loro, from an app) into document `id` on `board`, by
-/// `by`, if `space_doc::accept` lets it in.
-pub async fn push(db: &PgPool, board: Uuid, id: Uuid, edit: &[u8], by: Uuid) -> sqlx::Result<Saved> {
-    push_as(db, board, id, edit, by, true).await
-}
-
-/// `push`, for someone who may (`may_remove`) or may not take things out
-/// of the document (cards out of a deck): the app's Delete permission.
-pub async fn push_as(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    edit: &[u8],
-    by: Uuid,
-    may_remove: bool,
-) -> sqlx::Result<Saved> {
-    let mut tx = db.begin().await?;
-    let Some(mut open) = open(&mut tx, board, id).await? else {
-        return Ok(Saved::Gone);
-    };
-    if !open.live {
-        return Ok(Saved::Gone);
-    }
-    let before = open.kind.item_ids(&space_doc::read(&open.doc));
-    if let Err(err) = space_doc::accept(&open.doc, open.kind, edit) {
-        return Ok(Saved::Refused(err.0));
-    }
-    if !may_remove && removes(&open, &before) {
-        return Ok(Saved::Removes);
-    }
-    save(&mut tx, &mut open, by).await?;
-    tx.commit().await?;
-    Ok(Saved::Kept { head: open.head, version: space_doc::version(&open.doc), value: space_doc::read(&open.doc) })
-}
-
 /// Makes document `id` on `board` hold `value`, a whole document written
 /// by `by` (an assistant, an import): checked by its kind's rules, then
 /// made into edits from `base` (the version the writer read), so what
@@ -360,8 +339,8 @@ pub async fn write(
     write_as(db, board, id, base, value, by, true).await
 }
 
-/// `write`, for someone who may or may not take things out of the
-/// document (`push_as`).
+/// `write`, for someone who may (`may_remove`) or may not take things out
+/// of the document (cards out of a deck): the app's Delete permission.
 pub async fn write_as(
     db: &PgPool,
     board: Uuid,
@@ -427,7 +406,7 @@ async fn write_with(
 }
 
 /// Whether `open`'s document, changed, has lost any of the things (`Kind::item_ids`) it had.
-fn removes(open: &Open, before: &[String]) -> bool {
+pub(crate) fn removes(open: &Open, before: &[String]) -> bool {
     let after = open.kind.item_ids(&space_doc::read(&open.doc));
     before.iter().any(|id| !after.contains(id))
 }
@@ -698,9 +677,8 @@ pub async fn listed(db: &PgPool, board: Uuid, spaces: &[Uuid]) -> sqlx::Result<V
         .collect()
 }
 
-/// Moves document `id`, of `kind`, to the trash: what belongs to it goes
-/// along (it's out of sight while its parent is in the trash), and the
-/// documents of its kind under it (pages under a page) go in with it, at
+/// Moves document `id`, of `kind`, to the trash, and everything under it
+/// (a folder's contents, pages under a page, a deck's quizzes) with it, at
 /// the same moment, which is how `restore` knows them. Those already there
 /// keep their own. False if there's no such document, or it's there
 /// already.
@@ -709,7 +687,7 @@ pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, kind: &dyn Kind, by: Uuid
         "WITH RECURSIVE sub AS (
              SELECT id FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = $3 AND trashed_at IS NULL
              UNION
-             SELECT d.id FROM space_docs d JOIN sub ON d.parent_id = sub.id WHERE d.kind = $3 AND d.trashed_at IS NULL
+             SELECT d.id FROM space_docs d JOIN sub ON d.parent_id = sub.id WHERE d.trashed_at IS NULL
          )
          UPDATE space_docs SET trashed_at = now(), trashed_by = $4 WHERE id IN (SELECT id FROM sub)",
         board,
@@ -722,9 +700,9 @@ pub async fn trash(db: &PgPool, board: Uuid, id: Uuid, kind: &dyn Kind, by: Uuid
 }
 
 /// Takes document `id`, of `kind`, out of the trash, with those under it
-/// that went in with it (`trash`). One whose parent of its kind is still in
-/// the trash comes back at the top of its space. False if there's no such
-/// document there.
+/// that went in with it (`trash`). One whose parent is still in the trash
+/// comes back at the top of its space, unless it's bound to that parent (a
+/// quiz to its deck). False if there's no such document there.
 pub async fn restore(db: &PgPool, board: Uuid, id: Uuid, kind: &dyn Kind) -> sqlx::Result<bool> {
     sqlx::query!(
         "WITH RECURSIVE root AS (
@@ -735,14 +713,14 @@ pub async fn restore(db: &PgPool, board: Uuid, id: Uuid, kind: &dyn Kind) -> sql
              SELECT id FROM root
              UNION
              SELECT d.id FROM space_docs d JOIN sub ON d.parent_id = sub.id
-             WHERE d.kind = $3 AND d.trashed_at = (SELECT trashed_at FROM root)
+             WHERE d.trashed_at = (SELECT trashed_at FROM root)
          )
          UPDATE space_docs d
          SET trashed_at = NULL,
              trashed_by = NULL,
              parent_id = CASE
-                 WHEN d.id = $2 AND EXISTS (
-                     SELECT 1 FROM space_docs up WHERE up.id = d.parent_id AND up.kind = $3 AND up.trashed_at IS NOT NULL
+                 WHEN d.id = $2 AND $4 AND EXISTS (
+                     SELECT 1 FROM space_docs up WHERE up.id = d.parent_id AND up.trashed_at IS NOT NULL
                  ) THEN NULL
                  ELSE d.parent_id
              END
@@ -750,16 +728,19 @@ pub async fn restore(db: &PgPool, board: Uuid, id: Uuid, kind: &dyn Kind) -> sql
         board,
         id,
         kind.name(),
+        kind.parent().is_none(),
     )
     .any(db)
     .await
 }
 
 /// Deletes document `id`, of `kind`, for good, with what belongs to it.
-/// Only from the trash: false if there's no such document there.
+/// Only from the trash, and not while what it's in is there too (it went
+/// in with that, and goes with it): false otherwise.
 pub async fn delete(db: &PgPool, board: Uuid, id: Uuid, kind: &dyn Kind) -> sqlx::Result<bool> {
     sqlx::query!(
-        "DELETE FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = $3 AND trashed_at IS NOT NULL",
+        "DELETE FROM space_docs d WHERE board_id = $1 AND id = $2 AND kind = $3 AND trashed_at IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL)",
         board,
         id,
         kind.name(),
@@ -814,6 +795,23 @@ pub async fn trashed(db: &PgPool, board: Uuid, kind: &dyn Kind, viewer: Uuid) ->
             size: row.size,
             trashed_at: row.trashed_at,
             trashed_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
+        })
+        .collect())
+}
+
+/// The folders in the board's trash (`trashed`), most recently trashed
+/// first.
+pub async fn trashed_folders(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedFolder>> {
+    let trashed = trashed(db, board, &FOLDER, viewer).await?;
+    Ok(trashed
+        .into_iter()
+        .map(|folder| TrashedFolder {
+            id: folder.id,
+            space_id: folder.space,
+            space_title: folder.space_title,
+            title: folder.title,
+            trashed_at: folder.trashed_at,
+            trashed_by: folder.trashed_by,
         })
         .collect())
 }
@@ -917,6 +915,8 @@ pub async fn bring_back(tx: &mut Transaction<'_, Postgres>, kept: &Kept, by: Uui
 pub struct Listing {
     pub id: Uuid,
     pub space: Uuid,
+    /// The folder it's in.
+    pub parent: Option<Uuid>,
     pub value: Value,
     pub updated_at: DateTime<Utc>,
     pub updated_by: Option<PublicUser>,
@@ -927,7 +927,7 @@ pub struct Listing {
 /// one of the board's.
 pub async fn of_kind(db: &PgPool, board: Uuid, space: Uuid, kind: &dyn Kind) -> sqlx::Result<Vec<Listing>> {
     let rows = sqlx::query!(
-        r#"SELECT d.id, d.space_id, d.snapshot, d.folded, d.updated_at,
+        r#"SELECT d.id, d.space_id, d.parent_id, d.snapshot, d.folded, d.updated_at,
                   u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
            FROM space_docs d
            LEFT JOIN users u ON u.id = d.updated_by
@@ -946,6 +946,7 @@ pub async fn of_kind(db: &PgPool, board: Uuid, space: Uuid, kind: &dyn Kind) -> 
         listed.push(Listing {
             id: row.id,
             space: row.space_id,
+            parent: row.parent_id,
             value: space_doc::read(&doc),
             updated_at: row.updated_at,
             updated_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
@@ -1031,14 +1032,15 @@ pub async fn at_version(
     Ok(Some((history[at].clone(), value, before)))
 }
 
-/// Moves document `id`, of `kind`, under `parent` (another of its kind in
-/// the same space; `None` for the top of it), just before `before` there,
-/// or last if that's `None` (or isn't there). What's under it goes along.
-/// Where a document sits is its row's, not its content's, so this is no
-/// edit. False if there's no such document, it (or its space) is in the
-/// trash, it belongs to another kind of document (a quiz, to its deck), or
-/// `parent` can't take it: not one of its kind out of the trash in the same
-/// space, or it itself or one under it.
+/// Moves document `id`, of `kind`, under `parent` (a folder in the same
+/// space, or for kinds that nest another of its kind; `None` for the top of
+/// it), just before `before` there, or last if that's `None` (or isn't
+/// there). Siblings of every kind share one order. What's under it goes
+/// along. Where a document sits is its row's, not its content's, so this is
+/// no edit. False if there's no such document, it (or its space) is in the
+/// trash, it's bound to its parent (a quiz, to its deck) or a record's, or
+/// `parent` can't take it (`space_doc::goes_under`): out of the trash in
+/// the same space, and not it itself or one under it.
 pub async fn place(
     db: &PgPool,
     board: Uuid,
@@ -1055,6 +1057,13 @@ pub async fn place(
     Ok(placed)
 }
 
+/// The kinds `place` never moves, and that aren't among the siblings it
+/// orders: those bound to a parent and records' bodies.
+fn unplaced() -> Vec<String> {
+    let kinds = space_doc::kinds().iter().filter(|kind| kind.parent().is_some() || kind.record());
+    kinds.map(|kind| kind.name().to_owned()).collect()
+}
+
 /// `place`, in `tx`, which holds the board (`boards::lock_board`).
 pub(crate) async fn place_in(
     tx: &mut Transaction<'_, Postgres>,
@@ -1064,7 +1073,7 @@ pub(crate) async fn place_in(
     parent: Option<Uuid>,
     before: Option<Uuid>,
 ) -> sqlx::Result<bool> {
-    if kind.parent().is_some() {
+    if kind.parent().is_some() || kind.record() {
         return Ok(false);
     }
     let space = sqlx::query_scalar!(
@@ -1080,34 +1089,35 @@ pub(crate) async fn place_in(
         return Ok(false);
     };
     if let Some(parent) = parent {
-        let fits = sqlx::query_scalar!(
-            r#"WITH RECURSIVE sub AS (
-                   SELECT id FROM space_docs WHERE id = $1
-                   UNION
-                   SELECT d.id FROM space_docs d JOIN sub ON d.parent_id = sub.id
-               )
-               SELECT EXISTS (SELECT 1 FROM space_docs
-                              WHERE id = $2 AND space_id = $3 AND kind = $4 AND trashed_at IS NULL)
-                      AND $2 NOT IN (SELECT id FROM sub) AS "fits!""#,
+        let parent_kind = sqlx::query_scalar!(
+            "WITH RECURSIVE sub AS (
+                 SELECT id FROM space_docs WHERE id = $1
+                 UNION
+                 SELECT d.id FROM space_docs d JOIN sub ON d.parent_id = sub.id
+             )
+             SELECT kind FROM space_docs
+             WHERE id = $2 AND space_id = $3 AND trashed_at IS NULL AND id NOT IN (SELECT id FROM sub)",
             id,
             parent,
             space,
-            kind.name(),
         )
-        .fetch_one(&mut **tx)
+        .fetch_optional(&mut **tx)
         .await?;
+        let fits =
+            parent_kind.and_then(|name| space_doc::kind(&name)).is_some_and(|up| space_doc::goes_under(kind, up));
         if !fits {
             return Ok(false);
         }
     }
     let mut order = sqlx::query_scalar!(
         "SELECT id FROM space_docs
-         WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND kind = $3 AND id <> $4 AND trashed_at IS NULL
+         WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND id <> $3 AND trashed_at IS NULL
+           AND kind <> ALL($4)
          ORDER BY position, created_at, id",
         space,
         parent,
-        kind.name(),
         id,
+        &unplaced(),
     )
     .fetch_all(&mut **tx)
     .await?;

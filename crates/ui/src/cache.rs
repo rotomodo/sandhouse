@@ -47,26 +47,10 @@ pub(crate) enum Key {
     WorkItem(Uuid, i32),
     /// A text channel's latest messages (`TextChannel`), by channel.
     Channel(Uuid),
-    /// A page (`PageView`), by page.
-    Page(Uuid),
     /// A wiki page as read (`WikiReader`), by page.
     WikiPage(Uuid),
     /// An app space's app (`AppSpace`), by space.
     App(Uuid),
-    /// A diagram space's diagrams (`DiagramSpace`), by space.
-    DiagramSpace(Uuid),
-    /// One diagram (`DiagramPage`), by diagram.
-    Diagram(Uuid),
-    /// A slides space's presentations, by space.
-    SlideSpace(Uuid),
-    /// One presentation (`PresentationPage`), by presentation.
-    Presentation(Uuid),
-    /// A LaTeX space's documents, by space.
-    LatexSpace(Uuid),
-    /// A study space's decks, by space.
-    StudySpace(Uuid),
-    /// One flash card deck (`DeckPage`), by deck.
-    Deck(Uuid),
 }
 
 /// What can be kept: what comes from the server, which can also go to
@@ -157,7 +141,8 @@ impl Cache {
             },
         );
         while store.entries.len() > MAX_ENTRIES {
-            let Some(oldest) = store.entries.iter().min_by_key(|(_, entry)| entry.used).map(|(key, _)| key.clone()) else {
+            let Some(oldest) = store.entries.iter().min_by_key(|(_, entry)| entry.used).map(|(key, _)| key.clone())
+            else {
                 break;
             };
             store.entries.remove(&oldest);
@@ -220,18 +205,6 @@ impl Cache {
         }
     }
 
-    /// Drops what's kept under `key`, and has the loader showing it load
-    /// again, whether or not anything was kept: `restart` for a
-    /// `use_cached` screen.
-    pub fn reload(self, key: &Key) {
-        if let Some(mut store) = self.store {
-            store.write().entries.remove(key);
-        }
-        #[cfg(feature = "native")]
-        disk::remove(key);
-        self.bump();
-    }
-
     fn bump(self) {
         if let Some(mut forgotten) = self.forgotten {
             *forgotten.write() += 1;
@@ -280,6 +253,7 @@ pub(crate) fn saved() -> bool {
 #[cfg(feature = "native")]
 pub(crate) fn wipe() {
     disk::wipe();
+    crate::device_docs::wipe();
 }
 
 /// The session's cache, or one that keeps nothing outside the shell.
@@ -293,30 +267,8 @@ pub(crate) struct Cached<T, E> {
     pub result: Option<Result<T, E>>,
     /// Shown from the cache: fetch it again at once.
     pub stale: bool,
-    /// Where it's kept, for `restarter`.
+    /// Where it's kept.
     pub key: Key,
-    cache: Cache,
-}
-
-impl<T, E> Cached<T, E> {
-    /// Loads it again from the server, as `Resource::restart` would, from a
-    /// handler.
-    pub fn restarter(&self) -> Restart {
-        Restart { cache: self.cache, key: self.key.clone() }
-    }
-}
-
-/// Loads a `use_cached` screen again, from a handler.
-#[derive(Clone, PartialEq)]
-pub(crate) struct Restart {
-    cache: Cache,
-    key: Key,
-}
-
-impl Restart {
-    pub fn restart(&self) {
-        self.cache.reload(&self.key);
-    }
 }
 
 impl PartialEq for Cache {
@@ -423,11 +375,11 @@ where
             cache.put(key, value.clone());
         }
         shown.set(true);
-        return Ok(Cached { result: Some(result), stale, key: want, cache });
+        return Ok(Cached { result: Some(result), stale, key: want });
     }
     if let Some(value) = cache.get::<T>(&want) {
         shown.set(true);
-        return Ok(Cached { result: Some(Ok(value)), stale: true, key: want, cache });
+        return Ok(Cached { result: Some(Ok(value)), stale: true, key: want });
     }
     // Nothing to show: the first time, wait for the future, as
     // `use_server_future` would; after that, the component's loading arm.
@@ -435,7 +387,7 @@ where
         loaded?;
     }
     shown.set(true);
-    Ok(Cached { result: None, stale: false, key: want, cache })
+    Ok(Cached { result: None, stale: false, key: want })
 }
 
 /// The cache on disk, in the apps: a file per key in the system's cache

@@ -1,0 +1,50 @@
+{
+  "title": "Reef life practice quiz",
+  "questions": [
+    {
+      "prompt": "Where do most corals get their food?",
+      "prompt_diagram": null,
+      "choices": [
+        "Plankton they catch at night",
+        "Algae living inside their tissues",
+        "Sand they filter",
+        "Fish waste"
+      ],
+      "answer": 1,
+      "explanation": "The zooxanthellae pass up to 90% of the sugar they make to the coral. Catching plankton is only a top-up."
+    },
+    {
+      "prompt": "Which fish makes much of the white sand on a reef?",
+      "prompt_diagram": null,
+      "choices": [
+        "Butterflyfish",
+        "Grouper",
+        "Parrotfish",
+        "Clownfish"
+      ],
+      "answer": 2,
+      "explanation": "Parrotfish scrape algae off coral and grind the coral up with it."
+    },
+    {
+      "prompt": "Why does a bleached coral turn **white**?",
+      "prompt_diagram": null,
+      "choices": [
+        "Its skeleton dissolves",
+        "It has expelled its algae, so the skeleton shows through",
+        "It's covered in salt",
+        "It's growing new polyps"
+      ],
+      "answer": 1,
+      "explanation": ""
+    },
+    {
+      "prompt": "Name the spiny starfish whose outbreaks strip whole reefs.",
+      "prompt_diagram": null,
+      "choices": [
+        "Crown-of-thorns"
+      ],
+      "answer": 0,
+      "explanation": ""
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+//! Keeping a board's space documents on a device (docs/plans/document-store.md,
+//! "Sync" and "Offline"): what an app asks for (`Known`), what it gets
+//! (`BoardDocs`), and what it sends (`PushDoc`), several documents at once,
+//! new ones too, in one transaction.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::{collab::Bytes, space_doc::DocState};
+
+/// Most documents' contents in one answer; an app asks again for the rest.
+pub const MAX_STATES: usize = 50;
+/// Most documents in one push.
+pub const MAX_PUSH: usize = 50;
+
+/// What a list shows of a document, and where it is: kept beside its
+/// contents, which an app may not have yet.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DocMeta {
+    pub id: Uuid,
+    pub space: Uuid,
+    pub parent: Option<Uuid>,
+    /// Its `Kind::name`.
+    pub kind: String,
+    pub title: String,
+    /// `Kind::summary`: a page's icon, a deck's counts.
+    pub summary: Value,
+    pub size: i32,
+    pub position: i32,
+    /// In the trash since then (with what it's in, maybe).
+    pub trashed_at: Option<DateTime<Utc>>,
+    /// The edit it's at on the server.
+    pub head: i64,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// A document an app has, up to edit `head`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Known {
+    pub id: Uuid,
+    pub head: i64,
+}
+
+/// A board's documents an app may see: every one's `DocMeta`, and the
+/// contents of those it asked for that it's behind on (at most
+/// `MAX_STATES`; `more` if there are others).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BoardDocs {
+    pub docs: Vec<DocMeta>,
+    pub states: Vec<(Uuid, DocState)>,
+    pub more: bool,
+}
+
+/// A document made on a device: where it goes, and of what kind. Its
+/// contents are the push's edit, from an empty document.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NewDoc {
+    pub space: Uuid,
+    pub parent: Option<Uuid>,
+    pub kind: String,
+}
+
+/// One document's edits from a device (all of them, for a `new` one).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PushDoc {
+    pub id: Uuid,
+    pub new: Option<NewDoc>,
+    pub edit: Bytes,
+}
+
+/// What became of one `PushDoc`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Pushed {
+    /// Kept (or already had): the document is at edit `head`.
+    Kept { head: i64 },
+    /// No such document, or it (or its space) is in the trash; for a new
+    /// one, its space or parent is.
+    Gone,
+    /// Not taken, for this reason: the app starts that document over from
+    /// the server's.
+    Refused(String),
+}

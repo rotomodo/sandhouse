@@ -452,6 +452,8 @@ fn file_names_are_titles_made_unique() {
     let mut taken = std::collections::HashSet::new();
     assert_eq!(file_name("Cells", "sdek", &mut taken), "Cells.sdek");
     assert_eq!(file_name("cells", "sdek", &mut taken), "cells (2).sdek");
+    assert_eq!(file_name("Cells", "", &mut taken), "Cells");
+    assert_eq!(file_name("Cells", "", &mut taken), "Cells (2)");
     assert_eq!(file_name("A/B", "sdek", &mut taken), "A-B.sdek");
     assert_eq!(file_name("  ", "sdek", &mut taken), "Untitled.sdek");
 }

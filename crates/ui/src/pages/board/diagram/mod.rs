@@ -4,8 +4,8 @@
 //!   each as a card with a thumbnail of it, and the editor's ⋯ menu
 //!   (`DiagramMenu`) on hovering or right-clicking it.
 //! - `/boards/<id>/diagrams/<diagram>` (`DiagramPage`, here): one, in the
-//!   editor (`editor/`), which saves by itself and takes in what others
-//!   draw at the same time.
+//!   editor (`editor/`), which keeps it on the device as it goes
+//!   (`device_docs`) and takes in what others draw at the same time.
 //!
 //! Drawing is `canvas.rs`, shared by the editor and the thumbnails.
 
@@ -13,24 +13,31 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    PaneHeader, page::SpaceCrumb, pages_space::when_edited, refresh::use_refreshed, space::SpaceIcon,
-    space_dialog::SpaceActions, use_board,
+    PaneHeader,
+    folders::{self, FolderBar, MoveTo},
+    page::SpaceCrumb,
+    pages_space::when_edited,
+    space::SpaceIcon,
+    space_dialog::SpaceActions,
+    use_board,
 };
 use crate::{
     Route,
-    cache::{Key as CacheKey, use_cache, use_cached},
     components::{
-        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading,
-        Mutation, TitleField, ago, download,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, Loading, Mutation, NotHere,
+        TitleField, ago, download,
         icon::{self, Icon},
         open_menu, use_mutation,
     },
-    error_text, keyed,
+    device_docs::{DeviceDocs, DocHere, use_device_doc, use_device_docs, use_doc_meta},
+    keyed,
 };
 use models::{
     board::Permission,
-    diagram::{Diagram, DiagramSummary, MAX_TITLE, to_drawio},
+    diagram::{DIAGRAM, DiagramFile, MAX_TITLE, to_drawio},
     space::Space,
+    space_doc::Kind,
+    sync::DocMeta,
 };
 
 mod canvas;
@@ -41,9 +48,10 @@ pub(crate) use canvas::DiagramThumb;
 use editor::DiagramEditor;
 pub(crate) use editor::{DiagramCanvas, DiagramState, use_diagram_state};
 
-/// `/boards/<id>/s/<space>` for a diagram space: its diagrams.
+/// `/boards/<id>/s/<space>` for a diagram space: its diagrams, in
+/// `folder` if one's open.
 #[component]
-pub fn DiagramSpace(space: Space) -> Element {
+pub fn DiagramSpace(space: Space, folder: Option<Uuid>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let space_id = space.id;
@@ -52,31 +60,39 @@ pub fn DiagramSpace(space: Space) -> Element {
     let can_edit = ctx.can_in(space_id, Permission::Edit);
     let board_name = ctx.board.read().name.clone();
 
-    // A list seen before shows at once, from the cache, and is fetched
-    // again in the background (`use_refreshed`); so is one changed here.
-    let fetch = |(board, space_id)| async move {
-        api::diagrams::diagram_space(board, space_id).await.map_err(|err| error_text(&err))
-    };
-    let loaded = use_cached((board, space_id), |(_, space)| CacheKey::DiagramSpace(*space), |_| true, fetch)?;
-    let loaded = use_refreshed(&loaded, (board, space_id), |_| false, fetch);
-    let refresh = loaded.refresh;
-    let result = loaded.result;
+    // As they are on this device.
+    let docs = use_device_docs();
+    let listed = docs.listed(board);
+    let mut diagrams: Vec<DocMeta> = docs
+        .metas(board)
+        .into_iter()
+        .filter(|meta| meta.space == space_id && meta.kind == DIAGRAM.name() && meta.trashed_at.is_none())
+        .collect();
+    diagrams.sort_by_key(|meta| meta.position);
+    let any = !diagrams.is_empty();
+    diagrams.retain(|meta| meta.parent == folder);
 
     let add = move || {
-        adding.run_as("add a diagram", api::diagrams::create_diagram(board, space_id, String::new()), move |diagram| {
-            ctx.refresh_nav();
-            navigator().push(Route::DiagramPage { id: board, diagram });
-        });
+        let made = serde_json::to_value(DiagramFile { title: "Untitled diagram".into(), ..DiagramFile::default() })
+            .map_err(|err| err.to_string())
+            .and_then(|value| docs.create(board, space_id, folder, &DIAGRAM, &value));
+        match made {
+            Ok(diagram) => {
+                navigator().push(Route::DiagramPage { id: board, diagram });
+            }
+            Err(err) => adding.fail(format!("Couldn't add a diagram: {err}")),
+        }
     };
+    let bare = folder.is_none() && folders::folders_in(ctx, space_id).is_empty();
 
-    let body = match &result {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "open this space", err } },
-        Some(Ok(diagrams)) if diagrams.is_empty() => rsx! {
+    let body = if !listed {
+        rsx! { Loading {} }
+    } else if !any && bare {
+        rsx! {
             EmptyState { icon: icon::DIAGRAM, title: "No diagrams yet",
                 action: rsx! {
                     if can_edit {
-                        button { class: "button button-primary button-small", r#type: "button", disabled: adding.busy(),
+                        button { class: "button button-primary button-small", r#type: "button",
                             onclick: move |_| add(),
                             Icon { paths: icon::PLUS, size: 14 }
                             "New diagram"
@@ -86,14 +102,16 @@ pub fn DiagramSpace(space: Space) -> Element {
                 "Draw flowcharts, system maps, org charts and sketches together: drop in boxes, "
                 "join them with arrows, write in them. Everyone on the board sees changes as they're made."
             }
-        },
-        Some(Ok(diagrams)) => rsx! {
+        }
+    } else {
+        rsx! {
+            FolderBar { space: space.clone(), folder, onerror: move |err| adding.fail(err) }
             div { class: "dg-cards",
-                for diagram in diagrams.clone() {
-                    DiagramCard { key: "{diagram.id}", diagram, errors: adding, on_change: move |_| refresh.refetch() }
+                for diagram in diagrams {
+                    DiagramCard { key: "{diagram.id}", diagram, errors: adding, on_change: move |_| docs.refresh(board) }
                 }
             }
-        },
+        }
     };
 
     rsx! {
@@ -102,7 +120,7 @@ pub fn DiagramSpace(space: Space) -> Element {
             actions: rsx! {
                 SpaceActions { space: space.clone(), place: "head", onerror: move |err| adding.fail(err) }
                 if can_edit {
-                    button { class: "button button-primary button-small", r#type: "button", disabled: adding.busy(),
+                    button { class: "button button-primary button-small", r#type: "button",
                         onclick: move |_| add(),
                         Icon { paths: icon::PLUS, size: 14 }
                         "New diagram"
@@ -124,17 +142,22 @@ pub fn DiagramSpace(space: Space) -> Element {
 /// its title into a box to type in; trashing it reloads the list
 /// (`on_change`). What goes wrong goes to `errors`.
 #[component]
-fn DiagramCard(diagram: DiagramSummary, errors: Mutation, on_change: EventHandler<()>) -> Element {
+fn DiagramCard(diagram: DocMeta, errors: Mutation, on_change: EventHandler<()>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let docs = use_device_docs();
     let id = diagram.id;
     let mut renaming = use_signal(|| false);
-    let title_now = use_signal(|| None::<String>);
-    let title = title_now().unwrap_or_else(|| diagram.title.clone());
+    // Its drawing, for the thumbnail.
+    let file = use_device_doc(board, id).and_then(|value| serde_json::from_value::<DiagramFile>(value).ok());
+    let title = diagram.title.clone();
     let edited = when_edited(&ago(diagram.updated_at));
-    let by = diagram.updated_by.as_ref().and_then(|user| user.username.clone());
     let inside = rsx! {
-        div { class: "dg-card-thumb", DiagramThumb { doc: diagram.doc.clone() } }
+        div { class: "dg-card-thumb",
+            if let Some(file) = file {
+                DiagramThumb { doc: file.doc }
+            }
+        }
         div { class: "dg-card-text",
             if renaming() {
                 TitleField {
@@ -144,17 +167,14 @@ fn DiagramCard(diagram: DiagramSummary, errors: Mutation, on_change: EventHandle
                     on_done: move |next: Option<String>| {
                         renaming.set(false);
                         if let Some(next) = next {
-                            save_title(board, id, next, title_now, errors);
+                            save_title(docs, board, id, next, errors);
                         }
                     },
                 }
             } else {
                 span { class: "dg-card-title", "{title}" }
             }
-            span { class: "dg-card-meta",
-                "Edited {edited}"
-                if let Some(by) = by { " by {by}" }
-            }
+            span { class: "dg-card-meta", "Edited {edited}" }
         }
     };
     rsx! {
@@ -173,7 +193,8 @@ fn DiagramCard(diagram: DiagramSummary, errors: Mutation, on_change: EventHandle
                 DiagramMenu {
                     board,
                     diagram: id,
-                    space: diagram.space_id,
+                    space: diagram.space,
+                    parent: diagram.parent,
                     title,
                     place: "card",
                     menu: errors,
@@ -193,7 +214,8 @@ fn menu_id(place: &str, diagram: Uuid) -> String {
 /// A diagram's ⋯: rename, duplicate, download, copy link, move to the
 /// trash. The same in the editor's header and on its card in the space's
 /// list. Renaming is up to where it is (`on_rename`, then `TitleField`), as
-/// is what follows trashing it (`on_trashed`); duplicating opens the copy.
+/// is what follows trashing or moving it (`on_trashed`); duplicating opens
+/// the copy.
 /// Calls run on `menu`, and fail into its error. Download only where the
 /// editor's canvas is on screen (`download`), as it saves what's drawn there.
 #[component]
@@ -201,6 +223,9 @@ fn DiagramMenu(
     board: Uuid,
     diagram: Uuid,
     space: Uuid,
+    /// The folder it's in, for moving it from a card.
+    #[props(default)]
+    parent: Option<Uuid>,
     title: String,
     place: &'static str,
     #[props(default)] trashed: bool,
@@ -210,18 +235,21 @@ fn DiagramMenu(
     on_trashed: EventHandler<()>,
 ) -> Element {
     let ctx = use_board();
+    let docs = use_device_docs();
     let can_edit = ctx.can_in(space, Permission::Edit) && !trashed && ctx.space(space).is_some();
     let can_delete = ctx.can_in(space, Permission::Delete) && !trashed;
 
     let on_duplicate = move |_| {
         menu.run_as("duplicate it", api::diagrams::duplicate_diagram(board, diagram), move |copy| {
             ctx.refresh_nav();
+            docs.refresh(board);
             navigator().push(Route::DiagramPage { id: board, diagram: copy });
         });
     };
     let on_trash = move |_| {
         menu.run_as("move it to the trash", api::diagrams::trash_diagram(board, diagram), move |()| {
             ctx.refresh_nav();
+            docs.refresh(board);
             on_trashed.call(());
         });
     };
@@ -251,17 +279,25 @@ fn DiagramMenu(
                 }
             }
             if download {
-                DropdownAction { onclick: { let title = title.clone(); move |_| export(board, diagram, &title, Export::Png, menu) },
+                DropdownAction { onclick: { let title = title.clone(); move |_| export(docs, board, diagram, &title, Export::Png, menu) },
                     Icon { paths: icon::DOWNLOAD, size: 16 }
                     span { class: "dropdown-item-text", "Download as PNG" }
                 }
-                DropdownAction { onclick: { let title = title.clone(); move |_| export(board, diagram, &title, Export::Svg, menu) },
+                DropdownAction { onclick: { let title = title.clone(); move |_| export(docs, board, diagram, &title, Export::Svg, menu) },
                     Icon { paths: icon::DOWNLOAD, size: 16 }
                     span { class: "dropdown-item-text", "Download as SVG" }
                 }
-                DropdownAction { onclick: { let title = title.clone(); move |_| export(board, diagram, &title, Export::Drawio, menu) },
+                DropdownAction { onclick: { let title = title.clone(); move |_| export(docs, board, diagram, &title, Export::Drawio, menu) },
                     Icon { paths: icon::DOWNLOAD, size: 16 }
                     span { class: "dropdown-item-text", "Download for draw.io" }
+                }
+            }
+            if can_edit && place == "card" {
+                MoveTo { space, doc: diagram, parent, onerror: move |err| menu.fail(err),
+                    on_moved: move |_| {
+                        docs.refresh(board);
+                        on_trashed.call(());
+                    },
                 }
             }
             if can_delete {
@@ -277,13 +313,14 @@ fn DiagramMenu(
 
 /// Downloads the diagram as `format`, failing into `menu`. A picture is
 /// what's drawn on the editor's canvas; a draw.io file is what's saved.
-fn export(board: Uuid, diagram: Uuid, title: &str, format: Export, menu: Mutation) {
+fn export(docs: DeviceDocs, board: Uuid, diagram: Uuid, title: &str, format: Export, menu: Mutation) {
     let name = file_name(title, format.extension());
+    let saved = docs.peek_value(board, diagram).and_then(|value| serde_json::from_value::<DiagramFile>(value).ok());
     spawn(async move {
         let done = match format {
-            Export::Drawio => match api::diagrams::get_diagram(board, diagram).await {
-                Ok(found) => download::save_text(&name, "application/xml", to_drawio(&found.doc, &found.title)).await,
-                Err(err) => Err(format!("Couldn't get the diagram: {}", error_text(&err))),
+            Export::Drawio => match saved {
+                Some(found) => download::save_text(&name, "application/xml", to_drawio(&found.doc, &found.title)).await,
+                None => Err("Couldn't get the diagram".to_owned()),
             },
             Export::Svg | Export::Png => {
                 let script = document::eval(EXPORT_JS);
@@ -304,17 +341,11 @@ fn export(board: Uuid, diagram: Uuid, title: &str, format: Export, menu: Mutatio
     });
 }
 
-/// Saves a diagram's new title, shown at once through `title_now`, which
-/// goes back to what it was if the save fails (into `menu`'s error).
-fn save_title(board: Uuid, diagram: Uuid, next: String, mut title_now: Signal<Option<String>>, menu: Mutation) {
-    let before = title_now.peek().clone();
-    title_now.set(Some(next.clone()));
-    spawn(async move {
-        if let Err(err) = api::diagrams::rename_diagram(board, diagram, next).await {
-            title_now.set(before);
-            menu.fail(format!("Couldn't rename it: {}", error_text(&err)));
-        }
-    });
+/// Gives a diagram a new title, failing into `menu`'s error.
+fn save_title(docs: DeviceDocs, board: Uuid, diagram: Uuid, next: String, menu: Mutation) {
+    if let Err(err) = docs.change::<DiagramFile, _>(board, diagram, |file| file.title = next) {
+        menu.fail(format!("Couldn't rename it: {err}"));
+    }
 }
 
 /// `/boards/<id>/diagrams/<diagram>`: a diagram, to draw on.
@@ -322,80 +353,44 @@ fn save_title(board: Uuid, diagram: Uuid, next: String, mut title_now: Signal<Op
 pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
     let ctx = use_board();
     let board_name = ctx.board.read().name.clone();
-    // Bumped when it's put back from the trash, so the editor starts over.
-    let mut reload = use_signal(|| 0u32);
-    // A diagram seen before shows at once, from the cache. The editor then
-    // looks for a newer drawing straight away (`stale`); if what's around
-    // it changed (renamed, trashed, moved), it loads again.
-    let cache = use_cache();
-    let loaded = use_cached(
-        (id, diagram),
-        |(_, diagram)| CacheKey::Diagram(*diagram),
-        |_| true,
-        |(id, diagram)| async move { api::diagrams::get_diagram(id, diagram).await.map_err(|err| error_text(&err)) },
-    )?;
-    let restart = loaded.restarter();
-    let stale = loaded.stale;
-    let shown = match &loaded.result {
-        Some(Ok(found)) => Some((found.title.clone(), found.space_id, found.trashed_at)),
-        _ => None,
-    };
-    use_effect(use_reactive!(|stale, diagram, shown| {
-        let restart = restart.clone();
-        if stale && let Some(shown) = shown {
-            spawn(async move {
-                if let Ok(fresh) = api::diagrams::get_diagram(id, diagram).await
-                    && (fresh.title, fresh.space_id, fresh.trashed_at) != shown
-                {
-                    restart.restart();
-                }
-            });
-        }
-    }));
+    let docs = use_device_docs();
+    let here = use_doc_meta(id, diagram);
     let status = use_signal(String::new);
     // The ⋯ menu's duplicate, trash and restore; it and the rest fail into
     // the banner.
     let menu = use_mutation();
     let mut renaming = use_signal(|| false);
-    let title_now = use_signal(|| None::<String>);
 
-    // A new title, kept for coming back.
-    use_effect(move || {
-        if let Some(title) = title_now() {
-            cache.update::<Diagram>(&CacheKey::Diagram(diagram), |kept| kept.title = title);
-        }
-    });
-
-    let found = loaded.result.clone();
-    let found = match found {
-        None => {
+    let found = match here {
+        DocHere::Waiting => {
             return rsx! {
                 PaneHeader { span { "Diagram" } }
                 div { class: "bw-scroll", Loading {} }
             };
         }
-        Some(Err(err)) => {
+        DocHere::Here(found) if found.kind == DIAGRAM.name() => found,
+        DocHere::Here(_) | DocHere::Gone => {
             return rsx! {
                 PaneHeader { span { "Diagram" } }
-                div { class: "bw-scroll", LoadError { what: "open this diagram", err } }
+                div { class: "bw-scroll",
+                    NotHere { icon: icon::DIAGRAM, noun: "diagram", back: Route::BoardPage { id },
+                        hint: "It may have been deleted, or moved somewhere you can't see."
+                    }
+                }
             };
         }
-        Some(Ok(found)) => found,
     };
     let trashed = found.trashed_at.is_some();
-    let space_live = ctx.space(found.space_id).is_some();
-    let can_edit = ctx.can_in(found.space_id, Permission::Edit) && !trashed && space_live;
-    let can_delete = ctx.can_in(found.space_id, Permission::Delete);
-    let title = title_now().unwrap_or_else(|| found.title.clone());
-    let diagram_id = found.id;
-    let space_id = found.space_id;
+    let space_live = ctx.space(found.space).is_some();
+    let can_edit = ctx.can_in(found.space, Permission::Edit) && !trashed && space_live;
+    let can_delete = ctx.can_in(found.space, Permission::Delete);
+    let title = found.title.clone();
+    let space_id = found.space;
 
     let on_restore = move |_| {
-        let restart = loaded.restarter();
-        menu.run_as("put it back", api::diagrams::restore_diagram(id, diagram_id), move |()| {
+        menu.run_as("put it back", api::diagrams::restore_diagram(id, diagram), move |()| {
             ctx.refresh_nav();
-            restart.restart();
-            reload += 1;
+            docs.refresh(id);
         });
     };
     rsx! {
@@ -410,7 +405,7 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
                 }
                 DiagramMenu {
                     board: id,
-                    diagram: diagram_id,
+                    diagram,
                     space: space_id,
                     title: title.clone(),
                     place: "head",
@@ -437,7 +432,7 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
                     on_done: move |next: Option<String>| {
                         renaming.set(false);
                         if let Some(next) = next {
-                            save_title(id, diagram_id, next, title_now, menu);
+                            save_title(docs, id, diagram, next, menu);
                         }
                     },
                 }
@@ -461,9 +456,9 @@ pub fn DiagramPage(id: Uuid, diagram: Uuid) -> Element {
                 button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| menu.clear(), "Dismiss" }
             }
         }
-        // Keyed by version too when it's reloaded, so the editor starts
-        // over from what was loaded.
-        {keyed(rsx! { DiagramEditor { key: "{diagram_id}-{reload}", board: id, diagram: found, can_edit, stale, status_out: status } })}
+        // Keyed by whether it can be changed too, so the editor starts over
+        // once it's out of the trash.
+        {keyed(rsx! { DiagramEditor { key: "{diagram}-{can_edit}", board: id, diagram, can_edit, status_out: status } })}
     }
 }
 

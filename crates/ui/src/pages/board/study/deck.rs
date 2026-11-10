@@ -19,25 +19,26 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    super::{PaneHeader, pages_space::when_edited, refresh::use_refreshed, use_board},
+    super::{PaneHeader, pages_space::when_edited, use_board},
     DeckCrumbs, DeckMissing, box_title, capitalized,
     card::{CardDialog, CardSide},
-    load_deck, plural,
+    plural, use_deck,
 };
 use crate::{
     Route,
-    cache::{Key as CacheKey, use_cache, use_cached},
     components::{
         ConfirmAction, ErrorLine, TrashedBanner, ago, fit_to_text,
         icon::{self, Icon},
         item_links::use_deck_links,
         use_mutation,
     },
+    device_docs::use_device_docs,
     error_text, keyed,
 };
 use models::{
     board::Permission,
-    study::{Card, Deck, MAX_BULK, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, TOP_BOX, parse_bulk},
+    space_doc::new_id,
+    study::{Card, CardFile, Deck, DeckFile, MAX_BULK, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, TOP_BOX, parse_bulk},
 };
 
 /// The deck's description box, to fit it to its text.
@@ -45,35 +46,30 @@ const DESCRIPTION_ID: &str = "st-deck-description";
 
 #[component]
 pub fn DeckPage(id: Uuid, deck: Uuid) -> Element {
-    // Seen before: shown at once, from the cache, and fetched again in the
-    // background (`use_refreshed`), which `DeckView` takes in.
-    let loaded = use_cached((id, deck), |(_, deck)| CacheKey::Deck(*deck), |_| true, |(id, deck)| load_deck(id, deck))?;
-    let shown = use_refreshed(&loaded, (id, deck), |(gone, _)| *gone, |(id, deck)| load_deck(id, deck));
-    let refresh = shown.refresh;
-    match &shown.result {
+    match use_deck(id, deck).deck {
         // Keyed, so moving to another deck starts fresh.
-        Some(Ok(found)) if found.id == deck => keyed(rsx! {
-            DeckView { key: "{found.id}", deck: found.clone(), on_reload: move |_| refresh.restart() }
-        }),
-        None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
-        Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
+        Some(Ok(found)) => keyed(rsx! { DeckView { key: "{found.id}", deck: found } }),
+        None => rsx! { DeckMissing { error: None } },
+        Some(Err(err)) => rsx! { DeckMissing { error: Some(err) } },
     }
 }
 
 #[component]
-fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
+fn DeckView(deck: Deck) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let docs = use_device_docs();
     let id = deck.id;
     let board_name = ctx.board.read().name.clone();
     let trashed = deck.trashed_at.is_some();
     let can_edit = ctx.can_in(deck.space_id, Permission::Edit) && !trashed;
     let can_delete = ctx.can_in(deck.space_id, Permission::Delete);
-    // The cards as they are here, added to and edited without a reload.
-    let mut cards = use_signal(|| deck.cards.clone());
     let mut title = use_signal(|| deck.title.clone());
     let mut description = use_signal(|| deck.description.clone());
     let mut saved = use_signal(|| (deck.title.clone(), deck.description.clone()));
+    // Cards added here this visit, newest first: shown first, by the tile
+    // that made them, so they're in view; the deck has them at its end.
+    let mut added = use_signal(Vec::<String>::new);
     // Moving to the trash, restoring, deleting; saving shares its error.
     let action = use_mutation();
     let mut confirming = use_signal(|| false);
@@ -83,14 +79,11 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
     // What the search box narrows the cards to.
     let mut search = use_signal(String::new);
     // Links in its cards, as the board sees them.
-    use_deck_links(board, id, false, &cards.read());
+    use_deck_links(board, id, false, &deck.cards);
 
-    // A fresher copy (fetched again after showing the cache's): its cards,
-    // and its title and description unless they're being edited here.
+    // Its title and description as others change them, unless they're
+    // being edited here.
     use_effect(use_reactive!(|deck| {
-        if *cards.peek() != deck.cards {
-            cards.set(deck.cards.clone());
-        }
         let untouched = (title.peek().clone(), description.peek().clone()) == *saved.peek();
         let theirs = (deck.title.clone(), deck.description.clone());
         if untouched && *saved.peek() != theirs {
@@ -99,26 +92,16 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
             saved.set(theirs);
         }
     }));
-    // What's shown is what's kept, so coming back shows the latest.
-    let cache = use_cache();
-    use_effect(move || {
-        let kept_cards = cards();
-        let (kept_title, kept_description) = saved();
-        cache.update::<Deck>(&CacheKey::Deck(id), |kept| {
-            kept.cards = kept_cards;
-            kept.title = kept_title;
-            kept.description = kept_description;
-        });
-    });
 
     let now = Utc::now();
-    let (total, due) = {
-        let cards = cards.read();
-        (cards.len(), cards.iter().filter(|card| card.is_due(now)).count())
-    };
+    let total = deck.cards.len();
+    let due = deck.cards.iter().filter(|card| card.is_due(now)).count();
     let shown: Vec<Card> = {
         let query = search();
-        cards.read().iter().filter(|card| card_matches(card, &query)).cloned().collect()
+        let added = added.read();
+        let fresh = added.iter().filter_map(|new| deck.cards.iter().find(|card| card.id == *new));
+        let rest = deck.cards.iter().filter(|card| !added.contains(&card.id));
+        fresh.chain(rest).filter(|card| card_matches(card, &query)).cloned().collect()
     };
     let searching = !search().trim().is_empty();
 
@@ -132,15 +115,17 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
             title.set(saved().0);
             return;
         }
-        spawn(async move {
-            match api::study::update_deck(board, id, new_title.clone(), new_description.clone()).await {
-                Ok(()) => {
-                    saved.set((new_title, new_description));
-                    action.clear();
-                }
-                Err(err) => action.fail(format!("Couldn't save: {}", error_text(&err))),
-            }
+        let written = docs.change::<DeckFile, _>(board, id, |file| {
+            file.title.clone_from(&new_title);
+            file.description.clone_from(&new_description);
         });
+        match written {
+            Ok(()) => {
+                saved.set((new_title, new_description));
+                action.clear();
+            }
+            Err(err) => action.fail(format!("Couldn't save: {err}")),
+        }
     };
     let mut save_title = save;
     let mut save_description = save;
@@ -150,14 +135,15 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
         fit_to_text(DESCRIPTION_ID);
     });
 
-    // Trashing or restoring changes the side panel either way.
+    // Trashing or restoring changes the side panel either way, and what
+    // this device has of it.
     let reload = move |()| {
-        on_reload.call(());
+        docs.refresh(board);
         ctx.refresh_nav();
     };
     let failed = move |what: &'static str| {
         move |err: HttpError| {
-            ctx.refresh_nav();
+            reload(());
             Some(format!("Couldn't {what}: {}", error_text(&err)))
         }
     };
@@ -300,7 +286,7 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                             // the deck's order, at the end.
                             AddCards {
                                 deck: id,
-                                on_added: move |added: Vec<Card>| drop(cards.write().splice(0..0, added)),
+                                on_added: move |ids: Vec<String>| drop(added.write().splice(0..0, ids)),
                                 on_open: move |_| dialog.set(Some(None)),
                             }
                         }
@@ -313,7 +299,6 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                                     can_delete: can_delete && !trashed,
                                     on_edit: move |card: Card| dialog.set(Some(Some(card))),
                                     deck: id,
-                                    on_delete: move |gone: String| cards.write().retain(|card| card.id != gone),
                                 }
                             }
                         }
@@ -326,14 +311,7 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                 key: "{editing.as_ref().map_or(&String::new(), |card| &card.id)}",
                 deck: id,
                 card: editing.clone(),
-                on_saved: move |saved: Card| {
-                    let mut list = cards.write();
-                    match list.iter_mut().find(|card| card.id == saved.id) {
-                        Some(card) => *card = saved,
-                        // New cards go first, by the tile that made them.
-                        None => list.insert(0, saved),
-                    }
-                },
+                on_added: move |new: String| added.write().insert(0, new),
                 on_close: move |_| dialog.set(None),
             }
         }
@@ -343,16 +321,10 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
 /// One card's tile: its front over its back, which box it's in for you,
 /// and, for those who can, editing it (in the card popup) and deleting it.
 #[component]
-fn CardRow(
-    card: Card,
-    can_edit: bool,
-    can_delete: bool,
-    deck: Uuid,
-    on_edit: EventHandler<Card>,
-    on_delete: EventHandler<String>,
-) -> Element {
+fn CardRow(card: Card, can_edit: bool, can_delete: bool, deck: Uuid, on_edit: EventHandler<Card>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let docs = use_device_docs();
     let id = card.id.clone();
     let delete = use_mutation();
     let progress = card.progress;
@@ -389,10 +361,10 @@ fn CardRow(
                         title: "Delete",
                         aria_label: "Delete this card",
                         on_confirm: move |_| {
-                            let id = id.clone();
-                            delete.run_with(api::study::delete_card(board, deck, id.clone()), move |()| on_delete.call(id), |err| {
-                                Some(capitalized(&error_text(&err)))
-                            });
+                            let gone = docs.change::<DeckFile, _>(board, deck, |file| file.cards.retain(|card| card.id != id));
+                            if let Err(err) = gone {
+                                delete.fail(capitalized(&err));
+                            }
                         },
                         Icon { paths: icon::TRASH, size: 14 }
                     }
@@ -404,30 +376,36 @@ fn CardRow(
 }
 
 /// Adding cards, the grid's first tile: one, in the card popup (`on_open`),
-/// or a pasted list, one card a line (across the whole row, for the room).
+/// or a pasted list, one card a line (across the whole row, for the room);
+/// `on_added` hears the new cards' ids.
 #[component]
-fn AddCards(deck: Uuid, on_added: EventHandler<Vec<Card>>, on_open: EventHandler<()>) -> Element {
+fn AddCards(deck: Uuid, on_added: EventHandler<Vec<String>>, on_open: EventHandler<()>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let docs = use_device_docs();
     let mut several = use_signal(|| false);
     let mut pasted = use_signal(String::new);
     let adding = use_mutation();
 
     let add_many = move |event: FormEvent| {
         event.prevent_default();
-        if let Err(err) = parse_bulk(&pasted()) {
-            adding.fail(capitalized(&err));
-            return;
-        }
-        adding.run_with(
-            api::study::add_cards(board, deck, pasted()),
-            move |cards| {
-                on_added.call(cards);
+        let cards: Vec<CardFile> = match parse_bulk(&pasted()) {
+            Ok(cards) => cards
+                .into_iter()
+                .map(|(front, back)| CardFile { id: new_id(), front, back, front_diagram: None, back_diagram: None })
+                .collect(),
+            Err(err) => return adding.fail(capitalized(&err)),
+        };
+        let ids: Vec<String> = cards.iter().rev().map(|card| card.id.clone()).collect();
+        match docs.change::<DeckFile, _>(board, deck, |file| file.cards.extend(cards)) {
+            Ok(()) => {
+                on_added.call(ids);
                 pasted.set(String::new());
                 several.set(false);
-            },
-            |err| Some(capitalized(&error_text(&err))),
-        );
+                adding.clear();
+            }
+            Err(err) => adding.fail(capitalized(&err)),
+        }
     };
     // A count of what's ready, as you paste.
     let ready = match parse_bulk(&pasted()) {
@@ -463,8 +441,8 @@ fn AddCards(deck: Uuid, on_added: EventHandler<Vec<Card>>, on_open: EventHandler
                         oninput: move |event| pasted.set(event.value()),
                     }
                     div { class: "st-form-actions",
-                        button { class: "button button-primary button-small", r#type: "submit", disabled: adding.busy() || pasted().trim().is_empty(),
-                            if adding.busy() { "Adding…" } else { "Add them" }
+                        button { class: "button button-primary button-small", r#type: "submit", disabled: pasted().trim().is_empty(),
+                            "Add them"
                         }
                         span { class: "st-hint", "{ready}" }
                     }

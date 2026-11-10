@@ -16,13 +16,15 @@ of file tools for MCP in place of a tool per kind and action.
   (`models::collab`, 20261208000001_loro_text.sql), and yrs is gone. Its
   movable lists keep edits through concurrent moves, and its tree can't
   be made into a loop by concurrent moves.
-- **Shape of a space**: a manifest document holding a Loro tree of entries
-  (`{ id, kind, name }`); folders are entries with no document. Each file
-  is its own document. The tree lives only in the manifest, never as a
-  `parent_id` column. Until the manifest comes, pages nest by
-  `space_docs.parent_id` (kinds that `Kind::nests`) and keep their order
-  among siblings in `space_docs.position`, as they did in their old
-  table.
+- **Shape of a space**: each file is its own document, and so is each
+  folder (`models::folder::FOLDER`, kind `folder`, holding only its
+  name), in every document space. Where one sits is its row's:
+  `space_docs.parent_id` (a folder, or for kinds that `Kind::nests` one
+  of its own kind: a page under a page; `space_doc::goes_under`) and its
+  place among its siblings, of every kind, in `space_docs.position`.
+  There's no manifest document: a move is a row change, and loops are
+  refused under the board's lock (`db::space_docs::place`). A folder goes
+  to the trash, comes back and is deleted with everything in it.
 - **Tables**: `space_docs` (one row per document: snapshot, edit counters,
   and copies for SQL that are only ever derived from the document: title,
   plain text, `summary` for lists, like a page's icon) and
@@ -98,14 +100,62 @@ of file tools for MCP in place of a tool per kind and action.
   are. A device keeps each document whole, with the version the server
   last confirmed; what's past it is unsent, so there's no separate store
   of unsent edits. Importing an update twice does nothing, deletions
-  included. `push` takes several documents in one transaction (a new file
-  is a manifest edit plus a document).
+  included. `push` takes several documents in one transaction, new ones
+  among them.
+
+- **On the device** (`ui::device_docs`): the app keeps each board's
+  documents whole as Loro documents, with how far the server has each
+  (`head`) and the version vector of what the server is known to have
+  (`server`): whatever the document has past that is unsent (the
+  device's own edits, a text editor's merged forks), so nothing else is
+  kept for it. Editors read a document's JSON (`use_device_doc`,
+  `use_doc`) and write a whole new value (`DeviceDocs::write`, `change`;
+  Loro makes the smallest edits, and the kind's checks run first) or
+  edit its live text in place (`edit`); lists read every document's
+  place, title and size (`DocMeta`, `DeviceDocs::metas`). A document
+  made on the device gets its id there (`DeviceDocs::create`) and goes
+  up with its first push, after its parent if that's new too (the server
+  checks the parent). Each board syncs in a loop
+  (`use_board_sync`): push what's unsent, then pull what's new
+  (`api::sync::{push_board, pull_board}`), when something changes here,
+  when a document not on the device yet is opened, when the gateway says
+  the board's documents changed (`Topic::BoardDocs`), and every 30 s.
+  An editor's quiet status line says "Not sent yet" while its changes
+  wait for the server. The apps keep every board's documents, on disk
+  (`docs/<server>/<board>/`, gone on sign-out), each board synced from
+  the shell (`BoardSyncs`); the website keeps the open board's, in
+  memory, and fetches one not yet opened before changing it
+  (`DeviceDocs::fetch`). Every kind is read and written there: decks,
+  quizzes, diagrams, slides, pages, folders, LaTeX documents and work
+  items' bodies. A page's, LaTeX file's or work item's text is edited in
+  place (`shared_text`, see [Editing together](../guides/co-editing.md));
+  the side panel's page trees and a LaTeX space's list are the device's
+  `DocMeta`s.
+
+- **Push**: several documents in one transaction; each one's outcome
+  apart (`models::sync::Pushed`), so one refused leaves the rest. A
+  refused or gone document is dropped on the device and loaded again
+  from the server's. Making one takes what `space_docs::create` takes;
+  its edit is checked against an empty document of its kind.
+
+- **Online only**: moving, trashing, restoring, duplicating, copying
+  between decks and history, which are the server's (they change rows,
+  not documents; a move shows at once, `DeviceDocs::moved`, and the next
+  pull settles it), records (work items' rows and new items, a
+  sub-item moved to another item or made an item, study progress and
+  quiz scores: `api::study::space_records`, `deck_records`), diagram
+  pointers, LaTeX uploads and compiles. A document made offline can't be
+  moved or trashed until it has gone up.
 
 - **Offline**: every device keeps every board's documents, without their
   history (a board of a few hundred is tens of MB at most). Files and
   pictures are one toggle per board in a settings page that lists each
   board's size: on by default, off for boards whose files pass about
-  100 MB. With it off, files once opened stay cached.
+  100 MB. With it off, files once opened stay cached. Built so far: the
+  apps keep and sync every board you're on; Preferences → "On this
+  device" lists each with its size, and "Remove from this device" drops
+  it (`DeviceDocs::drop_board`) until it's opened again. Files and
+  pictures aren't kept yet.
 
 ## Moving over
 
@@ -116,9 +166,9 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
   (done: `DECK` `.sdek`, `QUIZ` `.squiz`, a quiz's deck its `parent_id`;
   progress and scores in `deck_progress` and `quiz_attempts`); then
   diagrams and slides (done: `DIAGRAM` `.sdiag`, `PRESENTATION`
-  `.sslides`; their editors still save whole docs from a version, which
-  the server merges through Loro and answers with `Saved::Merged`, until
-  the client runs Loro, which comes with pages); then pages, wikis and
+  `.sslides`; their editors keep their own copy for gestures and undo,
+  write it whole to the device's, and merge others' changes into it,
+  `device_docs::use_synced`); then pages, wikis and
   LaTeX (done: `PAGE` `.smd`, Markdown under a header of title, emoji and
   template; `LATEX` `.stex`; the text editor runs Loro on the text's place
   in the document, `collab::TextAt`; `migrate::pages`); then work items'
@@ -128,7 +178,7 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
   id (`db::subitems`); the row keeps what's queried plus a copy of the
   title and description, which every save of the document writes
   (`space_docs::mirror`) for search, links, the inbox and notifications;
-  `migrate::work_items`).
+  every work item has one, `work_items_body_fkey`).
 - **Conversions are Rust** (only Loro writes its format): steps numbered
   by the SQL migration that made room for them, in
   `crates/backend/src/migrate/`, logged in `data_migrations`, each in one
@@ -138,42 +188,42 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
   during downtime; the app logs an error at startup while one is pending
   (refusing to start would hold up the dev worker, which waits on the
   app), and no board snapshot is taken or restored meanwhile. The dev
-  worker runs them before its jobs (`DATA_MIGRATIONS=auto`).
-- **Dev seed**: still inserts into the old tables, which the dev worker
-  then moves. When the old tables are dropped, kinds that have moved are
-  seeded from readable files (`build/dev/seed/…`) through the same path
-  agents write files. A card's id comes from its old UUID
-  (`migrate::card_id`, a hash, the same every time), so progress and old
-  snapshots land on the same card. Each conversion checks itself: every
-  document read back must match what was written, and every old row must
-  have its new one, or the transaction rolls back.
+  worker runs them before its jobs (`DATA_MIGRATIONS=auto`). Each checked
+  itself (every document read back had to match what was written, and
+  every old row have its new one, or the transaction rolled back). They
+  went with the old tables (below); the runner stays for the next.
+- **Dev seed**: documents are readable files (`build/dev/seed/files/`,
+  as each kind's `render` writes them), which the dev worker makes on
+  every start (`backend::seed`, `DEV_SEED`), between the seed's rows
+  (`seed.sql`) and the rows that point into documents (`after.sql`), in
+  one transaction. The files were exported from what the data moves made
+  of the old seed. A card's id came from its old UUID (a hash, the same
+  every time), so progress landed on the same card; the seed's decks and
+  `after.sql` keep those ids.
 - **Board history**: a snapshot keeps each document as what it reads as
   (`value`) beside its row's columns, not Loro's bytes; a restore writes
   that back as a new edit (`db::space_docs::bring_back`), so apps holding
-  a later version merge it in rather than undo it. Old snapshots' study,
-  diagram and presentation rows go through the same conversion on
-  restore (`history::restore::into_documents`), and so do pages, LaTeX
-  documents and work items' bodies, but for a page with a limit of its
-  own, which is left out (logged): its new space isn't in the old
-  snapshot.
+  a later version merge it in rather than undo it. Snapshots from before
+  the moves are refused (`history::restore::DOCUMENTS_SINCE`); restores
+  reach back a week, so once the old tables have been gone that long,
+  none is left.
 - **Before running on prod**: stop the server and worker; take a backup
   in PlanetScale and a `pg_dump -Fc` locally; restore the dump into a
-  local database and run the conversion there first. Old tables stay,
-  unused, until the new form has been used for a while, then a later
-  migration drops them (and removes their step from `migrate::ALL`).
+  local database and run the conversion there first. The old tables
+  (`board_pages`, `page_revisions`, `page_members`, `latex_docs`,
+  `latex_files`, the study and drawing ones, `work_item_checklists` and
+  `work_item_subitems`) and the moves' code go in the release after
+  (`20261211000001_drop_old_document_tables.sql`), which refuses to run
+  while any row is unmoved.
 
 ## Open
 
-- The manifest (a space's file tree): pages nest with `parent_id` and
-  `position` until then.
-- Making a document offline needs `push` to take new documents (with
-  their space and kind) beside edits, in one transaction.
-- Dropping the old tables (`board_pages`, `page_revisions`,
-  `page_members`, `latex_docs`, `latex_files`, the study and drawing
-  ones, `work_item_checklists` and `work_item_subitems`) once prod has
-  run on documents a while.
-- A foreign key from `work_items` to its document in `space_docs`, once
-  the dev seed no longer inserts work items without bodies.
+- Files and pictures on the device (the per-board toggle above).
+- `MIN_APP_VERSION`: the old per-document endpoints (`api::docs`, page
+  renames and icons, LaTeX renames, checklists) are gone; raise it once
+  the matching app is out.
+- The website keeps unsent changes in memory only: a tab closed before
+  its push loses them (the apps keep them on disk).
 
 ## Later
 

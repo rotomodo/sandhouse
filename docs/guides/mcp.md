@@ -178,6 +178,9 @@ change it.
 - A page is `.smd` (`models::page::PageFile`): Markdown under a header,
   `---`, `title:`, and if wanted `emoji:` and `template: true`, `---`.
   Pages nest: one under another is in its folder.
+- A folder (`models::folder::FOLDER`) is a directory, in any document
+  space: its text is its name, and anything but a quiz goes in one
+  (`parent_id`), folders too.
 
 - A deck is `.sdek` (`models::study::DeckFile`: title, description,
   cards with their ids, fronts, backs and drawings); a quiz `.squiz`
@@ -211,8 +214,9 @@ The tools:
 
 - `list_files`: the board's files (or one space's), as paths
   `<space>/<title>.<extension>` (`file_name`, ` (2)` after a repeated
-  title in the same folder), with ids, in order. What's in another file
-  follows it, in its folder, with its `parent_id`: a page under a page at
+  title in the same folder), with ids, in order. A folder's path ends in
+  `/`. What's in a folder or another file follows it, under its path,
+  with its `parent_id`: a page under a page at
   `<space>/<page>/<title>.smd`, a deck's quizzes at
   `<space>/<deck>/<quiz>.squiz`.
 - `read_file`: the text, and a `version` to write from
@@ -228,21 +232,27 @@ The tools:
   questions are one value, so the last write of them wins.
 - `edit_file`: one `old_string` → `new_string` in the text, refused unless
   it's there exactly once, written from the version just read.
-- `create_file`: `kind` (the extension or the name), `content`, and for a
-  quiz `parent_id`, its deck in the same space; for a page, `parent_id`
-  puts it under another page, and `template_id` makes it from a template
+- `create_file`: `kind` (the extension or the name; `folder` for a
+  folder, its name the `content`), `content`, and for a quiz
+  `parent_id`, its deck in the same space; for anything else, `parent_id`
+  is a folder to put it in (or, for a page, a page to put it under), and
+  `template_id` makes a page from a template
   (`actions::pages::create_from_template`: a copy of that page and those
   under it, placeholders filled in at UTC), `content` then written over
   it if given.
-- `duplicate_file`: a copy in the same space, as "Copy of …" (a quiz's
-  on the same deck), last. A page's is `actions::pages::duplicate`'s:
+- `duplicate_file`: a copy in the same place, as "Copy of …" (a quiz's
+  on the same deck), last. Not a folder. A page's is `actions::pages::duplicate`'s:
   with the pages under it, right after it. A LaTeX document's takes
   copies of its uploads.
-- `move_file`: within its space (`actions::space_docs::place`): under
-  `parent_id` (kinds that nest: a page under a page) or at the top, just
-  before `before_id` or last. Not a quiz, which stays in its deck.
-- `trash_file`, `restore_file`: a deck takes its quizzes along, a page
-  the pages under it; a presentation stops being presented.
+- `move_file`: within its space (`actions::space_docs::place`): into
+  the folder `parent_id` (or a page under a page) or to the top, just
+  before `before_id` or last; siblings of every kind share one order.
+  Never into itself or something in it; not a quiz, which stays in its
+  deck.
+- `trash_file`, `restore_file`: everything under it goes along (a
+  folder's contents, a deck's quizzes, the pages under a page); one put
+  back while its folder is still in the trash comes back at the top. A
+  presentation stops being presented.
 - `file_history` (`db::space_docs::versions`: each stretch of someone's
   editing is a version), `read_file_version` (the text then, and its
   lines added and removed since the version before),
@@ -282,7 +292,7 @@ the picture limit plus base64's third (`mcp::router`).
    `destructive`, and its JSON Schema (`object(...)`, with every required
    field among the properties; a unit test checks).
 2. The handler. One that changes something the app also changes calls
-   the same action as the app's server function (`actions::pages::save`
+   the same action as the app's server function (`actions::work_items::change`
    and so on; see [Actions](actions.md)), with `&ctx.actor`, after its
    own parsing; write the action first if there isn't one. One that reads
    starts with `ctx.board(board, need)`, or `ctx.within(board, thing, need)`

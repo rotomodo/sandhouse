@@ -1,0 +1,816 @@
+//! The space documents of the boards you open, kept whole on this device
+//! as Loro documents (docs/plans/document-store.md, "On the device"), so
+//! editors read and write them here and the server hears later: at once
+//! when it can be reached, or once it can again.
+//!
+//! An editor reads a document with `use_device_doc` (or `use_doc_meta`,
+//! for its place and title) and changes it with `DeviceDocs::write` (a
+//! whole new value, which Loro turns into the smallest edits),
+//! `DeviceDocs::change` (the same, on the kind's file type) or
+//! `DeviceDocs::edit` (anything else on the Loro document itself: typing
+//! into live text, `ui::pages::board::shared_text`). Editors that keep a
+//! working copy of their own (diagrams, slides) keep it in step with
+//! `use_synced`. Lists read `DeviceDocs::metas`. A document made here
+//! (`create`) gets its id here, and goes to the server with its first
+//! edits. One not opened here yet (on the website) comes with `fetch`.
+//!
+//! What's unsent is whatever the document holds past what the server is
+//! known to have (`Held::server`: what came from it, and what it took), so
+//! there's no separate store of unsent edits; importing what the server
+//! sends twice does nothing.
+//!
+//! Each open board syncs in a loop (`use_board_sync`): it sends what's
+//! unsent, then pulls what's new (`api::sync`), when something changes
+//! here, when a document not here yet is opened, when the gateway says the
+//! board's documents changed, and every `PULL_MS` besides. The apps keep
+//! every board you're on in step (`BoardSyncs`, in the shell), on disk
+//! (`disk`), so they open, and can be changed, with no connection.
+
+use std::collections::HashMap;
+
+use dioxus::prelude::*;
+use loro::{ExportMode, LoroDoc, VersionVector};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::Value;
+use uuid::Uuid;
+
+use models::{
+    gateway::Topic,
+    space_doc::{self, Kind},
+    sync::{BoardDocs, DocMeta, Known, NewDoc, PushDoc, Pushed},
+};
+
+#[cfg(feature = "native")]
+mod disk;
+mod synced;
+#[cfg(test)]
+mod tests;
+
+#[cfg(feature = "native")]
+pub(crate) use disk::{kept, wipe};
+pub(crate) use synced::{SaveStatus, use_synced};
+
+/// How long after a change here it's sent, so a burst of typing is one
+/// push.
+const PUSH_MS: u32 = 300;
+/// How many `PUSH_MS` `DeviceDocs::fetch` waits for a document.
+const FETCH_TRIES: u32 = 50;
+/// How often a board's documents are pulled while nothing says they
+/// changed.
+const PULL_MS: u32 = 30_000;
+
+/// A document kept here.
+pub(crate) struct Held {
+    pub(crate) doc: LoroDoc,
+    pub(crate) kind: &'static dyn Kind,
+    /// The server's edit this copy has everything up to; `None` for one
+    /// it hasn't sent yet (or one to load whole again).
+    head: Option<i64>,
+    /// What of the document the server is known to have: what came from
+    /// it, and what it took. Past that is unsent, whoever wrote it here
+    /// (the device's own writes, or a text editor's).
+    server: VersionVector,
+    /// Made here, and not yet taken by the server: where it goes.
+    new: Option<NewDoc>,
+    /// The document as JSON (`space_doc::read`), as of the last change.
+    value: Value,
+}
+
+impl Held {
+    fn fresh(kind: &'static dyn Kind) -> Held {
+        let doc = space_doc::new_doc();
+        Held { doc, kind, head: None, server: VersionVector::default(), new: None, value: Value::Null }
+    }
+
+    fn unsent(&self) -> bool {
+        self.new.is_some() || !self.server.includes_vv(&self.doc.oplog_vv())
+    }
+
+    /// What the server doesn't have yet.
+    fn edit(&self) -> Option<Vec<u8>> {
+        self.doc.export(ExportMode::updates(&self.server)).ok()
+    }
+
+    /// Takes in `bytes` from the server, which then has what they held:
+    /// whether they fit.
+    fn import(&mut self, bytes: &[u8]) -> bool {
+        let Ok(status) = self.doc.import(bytes) else { return false };
+        for (peer, (_, end)) in status.success.iter() {
+            if self.server.get(peer).is_none_or(|had| had < end) {
+                self.server.insert(*peer, *end);
+            }
+        }
+        true
+    }
+
+    fn reread(&mut self) {
+        self.value = space_doc::read(&self.doc);
+    }
+
+    /// Makes it hold `value`, checked by its kind's rules (and its limits,
+    /// as the server judges them: against what it held) first.
+    fn write(&mut self, value: &Value) -> Result<(), String> {
+        let mut value = value.clone();
+        space_doc::fill_ids(self.kind.shape(), &mut value);
+        let value = self.kind.parse(value).map_err(|err| err.0)?;
+        space_doc::check_limits(self.kind.shape(), Some(&self.value), &value).map_err(|err| err.0)?;
+        space_doc::write(&self.doc, self.kind.shape(), &value).map_err(|err| err.0)?;
+        self.reread();
+        Ok(())
+    }
+}
+
+/// One board's documents here.
+#[derive(Default)]
+struct Board {
+    #[cfg_attr(not(feature = "native"), allow(dead_code))]
+    id: Uuid,
+    metas: Vec<DocMeta>,
+    held: HashMap<Uuid, Held>,
+    /// How many screens have each document open: their contents are
+    /// pulled even where the board isn't kept whole (the website).
+    open: HashMap<Uuid, usize>,
+    /// Changed here since the loop last sent.
+    dirty: bool,
+    /// A document was opened that isn't here yet: pull at once.
+    wanted: bool,
+    /// What's in `metas` came from the server (now or before, kept on
+    /// disk): a document not in it isn't on the board.
+    listed: bool,
+    /// The last push or pull didn't reach the server.
+    offline: bool,
+    /// Read from disk already (the apps).
+    loaded: bool,
+    /// Documents to write to disk again (or remove there), and whether the
+    /// index is to be written (`disk::save`).
+    #[cfg(feature = "native")]
+    on_disk_stale: std::collections::HashSet<Uuid>,
+    #[cfg(feature = "native")]
+    index_stale: bool,
+}
+
+impl Board {
+    /// Notes for the disk that document `id` changed (or, for `None`, only
+    /// what the index holds).
+    fn touch(&mut self, id: Option<Uuid>) {
+        #[cfg(feature = "native")]
+        {
+            self.index_stale = true;
+            self.on_disk_stale.extend(id);
+        }
+        #[cfg(not(feature = "native"))]
+        let _ = id;
+    }
+
+    /// A screen opened document `id`.
+    fn open(&mut self, id: Uuid) {
+        *self.open.entry(id).or_default() += 1;
+        if !self.held.contains_key(&id) {
+            self.wanted = true;
+        }
+    }
+
+    fn close(&mut self, id: Uuid) {
+        if let Some(count) = self.open.get_mut(&id) {
+            *count -= 1;
+            if *count == 0 {
+                self.open.remove(&id);
+            }
+        }
+    }
+
+    /// Makes document `id` hold `value`; its list entry follows.
+    fn write(&mut self, id: Uuid, value: &Value) -> Result<(), String> {
+        let held = self.held.get_mut(&id).ok_or("that isn't on this device yet")?;
+        held.write(value)?;
+        self.after_change(id);
+        Ok(())
+    }
+
+    /// Makes a document of `kind` holding `value`, as `DeviceDocs::create`.
+    fn create(&mut self, id: Uuid, new: NewDoc, kind: &'static dyn Kind, value: &Value) -> Result<(), String> {
+        let mut held = Held::fresh(kind);
+        held.write(value)?;
+        let position = self.metas.iter().filter(|meta| meta.space == new.space && meta.parent == new.parent).count();
+        self.metas.push(DocMeta {
+            id,
+            space: new.space,
+            parent: new.parent,
+            kind: kind.name().to_owned(),
+            title: kind.title(&held.value),
+            summary: kind.summary(&held.value),
+            size: kind.size(&held.value),
+            position: i32::try_from(position).unwrap_or(i32::MAX),
+            trashed_at: None,
+            head: 0,
+            updated_at: chrono::Utc::now(),
+        });
+        held.new = Some(new);
+        self.held.insert(id, held);
+        self.dirty = true;
+        self.touch(Some(id));
+        Ok(())
+    }
+
+    /// After a change here to document `id`: its list entry again, and the
+    /// board to send.
+    fn after_change(&mut self, id: Uuid) {
+        let Some(held) = self.held.get(&id) else { return };
+        if let Some(meta) = self.metas.iter_mut().find(|meta| meta.id == id) {
+            meta.title = held.kind.title(&held.value);
+            meta.summary = held.kind.summary(&held.value);
+            meta.size = held.kind.size(&held.value);
+            meta.updated_at = chrono::Utc::now();
+        }
+        self.dirty = true;
+        self.touch(Some(id));
+    }
+
+    /// What to push: each unsent document's edits, and how far they go. One
+    /// made here under another made here waits for that one to go first,
+    /// as the server wants its parent there already.
+    fn outgoing(&mut self) -> Vec<(PushDoc, VersionVector)> {
+        self.dirty = false;
+        let waiting = |held: &Held| {
+            held.new.as_ref().and_then(|new| new.parent).is_some_and(|parent| {
+                self.held.get(&parent).is_some_and(|parent| parent.new.is_some())
+            })
+        };
+        self.held
+            .iter()
+            .filter(|(_, held)| held.unsent() && !waiting(held))
+            .take(models::sync::MAX_PUSH)
+            .filter_map(|(id, held)| {
+                let edit = models::collab::Bytes(held.edit()?);
+                Some((PushDoc { id: *id, new: held.new.clone(), edit }, held.doc.oplog_vv()))
+            })
+            .collect()
+    }
+
+    /// Takes in what became of a push (`outgoing`, in order).
+    fn pushed(&mut self, outgoing: &[(PushDoc, VersionVector)], outcomes: Vec<Pushed>) {
+        for ((doc, sent), outcome) in outgoing.iter().zip(outcomes) {
+            match outcome {
+                Pushed::Kept { .. } => {
+                    if let Some(held) = self.held.get_mut(&doc.id) {
+                        held.server.merge(sent);
+                        held.new = None;
+                    }
+                    self.touch(None);
+                }
+                // Its space went, or it can't be written: what the server
+                // has is what's kept, loaded again on the next pull.
+                Pushed::Gone | Pushed::Refused(_) => {
+                    dioxus::logger::tracing::warn!(doc = %doc.id, ?outcome, "a document's changes weren't taken");
+                    self.held.remove(&doc.id);
+                    self.touch(Some(doc.id));
+                    if doc.new.is_some() {
+                        self.metas.retain(|meta| meta.id != doc.id);
+                    }
+                    self.wanted = true;
+                }
+            }
+        }
+    }
+
+    /// Takes in what a pull brought: whether anything here changed.
+    fn apply(&mut self, pulled: BoardDocs) -> bool {
+        let mut changed = !self.listed || !pulled.states.is_empty();
+        self.listed = true;
+        // Made here and not sent yet: the server doesn't list it.
+        let made_here: Vec<DocMeta> = self
+            .metas
+            .iter()
+            .filter(|meta| self.held.get(&meta.id).is_some_and(|held| held.new.is_some()))
+            .filter(|made| !pulled.docs.iter().any(|meta| meta.id == made.id))
+            .cloned()
+            .collect();
+        // Gone from the server (deleted, or out of sight), and not made here.
+        let gone: Vec<Uuid> = self
+            .held
+            .iter()
+            .filter(|(id, held)| held.new.is_none() && !pulled.docs.iter().any(|meta| meta.id == **id))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in gone {
+            self.held.remove(&id);
+            self.touch(Some(id));
+            changed = true;
+        }
+        let mut metas = pulled.docs;
+        metas.extend(made_here);
+        if metas != self.metas {
+            self.metas = metas;
+            self.touch(None);
+            changed = true;
+        }
+        for (id, state) in pulled.states {
+            let Some(kind) = self.metas.iter().find(|meta| meta.id == id).and_then(|meta| space_doc::kind(&meta.kind))
+            else {
+                continue;
+            };
+            let held = self.held.entry(id).or_insert_with(|| Held::fresh(kind));
+            let mut taken = true;
+            if let Some(snapshot) = &state.snapshot {
+                taken &= held.import(&snapshot.0);
+            }
+            for edit in &state.edits {
+                taken &= held.import(&edit.0);
+            }
+            if taken {
+                held.head = Some(state.head);
+                held.reread();
+            } else {
+                // Start over from the server's next time.
+                dioxus::logger::tracing::warn!(doc = %id, "a document from the server didn't load");
+                self.held.remove(&id);
+            }
+            self.touch(Some(id));
+        }
+        changed
+    }
+
+    /// Shows document `id` moved under `parent`, just before `before` (or
+    /// last), as the server will put it.
+    fn moved(&mut self, id: Uuid, parent: Option<Uuid>, before: Option<Uuid>) {
+        let Some(space) = self.metas.iter().find(|meta| meta.id == id).map(|meta| meta.space) else { return };
+        let mut siblings: Vec<Uuid> = {
+            let mut there: Vec<&DocMeta> = self
+                .metas
+                .iter()
+                .filter(|meta| meta.space == space && meta.parent == parent && meta.id != id)
+                .collect();
+            there.sort_by_key(|meta| meta.position);
+            there.into_iter().map(|meta| meta.id).collect()
+        };
+        let at = before.and_then(|before| siblings.iter().position(|sibling| *sibling == before));
+        siblings.insert(at.unwrap_or(siblings.len()), id);
+        for meta in &mut self.metas {
+            if meta.id == id {
+                meta.parent = parent;
+            }
+            if let Some(position) = siblings.iter().position(|sibling| *sibling == meta.id) {
+                meta.position = i32::try_from(position).unwrap_or(i32::MAX);
+            }
+        }
+        self.touch(None);
+    }
+}
+
+#[derive(Default)]
+struct Store {
+    boards: HashMap<Uuid, Board>,
+    /// Boards taken off this device by hand (the apps' settings), not kept
+    /// in step until they're opened again.
+    #[cfg(feature = "native")]
+    dropped: Option<std::collections::HashSet<Uuid>>,
+}
+
+/// The session's documents. `Copy`; without a shell (server rendering)
+/// it holds nothing.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct DeviceDocs {
+    store: Option<CopyValue<Store>>,
+    /// Bumped on every change, so what reads documents reads again.
+    revision: Signal<u64>,
+}
+
+/// Makes the session's store, for the shell.
+pub(crate) fn provide() -> DeviceDocs {
+    use_context_provider(|| DeviceDocs { store: Some(CopyValue::new(Store::default())), revision: Signal::new(0) })
+}
+
+/// The session's store (an empty one outside the shell).
+pub(crate) fn use_device_docs() -> DeviceDocs {
+    try_use_context::<DeviceDocs>().unwrap_or_else(|| DeviceDocs { store: None, revision: Signal::new(0) })
+}
+
+/// Where a document stands here, for a screen that opens it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum DocHere {
+    /// Not here yet: on its way, or the board's list hasn't come.
+    Waiting,
+    /// Not on the board (or not one you see).
+    Gone,
+    /// Here, contents and all: where it is and what it's called.
+    Here(DocMeta),
+}
+
+impl DeviceDocs {
+    fn with<R>(self, board: Uuid, f: impl FnOnce(&mut Board) -> R) -> Option<R> {
+        let mut store = self.store?;
+        let mut store = store.try_write().ok()?;
+        let board_docs = store.boards.entry(board).or_insert_with(|| Board { id: board, ..Board::default() });
+        #[cfg(feature = "native")]
+        if !board_docs.loaded {
+            disk::load(board, board_docs);
+        }
+        board_docs.loaded = true;
+        Some(f(board_docs))
+    }
+
+    /// Re-renders (or re-runs the effect) on every change here.
+    pub(crate) fn track(self) {
+        let _ = self.revision.read();
+    }
+
+    fn changed(self) {
+        let mut revision = self.revision;
+        *revision.write() += 1;
+    }
+
+    /// Every document on `board` you see, trashed ones too, with those made
+    /// here: what lists show. Read in a component, it re-renders when they
+    /// change.
+    pub fn metas(self, board: Uuid) -> Vec<DocMeta> {
+        let _ = self.revision.read();
+        self.with(board, |board| board.metas.clone()).unwrap_or_default()
+    }
+
+    /// Whether `board`'s list of documents has come (now or before): until
+    /// then, `metas` is empty for want of it.
+    pub fn listed(self, board: Uuid) -> bool {
+        let _ = self.revision.read();
+        self.with(board, |board| board.listed).unwrap_or(false)
+    }
+
+    /// Document `id`'s place and title, if it's listed.
+    pub fn meta(self, board: Uuid, id: Uuid) -> Option<DocMeta> {
+        let _ = self.revision.read();
+        self.with(board, |board| board.metas.iter().find(|meta| meta.id == id).cloned()).flatten()
+    }
+
+    /// Document `id` on `board` as JSON, if it's here.
+    pub fn value(self, board: Uuid, id: Uuid) -> Option<Value> {
+        let _ = self.revision.read();
+        self.peek_value(board, id)
+    }
+
+    /// `value`, without re-rendering on changes (for handlers and loops).
+    pub fn peek_value(self, board: Uuid, id: Uuid) -> Option<Value> {
+        self.with(board, |board| board.held.get(&id).map(|held| held.value.clone())).flatten()
+    }
+
+    /// Makes document `id` hold `value` (checked by its kind's rules
+    /// first), as the smallest edits from what it holds.
+    pub fn write(self, board: Uuid, id: Uuid, value: &Value) -> Result<(), String> {
+        let written = self.with(board, |board| board.write(id, value));
+        let written = written.unwrap_or_else(|| Err("nothing's kept here".to_owned()));
+        if written.is_ok() {
+            self.changed();
+        }
+        written
+    }
+
+    /// `write`, as a change to document `id` read as its kind's file type
+    /// `T` (a deck's `DeckFile`): what `f` returns.
+    pub fn change<T: Serialize + DeserializeOwned, R>(
+        self,
+        board: Uuid,
+        id: Uuid,
+        f: impl FnOnce(&mut T) -> R,
+    ) -> Result<R, String> {
+        let value = self.peek_value(board, id).ok_or("that isn't on this device yet")?;
+        let mut file: T = serde_json::from_value(value).map_err(|err| err.to_string())?;
+        let done = f(&mut file);
+        let value = serde_json::to_value(&file).map_err(|err| err.to_string())?;
+        self.write(board, id, &value)?;
+        Ok(done)
+    }
+
+    /// Changes document `id` with `f`, on the Loro document itself (live
+    /// text: `models::collab`); what `f` returns, if it's here. Nothing
+    /// checks it after: `f` keeps to the kind's limits.
+    pub fn edit<R>(self, board: Uuid, id: Uuid, f: impl FnOnce(&LoroDoc) -> R) -> Option<R> {
+        let done = self.with(board, |board| {
+            let held = board.held.get_mut(&id)?;
+            let done = f(&held.doc);
+            held.doc.commit();
+            held.reread();
+            board.after_change(id);
+            Some(done)
+        });
+        self.changed();
+        done.flatten()
+    }
+
+    /// Reads document `id`'s Loro document, if it's here, without
+    /// re-rendering on changes.
+    pub fn peek_doc<R>(self, board: Uuid, id: Uuid, f: impl FnOnce(&LoroDoc) -> R) -> Option<R> {
+        self.with(board, |board| board.held.get(&id).map(|held| f(&held.doc))).flatten()
+    }
+
+    /// Waits for document `id` to be here (on the website, one not open
+    /// yet comes with the next pull): whether it is.
+    pub async fn fetch(self, board: Uuid, id: Uuid) -> bool {
+        let here = move || self.with(board, |board| board.held.contains_key(&id)).unwrap_or(false);
+        if here() {
+            return true;
+        }
+        self.open(board, id);
+        for _ in 0..FETCH_TRIES {
+            crate::sleep(PUSH_MS).await;
+            if here() {
+                break;
+            }
+        }
+        self.close(board, id);
+        here()
+    }
+
+    /// `change`, once the document's here (`fetch`).
+    pub async fn fetch_and_change<T: Serialize + DeserializeOwned, R>(
+        self,
+        board: Uuid,
+        id: Uuid,
+        f: impl FnOnce(&mut T) -> R,
+    ) -> Result<R, String> {
+        if !self.fetch(board, id).await {
+            return Err("it isn't on this device, and the server can't be reached".to_owned());
+        }
+        self.change(board, id, f)
+    }
+
+    /// Shows document `id` moved under `parent`, just before `before` (or
+    /// last), until the server's list says where it went (a move is the
+    /// server's: `api::space_docs::move_space_doc`).
+    pub fn moved(self, board: Uuid, id: Uuid, parent: Option<Uuid>, before: Option<Uuid>) {
+        self.with(board, |board| board.moved(id, parent, before));
+        self.changed();
+    }
+
+    /// Makes a document of `kind` holding `value` in `space` (under
+    /// `parent`: a folder, or a quiz's deck), here: its id. It goes to the
+    /// server with the next push.
+    pub fn create(
+        self,
+        board: Uuid,
+        space: Uuid,
+        parent: Option<Uuid>,
+        kind: &'static dyn Kind,
+        value: &Value,
+    ) -> Result<Uuid, String> {
+        let id = Uuid::new_v4();
+        let new = NewDoc { space, parent, kind: kind.name().to_owned() };
+        self.with(board, |board| board.create(id, new, kind, value)).ok_or("nothing's kept here")??;
+        self.changed();
+        Ok(id)
+    }
+
+    /// Whether document `id` has changes the server hasn't taken yet,
+    /// without re-rendering on changes.
+    pub fn unsent(self, board: Uuid, id: Uuid) -> bool {
+        self.with(board, |board| board.held.get(&id).is_some_and(Held::unsent)).unwrap_or(false)
+    }
+
+    /// How document `id`'s changes here are getting on, for an editor's
+    /// status line.
+    pub fn status(self, board: Uuid, id: Uuid) -> SaveStatus {
+        let _ = self.revision.read();
+        let (unsent, offline) = self
+            .with(board, |board| (board.held.get(&id).is_some_and(Held::unsent), board.offline))
+            .unwrap_or_default();
+        match (unsent, offline) {
+            (false, _) => SaveStatus::Saved,
+            (true, true) => SaveStatus::NotSent,
+            (true, false) => SaveStatus::Saving,
+        }
+    }
+
+    /// Pulls `board` at once: after something changed on the server that
+    /// lists show (moved, trashed, copied into).
+    pub fn refresh(self, board: Uuid) {
+        self.with(board, |board| board.wanted = true);
+    }
+
+    /// Takes `board`'s documents off this device (the apps' settings): it
+    /// isn't kept in step again until it's opened.
+    #[cfg(feature = "native")]
+    pub fn drop_board(self, board: Uuid) {
+        if let Some(mut store) = self.store
+            && let Ok(mut store) = store.try_write()
+        {
+            store.boards.remove(&board);
+            store.dropped.get_or_insert_with(disk::dropped).insert(board);
+            disk::remove(board, store.dropped.as_ref());
+        }
+        self.changed();
+    }
+
+    /// Keeps `board` in step again (it's been opened), if it was dropped.
+    #[cfg(feature = "native")]
+    fn undrop(self, board: Uuid) {
+        let Some(mut store) = self.store else { return };
+        let Ok(mut store) = store.try_write() else { return };
+        let dropped = store.dropped.get_or_insert_with(disk::dropped);
+        if dropped.remove(&board) {
+            disk::save_dropped(dropped);
+        }
+    }
+
+    /// Whether `board` was taken off this device and hasn't been opened
+    /// since.
+    #[cfg(feature = "native")]
+    fn is_dropped(self, board: Uuid) -> bool {
+        let Some(mut store) = self.store else { return false };
+        let Ok(mut store) = store.try_write() else { return false };
+        store.dropped.get_or_insert_with(disk::dropped).contains(&board)
+    }
+
+    fn open(self, board: Uuid, id: Uuid) {
+        self.with(board, |board| board.open(id));
+    }
+
+    fn close(self, board: Uuid, id: Uuid) {
+        self.with(board, |board| board.close(id));
+    }
+
+    /// Notes whether the server was reached.
+    fn reached(self, board: Uuid, reached: bool) {
+        let flipped = self.with(board, |board| std::mem::replace(&mut board.offline, !reached) == reached);
+        if flipped == Some(true) {
+            self.changed();
+        }
+    }
+
+    /// Sends what's unsent on `board`: whether it was reached (or there
+    /// was nothing to send).
+    async fn push(self, board: Uuid) -> bool {
+        let Some(outgoing) = self.with(board, Board::outgoing) else { return true };
+        if outgoing.is_empty() {
+            return true;
+        }
+        let docs: Vec<PushDoc> = outgoing.iter().map(|(doc, _)| doc.clone()).collect();
+        let Ok(outcomes) = api::sync::push_board(board, docs).await else {
+            self.reached(board, false);
+            return false;
+        };
+        self.reached(board, true);
+        self.with(board, |board| board.pushed(&outgoing, outcomes));
+        self.changed();
+        true
+    }
+
+    /// Pulls what's new on `board`: every document's place and title, and
+    /// the contents of those kept (all of them if `all`, or else those
+    /// open). Whether it heard back.
+    async fn pull(self, board: Uuid, all: bool) -> bool {
+        loop {
+            let Some((known, open)) = self.with(board, |board| {
+                board.wanted = false;
+                let known: Vec<Known> =
+                    board.held.iter().filter_map(|(id, held)| Some(Known { id: *id, head: held.head? })).collect();
+                (known, board.open.keys().copied().collect::<Vec<_>>())
+            }) else {
+                return false;
+            };
+            let Ok(pulled) = api::sync::pull_board(board, known, all, open).await else {
+                self.reached(board, false);
+                return false;
+            };
+            self.reached(board, true);
+            let more = pulled.more;
+            if self.with(board, |board| board.apply(pulled)) == Some(true) {
+                self.changed();
+            }
+            if !more {
+                return true;
+            }
+        }
+    }
+}
+
+/// Reads document `id` on `board`, keeping it pulled while the component
+/// is there: its JSON, once it's on this device.
+pub(crate) fn use_device_doc(board: Uuid, id: Uuid) -> Option<Value> {
+    let docs = use_opened(board, id);
+    docs.value(board, id)
+}
+
+/// Document `id` on `board` as its kind's file type `T` (a deck's
+/// `DeckFile`), with its place and title, keeping it pulled while the
+/// component is there: `None` while it comes, `Err` with whether it's not
+/// there (or not of `kind`) and why not.
+pub(crate) fn use_doc<T: DeserializeOwned>(
+    board: Uuid,
+    id: Uuid,
+    kind: &dyn Kind,
+) -> Option<Result<(DocMeta, T), (bool, String)>> {
+    let here = use_doc_meta(board, id);
+    let docs = use_device_docs();
+    let missing = || Some(Err((true, format!("no such {}", kind.name()))));
+    match here {
+        DocHere::Waiting => None,
+        DocHere::Gone => missing(),
+        DocHere::Here(meta) if meta.kind != kind.name() => missing(),
+        DocHere::Here(meta) => {
+            let value = docs.value(board, id)?;
+            Some(serde_json::from_value(value).map(|file| (meta, file)).map_err(|err| (false, err.to_string())))
+        }
+    }
+}
+
+/// Opens document `id` on `board` (keeping it pulled while the component
+/// is there) and says where it stands, without reading its contents.
+pub(crate) fn use_doc_meta(board: Uuid, id: Uuid) -> DocHere {
+    let docs = use_opened(board, id);
+    let meta = docs.meta(board, id);
+    let held = docs.with(board, |board| board.held.contains_key(&id)).unwrap_or(false);
+    match meta {
+        Some(meta) if held => DocHere::Here(meta),
+        None if docs.listed(board) => DocHere::Gone,
+        _ => DocHere::Waiting,
+    }
+}
+
+/// Keeps document `doc` pulled while it's on the page, for what may
+/// change it soon (a rename under way), showing nothing.
+#[component]
+pub(crate) fn KeepPulled(board: Uuid, doc: Uuid) -> Element {
+    use_opened(board, doc);
+    rsx! {}
+}
+
+/// Keeps document `id` open while the component is there, following it
+/// if the component is given another.
+fn use_opened(board: Uuid, id: Uuid) -> DeviceDocs {
+    let docs = use_device_docs();
+    let mut opened = use_hook(|| CopyValue::new(None::<(Uuid, Uuid)>));
+    if *opened.peek() != Some((board, id)) {
+        if let Some((board, id)) = opened.take() {
+            docs.close(board, id);
+        }
+        docs.open(board, id);
+        opened.set(Some((board, id)));
+    }
+    use_drop(move || {
+        if let Some((board, id)) = *opened.peek() {
+            docs.close(board, id);
+        }
+    });
+    docs
+}
+
+/// Keeps `board`'s documents in step with the server while the component
+/// is there (the open board's frame, and in the apps `BoardSyncs`): all of
+/// them in the apps, which keep them on disk, or those open on the
+/// website. What's left unsent on the way out goes then.
+pub(crate) fn use_board_sync(board: Uuid) {
+    let docs = use_device_docs();
+    let watch = crate::gateway::use_topic(Some(Topic::BoardDocs(board)));
+    let all = cfg!(feature = "native");
+    #[cfg(feature = "native")]
+    use_hook(move || docs.undrop(board));
+    use_drop(move || {
+        dioxus::core::spawn_forever(async move {
+            docs.push(board).await;
+        });
+    });
+    use_future(move || async move {
+        let mut since_pull = PULL_MS;
+        loop {
+            // Taken off this device meanwhile (the apps' settings).
+            #[cfg(feature = "native")]
+            if docs.is_dropped(board) {
+                return;
+            }
+            let (dirty, wanted) = docs
+                .with(board, |board| (board.dirty || board.held.values().any(Held::unsent), board.wanted))
+                .unwrap_or_default();
+            if dirty {
+                docs.push(board).await;
+            }
+            if (wanted || since_pull >= PULL_MS || watch.moved()) && docs.pull(board, all).await {
+                since_pull = 0;
+            }
+            #[cfg(feature = "native")]
+            docs.with(board, disk::save);
+            crate::sleep(PUSH_MS).await;
+            since_pull += PUSH_MS;
+        }
+    });
+}
+
+/// The apps' shell: keeps every board you're on in step on this device
+/// (`use_board_sync`), but the one open, which its frame does, and those
+/// taken off it by hand until they're opened again.
+#[cfg(feature = "native")]
+#[component]
+pub(crate) fn BoardSyncs(boards: Vec<Uuid>, open: Option<Uuid>) -> Element {
+    let docs = use_device_docs();
+    docs.track();
+    let kept: Vec<Uuid> =
+        boards.into_iter().filter(|board| Some(*board) != open && !docs.is_dropped(*board)).collect();
+    rsx! {
+        for board in kept {
+            BoardSync { key: "{board}", board }
+        }
+    }
+}
+
+#[cfg(feature = "native")]
+#[component]
+fn BoardSync(board: Uuid) -> Element {
+    use_board_sync(board);
+    rsx! {}
+}

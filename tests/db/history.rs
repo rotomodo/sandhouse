@@ -20,7 +20,9 @@ use sqlx::{PgPool, types::Uuid};
 
 use crate::{
     actions::{board_with, signed_in, state},
-    notes, space_of, todo, user,
+    notes, space_of,
+    study::{app, deck_file},
+    todo, user,
 };
 
 /// The board's space rows as they are now.
@@ -78,7 +80,7 @@ async fn restoring_brings_the_spaces_back_and_can_be_undone(pool: PgPool) {
     let study = space_of(&pool, board, SpaceKind::Study).await;
     let owner = Actor::app(&state, &signed_in(maya.clone()));
     let cards = [CardInput::text("hund", "x"), CardInput::text("katt", "x")];
-    actions::study::create_deck(&owner, board, study, "Words", "", &cards).await.unwrap();
+    app::create_deck(&owner, board, study, "Words", "", &cards).await.unwrap();
     let snapshot = take(&pool, board, SnapshotKind::Daily).await.expect("a first snapshot");
     let then = now(&pool, board).await;
 
@@ -117,12 +119,12 @@ async fn a_restored_document_comes_back_as_an_edit(pool: PgPool) {
     let study = space_of(&pool, board, SpaceKind::Study).await;
     let owner = Actor::app(&state, &signed_in(maya.clone()));
     let cards = [CardInput::text("hund", "dog"), CardInput::text("katt", "cat")];
-    let deck = actions::study::create_deck(&owner, board, study, "Words", "", &cards).await.unwrap();
+    let deck = app::create_deck(&owner, board, study, "Words", "", &cards).await.unwrap();
     let snapshot = take(&pool, board, SnapshotKind::Daily).await.unwrap();
 
-    actions::study::rename_deck(&owner, board, deck, "Wrecked").await.unwrap();
-    let card = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().cards[1].id.clone();
-    actions::study::delete_card(&owner, board, deck, &card).await.unwrap();
+    let card = deck_file(&pool, board, deck).await.cards[1].id.clone();
+    app::update_deck(&owner, board, deck, "Wrecked", "").await.unwrap();
+    app::delete_card(&owner, board, deck, &card).await.unwrap();
     // An app's copy as it is now, before the restore.
     let held = db::space_docs::state(&pool, board, deck, None).await.unwrap().unwrap();
     let app = space_doc::new_doc();
@@ -131,7 +133,7 @@ async fn a_restored_document_comes_back_as_an_edit(pool: PgPool) {
     }
 
     history::restore(&state.files, &pool, board, snapshot, maya.id).await.unwrap();
-    let back = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap();
+    let back = deck_file(&pool, board, deck).await;
     assert_eq!(back.title, "Words");
     assert_eq!(back.cards.iter().map(|card| card.front.as_str()).collect::<Vec<_>>(), ["hund", "katt"]);
     assert_eq!(back.cards[1].id, card, "the same card, with its id");
@@ -142,8 +144,8 @@ async fn a_restored_document_comes_back_as_an_edit(pool: PgPool) {
     value["description"] = "Swedish".into();
     space_doc::write(&app, DECK.shape(), &value).unwrap();
     let edit = app.export(loro::ExportMode::updates(&from)).unwrap();
-    db::space_docs::push(&pool, board, deck, &edit, maya.id).await.unwrap();
-    let merged = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap();
+    crate::push_edit(&pool, board, deck, &edit, maya.id).await.unwrap();
+    let merged = deck_file(&pool, board, deck).await;
     assert_eq!((merged.title.as_str(), merged.description.as_str()), ("Words", "Swedish"));
     assert_eq!(merged.cards.len(), 2, "the restore holds");
 }
@@ -162,7 +164,7 @@ async fn snapshots_only_write_what_changed(pool: PgPool) {
     // Nothing changed: no new recent snapshot.
     assert_eq!(take(&pool, board, SnapshotKind::Recent).await, None);
 
-    assert!(db::pages::save(&pool, board, made[1], maya.id, "Two", "changed").await.unwrap());
+    assert!(crate::save_page(&pool, board, made[1], maya.id, "Two", "changed").await.unwrap());
     let second = take(&pool, board, SnapshotKind::Recent).await.unwrap();
     let packs = |id: Uuid| {
         let pool = pool.clone();
@@ -240,7 +242,7 @@ async fn latex_files_stay_while_a_snapshot_needs_them(pool: PgPool) {
     let board = board_with(&pool, maya.id, &[]).await;
     let space = space_of(&pool, board, SpaceKind::Latex).await;
     let owner = Actor::app(&state, &signed_in(maya.clone()));
-    let doc = actions::latex::create(&owner, board, space, "Paper").await.unwrap();
+    let doc = crate::latex_doc(&owner, board, space, "Paper").await.unwrap();
     actions::latex::write_file(&owner, board, doc.id, "fig.png", vec![1, 2, 3]).await.unwrap();
     let snapshot = take(&pool, board, SnapshotKind::Daily).await.unwrap();
 
@@ -250,10 +252,7 @@ async fn latex_files_stay_while_a_snapshot_needs_them(pool: PgPool) {
     assert!(stored_objects::gone(&pool, 10).await.unwrap().is_empty());
 
     history::restore(&state.files, &pool, board, snapshot, maya.id).await.unwrap();
-    assert_eq!(
-        actions::latex::read_file(&owner, board, doc.id, "fig.png").await.unwrap(),
-        Contents::Bytes(vec![1, 2, 3])
-    );
+    assert_eq!(crate::latex_file(&owner, board, doc.id, "fig.png").await.unwrap(), Contents::Bytes(vec![1, 2, 3]));
 
     // Once neither the file nor any snapshot has it, it goes.
     let key: String = sqlx::query_scalar("SELECT object_key FROM latex_uploads WHERE path = 'fig.png'")
@@ -330,7 +329,11 @@ async fn restoring_brings_back_checklists_and_labels(pool: PgPool) {
     else {
         panic!("no checklist");
     };
-    subitems::add(&pool, board, number, Some(qa.id), maya.id, "Play it").await.unwrap();
+    let subitems::Outcome::Done(play) =
+        subitems::add(&pool, board, number, Some(qa.id), maya.id, "Play it").await.unwrap()
+    else {
+        panic!("no sub-item");
+    };
     let label = LabelInput { name: "Bug".into(), color: LabelColor::Red };
     let labels::Saved::Saved(bug) = labels::create(&pool, board, work, maya.id, &label).await.unwrap() else {
         panic!("no label");
@@ -352,9 +355,9 @@ async fn restoring_brings_back_checklists_and_labels(pool: PgPool) {
     let bodies = then[scope::DOCS].iter().filter(|row| row.json.contains("\"kind\":\"work-item\"")).count();
     assert_eq!(bodies, 2);
 
-    // The checklist and the label deleted, the item renamed, another item
+    // The sub-item and the label deleted, the item renamed, another item
     // deleted for good.
-    let deleted = subitems::delete_checklist(&pool, board, number, qa.id, maya.id).await.unwrap();
+    let deleted = subitems::delete(&pool, board, number, play.id, maya.id).await.unwrap();
     assert_eq!(deleted, subitems::Outcome::Done(()));
     assert!(labels::delete(&pool, board, bug.id).await.unwrap());
     let renamed = WorkItemChange::Title("Wrecked".into());
@@ -394,7 +397,7 @@ async fn restoring_brings_back_pages_in_their_place_and_a_wikis_home(pool: PgPoo
 
     assert!(db::pages::trash(&pool, board, home, maya.id).await.unwrap());
     assert!(db::pages::delete(&pool, board, home).await.unwrap());
-    assert!(db::pages::save(&pool, board, setup, maya.id, "Setup", "wrecked").await.unwrap());
+    assert!(crate::save_page(&pool, board, setup, maya.id, "Setup", "wrecked").await.unwrap());
 
     history::restore(&state.files, &pool, board, snapshot, maya.id).await.unwrap();
     assert_eq!(content(&now(&pool, board).await), content(&then), "back as it was");

@@ -91,8 +91,6 @@ services:
       # Embedded by crates/backend (sqlx::migrate!), and applied by the
       # entrypoint's `sqlx migrate run`.
       - ../../migrations:/app/migrations
-      # Dev example data, run by the entrypoint after migrations.
-      - ./seed.sql:/app/seed.sql:ro
       # Embedding model: the entrypoint runs the script, which downloads into
       # the repo's (gitignored) models/ once, shared with the host.
       - ./fetch-model.sh:/usr/local/bin/fetch-model.sh:ro
@@ -227,10 +225,12 @@ services:
       EMBED_THREADS: ${EMBED_THREADS:-2}
       # Its own build dir, so it never waits on dx's.
       CARGO_TARGET_DIR: /worker-target
-      # Runs the data moves in Rust (backend::migrate) before the jobs, after
-      # the app's entrypoint has seeded what they move. Prod runs them by
-      # hand: `ant-worker migrate`.
+      # Runs the data moves in Rust (backend::migrate) before the jobs. Prod
+      # runs them by hand: `ant-worker migrate`.
       DATA_MIGRATIONS: auto
+      # Then seeds the example data (backend::seed, from ./seed), on every
+      # start. By hand: `docker exec ant_dev_worker /worker-target/debug/ant-worker seed`.
+      DEV_SEED: /app/seed
     volumes:
       - ../../Cargo.toml:/app/Cargo.toml:ro
       - ../../Cargo.lock:/app/Cargo.lock:ro
@@ -240,6 +240,8 @@ services:
       - ../../migrations:/app/migrations:ro
       - ../../.sqlx:/app/.sqlx:ro
       - ../../models:/models:ro
+      # Dev example data (DEV_SEED).
+      - ./seed:/app/seed:ro
       - worker_target:/worker-target
       - cargo_registry:/usr/local/cargo/registry
     networks:

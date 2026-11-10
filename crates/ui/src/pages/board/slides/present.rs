@@ -23,17 +23,17 @@ use super::{
     live::{FollowStatus, LiveCmd, LiveStatus, use_following, use_presenting},
     view::SlideView,
 };
-use models::slides::{Presentation, SlideDoc};
 use crate::{
     Route,
-    cache::use_reloaded,
     components::{
         Loading, Markdown,
         icon::{self, Icon},
         item_links::use_slides_links,
     },
-    error_text, keyed, sleep,
+    device_docs::{use_device_docs, use_doc},
+    keyed, sleep,
 };
+use models::slides::{PRESENTATION, PresentationFile, SlideDoc};
 
 /// How long the controls stay after the mouse stops, in milliseconds.
 const CONTROLS_MS: i64 = 2_500;
@@ -67,17 +67,11 @@ impl Mode {
 
 #[component]
 pub fn PresentPage(id: Uuid, presentation: Uuid, view: String, slide: String) -> Element {
-    let Some(loaded) = use_reloaded(use_reactive!(|(id, presentation)| async move {
-        api::slides::get_presentation(id, presentation).await.map_err(|err| error_text(&err))
-    }))?
-    else {
-        return rsx! { div { class: "sl-stage", Loading {} } };
-    };
+    let found = use_doc::<PresentationFile>(id, presentation, &PRESENTATION);
     let back = Route::PresentationPage { id, presentation };
-    let found = loaded.read().clone();
     match found {
         None => rsx! { div { class: "sl-stage", Loading {} } },
-        Some(Err(err)) => rsx! {
+        Some(Err((_, err))) => rsx! {
             div { class: "sl-stage",
                 div { class: "sl-stage-note",
                     p { "Couldn't open this presentation: {err}" }
@@ -85,10 +79,13 @@ pub fn PresentPage(id: Uuid, presentation: Uuid, view: String, slide: String) ->
                 }
             }
         },
-        Some(Ok(found)) => {
+        Some(Ok((_, found))) => {
             let start = Uuid::parse_str(&slide).ok();
+            let first = start.and_then(|start| found.doc.index_of(start)).unwrap_or(0);
             // Keyed, so switching views starts the stage over.
-            keyed(rsx! { Stage { key: "{view}", board: id, presentation: found, mode: Mode::of(&view), start } })
+            keyed(
+                rsx! { Stage { key: "{view}", board: id, presentation, title: found.title, mode: Mode::of(&view), first } },
+            )
         }
     }
 }
@@ -98,8 +95,12 @@ pub fn PresentPage(id: Uuid, presentation: Uuid, view: String, slide: String) ->
 struct Show {
     board: Uuid,
     presentation: Uuid,
-    doc: Signal<SlideDoc>,
+    /// The slides as they are on this device, changing as others change
+    /// them.
+    doc: Memo<SlideDoc>,
     index: Signal<usize>,
+    /// A slide to go to once it's here (someone added it since).
+    waiting: Signal<Option<Uuid>>,
     current: Memo<Option<Uuid>>,
     /// Following: looked away from the presenter's slide.
     detached: Signal<bool>,
@@ -124,35 +125,40 @@ impl Show {
         self.go(at.max(0) as usize);
     }
 
-    /// Goes to slide `id`, fetching the presentation again if it isn't in
-    /// the copy here (someone added it since).
+    /// Goes to slide `id`, once it's here if it isn't yet (someone added
+    /// it since).
     fn go_to(self, id: Uuid) {
-        if let Some(at) = self.doc.peek().index_of(id) {
-            self.go(at);
-            return;
-        }
-        let mut doc = self.doc;
-        spawn(async move {
-            if let Ok(fresh) = api::slides::get_presentation(self.board, self.presentation).await {
-                doc.set(fresh.doc);
-                if let Some(at) = doc.peek().index_of(id) {
-                    self.go(at);
-                }
+        let mut waiting = self.waiting;
+        match self.doc.peek().index_of(id) {
+            Some(at) => {
+                waiting.set(None);
+                self.go(at);
             }
-        });
+            None => waiting.set(Some(id)),
+        }
     }
 }
 
 #[component]
-fn Stage(board: Uuid, presentation: Presentation, mode: Mode, start: Option<Uuid>) -> Element {
-    let id = presentation.id;
-    let first = start.and_then(|start| presentation.doc.index_of(start)).unwrap_or(0);
-    let doc = use_signal(|| presentation.doc.clone());
+fn Stage(board: Uuid, presentation: Uuid, title: String, mode: Mode, first: usize) -> Element {
+    let id = presentation;
+    let docs = use_device_docs();
+    let doc = use_memo(move || {
+        let file = docs.value(board, id).and_then(|value| serde_json::from_value::<PresentationFile>(value).ok());
+        file.map(|file| file.doc).unwrap_or_default()
+    });
     let index = use_signal(|| first);
     let current = use_memo(move || doc.read().slides.get(index()).map(|slide| slide.id));
-    let show = Show { board, presentation: id, doc, index, current, detached: use_signal(|| false) };
+    let waiting = use_signal(|| None);
+    let show = Show { board, presentation: id, doc, index, waiting, current, detached: use_signal(|| false) };
     use_slides_links(board, id, false, Some(&doc.read()));
-    let title = presentation.title.clone();
+    // A slide gone to before it was here, once it is.
+    use_effect(move || {
+        let _ = doc.read();
+        if let Some(slide) = *waiting.peek() {
+            show.go_to(slide);
+        }
+    });
 
     let (live, live_status) = use_presenting(board, id, current);
     // The room's window and the presenter's stay together; following goes
@@ -379,7 +385,14 @@ fn use_window_sync(show: Show, on: bool) {
 /// The bar along the bottom: back and forth, where you are, the screen,
 /// the presenter view, presenting live, and out.
 #[component]
-fn Controls(show: Show, mode: Mode, live: Coroutine<LiveCmd>, live_status: Signal<LiveStatus>, fullscreen: Signal<bool>, back: Route) -> Element {
+fn Controls(
+    show: Show,
+    mode: Mode,
+    live: Coroutine<LiveCmd>,
+    live_status: Signal<LiveStatus>,
+    fullscreen: Signal<bool>,
+    back: Route,
+) -> Element {
     let at = (show.index)() + 1;
     let count = show.count();
     let presenter = Route::PresentPage {
@@ -458,7 +471,11 @@ fn open_presenter(presenter: Route, presentation: Uuid) {
 #[component]
 fn LiveButton(live: Coroutine<LiveCmd>, status: Signal<LiveStatus>) -> Element {
     let (label, on, title) = match &*status.read() {
-        LiveStatus::Off => ("Present live".to_owned(), false, "Let everyone on the board follow along, on the slide you're on".to_owned()),
+        LiveStatus::Off => (
+            "Present live".to_owned(),
+            false,
+            "Let everyone on the board follow along, on the slide you're on".to_owned(),
+        ),
         LiveStatus::Connecting => ("Going live…".to_owned(), true, "Stop presenting live".to_owned()),
         LiveStatus::Live { following } => {
             let who = match following {
@@ -540,7 +557,13 @@ fn FollowBar(show: Show, back: Route) -> Element {
 
 /// For the presenter: this slide, the next, the notes and a timer.
 #[component]
-fn PresenterView(show: Show, title: String, live: Coroutine<LiveCmd>, live_status: Signal<LiveStatus>, back: Route) -> Element {
+fn PresenterView(
+    show: Show,
+    title: String,
+    live: Coroutine<LiveCmd>,
+    live_status: Signal<LiveStatus>,
+    back: Route,
+) -> Element {
     let at = (show.index)();
     let (slide, next, theme) = {
         let doc = show.doc.read();

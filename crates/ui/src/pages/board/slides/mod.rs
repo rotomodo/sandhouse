@@ -4,8 +4,9 @@
 //!   presentations, each as a card with its first slide, and the editor's
 //!   ⋯ menu (`PresentationMenu`) on hovering or right-clicking it.
 //! - `/boards/<id>/presentations/<presentation>` (`PresentationPage`,
-//!   here): one, in the editor (`editor.rs`), which saves by itself and
-//!   takes in what others change at the same time.
+//!   here): one, in the editor (`editor.rs`), which keeps it on the device
+//!   as it goes (`device_docs`) and takes in what others change at the
+//!   same time.
 //! - `…/present` (`PresentPage`, `present.rs`): presenting it, the
 //!   presenter view, and following someone else's live presentation
 //!   (`live.rs`).
@@ -15,25 +16,35 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{PaneHeader, page::SpaceCrumb, pages_space::when_edited, refresh::use_refreshed, space::SpaceIcon, space_dialog::SpaceActions, use_board};
-use models::{
-    board::Permission,
-    slides::{LiveSession, MAX_TITLE, Presentation, PresentationSummary},
-    space::Space,
+use super::{
+    PaneHeader,
+    folders::{self, FolderBar, MoveTo},
+    page::SpaceCrumb,
+    pages_space::when_edited,
+    space::SpaceIcon,
+    space_dialog::SpaceActions,
+    use_board,
 };
 use crate::{
     Route,
-    cache::{Key as CacheKey, use_cache, use_cached},
     components::{
-        TitleField,
-        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, LoadError, Loading, Mutation, ago,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, EmptyState, ErrorLine, Loading, Mutation, NotHere,
+        TitleField, ago,
         icon::{self, Icon},
         item_links::use_slides_links,
         open_menu, use_mutation,
     },
-    error_text, keyed,
+    device_docs::{DeviceDocs, DocHere, use_device_doc, use_device_docs, use_doc_meta},
+    keyed,
     shell::use_me,
     sleep,
+};
+use models::{
+    board::Permission,
+    slides::{LiveSession, MAX_TITLE, PRESENTATION, PresentationFile, SlideDoc},
+    space::Space,
+    space_doc::Kind,
+    sync::DocMeta,
 };
 
 mod editor;
@@ -48,7 +59,6 @@ pub(crate) use view::SlideView;
 /// How often the list and the editor look for live presentations, in
 /// milliseconds.
 const LIVE_POLL_MS: u32 = 10_000;
-
 
 /// What's being presented live on the board, looked up now and every
 /// `LIVE_POLL_MS`.
@@ -71,9 +81,10 @@ fn use_live(board: Uuid) -> Signal<Vec<LiveSession>> {
     live
 }
 
-/// `/boards/<id>/s/<space>` for a slide space: its presentations.
+/// `/boards/<id>/s/<space>` for a slide space: its presentations, in
+/// `folder` if one's open.
 #[component]
-pub fn SlidesSpace(space: Space) -> Element {
+pub fn SlidesSpace(space: Space, folder: Option<Uuid>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let space_id = space.id;
@@ -83,29 +94,40 @@ pub fn SlidesSpace(space: Space) -> Element {
     let board_name = ctx.board.read().name.clone();
     let live = use_live(board);
 
-    // A list seen before shows at once, from the cache, and is fetched
-    // again in the background (`use_refreshed`); so is one changed here.
-    let fetch = |(board, space_id)| async move { api::slides::slide_space(board, space_id).await.map_err(|err| error_text(&err)) };
-    let loaded = use_cached((board, space_id), |(_, space)| CacheKey::SlideSpace(*space), |_| true, fetch)?;
-    let loaded = use_refreshed(&loaded, (board, space_id), |_| false, fetch);
-    let refresh = loaded.refresh;
-    let result = loaded.result;
+    // As they are on this device.
+    let docs = use_device_docs();
+    let listed = docs.listed(board);
+    let mut presentations: Vec<DocMeta> = docs
+        .metas(board)
+        .into_iter()
+        .filter(|meta| meta.space == space_id && meta.kind == PRESENTATION.name() && meta.trashed_at.is_none())
+        .collect();
+    presentations.sort_by_key(|meta| meta.position);
+    let any = !presentations.is_empty();
+    presentations.retain(|meta| meta.parent == folder);
 
     let add = move || {
-        adding.run_as("add a presentation", api::slides::create_presentation(board, space_id, String::new()), move |presentation| {
-            ctx.refresh_nav();
-            navigator().push(Route::PresentationPage { id: board, presentation });
-        });
+        let file = PresentationFile { title: "Untitled presentation".into(), doc: SlideDoc::starter() };
+        let made = serde_json::to_value(file)
+            .map_err(|err| err.to_string())
+            .and_then(|value| docs.create(board, space_id, folder, &PRESENTATION, &value));
+        match made {
+            Ok(presentation) => {
+                navigator().push(Route::PresentationPage { id: board, presentation });
+            }
+            Err(err) => adding.fail(format!("Couldn't add a presentation: {err}")),
+        }
     };
+    let bare = folder.is_none() && folders::folders_in(ctx, space_id).is_empty();
 
-    let body = match &result {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "open this space", err } },
-        Some(Ok(presentations)) if presentations.is_empty() => rsx! {
+    let body = if !listed {
+        rsx! { Loading {} }
+    } else if !any && bare {
+        rsx! {
             EmptyState { icon: icon::SLIDES, title: "No presentations yet",
                 action: rsx! {
                     if can_edit {
-                        button { class: "button button-primary button-small", r#type: "button", disabled: adding.busy(),
+                        button { class: "button button-primary button-small", r#type: "button",
                             onclick: move |_| add(),
                             Icon { paths: icon::PLUS, size: 14 }
                             "New presentation"
@@ -115,20 +137,22 @@ pub fn SlidesSpace(space: Space) -> Element {
                 "Make slide decks together: pick a layout for each slide and write it in Markdown. "
                 "Then present it, and the board can follow along on their own screens."
             }
-        },
-        Some(Ok(presentations)) => rsx! {
+        }
+    } else {
+        rsx! {
+            FolderBar { space: space.clone(), folder, onerror: move |err| adding.fail(err) }
             div { class: "sl-cards",
-                for presentation in presentations.clone() {
+                for presentation in presentations {
                     PresentationCard {
                         key: "{presentation.id}",
                         live: live.read().iter().find(|session| session.presentation == presentation.id).cloned(),
                         presentation,
                         errors: adding,
-                        on_change: move |_| refresh.refetch(),
+                        on_change: move |_| docs.refresh(board),
                     }
                 }
             }
-        },
+        }
     };
 
     rsx! {
@@ -137,7 +161,7 @@ pub fn SlidesSpace(space: Space) -> Element {
             actions: rsx! {
                 SpaceActions { space: space.clone(), place: "head", onerror: move |err| adding.fail(err) }
                 if can_edit {
-                    button { class: "button button-primary button-small", r#type: "button", disabled: adding.busy(),
+                    button { class: "button button-primary button-small", r#type: "button",
                         onclick: move |_| add(),
                         Icon { paths: icon::PLUS, size: 14 }
                         "New presentation"
@@ -160,24 +184,26 @@ pub fn SlidesSpace(space: Space) -> Element {
 /// (`on_change`). What goes wrong goes to `errors`.
 #[component]
 fn PresentationCard(
-    presentation: PresentationSummary,
+    presentation: DocMeta,
     live: Option<LiveSession>,
     errors: Mutation,
     on_change: EventHandler<()>,
 ) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let docs = use_device_docs();
     let id = presentation.id;
     let mut renaming = use_signal(|| false);
-    let title_now = use_signal(|| None::<String>);
-    let title = title_now().unwrap_or_else(|| presentation.title.clone());
+    // Its first slide, for the thumbnail.
+    let file = use_device_doc(board, id).and_then(|value| serde_json::from_value::<PresentationFile>(value).ok());
+    let title = presentation.title.clone();
     let edited = when_edited(&ago(presentation.updated_at));
-    let by = presentation.updated_by.as_ref().and_then(|user| user.username.clone());
-    let slides = if presentation.slide_count == 1 { "1 slide".to_owned() } else { format!("{} slides", presentation.slide_count) };
-    let theme = presentation.theme;
+    let slides = if presentation.size == 1 { "1 slide".to_owned() } else { format!("{} slides", presentation.size) };
+    let theme = file.as_ref().map(|file| file.doc.theme).unwrap_or_default();
+    let first = file.and_then(|file| file.doc.slides.into_iter().next());
     let inside = rsx! {
         div { class: "sl-card-thumb",
-            match presentation.first.clone() {
+            match first {
                 Some(slide) => rsx! { SlideView { slide, theme } },
                 None => rsx! { div { class: "sl-card-empty", "No slides" } },
             }
@@ -198,17 +224,14 @@ fn PresentationCard(
                     on_done: move |next: Option<String>| {
                         renaming.set(false);
                         if let Some(next) = next {
-                            save_title(board, id, next, title_now, errors);
+                            save_title(docs, board, id, next, errors);
                         }
                     },
                 }
             } else {
                 span { class: "sl-card-title", "{title}" }
             }
-            span { class: "sl-card-meta",
-                "{slides} · Edited {edited}"
-                if let Some(by) = by { " by {by}" }
-            }
+            span { class: "sl-card-meta", "{slides} · Edited {edited}" }
         }
     };
     rsx! {
@@ -227,7 +250,8 @@ fn PresentationCard(
                 PresentationMenu {
                     board,
                     presentation: id,
-                    space: presentation.space_id,
+                    space: presentation.space,
+                    parent: presentation.parent,
                     title,
                     place: "card",
                     menu: errors,
@@ -248,13 +272,16 @@ fn menu_id(place: &str, presentation: Uuid) -> String {
 /// A presentation's ⋯: rename, duplicate, copy link, move to the trash.
 /// The same in the editor's header and on its card in the space's list.
 /// Renaming is up to where it is (`on_rename`, then `TitleField`), as is
-/// what follows trashing it (`on_trashed`); duplicating opens the copy.
-/// Calls run on `menu`, and fail into its error.
+/// what follows trashing or moving it (`on_trashed`); duplicating opens
+/// the copy. Calls run on `menu`, and fail into its error.
 #[component]
 fn PresentationMenu(
     board: Uuid,
     presentation: Uuid,
     space: Uuid,
+    /// The folder it's in, for moving it from a card.
+    #[props(default)]
+    parent: Option<Uuid>,
     title: String,
     place: &'static str,
     #[props(default)] trashed: bool,
@@ -263,18 +290,21 @@ fn PresentationMenu(
     on_trashed: EventHandler<()>,
 ) -> Element {
     let ctx = use_board();
+    let docs = use_device_docs();
     let can_edit = ctx.can_in(space, Permission::Edit) && !trashed && ctx.space(space).is_some();
     let can_delete = ctx.can_in(space, Permission::Delete) && !trashed;
 
     let on_duplicate = move |_| {
         menu.run_as("duplicate it", api::slides::duplicate_presentation(board, presentation), move |copy| {
             ctx.refresh_nav();
+            docs.refresh(board);
             navigator().push(Route::PresentationPage { id: board, presentation: copy });
         });
     };
     let on_trash = move |_| {
         menu.run_as("move it to the trash", api::slides::trash_presentation(board, presentation), move |()| {
             ctx.refresh_nav();
+            docs.refresh(board);
             on_trashed.call(());
         });
     };
@@ -304,6 +334,14 @@ fn PresentationMenu(
                     span { class: "dropdown-item-text", "Duplicate" }
                 }
             }
+            if can_edit && place == "card" {
+                MoveTo { space, doc: presentation, parent, onerror: move |err| menu.fail(err),
+                    on_moved: move |_| {
+                        docs.refresh(board);
+                        on_trashed.call(());
+                    },
+                }
+            }
             if can_delete {
                 DropdownSeparator {}
                 DropdownAction { danger: true, onclick: on_trash,
@@ -315,17 +353,11 @@ fn PresentationMenu(
     }
 }
 
-/// Saves a presentation's new title, shown at once through `title_now`,
-/// which goes back to what it was if the save fails (into `menu`'s error).
-fn save_title(board: Uuid, presentation: Uuid, next: String, mut title_now: Signal<Option<String>>, menu: Mutation) {
-    let before = title_now.peek().clone();
-    title_now.set(Some(next.clone()));
-    spawn(async move {
-        if let Err(err) = api::slides::rename_presentation(board, presentation, next).await {
-            title_now.set(before);
-            menu.fail(format!("Couldn't rename it: {}", error_text(&err)));
-        }
-    });
+/// Gives a presentation a new title, failing into `menu`'s error.
+fn save_title(docs: DeviceDocs, board: Uuid, presentation: Uuid, next: String, menu: Mutation) {
+    if let Err(err) = docs.change::<PresentationFile, _>(board, presentation, |file| file.title = next) {
+        menu.fail(format!("Couldn't rename it: {err}"));
+    }
 }
 
 /// `/boards/<id>/presentations/<presentation>`: a presentation, to edit and
@@ -334,87 +366,59 @@ fn save_title(board: Uuid, presentation: Uuid, next: String, mut title_now: Sign
 pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
     let ctx = use_board();
     let board_name = ctx.board.read().name.clone();
-    // Bumped when it's put back from the trash, so the editor starts over.
-    let mut reload = use_signal(|| 0u32);
-    // A presentation seen before shows at once, from the cache. The editor
-    // then looks for newer slides straight away (`stale`); if what's around
-    // them changed (renamed, trashed, moved), it loads again.
-    let cache = use_cache();
-    let loaded = use_cached(
-        (id, presentation),
-        |(_, presentation)| CacheKey::Presentation(*presentation),
-        |_| true,
-        |(id, presentation)| async move { api::slides::get_presentation(id, presentation).await.map_err(|err| error_text(&err)) },
-    )?;
-    let restart = loaded.restarter();
-    let stale = loaded.stale;
-    let shown = match &loaded.result {
-        Some(Ok(found)) => Some((found.title.clone(), found.space_id, found.trashed_at)),
-        _ => None,
-    };
-    use_effect(use_reactive!(|stale, presentation, shown| {
-        let restart = restart.clone();
-        if stale && let Some(shown) = shown {
-            spawn(async move {
-                if let Ok(fresh) = api::slides::get_presentation(id, presentation).await
-                    && (fresh.title, fresh.space_id, fresh.trashed_at) != shown
-                {
-                    restart.restart();
-                }
-            });
-        }
-    }));
+    let docs = use_device_docs();
+    let here = use_doc_meta(id, presentation);
     let status = use_signal(String::new);
     // The ⋯ menu's duplicate, trash and restore; it and the rest fail into
     // the banner.
     let menu = use_mutation();
     let mut renaming = use_signal(|| false);
-    let title_now = use_signal(|| None::<String>);
     let live = use_live(id);
     let me = use_me().map(|user| user.id);
     // Links in its slides, as the board sees them.
-    let doc = loaded.result.as_ref().and_then(|found| found.as_ref().ok()).map(|found| found.doc.clone());
+    let doc = docs
+        .value(id, presentation)
+        .and_then(|value| serde_json::from_value::<PresentationFile>(value).ok())
+        .map(|file| file.doc);
     use_slides_links(id, presentation, false, doc.as_ref());
 
-    // A new title, kept for coming back.
-    use_effect(move || {
-        if let Some(title) = title_now() {
-            cache.update::<Presentation>(&CacheKey::Presentation(presentation), |kept| kept.title = title);
-        }
-    });
-
-    let found = loaded.result.clone();
-    let found = match found {
-        None => {
+    let found = match here {
+        DocHere::Waiting => {
             return rsx! {
                 PaneHeader { span { "Presentation" } }
                 div { class: "bw-scroll", Loading {} }
             };
         }
-        Some(Err(err)) => {
+        DocHere::Here(found) if found.kind == PRESENTATION.name() => found,
+        DocHere::Here(_) | DocHere::Gone => {
             return rsx! {
                 PaneHeader { span { "Presentation" } }
-                div { class: "bw-scroll", LoadError { what: "open this presentation", err } }
+                div { class: "bw-scroll",
+                    NotHere { icon: icon::SLIDES, noun: "presentation", back: Route::BoardPage { id },
+                        hint: "It may have been deleted, or moved somewhere you can't see."
+                    }
+                }
             };
         }
-        Some(Ok(found)) => found,
     };
     let trashed = found.trashed_at.is_some();
-    let space_live = ctx.space(found.space_id).is_some();
-    let can_edit = ctx.can_in(found.space_id, Permission::Edit) && !trashed && space_live;
-    let can_delete = ctx.can_in(found.space_id, Permission::Delete);
-    let title = title_now().unwrap_or_else(|| found.title.clone());
-    let presentation_id = found.id;
-    let space_id = found.space_id;
+    let space_live = ctx.space(found.space).is_some();
+    let can_edit = ctx.can_in(found.space, Permission::Edit) && !trashed && space_live;
+    let can_delete = ctx.can_in(found.space, Permission::Delete);
+    let title = found.title.clone();
+    let presentation_id = presentation;
+    let space_id = found.space;
     // Someone else presenting it now.
-    let presenting = live.read().iter().find(|session| session.presentation == presentation_id && Some(session.presenter.id) != me).cloned();
+    let presenting = live
+        .read()
+        .iter()
+        .find(|session| session.presentation == presentation_id && Some(session.presenter.id) != me)
+        .cloned();
 
     let on_restore = move |_| {
-        let restart = loaded.restarter();
         menu.run_as("put it back", api::slides::restore_presentation(id, presentation_id), move |()| {
             ctx.refresh_nav();
-            restart.restart();
-            reload += 1;
+            docs.refresh(id);
         });
     };
     rsx! {
@@ -456,7 +460,7 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
                     on_done: move |next: Option<String>| {
                         renaming.set(false);
                         if let Some(next) = next {
-                            save_title(id, presentation_id, next, title_now, menu);
+                            save_title(docs, id, presentation_id, next, menu);
                         }
                     },
                 }
@@ -493,8 +497,8 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
                 button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| menu.clear(), "Dismiss" }
             }
         }
-        // Keyed by version too when it's reloaded, so the editor starts
-        // over from what was loaded.
-        {keyed(rsx! { SlidesEditor { key: "{presentation_id}-{reload}", board: id, presentation: found, can_edit, stale, status_out: status } })}
+        // Keyed by whether it can be changed too, so the editor starts over
+        // once it's out of the trash.
+        {keyed(rsx! { SlidesEditor { key: "{presentation_id}-{can_edit}", board: id, presentation: presentation_id, can_edit, status_out: status } })}
     }
 }

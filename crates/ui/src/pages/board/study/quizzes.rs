@@ -4,8 +4,8 @@
 //! (`NEW_QUIZ`), the ways to add one: writing it on a page of its own
 //! (`quiz_edit::NewQuiz`), importing it (pasted text or JSON,
 //! `models::study::parse_quiz`), making it from the deck's cards, or
-//! copying a prompt for an assistant to write one over MCP
-//! (`create_quiz`). A quick quiz from the cards, made as it's taken, is a
+//! copying a prompt for an assistant to write one over MCP (a `.squiz`
+//! file). A quick quiz from the cards, made as it's taken, is a
 //! link away.
 
 use dioxus::prelude::*;
@@ -13,56 +13,64 @@ use uuid::Uuid;
 
 use super::{
     super::{PaneHeader, pages_space::when_edited, use_board},
-    DeckCrumbs, DeckMissing, capitalized, load_deck,
+    DeckCrumbs, DeckMissing, capitalized,
     menu::{CopyDialog, Copying, StudyMenu, Thing, open_study_menu, start_copy},
-    plural,
+    plural, quiz_summary, use_deck,
 };
 use crate::{
     Route,
-    cache::use_reloaded,
     components::{
         EmptyState, ErrorLine, Mutation, PopoverDialog, TitleField, ago,
         icon::{self, Icon},
-        not_found, popover, use_mutation,
+        popover, use_mutation,
     },
-    error_text, keyed,
+    device_docs::{DeviceDocs, KeepPulled, use_device_docs},
+    keyed,
 };
 use models::{
     board::Permission,
+    space_doc::Kind,
     study::{
-        Deck, GENERATED_QUIZ_LENGTH, IMPORTED_QUIZ_TITLE, MAX_QUIZ_QUESTIONS, MAX_QUIZ_TITLE, QuizSummary, parse_quiz,
+        Deck, GENERATED_QUIZ_LENGTH, IMPORTED_QUIZ_TITLE, MAX_QUIZ_QUESTIONS, MAX_QUIZ_TITLE, QUIZ, QuizInput,
+        QuizSummary, parse_quiz, quiz,
     },
 };
 
 #[component]
 pub fn DeckQuizzes(id: Uuid, deck: Uuid) -> Element {
-    let Some(mut loaded) = use_reloaded(use_reactive!(|(id, deck)| load(id, deck)))? else {
-        return rsx! { DeckMissing { error: None } };
-    };
-    match &*loaded.read() {
-        Some(Ok((found, quizzes))) if found.id == deck => keyed(rsx! {
-            QuizzesView { key: "{found.id}", deck: found.clone(), quizzes: quizzes.clone(), on_change: move |_| loaded.restart() }
-        }),
-        None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
-        Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
+    let used = use_deck(id, deck);
+    let docs = use_device_docs();
+    let records = used.records.read().clone().flatten();
+    let scores = records.as_ref().map_or(&[][..], |records| &records.quizzes[..]);
+    let mut quizzes: Vec<_> = docs
+        .metas(id)
+        .into_iter()
+        .filter(|meta| meta.parent == Some(deck) && meta.kind == QUIZ.name() && meta.trashed_at.is_none())
+        .collect();
+    quizzes.sort_by_key(|meta| meta.position);
+    let quizzes: Vec<QuizSummary> = quizzes.iter().map(|meta| quiz_summary(meta, scores)).collect();
+    match used.deck {
+        Some(Ok(found)) => keyed(rsx! { QuizzesView { key: "{found.id}", deck: found, quizzes } }),
+        None => rsx! { DeckMissing { error: None } },
+        Some(Err(err)) => rsx! { DeckMissing { error: Some(err) } },
     }
 }
 
-async fn load(board: Uuid, deck: Uuid) -> Result<(Deck, Vec<QuizSummary>), (bool, String)> {
-    let found = load_deck(board, deck).await?;
-    let quizzes = api::study::deck_quizzes(board, deck).await.map_err(not_found)?;
-    Ok((found, quizzes))
+/// Saves `quiz` on `deck`, here: its id.
+pub(super) fn add_quiz(docs: DeviceDocs, board: Uuid, deck: &Deck, quiz: QuizInput) -> Result<Uuid, String> {
+    let value = serde_json::to_value(quiz).map_err(|err| err.to_string())?;
+    docs.create(board, deck.space_id, Some(deck.id), &QUIZ, &value)
 }
 
 /// The New quiz dialog: the ways to add one, from the header's New quiz
 /// and the empty list's.
 const NEW_QUIZ: &str = "st-new-quiz";
 
-
 #[component]
-fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()>) -> Element {
+fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let docs = use_device_docs();
     let id = deck.id;
     let board_name = ctx.board.read().name.clone();
     let trashed = deck.trashed_at.is_some();
@@ -89,24 +97,31 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
     // As typed: checked when the quiz is made.
     let mut length = use_signal(move || GENERATED_QUIZ_LENGTH.min(most).to_string());
 
-    let generate = move || {
-        if generating.busy() {
-            return;
-        }
+    // Made the same for everyone: no one's progress picks the cards.
+    let fresh: Vec<_> = deck.cards.iter().map(|card| models::study::Card { progress: None, ..card.clone() }).collect();
+    let made_title = match quizzes.len() {
+        0 => format!("{} quiz", deck.title),
+        n => format!("{} quiz {}", deck.title, n + 1),
+    };
+    let made_title: String = made_title.chars().take(MAX_QUIZ_TITLE).collect();
+    let in_deck = deck.clone();
+    let generate = use_callback(move |()| {
         let Some(n) = length.peek().trim().parse::<usize>().ok().filter(|n| (1..=most).contains(n)) else {
             generating.fail(format!("Pick between 1 and {most} questions."));
             return;
         };
-        generating.run_with(
-            api::study::generate_quiz(board, id, n as u16),
-            move |quiz| {
+        let seed = chrono::Utc::now().timestamp_millis() as u64;
+        let Some(questions) = quiz(&fresh, seed, n) else {
+            return generating.fail("It needs at least two cards with different answers on their backs.");
+        };
+        match add_quiz(docs, board, &in_deck, QuizInput { title: made_title.clone(), questions }) {
+            Ok(quiz) => {
                 popover::hide(NEW_QUIZ);
-                on_change.call(());
                 navigator().push(Route::QuizPage { id: board, deck: id, quiz });
-            },
-            |err| Some(capitalized(&error_text(&err))),
-        );
-    };
+            }
+            Err(err) => generating.fail(capitalized(&err)),
+        }
+    });
 
     rsx! {
         document::Title { "Quizzes: {deck.title} · {board_name} · SandHouse" }
@@ -135,11 +150,8 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                 if can_edit {
                     if importing() {
                         ImportQuiz {
-                            deck: id,
-                            on_imported: move |_| {
-                                importing.set(false);
-                                on_change.call(());
-                            },
+                            deck: deck.clone(),
+                            on_imported: move |_| importing.set(false),
                             on_cancel: move |_| importing.set(false),
                         }
                     }
@@ -178,7 +190,6 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                                     has_menu: !trashed,
                                     menu,
                                     copying,
-                                    on_change: move |_| on_change.call(()),
                                 }
                             }
                         }
@@ -216,18 +227,18 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                             class: "st-way st-way-click",
                             role: "button",
                             tabindex: 0,
-                            "aria-disabled": generating.busy(),
-                            onclick: move |_| generate(),
+
+                            onclick: move |_| generate(()),
                             onkeydown: move |event| {
                                 if matches!(event.key(), Key::Enter) || event.key() == Key::Character(" ".into()) {
                                     event.prevent_default();
-                                    generate();
+                                    generate(());
                                 }
                             },
                             Icon { paths: icon::DECK, size: 18 }
                             strong { "Make one from the cards" }
                             span { class: "st-hint",
-                                if generating.busy() { "Making it…" } else { "Each card's front, with its back among others' to choose from." }
+                                "Each card's front, with its back among others' to choose from."
                             }
                             // Typing here doesn't make the quiz; Enter does.
                             div { class: "st-way-row",
@@ -245,7 +256,7 @@ fn QuizzesView(deck: Deck, quizzes: Vec<QuizSummary>, on_change: EventHandler<()
                                         event.stop_propagation();
                                         if matches!(event.key(), Key::Enter) {
                                             event.prevent_default();
-                                            generate();
+                                            generate(());
                                         }
                                     },
                                 }
@@ -316,8 +327,7 @@ fn AssistantWay(deck: String) -> Element {
 /// One saved quiz in the list: what it is, your last score, and ways in.
 /// Its title and what's under it are one link to take it; its ⋯
 /// (`StudyMenu`, also on right-clicking it) renames it in place, copies
-/// it to another deck or moves it to the trash (`on_change` then loads the
-/// list again).
+/// it to another deck or moves it to the trash.
 #[component]
 pub(super) fn QuizRow(
     quiz: QuizSummary,
@@ -326,38 +336,31 @@ pub(super) fn QuizRow(
     has_menu: bool,
     menu: Mutation,
     copying: Signal<Option<Copying>>,
-    on_change: EventHandler<()>,
 ) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let docs = use_device_docs();
     let (deck, id) = (quiz.deck_id, quiz.id);
     let thing = Thing::Quiz { id, deck };
     let mut renaming = use_signal(|| false);
-    let mut title_now = use_signal(|| None::<String>);
-    let title = title_now().unwrap_or_else(|| quiz.title.clone());
+    let title = quiz.title.clone();
     let rename = move |next: Option<String>| {
         renaming.set(false);
         let Some(next) = next else { return };
-        let before = title_now.peek().clone();
-        title_now.set(Some(next.clone()));
-        menu.run_with(
-            api::study::rename_quiz(board, id, next),
-            move |()| on_change.call(()),
-            move |err| {
-                title_now.set(before.clone());
-                Some(format!("Couldn't rename it: {}", error_text(&err)))
-            },
-        );
+        if let Err(err) = docs.change::<QuizInput, _>(board, id, |quiz| quiz.title = next) {
+            menu.fail(format!("Couldn't rename it: {err}"));
+        }
     };
     let about = rsx! {
         if renaming() {
+            // Its document, to rename, comes meanwhile.
+            KeepPulled { board, doc: id }
             TitleField { title: title.clone(), label: "Quiz title", max: MAX_QUIZ_TITLE, class: "dg-title-input st-rename", on_done: rename }
         } else {
             span { class: "st-quiz-title", "{title}" }
         }
         span { class: "st-hint",
             "{plural(quiz.questions, \"question\")}"
-            if let Some(by) = &quiz.created_by { " · by {by.display_name()}" }
             " · changed {when_edited(&ago(quiz.updated_at))}"
             if quiz.taken > 0 { " · taken {plural(quiz.taken, \"time\")}" }
         }
@@ -399,7 +402,7 @@ pub(super) fn QuizRow(
                                 let title = title.clone();
                                 move |_| start_copy(copying, thing, title.clone())
                             },
-                            on_trashed: move |_| on_change.call(()),
+                            on_trashed: move |_| docs.refresh(board),
                         }
                     }
                 }
@@ -410,9 +413,10 @@ pub(super) fn QuizRow(
 
 /// Importing a quiz: pasted text or JSON, checked as it's typed.
 #[component]
-fn ImportQuiz(deck: Uuid, on_imported: EventHandler<()>, on_cancel: EventHandler<()>) -> Element {
+fn ImportQuiz(deck: Deck, on_imported: EventHandler<()>, on_cancel: EventHandler<()>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let docs = use_device_docs();
     let mut pasted = use_signal(String::new);
     let importing = use_mutation();
     let parsed = parse_quiz(&pasted(), IMPORTED_QUIZ_TITLE);
@@ -423,15 +427,11 @@ fn ImportQuiz(deck: Uuid, on_imported: EventHandler<()>, on_cancel: EventHandler
     };
     let submit = move |event: FormEvent| {
         event.prevent_default();
-        if let Err(err) = parse_quiz(&pasted(), IMPORTED_QUIZ_TITLE) {
-            importing.fail(capitalized(&err));
-            return;
+        let added = parse_quiz(&pasted(), IMPORTED_QUIZ_TITLE).and_then(|quiz| add_quiz(docs, board, &deck, quiz));
+        match added {
+            Ok(_) => on_imported.call(()),
+            Err(err) => importing.fail(capitalized(&err)),
         }
-        importing.run_with(
-            api::study::import_quiz(board, deck, pasted()),
-            move |_| on_imported.call(()),
-            |err| Some(capitalized(&error_text(&err))),
-        );
     };
 
     rsx! {
@@ -452,9 +452,7 @@ fn ImportQuiz(deck: Uuid, on_imported: EventHandler<()>, on_cancel: EventHandler
             }
             ErrorLine { error: importing.error() }
             div { class: "st-form-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: importing.busy() || parsed.is_err(),
-                    if importing.busy() { "Importing…" } else { "Import it" }
-                }
+                button { class: "button button-primary button-small", r#type: "submit", disabled: parsed.is_err(), "Import it" }
                 button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_cancel.call(()), "Cancel" }
                 span { class: "st-hint", role: "status", "{ready}" }
             }

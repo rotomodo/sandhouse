@@ -6,7 +6,7 @@
 //!
 //! A document is a space document (`db::space_docs`, `models::latex::LATEX`)
 //! holding its title, main file and text files, which are edited together
-//! through it (`api::docs`). Uploaded files (figures, fonts) are stored
+//! through it (`actions::sync`). Uploaded files (figures, fonts) are stored
 //! objects beside it (`latex_uploads`), by path; a path is one or the
 //! other. Changes to both go through the document's row lock (`lock`), so
 //! they can't cross.
@@ -46,7 +46,7 @@ fn project(value: Value) -> sqlx::Result<LatexProject> {
 /// Empty if the space isn't one of the board's.
 pub async fn list(db: &PgPool, board: Uuid, space: Uuid) -> sqlx::Result<Vec<LatexDocSummary>> {
     let rows = sqlx::query!(
-        r#"SELECT d.id, d.space_id, d.title, d.updated_at,
+        r#"SELECT d.id, d.space_id, d.parent_id, d.title, d.updated_at,
                   d.size + (SELECT count(*) FROM latex_uploads f WHERE f.doc_id = d.id) AS "files!",
                   (SELECT b.result FROM latex_builds b WHERE b.doc_id = d.id) AS "built: Json<BuildResult>",
                   u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
@@ -70,6 +70,7 @@ pub async fn list(db: &PgPool, board: Uuid, space: Uuid) -> sqlx::Result<Vec<Lat
             updated_at: row.updated_at,
             updated_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
             built: row.built.map(|built| built.0.status),
+            parent_id: row.parent_id,
         })
         .collect())
 }
@@ -441,19 +442,6 @@ pub async fn remove(db: &PgPool, board: Uuid, doc: Uuid, path: &str, by: Uuid) -
     }
     tx.commit().await?;
     Ok(Changed::Done(true))
-}
-
-/// Makes `path` (one of its text files) the file that's compiled:
-/// `Done(false)` if there's no such text file in the document.
-pub async fn set_main(db: &PgPool, board: Uuid, doc: Uuid, path: &str, by: Uuid) -> sqlx::Result<Changed<bool>> {
-    space_docs::change(db, board, doc, &LATEX, by, |value| {
-        let has = value["files"].as_array().is_some_and(|files| files.iter().any(|file| file["path"] == path));
-        if has {
-            value["main"] = Value::String(path.to_owned());
-        }
-        Ok(has)
-    })
-    .await
 }
 
 /// Keeps a compile's outcome (and its PDF, if it made one, already kept

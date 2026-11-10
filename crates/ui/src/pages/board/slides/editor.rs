@@ -2,49 +2,28 @@
 //! left, the one picked big in the middle, and its parts to fill in on the
 //! right: its layout, title, Markdown and speaker notes.
 //!
-//! Changes save by themselves a moment after they're made, over the version
-//! they started from, as diagrams do (`diagram/editor/save.rs`). If someone
-//! else saved first, theirs comes back and is merged in slide by slide
-//! (`SlideDoc::merge`); while nothing's waiting to save, the editor checks
-//! for others' changes every few seconds and takes them in the same way.
+//! Changes are kept on the device a moment after they're made, as
+//! diagrams' are (`device_docs::use_synced`); others' changes come in as
+//! they're made, merged slide by slide (`SlideDoc::merge`).
 
-use dioxus::{core::spawn_forever, prelude::*};
+use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{present::enter_fullscreen, view::SlideView};
 use crate::{
     Route,
-    cache::{Key as CacheKey, use_cache},
     components::{
         Dropdown, DropdownAction, DropdownLabel, DropdownSeparator,
         icon::{self, Icon},
         take_picked_files,
     },
+    device_docs::{use_device_docs, use_synced},
     error_text,
-    gateway::use_topic,
-    sleep,
 };
 use models::{
-    gateway::Topic,
     post::POST_IMAGE_MAX_BYTES,
-    slides::{MAX_SLIDE_TITLE, MAX_TEXT, Presentation, Saved, Slide, SlideDoc, SlideLayout, SlideTheme},
+    slides::{MAX_SLIDE_TITLE, MAX_TEXT, PresentationFile, Slide, SlideDoc, SlideLayout, SlideTheme},
 };
-
-/// How long after a change it's saved, and how often the editor looks
-/// for one to save, in milliseconds.
-const TICK_MS: u32 = 600;
-/// How often to look for others' changes when the gateway isn't telling
-/// us about them, in milliseconds.
-const POLL_MS: u32 = 3600;
-
-#[derive(Clone, Debug, PartialEq)]
-enum Status {
-    Saved,
-    Saving,
-    /// Someone else's changes came in.
-    Merged,
-    Failed(String),
-}
 
 /// The editor's state, shared by its parts.
 #[derive(Clone, Copy, PartialEq)]
@@ -118,117 +97,34 @@ impl Ed {
     }
 }
 
-/// The editor, for a presentation that's been loaded, saving it as it goes.
-/// `can_edit` is false for viewers and presentations in the trash: they
-/// can look through it and present it, not change it. `stale`: shown from
-/// the cache, so it looks for newer slides straight away, not a few ticks
-/// in.
+/// The editor, for a presentation on this device. `can_edit` is false for
+/// viewers and presentations in the trash: they can look through it and
+/// present it, not change it. How saving's going goes to `status_out`, for
+/// the header.
 #[component]
-pub(super) fn SlidesEditor(
-    board: Uuid,
-    presentation: Presentation,
-    can_edit: bool,
-    stale: bool,
-    status_out: Signal<String>,
-) -> Element {
-    let id = presentation.id;
-    let doc = use_signal(|| presentation.doc.clone());
-    let selected = use_signal(|| presentation.doc.slides.first().map(|slide| slide.id));
-    // The version last saved, or loaded, and the slides as they were then:
-    // what merges start from.
-    let saved = use_signal(|| (presentation.version, presentation.doc.clone()));
-    let status = use_signal(|| Status::Saved);
+pub(super) fn SlidesEditor(board: Uuid, presentation: Uuid, can_edit: bool, status_out: Signal<String>) -> Element {
+    let id = presentation;
+    let docs = use_device_docs();
+    let doc = use_signal(|| {
+        let file = docs.peek_value(board, id).and_then(|value| serde_json::from_value::<PresentationFile>(value).ok());
+        file.map(|file| file.doc).unwrap_or_default()
+    });
+    let selected = use_signal(|| doc.peek().slides.first().map(|slide| slide.id));
     let ed = Ed { doc, selected, can_edit };
-
-    // What the server has, kept for coming back: the version and the
-    // slides together, as merges need them.
-    let cache = use_cache();
-    use_effect(move || {
-        let (version, saved) = saved();
-        cache.update::<Presentation>(&CacheKey::Presentation(id), |kept| {
-            kept.version = version;
-            kept.doc = saved;
-        });
-    });
-
-    // Someone saved (`Topic::SpaceDoc`): look for their changes on the
-    // next tick.
-    let mut check = use_signal(move || stale);
-    let saves = use_topic(Topic::SpaceDoc(id));
-    use_future(move || async move {
-        loop {
-            saves.changed(POLL_MS).await;
-            check.set(true);
-        }
-    });
-
-    use_future(move || async move {
-        loop {
-            sleep(TICK_MS).await;
-            let (version, base) = saved.peek().clone();
-            let mine = doc.peek().clone();
-            if can_edit && mine != base {
-                if let Err(err) = mine.validate() {
-                    set_status(status, Status::Failed(err));
-                    continue;
-                }
-                set_status(status, Status::Saving);
-                match api::slides::save_presentation(board, id, version, mine.clone()).await {
-                    Ok(Saved::Saved { version }) => {
-                        let mut saved = saved;
-                        saved.set((version, mine));
-                        set_status(status, Status::Saved);
-                    }
-                    Ok(Saved::Merged { version, doc: merged }) => take_in(doc, saved, status, version, merged),
-                    Err(err) => {
-                        set_status(status, Status::Failed(error_text(&err)));
-                        // Not straight away again.
-                        sleep(TICK_MS * 4).await;
-                    }
-                }
-                continue;
-            }
-            if !*check.peek() {
-                continue;
-            }
-            check.set(false);
-            let Ok(latest) = api::slides::presentation_version(board, id).await else {
-                continue;
-            };
-            if latest != saved.peek().0
-                && let Ok(fresh) = api::slides::get_presentation(board, id).await
-            {
-                take_in(doc, saved, status, fresh.version, fresh.doc);
-            }
-        }
-    });
-
-    // Save what's left when leaving.
-    use_drop(move || {
-        let (version, base) = saved.peek().clone();
-        let mine = doc.peek().clone();
-        if can_edit && mine != base && mine.validate().is_ok() {
-            spawn_forever(async move {
-                if let Ok(Saved::Saved { version }) =
-                    api::slides::save_presentation(board, id, version, mine.clone()).await
-                {
-                    cache.update::<Presentation>(&CacheKey::Presentation(id), |kept| {
-                        kept.version = version;
-                        kept.doc = mine;
-                    });
-                }
-            });
-        }
-    });
+    let error = use_synced(
+        board,
+        id,
+        doc,
+        can_edit,
+        |file: &PresentationFile| file.doc.clone(),
+        |file, slides| file.doc = slides,
+        || false,
+        move |base, theirs| take_in(doc, base, theirs),
+    );
 
     // The header shows how saving's going.
     use_effect(move || {
-        let text = match &*status.read() {
-            Status::Saved => if can_edit { "Saved" } else { "" }.to_owned(),
-            Status::Saving => "Saving…".to_owned(),
-            Status::Merged => "Updated with others' changes".to_owned(),
-            Status::Failed(err) => format!("Couldn't save: {err}"),
-        };
+        let text = docs.status(board, id).line(error.read().as_deref(), can_edit);
         if *status_out.peek() != text {
             status_out.set(text);
         }
@@ -312,29 +208,13 @@ pub(super) fn SlidesEditor(
     }
 }
 
-fn set_status(mut status: Signal<Status>, next: Status) {
-    if *status.peek() != next {
-        status.set(next);
-    }
-}
-
-/// Takes in a newer version (someone else's, or a save merged with
-/// theirs), keeping what's not yet saved here on top.
-fn take_in(
-    mut doc: Signal<SlideDoc>,
-    mut saved: Signal<(String, SlideDoc)>,
-    status: Signal<Status>,
-    version: String,
-    theirs: SlideDoc,
-) {
-    let (_, base) = saved.peek().clone();
-    let mine = doc.peek().clone();
-    let merged = SlideDoc::merge(&base, &mine, &theirs);
-    saved.set((version, theirs));
+/// Takes in others' changes (`theirs`, made since `base`), keeping what's
+/// not yet written here on top.
+fn take_in(mut doc: Signal<SlideDoc>, base: &SlideDoc, theirs: &SlideDoc) {
+    let merged = SlideDoc::merge(base, &doc.peek(), theirs);
     if *doc.peek() != merged {
         doc.set(merged);
     }
-    set_status(status, if mine == base { Status::Saved } else { Status::Merged });
 }
 
 /// Opens `path` (the presenter view) in a window of its own, named after

@@ -8,7 +8,7 @@ use backend::{
     db::{
         self, boards,
         latex::{Contents, Stored},
-        space_docs::{self, FOLD_AFTER, Saved},
+        space_docs::{self, FOLD_AFTER},
     },
 };
 use models::{
@@ -17,6 +17,7 @@ use models::{
     item::{ItemKind, ItemRef, Preview},
     space::SpaceKind,
     space_doc,
+    sync::Pushed,
 };
 use sqlx::{PgPool, types::Uuid};
 
@@ -59,13 +60,13 @@ async fn documents_and_their_files(pool: PgPool) {
     );
 
     // A new one starts from a small article, titled.
-    let doc = actions::latex::create(&collaborator, board, space, " R&D notes ").await.unwrap();
+    let doc = crate::latex_doc(&collaborator, board, space, " R&D notes ").await.unwrap();
     assert_eq!((doc.title.as_str(), doc.main_file.as_str()), ("R&D notes", "main.tex"));
     assert!(text(&pool, board, doc.id, "main.tex").await.contains(r"\title{R\&D notes}"));
-    forbidden(actions::latex::create(&viewer, board, space, "Mine").await);
+    forbidden(crate::latex_doc(&viewer, board, space, "Mine").await);
     // Not in another kind of space.
     let pages = space_of(&pool, board, SpaceKind::Pages).await;
-    refused(actions::latex::create(&owner, board, pages, "Nope").await);
+    refused(crate::latex_doc(&owner, board, pages, "Nope").await);
 
     // Files: text, and bytes for anything else.
     let at = actions::latex::write_file(&collaborator, board, doc.id, "./chapters\\intro.tex", b"Hello".to_vec())
@@ -83,10 +84,7 @@ async fn documents_and_their_files(pool: PgPool) {
     };
     assert!(key.starts_with(&format!("boards/{board}/latex/{}/files/", doc.id)), "{key}");
     assert_eq!(size, plot.len() as i64);
-    assert_eq!(
-        actions::latex::read_file(&owner, board, doc.id, "figures/plot.png").await.unwrap(),
-        Contents::Bytes(plot)
-    );
+    assert_eq!(crate::latex_file(&owner, board, doc.id, "figures/plot.png").await.unwrap(), Contents::Bytes(plot));
     forbidden(actions::latex::write_file(&viewer, board, doc.id, "x.tex", b"x".to_vec()).await);
     refused(actions::latex::write_file(&owner, board, doc.id, "../escape.tex", b"x".to_vec()).await);
     refused(actions::latex::write_file(&owner, board, doc.id, "chapters", b"x".to_vec()).await);
@@ -102,8 +100,11 @@ async fn documents_and_their_files(pool: PgPool) {
     refused(actions::latex::rename_file(&collaborator, board, doc.id, "chapters/one.tex", "main.tex").await);
     refused(actions::latex::rename_file(&collaborator, board, doc.id, "nothing.tex", "x.tex").await);
     refused(actions::latex::delete_file(&collaborator, board, doc.id, "main.tex").await);
-    refused(actions::latex::set_main(&collaborator, board, doc.id, "figures/plot.png").await);
-    actions::latex::set_main(&collaborator, board, doc.id, "chapters/one.tex").await.unwrap();
+    // The main file is the document's, set on the device (or written
+    // whole, as here).
+    let mut read = actions::space_docs::read(&collaborator, board, doc.id).await.unwrap();
+    read.value["main"] = "chapters/one.tex".into();
+    actions::space_docs::write(&collaborator, board, doc.id, Some(&read.version), read.value).await.unwrap();
     actions::latex::rename_file(&collaborator, board, doc.id, "chapters/one.tex", "thesis.tex").await.unwrap();
     assert_eq!(
         actions::latex::get(&owner, board, doc.id).await.unwrap().main_file,
@@ -148,7 +149,7 @@ async fn a_path_is_a_text_file_or_an_upload(pool: PgPool) {
     let board = board_with(&pool, maya.id, &[]).await;
     let space = space_of(&pool, board, SpaceKind::Latex).await;
     let owner = Actor::app(&state, &signed_in(maya.clone()));
-    let doc = actions::latex::create(&owner, board, space, "Paper").await.unwrap();
+    let doc = crate::latex_doc(&owner, board, space, "Paper").await.unwrap();
 
     // Text that isn't UTF-8 is uploaded, and text over it takes its place.
     actions::latex::write_file(&owner, board, doc.id, "refs.bib", vec![0xff, 0xfe]).await.unwrap();
@@ -178,7 +179,7 @@ async fn a_path_is_a_text_file_or_an_upload(pool: PgPool) {
     actions::latex::write_file(&owner, board, doc.id, "intro.tex", b"Hi".to_vec()).await.unwrap();
     refused(actions::latex::rename_file(&owner, board, doc.id, "intro.tex", "intro.png").await);
     // Renaming the document is a new title, its files left be.
-    actions::latex::rename(&owner, board, doc.id, " Thesis ").await.unwrap();
+    crate::retitle(&owner, board, doc.id, "Thesis").await.unwrap();
     let found = actions::latex::get(&owner, board, doc.id).await.unwrap();
     assert_eq!((found.title.as_str(), found.files.len()), ("Thesis", 3));
 }
@@ -190,7 +191,7 @@ async fn documents_are_items_with_an_excerpt(pool: PgPool) {
     let board = board_with(&pool, maya.id, &[]).await;
     let space = space_of(&pool, board, SpaceKind::Latex).await;
     let owner = Actor::app(&state, &signed_in(maya.clone()));
-    let doc = actions::latex::create(&owner, board, space, "Paper").await.unwrap();
+    let doc = crate::latex_doc(&owner, board, space, "Paper").await.unwrap();
     actions::latex::write_file(&owner, board, doc.id, "fig.png", vec![1, 2, 3]).await.unwrap();
     let source =
         "\\documentclass{article}\\begin{document}\\begin{abstract}We sort \\emph{fast}.\\end{abstract}\\end{document}";
@@ -233,7 +234,7 @@ async fn text_files_are_edited_together(pool: PgPool) {
     let board = board_with(&pool, maya.id, &[]).await;
     let space = space_of(&pool, board, SpaceKind::Latex).await;
     let owner = Actor::app(&state, &signed_in(maya.clone()));
-    let doc = actions::latex::create(&owner, board, space, "Paper").await.unwrap();
+    let doc = crate::latex_doc(&owner, board, space, "Paper").await.unwrap();
     actions::latex::write_file(&owner, board, doc.id, "intro.tex", b"One\nTwo\n".to_vec()).await.unwrap();
     actions::latex::write_file(&owner, board, doc.id, "fig.png", vec![1, 2, 3]).await.unwrap();
     let files = db::latex::files(&pool, board, doc.id).await.unwrap();
@@ -241,9 +242,9 @@ async fn text_files_are_edited_together(pool: PgPool) {
     let picture = files.iter().find(|it| it.path == "fig.png").unwrap().id;
     let push = |edit: Vec<u8>| {
         let pool = pool.clone();
-        async move { space_docs::push(&pool, board, doc.id, &edit, maya.id).await.unwrap() }
+        async move { crate::push_edit(&pool, board, doc.id, &edit, maya.id).await.unwrap() }
     };
-    let kept = |saved: Saved| assert!(matches!(saved, Saved::Kept { .. }), "{saved:?}");
+    let kept = |saved: Pushed| assert!(matches!(saved, Pushed::Kept { .. }), "{saved:?}");
 
     // Not a text file: nothing to edit.
     let whole = space_doc::whole(&space_docs::state(&pool, board, doc.id, None).await.unwrap().unwrap()).unwrap();
@@ -277,7 +278,7 @@ async fn text_files_are_edited_together(pool: PgPool) {
     assert_eq!(text(&pool, board, doc.id, "chapters/intro.tex").await, "Zero\nOne, by A\nFour\n");
 
     // Refused: not an edit.
-    assert!(matches!(push(b"junk".to_vec()).await, Saved::Refused(_)));
+    assert!(matches!(push(b"junk".to_vec()).await, Pushed::Refused(_)));
 
     // Folding keeps it all.
     let (mut c, behind) = editor(&pool, board, doc.id, file).await;
@@ -295,7 +296,7 @@ async fn text_files_are_edited_together(pool: PgPool) {
 
     // In the trash: gone.
     actions::latex::trash(&owner, board, doc.id).await.unwrap();
-    assert!(matches!(push(c.edit_to("gone").unwrap()).await, Saved::Gone));
+    assert!(matches!(push(c.edit_to("gone").unwrap()).await, Pushed::Gone));
 }
 
 #[sqlx::test]

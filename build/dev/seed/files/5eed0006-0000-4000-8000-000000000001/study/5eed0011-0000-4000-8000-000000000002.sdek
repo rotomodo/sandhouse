@@ -1,0 +1,36 @@
+{
+  "title": "Puzzle design terms",
+  "description": "Words for talking about the levels, so playtest notes mean the same thing to everyone.",
+  "cards": [
+    {
+      "id": "g7gt3nhb",
+      "front": "Affordance",
+      "back": "What an object looks like it lets you do."
+    },
+    {
+      "id": "mbvihkw2",
+      "front": "Red herring",
+      "back": "Something that looks like part of the solution but isn't."
+    },
+    {
+      "id": "ggxjb5lb",
+      "front": "Aha moment",
+      "back": "When the player suddenly sees the trick; what each level is built around."
+    },
+    {
+      "id": "2yo6z2uy",
+      "front": "Information asymmetry",
+      "back": "Each player knows something the other doesn't: the heart of our game."
+    },
+    {
+      "id": "4vak32wj",
+      "front": "Soft lock",
+      "back": "A state the player can't win from, but the game doesn't say so."
+    },
+    {
+      "id": "bkcpmxmj",
+      "front": "Difficulty curve",
+      "back": "How hard levels get, level by level; ours should climb, then dip after each new idea."
+    }
+  ]
+}

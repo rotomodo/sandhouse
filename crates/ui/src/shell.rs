@@ -33,24 +33,24 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use models::{
-    board::{LastPlace, MyBoards},
-    conversation::InboxCounts,
-    user::User,
-};
 use crate::{
     Route,
+    cache::{Cache, Key, provide_cache, use_cache, use_cached},
     components::{
         Loading, Redirect, VerifyEmailDialog,
         icon::{self, Icon},
     },
-    cache::{Cache, Key, provide_cache, use_cache, use_cached},
     gateway::provide_gateway,
     history::{RouteTrail, Trail},
     pages::provide_feed_memory,
     panels::{PanelHost, provide_panels},
     swipes::use_swipes,
     voice::use_voice_provider,
+};
+use models::{
+    board::{LastPlace, MyBoards},
+    conversation::InboxCounts,
+    user::User,
 };
 
 /// The boards the signed-in user is on; `None` when signed out.
@@ -97,7 +97,8 @@ impl MyBoardsState {
             return;
         };
         let mut boards = self.boards;
-        let same = boards.peek().as_ref().is_some_and(|mine| mine.last_visited == Some(id) && mine.place(id) == Some(&path));
+        let same =
+            boards.peek().as_ref().is_some_and(|mine| mine.last_visited == Some(id) && mine.place(id) == Some(&path));
         if same {
             return;
         }
@@ -192,6 +193,7 @@ pub fn Shell() -> Element {
     // What's been loaded, so boards and spaces seen before show at once;
     // first, as this loads through it too.
     provide_cache();
+    crate::device_docs::provide();
     // Resolved during server rendering, so the top bar arrives filled in.
     // Signed in, kept (on disk too, in the apps), so the app
     // opens on it and the fresh copy follows.
@@ -277,6 +279,9 @@ pub fn Shell() -> Element {
         if let Some(id) = notified {
             Notifications { key: "{id}", me: id }
         }
+        if let Some(id) = notified {
+            KeptBoards { key: "{id}" }
+        }
         // The desktop app's tabs, for whoever's signed in.
         if let Some(id) = me.read().as_ref().map(|me| me.id) {
             TabStrip { key: "{id}", me: id }
@@ -297,6 +302,28 @@ fn TabStrip(me: Uuid) -> Element {
 
 #[cfg(feature = "native")]
 use crate::native::notify::Notifications;
+
+/// The apps keep every board you're on in step on this device
+/// (`device_docs::BoardSyncs`), so it's all there before you go offline;
+/// the website only the board that's open (its frame).
+#[cfg(feature = "native")]
+#[component]
+fn KeptBoards() -> Element {
+    let boards: Vec<Uuid> = use_my_boards()
+        .boards
+        .read()
+        .as_ref()
+        .map(|mine| mine.boards.iter().map(|board| board.id).collect())
+        .unwrap_or_default();
+    let open = use_route::<Route>().board_id();
+    rsx! { crate::device_docs::BoardSyncs { boards, open } }
+}
+
+#[cfg(not(feature = "native"))]
+#[component]
+fn KeptBoards() -> Element {
+    rsx! {}
+}
 
 /// Notifications outside the window are the apps' (`native::notify`).
 #[cfg(not(feature = "native"))]

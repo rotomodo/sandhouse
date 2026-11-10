@@ -1,0 +1,46 @@
+{
+  "title": "Ocean chemistry",
+  "description": "Carbonate chemistry, pH and why acidification matters to anything with a shell.",
+  "cards": [
+    {
+      "id": "w5ordun4",
+      "front": "What's the pH of today's surface ocean?",
+      "back": "About **8.1**, down from about 8.2 before the industrial revolution: roughly **30% more acidic**."
+    },
+    {
+      "id": "iltcb322",
+      "front": "What happens when $\\mathrm{CO_2}$ dissolves in seawater?",
+      "back": "It forms carbonic acid, which gives up hydrogen ions:\n\n$$\\mathrm{CO_2 + H_2O \\rightleftharpoons H_2CO_3 \\rightleftharpoons H^+ + HCO_3^-}$$"
+    },
+    {
+      "id": "rsz65drt",
+      "front": "Why does acidification hurt corals and shellfish?",
+      "back": "The extra $\\mathrm{H^+}$ binds carbonate ions, leaving less $\\mathrm{CO_3^{2-}}$ for building $\\mathrm{CaCO_3}$ shells and skeletons."
+    },
+    {
+      "id": "44nlkjtf",
+      "front": "pH",
+      "back": "$\\mathrm{pH} = -\\log_{10}[\\mathrm{H^+}]$. Each step down is **ten times** more acidic."
+    },
+    {
+      "id": "oxpmb6ds",
+      "front": "Calcite vs aragonite",
+      "back": "Two forms of $\\mathrm{CaCO_3}$. Corals use **aragonite**, which dissolves more easily."
+    },
+    {
+      "id": "a3np4iik",
+      "front": "Upwelling",
+      "back": "Deep, cold, nutrient-rich water rising to the surface. Feeds the most productive fisheries."
+    },
+    {
+      "id": "4dq3g76w",
+      "front": "Salinity",
+      "back": "Salt per kilogram of seawater, about **35 g/kg** on average."
+    },
+    {
+      "id": "d2zytodd",
+      "front": "Thermocline",
+      "back": "The layer where temperature drops fast with depth, separating warm surface water from the cold deep."
+    }
+  ]
+}

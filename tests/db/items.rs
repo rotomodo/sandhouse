@@ -2,7 +2,7 @@
 //! things to link to, and `item_links` kept by its triggers.
 
 use backend::{
-    actions::{self, Actor},
+    actions::Actor,
     db::{boards, items, pages, space_docs, spaces, study, work_items},
 };
 use models::{
@@ -161,13 +161,13 @@ async fn item_links_follow_the_text_and_go_with_what_they_link(pool: PgPool) {
 
     let mut body = format!("See {} and ![the map]({}) and {} again.", a.markdown(), b.href(), a.markdown());
     body.push_str("\n\n[bad](item:page/not-an-id) [web](https://example.com)");
-    assert!(pages::save(&pool, board, plan, fred.id, "Plan", &body).await.unwrap());
+    assert!(crate::save_page(&pool, board, plan, fred.id, "Plan", &body).await.unwrap());
     let mut links = items::links_from(&pool, plan).await.unwrap();
     links.sort_by_key(|(item, _)| item.id == b.id);
     assert_eq!(links, [(a, false), (b, true)]);
 
     // Rewritten: only what it says now.
-    assert!(pages::save(&pool, board, plan, fred.id, "Plan", &b.markdown()).await.unwrap());
+    assert!(crate::save_page(&pool, board, plan, fred.id, "Plan", &b.markdown()).await.unwrap());
     assert_eq!(items::links_from(&pool, plan).await.unwrap(), [(b, false)]);
 
     // Deleted for good, a target takes its links along.
@@ -193,14 +193,14 @@ async fn embeds_come_with_what_they_show(pool: PgPool) {
     let freds = new_space(&pool, board, SpaceKind::Pages, fred.id, true).await;
     let plan = new_page(&pool, board, team, fred.id, "Plan").await;
     let intro = new_page(&pool, board, team, fred.id, "Intro").await;
-    assert!(pages::save(&pool, board, intro, fred.id, "Intro", "# Hello\n\nThe **first** words.").await.unwrap());
+    assert!(crate::save_page(&pool, board, intro, fred.id, "Intro", "# Hello\n\nThe **first** words.").await.unwrap());
     let map =
         new_diagram(&pool, board, new_space(&pool, board, SpaceKind::Diagram, fred.id, false).await, fred.id, "Map")
             .await;
     let study_space = new_space(&pool, board, SpaceKind::Study, fred.id, false).await;
     let state = actions_state(&pool);
     let app = Actor::app(&state, &signed_in(fred.clone()));
-    let deck = actions::study::create_deck(
+    let deck = crate::study::app::create_deck(
         &app,
         board,
         study_space,
@@ -320,7 +320,7 @@ async fn changing_who_sees_a_space_says_what_it_hides(pool: PgPool) {
     assert!(spaces::set_public(&pool, other, zine_wiki, true).await.unwrap());
     for (board, space, title) in [(board, wiki, "Guide"), (board, team, "Plan"), (other, zine_wiki, "Zine guide")] {
         let id = new_page(&pool, board, space, fred.id, title).await;
-        assert!(pages::save(&pool, board, id, fred.id, title, &map.embed_markdown()).await.unwrap());
+        assert!(crate::save_page(&pool, board, id, fred.id, title, &map.embed_markdown()).await.unwrap());
     }
 
     // Unpublished: the public pages lose it, here and elsewhere; the team's
@@ -401,13 +401,13 @@ async fn cards_and_slides_link_as_their_deck_and_presentation(pool: PgPool) {
         &[card(&a.markdown(), "back"), card("front", &b.embed_markdown())],
     )
     .await;
-    let cards = study::deck(&pool, board, deck, fred.id).await.unwrap().unwrap().cards;
+    let cards = crate::study::deck_file(&pool, board, deck).await.cards;
     let mut links = items::links_from(&pool, deck).await.unwrap();
     links.sort_by_key(|(item, _)| item.id == b.id);
     assert_eq!(links, [(a, false), (b, true)]);
     // A card changed or gone: the deck's links follow.
-    actions::study::update_card(&app, board, deck, &cards[0].id, CardInput::text("plain", "back")).await.unwrap();
-    actions::study::delete_card(&app, board, deck, &cards[1].id).await.unwrap();
+    crate::study::app::update_card(&app, board, deck, &cards[0].id, CardInput::text("plain", "back")).await.unwrap();
+    crate::study::app::delete_card(&app, board, deck, &cards[1].id).await.unwrap();
     assert!(items::links_from(&pool, deck).await.unwrap().is_empty());
 
     let talks = new_space(&pool, board, SpaceKind::Slides, fred.id, false).await;

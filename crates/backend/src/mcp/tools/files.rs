@@ -29,6 +29,7 @@ use crate::{
     },
 };
 use models::{
+    folder::FOLDER,
     latex::{LATEX, MAX_UPLOAD, clean_path},
     page::{DiffKind, PAGE, line_diff},
     space_doc::{self, Kind, file_name},
@@ -49,7 +50,10 @@ fn guides() -> String {
 fn kinds_help() -> String {
     space_doc::kinds()
         .iter()
-        .map(|kind| format!("`.{}` ({})", kind.extension(), kind.name()))
+        .map(|kind| match is_folder(*kind) {
+            true => "folder".to_owned(),
+            false => format!("`.{}` ({})", kind.extension(), kind.name()),
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -68,7 +72,7 @@ pub(super) const TOOLS: &[Tool] = &[
         run: handler!(list_files),
         title: "List files",
         description: "The files in a board's spaces (or one space), as paths `<space>/<title>.<extension>`, with their ids. \
-What's in another file is in its folder, with its parent_id: a page under a page at `<space>/<page>/<title>.smd`, a deck's quizzes at `<space>/<deck>/<quiz>.squiz`. \
+Folders end in `/`; what's in one is under its path, with its parent_id, as is what's in another file: a page under a page at `<space>/<page>/<title>.smd`, a deck's quizzes at `<space>/<deck>/<quiz>.squiz`. \
 Pages are `.smd` (Markdown); decks `.sdek`, quizzes `.squiz`, diagrams `.sdiag`, presentations `.sslides` and LaTeX documents `.stex` (JSON).",
         writes: false,
         destructive: false,
@@ -135,7 +139,7 @@ With `path`, in that text file of a LaTeX document (.stex), as it is (no JSON es
         run: handler!(create_file),
         title: "Make a file",
         description: "Adds a file to a space. `kind` is the file's extension; `content` its text, as `read_file` gives one. \
-A quiz goes in a deck: give its `parent_id`. A page may go under another page in the same space (`parent_id`). \
+For a folder, `kind` is \"folder\" and `content` its name. Anything but a quiz may go in a folder in the same space (`parent_id`); a quiz goes in a deck: give its `parent_id`. A page may also go under another page. \
 With `template_id` (any page, usually one marked `template: true`), a page is made from that page: a copy of it and the pages under it, {{date}}, {{time}} (UTC) and {{me}} in them filled in; `content`, if given, then replaces its text. \
 In Markdown (pages, cards, slides), link to anything on the board with [](item:<kind>/<id>), kind one of page, work-item, diagram, slides or deck: it shows that thing's title as it is now (words in the brackets show instead). \
 To show it in place (a diagram's drawing, a presentation's first slide), embed it: ![](item:<kind>/<id>) on a line of its own.",
@@ -147,7 +151,7 @@ To show it in place (a diagram's drawing, a presentation's first slide), embed i
                     "board_id": board_id(),
                     "space_id": space_id("The space."),
                     "kind": { "type": "string", "description": kinds_help() },
-                    "parent_id": uuid("For a quiz: its deck. For a page: a page in the same space to put it under."),
+                    "parent_id": uuid("A folder in the same space to put it in. For a quiz: its deck. For a page: a page or folder."),
                     "template_id": uuid("For a page: a page to make it from, on the same board."),
                     "content": { "type": "string", "description": guides() },
                 }),
@@ -168,8 +172,8 @@ To show it in place (a diagram's drawing, a presentation's first slide), embed i
         name: "move_file",
         run: handler!(move_file),
         title: "Move a file",
-        description: "Moves a file within its space, with what's in it: under `parent_id` (a page under another page; left out, the top level), just before the file `before_id` there, or last if that's left out. \
-To reorder a page among its siblings, give its current parent_id (from list_files). A page can't go under itself or a page under it, nor into another space; a quiz stays in its deck. \
+        description: "Moves a file or folder within its space, with what's in it: into the folder `parent_id` (or a page under another page; left out, the top level), just before `before_id` there, or last if that's left out. \
+To reorder among siblings, give its current parent_id (from list_files). Nothing goes under itself or something in it, nor into another space; a quiz stays in its deck. \
 With `path` and `to`, renames (moves) one file of a LaTeX document (.stex) instead, uploads too; if it's the main file, the new path is.",
         writes: true,
         destructive: false,
@@ -178,7 +182,7 @@ With `path` and `to`, renames (moves) one file of a LaTeX document (.stex) inste
                 json!({
                     "board_id": board_id(),
                     "file_id": file_id(),
-                    "parent_id": uuid("The page to put it under, in the same space; leave out for the top level."),
+                    "parent_id": uuid("The folder (or, for a page, page) to put it in, in the same space; leave out for the top level."),
                     "before_id": uuid("A file with that parent to put it just before; leave out to put it last."),
                     "path": path(),
                     "to": { "type": "string", "maxLength": 300, "description": "With path: its new path." },
@@ -191,7 +195,7 @@ With `path` and `to`, renames (moves) one file of a LaTeX document (.stex) inste
         name: "trash_file",
         run: handler!(trash_file),
         title: "Move a file to the trash",
-        description: "Moves a file, with what's in it (a deck's quizzes, the pages under a page), to the board's trash, where members can restore it. \
+        description: "Moves a file or folder, with what's in it (a folder's files, a deck's quizzes, the pages under a page), to the board's trash, where members can restore it. \
 With `path`, deletes just that one file of a LaTeX document (.stex) instead: an uploaded file for good; a text file stays in the document's history. Not the main file.",
         writes: true,
         destructive: true,
@@ -203,7 +207,7 @@ With `path`, deletes just that one file of a LaTeX document (.stex) instead: an 
         name: "restore_file",
         run: handler!(restore_file),
         title: "Restore a file from the trash",
-        description: "Takes a file out of the board's trash (see list_trash), with what went in with it. A page whose parent is still in the trash comes back at the top level.",
+        description: "Takes a file or folder out of the board's trash (see list_trash), with what went in with it. One whose folder (or parent page) is still in the trash comes back at the top level.",
         writes: true,
         destructive: false,
         schema: || object(json!({ "board_id": board_id(), "file_id": file_id() }), &["board_id", "file_id"]),
@@ -264,8 +268,19 @@ fn list_in(
     let Some(files) = under.get(&(space, parent)) else { return };
     let mut taken = HashSet::new();
     for file in files {
-        let name = file_name(&file.title, file.kind.extension(), &mut taken);
-        let path = format!("{folder}/{name}");
+        // A folder's name has no extension, and its path ends in `/`.
+        let (path, inside) = match is_folder(file.kind) {
+            true => {
+                let name = file_name(&file.title, "", &mut taken);
+                (format!("{folder}/{name}/"), format!("{folder}/{name}"))
+            }
+            false => {
+                let name = file_name(&file.title, file.kind.extension(), &mut taken);
+                let path = format!("{folder}/{name}");
+                let inside = path[..path.len() - file.kind.extension().len() - 1].to_owned();
+                (path, inside)
+            }
+        };
         out.push(json!({
             "id": file.id,
             "path": path,
@@ -273,8 +288,7 @@ fn list_in(
             "parent_id": parent,
             "updated_at": file.updated_at,
         }));
-        let inside = &path[..path.len() - file.kind.extension().len() - 1];
-        list_in(under, space, Some(file.id), inside, out);
+        list_in(under, space, Some(file.id), &inside, out);
     }
 }
 
@@ -321,6 +335,10 @@ struct ReadFile {
 
 fn is_latex(kind: &dyn Kind) -> bool {
     kind.name() == LATEX.name()
+}
+
+fn is_folder(kind: &dyn Kind) -> bool {
+    kind.name() == FOLDER.name()
 }
 
 /// Refused unless the file is a LaTeX document, for `path`.
@@ -632,4 +650,55 @@ async fn restore_file_version(ctx: &Ctx<'_>, args: VersionArgs) -> ToolResult {
     let version =
         actions::space_docs::restore_version(&ctx.actor, args.board_id, args.file_id, args.version_id).await?;
     Ok(json!({ "id": args.file_id, "restored": args.version_id, "version": version }))
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+    use models::study::{DECK, QUIZ};
+
+    use super::*;
+
+    fn listed(id: u128, parent: Option<u128>, kind: &'static dyn Kind, title: &str) -> Listed {
+        Listed {
+            id: Uuid::from_u128(id),
+            space: Uuid::nil(),
+            parent: parent.map(Uuid::from_u128),
+            kind,
+            title: title.into(),
+            updated_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn folders_list_as_directories() {
+        let files = [
+            listed(1, None, &FOLDER, "Plans"),
+            listed(2, Some(1), &FOLDER, "Old"),
+            listed(3, Some(2), &PAGE, "Spec"),
+            listed(4, Some(3), &PAGE, "Detail"),
+            listed(5, Some(1), &DECK, "Words"),
+            listed(6, Some(5), &QUIZ, "Quick"),
+            listed(7, None, &FOLDER, "Plans"),
+        ];
+        let mut under: HashMap<(Uuid, Option<Uuid>), Vec<&Listed>> = HashMap::new();
+        for file in &files {
+            under.entry((file.space, file.parent)).or_default().push(file);
+        }
+        let mut out = Vec::new();
+        list_in(&under, Uuid::nil(), None, "Notes", &mut out);
+        let paths: Vec<&str> = out.iter().map(|file| file["path"].as_str().unwrap()).collect();
+        assert_eq!(
+            paths,
+            [
+                "Notes/Plans/",
+                "Notes/Plans/Old/",
+                "Notes/Plans/Old/Spec.smd",
+                "Notes/Plans/Old/Spec/Detail.smd",
+                "Notes/Plans/Words.sdek",
+                "Notes/Plans/Words/Quick.squiz",
+                "Notes/Plans (2)/",
+            ]
+        );
+    }
 }

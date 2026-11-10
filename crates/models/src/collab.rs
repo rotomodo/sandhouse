@@ -1,16 +1,16 @@
 //! Editing text together: a page's body, a LaTeX file, a work item's
-//! description (which one: `DocOf`), each as a shared document (`PageDoc`),
-//! on Loro, as space documents are (`space_doc`). Everyone's changes are
-//! small edits ("insert `x` at this spot", "remove these characters") that
-//! merge in any order to the same text, so nobody's typing is ever saved
-//! over anyone else's.
+//! description (which one: `DocOf`), each a text in a space document
+//! (`space_doc`, Loro; where: `TextAt`). Everyone's changes are small edits
+//! ("insert `x` at this spot", "remove these characters") that merge in any
+//! order to the same text, so nobody's typing is ever saved over anyone
+//! else's.
 //!
-//! The same code runs in the browser, the apps and the server. Each text is
-//! a field (or a LaTeX file) of a space document (`TextAt`), which the
-//! server keeps with its edits in order (`backend::db::space_docs`).
-//! Editors send edits (`api::docs`); anything that writes a whole text
-//! instead (assistants, restoring a version) has the difference made into
-//! edits on the server, so it merges the same way.
+//! Editors turn what's typed into edits of the device's copy of the
+//! document (`edit_text`; `ui::device_docs`), which goes to the server with
+//! the board's other changes. Anything that writes a whole text instead
+//! (assistants, restoring a version) has the difference made into edits on
+//! the server, so it merges the same way. `PageDoc` is one text in a
+//! document of its own, for tests of how edits merge.
 //!
 //! See `docs/guides/co-editing.md`.
 
@@ -22,11 +22,6 @@ use uuid::Uuid;
 
 /// The shared text's name inside the document.
 const BODY: &str = "body";
-
-/// The largest edit (encoded) the server takes at once: a big paste, with
-/// room to spare. A whole page's state is bigger than this, but only ever
-/// goes the other way.
-pub const MAX_UPDATE: usize = 1024 * 1024;
 
 /// Something that isn't a document or an edit of one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,7 +49,7 @@ pub enum TextAt {
 }
 
 /// The text at `at` in a document, if it has one there.
-fn find_text(doc: &LoroDoc, at: TextAt) -> Option<LoroText> {
+pub fn find_text(doc: &LoroDoc, at: TextAt) -> Option<LoroText> {
     let text = |value: Option<ValueOrContainer>| match value {
         Some(ValueOrContainer::Container(Container::Text(text))) => Some(text),
         _ => None,
@@ -163,34 +158,43 @@ impl PageDoc {
         self.doc.export_pending_updates().ok().flatten().is_some()
     }
 
-    /// Changes the text to `new` with as few edits as it takes, and returns
-    /// them as one update; `None` if it's `new` already. Lines that are
-    /// the same on both sides are kept, and within the lines that differ
-    /// only the characters that do change. So when two people change the
-    /// same line, each one's typing survives the other's.
+    /// Changes the text to `new` with as few edits as it takes (`edit_text`),
+    /// and returns them as one update; `None` if it's `new` already.
     pub fn edit_to(&mut self, new: &str) -> Option<Vec<u8>> {
-        let old = self.text();
-        if old == new {
-            return None;
-        }
         let before = self.version();
-        // From the end back, so the offsets before each still hold.
-        for (old_range, new_range) in hunks(&old, new).into_iter().rev() {
-            let (was, now) = (&old[old_range.clone()], &new[new_range]);
-            let (start, end) = trim_common(was, now);
-            let at = old_range.start + start;
-            let removed = was.len() - end - start;
-            if removed > 0 {
-                self.body.delete_utf8(at, removed).expect("deleting what's there");
-            }
-            let added = &now[start..now.len() - end];
-            if !added.is_empty() {
-                self.body.insert_utf8(at, added).expect("inserting where there's text");
-            }
+        if !edit_text(&self.body, new) {
+            return None;
         }
         self.doc.commit();
         Some(self.since(&before))
     }
+}
+
+/// Changes `text` to `new` with as few edits as it takes, uncommitted;
+/// false if it's `new` already. Lines that are the same on both sides are
+/// kept, and within the lines that differ only the characters that do
+/// change. So when two people change the same line, each one's typing
+/// survives the other's.
+pub fn edit_text(text: &LoroText, new: &str) -> bool {
+    let old = text.to_string();
+    if old == new {
+        return false;
+    }
+    // From the end back, so the offsets before each still hold.
+    for (old_range, new_range) in hunks(&old, new).into_iter().rev() {
+        let (was, now) = (&old[old_range.clone()], &new[new_range]);
+        let (start, end) = trim_common(was, now);
+        let at = old_range.start + start;
+        let removed = was.len() - end - start;
+        if removed > 0 {
+            text.delete_utf8(at, removed).expect("deleting what's there");
+        }
+        let added = &now[start..now.len() - end];
+        if !added.is_empty() {
+            text.insert_utf8(at, added).expect("inserting where there's text");
+        }
+    }
+    true
 }
 
 impl Default for PageDoc {
@@ -280,11 +284,18 @@ pub enum DocOf {
     Page(Uuid),
     /// A text file of LaTeX document `doc`.
     LatexFile { doc: Uuid, file: Uuid },
-    /// A work item's description, by its number on the board.
-    WorkItem(i32),
+    /// A work item's description; its body document has the item's id.
+    WorkItem(Uuid),
 }
 
 impl DocOf {
+    /// The space document its text is in.
+    pub fn doc(self) -> Uuid {
+        match self {
+            DocOf::Page(doc) | DocOf::LatexFile { doc, .. } | DocOf::WorkItem(doc) => doc,
+        }
+    }
+
     /// Where its text is in its document.
     pub fn text_at(self) -> TextAt {
         match self {
@@ -340,39 +351,13 @@ impl DocKind {
     }
 }
 
-/// A document as the server has it: everything in it, and how far
-/// along its edits it is (`head`, the last edit's number).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DocState {
-    pub state: Bytes,
-    pub head: i64,
-}
-
-/// What's come in since an editor last asked.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Pulled {
-    /// The edits after the one it had, in order, up to `head`.
-    Edits { edits: Vec<Bytes>, head: i64 },
-    /// Those have been folded away (`backend::db::space_docs::fold`): the
-    /// whole document instead, which takes in the same.
-    Whole(DocState),
-}
-
-/// An edit the server has kept.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Pushed {
-    /// When what holds the text (the page, ...) was last changed, and so
-    /// by whom: for a page's byline.
-    pub updated_at: chrono::DateTime<chrono::Utc>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn each_kind_has_its_limit() {
-        let item = DocOf::WorkItem(1).kind();
+        let item = DocOf::WorkItem(Uuid::nil()).kind();
         assert!(item.fits(&"x".repeat(20_000)).is_ok());
         assert!(item.fits(&"x".repeat(20_001)).is_err());
         // Pages count characters; files, bytes.

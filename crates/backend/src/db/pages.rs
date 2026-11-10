@@ -59,6 +59,7 @@ macro_rules! summary {
             is_template: row.is_template,
             // Who sees a page is who sees its space.
             updated_at: row.updated_at,
+            folder: false,
         }
     }};
 }
@@ -73,25 +74,6 @@ pub fn body_in<'a>(title: &str, plain_text: &'a str) -> &'a str {
         Some(rest) => rest.strip_prefix("\n\n").unwrap_or(rest),
         None => plain_text,
     }
-}
-
-/// Every page on the board but those in the trash (or in a space that is)
-/// and those in a space `viewer` can't see, each page's children in their
-/// order; `space_id` and `parent_id` make the trees.
-pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<PageSummary>> {
-    let rows = sqlx::query!(
-        r#"SELECT d.id, d.space_id, d.parent_id, d.title, d.summary->>'emoji' AS emoji,
-                  COALESCE((d.summary->>'template')::boolean, false) AS "is_template!", d.updated_at
-           FROM space_docs d JOIN spaces s ON s.id = d.space_id
-           WHERE d.board_id = $1 AND d.kind = 'page' AND d.trashed_at IS NULL AND s.trashed_at IS NULL
-             AND space_visible(s.id, s.private_to, s.members_only, $2)
-           ORDER BY d.position, d.created_at, d.id"#,
-        board,
-        viewer,
-    )
-    .fetch_all(db)
-    .await?;
-    Ok(rows.into_iter().map(|row| summary!(row)).collect())
 }
 
 /// A page, in the trash or not (`trashed_at` says).
@@ -149,7 +131,8 @@ pub async fn in_space(db: &PgPool, space: Uuid) -> sqlx::Result<Vec<PageSummary>
 }
 
 /// Whether `space` is one of the board's that holds pages (`PAGE.spaces()`),
-/// out of the trash, and `parent`, if given, a page in it out of the trash.
+/// out of the trash, and `parent`, if given, a page or folder in it out of
+/// the trash.
 async fn takes_pages(
     tx: &mut Transaction<'_, Postgres>,
     board: Uuid,
@@ -161,7 +144,8 @@ async fn takes_pages(
                           WHERE id = $2 AND board_id = $1 AND kind IN ('pages', 'wiki', 'study') AND trashed_at IS NULL)
                   AND ($3::uuid IS NULL
                        OR EXISTS (SELECT 1 FROM space_docs
-                                  WHERE id = $3 AND space_id = $2 AND kind = 'page' AND trashed_at IS NULL))
+                                  WHERE id = $3 AND space_id = $2 AND kind IN ('page', 'folder')
+                                    AND trashed_at IS NULL))
                   AS "takes!""#,
         board,
         space,
@@ -174,8 +158,8 @@ async fn takes_pages(
 /// Adds a page to `space`, under `parent` if given and after the pages
 /// already there, holding `title` and `body` (already validated), and
 /// returns its id. `None` if the space isn't one of the board's that holds
-/// pages, or is in the trash, or the parent isn't a page in it (or is in
-/// the trash).
+/// pages, or is in the trash, or the parent isn't a page or folder in it
+/// (or is in the trash).
 pub async fn create(
     db: impl Acquire<'_, Database = Postgres>,
     board: Uuid,
@@ -195,79 +179,6 @@ pub async fn create(
     space_docs::create(&mut tx, Place { board, space, parent }, id, &PAGE, &page, by).await?;
     tx.commit().await?;
     Ok(Some(id))
-}
-
-/// What a save does to a page's body.
-#[derive(Clone, Copy, Debug)]
-pub enum Body<'a> {
-    Keep,
-    Replace(&'a str),
-    /// Added after what's there, a blank line between.
-    Append(&'a str),
-}
-
-/// Saves a new title (if given) and body, by `by`, as an edit made on the
-/// page as it is now, so what others are typing stays. `Refused` with why
-/// if what it comes to breaks a page's rules (too long); `Gone` if there's
-/// no such page, or it (or its space) is in the trash.
-pub async fn edit(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    by: Uuid,
-    title: Option<&str>,
-    body: Body<'_>,
-) -> sqlx::Result<Changed<()>> {
-    space_docs::change(db, board, id, &PAGE, by, |page| {
-        if let Some(title) = title {
-            page["title"] = Value::String(title.to_owned());
-        }
-        let now = page["body"].as_str().unwrap_or_default();
-        let body = match body {
-            Body::Keep => return Ok(()),
-            Body::Replace(body) => body.to_owned(),
-            Body::Append(more) if now.trim().is_empty() => more.to_owned(),
-            Body::Append(more) => format!("{}\n\n{more}", now.trim_end()),
-        };
-        page["body"] = Value::String(body);
-        Ok(())
-    })
-    .await
-}
-
-/// `edit`ing the title and body to `title` and `body` (already
-/// validated). False if there's no such page, or it (or its space) is in
-/// the trash.
-pub async fn save(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, title: &str, body: &str) -> sqlx::Result<bool> {
-    Ok(edit(db, board, id, by, Some(title), Body::Replace(body)).await? == Changed::Done(()))
-}
-
-/// Gives the page an icon (`emoji`, already cleaned), or takes it away
-/// (`None`), by `by`. `Gone` if there's no such page, or it (or its
-/// space) is in the trash.
-pub async fn set_emoji(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, emoji: Option<&str>) -> sqlx::Result<Changed<()>> {
-    space_docs::change(db, board, id, &PAGE, by, |page| {
-        match emoji {
-            Some(emoji) => page["emoji"] = Value::String(emoji.to_owned()),
-            None => {
-                if let Value::Object(page) = page {
-                    page.remove("emoji");
-                }
-            }
-        }
-        Ok(())
-    })
-    .await
-}
-
-/// Makes the page a template, or stops it being one, by `by`. `Gone` if
-/// there's no such page, or it (or its space) is in the trash.
-pub async fn set_template(db: &PgPool, board: Uuid, id: Uuid, by: Uuid, template: bool) -> sqlx::Result<Changed<()>> {
-    space_docs::change(db, board, id, &PAGE, by, |page| {
-        page["template"] = Value::Bool(template);
-        Ok(())
-    })
-    .await
 }
 
 /// A page and the pages under it, as copies are made from them.
@@ -358,7 +269,7 @@ pub async fn duplicate(db: &PgPool, board: Uuid, id: Uuid, by: Uuid) -> sqlx::Re
     // What comes after the original, for the copy to go before.
     let siblings = sqlx::query_scalar!(
         "SELECT id FROM space_docs
-         WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND kind = 'page' AND trashed_at IS NULL
+         WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND trashed_at IS NULL
          ORDER BY position, created_at, id",
         space,
         parent,
@@ -408,10 +319,10 @@ pub async fn create_from_template(
 }
 
 /// Moves a page, with the pages under it, under `parent` (or to the top of
-/// its space), just before page `before` there, or last if that's `None`
-/// (or isn't there). False if there's no such page, it (or its space) is in
-/// the trash, or `parent` can't take it: not a page in the same space, in
-/// the trash, or the page itself or one under it.
+/// its space), just before `before` there, or last if that's `None` (or
+/// isn't there). False if there's no such page, it (or its space) is in
+/// the trash, or `parent` can't take it: not a page or folder in the same
+/// space, in the trash, or the page itself or one under it.
 pub async fn place(
     db: &PgPool,
     board: Uuid,

@@ -16,13 +16,12 @@ use uuid::Uuid;
 
 use super::{
     super::{PaneHeader, use_board},
-    DeckCrumbs, DeckMissing, due_in, load_deck, plural,
+    DeckCrumbs, DeckMissing,
     card::CardSide,
+    due_in, plural, use_deck,
 };
-use models::study::{Deck, Session};
 use crate::{
     Route,
-    cache::use_reloaded,
     components::{
         EmptyState, ErrorLine,
         icon::{self, Icon},
@@ -30,25 +29,29 @@ use crate::{
     },
     error_text, keyed,
 };
+use models::study::{Deck, Session};
 
 #[component]
 pub fn DeckStudy(id: Uuid, deck: Uuid, mode: String) -> Element {
-    let Some(loaded) = use_reloaded(use_reactive!(|(id, deck)| load_deck(id, deck)))? else {
-        return rsx! { DeckMissing { error: None } };
-    };
+    let used = use_deck(id, deck);
     let all = mode == "all";
-    match &*loaded.read() {
+    // Once your progress is in (or can't be had), to know what's due.
+    let settled = used.settled();
+    match used.deck {
         // Keyed, so switching between due and all starts a new session.
-        Some(Ok(found)) if found.id == deck => keyed(rsx! {
-            Studying { key: "{found.id}-{all}", deck: found.clone(), all }
+        Some(Ok(found)) if settled => keyed(rsx! {
+            Studying { key: "{found.id}-{all}", deck: found, all }
         }),
         None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
-        Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
+        Some(Err(err)) => rsx! { DeckMissing { error: Some(err) } },
     }
 }
 
 #[component]
 fn Studying(deck: Deck, all: bool) -> Element {
+    // The deck as the session started: changes made meanwhile wait for
+    // the next.
+    let deck = use_hook(|| deck);
     let ctx = use_board();
     let board = ctx.id();
     let id = deck.id;

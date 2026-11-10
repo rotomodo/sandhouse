@@ -1,9 +1,10 @@
-//! The Preferences section: how the site looks for you.
+//! The Preferences section: how the site looks for you, and in the apps
+//! which boards are kept on this device (`DeviceSection`).
 
 use dioxus::prelude::*;
 
-use models::theme::{Appearance, ColorScheme, TextSize, Theme};
 use crate::{error_text, use_appearance};
+use models::theme::{Appearance, ColorScheme, TextSize, Theme};
 
 #[component]
 pub fn Preferences() -> Element {
@@ -13,7 +14,62 @@ pub fn Preferences() -> Element {
             p { "How SandHouse looks for you on every device." }
         }
         AppearanceSection {}
+        DeviceSection {}
     }
+}
+
+/// The apps keep every board you're on, on this device (`device_docs`):
+/// each with the room it takes, to take off it. It comes back, and syncs
+/// again, once it's opened.
+#[cfg(feature = "native")]
+#[component]
+fn DeviceSection() -> Element {
+    let docs = crate::device_docs::use_device_docs();
+    let my_boards = crate::shell::use_my_boards();
+    // Read again after each removal.
+    let mut kept = use_signal(crate::device_docs::kept);
+    let name = move |board: uuid::Uuid| {
+        my_boards
+            .boards
+            .read()
+            .as_ref()
+            .and_then(|mine| mine.boards.iter().find(|found| found.id == board).map(|found| found.name.clone()))
+            .unwrap_or_else(|| "A board you've left".to_owned())
+    };
+    rsx! {
+        section { class: "card", "aria-labelledby": "device-heading",
+            h2 { id: "device-heading", "On this device" }
+            p { class: "form-hint", "Your boards' pages and documents, kept here to open offline." }
+            if kept.read().is_empty() {
+                p { class: "form-hint", "Nothing yet." }
+            }
+            ul { class: "token-list",
+                for found in kept() {
+                    li { key: "{found.board}", class: "token-row",
+                        div { class: "token-info",
+                            p { class: "token-name", "{name(found.board)}" }
+                            p { class: "token-meta", "{models::files::size_label(found.bytes as i64)}" }
+                        }
+                        button {
+                            class: "button button-ghost button-small",
+                            r#type: "button",
+                            onclick: move |_| {
+                                docs.drop_board(found.board);
+                                kept.set(crate::device_docs::kept());
+                            },
+                            "Remove from this device"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(feature = "native"))]
+#[component]
+fn DeviceSection() -> Element {
+    rsx! {}
 }
 
 #[component]

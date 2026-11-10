@@ -1,0 +1,134 @@
+//! A board's space documents for an app that keeps them on the device
+//! (`models::sync`): what each is and where, the contents of those it's
+//! behind on, and its edits back, several documents (new ones too) in one
+//! transaction.
+
+use sqlx::{PgPool, Postgres, Transaction};
+use uuid::Uuid;
+
+use models::{
+    space_doc::{self, Kind},
+    sync::{DocMeta, Known, MAX_STATES, Pushed},
+};
+
+use super::space_docs::{self, Place};
+
+/// Every document in `spaces` (all on `board`), trashed ones too, so an
+/// app drops or greys them.
+pub async fn metas(db: &PgPool, board: Uuid, spaces: &[Uuid]) -> sqlx::Result<Vec<DocMeta>> {
+    let rows = sqlx::query!(
+        r#"SELECT d.id, d.space_id, d.parent_id, d.kind, d.title, d.summary, d.size, d.position, d.head, d.updated_at,
+                  d.trashed_at
+           FROM space_docs d
+           WHERE d.board_id = $1 AND d.space_id = ANY($2)
+           ORDER BY d.space_id, d.position, d.created_at, d.id"#,
+        board,
+        spaces,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| DocMeta {
+            id: row.id,
+            space: row.space_id,
+            parent: row.parent_id,
+            kind: row.kind,
+            title: row.title,
+            summary: row.summary,
+            size: row.size,
+            position: row.position,
+            trashed_at: row.trashed_at,
+            head: row.head,
+            updated_at: row.updated_at,
+        })
+        .collect())
+}
+
+/// The contents of the documents in `docs` that `known` is behind on (or
+/// lacks), at most `MAX_STATES`: whether there are more.
+pub async fn states(
+    db: &PgPool,
+    board: Uuid,
+    docs: &[DocMeta],
+    known: &[Known],
+    wanted: impl Fn(&DocMeta) -> bool,
+) -> sqlx::Result<(Vec<(Uuid, space_doc::DocState)>, bool)> {
+    let behind: Vec<(Uuid, Option<i64>)> = docs
+        .iter()
+        .filter(|doc| wanted(doc))
+        .filter_map(|doc| match known.iter().find(|known| known.id == doc.id) {
+            Some(known) if known.head >= doc.head => None,
+            Some(known) => Some((doc.id, Some(known.head))),
+            None => Some((doc.id, None)),
+        })
+        .collect();
+    let more = behind.len() > MAX_STATES;
+    let mut states = Vec::new();
+    for (id, since) in behind.into_iter().take(MAX_STATES) {
+        if let Some(state) = space_docs::state(db, board, id, since).await? {
+            states.push((id, state));
+        }
+    }
+    Ok((states, more))
+}
+
+/// One document's edits, as `push` takes them.
+pub struct Incoming<'a> {
+    pub id: Uuid,
+    /// For a document made on the device: where, and its kind. Its row is
+    /// made unless it's there already (the app sent it before, and didn't
+    /// hear back).
+    pub new: Option<(Place, &'static dyn Kind)>,
+    pub edit: &'a [u8],
+    /// Whether its writer may take things out of it (cards out of a deck).
+    pub may_remove: bool,
+}
+
+/// Takes in each document's edits, by `by`, in one transaction: what
+/// became of each, in order. One refused leaves the others be.
+pub async fn push(db: &PgPool, board: Uuid, docs: &[Incoming<'_>], by: Uuid) -> sqlx::Result<Vec<Pushed>> {
+    let mut tx = db.begin().await?;
+    let mut outcomes = Vec::with_capacity(docs.len());
+    for doc in docs {
+        outcomes.push(push_one(&mut tx, board, doc, by).await?);
+    }
+    tx.commit().await?;
+    Ok(outcomes)
+}
+
+async fn push_one(
+    tx: &mut Transaction<'_, Postgres>,
+    board: Uuid,
+    incoming: &Incoming<'_>,
+    by: Uuid,
+) -> sqlx::Result<Pushed> {
+    let exists =
+        sqlx::query_scalar!("SELECT kind FROM space_docs WHERE id = $1", incoming.id).fetch_optional(&mut **tx).await?;
+    if let (Some((place, kind)), None) = (incoming.new, &exists) {
+        let doc = space_doc::new_doc();
+        if let Err(err) = space_doc::accept(&doc, kind, incoming.edit) {
+            return Ok(Pushed::Refused(err.0));
+        }
+        if let Err(err) = kind.parse(space_doc::read(&doc)) {
+            return Ok(Pushed::Refused(err.0));
+        }
+        space_docs::create_from(tx, place, incoming.id, kind, &doc, by).await?;
+        return Ok(Pushed::Kept { head: 0 });
+    }
+    let Some(mut open) = space_docs::open(tx, board, incoming.id).await? else {
+        return Ok(Pushed::Gone);
+    };
+    if !open.live {
+        return Ok(Pushed::Gone);
+    }
+    let before = open.kind.item_ids(&space_doc::read(&open.doc));
+    if let Err(err) = space_doc::accept(&open.doc, open.kind, incoming.edit) {
+        return Ok(Pushed::Refused(err.0));
+    }
+    if !incoming.may_remove && space_docs::removes(&open, &before) {
+        return Ok(Pushed::Refused(models::board::Permission::Delete.refusal().into()));
+    }
+    space_docs::save(tx, &mut open, by).await?;
+    Ok(Pushed::Kept { head: open.head })
+}

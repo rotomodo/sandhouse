@@ -36,7 +36,7 @@ async fn board(pool: &PgPool) -> (Uuid, User, User, User) {
 async fn page(pool: &PgPool, board: Uuid, by: &User, parent: Option<Uuid>, title: &str) -> Uuid {
     let state = state(pool);
     let space = notes(pool, board).await;
-    actions::pages::create(&Actor::app(&state, &signed_in(by.clone())), board, space, parent, title, "Some text.")
+    crate::new_page(&Actor::app(&state, &signed_in(by.clone())), board, space, parent, title, "Some text.")
         .await
         .unwrap()
 }
@@ -50,7 +50,7 @@ async fn pages_are_copied_by_collaborators_in_the_app_and_through_mcp(pool: PgPo
 
     let copy = actions::pages::duplicate(&Actor::app(&state, &signed_in(priya.clone())), board, top).await.unwrap();
     assert_ne!(copy, top);
-    let pages = db::pages::list(&pool, board, priya.id).await.unwrap();
+    let pages = crate::page_list(&pool, board, priya.id).await.unwrap();
     assert_eq!(pages.iter().filter(|p| p.parent_id == Some(copy)).count(), 1, "the page under it comes along");
 
     let bearer = token(priya.id);
@@ -74,21 +74,21 @@ async fn pages_move_within_their_space_but_not_under_themselves(pool: PgPool) {
 
     let bearer = token(priya.id);
     let mcp = Actor::mcp(&state, &bearer);
-    actions::pages::place(&mcp, board, ice, Some(levels), None).await.unwrap();
+    actions::space_docs::place(&mcp, board, ice, Some(levels), None).await.unwrap();
     assert_eq!(db::pages::find(&pool, board, ice).await.unwrap().unwrap().parent_id, Some(levels));
 
     // Not under a page inside it.
-    let result = actions::pages::place(&mcp, board, levels, Some(ice), None).await;
+    let result = actions::space_docs::place(&mcp, board, levels, Some(ice), None).await;
     assert!(matches!(result, Err(ActionError::BadRequest(ref message)) if message.contains("parent_id")), "{result:?}");
     let app = Actor::app(&state, &signed_in(priya.clone()));
-    let result = actions::pages::place(&app, board, levels, Some(ice), None).await;
+    let result = actions::space_docs::place(&app, board, levels, Some(ice), None).await;
     assert!(matches!(result, Err(ActionError::BadRequest(ref message)) if message.contains("inside it")), "{result:?}");
 
     // Back to the top.
-    actions::pages::place(&app, board, ice, None, Some(levels)).await.unwrap();
+    actions::space_docs::place(&app, board, ice, None, Some(levels)).await.unwrap();
     assert_eq!(db::pages::find(&pool, board, ice).await.unwrap().unwrap().parent_id, None);
 
-    forbidden(actions::pages::place(&Actor::app(&state, &signed_in(vic)), board, ice, Some(levels), None).await);
+    forbidden(actions::space_docs::place(&Actor::app(&state, &signed_in(vic)), board, ice, Some(levels), None).await);
 }
 
 #[sqlx::test]
@@ -102,7 +102,7 @@ async fn editors_restore_pages_from_the_trash(pool: PgPool) {
     let result = actions::pages::restore(&owner, board, levels).await;
     assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
 
-    actions::pages::trash(&owner, board, levels).await.unwrap();
+    actions::space_docs::trash(&owner, board, levels).await.unwrap();
     // Collaborators can't take things out of the trash, as in the app.
     forbidden(actions::pages::restore(&Actor::app(&state, &signed_in(priya.clone())), board, levels).await);
     forbidden(actions::pages::restore(&Actor::mcp(&state, &token(priya.id)), board, levels).await);
@@ -120,9 +120,7 @@ async fn an_old_revision_comes_back_as_a_new_one(pool: PgPool) {
     let first = db::pages::history(&pool, board, levels).await.unwrap().unwrap()[0].id;
     // A later save by someone else, which makes a revision of its own.
     let app = Actor::app(&state, &signed_in(priya.clone()));
-    actions::pages::save(&app, board, levels, Some("Levels"), backend::db::pages::Body::Replace("Rewritten."))
-        .await
-        .unwrap();
+    crate::edit_page(&pool, board, levels, priya.id, Some("Levels"), crate::Body::Replace("Rewritten.")).await.unwrap();
     let before = db::pages::history(&pool, board, levels).await.unwrap().unwrap().len();
     assert!(before >= 2, "the edit by someone else is a revision of its own");
 

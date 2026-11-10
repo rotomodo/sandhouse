@@ -518,6 +518,7 @@ mod tests {
             emoji: None,
             is_template: false,
             updated_at: Utc::now(),
+            folder: false,
         }
     }
 

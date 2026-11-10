@@ -1,0 +1,5 @@
+{
+  "title": "Fix the crash when both players press reset",
+  "description": "Happens about one time in five. Probably the scene reload racing the input handler.",
+  "checklists": []
+}

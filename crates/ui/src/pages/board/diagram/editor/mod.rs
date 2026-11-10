@@ -9,15 +9,15 @@
 //! under it from the drawing (`Ed::hit`), so a drag that leaves the window
 //! or crosses other shapes still ends properly.
 //!
-//! Changes save by themselves a moment after they're made, over the version
-//! they started from. If someone else saved first, theirs comes back and is
-//! merged in (`DiagramDoc::merge`); the gateway says when someone saves, so
-//! others' changes come in at once, and where everyone's pointer is.
+//! Changes are kept on the device a moment after they're made, and go up
+//! from there (`device_docs`); others' changes come in as the device store
+//! gets them, merged in (`DiagramDoc::merge`). The gateway says where
+//! everyone's pointer is.
 //!
 //! Its parts, all working on one `Ed` (here, with what's on screen):
 //!
-//! - `save.rs`: `DiagramEditor`, the page's editor, saving as it goes, and
-//!   others' pointers.
+//! - `save.rs`: `DiagramEditor`, the page's editor, keeping the drawing on
+//!   the device as it goes, and others' pointers.
 //! - `view.rs`: `DiagramCanvas`, the canvas and its bars.
 //! - `overlays.rs`: what's drawn over the canvas: the right-click menu, the
 //!   shortcuts, a shape's link, others' pointers, bringing a drawing in.

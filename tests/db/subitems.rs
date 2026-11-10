@@ -284,13 +284,6 @@ async fn subitems_go_in_the_checklist_named_or_the_last_one(pool: PgPool) {
     // Not into another item's checklist.
     let other = item(&pool, board, space, maya.id, "Level 1").await;
     assert_eq!(subitems::add(&pool, board, other, Some(qa), maya.id, "Nope").await.unwrap(), Outcome::Gone);
-
-    assert_eq!(
-        subitems::rename_checklist(&pool, board, number, qa, "Testing", maya.id).await.unwrap(),
-        Outcome::Done(())
-    );
-    assert_eq!(subitems::rename_checklist(&pool, board, other, qa, "Nope", maya.id).await.unwrap(), Outcome::Gone);
-    assert_eq!(lists(&pool, board, number).await[1].0, "Testing");
 }
 
 #[sqlx::test]
@@ -326,13 +319,8 @@ async fn subitems_move_between_checklists_and_go_with_theirs(pool: PgPool) {
     // Moved to another item: into its last checklist.
     assert_eq!(subitems::move_to(&pool, board, number, play.id, other, maya.id).await.unwrap(), Outcome::Done(()));
     assert_eq!(lists(&pool, board, other).await, [named("Theirs", &["Play"])]);
-
-    // A checklist deleted takes its sub-items.
-    assert_eq!(subitems::delete_checklist(&pool, board, number, qa, maya.id).await.unwrap(), Outcome::Done(()));
-    assert_eq!(subitems::delete_checklist(&pool, board, number, qa, maya.id).await.unwrap(), Outcome::Gone);
-    assert_eq!(lists(&pool, board, number).await, [named("Art", &[])]);
     let item = work_items::find(&pool, board, number).await.unwrap().unwrap();
-    assert_eq!(item.subitems.total, 0);
+    assert_eq!(item.subitems.total, 2);
 }
 
 #[sqlx::test]
@@ -347,11 +335,9 @@ async fn an_item_holds_so_many_checklists_and_none_while_trashed(pool: PgPool) {
     assert_eq!(subitems::add_checklist(&pool, board, number, maya.id, "One more").await.unwrap(), Outcome::Full);
 
     let other = item(&pool, board, space, maya.id, "Level 1").await;
-    let list = checklist(&pool, board, other, maya.id, "Steps").await;
+    checklist(&pool, board, other, maya.id, "Steps").await;
     assert!(work_items::trash(&pool, board, other, maya.id).await.unwrap());
     assert_eq!(subitems::add_checklist(&pool, board, other, maya.id, "Nope").await.unwrap(), Outcome::Gone);
-    assert_eq!(subitems::rename_checklist(&pool, board, other, list, "Nope", maya.id).await.unwrap(), Outcome::Gone);
-    assert_eq!(subitems::delete_checklist(&pool, board, other, list, maya.id).await.unwrap(), Outcome::Gone);
     assert_eq!(lists(&pool, board, other).await, [named("Steps", &[])]);
 }
 

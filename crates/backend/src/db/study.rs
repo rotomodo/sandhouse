@@ -1,24 +1,22 @@
-//! Study spaces' decks and saved quizzes, which are space documents
-//! (`db::space_docs`; `models::study::DECK`, `QUIZ`), and each member's
-//! progress through them. Callers check the person is on the board and may
-//! do what they ask (see `actions::study`); decks and quizzes are found by
-//! board and id, so one board's can't be reached through another's.
+//! Study spaces: what's kept beside their decks and saved quizzes, which
+//! are space documents (`models::study::DECK`, `QUIZ`) that apps write on
+//! the device (`db::sync`): each member's progress through the cards and
+//! their quiz scores; and copying cards into a deck, and the trash.
+//! Callers check the person is on the board and may do what they ask (see
+//! `actions::study`); decks and quizzes are found by board and id, so one
+//! board's can't be reached through another's.
 //!
-//! A deck in the trash takes its quizzes along and can't be changed or
-//! studied; it can still be opened, put back or deleted for good. A deck
-//! whose space is in the trash is out of sight the same way. Decks and
-//! quizzes keep the order they were made in; cards, the order in their
-//! deck's document.
+//! A deck in the trash takes its quizzes along and can't be studied; a
+//! deck whose space is in the trash is out of sight the same way.
 //!
 //! Progress is per person per card (`deck_progress`, by the card's id in
 //! its deck): no row is a card you haven't studied. A card deleted from
-//! its deck leaves its rows, which nothing reads (reads go through the
-//! deck's `item_ids`); they come back with it if it does. Quizzes don't
-//! move cards between boxes; each one finished is kept (`quiz_attempts`)
-//! for "your last score".
+//! its deck leaves its rows, which counts skip (they go through the deck's
+//! `item_ids`); they come back with it if it does. Quizzes don't move
+//! cards between boxes; each one finished is kept (`quiz_attempts`) for
+//! "your last score".
 
 use chrono::Utc;
-use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use sqlx::{PgPool, types::Uuid};
 
@@ -29,8 +27,8 @@ use super::{
 use models::{
     space_doc::Kind,
     study::{
-        Card, CardProgress, DECK, Deck, DeckChoice, DeckFile, DeckSummary, MemberProgress, QUIZ, Quiz, QuizInput,
-        QuizSummary, TOP_BOX, TrashedDeck, TrashedQuiz, due_after, next_box,
+        CardProgress, DECK, DeckFile, DeckRecords, DeckStanding, MemberProgress, QUIZ, QuizInput, QuizScore,
+        SpaceRecords, TOP_BOX, TrashedDeck, TrashedQuiz, due_after, next_box,
     },
     user::PublicUser,
 };
@@ -41,23 +39,11 @@ fn deck_file(value: Value) -> Option<DeckFile> {
     serde_json::from_value(value).ok()
 }
 
-/// `space_docs::change` on a document as its file type `T` (a deck's
-/// `DeckFile`, a quiz's `QuizInput`).
-async fn change_as<F: Serialize + DeserializeOwned, T>(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    kind: &dyn Kind,
-    by: Uuid,
-    edit: impl FnOnce(&mut F) -> Result<T, String>,
-) -> sqlx::Result<Changed<T>> {
-    space_docs::change(db, board, id, kind, by, |value| {
-        let mut file: F = serde_json::from_value(value.clone()).map_err(|err| err.to_string())?;
-        let answer = edit(&mut file)?;
-        *value = serde_json::to_value(&file).map_err(|err| err.to_string())?;
-        Ok(answer)
-    })
-    .await
+/// Deck `id`'s document, in the trash or not; `None` if there's no such
+/// deck on the board.
+pub async fn deck(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<DeckFile>> {
+    let read = space_docs::read(db, board, id).await?;
+    Ok(read.filter(|read| read.kind.name() == DECK.name()).and_then(|read| deck_file(read.value)))
 }
 
 /// Changes deck `id`'s document (`space_docs::change`), by `by`.
@@ -68,26 +54,21 @@ pub async fn change_deck<T>(
     by: Uuid,
     edit: impl FnOnce(&mut DeckFile) -> Result<T, String>,
 ) -> sqlx::Result<Changed<T>> {
-    change_as(db, board, id, &DECK, by, edit).await
+    space_docs::change(db, board, id, &DECK, by, |value| {
+        let mut file: DeckFile = serde_json::from_value(value.clone()).map_err(|err| err.to_string())?;
+        let answer = edit(&mut file)?;
+        *value = serde_json::to_value(&file).map_err(|err| err.to_string())?;
+        Ok(answer)
+    })
+    .await
 }
 
-/// Changes quiz `id`'s document (`space_docs::change`), by `by`.
-pub async fn change_quiz<T>(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    by: Uuid,
-    edit: impl FnOnce(&mut QuizInput) -> Result<T, String>,
-) -> sqlx::Result<Changed<T>> {
-    change_as(db, board, id, &QUIZ, by, edit).await
-}
-
-/// The decks in a study space, but those in the trash, in their order,
-/// with `viewer`'s due and learned counts. Empty if the space isn't one of
-/// the board's.
-pub async fn decks(db: &PgPool, board: Uuid, space: Uuid, viewer: Uuid) -> sqlx::Result<Vec<DeckSummary>> {
+/// `viewer`'s standing on each deck in a study space but those in the
+/// trash, and their scores on those decks' quizzes. Empty if the space
+/// isn't one of the board's.
+pub async fn space_records(db: &PgPool, board: Uuid, space: Uuid, viewer: Uuid) -> sqlx::Result<SpaceRecords> {
     let rows = sqlx::query!(
-        r#"SELECT d.id, d.space_id, d.title, d.updated_at, d.size::int8 AS "cards!",
+        r#"SELECT d.id,
                   (SELECT count(*) FROM deck_progress p
                    WHERE p.deck_id = d.id AND p.user_id = $3 AND p.card_id = ANY(d.item_ids)
                      AND p.due_at > now()) AS "waiting!",
@@ -95,8 +76,7 @@ pub async fn decks(db: &PgPool, board: Uuid, space: Uuid, viewer: Uuid) -> sqlx:
                    WHERE p.deck_id = d.id AND p.user_id = $3 AND p.card_id = ANY(d.item_ids)
                      AND p.box >= $4) AS "learned!"
            FROM space_docs d
-           WHERE d.board_id = $1 AND d.space_id = $2 AND d.kind = 'deck' AND d.trashed_at IS NULL
-           ORDER BY d.created_at, d.id"#,
+           WHERE d.board_id = $1 AND d.space_id = $2 AND d.kind = 'deck' AND d.trashed_at IS NULL"#,
         board,
         space,
         viewer,
@@ -104,41 +84,21 @@ pub async fn decks(db: &PgPool, board: Uuid, space: Uuid, viewer: Uuid) -> sqlx:
     )
     .fetch_all(db)
     .await?;
-    let mut decks = Vec::with_capacity(rows.len());
-    for row in rows {
-        // The description is in the document.
-        let read = space_docs::read(db, board, row.id).await?;
-        let description = read.and_then(|read| deck_file(read.value)).map(|deck| deck.description);
-        decks.push(DeckSummary {
-            id: row.id,
-            space_id: row.space_id,
-            title: row.title,
-            description: description.unwrap_or_default(),
-            cards: row.cards,
-            due: row.cards - row.waiting,
-            learned: row.learned,
-            updated_at: row.updated_at,
-        });
-    }
-    Ok(decks)
+    let decks = rows.into_iter().map(|row| DeckStanding { deck: row.id, waiting: row.waiting, learned: row.learned });
+    let quizzes = scores(db, board, None, Some(space), viewer).await?;
+    Ok(SpaceRecords { decks: decks.collect(), quizzes })
 }
 
-/// A deck, in the trash or not (`trashed_at` says), with its cards and
-/// `viewer`'s progress on each, and how the board's members are getting on
-/// with it.
-pub async fn deck(db: &PgPool, board: Uuid, id: Uuid, viewer: Uuid) -> sqlx::Result<Option<Deck>> {
-    let Some(read) = space_docs::read(db, board, id).await? else {
-        return Ok(None);
-    };
-    if read.kind.name() != DECK.name() {
-        return Ok(None);
-    }
-    let Some(file) = deck_file(read.value) else {
-        return Ok(None);
-    };
-    let progress: std::collections::HashMap<String, CardProgress> = sqlx::query!(
-        "SELECT card_id, box, due_at, reviews, lapses FROM deck_progress WHERE deck_id = $1 AND user_id = $2",
-        id,
+/// What's kept beside deck `deck`'s document: `viewer`'s progress on its
+/// cards, how the board's members are getting on with it, and `viewer`'s
+/// scores on its quizzes.
+pub async fn deck_records(db: &PgPool, board: Uuid, deck: Uuid, viewer: Uuid) -> sqlx::Result<DeckRecords> {
+    let cards = sqlx::query!(
+        "SELECT p.card_id, p.box, p.due_at, p.reviews, p.lapses FROM deck_progress p
+         JOIN space_docs d ON d.id = p.deck_id
+         WHERE d.board_id = $1 AND p.deck_id = $2 AND p.user_id = $3",
+        board,
+        deck,
         viewer,
     )
     .fetch_all(db)
@@ -148,30 +108,51 @@ pub async fn deck(db: &PgPool, board: Uuid, id: Uuid, viewer: Uuid) -> sqlx::Res
         (row.card_id, CardProgress { box_: row.r#box, due_at: row.due_at, reviews: row.reviews, lapses: row.lapses })
     })
     .collect();
-    let cards = file
-        .cards
-        .into_iter()
-        .map(|card| Card {
-            progress: progress.get(&card.id).copied(),
-            id: card.id,
-            front: card.front,
-            back: card.back,
-            front_diagram: card.front_diagram,
-            back_diagram: card.back_diagram,
-        })
-        .collect();
-    Ok(Some(Deck {
-        id,
-        board_id: board,
-        space_id: read.space,
-        title: file.title,
-        description: file.description,
+    Ok(DeckRecords {
         cards,
-        members: members(db, board, id).await?,
-        created_by: read.created_by,
-        updated_at: read.updated_at,
-        trashed_at: read.trashed_at,
-    }))
+        members: members(db, board, deck).await?,
+        quizzes: scores(db, board, Some(deck), None, viewer).await?,
+    })
+}
+
+/// `viewer`'s latest score on each saved quiz of `deck`, or of `space`'s
+/// decks, but those in the trash, and how many times each was finished.
+async fn scores(
+    db: &PgPool,
+    board: Uuid,
+    deck: Option<Uuid>,
+    space: Option<Uuid>,
+    viewer: Uuid,
+) -> sqlx::Result<Vec<QuizScore>> {
+    let rows = sqlx::query!(
+        r#"SELECT q.id,
+                  (SELECT count(*) FROM quiz_attempts a WHERE a.quiz_id = q.id) AS "taken!",
+                  (SELECT ARRAY[a.correct, a.total] FROM quiz_attempts a
+                   WHERE a.quiz_id = q.id AND a.user_id = $3
+                   ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS "last_score?: Vec<i16>"
+           FROM space_docs q
+           JOIN space_docs d ON d.id = q.parent_id
+           WHERE q.board_id = $1 AND q.kind = 'quiz' AND q.trashed_at IS NULL
+             AND ($2::uuid IS NULL OR d.id = $2)
+             AND ($4::uuid IS NULL OR (d.space_id = $4 AND d.trashed_at IS NULL))"#,
+        board,
+        deck,
+        viewer,
+        space,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| QuizScore {
+            quiz: row.id,
+            last_score: match row.last_score.as_deref() {
+                Some(&[correct, total]) => Some((correct, total)),
+                _ => None,
+            },
+            taken: row.taken,
+        })
+        .collect())
 }
 
 /// The board's members who've studied the deck or taken its quiz, most
@@ -216,25 +197,6 @@ async fn members(db: &PgPool, board: Uuid, deck: Uuid) -> sqlx::Result<Vec<Membe
             },
         })
         .collect())
-}
-
-/// The board's decks `viewer` can see, but those in the trash (or in a
-/// space that is), by space and then in their order: what something can be
-/// copied into. Callers keep those the viewer may change.
-pub async fn deck_choices(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<DeckChoice>> {
-    sqlx::query_as!(
-        DeckChoice,
-        r#"SELECT d.id, d.title, d.space_id, s.title AS space_title
-           FROM space_docs d
-           JOIN spaces s ON s.id = d.space_id
-           WHERE d.board_id = $1 AND d.kind = 'deck' AND d.trashed_at IS NULL AND s.trashed_at IS NULL
-             AND space_visible(s.id, s.private_to, s.members_only, $2)
-           ORDER BY s.position, s.created_at, s.id, d.created_at, d.id"#,
-        board,
-        viewer,
-    )
-    .fetch_all(db)
-    .await
 }
 
 /// The decks in the board's trash, most recently trashed first; not those
@@ -368,88 +330,16 @@ pub async fn record_quiz(
     .await
 }
 
-/// A deck's saved quizzes, but those in the trash, in the order they were
-/// made, with `viewer`'s latest score on each. Empty if there's no such
-/// deck on the board.
-pub async fn quizzes(db: &PgPool, board: Uuid, deck: Uuid, viewer: Uuid) -> sqlx::Result<Vec<QuizSummary>> {
-    quizzes_in(db, board, Some(deck), None, viewer).await
-}
-
-/// The saved quizzes of a space's decks, as `quizzes` has a deck's, deck
-/// by deck in their order. Not those of decks in the trash.
-pub async fn space_quizzes(db: &PgPool, board: Uuid, space: Uuid, viewer: Uuid) -> sqlx::Result<Vec<QuizSummary>> {
-    quizzes_in(db, board, None, Some(space), viewer).await
-}
-
-/// `quizzes` and `space_quizzes`: those of `deck`, or of `space`'s decks.
-async fn quizzes_in(
-    db: &PgPool,
-    board: Uuid,
-    deck: Option<Uuid>,
-    space: Option<Uuid>,
-    viewer: Uuid,
-) -> sqlx::Result<Vec<QuizSummary>> {
-    let rows = sqlx::query!(
-        r#"SELECT q.id, d.id AS deck_id, q.title, q.updated_at, q.size::int8 AS "questions!",
-                  (SELECT count(*) FROM quiz_attempts a WHERE a.quiz_id = q.id) AS "taken!",
-                  (SELECT ARRAY[a.correct, a.total] FROM quiz_attempts a
-                   WHERE a.quiz_id = q.id AND a.user_id = $3
-                   ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS "last_score?: Vec<i16>",
-                  u.id AS "u_id?", u.username AS "u_username?", u.avatar_url AS "u_avatar_url?"
-           FROM space_docs q
-           JOIN space_docs d ON d.id = q.parent_id
-           LEFT JOIN users u ON u.id = q.created_by
-           WHERE q.board_id = $1 AND q.kind = 'quiz' AND q.trashed_at IS NULL
-             AND ($2::uuid IS NULL OR d.id = $2)
-             AND ($4::uuid IS NULL OR (d.space_id = $4 AND d.trashed_at IS NULL))
-           ORDER BY d.created_at, d.id, q.created_at, q.id"#,
-        board,
-        deck,
-        viewer,
-        space,
-    )
-    .fetch_all(db)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| QuizSummary {
-            id: row.id,
-            deck_id: row.deck_id,
-            title: row.title,
-            questions: row.questions,
-            created_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
-            updated_at: row.updated_at,
-            last_score: match row.last_score.as_deref() {
-                Some(&[correct, total]) => Some((correct, total)),
-                _ => None,
-            },
-            taken: row.taken,
-        })
-        .collect())
-}
-
-/// A saved quiz, in the trash or not (`trashed_at` says; one in there
-/// with its deck doesn't). `None` if there's no such quiz on the board.
-pub async fn quiz(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Quiz>> {
+/// A saved quiz's deck and document, in the trash or not. `None` if
+/// there's no such quiz on the board.
+pub async fn quiz(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<(Uuid, QuizInput)>> {
     let Some(read) = space_docs::read(db, board, id).await? else {
         return Ok(None);
     };
     let (Some(deck), true) = (read.parent, read.kind.name() == QUIZ.name()) else {
         return Ok(None);
     };
-    let Ok(file) = serde_json::from_value::<QuizInput>(read.value) else {
-        return Ok(None);
-    };
-    Ok(Some(Quiz {
-        id,
-        board_id: board,
-        deck_id: deck,
-        title: file.title,
-        questions: file.questions,
-        created_by: read.created_by,
-        updated_at: read.updated_at,
-        trashed_at: read.trashed_at,
-    }))
+    Ok(serde_json::from_value::<QuizInput>(read.value).ok().map(|file| (deck, file)))
 }
 
 /// The id of a saved quiz of `deck` asking exactly `questions`, if it has
@@ -466,7 +356,7 @@ pub async fn same_quiz(db: &PgPool, board: Uuid, deck: Uuid, questions: &QuizInp
     .fetch_all(db)
     .await?;
     for id in ids {
-        if quiz(db, board, id).await?.is_some_and(|quiz| quiz.questions == questions.questions) {
+        if quiz(db, board, id).await?.is_some_and(|(_, quiz)| quiz.questions == questions.questions) {
             return Ok(Some(id));
         }
     }

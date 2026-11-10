@@ -22,58 +22,63 @@ use super::{
     super::{PaneHeader, use_board},
     DeckCrumbs, DeckMissing,
     card::CardSide,
-    load_deck,
+    use_deck,
 };
 use crate::{
     Route,
-    cache::use_reloaded,
     components::{
         EmptyState, Markdown,
         icon::{self, Icon},
         item_links::use_deck_links,
-        not_found,
     },
+    device_docs::use_doc,
     error_text, keyed,
 };
-use models::study::{Deck, QUIZ_LENGTH, Quiz, answer_matches, quiz};
+use models::study::{Deck, QUIZ, QUIZ_LENGTH, Quiz, QuizInput, answer_matches, quiz};
 
 /// A quick quiz from the deck's cards.
 #[component]
 pub fn DeckQuiz(id: Uuid, deck: Uuid) -> Element {
-    let Some(loaded) = use_reloaded(use_reactive!(|(id, deck)| load_deck(id, deck)))? else {
-        return rsx! { DeckMissing { error: None } };
-    };
-    match &*loaded.read() {
-        Some(Ok(found)) if found.id == deck => keyed(rsx! { QuizRun { key: "{found.id}", deck: found.clone() } }),
+    let used = use_deck(id, deck);
+    // Once your progress is in (or can't be had): it picks the cards.
+    let settled = used.settled();
+    match used.deck {
+        Some(Ok(found)) if settled => keyed(rsx! { QuizRun { key: "{found.id}", deck: found } }),
         None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
-        Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
+        Some(Err(err)) => rsx! { DeckMissing { error: Some(err) } },
     }
 }
 
 /// One of the deck's saved quizzes, to take.
 #[component]
 pub fn QuizPage(id: Uuid, deck: Uuid, quiz: Uuid) -> Element {
-    let Some(loaded) = use_reloaded(use_reactive!(|(id, deck, quiz)| load_quiz(id, deck, quiz)))? else {
-        return rsx! { DeckMissing { error: None } };
-    };
-    match &*loaded.read() {
-        Some(Ok((found, saved))) if saved.id == quiz => keyed(rsx! {
-            QuizRun { key: "{saved.id}", deck: found.clone(), quiz: saved.clone() }
+    let found = use_deck(id, deck).deck;
+    match (found, use_quiz(id, deck, quiz)) {
+        (Some(Ok(found)), Some(Ok(saved))) => keyed(rsx! {
+            QuizRun { key: "{saved.id}", deck: found, quiz: saved }
         }),
-        None | Some(Ok(_)) => rsx! { DeckMissing { error: None } },
-        Some(Err(err)) => rsx! { DeckMissing { error: Some(err.clone()) } },
+        (Some(Err(err)), _) | (_, Some(Err(err))) => rsx! { DeckMissing { error: Some(err) } },
+        _ => rsx! { DeckMissing { error: None } },
     }
 }
 
-/// A deck and one of its quizzes: `(not found?, message)` when they can't
-/// be had, or the quiz isn't the deck's.
-pub(super) async fn load_quiz(board: Uuid, deck: Uuid, quiz: Uuid) -> Result<(Deck, Quiz), (bool, String)> {
-    let found = load_deck(board, deck).await?;
-    let saved = api::study::get_quiz(board, quiz).await.map_err(not_found)?;
-    if saved.deck_id != found.id {
-        return Err((true, "no such quiz on this deck".into()));
-    }
-    Ok((found, saved))
+/// One of the deck's quizzes, on this device: `None` while it comes,
+/// `(not found?, message)` when it can't be had or isn't the deck's.
+pub(super) fn use_quiz(board: Uuid, deck: Uuid, quiz: Uuid) -> Option<Result<Quiz, (bool, String)>> {
+    let found = use_doc::<QuizInput>(board, quiz, &QUIZ)?;
+    Some(found.and_then(|(meta, file)| {
+        if meta.parent != Some(deck) {
+            return Err((true, "no such quiz on this deck".into()));
+        }
+        Ok(Quiz {
+            id: meta.id,
+            deck_id: deck,
+            title: file.title,
+            questions: file.questions,
+            updated_at: meta.updated_at,
+            trashed_at: meta.trashed_at,
+        })
+    }))
 }
 
 /// How a question was answered.
@@ -89,6 +94,8 @@ enum Answered {
 /// the deck's cards.
 #[component]
 fn QuizRun(deck: Deck, #[props(default)] quiz: Option<Quiz>) -> Element {
+    // As it was when started: changes made meanwhile wait for the next go.
+    let (deck, quiz) = use_hook(|| (deck, quiz));
     let ctx = use_board();
     let board = ctx.id();
     let id = deck.id;

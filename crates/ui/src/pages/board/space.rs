@@ -17,8 +17,10 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{PaneHeader, app::AppSpace, diagram::DiagramSpace, latex::LatexSpace, pages_space::PagesSpace, slides::SlidesSpace, study::StudySpace, use_board, wiki::WikiHome, work_items::WorkItems};
-use models::space::{Space, SpaceKind};
+use super::{
+    PaneHeader, app::AppSpace, diagram::DiagramSpace, latex::LatexSpace, pages_space::PagesSpace, slides::SlidesSpace,
+    study::StudySpace, use_board, wiki::WikiHome, work_items::WorkItems,
+};
 use crate::{
     Route,
     components::{
@@ -27,9 +29,10 @@ use crate::{
     },
     keyed,
 };
+use models::space::{Space, SpaceKind};
 
 #[component]
-pub fn SpacePage(id: Uuid, space: Uuid, layout: String) -> Element {
+pub fn SpacePage(id: Uuid, space: Uuid, folder: Option<Uuid>, layout: String) -> Element {
     let ctx = use_board();
     let found = ctx.space(space);
     match found {
@@ -38,11 +41,11 @@ pub fn SpacePage(id: Uuid, space: Uuid, layout: String) -> Element {
             SpaceKind::Pages => keyed(rsx! { PagesSpace { key: "{space}", space: found } }),
             SpaceKind::Todo => keyed(rsx! { WorkItems { key: "{space}", space: found, layout } }),
             SpaceKind::Wiki => keyed(rsx! { WikiHome { key: "{space}", space: found } }),
-            SpaceKind::Study => keyed(rsx! { StudySpace { key: "{space}", space: found } }),
-            SpaceKind::Diagram => keyed(rsx! { DiagramSpace { key: "{space}", space: found } }),
-            SpaceKind::Slides => keyed(rsx! { SlidesSpace { key: "{space}", space: found } }),
+            SpaceKind::Study => keyed(rsx! { StudySpace { key: "{space}", space: found, folder } }),
+            SpaceKind::Diagram => keyed(rsx! { DiagramSpace { key: "{space}", space: found, folder } }),
+            SpaceKind::Slides => keyed(rsx! { SlidesSpace { key: "{space}", space: found, folder } }),
             SpaceKind::App => keyed(rsx! { AppSpace { key: "{space}", space: found } }),
-            SpaceKind::Latex => keyed(rsx! { LatexSpace { key: "{space}", space: found } }),
+            SpaceKind::Latex => keyed(rsx! { LatexSpace { key: "{space}", space: found, folder } }),
         },
         None => rsx! {
             PaneHeader { span { "Not here" } }
@@ -72,7 +75,7 @@ pub fn LegacyPages(id: Uuid) -> Element {
 fn first_of(id: Uuid, kind: SpaceKind, layout: String) -> Element {
     let ctx = use_board();
     let to = match ctx.nav.read().spaces.iter().find(|space| space.kind == kind) {
-        Some(space) => Route::SpacePage { id, space: space.id, layout },
+        Some(space) => Route::SpacePage { id, space: space.id, folder: None, layout },
         None => Route::BoardPage { id },
     };
     rsx! {
@@ -88,7 +91,7 @@ fn first_of(id: Uuid, kind: SpaceKind, layout: String) -> Element {
 pub(crate) fn space_route(space: &Space) -> Route {
     match space.home_page {
         Some(page) if space.kind.reads_as_wiki() => Route::WikiReader { id: space.board_id, page },
-        _ => Route::SpacePage { id: space.board_id, space: space.id, layout: String::new() },
+        _ => Route::SpacePage { id: space.board_id, space: space.id, folder: None, layout: String::new() },
     }
 }
 

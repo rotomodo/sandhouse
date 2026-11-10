@@ -5,15 +5,15 @@
 //! `components::editor`, with `/` commands, a + on each block and a
 //! formatting menu on right-click).
 //!
-//! Everyone with the page open edits it together. Typing goes out a moment
-//! after each keystroke as small edits that merge with everyone else's
-//! (`page_sync`, `models::collab`), so nobody's typing is lost or saved
-//! over, however many are at it. Others' edits come in as they're made
-//! (the gateway's `Topic::SpaceDoc`, or every few seconds without it) and show
-//! as soon as you're not typing in the block they're in. Edits that haven't
-//! reached the server are kept on the device, and go the next time the page
-//! is open there. The title saves on its own (`rename_page`). Every stretch
-//! of editing is kept in the page's history (`history.rs`).
+//! The page is a document on the device (`device_docs`, `PAGE`), so it
+//! opens and can be edited with no connection in the apps. Everyone with
+//! the page open edits it together: typing becomes small edits of it
+//! (`shared_text`, `models::collab`) that go to the server with the board's
+//! next push and merge with everyone else's, so nobody's typing is lost or
+//! saved over. Others' edits come in with the board's pulls and show as
+//! soon as you're not typing in the block they're in. The title, icon and
+//! template mark are the document's too, written there as they change.
+//! Every stretch of editing is kept in the page's history (`history.rs`).
 //!
 //! Viewers read it only, kept up to date the same way.
 //!
@@ -22,11 +22,10 @@
 
 use std::{future::Future, pin::Pin};
 
-use chrono::{DateTime, Utc};
-use dioxus::{core::spawn_forever, prelude::*};
+use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::shared_text::{CHECK_MS, Hooks, SharedText, SyncState, use_shared_text};
+use super::shared_text::{Hooks, use_shared_text};
 use super::{
     PaneHeader, new_page,
     page_actions::trash,
@@ -40,39 +39,31 @@ use super::{
 };
 use crate::{
     Route,
-    cache::{Key as CacheKey, Restart, use_cache, use_cached},
     components::{
-        Dropdown, DropdownAction, DropdownLink, EmojiPicker, ErrorLine, LoadError, Loading, NotHere, PageIcon,
-        PdfButton, PdfMenuItem, PopoverDialog, PublicButton, ago, board_page_pdf,
+        Dropdown, DropdownAction, DropdownLink, EmojiPicker, ErrorLine, Loading, NotHere, PageIcon, PdfButton,
+        PdfMenuItem, PopoverDialog, PublicButton, ago, board_page_pdf,
         editor::LiveEditor,
         icon::{self, Icon},
         item_links::{use_link_source, use_links_in},
-        not_found,
         pictures::{PictureTarget, use_pictures},
         popover,
     },
-    error_text,
-    gateway::use_topic,
+    device_docs::use_doc,
     keyed,
     pages::public_wiki::{ReadAt, SearchPlace, WikiSearch},
-    shell::use_me,
     sleep,
 };
 use models::{
-    board::{BoardNav, Permission},
+    board::Permission,
     collab::DocOf,
-    gateway::Topic,
     item::{ItemKind, ItemRef},
-    page::{Page, PageSummary},
-    user::PublicUser,
+    page::{PAGE, Page, PageFile, PageSummary},
+    sync::DocMeta,
 };
 
-/// How long after the last keystroke in the title it saves: it isn't
-/// merged, so it waits for a pause.
-const TITLE_MS: u32 = 800;
-/// How long others' edits gather before the page is fetched for who made
-/// them.
-const REFRESH_MS: u32 = 2_000;
+/// How long after the last keystroke in the title it's written: a whole
+/// write of the page, so it waits for a pause.
+const TITLE_MS: u32 = 500;
 
 /// The title's input, and the body's editor.
 const TITLE_ID: &str = "wk-title";
@@ -82,45 +73,26 @@ const ICON_DIALOG: &str = "page-icon-dialog";
 
 #[component]
 pub fn PageView(id: Uuid, page: Uuid) -> Element {
-    // A page seen before shows at once, from the cache (its body read only
-    // until its document opens, as always), and `PageEditor` checks it
-    // again.
-    let loaded = use_cached(
-        (id, page),
-        |(_, page)| CacheKey::Page(*page),
-        |_| true,
-        |(id, page)| async move { api::pages::get_page(id, page).await.map_err(not_found) },
-    )?;
-    let restart = loaded.restarter();
-    let stale = loaded.stale;
-
-    match &loaded.result {
-        // Keyed, so moving to another page starts fresh (and the one you're
-        // leaving saves).
-        Some(Ok(found)) if found.id == page && found.trashed_at.is_some() => {
-            let restart = restart.clone();
-            keyed(rsx! {
-                TrashedView { key: "{found.id}-trashed", page: found.clone(), on_restored: move |_| restart.restart() }
-            })
-        }
-        Some(Ok(found)) if found.id == page => keyed(rsx! {
-            PageEditor { key: "{found.id}", page: found.clone(), stale, restart }
-        }),
-        None | Some(Ok(_)) => rsx! {
+    let found = use_doc::<PageFile>(id, page, &PAGE);
+    match found {
+        None => rsx! {
             PaneHeader { span { class: "wk-crumb", "Pages" } }
             Loading {}
         },
-        Some(Err((true, _))) => rsx! {
+        // Keyed, so moving to another page starts fresh.
+        Some(Ok((meta, file))) if meta.trashed_at.is_some() => keyed(rsx! {
+            TrashedView { key: "{page}-trashed", meta, file }
+        }),
+        Some(Ok((meta, file))) => keyed(rsx! {
+            PageEditor { key: "{page}", meta, file }
+        }),
+        Some(Err(_)) => rsx! {
             PaneHeader { span { class: "wk-crumb", "Pages" } }
             div { class: "bw-scroll",
                 NotHere { icon: icon::PAGE, noun: "page", back: Route::BoardPage { id },
                     hint: "It may have been deleted for good, along with the page or space it was in.",
                 }
             }
-        },
-        Some(Err((false, err))) => rsx! {
-            PaneHeader { span { class: "wk-crumb", "Pages" } }
-            LoadError { what: "open this page", err }
         },
     }
 }
@@ -146,206 +118,16 @@ pub(super) fn SpaceCrumb(space: Uuid) -> Element {
     }
 }
 
-/// The page as you're editing it: its body, edited together
-/// (`SharedText`), and its title, which saves on its own. `Copy`, so every
-/// handler can hold it.
-#[derive(Clone, Copy)]
-struct Draft {
-    board: Uuid,
-    page: Uuid,
-    text: SharedText,
-    title: Signal<String>,
-    /// The title as the server has it (or will, once a rename lands).
-    saved_title: Signal<String>,
-    /// Counts keystrokes in the title, so a delayed save can tell it's
-    /// been overtaken.
-    title_edits: Signal<u64>,
-    /// A fetch of the page (for its byline and title) is coming.
-    refreshing: Signal<bool>,
-    /// When it was last edited, and by whom.
-    edited: Signal<(DateTime<Utc>, Option<PublicUser>)>,
-    nav: Signal<BoardNav>,
-    /// Who's typing here, for the byline after a save.
-    me: Signal<Option<PublicUser>>,
-}
-
-impl Draft {
-    fn set_state(self, next: SyncState) {
-        let mut state = self.text.state;
-        if *state.peek() != next {
-            state.set(next);
-        }
-    }
-
-    /// An edit landed: the byline's yours, and the side panel's time.
-    fn saved(self, at: DateTime<Utc>) {
-        let mut edited = self.edited;
-        edited.set((at, self.me.peek().clone()));
-        patch_nav(self.nav, self.page, None, at);
-    }
-
-    /// The page as the server has it, for its byline and title: once
-    /// things go quiet for a moment, so someone typing away elsewhere
-    /// isn't a fetch per keystroke.
-    fn refresh(self) {
-        let mut refreshing = self.refreshing;
-        if *refreshing.peek() {
-            return;
-        }
-        refreshing.set(true);
-        spawn(async move {
-            sleep(REFRESH_MS).await;
-            refreshing.set(false);
-            let Ok(latest) = api::pages::get_page(self.board, self.page).await else {
-                return;
-            };
-            self.took(latest);
-        });
-    }
-
-    /// The page as the server has it now: who edited it last, and their
-    /// title if this one's untouched. The body comes through its document.
-    fn took(self, latest: Page) {
-        let mut edited = self.edited;
-        if latest.updated_at >= edited.peek().0 {
-            edited.set((latest.updated_at, latest.updated_by.clone()));
-        }
-        patch_nav(self.nav, self.page, Some(&latest.title), latest.updated_at);
-        // Someone else's title, if this one's untouched.
-        let (mut title, mut saved_title) = (self.title, self.saved_title);
-        let untouched = title.peek().trim() == saved_title.peek().as_str();
-        if untouched && *saved_title.peek() != latest.title {
-            title.set(latest.title.clone());
-            saved_title.set(latest.title);
-        }
-    }
-
-    /// After a keystroke in the title: saved once typing pauses.
-    fn typed_title(self, text: String) {
-        let (mut title, mut edits) = (self.title, self.title_edits);
-        title.set(text);
-        edits += 1;
-        let seen = *edits.peek();
-        spawn(async move {
-            sleep(TITLE_MS).await;
-            if *edits.peek() == seen {
-                self.save_title();
-            }
-        });
-    }
-
-    /// Renames the page, if the title's changed.
-    fn save_title(self) {
-        let mut saved_title = self.saved_title;
-        let Ok(title) = self.title.try_peek().map(|title| title.trim().to_owned()) else {
-            return;
-        };
-        if title == *saved_title.peek() {
-            return;
-        }
-        if let Err(err) = Page::validate(&title, "") {
-            return self.set_state(SyncState::Failed(err));
-        }
-        let before = saved_title.replace(title.clone());
-        spawn(async move {
-            match api::pages::rename_page(self.board, self.page, title.clone()).await {
-                Ok(()) => {
-                    patch_nav(self.nav, self.page, Some(&title), Utc::now());
-                    if !matches!(*self.text.state.peek(), SyncState::Saving | SyncState::Failed(_)) {
-                        self.set_state(SyncState::Saved);
-                    }
-                }
-                Err(err) => {
-                    if *saved_title.peek() == title {
-                        saved_title.set(before);
-                    }
-                    self.set_state(SyncState::Failed(error_text(&err)));
-                }
-            }
-        });
-    }
-
-    /// Ctrl/Cmd+S: everything, now.
-    fn save(self) {
-        self.text.push();
-        self.save_title();
-    }
-
-    /// Ends any typing and sends it, waiting until it's landed: so an
-    /// export is of the page as it's shown. Leaving a block being edited
-    /// renders it again and writes its Markdown back, so that goes first.
-    async fn flush(self) {
-        document::eval("document.activeElement?.blur?.();");
-        sleep(150).await;
-        self.save();
-        // Sends take well under a second; don't hold the export forever.
-        for _ in 0..200 {
-            if !self.text.unsaved() {
-                break;
-            }
-            sleep(50).await;
-        }
-    }
-
-    /// On the way out (to another page, or off the board): sends what of
-    /// the body hasn't been confirmed yet (`SharedText::leave`), and the
-    /// title, on the app's root, since this page's own tasks go with it.
-    fn save_on_leave(self) {
-        let (page, nav) = (self.page, self.nav);
-        self.text.leave_then(move |at| patch_nav(nav, page, None, at));
-        let title = match (self.title.try_peek(), self.saved_title.try_peek()) {
-            (Ok(title), Ok(saved)) if title.trim() != saved.as_str() && Page::validate(title.trim(), "").is_ok() => {
-                Some(title.trim().to_owned())
-            }
-            _ => None,
-        };
-        let Some(title) = title else {
-            return;
-        };
-        let board = self.board;
-        spawn_forever(async move {
-            if api::pages::rename_page(board, page, title.clone()).await.is_ok() {
-                patch_nav(nav, page, Some(&title), Utc::now());
-            }
-        });
-    }
-}
-
-/// Shows a page's new title (if it has one) and time in the side panel's
-/// tree, without refetching it. Quietly does nothing if the board's been
-/// left since.
-fn patch_nav(nav: Signal<BoardNav>, page: Uuid, title: Option<&str>, at: DateTime<Utc>) {
-    let mut nav = nav;
-    let Ok(mut nav) = nav.try_write() else {
-        return;
-    };
-    if let Some(summary) = nav.pages.iter_mut().find(|summary| summary.id == page) {
-        if let Some(title) = title {
-            summary.title = title.to_owned();
-        }
-        summary.updated_at = summary.updated_at.max(at);
-    }
-}
-
-/// Shows a page's new icon in the side panel's tree, without refetching it.
-fn patch_nav_emoji(nav: Signal<BoardNav>, page: Uuid, emoji: Option<String>) {
-    let mut nav = nav;
-    let Ok(mut nav) = nav.try_write() else {
-        return;
-    };
-    if let Some(summary) = nav.pages.iter_mut().find(|summary| summary.id == page) {
-        summary.emoji = emoji;
-    }
-}
-
-/// `stale`: shown from the cache, so it's checked again at once: `restart`
-/// loads it again if it's gone or in the trash since.
+/// The page as you're editing it: `meta` and `file` are the device's copy,
+/// as it is now. Its body is edited together (`SharedText`); its title is
+/// written to the document once typing in it pauses.
 #[component]
-fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
+fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
     let ctx = use_board();
+    let docs = ctx.docs;
     let board = ctx.id();
-    let page_id = page.id;
-    let space_id = page.space_id;
+    let page_id = meta.id;
+    let space_id = meta.space;
     let can_edit = ctx.can_in(space_id, Permission::Edit);
     let can_delete = ctx.can_in(space_id, Permission::Delete);
     let space = ctx.space(space_id);
@@ -355,46 +137,42 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
     // preview shows them as the reader will.
     // The wiki's home page has a search box atop it, as in the reader.
     let (links, home) = if is_wiki {
-        let nav = ctx.nav.read();
-        let pages: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == space_id).cloned().collect();
+        let pages: Vec<PageSummary> =
+            ctx.pages.read().iter().filter(|page| page.space_id == space_id && !page.folder).cloned().collect();
         let links = models::wiki::link_table(&pages, |page| Route::WikiReader { id: board, page: page.id }.to_string());
         (links, is_home(space.as_ref(), &pages, page_id))
     } else {
         (Vec::new(), false)
     };
-    let me = use_me().map(PublicUser::from);
-    // The body's hooks reach the draft that holds it through here.
-    let mut built = use_signal(|| None::<Draft>);
-    let hooks = Hooks {
-        saved: Some(use_callback(move |at| {
-            if let Some(draft) = *built.peek() {
-                draft.saved(at);
-            }
-        })),
-        // Who it was, and any new title.
-        heard: Some(use_callback(move |()| {
-            if let Some(draft) = *built.peek() {
-                draft.refresh();
-            }
-        })),
-        ..Hooks::default()
+    let text = use_shared_text(board, Some(DocOf::Page(page_id)), &file.body, Hooks::default());
+    // The title as typed, and as last written to the document.
+    let mut title = use_signal(|| file.title.clone());
+    let mut written = use_signal(|| file.title.clone());
+    let mut title_edits = use_signal(|| 0u64);
+    let title_error = use_signal(|| None::<String>);
+    // Someone else's title, if this one's untouched.
+    let theirs = file.title.clone();
+    use_effect(use_reactive!(|theirs| {
+        if title.peek().trim() == written.peek().as_str() && *written.peek() != theirs {
+            title.set(theirs.clone());
+            written.set(theirs);
+        }
+    }));
+    // Writes the title, if it's changed.
+    let save_title = move || {
+        let (mut written, mut title_error) = (written, title_error);
+        let Ok(next) = title.try_peek().map(|title| title.trim().to_owned()) else { return };
+        if written.try_peek().is_ok_and(|written| *written == next) {
+            return;
+        }
+        let done = docs.change::<PageFile, _>(board, page_id, |page| page.title = next.clone());
+        if let Ok(mut written) = written.try_write() {
+            *written = next;
+        }
+        if let Ok(mut error) = title_error.try_write() {
+            *error = done.err();
+        }
     };
-    let draft = Draft {
-        board,
-        page: page_id,
-        text: use_shared_text(board, Some(DocOf::Page(page_id)), &page.body, hooks),
-        title: use_signal(|| page.title.clone()),
-        saved_title: use_signal(|| page.title.clone()),
-        title_edits: use_signal(|| 0),
-        refreshing: use_signal(|| false),
-        edited: use_signal(|| (page.updated_at, page.updated_by.clone())),
-        nav: ctx.nav,
-        me: use_signal(|| me),
-    };
-    if built.peek().is_none() {
-        built.set(Some(draft));
-    }
-    let title = draft.title;
     // The title box fits its title as it changes, typed here or by others.
     use_effect(move || {
         title.read();
@@ -403,135 +181,47 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
     // Its links to other things, looked up as its readers see them, and
     // made with `/link`.
     let item_links = use_link_source(board, ItemRef::new(ItemKind::Page, page_id), false);
-    use_links_in(item_links, draft.text.shown.read().clone());
+    use_links_in(item_links, text.shown.read().clone());
     // Where `/image` keeps its pictures.
     use_pictures(PictureTarget::Page { board, page: page_id });
     // What `/template` offers: the board's templates.
     let templates = template_source(ctx, space_id, page_id);
     use_context_provider(|| templates);
-    // Marked as a template (from the ⋯ menu, here or elsewhere).
-    let is_template = ctx.nav.read().pages.iter().find(|p| p.id == page_id).map_or(page.is_template, |p| p.is_template);
     // Bumped by Enter in the title, to go on to the body.
     let mut to_body = use_signal(|| 0u64);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let mut emoji = use_signal(|| page.emoji.clone());
+    let emoji = file.emoji.clone();
 
-    use_drop(move || draft.save_on_leave());
+    use_drop(save_title);
 
-    // Someone else's icon, seen in the side panel's next fetch.
-    use_effect(move || {
-        let theirs = ctx.nav.read().pages.iter().find(|p| p.id == page_id).map(|p| p.emoji.clone());
-        if let Some(theirs) = theirs
-            && *emoji.peek() != theirs
-        {
-            emoji.set(theirs);
-        }
-    });
-
-    // A new icon (or none) shows at once, here and in the side panel, and
-    // goes back if it can't be saved.
+    // A new icon (or none), here and in the side panel at once.
     let pick_emoji = move |picked: Option<String>| {
         popover::hide(ICON_DIALOG);
-        if picked == *emoji.peek() {
-            return;
+        if let Err(err) = docs.change::<PageFile, _>(board, page_id, |page| page.emoji = picked) {
+            error.set(Some(format!("Couldn't change the icon: {err}")));
         }
-        let before = emoji.replace(picked.clone());
-        patch_nav_emoji(ctx.nav, page_id, picked.clone());
-        error.set(None);
-        spawn(async move {
-            if let Err(err) = api::pages::set_page_emoji(board, page_id, picked).await {
-                emoji.set(before.clone());
-                patch_nav_emoji(ctx.nav, page_id, before);
-                error.set(Some(format!("Couldn't change the icon: {}", error_text(&err))));
-            }
-        });
     };
-
-    // The page's document, once it's on screen (it reads what's kept on
-    // the device, which only the browser and the apps have).
-    use_effect(move || draft.text.start());
-
-    // Shown from the cache: the page may have gone in the trash, or been
-    // deleted, since; else a new title or editor shows. Can't reach the
-    // server: what's kept stays up.
-    let cache = use_cache();
-    use_future(move || {
-        let restart = restart.clone();
-        async move {
-            if !stale {
-                return;
-            }
-            match api::pages::get_page(board, page_id).await {
-                Ok(latest) if latest.trashed_at.is_some() => restart.restart(),
-                Ok(latest) => draft.took(latest),
-                Err(err) if err.status == StatusCode::NOT_FOUND => restart.restart(),
-                Err(_) => {}
-            }
-        }
-    });
-    // What's shown is what's kept, so coming back shows the latest.
-    use_effect(move || {
-        let body = draft.text.shown.read().clone();
-        let title = draft.saved_title.read().clone();
-        let (updated_at, updated_by) = draft.edited.read().clone();
-        let picked = emoji.read().clone();
-        cache.update::<Page>(&CacheKey::Page(page_id), |kept| {
-            kept.body = body;
-            kept.title = title;
-            kept.updated_at = updated_at;
-            kept.updated_by = updated_by;
-            kept.emoji = picked;
-        });
-    });
-
-    // Others' edits: as the gateway says there are some, or every few
-    // seconds without it.
-    let news = use_topic(Topic::SpaceDoc(page_id));
-    use_future(move || async move {
-        loop {
-            news.changed(CHECK_MS).await;
-            draft.text.pull().await;
-        }
-    });
-
-    // Renamed from the side panel (or by someone else, seen in the panel's
-    // next fetch): fetch it now. Only for a change newer than what's open,
-    // so the panel catching up on this page's own edits doesn't.
-    use_effect(move || {
-        let at = ctx.nav.read().pages.iter().find(|p| p.id == page_id).map(|p| p.updated_at);
-        if at.is_some_and(|at| at > draft.edited.peek().0) {
-            draft.refresh();
-        }
-    });
 
     // A new, empty page: straight to its title.
     use_effect(move || {
-        if can_edit && title.peek().is_empty() && draft.text.shown.peek().is_empty() {
+        if can_edit && title.peek().is_empty() && text.shown.peek().is_empty() {
             document::eval(&format!("document.getElementById('{TITLE_ID}')?.focus();"));
         }
     });
 
     let mut add_subpage = move |parent: Uuid| {
-        if busy() {
-            return;
-        }
-        busy.set(true);
         error.set(None);
-        spawn(async move {
-            if let Err(err) = new_page(ctx, space_id, Some(parent)).await {
-                error.set(Some(format!("Couldn't add a page: {err}")));
-            }
-            busy.set(false);
-        });
+        if let Err(err) = new_page(ctx, space_id, Some(parent)) {
+            error.set(Some(format!("Couldn't add a page: {err}")));
+        }
     };
 
     // From the side panel's tree: where this page sits, and what's in it.
     let (trail, children) = {
-        let nav = ctx.nav.read();
-        let parent = nav.pages.iter().find(|p| p.id == page_id).map_or(page.parent_id, |p| p.parent_id);
-        let trail: Vec<PageSummary> = ancestors(&nav.pages, parent).into_iter().cloned().collect();
-        let children: Vec<PageSummary> = nav.pages.iter().filter(|p| p.parent_id == Some(page_id)).cloned().collect();
+        let pages = ctx.pages.read();
+        let trail: Vec<PageSummary> = ancestors(&pages, meta.parent).into_iter().cloned().collect();
+        let children: Vec<PageSummary> = pages.iter().filter(|p| p.parent_id == Some(page_id)).cloned().collect();
         (trail, children)
     };
 
@@ -542,22 +232,20 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
             return;
         }
         busy.set(true);
-        draft.text.set_closed(true);
         spawn(async move {
             if let Err(err) = trash(ctx, page_id, Some(page_id)).await {
-                draft.text.set_closed(false);
                 error.set(Some(format!("Couldn't move this page to the trash: {err}")));
             }
             busy.set(false);
         });
     };
 
-    // Ctrl/Cmd+S anywhere on the page saves (and keeps the browser's Save
-    // dialog away).
+    // Ctrl/Cmd+S anywhere on the page writes the title now (the body's
+    // written as it's typed), and keeps the browser's Save dialog away.
     let shortcuts = move |event: KeyboardEvent| {
         if command(&event) && matches!(event.key(), Key::Character(c) if c.eq_ignore_ascii_case("s")) {
             event.prevent_default();
-            draft.save();
+            save_title();
         }
     };
 
@@ -565,29 +253,32 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
     let shown_title =
         if current_title.trim().is_empty() { "Untitled".to_owned() } else { current_title.trim().to_owned() };
     let board_name = ctx.board.read().name.clone();
-    let (edited_at, edited_by) = draft.edited.read().clone();
-    let byline = match &edited_by {
-        Some(user) => format!("Edited {} by {}", when_edited(&ago(edited_at)), user.display_name()),
-        None => format!("Edited {}", when_edited(&ago(edited_at))),
-    };
-    let status = match &*draft.text.state.read() {
-        _ if !can_edit => String::new(),
-        SyncState::Idle | SyncState::Opening(None) => String::new(),
-        SyncState::Opening(Some(err)) => format!("Couldn't open this page for editing: {err}. Trying again…"),
-        SyncState::Saving => "Saving…".to_owned(),
-        SyncState::Saved => "Saved".to_owned(),
-        SyncState::Updated => "Updated with others' changes".to_owned(),
-        SyncState::Offline => "Not connected: your changes are saved on this device, and go when it's back".to_owned(),
-        SyncState::Failed(err) => format!("Couldn't save: {err}"),
-    };
-    let failed =
-        matches!(*draft.text.state.read(), SyncState::Failed(_) | SyncState::Opening(Some(_)) | SyncState::Offline);
-    let ready = (draft.text.ready)();
-    let source = draft.text.shown.read().clone();
+    let byline = format!("Edited {}", when_edited(&ago(meta.updated_at)));
+    let problem = title_error().or_else(|| text.error.read().clone());
+    let status = docs.status(board, page_id);
+    let failed = problem.is_some() || status == crate::device_docs::SaveStatus::NotSent;
+    let status = status.line(problem.as_deref(), can_edit);
+    let ready = (text.ready)();
+    let source = text.shown.read().clone();
     let mid = trail.len().saturating_sub(1);
 
-    // What's typed is saved before it's exported.
-    let flush_draft = Callback::new(move |_| Box::pin(draft.flush()) as Pin<Box<dyn Future<Output = ()>>>);
+    // What's typed reaches the server before it's exported: the body's
+    // block being edited is left (which writes its Markdown back), the
+    // title's written, and then it waits for the board's push.
+    let flush_draft = Callback::new(move |_| {
+        Box::pin(async move {
+            document::eval("document.activeElement?.blur?.();");
+            sleep(150).await;
+            save_title();
+            // Sends take well under a second; don't hold the export forever.
+            for _ in 0..100 {
+                if !docs.unsent(board, page_id) {
+                    break;
+                }
+                sleep(100).await;
+            }
+        }) as Pin<Box<dyn Future<Output = ()>>>
+    });
 
     rsx! {
         document::Title { "{shown_title} · {board_name} · SandHouse" }
@@ -608,7 +299,6 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
                         r#type: "button",
                         title: "Add a page inside this one",
                         "aria-label": "Add subpage",
-                        disabled: busy(),
                         onclick: move |_| add_subpage(page_id),
                         Icon { paths: icon::PLUS, size: 14 }
                         span { class: "wk-head-label", "Add subpage" }
@@ -675,7 +365,16 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
                         }
                     }
                     span { class: "wk-sep", "aria-hidden": "true", "›" }
-                    Link { class: "wk-crumb", to: Route::PageView { id: board, page: ancestor.id },
+                    Link {
+                        class: "wk-crumb",
+                        to: if ancestor.folder {
+                            Route::SpacePage { id: board, space: space_id, folder: Some(ancestor.id), layout: String::new() }
+                        } else {
+                            Route::PageView { id: board, page: ancestor.id }
+                        },
+                        if ancestor.folder {
+                            Icon { paths: icon::FOLDER, size: 14 }
+                        }
                         if let Some(emoji) = &ancestor.emoji {
                             span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
                         }
@@ -685,7 +384,7 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
             }
             span { class: "wk-sep", "aria-hidden": "true", "›" }
             span { class: "wk-crumb wk-crumb-here", "aria-current": "page",
-                if let Some(emoji) = emoji() {
+                if let Some(emoji) = &emoji {
                     span { class: "space-emoji", "aria-hidden": "true", "{emoji}" }
                 }
                 span { class: "wk-crumb-label", "{shown_title}" }
@@ -699,7 +398,7 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
                 }
                 // Its icon, Notion style: big above the title, to click and
                 // change; without one, "Add icon" shows on hover.
-                match (emoji(), can_edit) {
+                match (emoji.clone(), can_edit) {
                     (Some(emoji), true) => rsx! {
                         button {
                             class: "wk-emoji",
@@ -726,7 +425,7 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
                 if can_edit {
                     PopoverDialog { id: ICON_DIALOG, class: "space-dialog", title: "Page icon",
                         div { class: "form space-form",
-                            EmojiPicker { current: emoji(), reset: "Remove icon", onpick: pick_emoji }
+                            EmojiPicker { current: emoji.clone(), reset: "Remove icon", onpick: pick_emoji }
                         }
                     }
                 }
@@ -744,9 +443,18 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
                     onmounted: move |_| grow(TITLE_ID),
                     oninput: move |event| {
                         // No line breaks in a title, even pasted ones.
-                        draft.typed_title(event.value().replace(['\r', '\n'], " "));
+                        title.set(event.value().replace(['\r', '\n'], " "));
                         grow(TITLE_ID);
+                        title_edits += 1;
+                        let seen = *title_edits.peek();
+                        spawn(async move {
+                            sleep(TITLE_MS).await;
+                            if *title_edits.peek() == seen {
+                                save_title();
+                            }
+                        });
                     },
+                    onblur: move |_| save_title(),
                     // Enter goes on to the body, as in Notion.
                     onkeydown: move |event| {
                         if event.key() == Key::Enter && can_edit {
@@ -756,7 +464,7 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
                     },
                 }
                 div { class: "wk-meta",
-                    if is_template {
+                    if file.template {
                         span { class: "wk-template-badge",
                             title: "New pages can be made from this one: its space's or a page's ⋯ menu, New page from template",
                             Icon { paths: icon::TEMPLATE, size: 12 }
@@ -776,9 +484,8 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
                         wiki_links: is_wiki.then(|| links.clone()),
                         empty: "Nothing's been written here yet.",
                         start: to_body,
-                        on_change: move |text: String| draft.text.typed(text),
-                        on_leave: move |_| draft.text.push(),
-                        on_shown: move |text: String| draft.text.took(text),
+                        on_change: move |typed: String| text.typed(typed),
+                        on_shown: move |shown: String| text.took(shown),
                     }
                 }
 
@@ -803,7 +510,7 @@ fn PageEditor(page: Page, stale: bool, restart: Restart) -> Element {
                         }
                     }
                     if can_edit {
-                        button { class: "wk-text-button wk-add-inside", r#type: "button", disabled: busy(), onclick: move |_| add_subpage(page_id),
+                        button { class: "wk-text-button wk-add-inside", r#type: "button", onclick: move |_| add_subpage(page_id),
                             Icon { paths: icon::PLUS, size: 14 }
                             "Add a page inside"
                         }
@@ -841,6 +548,8 @@ fn ancestors(pages: &[PageSummary], parent: Option<Uuid>) -> Vec<&PageSummary> {
 
 #[cfg(test)]
 mod tests {
+    use chrono::Utc;
+
     use super::*;
 
     fn page(id: u128, parent: Option<u128>) -> PageSummary {
@@ -852,6 +561,7 @@ mod tests {
             emoji: None,
             is_template: false,
             updated_at: Utc::now(),
+            folder: false,
         }
     }
 

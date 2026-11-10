@@ -27,6 +27,7 @@ pub mod pdf;
 pub mod presenting;
 pub mod push;
 pub mod routes;
+pub mod seed;
 #[cfg(feature = "dioxus")]
 mod server_fns;
 pub mod space_order;

@@ -5,40 +5,32 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{super::use_board, learned_percent, menu::Copying, plural, quizzes::QuizRow};
+use super::{super::use_board, DeckEntry, learned_percent, menu::Copying, plural, quizzes::QuizRow};
 use crate::{
     Route,
     components::{
-        EmptyState, LoadError, Loading, Mutation,
+        EmptyState, Loading, Mutation,
         icon::{self, Icon},
     },
-    error_text,
 };
-use models::{board::Permission, study::DeckSummary};
+use models::{board::Permission, study::QuizSummary};
 
 /// The quizzes of the space's decks, deck by deck, each a `QuizRow` as on
-/// the deck's own Quizzes page. Loaded again when `version` changes (a
-/// quiz was copied, maybe into one of these decks).
+/// the deck's own Quizzes page.
 #[component]
 pub(super) fn SpaceQuizzes(
     space: Uuid,
-    decks: Vec<DeckSummary>,
+    decks: Vec<DeckEntry>,
+    quizzes: Vec<QuizSummary>,
     menu: Mutation,
     copying: Signal<Option<Copying>>,
-    version: Signal<u32>,
 ) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let can_edit = ctx.can_in(space, Permission::Edit);
-    let mut quizzes = use_resource(move || async move {
-        version();
-        api::study::space_quizzes(board, space).await.map_err(|err| error_text(&err))
-    });
 
-    let body = match &*quizzes.read() {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "load the quizzes", err: err.clone() } },
-        Some(Ok(found)) if found.is_empty() => rsx! {
+    let body = match &quizzes {
+        found if found.is_empty() => rsx! {
             EmptyState { icon: icon::DECK, title: "No quizzes yet",
                 if decks.is_empty() {
                     "Quizzes are on a deck's cards: make a deck first."
@@ -47,21 +39,22 @@ pub(super) fn SpaceQuizzes(
                 }
             }
         },
-        Some(Ok(found)) => {
-            let groups: Vec<(DeckSummary, Vec<_>)> = decks
+        found => {
+            let groups: Vec<(DeckEntry, Vec<_>)> = decks
                 .iter()
                 .map(|deck| {
-                    (deck.clone(), found.iter().filter(|quiz| quiz.deck_id == deck.id).cloned().collect::<Vec<_>>())
+                    let list = found.iter().filter(|quiz| quiz.deck_id == deck.meta.id).cloned().collect::<Vec<_>>();
+                    (deck.clone(), list)
                 })
                 .filter(|(_, quizzes)| !quizzes.is_empty())
                 .collect();
             rsx! {
                 for (deck, list) in groups {
-                    section { key: "{deck.id}", class: "st-section",
+                    section { key: "{deck.meta.id}", class: "st-section",
                         h2 {
-                            Link { class: "st-group-link", to: Route::DeckQuizzes { id: board, deck: deck.id },
+                            Link { class: "st-group-link", to: Route::DeckQuizzes { id: board, deck: deck.meta.id },
                                 Icon { paths: icon::DECK, size: 14 }
-                                "{deck.title}"
+                                "{deck.meta.title}"
                             }
                         }
                         ul { class: "st-quiz-list",
@@ -74,7 +67,6 @@ pub(super) fn SpaceQuizzes(
                                     has_menu: true,
                                     menu,
                                     copying,
-                                    on_change: move |_| quizzes.restart(),
                                 }
                             }
                         }
@@ -89,15 +81,27 @@ pub(super) fn SpaceQuizzes(
 }
 
 /// How you're getting on with the space's decks: all of them together,
-/// then each, linking to its Progress page.
+/// then each, linking to its Progress page. `known`: whether your standing
+/// came from the server (`None` while it comes).
 #[component]
-pub(super) fn SpaceProgress(decks: Vec<DeckSummary>) -> Element {
+pub(super) fn SpaceProgress(decks: Vec<DeckEntry>, known: Option<bool>) -> Element {
     let board = use_board().id();
-    let total: i64 = decks.iter().map(|deck| deck.cards).sum();
-    let learned: i64 = decks.iter().map(|deck| deck.learned).sum();
-    let due: i64 = decks.iter().map(|deck| deck.due).sum();
+    let total: i64 = decks.iter().map(DeckEntry::cards).sum();
+    let learned: i64 = decks.iter().map(DeckEntry::learned).sum();
+    let due: i64 = decks.iter().map(DeckEntry::due).sum();
     let percent = learned_percent(learned, total);
 
+    match known {
+        None => return rsx! { Loading {} },
+        Some(false) => {
+            return rsx! {
+                div { class: "st-page st-space-tab",
+                    EmptyState { icon: icon::DECK, title: "Can't load your progress", "It shows here once there's a connection." }
+                }
+            };
+        }
+        Some(true) => {}
+    }
     if total == 0 {
         return rsx! {
             div { class: "st-page st-space-tab",
@@ -126,20 +130,20 @@ pub(super) fn SpaceProgress(decks: Vec<DeckSummary>) -> Element {
                 h2 { "By deck" }
                 ul { class: "st-members",
                     for deck in decks {
-                        li { key: "{deck.id}", class: "st-member",
-                            Link { class: "st-member-who", to: Route::DeckProgress { id: board, deck: deck.id },
+                        li { key: "{deck.meta.id}", class: "st-member",
+                            Link { class: "st-member-who", to: Route::DeckProgress { id: board, deck: deck.meta.id },
                                 Icon { paths: icon::DECK, size: 16 }
-                                span { class: "st-member-name", "{deck.title}" }
+                                span { class: "st-member-name", "{deck.meta.title}" }
                             }
                             span { class: "st-member-stats",
-                                "learned {deck.learned} of {deck.cards}"
-                                if deck.due > 0 {
+                                "learned {deck.learned()} of {deck.cards()}"
+                                if deck.due() > 0 {
                                     " · "
-                                    span { class: "st-due", "{deck.due} to study" }
+                                    span { class: "st-due", "{deck.due()} to study" }
                                 }
                             }
-                            span { class: "st-bar st-bar-small", title: "{learned_percent(deck.learned, deck.cards)}% learned",
-                                span { class: "st-bar-fill", style: "width: {learned_percent(deck.learned, deck.cards)}%;" }
+                            span { class: "st-bar st-bar-small", title: "{learned_percent(deck.learned(), deck.cards())}% learned",
+                                span { class: "st-bar-fill", style: "width: {learned_percent(deck.learned(), deck.cards())}%;" }
                             }
                         }
                     }

@@ -104,7 +104,7 @@ async fn latex_files_and_pdfs_get_a_new_object_each_write(pool: PgPool) {
     let board = board_with(&pool, maya.id, &[]).await;
     let space = space_of(&pool, board, SpaceKind::Latex).await;
     let owner = backend::actions::Actor::app(&state, &signed_in(maya.clone()));
-    let doc = backend::actions::latex::create(&owner, board, space, "Paper").await.unwrap();
+    let doc = crate::latex_doc(&owner, board, space, "Paper").await.unwrap();
     let key_of = |path: &'static str| {
         let pool = pool.clone();
         async move {

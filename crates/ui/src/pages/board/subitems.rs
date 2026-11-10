@@ -7,9 +7,11 @@
 //! it a work item of its own, or deletes it. Rows and cards on the todo
 //! board show how many are done of all of them.
 //!
-//! Each change shows at once and saves on its own; one that fails puts the
-//! list back as the server has it and says why. Others' changes come in
-//! with the item's (`SubItemsState::fetch`, called from `work_item.rs`).
+//! They're the item's body, a document on the device (`WORK_ITEM`,
+//! `device_docs`): each change is written there, offline too, and goes to
+//! the server with the board's next push; others' come in with its pulls.
+//! Moving one to another item and making one an item of its own change
+//! rows too, so they're the server's.
 
 use dioxus::{
     core::{Runtime, ScopeId, current_scope_id},
@@ -25,64 +27,57 @@ use crate::{
         icon::{self, Icon},
         popover,
     },
+    device_docs::{DeviceDocs, use_device_docs},
     error_text,
 };
 use models::{
     board::Permission,
     order::insert_before,
     space::SpaceKind,
-    work_item::{Checklist, SubItem, SubItemChange, WorkItem},
+    work_item::{Checklist, ChecklistBody, SubItem, SubItemBody, SubItemChange, WorkItem, WorkItemBody},
 };
 
 /// The move dialog's id; one per page.
 const MOVE_DIALOG: &str = "wi-move-subitem";
 
-/// An item's checklists as shown, and the saving of changes to them.
+/// An item's checklists as on this device, and the changes to them.
 /// `Copy`, so every handler can hold it.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct SubItemsState {
     board: Uuid,
     number: i32,
-    /// The item page's, which saves run in (`spawn_here`): a row's menu
-    /// starts them, and the row goes as the list changes, which would drop
-    /// a save spawned from it, unsent.
+    /// The item's id, and so its body's.
+    item: Uuid,
+    docs: DeviceDocs,
+    /// The item page's, which the server's changes run in (`spawn_here`):
+    /// a row's menu starts them, and the row goes as the list changes,
+    /// which would drop a change spawned from it, unsent.
     scope: ScopeId,
-    /// `None` until they're in.
-    lists: Signal<Option<Vec<Checklist>>>,
-    /// Saves on their way, so a fetch doesn't put back what one's about to
-    /// change.
-    saving: Signal<u32>,
+    /// `None` until the body's on the device.
+    lists: Memo<Option<Vec<Checklist>>>,
     error: Signal<Option<String>>,
     /// The work item the last one made into an item became, to link to.
     promoted: Signal<Option<WorkItem>>,
 }
 
-pub(super) fn use_subitems(board: Uuid, number: i32) -> SubItemsState {
-    let state = SubItemsState {
+pub(super) fn use_subitems(board: Uuid, number: i32, item: Uuid) -> SubItemsState {
+    let docs = use_device_docs();
+    SubItemsState {
         board,
         number,
+        item,
+        docs,
         scope: current_scope_id(),
-        lists: use_signal(|| None),
-        saving: use_signal(|| 0),
+        lists: use_memo(move || {
+            let body = docs.value(board, item)?;
+            serde_json::from_value::<WorkItemBody>(body).ok().map(|body| body.checklists())
+        }),
         error: use_signal(|| None),
         promoted: use_signal(|| None),
-    };
-    use_future(move || async move { state.fetch().await });
-    state
+    }
 }
 
 impl SubItemsState {
-    /// Fetches them again, unless a change of ours is on its way.
-    pub(super) async fn fetch(self) {
-        let mut lists = self.lists;
-        if let Ok(fresh) = api::work_items::list_checklists(self.board, self.number).await
-            && *self.saving.peek() == 0
-            && lists.peek().as_ref() != Some(&fresh)
-        {
-            lists.set(Some(fresh));
-        }
-    }
-
     fn spawn_here(self, fut: impl Future<Output = ()> + 'static) {
         Runtime::current().in_scope(self.scope, || {
             spawn(fut);
@@ -93,21 +88,24 @@ impl SubItemsState {
         self.lists.peek().clone().unwrap_or_default()
     }
 
-    /// Shows `next` now and saves with `save`; if that fails, says why and
-    /// goes back to the server's copy.
-    fn change(self, next: Vec<Checklist>, save: impl Future<Output = Result<(), HttpError>> + 'static) {
-        let (mut lists, mut saving, mut error) = (self.lists, self.saving, self.error);
-        lists.set(Some(next));
-        saving += 1;
-        error.set(None);
-        self.spawn_here(async move {
-            let result = save.await;
-            saving -= 1;
-            if let Err(err) = result {
-                error.set(Some(error_text(&err)));
-                self.fetch().await;
-            }
+    /// Writes `next` to the item's body; if it won't go, says why.
+    fn change(self, next: Vec<Checklist>) {
+        let mut error = self.error;
+        let written = self.docs.change::<WorkItemBody, _>(self.board, self.item, |body| {
+            body.checklists = next
+                .into_iter()
+                .map(|list| ChecklistBody {
+                    id: list.id.to_string(),
+                    title: list.title,
+                    items: list
+                        .items
+                        .into_iter()
+                        .map(|item| SubItemBody { id: item.id.to_string(), title: item.title, done: item.done })
+                        .collect(),
+                })
+                .collect();
         });
+        error.set(written.err());
     }
 
     fn fail(self, err: String) {
@@ -127,22 +125,18 @@ impl SubItemsState {
         };
         let before = subitem.clone();
         change.apply_to(subitem);
-        if *subitem == before {
-            return;
+        if *subitem != before {
+            self.change(next);
         }
-        let (board, number) = (self.board, self.number);
-        self.change(next, api::work_items::change_subitem(board, number, id, change));
     }
 
     /// Drops sub-item `id` into checklist `to`, just before `before` (or
     /// last there).
     fn place(self, id: Uuid, to: Uuid, before: Option<Uuid>) {
         let next = placed(&self.shown(), id, to, before);
-        if next == self.shown() {
-            return;
+        if next != self.shown() {
+            self.change(next);
         }
-        let (board, number) = (self.board, self.number);
-        self.change(next, api::work_items::place_checklist_item(board, number, id, to, before));
     }
 
     fn without(self, id: Uuid) -> Vec<Checklist> {
@@ -154,64 +148,58 @@ impl SubItemsState {
     }
 
     fn delete(self, id: Uuid) {
-        let (board, number) = (self.board, self.number);
-        self.change(self.without(id), api::work_items::delete_subitem(board, number, id));
+        self.change(self.without(id));
     }
 
+    /// Moves it to work item `to`: the server's, as it changes two items.
+    /// Once that's done, the board's next pull has it gone from here.
     fn move_to(self, id: Uuid, to: i32) {
-        let (board, number) = (self.board, self.number);
-        self.change(self.without(id), api::work_items::move_subitem(board, number, id, to));
-    }
-
-    /// Makes it a work item of its own, and links to that once it's made.
-    fn promote(self, id: Uuid) {
-        let (mut saving, mut error, mut promoted) = (self.saving, self.error, self.promoted);
-        let mut lists = self.lists;
-        lists.set(Some(self.without(id)));
-        saving += 1;
+        let mut error = self.error;
         error.set(None);
+        let (board, number, docs) = (self.board, self.number, self.docs);
         self.spawn_here(async move {
-            let result = api::work_items::promote_subitem(self.board, self.number, id).await;
-            saving -= 1;
-            match result {
-                Ok(item) => promoted.set(Some(item)),
-                Err(err) => {
-                    error.set(Some(error_text(&err)));
-                    self.fetch().await;
-                }
+            match api::work_items::move_subitem(board, number, id, to).await {
+                Ok(()) => docs.refresh(board),
+                Err(err) => error.set(Some(error_text(&err))),
             }
         });
     }
 
-    /// Adds one to the end of checklist `to`, once the server has it (it
-    /// gives the id).
-    async fn add(self, to: Uuid, title: String) -> Result<(), String> {
-        let title = title.trim().to_owned();
-        SubItem::validate_title(&title)?;
-        let mut saving = self.saving;
-        saving += 1;
-        let added = api::work_items::add_checklist_item(self.board, self.number, to, title).await;
-        saving -= 1;
-        let added = added.map_err(|err| error_text(&err))?;
-        let mut lists = self.lists;
-        if let Some(list) = lists.write().as_mut().and_then(|lists| lists.iter_mut().find(|list| list.id == to)) {
-            list.items.push(added);
-        }
-        Ok(())
+    /// Makes it a work item of its own, and links to that once it's made.
+    fn promote(self, id: Uuid) {
+        let (mut error, mut promoted) = (self.error, self.promoted);
+        error.set(None);
+        let docs = self.docs;
+        self.spawn_here(async move {
+            match api::work_items::promote_subitem(self.board, self.number, id).await {
+                Ok(item) => {
+                    promoted.set(Some(item));
+                    docs.refresh(self.board);
+                }
+                Err(err) => error.set(Some(error_text(&err))),
+            }
+        });
     }
 
-    /// Adds an empty checklist to the end, once the server has it.
-    async fn add_list(self, title: String) -> Result<(), String> {
+    /// Adds one to the end of checklist `to`.
+    fn add(self, to: Uuid, title: String) -> Result<(), String> {
+        let title = title.trim().to_owned();
+        SubItem::validate_title(&title)?;
+        let mut next = self.shown();
+        let list = next.iter_mut().find(|list| list.id == to).ok_or("that checklist is gone")?;
+        list.items.push(SubItem { id: Uuid::new_v4(), title, done: false });
+        self.change(next);
+        self.error.peek().clone().map_or(Ok(()), Err)
+    }
+
+    /// Adds an empty checklist to the end.
+    fn add_list(self, title: String) -> Result<(), String> {
         let title = title.trim().to_owned();
         Checklist::validate_title(&title)?;
-        let mut saving = self.saving;
-        saving += 1;
-        let added = api::work_items::add_checklist(self.board, self.number, title).await;
-        saving -= 1;
-        let added = added.map_err(|err| error_text(&err))?;
-        let mut lists = self.lists;
-        lists.write().get_or_insert_with(Vec::new).push(added);
-        Ok(())
+        let mut next = self.shown();
+        next.push(Checklist { id: Uuid::new_v4(), title, items: Vec::new() });
+        self.change(next);
+        self.error.peek().clone().map_or(Ok(()), Err)
     }
 
     fn rename_list(self, id: Uuid, title: String) {
@@ -223,19 +211,16 @@ impl SubItemsState {
         let Some(list) = next.iter_mut().find(|list| list.id == id) else {
             return;
         };
-        if list.title == title {
-            return;
+        if list.title != title {
+            list.title = title;
+            self.change(next);
         }
-        list.title = title.clone();
-        let (board, number) = (self.board, self.number);
-        self.change(next, api::work_items::rename_checklist(board, number, id, title));
     }
 
     fn delete_list(self, id: Uuid) {
         let mut next = self.shown();
         next.retain(|list| list.id != id);
-        let (board, number) = (self.board, self.number);
-        self.change(next, api::work_items::delete_checklist(board, number, id));
+        self.change(next);
     }
 }
 
@@ -501,22 +486,13 @@ fn ChecklistBlock(
 #[component]
 fn NewChecklist(state: SubItemsState, title: String, on_done: EventHandler<()>) -> Element {
     let mut draft = use_signal(|| title.clone());
-    let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let add = move |event: FormEvent| {
         event.prevent_default();
-        if busy() {
-            return;
+        match state.add_list(draft.read().clone()) {
+            Ok(()) => on_done.call(()),
+            Err(err) => error.set(Some(err)),
         }
-        let title = draft.read().clone();
-        busy.set(true);
-        spawn(async move {
-            match state.add_list(title).await {
-                Ok(()) => on_done.call(()),
-                Err(err) => error.set(Some(err)),
-            }
-            busy.set(false);
-        });
     };
     rsx! {
         form { class: "wi-list-new", onsubmit: add,
@@ -537,8 +513,8 @@ fn NewChecklist(state: SubItemsState, title: String, on_done: EventHandler<()>) 
                     }
                 },
             }
-            button { class: "button button-primary button-small", r#type: "submit", disabled: busy(),
-                if busy() { "Adding…" } else { "Add" }
+            button { class: "button button-primary button-small", r#type: "submit",
+                "Add"
             }
             button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_done.call(()), "Cancel" }
         }
@@ -714,27 +690,21 @@ fn SubItemRow(
 #[component]
 fn AddSubItem(state: SubItemsState, list: Uuid) -> Element {
     let mut draft = use_signal(String::new);
-    let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
 
     let add = move |event: FormEvent| {
         event.prevent_default();
-        // Not disabled while busy: that would take the focus away.
-        if busy() || draft.read().trim().is_empty() {
+        if draft.read().trim().is_empty() {
             return;
         }
-        let title = draft.read().clone();
-        busy.set(true);
-        spawn(async move {
-            match state.add(list, title).await {
-                Ok(()) => {
-                    draft.set(String::new());
-                    error.set(None);
-                }
-                Err(err) => error.set(Some(err)),
+        let typed = draft.read().clone();
+        match state.add(list, typed) {
+            Ok(()) => {
+                draft.set(String::new());
+                error.set(None);
             }
-            busy.set(false);
-        });
+            Err(err) => error.set(Some(err)),
+        }
     };
 
     rsx! {
@@ -750,7 +720,7 @@ fn AddSubItem(state: SubItemsState, list: Uuid) -> Element {
                 oninput: move |event| draft.set(event.value()),
             }
             if !draft.read().trim().is_empty() {
-                span { class: "wi-quick-hint", if busy() { "Adding…" } else { "Enter to add" } }
+                span { class: "wi-quick-hint", "Enter to add" }
             }
         }
         ErrorLine { error: error(), class: "wi-quick-error" }

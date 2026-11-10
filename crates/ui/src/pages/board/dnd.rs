@@ -118,29 +118,27 @@ pub(super) fn drop_space(ctx: BoardCtx, event: &DragEvent, mut error: Signal<Opt
     });
 }
 
-/// Puts page `id` where it was dropped: just before page `row`, inside it
-/// (last), or just after it. The tree shows it there at once; the server's
+/// Puts page (or folder) `id` where it was dropped: just before `row`,
+/// inside it (last), or just after it. The tree shows it there at once; the server's
 /// copy follows either way, which puts it back if the move failed.
 pub(super) fn drop_page(ctx: BoardCtx, id: Uuid, row: Uuid, zone: Zone, mut error: Signal<Option<String>>) {
-    let mut nav = ctx.nav;
-    let before = nav.peek().pages.clone();
+    let before = ctx.pages.peek().clone();
     let Some((parent, next)) = drop_spot(&before, id, row, zone) else {
         return;
     };
-    let after = moved_page(&before, id, parent, next);
-    if after == before {
+    if moved_page(&before, id, parent, next) == before {
         return;
     }
-    nav.write().pages = after;
-    error.set(None);
     let board = ctx.id();
+    ctx.docs.moved(board, id, parent, next);
+    error.set(None);
     // Not `spawn`: the row it was dropped on may be gone by the time this
     // finishes (the page it was in no longer has pages under it, say).
     spawn_forever(async move {
-        if let Err(err) = api::pages::move_page(board, id, parent, next).await {
+        if let Err(err) = api::space_docs::move_space_doc(board, id, parent, next).await {
             error.set(Some(format!("Couldn't move it: {}", error_text(&err))));
         }
-        ctx.fetch_nav().await;
+        ctx.docs.refresh(board);
     });
 }
 
@@ -205,6 +203,7 @@ mod tests {
             emoji: None,
             is_template: false,
             updated_at: Utc::now(),
+            folder: false,
         }
     }
 

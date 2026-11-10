@@ -14,7 +14,6 @@ use uuid::Uuid;
 use super::{
     channel::{Channel, VoiceMember},
     notify::NotifySettings,
-    page::PageSummary,
     slug::slug_enum,
     space::{Space, SpaceKind},
     user::PublicUser,
@@ -367,10 +366,6 @@ pub struct BoardNav {
     pub voice: Vec<VoiceMember>,
     /// The board's spaces, but those in the trash, in their order.
     pub spaces: Vec<Space>,
-    /// Every page in those spaces (pages, wikis and study notes), parents
-    /// and children mixed, each page's children in their order;
-    /// `space_id` says whose, and `parent_id` makes the trees.
-    pub pages: Vec<PageSummary>,
     /// Members with the board open lately, the one asking included, in the
     /// order they joined it.
     pub active: Vec<PublicUser>,

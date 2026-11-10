@@ -2,11 +2,7 @@
 //! renaming, icons, templates, history, duplicating, and the trash (with
 //! the shared `trash` tests).
 
-use backend::db::{
-    boards,
-    pages::{self, Body},
-    space_docs::Changed,
-};
+use backend::db::{boards, pages, space_docs::Changed};
 use models::{
     page::{DiffKind, TemplateFill},
     space::SpaceKind,
@@ -72,9 +68,9 @@ async fn pages_nest_only_under_pages_on_their_own_board(pool: PgPool) {
             .is_none()
     );
 
-    let tree = pages::list(&pool, puzzle, ANYONE).await.unwrap();
+    let tree = crate::page_list(&pool, puzzle, ANYONE).await.unwrap();
     assert_eq!(tree.iter().map(|p| (p.id, p.parent_id)).collect::<Vec<_>>(), [(design, None), (levels, Some(design))]);
-    assert!(pages::list(&pool, zine, ANYONE).await.unwrap().is_empty());
+    assert!(crate::page_list(&pool, zine, ANYONE).await.unwrap().is_empty());
     assert!(pages::find(&pool, zine, design).await.unwrap().is_none());
 }
 
@@ -91,7 +87,7 @@ async fn saving_records_who_and_deleting_takes_the_pages_under_it(pool: PgPool) 
     let other =
         pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Other", "").await.unwrap().unwrap();
 
-    assert!(pages::save(&pool, board, design, jonah.id, "Design", "# Rules\n\nOne sees the room.").await.unwrap());
+    assert!(crate::save_page(&pool, board, design, jonah.id, "Design", "# Rules\n\nOne sees the room.").await.unwrap());
     let page = pages::find(&pool, board, design).await.unwrap().unwrap();
     assert_eq!((page.title.as_str(), page.body.as_str()), ("Design", "# Rules\n\nOne sees the room."));
     assert_eq!(page.created_by.unwrap().id, maya.id);
@@ -102,7 +98,7 @@ async fn saving_records_who_and_deleting_takes_the_pages_under_it(pool: PgPool) 
     assert!(pages::trash(&pool, board, design, maya.id).await.unwrap());
     assert!(pages::delete(&pool, board, design).await.unwrap());
     assert!(pages::find(&pool, board, levels).await.unwrap().is_none());
-    assert_eq!(pages::list(&pool, board, ANYONE).await.unwrap().iter().map(|p| p.id).collect::<Vec<_>>(), [other]);
+    assert_eq!(crate::page_list(&pool, board, ANYONE).await.unwrap().iter().map(|p| p.id).collect::<Vec<_>>(), [other]);
     assert!(!pages::delete(&pool, board, design).await.unwrap());
 }
 
@@ -126,7 +122,7 @@ async fn trashing_takes_the_pages_under_it_and_restoring_brings_them_back(pool: 
     assert!(pages::trash(&pool, board, world, maya.id).await.unwrap());
     assert!(pages::trash(&pool, board, design, maya.id).await.unwrap());
     assert!(!pages::trash(&pool, board, design, maya.id).await.unwrap());
-    assert!(pages::list(&pool, board, ANYONE).await.unwrap().is_empty());
+    assert!(crate::page_list(&pool, board, ANYONE).await.unwrap().is_empty());
 
     let trash = pages::trashed(&pool, board, ANYONE).await.unwrap();
     assert_eq!(trash.iter().map(|p| (p.id, p.inside)).collect::<Vec<_>>(), [(design, 1), (world, 0)]);
@@ -136,8 +132,8 @@ async fn trashing_takes_the_pages_under_it_and_restoring_brings_them_back(pool: 
     let page = pages::find(&pool, board, design).await.unwrap().unwrap();
     assert!(page.trashed_at.is_some());
     assert_eq!(page.updated_at, edited, "trashing isn't editing");
-    assert!(!pages::save(&pool, board, design, maya.id, "Design", "late edit").await.unwrap());
-    let renamed = pages::edit(&pool, board, design, maya.id, Some("Renamed"), Body::Keep).await.unwrap();
+    assert!(!crate::save_page(&pool, board, design, maya.id, "Design", "late edit").await.unwrap());
+    let renamed = crate::edit_page(&pool, board, design, maya.id, Some("Renamed"), crate::Body::Keep).await.unwrap();
     assert_eq!(renamed, Changed::Gone);
     assert!(
         pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Inside", "")
@@ -148,7 +144,7 @@ async fn trashing_takes_the_pages_under_it_and_restoring_brings_them_back(pool: 
 
     // Design comes back with Levels, but not World 1, trashed apart.
     assert!(pages::restore(&pool, board, design).await.unwrap());
-    let tree = pages::list(&pool, board, ANYONE).await.unwrap();
+    let tree = crate::page_list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(tree.iter().map(|p| (p.id, p.parent_id)).collect::<Vec<_>>(), [(design, None), (levels, Some(design))]);
     assert_eq!(pages::trashed(&pool, board, ANYONE).await.unwrap().iter().map(|p| p.id).collect::<Vec<_>>(), [world]);
     assert!(pages::find(&pool, board, design).await.unwrap().unwrap().trashed_at.is_none());
@@ -158,7 +154,7 @@ async fn trashing_takes_the_pages_under_it_and_restoring_brings_them_back(pool: 
     // top.
     assert!(pages::trash(&pool, board, levels, maya.id).await.unwrap());
     assert!(pages::restore(&pool, board, world).await.unwrap());
-    let tree = pages::list(&pool, board, ANYONE).await.unwrap();
+    let tree = crate::page_list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(tree.iter().map(|p| (p.id, p.parent_id)).collect::<Vec<_>>(), [(design, None), (world, None)]);
 }
 
@@ -169,7 +165,7 @@ async fn duplicating_copies_the_pages_under_it_in_order(pool: PgPool) {
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let design =
         pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design", "").await.unwrap().unwrap();
-    assert!(pages::save(&pool, board, design, maya.id, "Design", "# Rules").await.unwrap());
+    assert!(crate::save_page(&pool, board, design, maya.id, "Design", "# Rules").await.unwrap());
     let levels = pages::create(&pool, board, notes(&pool, board).await, Some(design), maya.id, "Levels", "")
         .await
         .unwrap()
@@ -190,7 +186,7 @@ async fn duplicating_copies_the_pages_under_it_in_order(pool: PgPool) {
     assert_eq!((page.title.as_str(), page.body.as_str(), page.parent_id), ("Design (copy)", "# Rules", None));
     assert_eq!(page.created_by.unwrap().id, jonah.id);
 
-    let tree = pages::list(&pool, board, ANYONE).await.unwrap();
+    let tree = crate::page_list(&pool, board, ANYONE).await.unwrap();
     let titles_under =
         |parent| tree.iter().filter(|p| p.parent_id == Some(parent)).map(|p| p.title.as_str()).collect::<Vec<_>>();
     assert_eq!(titles_under(copy), ["Levels", "Art"], "the trashed page stays behind");
@@ -209,9 +205,10 @@ async fn renaming_keeps_the_body(pool: PgPool) {
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let design =
         pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design", "").await.unwrap().unwrap();
-    assert!(pages::save(&pool, board, design, maya.id, "Design", "# Rules").await.unwrap());
+    assert!(crate::save_page(&pool, board, design, maya.id, "Design", "# Rules").await.unwrap());
 
-    let renamed = pages::edit(&pool, board, design, jonah.id, Some(" Game design "), Body::Keep).await.unwrap();
+    let renamed =
+        crate::edit_page(&pool, board, design, jonah.id, Some(" Game design "), crate::Body::Keep).await.unwrap();
     assert_eq!(renamed, Changed::Done(()));
     let page = pages::find(&pool, board, design).await.unwrap().unwrap();
     assert_eq!((page.title.as_str(), page.body.as_str()), ("Game design", "# Rules"));
@@ -227,29 +224,41 @@ async fn icons_show_everywhere_and_go_with_copies(pool: PgPool) {
     let before = pages::find(&pool, board, design).await.unwrap().unwrap();
     assert_eq!(before.emoji, None);
 
-    assert_eq!(pages::set_emoji(&pool, board, design, maya.id, Some("🎮")).await.unwrap(), Changed::Done(()));
+    assert_eq!(
+        crate::set_page_field(&pool, board, design, maya.id, "emoji", Some("🎮".into())).await.unwrap(),
+        Changed::Done(())
+    );
     let page = pages::find(&pool, board, design).await.unwrap().unwrap();
     assert_eq!(page.emoji.as_deref(), Some("🎮"));
     // An edit like any other: in her stretch of editing.
     assert_eq!(pages::history(&pool, board, design).await.unwrap().unwrap().len(), 1);
-    let listed = pages::list(&pool, board, ANYONE).await.unwrap();
+    let listed = crate::page_list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(listed[0].emoji.as_deref(), Some("🎮"));
 
     let copy = pages::duplicate(&pool, board, design, maya.id).await.unwrap().unwrap();
     assert_eq!(pages::find(&pool, board, copy).await.unwrap().unwrap().emoji.as_deref(), Some("🎮"));
 
-    assert_eq!(pages::set_emoji(&pool, board, design, maya.id, None).await.unwrap(), Changed::Done(()));
+    assert_eq!(crate::set_page_field(&pool, board, design, maya.id, "emoji", None).await.unwrap(), Changed::Done(()));
     assert_eq!(pages::find(&pool, board, design).await.unwrap().unwrap().emoji, None);
 
     // Not on another board's page, nor one in the trash; and nothing long.
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
-    assert_eq!(pages::set_emoji(&pool, zine, design, maya.id, Some("📚")).await.unwrap(), Changed::Gone);
+    assert_eq!(
+        crate::set_page_field(&pool, zine, design, maya.id, "emoji", Some("📚".into())).await.unwrap(),
+        Changed::Gone
+    );
     assert!(pages::trash(&pool, board, copy, maya.id).await.unwrap());
-    assert_eq!(pages::set_emoji(&pool, board, copy, maya.id, Some("📚")).await.unwrap(), Changed::Gone);
+    assert_eq!(
+        crate::set_page_field(&pool, board, copy, maya.id, "emoji", Some("📚".into())).await.unwrap(),
+        Changed::Gone
+    );
     let trashed = pages::trashed(&pool, board, ANYONE).await.unwrap();
     assert_eq!(trashed[0].emoji.as_deref(), Some("🎮"));
     let long = "📚".repeat(17);
-    assert!(matches!(pages::set_emoji(&pool, board, design, maya.id, Some(&long)).await.unwrap(), Changed::Refused(_)));
+    assert!(matches!(
+        crate::set_page_field(&pool, board, design, maya.id, "emoji", Some(long.clone().into())).await.unwrap(),
+        Changed::Refused(_)
+    ));
 }
 
 #[sqlx::test]
@@ -259,19 +268,25 @@ async fn templates_make_filled_in_copies_that_arent_templates(pool: PgPool) {
     let space = notes(&pool, board).await;
     let template = pages::create(&pool, board, space, None, maya.id, "Standup {{date}}", "").await.unwrap().unwrap();
     assert!(
-        pages::save(&pool, board, template, maya.id, "Standup {{date}}", "By {{me}} at {{time}}\n\n{{other}}")
+        crate::save_page(&pool, board, template, maya.id, "Standup {{date}}", "By {{me}} at {{time}}\n\n{{other}}")
             .await
             .unwrap()
     );
-    assert_eq!(pages::set_emoji(&pool, board, template, maya.id, Some("🗓️")).await.unwrap(), Changed::Done(()));
+    assert_eq!(
+        crate::set_page_field(&pool, board, template, maya.id, "emoji", Some("🗓️".into())).await.unwrap(),
+        Changed::Done(())
+    );
     let notes_page =
         pages::create(&pool, board, space, Some(template), maya.id, "Notes {{ME}}", "").await.unwrap().unwrap();
 
     // The tree hears of it.
-    assert_eq!(pages::set_template(&pool, board, template, maya.id, true).await.unwrap(), Changed::Done(()));
+    assert_eq!(
+        crate::set_page_field(&pool, board, template, maya.id, "template", Some(true.into())).await.unwrap(),
+        Changed::Done(())
+    );
     let page = pages::find(&pool, board, template).await.unwrap().unwrap();
     assert!(page.is_template);
-    let listed = pages::list(&pool, board, maya.id).await.unwrap();
+    let listed = crate::page_list(&pool, board, maya.id).await.unwrap();
     assert!(listed.iter().find(|p| p.id == template).unwrap().is_template);
 
     // Made in another space, under a page there, last.
@@ -290,7 +305,7 @@ async fn templates_make_filled_in_copies_that_arent_templates(pool: PgPool) {
     assert_eq!((page.space_id, page.parent_id, page.emoji.as_deref()), (other, Some(parent), Some("🗓️")));
     assert!(!page.is_template, "copies aren't templates");
     assert_eq!(pages::history(&pool, board, made).await.unwrap().unwrap().len(), 1);
-    let tree = pages::list(&pool, board, maya.id).await.unwrap();
+    let tree = crate::page_list(&pool, board, maya.id).await.unwrap();
     let under = |parent| tree.iter().filter(|p| p.parent_id == Some(parent)).map(|p| p.id).collect::<Vec<_>>();
     assert_eq!(under(parent), [older, made], "after what's there");
     let inside = under(made);
@@ -322,7 +337,10 @@ async fn templates_make_filled_in_copies_that_arent_templates(pool: PgPool) {
     );
     assert!(pages::trash(&pool, board, template, maya.id).await.unwrap());
     assert!(pages::create_from_template(&pool, board, template, space, None, maya.id, &fill).await.unwrap().is_none());
-    assert_eq!(pages::set_template(&pool, board, template, maya.id, false).await.unwrap(), Changed::Gone);
+    assert_eq!(
+        crate::set_page_field(&pool, board, template, maya.id, "template", Some(false.into())).await.unwrap(),
+        Changed::Gone
+    );
 }
 
 #[sqlx::test]
@@ -346,14 +364,14 @@ async fn pages_move_and_keep_their_order(pool: PgPool) {
     let titles = |tree: &[models::page::PageSummary], parent| {
         tree.iter().filter(|p| p.parent_id == parent).map(|p| p.title.clone()).collect::<Vec<_>>()
     };
-    let tree = pages::list(&pool, board, ANYONE).await.unwrap();
+    let tree = crate::page_list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(titles(&tree, None), ["Design", "Art", "Notes"], "new pages go last");
 
     // To the top, then under Design after Levels: moving isn't editing.
     assert!(pages::place(&pool, board, memo, None, Some(design)).await.unwrap());
-    assert_eq!(titles(&pages::list(&pool, board, ANYONE).await.unwrap(), None), ["Notes", "Design", "Art"]);
+    assert_eq!(titles(&crate::page_list(&pool, board, ANYONE).await.unwrap(), None), ["Notes", "Design", "Art"]);
     assert!(pages::place(&pool, board, memo, Some(design), None).await.unwrap());
-    let tree = pages::list(&pool, board, ANYONE).await.unwrap();
+    let tree = crate::page_list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(titles(&tree, None), ["Design", "Art"]);
     assert_eq!(titles(&tree, Some(design)), ["Levels", "Notes"]);
     assert_eq!(pages::find(&pool, board, memo).await.unwrap().unwrap().updated_at, edited);
@@ -369,7 +387,7 @@ async fn pages_move_and_keep_their_order(pool: PgPool) {
 
     // A copy goes right after its original.
     let copy = pages::duplicate(&pool, board, design, maya.id).await.unwrap().unwrap();
-    let tree = pages::list(&pool, board, ANYONE).await.unwrap();
+    let tree = crate::page_list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(titles(&tree, None), ["Design", "Design (copy)", "Art"]);
     assert_eq!(titles(&tree, Some(copy)), ["Notes"]);
 }
@@ -383,14 +401,14 @@ async fn edits_go_onto_the_page_as_it_is(pool: PgPool) {
     let body = || async { pages::find(&pool, board, design).await.unwrap().unwrap().body };
 
     // An append to nothing is the text; after something, a paragraph.
-    let edit = |body| pages::edit(&pool, board, design, maya.id, None, body);
-    assert_eq!(edit(Body::Append("One sees the room.")).await.unwrap(), Changed::Done(()));
+    let edit = |body| crate::edit_page(&pool, board, design, maya.id, None, body);
+    assert_eq!(edit(crate::Body::Append("One sees the room.")).await.unwrap(), Changed::Done(()));
     assert_eq!(body().await, "One sees the room.");
-    assert_eq!(edit(Body::Append("The other the levers.")).await.unwrap(), Changed::Done(()));
+    assert_eq!(edit(crate::Body::Append("The other the levers.")).await.unwrap(), Changed::Done(()));
     assert_eq!(body().await, "One sees the room.\n\nThe other the levers.");
     // Too long for a page: refused, and nothing changes.
     let long = "x".repeat(models::page::Page::MAX_BODY);
-    assert!(matches!(edit(Body::Append(&long)).await.unwrap(), Changed::Refused(_)));
+    assert!(matches!(edit(crate::Body::Append(&long)).await.unwrap(), Changed::Refused(_)));
     assert_eq!(body().await, "One sees the room.\n\nThe other the levers.");
 }
 
@@ -406,10 +424,11 @@ async fn history_keeps_each_stretch_of_editing_and_puts_one_back(pool: PgPool) {
 
     // Maya's saves, soon after making it, are one stretch; Jonah's rename
     // is a revision of its own.
-    assert!(pages::save(&pool, board, design, maya.id, "Design", "v1").await.unwrap());
-    assert!(pages::save(&pool, board, design, maya.id, "Design", "v1\nv2").await.unwrap());
+    assert!(crate::save_page(&pool, board, design, maya.id, "Design", "v1").await.unwrap());
+    assert!(crate::save_page(&pool, board, design, maya.id, "Design", "v1\nv2").await.unwrap());
     assert_eq!(history().await.len(), 1);
-    let renamed = pages::edit(&pool, board, design, jonah.id, Some("Level design"), Body::Keep).await.unwrap();
+    let renamed =
+        crate::edit_page(&pool, board, design, jonah.id, Some("Level design"), crate::Body::Keep).await.unwrap();
     assert_eq!(renamed, Changed::Done(()));
     let revisions = history().await;
     assert_eq!(revisions.len(), 2);
@@ -447,9 +466,9 @@ async fn editing_a_page_in_the_trash_finds_nothing(pool: PgPool) {
         pages::create(&pool, board, notes(&pool, board).await, None, maya.id, "Design", "").await.unwrap().unwrap();
     let zine = boards::create(&pool, maya.id, "Zine").await.unwrap();
 
-    assert!(!pages::save(&pool, zine, design, maya.id, "Design", "elsewhere").await.unwrap());
+    assert!(!crate::save_page(&pool, zine, design, maya.id, "Design", "elsewhere").await.unwrap());
     assert!(pages::trash(&pool, board, design, maya.id).await.unwrap());
-    assert!(!pages::save(&pool, board, design, maya.id, "Design", "late edit").await.unwrap());
+    assert!(!crate::save_page(&pool, board, design, maya.id, "Design", "late edit").await.unwrap());
     let first = pages::history(&pool, board, design).await.unwrap().unwrap()[0].id;
     assert!(!pages::restore_revision(&pool, board, design, first, maya.id).await.unwrap());
     assert_eq!(pages::find(&pool, board, design).await.unwrap().unwrap().body, "");

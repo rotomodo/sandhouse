@@ -4,14 +4,17 @@
 //! the last compile said under it; clicking an error goes to its line.
 //!
 //! The editor and the PDF viewer are JavaScript (CodeMirror and pdf.js,
-//! bundled in `assets/latex/`), driven through `bridge.js`. Text files are
-//! edited by everyone at once, as pages are (`SharedText`): the editor says
-//! what the file reads after each pause in typing, which is made into edits
-//! that go to the server, and everyone else's are merged in, which the
-//! editor shows unless there's typing it hasn't passed on yet. The
-//! gateway says when there's something new: `Topic::SpaceDoc` for edits,
-//! files, the title and the main file; `Topic::Latex` for uploads and
-//! compiles.
+//! bundled in `assets/latex/`), driven through `bridge.js`.
+//!
+//! The title, the main file and the text files are the document's
+//! (`LATEX`), on this device (`device_docs`): they open, and change, with
+//! no connection in the apps, and go to the server with the board's next
+//! push. Text files are edited by everyone at once, as pages are
+//! (`SharedText`): the editor says what the file reads after each pause
+//! in typing, which is made into edits, and everyone else's are merged in,
+//! which the editor shows unless there's typing it hasn't passed on yet.
+//! Uploaded files (figures, fonts) and compiles are the server's
+//! (`api::latex`), fetched when the gateway says so (`Topic::Latex`).
 
 use chrono::{DateTime, Utc};
 use dioxus::{document::Eval, prelude::*};
@@ -22,7 +25,7 @@ use super::super::{
     PaneHeader,
     page::SpaceCrumb,
     pages_space::when_edited,
-    shared_text::{CHECK_MS, Hooks, SharedText, SyncState, use_shared_text},
+    shared_text::{Hooks, SharedText, use_shared_text},
     space::space_route,
     use_board,
 };
@@ -30,11 +33,12 @@ use super::refs::RefsDialog;
 use crate::{
     Route,
     components::{
-        ConfirmAction, Dropdown, DropdownAction, DropdownSeparator, ErrorLine, LoadError, Loading, TitleField,
+        ConfirmAction, Dropdown, DropdownAction, DropdownSeparator, ErrorLine, Loading, NotHere, TitleField,
         TrashedBanner, ago, download,
         icon::{self, Icon},
         take_picked_files, use_mutation,
     },
+    device_docs::{DeviceDocs, use_doc},
     error_text,
     gateway::use_topic,
     sleep,
@@ -43,18 +47,21 @@ use models::{
     board::Permission,
     collab::DocOf,
     gateway::Topic,
-    latex::{Build, CompileStatus, Diagnostic, LatexDoc, LatexFile, LatexRef, MAX_TITLE, MAX_UPLOAD, Severity},
+    latex::{
+        Build, CompileStatus, Diagnostic, LATEX, LatexDoc, LatexFile, LatexProject, LatexRef, MAX_TITLE, MAX_UPLOAD,
+        ProjectText, Severity, check_path, clean_path, is_text_path,
+    },
+    sync::DocMeta,
 };
 
 const BRIDGE: &str = include_str!("bridge.js");
 /// The editor's and the PDF viewer's modules, and pdf.js's worker.
 const MODULES: Asset = asset!("/assets/latex", AssetOptions::folder());
 
-/// How long news gathers before the document's files and last compile
+/// How long news gathers before the document's uploads and last compile
 /// are fetched again.
 const REFRESH_MS: u32 = 1_200;
-/// How often uploads and compiles are looked for without the gateway; the
-/// edits' polling fetches them too, so this is only a backstop.
+/// How often uploads and compiles are looked for without the gateway.
 const UPLOADS_POLL_MS: u32 = 15_000;
 
 const EDITOR_ID: &str = "lx-editor";
@@ -183,7 +190,10 @@ fn is_picture(path: &str) -> bool {
 struct Work {
     board: Uuid,
     doc: Uuid,
-    data: Signal<Option<LatexDoc>>,
+    docs: DeviceDocs,
+    /// Its uploads and last compile, as the server has them (its text
+    /// files are the device's).
+    server: Signal<Option<LatexDoc>>,
     js: Signal<Option<Eval>>,
     /// The bridge has its modules in.
     ready: Signal<bool>,
@@ -207,6 +217,19 @@ struct Work {
 }
 
 impl Work {
+    /// The document as it is on this device.
+    fn project(self) -> Option<LatexProject> {
+        serde_json::from_value(self.docs.peek_value(self.board, self.doc)?).ok()
+    }
+
+    /// Its files: the text files on this device, and the uploads the
+    /// server has.
+    fn files(self) -> Vec<LatexFile> {
+        let project = self.project();
+        let server = self.server.peek();
+        all_files(project.as_ref(), server.as_ref())
+    }
+
     fn send(self, msg: ToJs) {
         if let Some(js) = *self.js.peek() {
             let _ = js.send(msg);
@@ -256,13 +279,13 @@ impl Work {
         }
     }
 
-    /// Lets go of the file being left: what's unsent of it goes first.
+    /// Lets go of the file being left.
     fn leave(self) {
         self.text.switch(None);
     }
 
     fn start_file(self, path: &str) {
-        let file = self.data.peek().as_ref().and_then(|doc| doc.files.iter().find(|file| file.path == path).cloned());
+        let file = self.files().into_iter().find(|file| file.path == path);
         match file {
             Some(file) if file.text => self.text.switch(Some(DocOf::LatexFile { doc: self.doc, file: file.id })),
             _ => {
@@ -284,12 +307,8 @@ impl Work {
         }
     }
 
-    async fn pull(self) {
-        self.text.pull().await;
-    }
-
-    /// The document's files and last compile, fetched again once news has
-    /// gathered for a moment.
+    /// The document's uploads and last compile, fetched again once news
+    /// has gathered for a moment.
     fn refresh(self) {
         let mut refreshing = self.refreshing;
         if *refreshing.peek() {
@@ -307,29 +326,39 @@ impl Work {
         let Ok(latest) = api::latex::get_latex_doc(self.board, self.doc).await else {
             return;
         };
-        self.took_doc(latest);
+        let mut server = self.server;
+        server.set(Some(latest));
+        self.show_build();
+        self.check_open();
     }
 
-    /// A fresh copy of the document: its files, and a new compile to show.
-    fn took_doc(self, latest: LatexDoc) {
-        let mut data = self.data;
-        let main = latest.main_file.clone();
+    /// After the files changed (here or by someone else): the open file
+    /// renamed follows it, and one deleted (or made again) opens the main
+    /// file (or the new one).
+    fn check_open(self) {
+        let Some(project) = self.project() else { return };
+        let files = self.files();
         let open = self.open.peek().clone();
-        let still_there = open.as_ref().is_some_and(|path| latest.files.iter().any(|file| file.path == *path));
-        let open_id =
-            open.as_ref().and_then(|path| latest.files.iter().find(|file| file.path == *path)).map(|file| file.id);
-        data.set(Some(latest));
-        self.show_build();
-        // The open file was renamed or deleted (here or by someone else).
-        if !still_there {
-            self.open_path(main);
-        } else if open_id.is_some() && open_id != self.file() && self.file().is_some() {
-            // The same path, but a new file (deleted and made again).
-            let mut current = self.open;
-            current.set(None);
-            if let Some(path) = open {
-                self.open_path(path);
+        // Renamed: the text file open keeps its id.
+        if let Some(now) = self.file().and_then(|file| files.iter().find(|it| it.id == file)) {
+            if open.as_deref() != Some(now.path.as_str()) {
+                let mut current = self.open;
+                current.set(Some(now.path.clone()));
             }
+            return;
+        }
+        match open {
+            Some(path) if files.iter().any(|file| file.path == path) => {
+                // The same path, but a new text file (deleted and made
+                // again), or one that's text now.
+                if self.file().is_none() && files.iter().any(|file| file.path == path && file.text) {
+                    let mut current = self.open;
+                    current.set(None);
+                    self.open_path(path);
+                }
+            }
+            // Gone, or nothing open yet.
+            _ => self.open_path(project.main),
         }
     }
 
@@ -338,7 +367,7 @@ impl Work {
         if !*self.ready.peek() {
             return;
         }
-        let build = self.data.peek().as_ref().and_then(|doc| doc.build.clone());
+        let build = self.server.peek().as_ref().and_then(|doc| doc.build.clone());
         let Some(build) = build else {
             return;
         };
@@ -356,9 +385,9 @@ impl Work {
     /// The last compile's errors and warnings in the open file, for the
     /// editor to underline.
     fn send_marks(self) {
-        let data = self.data.peek();
+        let server = self.server.peek();
         let open = self.open.peek();
-        let (Some(doc), Some(open)) = (data.as_ref(), open.as_ref()) else {
+        let (Some(doc), Some(open)) = (server.as_ref(), open.as_ref()) else {
             return;
         };
         let list: Vec<Mark> = doc
@@ -393,7 +422,7 @@ impl Work {
 
     /// Goes to a compile's message: its file, at its line.
     fn go_to(self, file: String, line: Option<u32>) {
-        if self.open.peek().as_deref() == Some(file.as_str()) && self.text.sync.peek().is_some() {
+        if self.open.peek().as_deref() == Some(file.as_str()) && *self.text.ready.peek() {
             if let Some(line) = line {
                 self.send(ToJs::Goto { line });
             }
@@ -404,7 +433,8 @@ impl Work {
         self.open_path(file);
     }
 
-    /// Compiles it as it is now, once what's typed has reached the server.
+    /// Compiles it as it is now, once what's changed here has reached the
+    /// server.
     fn compile(self) {
         let mut compiling = self.compiling;
         if *compiling.peek() || !*self.can_edit.peek() {
@@ -412,9 +442,8 @@ impl Work {
         }
         compiling.set(true);
         spawn(async move {
-            self.text.push();
             for _ in 0..60 {
-                if !self.text.unsaved() {
+                if !self.docs.unsent(self.board, self.doc) {
                     break;
                 }
                 sleep(100).await;
@@ -425,8 +454,8 @@ impl Work {
             match result {
                 Ok(build) => {
                     compile_error.set(None);
-                    let mut data = self.data;
-                    if let Some(doc) = data.write().as_mut() {
+                    let mut server = self.server;
+                    if let Some(doc) = server.write().as_mut() {
                         doc.build = Some(build);
                     }
                     self.show_build();
@@ -436,13 +465,52 @@ impl Work {
             }
         });
     }
+
+    /// Changes the document on this device with `f`.
+    fn change(self, f: impl FnOnce(&mut LatexProject)) -> Result<(), String> {
+        self.docs.change::<LatexProject, _>(self.board, self.doc, f)
+    }
+}
+
+/// The document's files: its text files (from `project`, as on this
+/// device), and its uploads (from `server`, once fetched).
+fn all_files(project: Option<&LatexProject>, server: Option<&LatexDoc>) -> Vec<LatexFile> {
+    let updated_at = server.map_or_else(Utc::now, |doc| doc.updated_at);
+    let texts = project.into_iter().flat_map(|project| &project.files).map(|file| LatexFile {
+        id: Uuid::parse_str(&file.id).unwrap_or_default(),
+        path: file.path.clone(),
+        text: true,
+        size: file.body.len() as i64,
+        updated_at,
+        updated_by: None,
+    });
+    let uploads = server.into_iter().flat_map(|doc| &doc.files).filter(|file| !file.text).cloned();
+    texts.chain(uploads).collect()
+}
+
+/// Whether a file can go at `path`, among `files` (but `except`, the one
+/// being moved there).
+fn path_free(files: &[LatexFile], path: &str, except: Option<&str>) -> Result<(), String> {
+    check_path(path)?;
+    let lower = path.to_lowercase();
+    for file in files.iter().filter(|file| Some(file.path.as_str()) != except) {
+        let other = file.path.to_lowercase();
+        if other == lower {
+            return Err(format!("there's a `{}` already", file.path));
+        }
+        if other.starts_with(&format!("{lower}/")) || lower.starts_with(&format!("{other}/")) {
+            return Err(format!("`{path}` would be both a file and a folder"));
+        }
+    }
+    Ok(())
 }
 
 #[component]
 pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
     let ctx = use_board();
     let board_name = ctx.board.read().name.clone();
-    let mut first = use_signal(|| None::<Result<(), String>>);
+    // The document, on this device.
+    let found = use_doc::<LatexProject>(id, doc, &LATEX);
     // The text's hooks reach the page's `Work` through here.
     let mut built = use_signal(|| None::<Work>);
     let hooks = Hooks {
@@ -456,12 +524,12 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
                 work.send(ToJs::Offer { text: &text });
             }
         })),
-        ..Hooks::default()
     };
     let work = Work {
         board: id,
         doc,
-        data: use_signal(|| None),
+        docs: ctx.docs,
+        server: use_signal(|| None),
         js: use_signal(|| None),
         ready: use_signal(|| false),
         open: use_signal(|| None),
@@ -479,33 +547,22 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
         built.set(Some(work));
     }
 
-    // The document, then its library.
+    // Its uploads and last compile, then its space's library.
     use_future(move || async move {
-        match api::latex::get_latex_doc(id, doc).await {
-            Ok(found) => {
-                let space = found.space_id;
-                let mut open = work.open;
-                open.set(Some(found.main_file.clone()));
-                let mut data = work.data;
-                data.set(Some(found));
-                first.set(Some(Ok(())));
-                work.load_refs(space).await;
-            }
-            Err(err) => first.set(Some(Err(error_text(&err)))),
+        work.fetch().await;
+        let space = work.server.peek().as_ref().map(|found| found.space_id);
+        if let Some(space) = space {
+            work.load_refs(space).await;
         }
+    });
+    // Its files changed (here or by others): the open one follows.
+    use_effect(move || {
+        work.docs.track();
+        work.check_open();
     });
 
-    // News: edits to the open file, files or the title changed (the
-    // document's own), and uploads or a compile (`Topic::Latex`). Without
-    // the gateway, the first loop's polling covers both.
-    let edits = use_topic(Topic::SpaceDoc(doc));
-    use_future(move || async move {
-        loop {
-            edits.changed(CHECK_MS).await;
-            work.pull().await;
-            work.refresh();
-        }
-    });
+    // Uploads or a compile (`Topic::Latex`); without the gateway, every so
+    // often.
     let builds = use_topic(Topic::Latex(doc));
     use_future(move || async move {
         loop {
@@ -515,7 +572,7 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
     });
 
     use_drop(move || {
-        work.text.leave();
+        work.leave();
         work.send(ToJs::Destroy);
     });
 
@@ -523,46 +580,45 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
     let show_pdf = use_signal(|| false);
 
     // Whether it can be changed: the editor's read only when not.
-    let editable = use_memo(move || {
-        work.data.read().as_ref().is_some_and(|doc| {
-            doc.trashed_at.is_none() && ctx.space(doc.space_id).is_some() && ctx.can_in(doc.space_id, Permission::Edit)
-        })
-    });
-    use_effect(move || {
-        let on = editable();
+    let editable = matches!(&found, Some(Ok((meta, _)))
+        if meta.trashed_at.is_none() && ctx.space(meta.space).is_some() && ctx.can_in(meta.space, Permission::Edit));
+    use_effect(use_reactive!(|editable| {
         let mut flag = work.can_edit;
-        if *flag.peek() != on {
-            flag.set(on);
-            work.send(ToJs::Readonly { on: !on });
+        if *flag.peek() != editable {
+            flag.set(editable);
+            work.send(ToJs::Readonly { on: !editable });
         }
-    });
+    }));
 
-    let loaded = first.read().clone();
-    match loaded {
+    let (meta, project) = match found {
         None => {
             return rsx! {
                 PaneHeader { span { "LaTeX document" } }
                 div { class: "bw-scroll", Loading {} }
             };
         }
-        Some(Err(err)) => {
+        Some(Err(_)) => {
             return rsx! {
                 PaneHeader { span { "LaTeX document" } }
-                div { class: "bw-scroll", LoadError { what: "open this document", err } }
+                div { class: "bw-scroll",
+                    NotHere { icon: icon::LATEX, noun: "document", back: Route::BoardPage { id },
+                        hint: "It may have been deleted, or moved somewhere you can't see."
+                    }
+                }
             };
         }
-        Some(Ok(())) => {}
-    }
-    let Some(found) = work.data.read().clone() else {
-        return rsx! {};
+        Some(Ok(found)) => found,
     };
-    let can_edit = editable();
-    let can_delete = ctx.can_in(found.space_id, Permission::Delete);
+    let can_edit = editable;
+    let can_delete = ctx.can_in(meta.space, Permission::Delete);
+    let server = work.server.read().clone();
+    let files = all_files(Some(&project), server.as_ref());
+    let build = server.as_ref().and_then(|doc| doc.build.clone());
 
     rsx! {
-        document::Title { "{found.title} · {board_name} · SandHouse" }
-        DocHead { work, doc: found.clone(), can_edit, can_delete }
-        if let Some(at) = found.trashed_at {
+        document::Title { "{project.title} · {board_name} · SandHouse" }
+        DocHead { work, meta: meta.clone(), title: project.title.clone(), has_pdf: build.as_ref().is_some_and(|build| build.has_pdf), can_edit, can_delete }
+        if let Some(at) = meta.trashed_at {
             DocTrashed { work, at, can_delete }
         }
         if let Some(err) = work.failed.read().clone() {
@@ -574,9 +630,9 @@ pub fn LatexDocPage(id: Uuid, doc: Uuid) -> Element {
             // Its own sideways swipes (`ViewSwitch`), not the board's.
             class: "lx-work no-swipe",
             "data-view": if show_pdf() { "pdf" } else { "source" },
-            FileTree { work, doc: found.clone(), can_edit }
-            EditorPane { work, can_edit }
-            PdfPane { work, last: found.build.clone() }
+            FileTree { work, files: files.clone(), main: project.main.clone(), can_edit }
+            EditorPane { work, files, can_edit }
+            PdfPane { work, last: build }
         }
     }
 }
@@ -653,15 +709,13 @@ fn ViewSwitch(pdf: Signal<bool>) -> Element {
 
 /// The header: where it is, its title, compiling, and its ⋯ menu.
 #[component]
-fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Element {
+fn DocHead(work: Work, meta: DocMeta, title: String, has_pdf: bool, can_edit: bool, can_delete: bool) -> Element {
     let ctx = use_board();
-    let (board, doc_id, space) = (work.board, doc.id, doc.space_id);
+    let (board, doc_id, space) = (work.board, meta.id, meta.space);
     let menu = use_mutation();
     let mut renaming = use_signal(|| false);
     let mut library = use_signal(|| false);
-    let title = doc.title.clone();
-    let title_pdf = doc.title.clone();
-    let has_pdf = doc.build.as_ref().is_some_and(|build| build.has_pdf);
+    let title_pdf = title.clone();
 
     let on_trash = move |_| {
         menu.run_as("move it to the trash", api::latex::trash_latex_doc(board, doc_id), move |()| {
@@ -672,16 +726,7 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
             navigator().push(to);
         });
     };
-    let saving = match work.text.state.read().clone() {
-        SyncState::Idle => String::new(),
-        SyncState::Opening(None) => "Opening…".into(),
-        SyncState::Opening(Some(why)) => format!("Couldn't open the file: {why}. Trying again…"),
-        SyncState::Saving => "Saving…".into(),
-        SyncState::Saved => "Saved".into(),
-        SyncState::Updated => "Updated with others' changes".into(),
-        SyncState::Offline => "Offline: saved on this device, and goes when it can".into(),
-        SyncState::Failed(why) => why,
-    };
+    let saving = work.docs.status(board, doc_id).line(work.text.error.read().as_deref(), can_edit);
     let compiling = (work.compiling)();
     let download_pdf = move |_| {
         let (href, name) =
@@ -733,7 +778,7 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
                             span { class: "dropdown-item-text", "Download PDF" }
                         }
                     }
-                    if can_delete && doc.trashed_at.is_none() {
+                    if can_delete && meta.trashed_at.is_none() {
                         DropdownSeparator {}
                         DropdownAction { danger: true, onclick: on_trash,
                             Icon { paths: icon::TRASH, size: 16 }
@@ -752,12 +797,9 @@ fn DocHead(work: Work, doc: LatexDoc, can_edit: bool, can_delete: bool) -> Eleme
                     on_done: move |next: Option<String>| {
                         renaming.set(false);
                         let Some(next) = next else { return };
-                        menu.run_as("rename it", api::latex::rename_latex_doc(board, doc_id, next.clone()), move |()| {
-                            let mut data = work.data;
-                            if let Some(doc) = data.write().as_mut() {
-                                doc.title = next;
-                            }
-                        });
+                        if let Err(err) = work.change(|project| project.title = next) {
+                            menu.fail(format!("Couldn't rename it: {err}"));
+                        }
                     },
                 }
             } else if can_edit {
@@ -801,6 +843,7 @@ fn DocTrashed(work: Work, at: DateTime<Utc>, can_delete: bool) -> Element {
             mutation: action,
             on_restore: move |()| {
                 action.run_as("put it back", api::latex::restore_latex_doc(board, doc), move |()| {
+                    work.docs.refresh(board);
                     spawn(async move { work.fetch().await });
                 });
             },
@@ -843,29 +886,40 @@ fn rows(files: &[LatexFile]) -> Vec<Row> {
 
 /// The document's files: open one, add, upload, rename, delete.
 #[component]
-fn FileTree(work: Work, doc: LatexDoc, can_edit: bool) -> Element {
-    let (board, doc_id) = (work.board, doc.id);
+fn FileTree(work: Work, files: Vec<LatexFile>, main: String, can_edit: bool) -> Element {
+    let (board, doc_id) = (work.board, work.doc);
     let action = use_mutation();
     let mut adding = use_signal(|| false);
     let mut draft = use_signal(String::new);
     let mut uploading = use_signal(|| 0usize);
     let open = work.open.read().clone();
-    let main = doc.main_file.clone();
+    let shown = files.clone();
 
+    // A new text file, empty; anything else is uploaded.
     let mut add = move || {
-        let path = draft.peek().trim().to_owned();
+        let path = clean_path(&draft.peek());
         if path.is_empty() {
             adding.set(false);
             return;
         }
-        action.run_as("add the file", api::latex::write_latex_file(board, doc_id, path, String::new()), move |path| {
-            adding.set(false);
-            draft.set(String::new());
-            spawn(async move {
-                work.fetch().await;
+        let added = if is_text_path(&path) {
+            path_free(&files, &path, None).and_then(|()| {
+                work.change(|project| {
+                    let id = Uuid::new_v4().to_string();
+                    project.files.push(ProjectText { id, path: path.clone(), body: String::new() });
+                })
+            })
+        } else {
+            Err(format!("`{path}` isn't a text file: upload it instead"))
+        };
+        match added {
+            Ok(()) => {
+                adding.set(false);
+                draft.set(String::new());
                 work.open_path(path);
-            });
-        });
+            }
+            Err(err) => action.fail(format!("Couldn't add the file: {err}")),
+        }
     };
 
     let upload = move |event: FormEvent| {
@@ -941,7 +995,7 @@ fn FileTree(work: Work, doc: LatexDoc, can_edit: bool) -> Element {
                 }
             }
             ul { class: "lx-tree",
-                for row in rows(&doc.files) {
+                for row in rows(&shown) {
                     match row {
                         Row::Folder { path, depth } => rsx! {
                             li { key: "d:{path}", class: "lx-folder", style: "--depth: {depth}",
@@ -953,6 +1007,7 @@ fn FileTree(work: Work, doc: LatexDoc, can_edit: bool) -> Element {
                             FileRow {
                                 key: "{file.id}",
                                 work,
+                                others: shown.clone(),
                                 file: file.clone(),
                                 depth,
                                 open: open.as_deref() == Some(file.path.as_str()),
@@ -971,6 +1026,8 @@ fn FileTree(work: Work, doc: LatexDoc, can_edit: bool) -> Element {
 #[component]
 fn FileRow(
     work: Work,
+    /// Every file, for where it may be moved.
+    others: Vec<LatexFile>,
     file: LatexFile,
     depth: usize,
     open: bool,
@@ -985,24 +1042,42 @@ fn FileRow(
     let path = file.path.clone();
     let is_tex = path.ends_with(".tex");
 
+    let text = file.text;
+    // A text file moves on this device; an upload, on the server.
     let rename = move |to: String| {
-        let from = path.clone();
-        spawn(async move {
-            match api::latex::move_latex_file(board, doc, from, to).await {
-                Ok(_) => work.fetch().await,
-                Err(err) => onerror.call(format!("Couldn't rename it: {}", error_text(&err))),
+        let (from, to) = (path.clone(), clean_path(&to));
+        if !text {
+            spawn(async move {
+                match api::latex::move_latex_file(board, doc, from, to).await {
+                    Ok(_) => work.fetch().await,
+                    Err(err) => onerror.call(format!("Couldn't rename it: {}", error_text(&err))),
+                }
+            });
+            return;
+        }
+        let moved = path_free(&others, &to, Some(&from)).and_then(|()| {
+            if !is_text_path(&to) {
+                return Err(format!("`{to}` isn't a text file's name"));
             }
+            work.change(|project| {
+                if let Some(file) = project.files.iter_mut().find(|file| file.path == from) {
+                    file.path = to.clone();
+                }
+                if project.main == from {
+                    project.main = to.clone();
+                }
+            })
         });
+        if let Err(err) = moved {
+            onerror.call(format!("Couldn't rename it: {err}"));
+        }
     };
     let path_main = file.path.clone();
     let make_main = move |_| {
         let path = path_main.clone();
-        spawn(async move {
-            match api::latex::set_latex_main(board, doc, path).await {
-                Ok(()) => work.fetch().await,
-                Err(err) => onerror.call(format!("Couldn't make it the main file: {}", error_text(&err))),
-            }
-        });
+        if let Err(err) = work.change(|project| project.main = path) {
+            onerror.call(format!("Couldn't make it the main file: {err}"));
+        }
     };
     // Asked in place (`ConfirmAction`), not with the browser's `confirm()`,
     // which the apps' webviews may not show.
@@ -1010,6 +1085,14 @@ fn FileRow(
     let removing = use_mutation();
     let path_del = file.path.clone();
     let delete = move |()| {
+        if text {
+            let path = path_del.clone();
+            if let Err(err) = work.change(|project| project.files.retain(|file| file.path != path)) {
+                onerror.call(format!("Couldn't delete it: {err}"));
+            }
+            confirming.set(false);
+            return;
+        }
         removing.run_with(
             api::latex::delete_latex_file(board, doc, path_del.clone()),
             move |()| {
@@ -1111,9 +1194,9 @@ fn FileRow(
 
 /// The editor, or a preview of a file that isn't text.
 #[component]
-fn EditorPane(work: Work, can_edit: bool) -> Element {
+fn EditorPane(work: Work, files: Vec<LatexFile>, can_edit: bool) -> Element {
     let open = work.open.read().clone();
-    let file = work.data.read().as_ref().and_then(|doc| open.as_ref().and_then(|path| doc.file(path).cloned()));
+    let file = open.as_ref().and_then(|path| files.iter().find(|file| file.path == *path).cloned());
     let text = file.as_ref().is_none_or(|file| file.text);
 
     // The browser's half, once the editor's box is on the page.

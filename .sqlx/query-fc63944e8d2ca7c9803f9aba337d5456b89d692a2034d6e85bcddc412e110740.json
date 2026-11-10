@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM space_docs d WHERE board_id = $1 AND id = $2 AND kind = $3 AND trashed_at IS NOT NULL\n           AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fc63944e8d2ca7c9803f9aba337d5456b89d692a2034d6e85bcddc412e110740"
+}

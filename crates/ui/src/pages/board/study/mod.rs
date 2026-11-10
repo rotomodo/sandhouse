@@ -26,30 +26,35 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    BoardCtx, PaneHeader, new_page,
+    BoardCtx, PaneHeader,
+    folders::{self, FolderBar},
+    new_page,
     page::SpaceCrumb,
     pages_space::{tree_rows, when_edited},
-    refresh::use_refreshed,
     space::SpaceIcon,
     space_dialog::SpaceActions,
     use_board,
 };
 use crate::{
     Route,
-    cache::{Key, use_cached},
     components::{
         EmptyState, ErrorLine, LoadError, Loading, Mutation, NotHere, PageIcon, TitleField, ago,
         icon::{self, Icon},
-        not_found, use_mutation,
+        use_mutation,
     },
-    error_text,
+    device_docs::{DeviceDocs, use_device_doc, use_device_docs, use_doc},
 };
 use menu::{CopyDialog, Copying, StudyMenu, Thing, open_study_menu, start_copy};
 use models::{
     board::Permission,
     page::PageSummary,
     space::Space,
-    study::{Deck, DeckSummary, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, validate_deck},
+    space_doc::Kind,
+    study::{
+        Card, DECK, Deck, DeckFile, DeckRecords, DeckStanding, MAX_DECK_DESCRIPTION, MAX_DECK_TITLE, QuizScore,
+        QuizSummary, validate_deck,
+    },
+    sync::DocMeta,
 };
 use tabs::{SpaceProgress, SpaceQuizzes};
 
@@ -83,44 +88,62 @@ enum Tab {
 }
 
 /// `/boards/<id>/s/<space>` for a study space: its decks, notes, quizzes
-/// and your progress.
+/// and your progress; decks and notes in `folder`, if one's open.
 #[component]
-pub fn StudySpace(space: Space) -> Element {
+pub fn StudySpace(space: Space, folder: Option<Uuid>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
     let space_id = space.id;
     let mut tab = use_signal(|| Tab::Decks);
     let mut adding = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let busy = use_signal(|| false);
     let can_edit = ctx.can_in(space_id, Permission::Edit);
     let board_name = ctx.board.read().name.clone();
 
-    // Seen before: shown at once, from the cache, and fetched again in the
-    // background (`use_refreshed`), for new decks and progress.
-    let loaded = use_cached((board, space_id), |(_, space)| Key::StudySpace(*space), |_| true, load_space)?;
-    let loaded = use_refreshed(&loaded, (board, space_id), |_| false, load_space);
-    let refresh = loaded.refresh;
+    // The decks and quizzes as they are on this device; your standing on
+    // each from the server, when it can be reached.
+    let docs = use_device_docs();
+    let listed = docs.listed(board);
+    let entries = space_entries(docs, board, space_id);
+    let records = use_resource(use_reactive!(|(board, space_id)| async move {
+        api::study::space_records(board, space_id).await.ok()
+    }));
+    let records = records.read().clone();
+    let known = records.as_ref().map(Option::is_some);
+    let records = records.flatten();
     // The decks' ⋯: what goes wrong, what's being copied, and what was.
     let menu = use_mutation();
     let copying = use_signal(|| None::<Copying>);
     let mut copied = use_signal(|| None::<String>);
-    // Bumped when something's copied, for the Quizzes tab to load again.
-    let mut copies = use_signal(|| 0u32);
+    // Those in the folder open, with the pages under them.
     let notes: Vec<(PageSummary, usize)> = {
-        let nav = ctx.nav.read();
-        let mine: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == space_id).cloned().collect();
-        tree_rows(&mine).into_iter().map(|(page, depth)| (page.clone(), depth)).collect()
+        let mine: Vec<PageSummary> =
+            ctx.pages.read().iter().filter(|page| page.space_id == space_id).cloned().collect();
+        let here: Vec<PageSummary> = mine
+            .iter()
+            .filter(|page| !page.folder && folders::folder_of(&mine, page.parent_id) == folder)
+            .cloned()
+            .collect();
+        tree_rows(&here).into_iter().map(|(page, depth)| (page.clone(), depth)).collect()
     };
-    let all_decks: Vec<DeckSummary> =
-        loaded.result.as_ref().and_then(|found| found.as_ref().ok()).map_or_else(Vec::new, |found| found.decks.clone());
+    let bare = folder.is_none() && folders::folders_in(ctx, space_id).is_empty();
+    let standing =
+        |deck: &DocMeta| records.as_ref().and_then(|records| records.decks.iter().find(|s| s.deck == deck.id).copied());
+    let all_decks: Vec<DeckEntry> =
+        entries.decks.iter().map(|meta| DeckEntry { meta: meta.clone(), standing: standing(meta) }).collect();
+    let quizzes: Vec<QuizSummary> = entries
+        .quizzes
+        .iter()
+        .map(|meta| quiz_summary(meta, records.as_ref().map_or(&[][..], |records| &records.quizzes)))
+        .collect();
     let deck_count = all_decks.len();
     let note_count = notes.len();
+    let here: Vec<DeckEntry> = all_decks.iter().filter(|deck| deck.meta.parent == folder).cloned().collect();
 
-    let decks = match &loaded.result {
-        None => rsx! { Loading {} },
-        Some(Err(err)) => rsx! { LoadError { what: "open this space", err } },
-        Some(Ok(found)) if found.decks.is_empty() && !adding() => rsx! {
+    let decks = if !listed {
+        rsx! { Loading {} }
+    } else if all_decks.is_empty() && !adding() && bare {
+        rsx! {
             EmptyState { icon: icon::DECK, title: "No decks yet",
                 action: rsx! {
                     if can_edit {
@@ -134,23 +157,24 @@ pub fn StudySpace(space: Space) -> Element {
                 "Everyone on the board studies the same cards, each at their own pace: cards you know come "
                 "back less often, ones you miss come back soon. There's a quiz for each deck, too."
             }
-        },
-        Some(Ok(found)) => rsx! {
+        }
+    } else {
+        rsx! {
             div { class: "st-decks",
-                for deck in found.decks.clone() {
-                    DeckCard { key: "{deck.id}", deck, menu, copying, on_change: move |_| refresh.refetch() }
+                for deck in here {
+                    DeckCard { key: "{deck.meta.id}", deck, menu, copying, on_change: move |_| docs.refresh(board) }
                 }
             }
-        },
+        }
     };
 
-    let notes_body = if notes.is_empty() {
+    let notes_body = if notes.is_empty() && bare {
         rsx! {
             EmptyState { icon: icon::PAGE, title: "No notes yet",
                 action: rsx! {
                     if can_edit {
-                        button { class: "button button-primary button-small", r#type: "button", disabled: busy(),
-                            onclick: move |_| add_note(ctx, space_id, busy, error),
+                        button { class: "button button-primary button-small", r#type: "button",
+                            onclick: move |_| add_note(ctx, space_id, folder, error),
                             Icon { paths: icon::PLUS, size: 14 }
                             "New note"
                         }
@@ -194,8 +218,8 @@ pub fn StudySpace(space: Space) -> Element {
                     }
                 }
                 if can_edit && tab() == Tab::Notes {
-                    button { class: "button button-primary button-small", r#type: "button", disabled: busy(),
-                        onclick: move |_| add_note(ctx, space_id, busy, error),
+                    button { class: "button button-primary button-small", r#type: "button",
+                        onclick: move |_| add_note(ctx, space_id, folder, error),
                         Icon { paths: icon::PLUS, size: 14 }
                         "New note"
                     }
@@ -231,27 +255,21 @@ pub fn StudySpace(space: Space) -> Element {
             }
             match tab() {
                 Tab::Decks => rsx! {
+                    FolderBar { space: space.clone(), folder, onerror: move |err| error.set(Some(err)) }
                     if adding() {
-                        NewDeck { space: space_id, on_cancel: move |_| adding.set(false) }
+                        NewDeck { space: space_id, folder, on_cancel: move |_| adding.set(false) }
                     }
                     {decks}
                 },
-                Tab::Notes => notes_body,
-                Tab::Quizzes => rsx! { SpaceQuizzes { space: space_id, decks: all_decks, menu, copying, version: copies } },
-                Tab::Progress => match &loaded.result {
-                    None => rsx! { Loading {} },
-                    Some(Err(err)) => rsx! { LoadError { what: "open this space", err } },
-                    Some(Ok(_)) => rsx! { SpaceProgress { decks: all_decks } },
+                Tab::Notes => rsx! {
+                    FolderBar { space: space.clone(), folder, onerror: move |err| error.set(Some(err)) }
+                    {notes_body}
                 },
+                Tab::Quizzes => rsx! { SpaceQuizzes { space: space_id, decks: all_decks, quizzes, menu, copying } },
+                Tab::Progress => rsx! { SpaceProgress { decks: all_decks, known } },
             }
         }
-        CopyDialog {
-            copying,
-            on_copied: move |done| {
-                copied.set(Some(done));
-                copies += 1;
-            },
-        }
+        CopyDialog { copying, on_copied: move |done| copied.set(Some(done)) }
     }
 }
 
@@ -259,36 +277,29 @@ pub fn StudySpace(space: Space) -> Element {
 /// ways in. Its title, description and counts are one link to the deck;
 /// its ⋯ (`StudyMenu`, also on right-clicking it) renames it in place,
 /// copies its cards to another deck, or moves it to the trash
-/// (`on_change` then loads the list again).
+/// (`on_change` then lists them again).
 #[component]
-fn DeckCard(
-    deck: DeckSummary,
-    menu: Mutation,
-    copying: Signal<Option<Copying>>,
-    on_change: EventHandler<()>,
-) -> Element {
+fn DeckCard(deck: DeckEntry, menu: Mutation, copying: Signal<Option<Copying>>, on_change: EventHandler<()>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
-    let id = deck.id;
+    let docs = use_device_docs();
+    let id = deck.meta.id;
     let thing = Thing::Deck(id);
     let mut renaming = use_signal(|| false);
-    let mut title_now = use_signal(|| None::<String>);
-    let title = title_now().unwrap_or_else(|| deck.title.clone());
-    let percent = learned_percent(deck.learned, deck.cards);
-    let cards = plural(deck.cards, "card");
+    // Its description is in its document.
+    let description = use_device_doc(board, id)
+        .and_then(|value| value["description"].as_str().map(str::to_owned))
+        .unwrap_or_default();
+    let title = deck.meta.title.clone();
+    let (cards, learned, due) = (deck.cards(), deck.learned(), deck.due());
+    let percent = learned_percent(learned, cards);
+    let count = plural(cards, "card");
     let rename = move |next: Option<String>| {
         renaming.set(false);
         let Some(next) = next else { return };
-        let before = title_now.peek().clone();
-        title_now.set(Some(next.clone()));
-        menu.run_with(
-            api::study::rename_deck(board, id, next),
-            move |()| on_change.call(()),
-            move |err| {
-                title_now.set(before.clone());
-                Some(format!("Couldn't rename it: {}", error_text(&err)))
-            },
-        );
+        if let Err(err) = docs.change::<DeckFile, _>(board, id, |file| file.title = next) {
+            menu.fail(format!("Couldn't rename it: {err}"));
+        }
     };
     let about = rsx! {
         span { class: "st-deck-title",
@@ -299,15 +310,15 @@ fn DeckCard(
                 span { "{title}" }
             }
         }
-        if !deck.description.is_empty() {
-            p { class: "st-deck-desc", "{deck.description}" }
+        if !description.is_empty() {
+            p { class: "st-deck-desc", "{description}" }
         }
         p { class: "st-deck-meta",
-            "{cards}"
-            if deck.cards > 0 {
+            "{count}"
+            if cards > 0 && deck.standing.is_some() {
                 " · "
-                if deck.due > 0 {
-                    span { class: "st-due", "{deck.due} to study" }
+                if due > 0 {
+                    span { class: "st-due", "{due} to study" }
                 } else {
                     "nothing due"
                 }
@@ -330,7 +341,8 @@ fn DeckCard(
             span { class: "page-actions item-card-actions",
                 StudyMenu {
                     thing,
-                    space: deck.space_id,
+                    space: deck.meta.space,
+                    parent: deck.meta.parent,
                     title: title.clone(),
                     menu,
                     on_rename: move |_| renaming.set(true),
@@ -346,15 +358,15 @@ fn DeckCard(
                 role: "progressbar",
                 "aria-label": "Learned",
                 "aria-valuemin": 0,
-                "aria-valuemax": deck.cards,
-                "aria-valuenow": deck.learned,
-                title: "{deck.learned} of {deck.cards} learned",
+                "aria-valuemax": cards,
+                "aria-valuenow": learned,
+                title: "{learned} of {cards} learned",
                 span { class: "st-bar-fill", style: "width: {percent}%;" }
             }
             div { class: "st-deck-actions",
-                if deck.cards == 0 {
+                if cards == 0 {
                     Link { class: "button button-ghost button-small", to: Route::DeckPage { id: board, deck: id }, "Add cards" }
-                } else if deck.due > 0 {
+                } else if due > 0 {
                     Link { class: "button button-primary button-small", to: Route::DeckStudy { id: board, deck: id, mode: String::new() },
                         Icon { paths: icon::FLIP, size: 14 }
                         "Study"
@@ -372,10 +384,11 @@ fn DeckCard(
 }
 
 /// The form for a new deck, above the others; opens the deck once it's
-/// made, to add cards to.
+/// made (here, in `folder`), to add cards to.
 #[component]
-fn NewDeck(space: Uuid, on_cancel: EventHandler<()>) -> Element {
+fn NewDeck(space: Uuid, folder: Option<Uuid>, on_cancel: EventHandler<()>) -> Element {
     let ctx = use_board();
+    let docs = use_device_docs();
     let mut title = use_signal(String::new);
     let mut description = use_signal(String::new);
     let creating = use_mutation();
@@ -388,14 +401,16 @@ fn NewDeck(space: Uuid, on_cancel: EventHandler<()>) -> Element {
             return;
         }
         let board = ctx.id();
-        creating.run_with(
-            api::study::create_deck(board, space, title, description),
-            move |deck| {
-                ctx.refresh_nav();
+        let file = DeckFile { title, description, cards: Vec::new() };
+        let made = serde_json::to_value(file)
+            .map_err(|err| err.to_string())
+            .and_then(|value| docs.create(board, space, folder, &DECK, &value));
+        match made {
+            Ok(deck) => {
                 navigator().push(Route::DeckPage { id: board, deck });
-            },
-            |err| Some(capitalized(&error_text(&err))),
-        );
+            }
+            Err(err) => creating.fail(capitalized(&err)),
+        }
     };
 
     rsx! {
@@ -421,28 +436,19 @@ fn NewDeck(space: Uuid, on_cancel: EventHandler<()>) -> Element {
             }
             ErrorLine { error: creating.error() }
             div { class: "st-form-actions",
-                button { class: "button button-primary button-small", r#type: "submit", disabled: creating.busy(),
-                    if creating.busy() { "Creating…" } else { "Create deck" }
-                }
+                button { class: "button button-primary button-small", r#type: "submit", "Create deck" }
                 button { class: "button button-ghost button-small", r#type: "button", onclick: move |_| on_cancel.call(()), "Cancel" }
             }
         }
     }
 }
 
-/// `new_page` for the Notes tab, one at a time.
-fn add_note(ctx: BoardCtx, space: Uuid, mut busy: Signal<bool>, mut error: Signal<Option<String>>) {
-    if busy() {
-        return;
-    }
-    busy.set(true);
+/// `new_page` for the Notes tab.
+fn add_note(ctx: BoardCtx, space: Uuid, folder: Option<Uuid>, mut error: Signal<Option<String>>) {
     error.set(None);
-    spawn(async move {
-        if let Err(err) = new_page(ctx, space, None).await {
-            error.set(Some(format!("Couldn't add a note: {err}")));
-        }
-        busy.set(false);
-    });
+    if let Err(err) = new_page(ctx, space, folder) {
+        error.set(Some(format!("Couldn't add a note: {err}")));
+    }
 }
 
 /// A deck's crumbs: its space, then it (a link, unless `here`), then
@@ -504,13 +510,122 @@ fn DeckMissing(error: Option<(bool, String)>) -> Element {
     }
 }
 
-/// Loads a deck for its pages: `(not found?, message)` when it can't be.
-async fn load_space((board, space): (Uuid, Uuid)) -> Result<models::study::StudySpace, String> {
-    api::study::study_space(board, space).await.map_err(|err| error_text(&err))
+/// A deck in its space's lists: where it is and what it's called, and
+/// your standing on it, once that's come from the server.
+#[derive(Clone, PartialEq)]
+struct DeckEntry {
+    meta: DocMeta,
+    standing: Option<DeckStanding>,
 }
 
-async fn load_deck(board: Uuid, deck: Uuid) -> Result<Deck, (bool, String)> {
-    api::study::get_deck(board, deck).await.map_err(not_found)
+impl DeckEntry {
+    fn cards(&self) -> i64 {
+        i64::from(self.meta.size)
+    }
+
+    fn learned(&self) -> i64 {
+        self.standing.map_or(0, |standing| standing.learned)
+    }
+
+    /// Cards to study: those not waiting for their time (none until your
+    /// standing has come).
+    fn due(&self) -> i64 {
+        self.standing.map_or(0, |standing| (self.cards() - standing.waiting).max(0))
+    }
+}
+
+/// A study space's decks and their quizzes on this device, but those in the
+/// trash, in their order.
+struct SpaceEntries {
+    decks: Vec<DocMeta>,
+    quizzes: Vec<DocMeta>,
+}
+
+fn space_entries(docs: DeviceDocs, board: Uuid, space: Uuid) -> SpaceEntries {
+    let mut metas: Vec<DocMeta> =
+        docs.metas(board).into_iter().filter(|meta| meta.space == space && meta.trashed_at.is_none()).collect();
+    metas.sort_by_key(|meta| meta.position);
+    let (decks, rest): (Vec<DocMeta>, Vec<DocMeta>) = metas.into_iter().partition(|meta| meta.kind == DECK.name());
+    let quizzes = rest
+        .into_iter()
+        .filter(|meta| meta.kind == models::study::QUIZ.name())
+        .filter(|meta| decks.iter().any(|deck| Some(deck.id) == meta.parent))
+        .collect();
+    SpaceEntries { decks, quizzes }
+}
+
+/// A quiz as lists show it, from where it is and your `scores`.
+fn quiz_summary(meta: &DocMeta, scores: &[QuizScore]) -> QuizSummary {
+    let score = scores.iter().find(|score| score.quiz == meta.id);
+    QuizSummary {
+        id: meta.id,
+        deck_id: meta.parent.unwrap_or_default(),
+        title: meta.title.clone(),
+        questions: i64::from(meta.size),
+        updated_at: meta.updated_at,
+        last_score: score.and_then(|score| score.last_score),
+        taken: score.map_or(0, |score| score.taken),
+    }
+}
+
+/// A deck, for its pages: its document on this device, with your progress
+/// on each card and how everyone's getting on (`DeckRecords`), from the
+/// server when it can be reached.
+struct UsedDeck {
+    /// `None` while it comes; `Err((not found?, message))`.
+    deck: Option<Result<Deck, (bool, String)>>,
+    /// The records: `None` while they come, `Some(None)` if they couldn't
+    /// be had.
+    records: Resource<Option<DeckRecords>>,
+}
+
+impl UsedDeck {
+    /// Whether the records are in (or couldn't be had): a session waits
+    /// for them, to know what's due.
+    fn settled(&self) -> bool {
+        self.records.read().is_some()
+    }
+}
+
+fn use_deck(board: Uuid, deck: Uuid) -> UsedDeck {
+    let found = use_doc::<DeckFile>(board, deck, &DECK);
+    let records =
+        use_resource(use_reactive!(|(board, deck)| async move { api::study::deck_records(board, deck).await.ok() }));
+    let deck = {
+        let records = records.read();
+        let records = records.as_ref().and_then(Option::as_ref);
+        found.map(|found| found.map(|(meta, file)| deck_of(meta, file, records)))
+    };
+    UsedDeck { deck, records }
+}
+
+/// A deck as its pages show it.
+fn deck_of(meta: DocMeta, file: DeckFile, records: Option<&DeckRecords>) -> Deck {
+    let progress = |card: &str| {
+        records.and_then(|records| records.cards.iter().find(|(id, _)| id == card).map(|(_, progress)| *progress))
+    };
+    let cards = file
+        .cards
+        .into_iter()
+        .map(|card| Card {
+            progress: progress(&card.id),
+            id: card.id,
+            front: card.front,
+            back: card.back,
+            front_diagram: card.front_diagram,
+            back_diagram: card.back_diagram,
+        })
+        .collect();
+    Deck {
+        id: meta.id,
+        space_id: meta.space,
+        title: file.title,
+        description: file.description,
+        cards,
+        members: records.map(|records| records.members.clone()).unwrap_or_default(),
+        updated_at: meta.updated_at,
+        trashed_at: meta.trashed_at,
+    }
 }
 
 /// How much of a deck is learned, as a whole percentage for a bar.

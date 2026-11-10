@@ -30,7 +30,9 @@ pub trait Kind: Sync {
         None
     }
     /// Whether one may sit under another of its kind (a page under a
-    /// page), in the same space: optional, unlike `parent`.
+    /// page, a folder in a folder), in the same space: optional, unlike
+    /// `parent`. Anything that isn't bound to a parent may also sit in a
+    /// folder (`goes_under`).
     fn nests(&self) -> bool {
         false
     }
@@ -102,18 +104,19 @@ pub fn render_as<T: Serialize + DeserializeOwned>(value: &Value) -> String {
 }
 
 /// A file's name in a folder: its title (a `/` in it made `-`) and
-/// extension, with ` (2)`, ` (3)`, ... after the title if `taken` already
-/// has it. Adds it to `taken`.
+/// extension (none if it's empty: a folder's), with ` (2)`, ` (3)`, ...
+/// after the title if `taken` already has it. Adds it to `taken`.
 pub fn file_name(title: &str, extension: &str, taken: &mut std::collections::HashSet<String>) -> String {
     let title = match title.trim() {
         "" => "Untitled".to_owned(),
         title => title.replace('/', "-"),
     };
-    let mut name = format!("{title}.{extension}");
+    let dot = if extension.is_empty() { "" } else { "." };
+    let mut name = format!("{title}{dot}{extension}");
     let mut n = 1;
     while taken.contains(&name.to_lowercase()) {
         n += 1;
-        name = format!("{title} ({n}).{extension}");
+        name = format!("{title} ({n}){dot}{extension}");
     }
     taken.insert(name.to_lowercase());
     name

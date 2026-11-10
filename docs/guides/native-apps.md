@@ -492,12 +492,20 @@ All of it is in `crates/ui/src/native/`, behind the `native` feature.
   starts a new copy before this one quits (the AppImage's update) calls
   `instance::release` first. The Mac's system does this itself.
 - **Kept on the device** (`ui::stored`): small things remembered between
-  launches, like which side panel rows are open and edits that haven't
-  reached the server yet (see [Editing together](co-editing.md)), are files in the same
+  launches, like which side panel rows are open, are files in the same
   data folder's `stored/` (on iOS, the app's own `Application Support`),
   not the web view's `localStorage`, which isn't sure to outlast the app.
   The website keeps them in `localStorage`. New things like that should
   go through `stored` too.
+- **Every board's documents** (`ui::device_docs`): pages, folders,
+  LaTeX documents, work items' bodies, decks, quizzes, diagrams and
+  slides, kept whole in the data folder's `docs/<server>/<board>/` and
+  synced from the shell for every board you're on (`BoardSyncs`), so
+  they open and change offline; changes go up once there's a connection
+  (see [Editing together](co-editing.md) and
+  [the plan](../plans/document-store.md)). Preferences → "On this
+  device" lists each board with its size, to remove it from the device
+  until it's opened again. Signing out wipes them.
 - **What it showed last time** (`ui::cache`): the screens you've opened
   are kept in the system's cache folder, so the app opens on them before
   the server answers, then fetches each again. `Gate` lets the app

@@ -1,10 +1,8 @@
 //! `db::presentations` and `actions::slides`: presentations (space
-//! documents, `db::space_docs`) in their spaces, saving from a version
-//! (merged with what others saved since), copies, the trash (with the
-//! shared `trash` tests), keeping each board's to itself, and private
-//! spaces' presentations staying their owner's.
-
-use std::collections::HashSet;
+//! documents, `db::space_docs`, written whole as the app writes them) in
+//! their spaces, copies, the trash (with the shared `trash` tests),
+//! keeping each board's to itself, and private spaces' presentations
+//! staying their owner's.
 
 use backend::{
     actions::{self, ActionError, ActionResult, Actor},
@@ -14,7 +12,7 @@ use backend::{
     },
 };
 use models::{
-    slides::{PRESENTATION, Saved, Slide, SlideDoc, SlideLayout, SlideTheme},
+    slides::{PRESENTATION, PresentationFile, Slide, SlideDoc, SlideLayout, SlideTheme},
     space::SpaceKind,
 };
 use sqlx::{PgPool, types::Uuid};
@@ -26,7 +24,7 @@ use crate::{
     user,
 };
 
-/// A new presentation in `space` by `by`, with `doc`, through the app.
+/// A new presentation in `space` by `by`, with `doc`, as the app makes one.
 pub(crate) async fn new_presentation(
     pool: &PgPool,
     board: Uuid,
@@ -36,12 +34,30 @@ pub(crate) async fn new_presentation(
     doc: &SlideDoc,
 ) -> Uuid {
     let (state, by) = app_user(pool, by).await;
-    actions::slides::create(&Actor::app(&state, &by), board, space, title, doc).await.unwrap()
+    try_create(&Actor::app(&state, &by), board, space, title, doc).await.unwrap()
 }
 
-/// The version presentation `id` is at now.
-async fn version(pool: &PgPool, board: Uuid, id: Uuid) -> String {
-    presentations::version(pool, board, id).await.unwrap().expect("presentation exists")
+async fn try_create(actor: &Actor<'_>, board: Uuid, space: Uuid, title: &str, doc: &SlideDoc) -> ActionResult<Uuid> {
+    let file = PresentationFile { title: title.into(), doc: doc.clone() };
+    actions::space_docs::create(actor, board, space, None, &PRESENTATION, serde_json::to_value(file).unwrap()).await
+}
+
+/// Presentation `id` as it is now.
+async fn file(pool: &PgPool, board: Uuid, id: Uuid) -> Option<PresentationFile> {
+    let read = space_docs::read(pool, board, id).await.unwrap()?;
+    Some(serde_json::from_value(read.value).unwrap())
+}
+
+/// Writes presentation `id` whole, as the app sends what was made.
+async fn write(actor: &Actor<'_>, board: Uuid, id: Uuid, title: &str, doc: &SlideDoc) -> ActionResult<String> {
+    let file = PresentationFile { title: title.into(), doc: doc.clone() };
+    actions::space_docs::write(actor, board, id, None, serde_json::to_value(file).unwrap()).await
+}
+
+/// The presentations in `space` out of the trash, in order.
+async fn listed(pool: &PgPool, board: Uuid, space: Uuid) -> Vec<(Uuid, PresentationFile)> {
+    let listed = space_docs::of_kind(pool, board, space, &PRESENTATION).await.unwrap();
+    listed.into_iter().map(|doc| (doc.id, serde_json::from_value(doc.value).unwrap())).collect()
 }
 
 /// An action refused for want of what it was for.
@@ -72,10 +88,10 @@ impl Kind for Presentations {
         trashed.into_iter().map(|d| (d.id, d.trashed_by.map(|by| by.id))).collect()
     }
     async fn listed(pool: &PgPool, board: Uuid, space: Uuid, _: Uuid) -> Vec<Uuid> {
-        presentations::list(pool, board, space).await.unwrap().into_iter().map(|d| d.id).collect()
+        listed(pool, board, space).await.into_iter().map(|(id, _)| id).collect()
     }
     async fn opened(pool: &PgPool, board: Uuid, id: Uuid) -> Option<bool> {
-        presentations::find(pool, board, id).await.unwrap().map(|d| d.trashed_at.is_some())
+        space_docs::read(pool, board, id).await.unwrap().map(|read| read.trashed_at.is_some())
     }
 }
 
@@ -94,44 +110,27 @@ fn deck() -> SlideDoc {
 }
 
 #[sqlx::test]
-async fn presentations_save_from_their_version_and_merge_with_others(pool: PgPool) {
+async fn presentations_are_written_whole_and_listed(pool: PgPool) {
     let maya = user(&pool, "maya").await;
-    let jonah = user(&pool, "jonah").await;
+    let (state, as_maya) = app_user(&pool, maya.id).await;
+    let app = Actor::app(&state, &as_maya);
     let board = boards::create(&pool, maya.id, "Platform team").await.unwrap();
     let space = space_of(&pool, board, SpaceKind::Slides).await;
 
     let id = new_presentation(&pool, board, space, maya.id, "Pitch", &SlideDoc::default()).await;
-    let found = presentations::find(&pool, board, id).await.unwrap().unwrap();
-    assert_eq!((found.doc.slides.len(), found.trashed_at), (0, None));
-    let start = found.version;
+    assert!(file(&pool, board, id).await.unwrap().doc.slides.is_empty());
 
-    // Saved from where it started: a new version, with what was made.
     let doc = deck();
-    let saved = presentations::save(&pool, board, id, &start, &doc, maya.id).await.unwrap().unwrap().unwrap();
-    let Saved::Saved { version: after_maya } = saved else { panic!("expected Saved, got {saved:?}") };
-    assert_ne!(after_maya, start);
-    let found = presentations::find(&pool, board, id).await.unwrap().unwrap();
-    assert_eq!((&found.doc, &found.version), (&doc, &after_maya));
-    assert_eq!(found.updated_by.map(|by| by.id), Some(maya.id));
-    assert_eq!(presentations::version(&pool, board, id).await.unwrap(), Some(after_maya.clone()));
+    write(&app, board, id, "Pitch", &doc).await.unwrap();
+    let found = file(&pool, board, id).await.unwrap();
+    assert_eq!((found.title.as_str(), &found.doc), ("Pitch", &doc));
+    assert_eq!(found.doc.theme, SlideTheme::Night);
+    let read = space_docs::read(&pool, board, id).await.unwrap().unwrap();
+    assert_eq!(read.updated_by.map(|by| by.id), Some(maya.id));
 
-    // Someone still on the first version adds a slide: it's merged with
-    // Maya's, not refused, and both are kept, on her theme.
-    let thanks = Slide { title: "Thanks".into(), ..Slide::new(SlideLayout::Title) };
-    let stale = SlideDoc { slides: vec![thanks.clone()], ..SlideDoc::default() };
-    let saved = presentations::save(&pool, board, id, &start, &stale, jonah.id).await.unwrap().unwrap().unwrap();
-    let Saved::Merged { version, doc: merged } = saved else { panic!("expected Merged, got {saved:?}") };
-    assert_ne!(version, after_maya);
-    let both: HashSet<Uuid> = doc.slides.iter().chain([&thanks]).map(|slide| slide.id).collect();
-    assert_eq!(merged.slides.iter().map(|slide| slide.id).collect::<HashSet<_>>(), both);
-    assert_eq!(merged.theme, SlideTheme::Night);
-    let found = presentations::find(&pool, board, id).await.unwrap().unwrap();
-    assert_eq!((&found.doc, &found.version), (&merged, &version));
-    assert_eq!(found.updated_by.map(|by| by.id), Some(jonah.id));
-
-    // The list has it, with its slides counted, and counts it on the space.
-    let listed = presentations::list(&pool, board, space).await.unwrap();
-    assert_eq!(listed.iter().map(|d| (d.id, d.slide_count)).collect::<Vec<_>>(), [(id, 3)]);
+    // The list has it, and counts it on the space.
+    let shown = listed(&pool, board, space).await;
+    assert_eq!(shown.iter().map(|(id, file)| (*id, file.doc.slides.len())).collect::<Vec<_>>(), [(id, 2)]);
     let counted = spaces::list(&pool, board, ANYONE).await.unwrap();
     assert_eq!(counted.iter().find(|s| s.id == space).unwrap().count, 1);
 }
@@ -144,35 +143,31 @@ async fn presentations_only_go_in_live_slide_spaces(pool: PgPool) {
     let board = boards::create(&pool, maya.id, "Platform team").await.unwrap();
     let pages = space_of(&pool, board, SpaceKind::Pages).await;
     let doc = SlideDoc::default();
-    let result = actions::slides::create(&app, board, pages, "Nope", &doc).await;
+    let result = try_create(&app, board, pages, "Nope", &doc).await;
     assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
 
     // Another board's space can't be reached through this one.
     let other = boards::create(&pool, maya.id, "Other").await.unwrap();
     let theirs = space_of(&pool, other, SpaceKind::Slides).await;
-    assert!(actions::slides::create(&app, board, theirs, "Nope", &doc).await.is_err());
+    assert!(try_create(&app, board, theirs, "Nope", &doc).await.is_err());
     let id = new_presentation(&pool, other, theirs, maya.id, "Theirs", &doc).await;
-    let at = version(&pool, other, id).await;
-    assert!(presentations::find(&pool, board, id).await.unwrap().is_none());
-    assert_eq!(presentations::save(&pool, board, id, &at, &deck(), maya.id).await.unwrap(), None);
-    assert!(actions::slides::rename(&app, board, id, "Mine now").await.is_err());
-    assert_eq!(presentations::find(&pool, other, id).await.unwrap().unwrap().title, "Theirs");
+    assert!(file(&pool, board, id).await.is_none());
+    gone(write(&app, board, id, "Mine now", &deck()).await);
+    assert_eq!(file(&pool, other, id).await.unwrap().title, "Theirs");
 
     // A space in the trash takes its presentations along: they can't be
-    // saved or added to until it's back.
+    // written or added to until it's back.
     let space = space_of(&pool, board, SpaceKind::Slides).await;
     let id = new_presentation(&pool, board, space, maya.id, "Roadmap", &doc).await;
-    let at = version(&pool, board, id).await;
     assert!(spaces::trash(&pool, board, space, maya.id).await.unwrap());
-    assert_eq!(presentations::save(&pool, board, id, &at, &deck(), maya.id).await.unwrap(), None);
-    gone(actions::slides::create(&app, board, space, "More", &doc).await);
+    gone(write(&app, board, id, "Roadmap", &deck()).await);
+    gone(try_create(&app, board, space, "More", &doc).await);
     assert!(spaces::restore(&pool, board, space).await.unwrap());
-    let saved = presentations::save(&pool, board, id, &at, &deck(), maya.id).await.unwrap();
-    assert!(matches!(saved, Some(Ok(Saved::Saved { .. }))), "{saved:?}");
+    write(&app, board, id, "Roadmap", &deck()).await.unwrap();
 }
 
 #[sqlx::test]
-async fn presentations_copy_rename_and_stay_put_in_the_trash(pool: PgPool) {
+async fn presentations_copy_and_stay_put_in_the_trash(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let (state, as_maya) = app_user(&pool, maya.id).await;
     let app = Actor::app(&state, &as_maya);
@@ -181,24 +176,19 @@ async fn presentations_copy_rename_and_stay_put_in_the_trash(pool: PgPool) {
     let first = new_presentation(&pool, board, space, maya.id, "Roadmap", &deck()).await;
     let last = new_presentation(&pool, board, space, maya.id, "Last", &SlideDoc::default()).await;
 
-    // The copy goes after the others: they list oldest first.
+    // The copy goes after the others.
     let copy = actions::slides::duplicate(&app, board, first).await.unwrap();
-    let listed = presentations::list(&pool, board, space).await.unwrap();
-    assert_eq!(listed.iter().map(|d| d.id).collect::<Vec<_>>(), [first, last, copy]);
-    assert_eq!(listed[2].title, "Copy of Roadmap");
-    assert_eq!((listed[2].first.clone(), listed[2].theme), (listed[0].first.clone(), listed[0].theme));
+    let shown = listed(&pool, board, space).await;
+    assert_eq!(shown.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [first, last, copy]);
+    assert_eq!(shown[2].1.title, "Copy of Roadmap");
+    assert_eq!(shown[2].1.doc, shown[0].1.doc);
 
-    actions::slides::rename(&app, board, copy, "Roadmap v2").await.unwrap();
-    assert_eq!(presentations::find(&pool, board, copy).await.unwrap().unwrap().title, "Roadmap v2");
-
-    // In the trash: can't be saved over or renamed.
-    let at = version(&pool, board, copy).await;
+    // In the trash: can't be written over.
     actions::slides::trash(&app, board, copy).await.unwrap();
-    assert_eq!(presentations::save(&pool, board, copy, &at, &SlideDoc::default(), maya.id).await.unwrap(), None);
-    gone(actions::slides::rename(&app, board, copy, "Nope").await);
+    gone(write(&app, board, copy, "Nope", &SlideDoc::default()).await);
     let trashed = presentations::trashed(&pool, board, ANYONE).await.unwrap();
-    assert_eq!(trashed.iter().map(|d| (d.id, d.title.as_str())).collect::<Vec<_>>(), [(copy, "Roadmap v2")]);
-    assert_eq!(presentations::list(&pool, board, space).await.unwrap().len(), 2);
+    assert_eq!(trashed.iter().map(|d| (d.id, d.title.as_str())).collect::<Vec<_>>(), [(copy, "Copy of Roadmap")]);
+    assert_eq!(listed(&pool, board, space).await.len(), 2);
 }
 
 #[sqlx::test]

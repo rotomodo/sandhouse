@@ -6,19 +6,30 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use super::{super::use_board, capitalized, plural};
+use super::{
+    super::{folders::MoveTo, use_board},
+    capitalized, plural,
+};
 use crate::{
     Route,
     components::{
-        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, ErrorLine, LoadingInline, Mutation,
+        Dropdown, DropdownAction, DropdownNewTab, DropdownSeparator, ErrorLine, Mutation,
         icon::{self, Icon},
         open_menu,
         popover::{self, PopoverDialog},
         use_mutation,
     },
-    error_text,
+    device_docs::use_device_docs,
 };
-use models::{board::Permission, study::DeckChoice};
+use models::{board::Permission, space_doc::Kind, study::DECK};
+
+/// A deck to copy into: what it's called and which study space it's in.
+#[derive(Clone, PartialEq)]
+struct DeckChoice {
+    id: Uuid,
+    title: String,
+    space_title: String,
+}
 
 /// The copy dialog's popover id: one per page.
 const COPY_DIALOG: &str = "st-copy-dialog";
@@ -74,12 +85,15 @@ pub(super) fn start_copy(mut copying: Signal<Option<Copying>>, thing: Thing, tit
 
 /// A deck's or quiz's ⋯. Renaming is up to where it is (`on_rename`, then
 /// `TitleField`), as is copying (`on_copy`, then `start_copy`) and what
-/// follows trashing it (`on_trashed`). Calls run on `menu`, and fail into
-/// its error.
+/// follows trashing or moving it (`on_trashed`). Calls run on `menu`, and
+/// fail into its error.
 #[component]
 pub(super) fn StudyMenu(
     thing: Thing,
     space: Uuid,
+    /// A deck's folder, for moving it.
+    #[props(default)]
+    parent: Option<Uuid>,
     title: String,
     menu: Mutation,
     on_rename: EventHandler<()>,
@@ -88,20 +102,23 @@ pub(super) fn StudyMenu(
 ) -> Element {
     let ctx = use_board();
     let board = ctx.id();
+    let docs = use_device_docs();
     let can_edit = ctx.can_in(space, Permission::Edit);
     let can_delete = ctx.can_in(space, Permission::Delete);
     if !can_edit && !can_delete {
         return rsx! {};
     }
+    let trashed = move |()| {
+        docs.refresh(board);
+        on_trashed.call(());
+    };
     let on_trash = move |_| match thing {
         Thing::Deck(deck) => menu.run_as("move it to the trash", api::study::trash_deck(board, deck), move |()| {
             // The side panel counts a space's decks.
             ctx.refresh_nav();
-            on_trashed.call(());
+            trashed(());
         }),
-        Thing::Quiz { id, .. } => {
-            menu.run_as("move it to the trash", api::study::trash_quiz(board, id), move |()| on_trashed.call(()))
-        }
+        Thing::Quiz { id, .. } => menu.run_as("move it to the trash", api::study::trash_quiz(board, id), trashed),
     };
     rsx! {
         Dropdown {
@@ -123,6 +140,9 @@ pub(super) fn StudyMenu(
                 Icon { paths: icon::COPY, size: 16 }
                 span { class: "dropdown-item-text", "Copy to another deck" }
             }
+            if let (Thing::Deck(deck), true) = (thing, can_edit) {
+                MoveTo { space, doc: deck, parent, onerror: move |err| menu.fail(err), on_moved: trashed }
+            }
             if can_delete {
                 DropdownSeparator {}
                 DropdownAction { danger: true, onclick: on_trash,
@@ -143,7 +163,7 @@ pub(super) fn StudyMenu(
 pub(super) fn CopyDialog(copying: Signal<Option<Copying>>, on_copied: EventHandler<String>) -> Element {
     let ctx = use_board();
     let board = ctx.id();
-    let choices = use_resource(move || async move { api::study::deck_choices(board).await });
+    let docs = use_device_docs();
     let mut filter = use_signal(String::new);
     let copy = use_mutation();
     let Some(Copying { thing, title }) = copying() else {
@@ -155,10 +175,37 @@ pub(super) fn CopyDialog(copying: Signal<Option<Copying>>, on_copied: EventHandl
         Thing::Quiz { .. } => format!("Copy “{title}” to…"),
     };
 
+    // The board's other decks you can add to, by space.
+    let mut found: Vec<(usize, i32, DeckChoice)> = docs
+        .metas(board)
+        .into_iter()
+        .filter(|meta| meta.kind == DECK.name() && meta.trashed_at.is_none() && meta.id != thing.deck())
+        .filter(|meta| ctx.can_in(meta.space, Permission::Edit))
+        .filter_map(|meta| {
+            let (at, space) = ctx
+                .nav
+                .read()
+                .spaces
+                .iter()
+                .enumerate()
+                .find(|(_, space)| space.id == meta.space)
+                .map(|(at, space)| (at, space.title.clone()))?;
+            Some((at, meta.position, DeckChoice { id: meta.id, title: meta.title, space_title: space }))
+        })
+        .filter(|(_, _, deck)| {
+            query.is_empty()
+                || deck.title.to_lowercase().contains(&query)
+                || deck.space_title.to_lowercase().contains(&query)
+        })
+        .collect();
+    found.sort_by_key(|(at, position, _)| (*at, *position));
+    let found: Vec<DeckChoice> = found.into_iter().map(|(_, _, deck)| deck).collect();
+
     let pick = move |to: DeckChoice| {
         let target = to.title.clone();
         match thing {
             Thing::Deck(from) => copy.run_as("copy them", api::study::copy_cards(board, from, to.id), move |copied| {
+                docs.refresh(board);
                 popover::hide(COPY_DIALOG);
                 on_copied.call(if copied == 0 {
                     format!("“{target}” has all these cards already.")
@@ -167,6 +214,7 @@ pub(super) fn CopyDialog(copying: Signal<Option<Copying>>, on_copied: EventHandl
                 });
             }),
             Thing::Quiz { id, .. } => copy.run_as("copy it", api::study::copy_quiz(board, id, to.id), move |copied| {
+                docs.refresh(board);
                 popover::hide(COPY_DIALOG);
                 on_copied.call(if copied {
                     format!("Copied the quiz to “{target}”.")
@@ -191,41 +239,22 @@ pub(super) fn CopyDialog(copying: Signal<Option<Copying>>, on_copied: EventHandl
                 oninput: move |event| filter.set(event.value()),
             }
             ul { class: "st-copy-list",
-                match &*choices.read() {
-                    None => rsx! { li { class: "st-copy-quiet", LoadingInline {} } },
-                    Some(Err(err)) => rsx! { li { class: "st-copy-quiet", "Couldn't load the decks: {error_text(err)}" } },
-                    Some(Ok(all)) => {
-                        let found: Vec<DeckChoice> = all
-                            .iter()
-                            .filter(|deck| deck.id != thing.deck() && ctx.can_in(deck.space_id, Permission::Edit))
-                            .filter(|deck| {
-                                query.is_empty()
-                                    || deck.title.to_lowercase().contains(&query)
-                                    || deck.space_title.to_lowercase().contains(&query)
-                            })
-                            .cloned()
-                            .collect();
-                        if found.is_empty() {
-                            rsx! { li { class: "st-copy-quiet", "No other decks you can add to." } }
-                        } else {
-                            rsx! {
-                                for deck in found {
-                                    li { key: "{deck.id}",
-                                        button {
-                                            class: "st-copy-choice",
-                                            r#type: "button",
-                                            disabled: copy.busy(),
-                                            onclick: {
-                                                let deck = deck.clone();
-                                                move |_| pick(deck.clone())
-                                            },
-                                            Icon { paths: icon::DECK, size: 14 }
-                                            span { class: "st-copy-title", "{deck.title}" }
-                                            span { class: "st-copy-space", "{deck.space_title}" }
-                                        }
-                                    }
-                                }
-                            }
+                if found.is_empty() {
+                    li { class: "st-copy-quiet", "No other decks you can add to." }
+                }
+                for deck in found {
+                    li { key: "{deck.id}",
+                        button {
+                            class: "st-copy-choice",
+                            r#type: "button",
+                            disabled: copy.busy(),
+                            onclick: {
+                                let deck = deck.clone();
+                                move |_| pick(deck.clone())
+                            },
+                            Icon { paths: icon::DECK, size: 14 }
+                            span { class: "st-copy-title", "{deck.title}" }
+                            span { class: "st-copy-space", "{deck.space_title}" }
                         }
                     }
                 }

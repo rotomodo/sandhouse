@@ -1,29 +1,30 @@
 //! `/boards/<id>/s/<space>` for a pages space: its pages, Plane style. The
 //! whole tree in one list, each page indented under the one it sits in,
 //! with a + and ⋯ on each row (`page_actions.rs`). Drawn from the side
-//! panel's copy of the tree (`BoardCtx::nav`), so there's nothing to fetch.
+//! panel's copy of the tree (`BoardCtx::pages`, the documents on this
+//! device), so there's nothing to fetch.
 //! One page opens in `page.rs`.
 
 use dioxus::prelude::*;
-use uuid::Uuid;
 
 use super::{
-    BoardCtx, PaneHeader, new_page,
+    PaneHeader,
+    folders::{self, FolderMenu, FolderRename},
+    new_page,
     page_actions::{PageActions, RenameField, menu_id},
     space::SpaceIcon,
     space_dialog::SpaceActions,
     use_board,
 };
-use models::{board::Permission, page::PageSummary, space::Space};
 use crate::{
     Route,
     components::{
-        EmptyState, ErrorLine, ago,
-        PageIcon,
+        EmptyState, ErrorLine, Loading, PageIcon, ago,
         icon::{self, Icon},
         open_menu,
     },
 };
+use models::{board::Permission, page::PageSummary, space::Space};
 
 /// How far each level of the tree is indented, in pixels.
 const INDENT_PX: usize = 24;
@@ -32,16 +33,22 @@ const INDENT_PX: usize = 24;
 pub(super) fn PagesSpace(space: Space) -> Element {
     let ctx = use_board();
     let mut error = use_signal(|| None::<String>);
-    let busy = use_signal(|| false);
     let board_name = ctx.board.read().name.clone();
     let space_id = space.id;
     let can_edit = ctx.can_in(space_id, Permission::Edit);
+    let listed = ctx.docs.listed(space.board_id);
     let rows: Vec<(PageSummary, usize)> = {
-        let nav = ctx.nav.read();
-        let mine: Vec<PageSummary> = nav.pages.iter().filter(|page| page.space_id == space_id).cloned().collect();
+        let pages = ctx.pages.read();
+        let mine: Vec<PageSummary> = pages.iter().filter(|page| page.space_id == space_id).cloned().collect();
         tree_rows(&mine).into_iter().map(|(page, depth)| (page.clone(), depth)).collect()
     };
-    let count = rows.len();
+    let mut add = move || {
+        error.set(None);
+        if let Err(err) = new_page(ctx, space_id, None) {
+            error.set(Some(format!("Couldn't add a page: {err}")));
+        }
+    };
+    let count = rows.iter().filter(|(page, _)| !page.folder).count();
 
     rsx! {
         document::Title { "{space.title} · {board_name} · SandHouse" }
@@ -52,8 +59,7 @@ pub(super) fn PagesSpace(space: Space) -> Element {
                     button {
                         class: "button button-primary button-small",
                         r#type: "button",
-                        disabled: busy(),
-                        onclick: move |_| add_page(ctx, space_id, None, busy, error),
+                        onclick: move |_| add(),
                         Icon { paths: icon::PLUS, size: 14 }
                         "New page"
                     }
@@ -67,15 +73,16 @@ pub(super) fn PagesSpace(space: Space) -> Element {
         }
         div { class: "bw-scroll",
             ErrorLine { error: error(), class: "form-error wk-list-error" }
-            if rows.is_empty() {
+            if !listed {
+                Loading {}
+            } else if rows.is_empty() {
                 EmptyState { icon: icon::PAGE, title: "No pages yet",
                     action: rsx! {
                         if can_edit {
                             button {
                                 class: "button button-primary button-small",
                                 r#type: "button",
-                                disabled: busy(),
-                                onclick: move |_| add_page(ctx, space_id, None, busy, error),
+                                onclick: move |_| add(),
                                 Icon { paths: icon::PLUS, size: 14 }
                                 "New page"
                             }
@@ -96,8 +103,8 @@ pub(super) fn PagesSpace(space: Space) -> Element {
     }
 }
 
-/// One page in the list, indented by `depth`, with its + and ⋯ on hover,
-/// the ⋯ on right-clicking it too.
+/// One page (or folder) in the list, indented by `depth`, with its + and ⋯
+/// on hover, the ⋯ on right-clicking it too.
 #[component]
 fn WikiRow(page: PageSummary, depth: usize, error: Signal<Option<String>>) -> Element {
     let ctx = use_board();
@@ -106,16 +113,35 @@ fn WikiRow(page: PageSummary, depth: usize, error: Signal<Option<String>>) -> El
     let indent = 20 + depth * INDENT_PX;
     let has_menu = ctx.can_in(page.space_id, Permission::Edit);
     let page_id = page.id;
+    let editing = renaming() || (ctx.renaming)() == Some((page_id, "list"));
+    let menu = if page.folder { folders::menu_id("list", page_id) } else { menu_id("list", page_id) };
 
     rsx! {
         li { class: "wk-row",
             oncontextmenu: move |event| {
-                if has_menu && !renaming() {
+                if has_menu && !editing {
                     event.prevent_default();
-                    open_menu(&menu_id("list", page_id));
+                    open_menu(&menu);
                 }
             },
-            if renaming() {
+            if page.folder {
+                div { class: "wk-row-link", style: "padding-left: {indent}px;",
+                    Icon { paths: icon::FOLDER, size: 16 }
+                    if editing {
+                        FolderRename { folder: page.clone(), class: "wk-rename", on_done: move |_| renaming.set(false) }
+                    } else {
+                        span { class: "wk-row-title", "{page.title}" }
+                    }
+                }
+                if has_menu && !editing {
+                    span { class: "page-actions",
+                        FolderMenu { folder: page.clone(), place: "list",
+                            on_rename: move |_| renaming.set(true),
+                            onerror: move |err| error.set(Some(err)),
+                        }
+                    }
+                }
+            } else if editing {
                 div { class: "wk-row-link", style: "padding-left: {indent}px;",
                     PageIcon { emoji: page.emoji.clone() }
                     RenameField { page: page.clone(), class: "wk-rename", on_done: move |_| renaming.set(false) }
@@ -142,21 +168,6 @@ fn WikiRow(page: PageSummary, depth: usize, error: Signal<Option<String>>) -> El
     }
 }
 
-/// `new_page`, one at a time, with any error shown above the list.
-fn add_page(ctx: BoardCtx, space: Uuid, parent: Option<Uuid>, mut busy: Signal<bool>, mut error: Signal<Option<String>>) {
-    if busy() {
-        return;
-    }
-    busy.set(true);
-    error.set(None);
-    spawn(async move {
-        if let Err(err) = new_page(ctx, space, parent).await {
-            error.set(Some(format!("Couldn't add a page: {err}")));
-        }
-        busy.set(false);
-    });
-}
-
 /// The tree as rows, depth first, each with how deep it is; siblings stay
 /// in the order given (oldest first). A page whose parent isn't in the list
 /// counts as a top-level one; pages caught in a cycle aren't reachable from
@@ -165,14 +176,17 @@ pub(super) fn tree_rows(pages: &[PageSummary]) -> Vec<(&PageSummary, usize)> {
     let is_top = |page: &PageSummary| page.parent_id.is_none_or(|parent| !pages.iter().any(|p| p.id == parent));
     let mut rows = Vec::with_capacity(pages.len());
     // Reversed onto a stack, so the first sibling comes out first.
-    let mut stack: Vec<(&PageSummary, usize)> = pages.iter().filter(|page| is_top(page)).rev().map(|page| (page, 0)).collect();
+    let mut stack: Vec<(&PageSummary, usize)> =
+        pages.iter().filter(|page| is_top(page)).rev().map(|page| (page, 0)).collect();
     while let Some((page, depth)) = stack.pop() {
         // Bounded, in case of duplicate ids.
         if rows.len() == pages.len() {
             break;
         }
         rows.push((page, depth));
-        stack.extend(pages.iter().filter(|child| child.parent_id == Some(page.id)).rev().map(|child| (child, depth + 1)));
+        stack.extend(
+            pages.iter().filter(|child| child.parent_id == Some(page.id)).rev().map(|child| (child, depth + 1)),
+        );
     }
     rows
 }
@@ -180,9 +194,8 @@ pub(super) fn tree_rows(pages: &[PageSummary]) -> Vec<(&PageSummary, usize)> {
 /// `ago`'s "just now", "5m" or "Oct 3", to follow "edited": "just now",
 /// "5m ago", "on Oct 3".
 pub(super) fn when_edited(ago: &str) -> String {
-    let relative = ago.len() > 1
-        && ago.ends_with(['m', 'h', 'd'])
-        && ago[..ago.len() - 1].chars().all(|c| c.is_ascii_digit());
+    let relative =
+        ago.len() > 1 && ago.ends_with(['m', 'h', 'd']) && ago[..ago.len() - 1].chars().all(|c| c.is_ascii_digit());
     match ago {
         "just now" => ago.to_owned(),
         _ if relative => format!("{ago} ago"),
@@ -193,6 +206,7 @@ pub(super) fn when_edited(ago: &str) -> String {
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
+    use uuid::Uuid;
 
     use super::*;
 
@@ -205,6 +219,7 @@ mod tests {
             emoji: None,
             is_template: false,
             updated_at: Utc::now(),
+            folder: false,
         }
     }
 

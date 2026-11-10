@@ -14,7 +14,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    BoardCtx,
+    BoardCtx, folders,
     space::{SpaceIcon, space_route},
     templates, use_board,
     visibility::{self, VisibilityChoice, level_icon, levels, why_not},
@@ -33,8 +33,10 @@ use crate::{
 };
 use models::{
     board::Permission,
-    page::PageSummary,
+    folder::FOLDER,
+    page::{PageFile, PageSummary},
     space::{MENU_KINDS, Space, SpaceKind, Visibility},
+    space_doc::Kind,
 };
 
 const DIALOG: &str = "space-dialog";
@@ -78,17 +80,15 @@ pub(super) fn menu_id(place: &str, space: Uuid) -> String {
 pub(super) async fn trash(ctx: BoardCtx, id: Uuid, open: Route) -> Result<(), String> {
     let board = ctx.id();
     api::spaces::trash_space(board, id).await.map_err(|err| error_text(&err))?;
-    let inside = {
-        let nav = ctx.nav.peek();
-        match open {
-            Route::SpacePage { space, .. } => space == id,
-            Route::PageView { page, .. } | Route::WikiReader { page, .. } | Route::History { page, .. } => {
-                nav.pages.iter().any(|p| p.id == page && p.space_id == id)
-            }
-            _ => false,
+    let inside = match open {
+        Route::SpacePage { space, .. } => space == id,
+        Route::PageView { page, .. } | Route::WikiReader { page, .. } | Route::History { page, .. } => {
+            ctx.pages.peek().iter().any(|p| p.id == page && p.space_id == id)
         }
+        _ => false,
     };
     ctx.fetch_nav().await;
+    ctx.docs.refresh(board);
     if inside {
         navigator().push(Route::BoardPage { id: board });
     }
@@ -364,8 +364,16 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
     let can_edit = ctx.can_in(space.id, Permission::Spaces) || mine;
     let can_delete = ctx.can_in(space.id, Permission::Delete);
     let from_template = space.kind.has_page_tree() && ctx.can_in(space.id, Permission::Edit);
+    let takes_folders = FOLDER.spaces().contains(&space.kind) && ctx.can_in(space.id, Permission::Edit);
     let mut showing = use_signal(|| false);
     let id = space.id;
+    // A new folder goes in the one open, if this space's is, and is named
+    // where it's made: the side panel's tree, or the space's own list.
+    let new_in = if place == "side" && space.kind.has_page_tree() { "tree" } else { "list" };
+    let open_folder = match &route {
+        Route::SpacePage { space, folder, .. } if *space == id => *folder,
+        _ => None,
+    };
     let title = space.title.clone();
     let settings = space.clone();
     let icon_of = space.clone();
@@ -456,8 +464,16 @@ pub(super) fn SpaceActions(space: Space, place: &'static str, onerror: EventHand
                     }
                 }
             }
-            if from_template {
+            if from_template || takes_folders {
                 DropdownSeparator {}
+            }
+            if takes_folders {
+                DropdownAction { onclick: move |_| folders::new_folder(ctx, id, open_folder, new_in, onerror),
+                    Icon { paths: icon::FOLDER, size: 16 }
+                    span { class: "dropdown-item-text", "New folder" }
+                }
+            }
+            if from_template {
                 DropdownAction { onclick: move |_| templates::open(ctx, id, None),
                     Icon { paths: icon::TEMPLATE, size: 16 }
                     span { class: "dropdown-item-text", "New page from template…" }
@@ -556,9 +572,9 @@ fn IconForm(space: Space) -> Element {
     }
 }
 
-/// A page's icon, as the page's own icon button picks it: shown at once in
-/// the side panel (and the page, if it's open), back as it was if it can't
-/// be saved.
+/// A page's icon, as the page's own icon button picks it: written to its
+/// document on this device, so it shows at once in the side panel (and the
+/// page, if it's open).
 #[component]
 fn PageIconForm(page: PageSummary) -> Element {
     let ctx = use_board();
@@ -577,15 +593,10 @@ fn PageIconForm(page: PageSummary) -> Element {
         }
         busy.set(true);
         error.set(None);
-        set_nav_page_emoji(ctx, id, picked.clone());
-        let before = before.clone();
         spawn(async move {
-            match api::pages::set_page_emoji(board, id, picked).await {
+            match ctx.docs.fetch_and_change::<PageFile, _>(board, id, |page| page.emoji = picked).await {
                 Ok(()) => popover::hide(ICON_DIALOG),
-                Err(err) => {
-                    set_nav_page_emoji(ctx, id, before);
-                    error.set(Some(capitalized(&error_text(&err))));
-                }
+                Err(err) => error.set(Some(capitalized(&err))),
             }
             busy.set(false);
         });
@@ -595,14 +606,6 @@ fn PageIconForm(page: PageSummary) -> Element {
             EmojiPicker { current: page.emoji.clone(), reset: "Remove icon", onpick: pick }
             ErrorLine { error: error() }
         }
-    }
-}
-
-/// Shows a page's icon in the side panel's tree; an open page follows it.
-fn set_nav_page_emoji(ctx: BoardCtx, id: Uuid, emoji: Option<String>) {
-    let mut nav = ctx.nav;
-    if let Some(page) = nav.write().pages.iter_mut().find(|page| page.id == id) {
-        page.emoji = emoji;
     }
 }
 

@@ -316,38 +316,3 @@ pub async fn add_checklist(
     })
     .await
 }
-
-/// Renames one of the item's checklists, by `by`; `title` is already
-/// trimmed and checked. `Gone` if there's no such checklist on the item,
-/// or it's in the trash.
-pub async fn rename_checklist(
-    db: &PgPool,
-    board: Uuid,
-    number: i32,
-    id: Uuid,
-    title: &str,
-    by: Uuid,
-) -> sqlx::Result<Outcome<()>> {
-    edit(db, board, number, by, |body| match list_at(body, id) {
-        Some(at) => {
-            body.checklists[at].title = title.to_owned();
-            Outcome::Done(())
-        }
-        None => Outcome::Gone,
-    })
-    .await
-}
-
-/// Deletes one of the item's checklists, and its sub-items with it, by
-/// `by`. `Gone` if there's no such checklist on the item, or it's in the
-/// trash.
-pub async fn delete_checklist(db: &PgPool, board: Uuid, number: i32, id: Uuid, by: Uuid) -> sqlx::Result<Outcome<()>> {
-    edit(db, board, number, by, |body| match list_at(body, id) {
-        Some(at) => {
-            body.checklists.remove(at);
-            Outcome::Done(())
-        }
-        None => Outcome::Gone,
-    })
-    .await
-}
