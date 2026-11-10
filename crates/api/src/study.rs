@@ -84,8 +84,7 @@ pub async fn restore_deck(board: Uuid, deck: Uuid) -> Result<(), HttpError> {
 /// progress.
 #[post("/api/boards/{board}/decks/{deck}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_deck(board: Uuid, deck: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Deck(deck), Some(Permission::Delete)).await?;
-    db::study::delete_deck(&state.db, board, deck).await.found_or("no such deck in the trash")
+    Ok(actions::study::delete_deck(&Actor::app(&state, &user), board, deck).await?)
 }
 
 /// Adds a card at the end of the deck, and returns it.
@@ -113,9 +112,9 @@ pub async fn add_cards(board: Uuid, deck: Uuid, text: String) -> Result<Vec<Card
 }
 
 /// A card's new front and back, drawings and all, and the card as saved.
-#[post("/api/boards/{board}/cards/{card}", user: BoardUser, state: Extension<AppState>)]
-pub async fn update_card(board: Uuid, card: Uuid, input: CardInput) -> Result<CardInput, HttpError> {
-    Ok(actions::study::update_card(&Actor::app(&state, &user), board, card, input).await?)
+#[post("/api/boards/{board}/decks/{deck}/cards/{card}", user: BoardUser, state: Extension<AppState>)]
+pub async fn update_card(board: Uuid, deck: Uuid, card: String, input: CardInput) -> Result<CardInput, HttpError> {
+    Ok(actions::study::update_card(&Actor::app(&state, &user), board, deck, &card, input).await?)
 }
 
 /// Uploads a picture to put on a card, and returns its address, for the
@@ -129,18 +128,18 @@ pub async fn upload_card_image(board: Uuid, deck: Uuid, file: FileStream) -> Res
     Ok(actions::images::upload(&Actor::app(&state, &user), board, Holder::Deck(deck), upload).await?)
 }
 
-/// Deletes a card for good, with everyone's progress on it.
-#[post("/api/boards/{board}/cards/{card}/delete", user: BoardUser, state: Extension<AppState>)]
-pub async fn delete_card(board: Uuid, card: Uuid) -> Result<(), HttpError> {
-    Ok(actions::study::delete_card(&Actor::app(&state, &user), board, card).await?)
+/// Deletes a card from its deck.
+#[post("/api/boards/{board}/decks/{deck}/cards/{card}/delete", user: BoardUser, state: Extension<AppState>)]
+pub async fn delete_card(board: Uuid, deck: Uuid, card: String) -> Result<(), HttpError> {
+    Ok(actions::study::delete_card(&Actor::app(&state, &user), board, deck, &card).await?)
 }
 
 /// You got a card right or not, studying: it moves up a box or back to
 /// the first. Returns where it is now.
-#[post("/api/boards/{board}/cards/{card}/answer", user: BoardUser, state: Extension<AppState>)]
-pub async fn answer_card(board: Uuid, card: Uuid, right: bool) -> Result<CardProgress, HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Card(card), None).await?;
-    db::study::record_answer(&state.db, board, card, user.0.id, right)
+#[post("/api/boards/{board}/decks/{deck}/cards/{card}/answer", user: BoardUser, state: Extension<AppState>)]
+pub async fn answer_card(board: Uuid, deck: Uuid, card: String, right: bool) -> Result<CardProgress, HttpError> {
+    ensure_in(&state, board, user.0.id, Holder::Deck(deck), None).await?;
+    db::study::record_answer(&state.db, board, deck, &card, user.0.id, right)
         .await
         .found_or("no such card, or its deck is in the trash")
 }

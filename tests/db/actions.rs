@@ -3,6 +3,15 @@
 //! the action adds on top (who may, side effects like notices and
 //! revisions), from both ways in.
 
+use axum_extra::extract::cookie::Key;
+use backend::{
+    actions::{self, ActionError, Actor},
+    auth::session::CurrentUser,
+    db::{self, api_tokens::Bearer, boards, boards::RoleWrite},
+    link_icons::IconClient,
+    pdf::PdfClient,
+    state::AppState,
+};
 use models::{
     board::{CustomRoleInput, Permission, Permissions, Role, RoleRef},
     inbox::NoticeKind,
@@ -12,15 +21,6 @@ use models::{
     user::User,
     work_item::{WorkItemInput, WorkItemState},
 };
-use backend::{
-    actions::{self, ActionError, Actor},
-    auth::session::CurrentUser,
-    db::{self, api_tokens::Bearer, boards, boards::RoleWrite},
-    link_icons::IconClient,
-    pdf::PdfClient,
-    state::AppState,
-};
-use axum_extra::extract::cookie::Key;
 use sqlx::{PgPool, types::Uuid};
 
 use crate::{notes, space_of, todo, user};
@@ -95,12 +95,16 @@ async fn a_new_work_item_tells_the_other_members(pool: PgPool) {
 
     let mut input = WorkItemInput::new("  Title screen ".into(), WorkItemState::Todo);
     input.assignee_id = Some(priya.id);
-    let item = actions::work_items::create(&Actor::app(&state, &signed_in(maya.clone())), board, space, input).await.unwrap();
+    let item =
+        actions::work_items::create(&Actor::app(&state, &signed_in(maya.clone())), board, space, input).await.unwrap();
     assert_eq!((item.title.as_str(), item.assignee.map(|a| a.id)), ("Title screen", Some(priya.id)));
 
     let theirs = db::inbox::notices(&pool, priya.id, 10).await.unwrap();
     assert_eq!(theirs.len(), 1);
-    assert_eq!((theirs[0].kind, theirs[0].work_item.clone()), (NoticeKind::WorkItem, Some((item.number, "Title screen".into()))));
+    assert_eq!(
+        (theirs[0].kind, theirs[0].work_item.clone()),
+        (NoticeKind::WorkItem, Some((item.number, "Title screen".into())))
+    );
     assert!(db::inbox::notices(&pool, maya.id, 10).await.unwrap().is_empty(), "not the one who added it");
 }
 
@@ -177,30 +181,37 @@ async fn cards_are_edited_alike_from_the_app_and_mcp(pool: PgPool) {
         .await
         .unwrap();
     let cards = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().cards;
-    let (drawn, plain) = (cards[0].id, cards[1].id);
-    assert_eq!(db::study::card_drawings(&pool, board, drawn).await.unwrap(), Some((None, Some(drawing.clone()))));
+    let (drawn, plain) = (cards[0].id.clone(), cards[1].id.clone());
+    assert_eq!((cards[0].front_diagram.as_ref(), cards[0].back_diagram.as_ref()), (None, Some(&drawing)));
 
-    // Through MCP, a side with a drawing may go without text, as in the
-    // app, and the drawing stays.
-    let saved = actions::study::update_card_text(&mcp, board, drawn, " Nucleus? ", "").await.unwrap();
-    assert_eq!((saved.front.as_str(), saved.back_diagram.as_ref()), ("Nucleus?", Some(&drawing)));
+    // Through MCP, which writes the deck's file, a side with a drawing may
+    // go without text, as in the app, and the drawing stays.
+    let read = actions::space_docs::read(&mcp, board, deck).await.unwrap();
+    let mut file = read.value.clone();
+    file["cards"][0]["front"] = "Nucleus?".into();
+    actions::space_docs::write(&mcp, board, deck, Some(&read.version), file).await.unwrap();
     let cards = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().cards;
     assert_eq!((cards[0].front.as_str(), cards[0].back_diagram.as_ref()), ("Nucleus?", Some(&drawing)));
+    assert_eq!(cards[0].id, drawn);
     // A side with neither is refused, either way in.
-    let result = actions::study::update_card_text(&mcp, board, plain, "ATP", " ").await;
+    let mut file = actions::space_docs::read(&mcp, board, deck).await.unwrap().value;
+    file["cards"][1]["back"] = "".into();
+    let result = actions::space_docs::write(&mcp, board, deck, None, file).await;
     assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
-    let result = actions::study::update_card(&app, board, plain, CardInput::text("", "energy")).await;
+    let result = actions::study::update_card(&app, board, deck, &plain, CardInput::text("", "energy")).await;
     assert!(matches!(result, Err(ActionError::BadRequest(_))), "{result:?}");
 
     // The app's editor writes drawings too.
     let input = CardInput { front_diagram: Some(drawing.clone()), ..CardInput::text("", "energy") };
-    let saved = actions::study::update_card(&app, board, plain, input).await.unwrap();
+    let saved = actions::study::update_card(&app, board, deck, &plain, input).await.unwrap();
     assert_eq!(saved.front_diagram.as_ref(), Some(&drawing));
 
-    // Gone with its deck.
+    // In the trash with its deck: still read, no longer changed.
     actions::study::trash_deck(&app, board, deck).await.unwrap();
-    assert_eq!(db::study::card_drawings(&pool, board, drawn).await.unwrap(), None);
-    let result = actions::study::update_card_text(&mcp, board, drawn, "a", "b").await;
+    let cards = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().cards;
+    assert_eq!(cards[0].back_diagram.as_ref(), Some(&drawing));
+    let file = actions::space_docs::read(&mcp, board, deck).await.unwrap().value;
+    let result = actions::space_docs::write(&mcp, board, deck, None, file).await;
     assert!(matches!(result, Err(ActionError::NotFound(_))), "{result:?}");
 }
 
@@ -254,9 +265,10 @@ async fn things_in_someone_elses_private_space_are_not_there(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let priya = user(&pool, "priya").await;
     let board = board_with(&pool, maya.id, &[priya.id]).await;
-    let hers = actions::spaces::create(&Actor::app(&state, &signed_in(priya)), board, SpaceKind::Pages, "Diary", None, true)
-        .await
-        .unwrap();
+    let hers =
+        actions::spaces::create(&Actor::app(&state, &signed_in(priya)), board, SpaceKind::Pages, "Diary", None, true)
+            .await
+            .unwrap();
 
     // Not even the owner, from the app or through MCP.
     db::boards::set_mcp_enabled(&pool, board, true).await.unwrap();
@@ -276,7 +288,8 @@ async fn the_app_wants_a_confirmed_email_to_add_things(pool: PgPool) {
     let space = notes(&pool, board).await;
 
     let unconfirmed = CurrentUser(User { email_verified: false, ..maya });
-    let message = forbidden(actions::pages::create(&Actor::app(&state, &unconfirmed), board, space, None, "Ideas", "").await);
+    let message =
+        forbidden(actions::pages::create(&Actor::app(&state, &unconfirmed), board, space, None, "Ideas", "").await);
     assert!(message.contains("confirm your email"), "{message}");
 }
 

@@ -1,149 +1,176 @@
-//! Study spaces' decks, cards and each member's progress (see
-//! `models::study`). Callers check the person is on the board and may do
-//! what they ask (see `api::boards::ensure_can`); decks and cards are found
-//! by board and id, so one board's can't be reached through another's.
+//! Study spaces' decks and saved quizzes, which are space documents
+//! (`db::space_docs`; `models::study::DECK`, `QUIZ`), and each member's
+//! progress through them. Callers check the person is on the board and may
+//! do what they ask (see `actions::study`); decks and quizzes are found by
+//! board and id, so one board's can't be reached through another's.
 //!
-//! A deck in the trash takes its cards along and can't be changed or
+//! A deck in the trash takes its quizzes along and can't be changed or
 //! studied; it can still be opened, put back or deleted for good. A deck
-//! whose space is in the trash is out of sight the same way (see
-//! `db::spaces`). Decks keep the order they were made in, and cards the
-//! order they were added in.
+//! whose space is in the trash is out of sight the same way. Decks and
+//! quizzes keep the order they were made in; cards, the order in their
+//! deck's document.
 //!
-//! Progress is per person per card (`study_progress`): no row is a card
-//! you haven't studied. Quizzes don't move cards between boxes; each one
-//! finished is kept (`study_quiz_attempts`) for "your last score".
-//!
-//! A deck's saved quizzes (`study_quizzes`) go with it, like its cards:
-//! into the trash and out, and deleted with it. They go in the trash on
-//! their own too, as decks do.
+//! Progress is per person per card (`deck_progress`, by the card's id in
+//! its deck): no row is a card you haven't studied. A card deleted from
+//! its deck leaves its rows, which nothing reads (reads go through the
+//! deck's `item_ids`); they come back with it if it does. Quizzes don't
+//! move cards between boxes; each one finished is kept (`quiz_attempts`)
+//! for "your last score".
 
 use chrono::Utc;
-use sqlx::{
-    Acquire, PgExecutor, PgPool, Postgres,
-    types::{Json, Uuid},
-};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::Value;
+use sqlx::{PgPool, types::Uuid};
 
-use super::{Affects, trash::trash_ops};
+use super::{
+    Affects,
+    space_docs::{self, Changed},
+};
 use models::{
-    diagram::DiagramDoc,
+    space_doc::Kind,
     study::{
-        Card, CardInput, CardProgress, Deck, DeckChoice, DeckSummary, MemberProgress, Quiz, QuizInput, QuizQuestion,
+        Card, CardProgress, DECK, Deck, DeckChoice, DeckFile, DeckSummary, MemberProgress, QUIZ, Quiz, QuizInput,
         QuizSummary, TOP_BOX, TrashedDeck, TrashedQuiz, due_after, next_box,
     },
     user::PublicUser,
 };
 
+/// A deck's document as its file type, `None` if it isn't one (it can't
+/// not be, as its kind's rules checked it).
+fn deck_file(value: Value) -> Option<DeckFile> {
+    serde_json::from_value(value).ok()
+}
+
+/// `space_docs::change` on a document as its file type `T` (a deck's
+/// `DeckFile`, a quiz's `QuizInput`).
+async fn change_as<F: Serialize + DeserializeOwned, T>(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    kind: &dyn Kind,
+    by: Uuid,
+    edit: impl FnOnce(&mut F) -> Result<T, String>,
+) -> sqlx::Result<Changed<T>> {
+    space_docs::change(db, board, id, kind, by, |value| {
+        let mut file: F = serde_json::from_value(value.clone()).map_err(|err| err.to_string())?;
+        let answer = edit(&mut file)?;
+        *value = serde_json::to_value(&file).map_err(|err| err.to_string())?;
+        Ok(answer)
+    })
+    .await
+}
+
+/// Changes deck `id`'s document (`space_docs::change`), by `by`.
+pub async fn change_deck<T>(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    by: Uuid,
+    edit: impl FnOnce(&mut DeckFile) -> Result<T, String>,
+) -> sqlx::Result<Changed<T>> {
+    change_as(db, board, id, &DECK, by, edit).await
+}
+
+/// Changes quiz `id`'s document (`space_docs::change`), by `by`.
+pub async fn change_quiz<T>(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    by: Uuid,
+    edit: impl FnOnce(&mut QuizInput) -> Result<T, String>,
+) -> sqlx::Result<Changed<T>> {
+    change_as(db, board, id, &QUIZ, by, edit).await
+}
+
 /// The decks in a study space, but those in the trash, in their order,
 /// with `viewer`'s due and learned counts. Empty if the space isn't one of
 /// the board's.
 pub async fn decks(db: &PgPool, board: Uuid, space: Uuid, viewer: Uuid) -> sqlx::Result<Vec<DeckSummary>> {
-    sqlx::query_as!(
-        DeckSummary,
-        r#"SELECT d.id, d.space_id, d.title, d.description, d.updated_at,
-                  (SELECT count(*) FROM study_cards c WHERE c.deck_id = d.id) AS "cards!",
-                  (SELECT count(*) FROM study_cards c
-                   LEFT JOIN study_progress p ON p.card_id = c.id AND p.user_id = $3
-                   WHERE c.deck_id = d.id AND (p.card_id IS NULL OR p.due_at <= now())) AS "due!",
-                  (SELECT count(*) FROM study_cards c
-                   JOIN study_progress p ON p.card_id = c.id AND p.user_id = $3
-                   WHERE c.deck_id = d.id AND p.box >= $4) AS "learned!"
-           FROM study_decks d
-           WHERE d.board_id = $1 AND d.space_id = $2 AND d.trashed_at IS NULL
-           ORDER BY d.position, d.created_at, d.id"#,
+    let rows = sqlx::query!(
+        r#"SELECT d.id, d.space_id, d.title, d.updated_at, d.size::int8 AS "cards!",
+                  (SELECT count(*) FROM deck_progress p
+                   WHERE p.deck_id = d.id AND p.user_id = $3 AND p.card_id = ANY(d.item_ids)
+                     AND p.due_at > now()) AS "waiting!",
+                  (SELECT count(*) FROM deck_progress p
+                   WHERE p.deck_id = d.id AND p.user_id = $3 AND p.card_id = ANY(d.item_ids)
+                     AND p.box >= $4) AS "learned!"
+           FROM space_docs d
+           WHERE d.board_id = $1 AND d.space_id = $2 AND d.kind = 'deck' AND d.trashed_at IS NULL
+           ORDER BY d.created_at, d.id"#,
         board,
         space,
         viewer,
         TOP_BOX,
     )
     .fetch_all(db)
-    .await
-}
-
-/// Adds a deck after the others in `space`, and returns its id. `None` if
-/// the space isn't one of the board's study spaces, or is in the trash.
-/// Already validated.
-pub async fn create_deck(
-    db: impl PgExecutor<'_>,
-    board: Uuid,
-    space: Uuid,
-    by: Uuid,
-    title: &str,
-    description: &str,
-) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar!(
-        "INSERT INTO study_decks (board_id, space_id, title, description, created_by, position)
-         SELECT $1, $2, $3, $4, $5,
-                (SELECT COALESCE(max(position), -1) + 1 FROM study_decks WHERE space_id = $2)
-         WHERE EXISTS (SELECT 1 FROM spaces
-                       WHERE id = $2 AND board_id = $1 AND kind = 'study' AND trashed_at IS NULL)
-         RETURNING id",
-        board,
-        space,
-        title,
-        description,
-        by,
-    )
-    .fetch_optional(db)
-    .await
+    .await?;
+    let mut decks = Vec::with_capacity(rows.len());
+    for row in rows {
+        // The description is in the document.
+        let read = space_docs::read(db, board, row.id).await?;
+        let description = read.and_then(|read| deck_file(read.value)).map(|deck| deck.description);
+        decks.push(DeckSummary {
+            id: row.id,
+            space_id: row.space_id,
+            title: row.title,
+            description: description.unwrap_or_default(),
+            cards: row.cards,
+            due: row.cards - row.waiting,
+            learned: row.learned,
+            updated_at: row.updated_at,
+        });
+    }
+    Ok(decks)
 }
 
 /// A deck, in the trash or not (`trashed_at` says), with its cards and
 /// `viewer`'s progress on each, and how the board's members are getting on
 /// with it.
 pub async fn deck(db: &PgPool, board: Uuid, id: Uuid, viewer: Uuid) -> sqlx::Result<Option<Deck>> {
-    let Some(row) = sqlx::query!(
-        r#"SELECT d.id, d.board_id, d.space_id, d.title, d.description, d.updated_at, d.trashed_at,
-                  u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
-           FROM study_decks d
-           LEFT JOIN users u ON u.id = d.created_by
-           WHERE d.board_id = $1 AND d.id = $2"#,
-        board,
-        id,
-    )
-    .fetch_optional(db)
-    .await?
-    else {
+    let Some(read) = space_docs::read(db, board, id).await? else {
         return Ok(None);
     };
-
-    let cards = sqlx::query!(
-        r#"SELECT c.id, c.front, c.back,
-                  c.front_diagram AS "front_diagram: Json<DiagramDoc>", c.back_diagram AS "back_diagram: Json<DiagramDoc>",
-                  p.box AS "box_?", p.due_at AS "due_at?", p.reviews AS "reviews?", p.lapses AS "lapses?"
-           FROM study_cards c
-           LEFT JOIN study_progress p ON p.card_id = c.id AND p.user_id = $2
-           WHERE c.deck_id = $1
-           ORDER BY c.position, c.created_at, c.id"#,
+    if read.kind.name() != DECK.name() {
+        return Ok(None);
+    }
+    let Some(file) = deck_file(read.value) else {
+        return Ok(None);
+    };
+    let progress: std::collections::HashMap<String, CardProgress> = sqlx::query!(
+        "SELECT card_id, box, due_at, reviews, lapses FROM deck_progress WHERE deck_id = $1 AND user_id = $2",
         id,
         viewer,
     )
     .fetch_all(db)
     .await?
     .into_iter()
-    .map(|card| Card {
-        id: card.id,
-        front: card.front,
-        back: card.back,
-        front_diagram: card.front_diagram.map(|doc| doc.0),
-        back_diagram: card.back_diagram.map(|doc| doc.0),
-        progress: match (card.box_, card.due_at, card.reviews, card.lapses) {
-            (Some(box_), Some(due_at), Some(reviews), Some(lapses)) => Some(CardProgress { box_, due_at, reviews, lapses }),
-            _ => None,
-        },
+    .map(|row| {
+        (row.card_id, CardProgress { box_: row.r#box, due_at: row.due_at, reviews: row.reviews, lapses: row.lapses })
     })
     .collect();
-
+    let cards = file
+        .cards
+        .into_iter()
+        .map(|card| Card {
+            progress: progress.get(&card.id).copied(),
+            id: card.id,
+            front: card.front,
+            back: card.back,
+            front_diagram: card.front_diagram,
+            back_diagram: card.back_diagram,
+        })
+        .collect();
     Ok(Some(Deck {
-        id: row.id,
-        board_id: row.board_id,
-        space_id: row.space_id,
-        title: row.title,
-        description: row.description,
+        id,
+        board_id: board,
+        space_id: read.space,
+        title: file.title,
+        description: file.description,
         cards,
         members: members(db, board, id).await?,
-        created_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
-        updated_at: row.updated_at,
-        trashed_at: row.trashed_at,
+        created_by: read.created_by,
+        updated_at: read.updated_at,
+        trashed_at: read.trashed_at,
     }))
 }
 
@@ -158,10 +185,11 @@ async fn members(db: &PgPool, board: Uuid, deck: Uuid) -> sqlx::Result<Vec<Membe
                   q.correct AS "correct?", q.total AS "total?", q.created_at AS "quizzed?"
            FROM board_members m
            JOIN users u ON u.id = m.user_id
-           LEFT JOIN study_progress p
-                  ON p.user_id = m.user_id AND p.card_id IN (SELECT id FROM study_cards WHERE deck_id = $2)
+           LEFT JOIN deck_progress p
+                  ON p.user_id = m.user_id AND p.deck_id = $2
+                 AND p.card_id = ANY(ARRAY(SELECT unnest(item_ids) FROM space_docs WHERE id = $2))
            LEFT JOIN LATERAL (
-               SELECT a.correct, a.total, a.created_at FROM study_quiz_attempts a
+               SELECT a.correct, a.total, a.created_at FROM quiz_attempts a
                WHERE a.deck_id = $2 AND a.user_id = m.user_id
                ORDER BY a.created_at DESC, a.id DESC LIMIT 1
            ) q ON true
@@ -190,37 +218,6 @@ async fn members(db: &PgPool, board: Uuid, deck: Uuid) -> sqlx::Result<Vec<Membe
         .collect())
 }
 
-/// A new title and description. False if there's no such deck, or it (or
-/// its space) is in the trash. Already validated.
-pub async fn update_deck(db: &PgPool, board: Uuid, id: Uuid, title: &str, description: &str) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE study_decks d SET title = $3, description = $4
-         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL
-           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = d.space_id AND s.trashed_at IS NULL)",
-        board,
-        id,
-        title,
-        description,
-    )
-    .one(db)
-    .await
-}
-
-/// A new title, the description left as it is. False as for
-/// `update_deck`. Already validated.
-pub async fn rename_deck(db: &PgPool, board: Uuid, id: Uuid, title: &str) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE study_decks d SET title = $3
-         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL
-           AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = d.space_id AND s.trashed_at IS NULL)",
-        board,
-        id,
-        title,
-    )
-    .one(db)
-    .await
-}
-
 /// The board's decks `viewer` can see, but those in the trash (or in a
 /// space that is), by space and then in their order: what something can be
 /// copied into. Callers keep those the viewer may change.
@@ -228,11 +225,11 @@ pub async fn deck_choices(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Resul
     sqlx::query_as!(
         DeckChoice,
         r#"SELECT d.id, d.title, d.space_id, s.title AS space_title
-           FROM study_decks d
+           FROM space_docs d
            JOIN spaces s ON s.id = d.space_id
-           WHERE d.board_id = $1 AND d.trashed_at IS NULL AND s.trashed_at IS NULL
+           WHERE d.board_id = $1 AND d.kind = 'deck' AND d.trashed_at IS NULL AND s.trashed_at IS NULL
              AND space_visible(s.id, s.private_to, s.members_only, $2)
-           ORDER BY s.position, s.created_at, s.id, d.position, d.created_at, d.id"#,
+           ORDER BY s.position, s.created_at, s.id, d.created_at, d.id"#,
         board,
         viewer,
     )
@@ -240,271 +237,66 @@ pub async fn deck_choices(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Resul
     .await
 }
 
-/// Copies the cards of `from` (text and drawings; not anyone's progress)
-/// that `to` doesn't have already (the same front, back and drawings) to
-/// the end of `to`, in order, and returns how many. `None` if either
-/// deck isn't on the board, or `to` (or its space) is in the trash.
-pub async fn copy_cards(db: &PgPool, board: Uuid, from: Uuid, to: Uuid, by: Uuid) -> sqlx::Result<Option<i64>> {
-    let mut tx = db.begin().await?;
-    // Locked, as for `add_cards`, so positions aren't shared.
-    let live = sqlx::query_scalar!(
-        "SELECT d.id FROM study_decks d JOIN spaces s ON s.id = d.space_id
-         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL AND s.trashed_at IS NULL
-         FOR NO KEY UPDATE OF d",
-        board,
-        to,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    let source = sqlx::query_scalar!("SELECT id FROM study_decks WHERE board_id = $1 AND id = $2", board, from)
-        .fetch_optional(&mut *tx)
-        .await?;
-    if live.is_none() || source.is_none() {
-        return Ok(None);
-    }
-    let copied = sqlx::query!(
-        "INSERT INTO study_cards (deck_id, front, back, front_diagram, back_diagram, created_by, position)
-         SELECT $2, c.front, c.back, c.front_diagram, c.back_diagram, $3,
-                (SELECT COALESCE(max(position), -1) FROM study_cards WHERE deck_id = $2)
-                    + row_number() OVER (ORDER BY c.position, c.created_at, c.id)::int
-         FROM study_cards c
-         WHERE c.deck_id = $1
-           AND NOT EXISTS (
-               SELECT 1 FROM study_cards t
-               WHERE t.deck_id = $2 AND t.front = c.front AND t.back = c.back
-                 AND t.front_diagram IS NOT DISTINCT FROM c.front_diagram
-                 AND t.back_diagram IS NOT DISTINCT FROM c.back_diagram
-           )",
-        from,
-        to,
-        by,
-    )
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if copied > 0 {
-        touch(&mut tx, to).await?;
-    }
-    tx.commit().await?;
-    Ok(Some(copied as i64))
-}
-
-trash_ops! { "study_decks", "id": Uuid;
-    /// Moves a deck, with its cards, to the trash. False if there's no such
-    /// deck, or it's there already.
-    trash => pub trash_deck;
-    /// Takes a deck out of the trash. False if there's no such deck there.
-    restore => pub restore_deck;
-    /// Deletes a deck for good, with its cards and everyone's progress.
-    /// Only from the trash: false if there's no such deck there.
-    delete => pub delete_deck;
-}
-
-/// The decks in the board's trash, most recently trashed first. Not those
-/// in a space that's in the trash: they're in it with their space. Nor
-/// those in someone else's private space.
+/// The decks in the board's trash, most recently trashed first; not those
+/// in a space in the trash (they're in it with their space), nor in a
+/// space `viewer` can't see.
 pub async fn trashed_decks(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedDeck>> {
-    let rows = sqlx::query!(
-        r#"SELECT d.id, d.space_id, d.title, d.trashed_at AS "trashed_at!",
-                  (SELECT count(*) FROM study_cards c WHERE c.deck_id = d.id) AS "cards!",
-                  u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
-           FROM study_decks d
-           JOIN spaces s ON s.id = d.space_id
-           LEFT JOIN users u ON u.id = d.trashed_by
-           WHERE d.board_id = $1 AND d.trashed_at IS NOT NULL AND s.trashed_at IS NULL
-             AND space_visible(s.id, s.private_to, s.members_only, $2)
-           ORDER BY d.trashed_at DESC, d.id"#,
-        board,
-        viewer,
-    )
-    .fetch_all(db)
-    .await?;
-    Ok(rows
+    let trashed = space_docs::trashed(db, board, &DECK, viewer).await?;
+    Ok(trashed
         .into_iter()
-        .map(|row| TrashedDeck {
-            id: row.id,
-            space_id: row.space_id,
-            title: row.title,
-            cards: row.cards,
-            trashed_at: row.trashed_at,
-            trashed_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
+        .map(|deck| TrashedDeck {
+            id: deck.id,
+            space_id: deck.space,
+            title: deck.title,
+            cards: i64::from(deck.size),
+            trashed_at: deck.trashed_at,
+            trashed_by: deck.trashed_by,
         })
         .collect())
 }
 
-/// Adds cards after the deck's others, in the order given, and returns
-/// them. `None` if there's no such deck, or it (or its space) is in the
-/// trash. Already validated.
-pub async fn add_cards(
-    db: impl Acquire<'_, Database = Postgres>,
-    board: Uuid,
-    deck: Uuid,
-    by: Uuid,
-    cards: &[CardInput],
-) -> sqlx::Result<Option<Vec<Card>>> {
-    let mut tx = db.begin().await?;
-    // Locked, so two pastes at once don't share positions.
-    let live = sqlx::query_scalar!(
-        "SELECT d.id FROM study_decks d JOIN spaces s ON s.id = d.space_id
-         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL AND s.trashed_at IS NULL
-         FOR NO KEY UPDATE OF d",
-        board,
-        deck,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    if live.is_none() {
-        return Ok(None);
-    }
-    let fronts: Vec<String> = cards.iter().map(|card| card.front.clone()).collect();
-    let backs: Vec<String> = cards.iter().map(|card| card.back.clone()).collect();
-    let front_diagrams: Vec<Option<Json<DiagramDoc>>> =
-        cards.iter().map(|card| card.front_diagram.clone().map(Json)).collect();
-    let back_diagrams: Vec<Option<Json<DiagramDoc>>> =
-        cards.iter().map(|card| card.back_diagram.clone().map(Json)).collect();
-    let mut rows = sqlx::query!(
-        r#"INSERT INTO study_cards (deck_id, front, back, front_diagram, back_diagram, created_by, position)
-           SELECT $1, t.front, t.back, t.front_diagram, t.back_diagram, $6,
-                  (SELECT COALESCE(max(position), -1) FROM study_cards WHERE deck_id = $1) + t.n::int
-           FROM unnest($2::text[], $3::text[], $4::jsonb[], $5::jsonb[])
-                WITH ORDINALITY AS t (front, back, front_diagram, back_diagram, n)
-           RETURNING id, position"#,
-        deck,
-        &fronts,
-        &backs,
-        &front_diagrams as _,
-        &back_diagrams as _,
-        by,
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    rows.sort_by_key(|row| row.position);
-    touch(&mut tx, deck).await?;
-    tx.commit().await?;
-    // Returned in the order inserted, which is the order given.
-    Ok(Some(rows.into_iter().zip(cards).map(|(row, card)| card.clone().into_card(row.id, None)).collect()))
+/// The quizzes in the board's trash, as `trashed_decks`; not those whose
+/// deck is in the trash: they're in it with it.
+pub async fn trashed_quizzes(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedQuiz>> {
+    let trashed = space_docs::trashed(db, board, &QUIZ, viewer).await?;
+    Ok(trashed
+        .into_iter()
+        .filter_map(|quiz| {
+            let (deck_id, deck_title) = quiz.parent?;
+            Some(TrashedQuiz {
+                id: quiz.id,
+                deck_id,
+                deck_title,
+                space_id: quiz.space,
+                title: quiz.title,
+                questions: i64::from(quiz.size),
+                trashed_at: quiz.trashed_at,
+                trashed_by: quiz.trashed_by,
+            })
+        })
+        .collect())
 }
 
-/// A card's new front and back, drawings and all. False if there's no
-/// such card, or its deck (or space) is in the trash. Already validated.
-pub async fn update_card(db: &PgPool, board: Uuid, id: Uuid, card: &CardInput) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
-    let deck = sqlx::query_scalar!(
-        "UPDATE study_cards c SET front = $3, back = $4, front_diagram = $5, back_diagram = $6
-         FROM study_decks d JOIN spaces s ON s.id = d.space_id
-         WHERE c.id = $2 AND d.id = c.deck_id AND d.board_id = $1
-           AND d.trashed_at IS NULL AND s.trashed_at IS NULL
-         RETURNING d.id",
-        board,
-        id,
-        card.front,
-        card.back,
-        card.front_diagram.clone().map(Json) as _,
-        card.back_diagram.clone().map(Json) as _,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    if let Some(deck) = deck {
-        touch(&mut tx, deck).await?;
-    }
-    tx.commit().await?;
-    Ok(deck.is_some())
-}
-
-/// A card's drawings, front and back, to check new text against (a side
-/// may go without text if it has one). `None` if there's no such card, or
-/// its deck (or space) is in the trash.
-pub async fn card_drawings(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-) -> sqlx::Result<Option<(Option<DiagramDoc>, Option<DiagramDoc>)>> {
-    let row = sqlx::query!(
-        r#"SELECT c.front_diagram AS "front_diagram: Json<DiagramDoc>", c.back_diagram AS "back_diagram: Json<DiagramDoc>"
-           FROM study_cards c
-           JOIN study_decks d ON d.id = c.deck_id
-           JOIN spaces s ON s.id = d.space_id
-           WHERE c.id = $2 AND d.board_id = $1 AND d.trashed_at IS NULL AND s.trashed_at IS NULL"#,
-        board,
-        id,
-    )
-    .fetch_optional(db)
-    .await?;
-    Ok(row.map(|row| (row.front_diagram.map(|doc| doc.0), row.back_diagram.map(|doc| doc.0))))
-}
-
-/// A card's new text, leaving any drawings on it be (for MCP, which only
-/// writes text). False as for `update_card`. Already validated.
-pub async fn update_card_text(db: &PgPool, board: Uuid, id: Uuid, front: &str, back: &str) -> sqlx::Result<bool> {
-    let card = CardInput::text(front, back);
-    let mut tx = db.begin().await?;
-    let deck = sqlx::query_scalar!(
-        "UPDATE study_cards c SET front = $3, back = $4
-         FROM study_decks d JOIN spaces s ON s.id = d.space_id
-         WHERE c.id = $2 AND d.id = c.deck_id AND d.board_id = $1
-           AND d.trashed_at IS NULL AND s.trashed_at IS NULL
-         RETURNING d.id",
-        board,
-        id,
-        card.front,
-        card.back,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    if let Some(deck) = deck {
-        touch(&mut tx, deck).await?;
-    }
-    tx.commit().await?;
-    Ok(deck.is_some())
-}
-
-/// Deletes a card, and everyone's progress on it. False if there's no such
-/// card, or its deck (or space) is in the trash.
-pub async fn delete_card(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
-    let deck = sqlx::query_scalar!(
-        "DELETE FROM study_cards c
-         USING study_decks d JOIN spaces s ON s.id = d.space_id
-         WHERE c.id = $2 AND d.id = c.deck_id AND d.board_id = $1
-           AND d.trashed_at IS NULL AND s.trashed_at IS NULL
-         RETURNING d.id",
-        board,
-        id,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    if let Some(deck) = deck {
-        touch(&mut tx, deck).await?;
-    }
-    tx.commit().await?;
-    Ok(deck.is_some())
-}
-
-/// Marks the deck changed: its cards are what's in it.
-async fn touch(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, deck: Uuid) -> sqlx::Result<()> {
-    sqlx::query!("UPDATE study_decks SET updated_at = now() WHERE id = $1", deck).execute(&mut **tx).await?;
-    Ok(())
-}
-
-/// `user` got the card right or not: it moves up a box or back to the
-/// first (`models::study::next_box`), and is due again after its new box's
-/// wait, or at once if missed. A miss counts as a lapse once the card had
-/// been got right. Returns the card's progress now; `None` if there's no
-/// such card, or its deck (or space) is in the trash.
+/// `user` got card `card` of `deck` right or not: it moves up a box or back
+/// to the first (`models::study::next_box`), and is due again after its new
+/// box's wait, or at once if missed. A miss counts as a lapse once the card
+/// had been got right. Returns the card's progress now; `None` if there's
+/// no such card, or its deck (or space) is in the trash.
 pub async fn record_answer(
     db: &PgPool,
     board: Uuid,
-    card: Uuid,
+    deck: Uuid,
+    card: &str,
     user: Uuid,
     right: bool,
 ) -> sqlx::Result<Option<CardProgress>> {
     let mut tx = db.begin().await?;
     let live = sqlx::query_scalar!(
-        "SELECT c.id FROM study_cards c
-         JOIN study_decks d ON d.id = c.deck_id
-         JOIN spaces s ON s.id = d.space_id
-         WHERE c.id = $2 AND d.board_id = $1 AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
+        "SELECT d.id FROM space_docs d JOIN spaces s ON s.id = d.space_id
+         WHERE d.board_id = $1 AND d.id = $2 AND d.kind = 'deck' AND $3 = ANY(d.item_ids)
+           AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
         board,
+        deck,
         card,
     )
     .fetch_optional(&mut *tx)
@@ -513,8 +305,9 @@ pub async fn record_answer(
         return Ok(None);
     }
     let current = sqlx::query_scalar!(
-        "SELECT box FROM study_progress WHERE user_id = $1 AND card_id = $2 FOR UPDATE",
+        "SELECT box FROM deck_progress WHERE user_id = $1 AND deck_id = $2 AND card_id = $3 FOR UPDATE",
         user,
+        deck,
         card,
     )
     .fetch_optional(&mut *tx)
@@ -523,13 +316,14 @@ pub async fn record_answer(
     let due_at = due_after(box_, right, Utc::now());
     let lapsed = !right && current.is_some_and(|box_| box_ >= 2);
     let row = sqlx::query!(
-        r#"INSERT INTO study_progress (user_id, card_id, box, due_at, reviews, lapses, last_reviewed_at)
-           VALUES ($1, $2, $3, $4, 1, $5, now())
-           ON CONFLICT (user_id, card_id) DO UPDATE
-           SET box = EXCLUDED.box, due_at = EXCLUDED.due_at, reviews = study_progress.reviews + 1,
-               lapses = study_progress.lapses + EXCLUDED.lapses, last_reviewed_at = now()
+        r#"INSERT INTO deck_progress (user_id, deck_id, card_id, box, due_at, reviews, lapses, last_reviewed_at)
+           VALUES ($1, $2, $3, $4, $5, 1, $6, now())
+           ON CONFLICT (user_id, deck_id, card_id) DO UPDATE
+           SET box = EXCLUDED.box, due_at = EXCLUDED.due_at, reviews = deck_progress.reviews + 1,
+               lapses = deck_progress.lapses + EXCLUDED.lapses, last_reviewed_at = now()
            RETURNING box, due_at, reviews, lapses"#,
         user,
+        deck,
         card,
         box_,
         due_at,
@@ -544,8 +338,8 @@ pub async fn record_answer(
 /// Keeps a finished quiz's score: one of the deck's saved quizzes (`quiz`),
 /// or a quick one made from its cards (`None`). False if there's no such
 /// deck, or it (or its space) is in the trash, or the quiz isn't the
-/// deck's, is in the trash or has fewer questions than `total`. `correct <= total`, and
-/// `total > 0`, are already checked.
+/// deck's, is in the trash or has fewer questions than `total`.
+/// `correct <= total`, and `total > 0`, are already checked.
 pub async fn record_quiz(
     db: &PgPool,
     board: Uuid,
@@ -556,13 +350,13 @@ pub async fn record_quiz(
     total: i16,
 ) -> sqlx::Result<bool> {
     sqlx::query!(
-        "INSERT INTO study_quiz_attempts (deck_id, user_id, quiz_id, correct, total)
-         SELECT d.id, $3, $6, $4, $5 FROM study_decks d JOIN spaces s ON s.id = d.space_id
-         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL AND s.trashed_at IS NULL
+        "INSERT INTO quiz_attempts (deck_id, user_id, quiz_id, correct, total)
+         SELECT d.id, $3, $6, $4, $5 FROM space_docs d JOIN spaces s ON s.id = d.space_id
+         WHERE d.board_id = $1 AND d.id = $2 AND d.kind = 'deck' AND d.trashed_at IS NULL AND s.trashed_at IS NULL
            AND ($6::uuid IS NULL
-                OR EXISTS (SELECT 1 FROM study_quizzes q
-                           WHERE q.id = $6 AND q.deck_id = d.id AND q.trashed_at IS NULL
-                             AND jsonb_array_length(q.questions) >= $5::smallint))",
+                OR EXISTS (SELECT 1 FROM space_docs q
+                           WHERE q.id = $6 AND q.kind = 'quiz' AND q.parent_id = d.id AND q.trashed_at IS NULL
+                             AND q.size >= $5::smallint))",
         board,
         deck,
         user,
@@ -596,21 +390,19 @@ async fn quizzes_in(
     viewer: Uuid,
 ) -> sqlx::Result<Vec<QuizSummary>> {
     let rows = sqlx::query!(
-        r#"SELECT q.id, q.deck_id, q.title, q.updated_at,
-                  jsonb_array_length(q.questions)::int8 AS "questions!",
-                  (SELECT count(*) FROM study_quiz_attempts a WHERE a.quiz_id = q.id) AS "taken!",
-                  (SELECT ARRAY[a.correct, a.total] FROM study_quiz_attempts a
+        r#"SELECT q.id, d.id AS deck_id, q.title, q.updated_at, q.size::int8 AS "questions!",
+                  (SELECT count(*) FROM quiz_attempts a WHERE a.quiz_id = q.id) AS "taken!",
+                  (SELECT ARRAY[a.correct, a.total] FROM quiz_attempts a
                    WHERE a.quiz_id = q.id AND a.user_id = $3
                    ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS "last_score?: Vec<i16>",
-                  (SELECT u.id FROM users u WHERE u.id = q.created_by) AS "u_id?",
-                  (SELECT u.username FROM users u WHERE u.id = q.created_by) AS "u_username?",
-                  (SELECT u.avatar_url FROM users u WHERE u.id = q.created_by) AS "u_avatar_url?"
-           FROM study_quizzes q
-           JOIN study_decks d ON d.id = q.deck_id
-           WHERE q.board_id = $1 AND q.trashed_at IS NULL
-             AND ($2::uuid IS NULL OR q.deck_id = $2)
+                  u.id AS "u_id?", u.username AS "u_username?", u.avatar_url AS "u_avatar_url?"
+           FROM space_docs q
+           JOIN space_docs d ON d.id = q.parent_id
+           LEFT JOIN users u ON u.id = q.created_by
+           WHERE q.board_id = $1 AND q.kind = 'quiz' AND q.trashed_at IS NULL
+             AND ($2::uuid IS NULL OR d.id = $2)
              AND ($4::uuid IS NULL OR (d.space_id = $4 AND d.trashed_at IS NULL))
-           ORDER BY d.position, d.created_at, d.id, q.position, q.created_at, q.id"#,
+           ORDER BY d.created_at, d.id, q.created_at, q.id"#,
         board,
         deck,
         viewer,
@@ -639,211 +431,60 @@ async fn quizzes_in(
 /// A saved quiz, in the trash or not (`trashed_at` says; one in there
 /// with its deck doesn't). `None` if there's no such quiz on the board.
 pub async fn quiz(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Quiz>> {
-    let row = sqlx::query!(
-        r#"SELECT q.id, q.board_id, q.deck_id, q.title, q.updated_at, q.trashed_at,
-                  q.questions AS "questions: Json<Vec<QuizQuestion>>",
-                  (SELECT u.id FROM users u WHERE u.id = q.created_by) AS "u_id?",
-                  (SELECT u.username FROM users u WHERE u.id = q.created_by) AS "u_username?",
-                  (SELECT u.avatar_url FROM users u WHERE u.id = q.created_by) AS "u_avatar_url?"
-           FROM study_quizzes q
-           WHERE q.board_id = $1 AND q.id = $2"#,
-        board,
+    let Some(read) = space_docs::read(db, board, id).await? else {
+        return Ok(None);
+    };
+    let (Some(deck), true) = (read.parent, read.kind.name() == QUIZ.name()) else {
+        return Ok(None);
+    };
+    let Ok(file) = serde_json::from_value::<QuizInput>(read.value) else {
+        return Ok(None);
+    };
+    Ok(Some(Quiz {
         id,
-    )
-    .fetch_optional(db)
-    .await?;
-    Ok(row.map(|row| Quiz {
-        id: row.id,
-        board_id: row.board_id,
-        deck_id: row.deck_id,
-        title: row.title,
-        questions: row.questions.0,
-        created_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
-        updated_at: row.updated_at,
-        trashed_at: row.trashed_at,
+        board_id: board,
+        deck_id: deck,
+        title: file.title,
+        questions: file.questions,
+        created_by: read.created_by,
+        updated_at: read.updated_at,
+        trashed_at: read.trashed_at,
     }))
 }
 
-/// Adds a quiz after the deck's others, and returns its id. `None` if
-/// there's no such deck, or it (or its space) is in the trash. Already
-/// validated.
-pub async fn create_quiz(
-    db: &PgPool,
-    board: Uuid,
-    deck: Uuid,
-    by: Uuid,
-    quiz: &QuizInput,
-) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar!(
-        "INSERT INTO study_quizzes (board_id, deck_id, title, questions, created_by, position)
-         SELECT $1, d.id, $3, $4, $5,
-                (SELECT COALESCE(max(position), -1) + 1 FROM study_quizzes WHERE deck_id = d.id)
-         FROM study_decks d JOIN spaces s ON s.id = d.space_id
-         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL AND s.trashed_at IS NULL
-         RETURNING id",
+/// The id of a saved quiz of `deck` asking exactly `questions`, if it has
+/// one out of the trash: what copying a quiz there would make.
+pub async fn same_quiz(db: &PgPool, board: Uuid, deck: Uuid, questions: &QuizInput) -> sqlx::Result<Option<Uuid>> {
+    let ids = sqlx::query_scalar!(
+        "SELECT id FROM space_docs
+         WHERE board_id = $1 AND parent_id = $2 AND kind = 'quiz' AND trashed_at IS NULL AND size = $3
+         ORDER BY created_at, id",
         board,
         deck,
-        quiz.title,
-        Json(&quiz.questions) as _,
-        by,
-    )
-    .fetch_optional(db)
-    .await
-}
-
-/// A quiz's new title and questions. False if there's no such quiz, or
-/// it, its deck or its space is in the trash. Already validated.
-pub async fn update_quiz(db: &PgPool, board: Uuid, id: Uuid, quiz: &QuizInput) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE study_quizzes q SET title = $3, questions = $4
-         FROM study_decks d JOIN spaces s ON s.id = d.space_id
-         WHERE q.id = $2 AND q.board_id = $1 AND d.id = q.deck_id
-           AND q.trashed_at IS NULL AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
-        board,
-        id,
-        quiz.title,
-        Json(&quiz.questions) as _,
-    )
-    .one(db)
-    .await
-}
-
-/// A quiz's new title. False as for `update_quiz`. Already validated.
-pub async fn rename_quiz(db: &PgPool, board: Uuid, id: Uuid, title: &str) -> sqlx::Result<bool> {
-    sqlx::query!(
-        "UPDATE study_quizzes q SET title = $3
-         FROM study_decks d JOIN spaces s ON s.id = d.space_id
-         WHERE q.id = $2 AND q.board_id = $1 AND d.id = q.deck_id
-           AND q.trashed_at IS NULL AND d.trashed_at IS NULL AND s.trashed_at IS NULL",
-        board,
-        id,
-        title,
-    )
-    .one(db)
-    .await
-}
-
-/// Copies a quiz, title and questions (not its scores), after the quizzes
-/// of `to`, unless `to` has one asking the same questions already: the
-/// copy's id and true, or that one's and false. `None` if the quiz isn't
-/// on the board, or `to` isn't, or is in the trash (or its space is).
-pub async fn copy_quiz(db: &PgPool, board: Uuid, id: Uuid, to: Uuid, by: Uuid) -> sqlx::Result<Option<(Uuid, bool)>> {
-    let mut tx = db.begin().await?;
-    // Locked, so two copies at once don't both find nothing there.
-    let live = sqlx::query_scalar!(
-        "SELECT d.id FROM study_decks d JOIN spaces s ON s.id = d.space_id
-         WHERE d.board_id = $1 AND d.id = $2 AND d.trashed_at IS NULL AND s.trashed_at IS NULL
-         FOR NO KEY UPDATE OF d",
-        board,
-        to,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(questions) =
-        sqlx::query_scalar!("SELECT questions FROM study_quizzes WHERE board_id = $1 AND id = $2", board, id)
-            .fetch_optional(&mut *tx)
-            .await?
-    else {
-        return Ok(None);
-    };
-    if live.is_none() {
-        return Ok(None);
-    }
-    let there = sqlx::query_scalar!(
-        "SELECT id FROM study_quizzes WHERE deck_id = $1 AND trashed_at IS NULL AND questions = $2
-         ORDER BY position, created_at, id LIMIT 1",
-        to,
-        questions,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    if let Some(there) = there {
-        return Ok(Some((there, false)));
-    }
-    let copy = sqlx::query_scalar!(
-        "INSERT INTO study_quizzes (board_id, deck_id, title, questions, created_by, position)
-         SELECT $1, $3, q.title, q.questions, $4,
-                (SELECT COALESCE(max(position), -1) + 1 FROM study_quizzes WHERE deck_id = $3)
-         FROM study_quizzes q
-         WHERE q.board_id = $1 AND q.id = $2
-         RETURNING id",
-        board,
-        id,
-        to,
-        by,
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(Some((copy, true)))
-}
-
-trash_ops! { "study_quizzes", "id": Uuid;
-    /// Moves a quiz to the trash. False if there's no such quiz, or it's
-    /// there already.
-    trash => pub trash_quiz;
-    /// Takes a quiz out of the trash. False if there's no such quiz there.
-    restore => pub restore_quiz;
-    /// Deletes a quiz for good; the scores on it stay, as quick quizzes'.
-    /// Only from the trash: false if there's no such quiz there.
-    delete => pub delete_quiz;
-}
-
-/// The quizzes in the board's trash, most recently trashed first. Not
-/// those whose deck or space is in the trash: they're in it with them. Nor
-/// those in someone else's private space.
-pub async fn trashed_quizzes(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<TrashedQuiz>> {
-    let rows = sqlx::query!(
-        r#"SELECT q.id, q.deck_id, d.title AS deck_title, d.space_id, q.title, q.trashed_at AS "trashed_at!",
-                  jsonb_array_length(q.questions)::int8 AS "questions!",
-                  (SELECT u.id FROM users u WHERE u.id = q.trashed_by) AS "u_id?",
-                  (SELECT u.username FROM users u WHERE u.id = q.trashed_by) AS "u_username?",
-                  (SELECT u.avatar_url FROM users u WHERE u.id = q.trashed_by) AS "u_avatar_url?"
-           FROM study_quizzes q
-           JOIN study_decks d ON d.id = q.deck_id
-           JOIN spaces s ON s.id = d.space_id
-           WHERE q.board_id = $1 AND q.trashed_at IS NOT NULL AND d.trashed_at IS NULL AND s.trashed_at IS NULL
-             AND space_visible(s.id, s.private_to, s.members_only, $2)
-           ORDER BY q.trashed_at DESC, q.id"#,
-        board,
-        viewer,
+        i32::try_from(questions.questions.len()).unwrap_or(i32::MAX),
     )
     .fetch_all(db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| TrashedQuiz {
-            id: row.id,
-            deck_id: row.deck_id,
-            deck_title: row.deck_title,
-            space_id: row.space_id,
-            title: row.title,
-            questions: row.questions,
-            trashed_at: row.trashed_at,
-            trashed_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
-        })
-        .collect())
+    for id in ids {
+        if quiz(db, board, id).await?.is_some_and(|quiz| quiz.questions == questions.questions) {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
 }
 
 /// Forgets `user`'s progress through the deck's cards, so every card is
 /// new to them again. Their quiz scores stay. False if there's no such
 /// deck on the board.
 pub async fn reset_progress(db: &PgPool, board: Uuid, deck: Uuid, user: Uuid) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
-    let found = sqlx::query_scalar!("SELECT id FROM study_decks WHERE board_id = $1 AND id = $2", board, deck)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let found =
+        sqlx::query_scalar!("SELECT id FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = 'deck'", board, deck)
+            .fetch_optional(db)
+            .await?;
     if found.is_none() {
         return Ok(false);
     }
-    sqlx::query!(
-        "DELETE FROM study_progress WHERE user_id = $1 AND card_id IN (SELECT id FROM study_cards WHERE deck_id = $2)",
-        user,
-        deck,
-    )
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
+    sqlx::query!("DELETE FROM deck_progress WHERE user_id = $1 AND deck_id = $2", user, deck).execute(db).await?;
     Ok(true)
 }
 
@@ -893,10 +534,9 @@ pub async fn card_image(db: &PgPool, id: Uuid, viewer: Option<Uuid>) -> sqlx::Re
         r#"SELECT i.content_type, i.object_key FROM card_images i
            WHERE i.id = $1
              AND (EXISTS (SELECT 1 FROM board_members m WHERE m.board_id = i.board_id AND m.user_id = $2)
-                  OR EXISTS (SELECT 1 FROM study_cards c JOIN study_decks d ON d.id = c.deck_id
-                             JOIN spaces s ON s.id = d.space_id
-                             WHERE d.board_id = i.board_id AND s.is_public AND s.trashed_at IS NULL
-                               AND d.trashed_at IS NULL AND (c.front LIKE $3 OR c.back LIKE $3))
+                  OR EXISTS (SELECT 1 FROM space_docs d JOIN spaces s ON s.id = d.space_id
+                             WHERE d.board_id = i.board_id AND d.kind = 'deck' AND s.is_public
+                               AND s.trashed_at IS NULL AND d.trashed_at IS NULL AND d.plain_text LIKE $3)
                   OR EXISTS (SELECT 1 FROM board_pages p JOIN spaces s ON s.id = p.space_id
                              WHERE p.board_id = i.board_id AND s.is_public AND s.trashed_at IS NULL
                                AND p.trashed_at IS NULL AND NOT page_limited(p.id) AND p.body LIKE $3)

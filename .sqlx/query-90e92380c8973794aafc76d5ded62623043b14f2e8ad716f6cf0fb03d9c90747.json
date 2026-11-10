@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id AS \"id!\" FROM study_decks d\n           WHERE (SELECT count(*) FROM study_progress p JOIN study_cards c ON c.id = p.card_id WHERE c.deck_id = d.id)\n               > (SELECT count(*) FROM deck_progress p WHERE p.deck_id = d.id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "90e92380c8973794aafc76d5ded62623043b14f2e8ad716f6cf0fb03d9c90747"
+}

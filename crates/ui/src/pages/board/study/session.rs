@@ -60,7 +60,7 @@ fn Studying(deck: Deck, all: bool) -> Element {
     let mut shuffled = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     // The cards' ids, in a signal so the handlers below can all hold them.
-    let ids = use_signal(|| deck.cards.iter().map(|card| card.id).collect::<Vec<Uuid>>());
+    let ids = use_signal(|| deck.cards.iter().map(|card| card.id.clone()).collect::<Vec<String>>());
 
     let current = session.read().current().and_then(|n| cards.get(n).cloned());
     let (total, done) = {
@@ -73,13 +73,13 @@ fn Studying(deck: Deck, all: bool) -> Element {
     let label = if all { "Study all" } else { "Study" };
 
     let mut answer = move |right: bool| {
-        let Some(card) = session.read().current().and_then(|n| ids.read().get(n).copied()) else {
+        let Some(card) = session.read().current().and_then(|n| ids.read().get(n).cloned()) else {
             return;
         };
         session.write().answer(right);
         flipped.set(false);
         spawn(async move {
-            if let Err(err) = api::study::answer_card(board, card, right).await {
+            if let Err(err) = api::study::answer_card(board, id, card, right).await {
                 error.set(Some(format!("Couldn't save that answer: {}", error_text(&err))));
             }
         });

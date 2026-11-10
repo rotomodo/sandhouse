@@ -36,7 +36,7 @@ mod kind;
 pub use kind::{Kind, MAX_EDIT, accept, file_name, fill_ids, new_id, parse_as, render_as};
 
 /// Every kind of space document.
-static KINDS: &[&dyn Kind] = &[&crate::study::DECK];
+static KINDS: &[&dyn Kind] = &[&crate::study::DECK, &crate::study::QUIZ];
 
 /// Every kind of space document.
 pub fn kinds() -> &'static [&'static dyn Kind] {

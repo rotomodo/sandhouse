@@ -17,7 +17,9 @@
 //! it can't see, stay. Everything worked out from the rows (links, search,
 //! live pages, shared documents' text) follows from the tables' triggers,
 //! as for any other write; text written this way bumps its `version`, so
-//! open editors merge it in.
+//! open editors merge it in. Space documents (`scope::DOCS`) are written
+//! back as new edits (`db::space_docs::bring_back`), which apps merge in
+//! like anyone's.
 
 use std::collections::{HashMap, HashSet};
 
@@ -48,6 +50,10 @@ pub async fn restore(
     snapshot: Uuid,
     by: Uuid,
 ) -> Result<Uuid, HistoryError> {
+    // As `take`: what's there now can't be kept while data waits to move.
+    if !crate::migrate::pending(db).await?.is_empty() {
+        return Err(HistoryError::Broken("the board's content is being moved; try again later".into()));
+    }
     let (manifest_key, taken_at) =
         db::history::find(db, board, snapshot, HISTORY_DAYS).await?.ok_or(HistoryError::NotFound)?;
     let manifest = load_manifest(files, &manifest_key).await?;
@@ -94,6 +100,7 @@ async fn try_restore(
     upgrade(&mut rows, manifest.schema_version);
     fit(&mut tx, &shapes, &mut rows).await?;
     apply(&mut tx, &shapes, board, &rows).await?;
+    bring_back_docs(&mut tx, rows.get(scope::DOCS).map(Vec::as_slice).unwrap_or_default(), by).await?;
     tx.commit().await?;
     tracing::info!(board = %board, snapshot = %restoring.0, before = %before, by = %by, "restored a board's spaces");
     Ok(before)
@@ -138,6 +145,123 @@ fn upgrade(rows: &mut Parsed, from: i64) {
     if from < 20261204000001 {
         into_checklists(rows);
     }
+    // Study rows from before decks and quizzes were documents, whenever
+    // the snapshot was taken: none is taken while that move is waiting.
+    into_documents(rows);
+}
+
+/// Decks, their cards and saved quizzes from their old tables, as the
+/// documents `migrate::study` made of them, card ids and all.
+fn into_documents(rows: &mut Parsed) {
+    let decks = rows.remove("study_decks").unwrap_or_default();
+    let mut cards = rows.remove("study_cards").unwrap_or_default();
+    let quizzes = rows.remove("study_quizzes").unwrap_or_default();
+    if decks.is_empty() {
+        return;
+    }
+    let text = |row: &Map<String, Value>, column: &str| row.get(column).cloned().unwrap_or(Value::Null);
+    // In each deck's order.
+    cards.sort_by(|(_, a), (_, b)| {
+        let order = |row: &Map<String, Value>| {
+            (
+                row.get("position").and_then(Value::as_i64).unwrap_or(0),
+                text(row, "created_at").to_string(),
+                text(row, "id").to_string(),
+            )
+        };
+        order(a).cmp(&order(b))
+    });
+    let mut docs = Vec::new();
+    let mut spaces: HashMap<String, Value> = HashMap::new();
+    for (_, deck) in &decks {
+        let Some(id) = deck.get("id").and_then(Value::as_str) else { continue };
+        spaces.insert(id.to_owned(), text(deck, "space_id"));
+        let deck_cards: Vec<Value> = cards
+            .iter()
+            .filter(|(_, card)| card.get("deck_id").and_then(Value::as_str) == Some(id))
+            .filter_map(|(_, card)| {
+                let old = card.get("id")?.as_str()?.parse().ok()?;
+                let mut file = Map::new();
+                file.insert("id".into(), Value::String(crate::migrate::card_id(old)));
+                for side in ["front", "back"] {
+                    file.insert(side.into(), card.get(side).cloned().unwrap_or_else(|| Value::String(String::new())));
+                }
+                for drawing in ["front_diagram", "back_diagram"] {
+                    if let Some(doc) = card.get(drawing).filter(|doc| !doc.is_null()) {
+                        file.insert(drawing.into(), doc.clone());
+                    }
+                }
+                Some(Value::Object(file))
+            })
+            .collect();
+        let value = serde_json::json!({
+            "title": text(deck, "title"),
+            "description": text(deck, "description"),
+            "cards": deck_cards,
+        });
+        docs.push(doc_row(deck, "deck", text(deck, "space_id"), Value::Null, value));
+    }
+    for (_, quiz) in &quizzes {
+        let Some(deck) = quiz.get("deck_id").and_then(Value::as_str) else { continue };
+        let Some(space) = spaces.get(deck) else { continue };
+        let value = serde_json::json!({ "title": text(quiz, "title"), "questions": text(quiz, "questions") });
+        docs.push(doc_row(quiz, "quiz", space.clone(), Value::String(deck.to_owned()), value));
+    }
+    rows.entry(scope::DOCS.to_owned()).or_default().extend(docs);
+}
+
+/// A document's row as a snapshot keeps it (`scope::export`), from an old
+/// table's row.
+fn doc_row(old: &Map<String, Value>, kind: &str, space: Value, parent: Value, value: Value) -> ParsedRow {
+    let id = old.get("id").cloned().unwrap_or(Value::Null);
+    let mut row = Map::new();
+    for column in ["id", "board_id", "created_by", "created_at", "updated_at", "trashed_at", "trashed_by"] {
+        row.insert(column.into(), old.get(column).cloned().unwrap_or(Value::Null));
+    }
+    row.insert("updated_by".into(), old.get("created_by").cloned().unwrap_or(Value::Null));
+    row.insert("space_id".into(), space);
+    row.insert("parent_id".into(), parent);
+    row.insert("kind".into(), Value::String(kind.into()));
+    row.insert("value".into(), value);
+    (serde_json::to_string(&[id]).unwrap_or_default(), row)
+}
+
+/// Writes the snapshot's documents back (`db::space_docs::bring_back`),
+/// those that others belong to first. `apply` has deleted those it hasn't.
+async fn bring_back_docs(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    rows: &[ParsedRow],
+    by: Uuid,
+) -> Result<(), HistoryError> {
+    let mut kept: Vec<db::space_docs::Kept> = rows
+        .iter()
+        .map(|(_, row)| {
+            let uuid = |column: &str| row.get(column).and_then(Value::as_str).and_then(|id| id.parse::<Uuid>().ok());
+            let time = |column: &str| {
+                row.get(column).cloned().and_then(|value| serde_json::from_value::<DateTime<Utc>>(value).ok())
+            };
+            let broken = || HistoryError::Broken("a snapshot's document lacks its id, board or space".into());
+            Ok(db::space_docs::Kept {
+                id: uuid("id").ok_or_else(broken)?,
+                place: db::space_docs::Place {
+                    board: uuid("board_id").ok_or_else(broken)?,
+                    space: uuid("space_id").ok_or_else(broken)?,
+                    parent: uuid("parent_id"),
+                },
+                kind: row.get("kind").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                value: row.get("value").cloned().unwrap_or(Value::Null),
+                created_by: uuid("created_by"),
+                created_at: time("created_at").unwrap_or_else(Utc::now),
+                trashed_at: time("trashed_at"),
+                trashed_by: uuid("trashed_by"),
+            })
+        })
+        .collect::<Result<_, HistoryError>>()?;
+    kept.sort_by_key(|doc| doc.place.parent.is_some());
+    for doc in &kept {
+        db::space_docs::bring_back(tx, doc, by).await?;
+    }
+    Ok(())
 }
 
 /// Sub-items from before checklists: each item's go in one checklist
@@ -288,7 +412,8 @@ async fn apply(
     }
 
     for (table, shape, table_rows) in &tables {
-        if table_rows.is_empty() {
+        // Written back as edits (`bring_back_docs`).
+        if table_rows.is_empty() || table.name == scope::DOCS {
             continue;
         }
         let present: HashSet<&str> = table_rows.iter().flat_map(|(_, row)| row.keys().map(String::as_str)).collect();
@@ -368,5 +493,46 @@ mod tests {
         let mut since: Parsed = HashMap::new();
         upgrade(&mut since, 20261204000001);
         assert!(!since.contains_key("work_item_checklists"));
+    }
+
+    #[test]
+    fn study_rows_from_before_documents_become_decks_and_quizzes() {
+        let (board, space) = ("00000000-0000-0000-0000-0000000000b0", "00000000-0000-0000-0000-0000000000c0");
+        let deck = "00000000-0000-0000-0000-0000000000d0";
+        let (first, second) = ("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002");
+        let mut rows: Parsed = HashMap::new();
+        rows.insert(
+            "study_decks".into(),
+            vec![row(serde_json::json!({
+                "id": deck, "board_id": board, "space_id": space, "title": "Cells", "description": "",
+                "created_at": "2026-11-01T00:00:00Z", "trashed_at": null,
+            }))],
+        );
+        rows.insert(
+            "study_cards".into(),
+            vec![
+                row(serde_json::json!({ "id": second, "deck_id": deck, "front": "b", "back": "2", "position": 2 })),
+                row(serde_json::json!({ "id": first, "deck_id": deck, "front": "a", "back": "1", "position": 1 })),
+            ],
+        );
+        rows.insert(
+            "study_quizzes".into(),
+            vec![row(serde_json::json!({ "id": "00000000-0000-0000-0000-0000000000e0", "deck_id": deck,
+                                         "board_id": board, "title": "Quiz", "questions": [] }))],
+        );
+        upgrade(&mut rows, 20261205000001);
+        assert!(!rows.contains_key("study_decks") && !rows.contains_key("study_cards"));
+        let docs = &rows[scope::DOCS];
+        assert_eq!(docs.len(), 2);
+        let (key, deck_row) = &docs[0];
+        assert_eq!(key, &format!("[\"{deck}\"]"));
+        assert_eq!(deck_row["kind"], "deck");
+        let cards = deck_row["value"]["cards"].as_array().unwrap();
+        // In their order, with the ids the data move gave them.
+        assert_eq!(cards[0]["front"], "a");
+        assert_eq!(cards[0]["id"], crate::migrate::card_id(first.parse().unwrap()));
+        assert_eq!(docs[1].1["kind"], "quiz");
+        assert_eq!(docs[1].1["parent_id"], deck);
+        assert_eq!(docs[1].1["space_id"], space);
     }
 }

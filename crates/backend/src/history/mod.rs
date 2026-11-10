@@ -95,6 +95,11 @@ pub async fn take(
     board: Uuid,
     kind: SnapshotKind,
 ) -> Result<Option<Uuid>, HistoryError> {
+    // A snapshot taken while data waits to move (`crate::migrate`) would
+    // keep it in neither place; the board stays due, for later.
+    if !crate::migrate::pending(db).await?.is_empty() {
+        return Ok(None);
+    }
     db::history::start(db, board).await?;
     let mut tx = db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;

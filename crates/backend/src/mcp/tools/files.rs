@@ -31,7 +31,7 @@ pub(super) const TOOLS: &[Tool] = &[
         name: "list_files",
         run: handler!(list_files),
         title: "List files",
-        description: "The files in a board's spaces (or one space), as paths `<space>/<title>.<extension>`, with their ids. Decks are `.sdc` (JSON).",
+        description: "The files in a board's spaces (or one space), as paths `<space>/<title>.<extension>`, with their ids. Decks are `.sdc`, quizzes `.squiz` (JSON).",
         writes: false,
         destructive: false,
         schema: || object(json!({ "board_id": board_id(), "space_id": space_id("Only this space.") }), &["board_id"]),
@@ -89,7 +89,7 @@ pub(super) const TOOLS: &[Tool] = &[
         name: "create_file",
         run: handler!(create_file),
         title: "Make a file",
-        description: "Adds a file to a space. `kind` is the file's extension; `content` its text, as `read_file` gives one.",
+        description: "Adds a file to a space. `kind` is the file's extension; `content` its text, as `read_file` gives one. A quiz goes in a deck: give its `parent_id`.",
         writes: true,
         destructive: false,
         schema: || {
@@ -98,10 +98,33 @@ pub(super) const TOOLS: &[Tool] = &[
                     "board_id": board_id(),
                     "space_id": space_id("The space."),
                     "kind": { "type": "string", "description": kinds_help() },
+                    "parent_id": uuid("For a quiz: its deck."),
                     "content": { "type": "string" },
                 }),
                 &["board_id", "space_id", "kind", "content"],
             )
+        },
+    },
+    Tool {
+        name: "trash_file",
+        run: handler!(trash_file),
+        title: "Move a file to the trash",
+        description: "Moves a file (and what's in it: a deck's quizzes) to the board's trash, where members can restore it.",
+        writes: true,
+        destructive: true,
+        schema: || {
+            object(json!({ "board_id": board_id(), "file_id": uuid("The file's id.") }), &["board_id", "file_id"])
+        },
+    },
+    Tool {
+        name: "restore_file",
+        run: handler!(restore_file),
+        title: "Restore a file from the trash",
+        description: "Takes a file out of the board's trash.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(json!({ "board_id": board_id(), "file_id": uuid("The file's id.") }), &["board_id", "file_id"])
         },
     },
 ];
@@ -214,6 +237,7 @@ async fn edit_file(ctx: &Ctx<'_>, args: EditFile) -> ToolResult {
 struct CreateFile {
     board_id: Uuid,
     space_id: Uuid,
+    parent_id: Option<Uuid>,
     kind: String,
     content: String,
 }
@@ -226,6 +250,16 @@ async fn create_file(ctx: &Ctx<'_>, args: CreateFile) -> ToolResult {
     };
     live_space(ctx, args.board_id, args.space_id, kind.spaces()).await?;
     let value = unrendered(kind, &args.content)?;
-    let id = actions::space_docs::create(&ctx.actor, args.board_id, args.space_id, kind, value).await?;
+    let id = actions::space_docs::create(&ctx.actor, args.board_id, args.space_id, args.parent_id, kind, value).await?;
     read_file(ctx, FileArgs { board_id: args.board_id, file_id: id }).await
+}
+
+async fn trash_file(ctx: &Ctx<'_>, args: FileArgs) -> ToolResult {
+    actions::space_docs::trash(&ctx.actor, args.board_id, args.file_id).await?;
+    Ok(json!({ "trashed": args.file_id }))
+}
+
+async fn restore_file(ctx: &Ctx<'_>, args: FileArgs) -> ToolResult {
+    actions::space_docs::restore(&ctx.actor, args.board_id, args.file_id).await?;
+    Ok(json!({ "restored": args.file_id }))
 }

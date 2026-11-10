@@ -1,12 +1,12 @@
 //! `db::sitemap`: the sitemap lists only what anyone may open without
 //! signing in, so it never sends a search engine to a "not here" page.
 
+use backend::db::{boards, pages, posts, sitemap, spaces};
 use models::{
     board::{JoinPolicy, Visibility},
     post::{PostKind, PostStatus},
     space::SpaceKind,
 };
-use backend::db::{boards, pages, posts, sitemap, spaces};
 use sqlx::PgPool;
 
 use crate::{post, user};
@@ -33,7 +33,8 @@ async fn closed_posts_and_suspended_authors_posts_are_left_out(pool: PgPool) {
     // Set directly: the admin path isn't what's under test.
     sqlx::query("UPDATE users SET suspended_at = now() WHERE id = $1").bind(jonah.id).execute(&pool).await.unwrap();
 
-    let listed: Vec<_> = sitemap::public(&pool).await.unwrap().posts.into_iter().map(|(id, kind, _)| (id, kind)).collect();
+    let listed: Vec<_> =
+        sitemap::public(&pool).await.unwrap().posts.into_iter().map(|(id, kind, _)| (id, kind)).collect();
     assert_eq!(listed, [(open, PostKind::Game)]);
 }
 
@@ -52,7 +53,13 @@ async fn only_pages_of_public_wikis_out_of_the_trash_are_listed(pool: PgPool) {
     assert!(spaces::set_public(&pool, board, guide.id, true).await.unwrap());
 
     let listed = |pool: PgPool| async move {
-        sitemap::public(&pool).await.unwrap().wiki_pages.into_iter().map(|(space, page, _)| (space, page)).collect::<Vec<_>>()
+        sitemap::public(&pool)
+            .await
+            .unwrap()
+            .wiki_pages
+            .into_iter()
+            .map(|(space, page, _)| (space, page))
+            .collect::<Vec<_>>()
     };
     assert_eq!(listed(pool.clone()).await, [(guide.id, how)], "not private wikis, other spaces, or the trash");
 
@@ -62,7 +69,7 @@ async fn only_pages_of_public_wikis_out_of_the_trash_are_listed(pool: PgPool) {
 
 #[sqlx::test]
 async fn public_diagrams_slides_and_decks_are_listed(pool: PgPool) {
-    use backend::db::{diagrams, presentations, study};
+    use backend::db::{diagrams, presentations};
     use models::{diagram::DiagramDoc, item::ItemKind, slides::SlideDoc};
 
     let maya = user(&pool, "maya").await;
@@ -72,12 +79,14 @@ async fn public_diagrams_slides_and_decks_are_listed(pool: PgPool) {
     let study_space = spaces::create(&pool, board, SpaceKind::Study, "Rules", None, maya.id, false).await.unwrap();
     let talks = spaces::create(&pool, board, SpaceKind::Slides, "Talks", None, maya.id, false).await.unwrap();
     let map = diagrams::create(&pool, board, maps.id, maya.id, "World", &DiagramDoc::default()).await.unwrap().unwrap();
-    let gone = diagrams::create(&pool, board, maps.id, maya.id, "Old world", &DiagramDoc::default()).await.unwrap().unwrap();
+    let gone =
+        diagrams::create(&pool, board, maps.id, maya.id, "Old world", &DiagramDoc::default()).await.unwrap().unwrap();
     assert!(diagrams::trash(&pool, board, gone, maya.id).await.unwrap());
     diagrams::create(&pool, board, sketches.id, maya.id, "Doodle", &DiagramDoc::default()).await.unwrap().unwrap();
-    let deck = study::create_deck(&pool, board, study_space.id, maya.id, "Rules", "").await.unwrap().unwrap();
+    let deck = crate::study::new_deck(&pool, board, study_space.id, maya.id, "Rules", &[]).await;
     let note = pages::create(&pool, board, study_space.id, None, maya.id, "Glossary").await.unwrap().unwrap();
-    let talk = presentations::create(&pool, board, talks.id, maya.id, "Pitch", &SlideDoc::starter()).await.unwrap().unwrap();
+    let talk =
+        presentations::create(&pool, board, talks.id, maya.id, "Pitch", &SlideDoc::starter()).await.unwrap().unwrap();
     for space in [maps.id, study_space.id, talks.id] {
         assert!(spaces::set_public(&pool, board, space, true).await.unwrap());
     }
@@ -89,5 +98,8 @@ async fn public_diagrams_slides_and_decks_are_listed(pool: PgPool) {
     expected.sort_by_key(|(_, id)| *id);
     assert_eq!(listed, expected, "not members-only spaces, or the trash");
     // A public study space's notes, as wiki pages are.
-    assert_eq!(public.wiki_pages.into_iter().map(|(space, page, _)| (space, page)).collect::<Vec<_>>(), [(study_space.id, note)]);
+    assert_eq!(
+        public.wiki_pages.into_iter().map(|(space, page, _)| (space, page)).collect::<Vec<_>>(),
+        [(study_space.id, note)]
+    );
 }

@@ -638,6 +638,11 @@ ON CONFLICT DO NOTHING;
 -- first (a card learned, some waiting, one due now) and a quiz taken.
 -- Fixed ids: 5eed0010 the space, 5eed0011 decks (and, from …101, quiz
 -- attempts; from …201, saved quizzes), 5eed0012 cards.
+--
+-- Decks and quizzes are documents now (space_docs), which SQL can't
+-- write: these go in the old tables, and the dev worker moves them over
+-- once (`DATA_MIGRATIONS=auto`, backend::migrate). Until the old tables
+-- are dropped; then the seed's decks move to a Rust seeder.
 INSERT INTO spaces (id, board_id, kind, title, emoji, position, created_by, created_at) VALUES
     ('5eed0010-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', 'study',
      'Learning Godot', '🧠', 10, '5eed0000-0000-4000-8000-000000000001', now() - interval '30 hours')

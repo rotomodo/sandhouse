@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.kind, d.space_id, d.parent_id, d.snapshot, d.folded, d.trashed_at, d.updated_at,\n                  (d.trashed_at IS NULL AND s.trashed_at IS NULL\n                   AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL))\n                  AS \"live!\",\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM space_docs d JOIN spaces s ON s.id = d.space_id\n           LEFT JOIN users u ON u.id = d.created_by\n           WHERE d.board_id = $1 AND d.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "parent_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "snapshot",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 4,
+        "name": "folded",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "trashed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "live!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 8,
+        "name": "u_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "u_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "u_avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      null,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "7cf47e7fdda54760f0aff9ce7b534cd166438e07ea486288ba313c50a9fa21a9"
+}

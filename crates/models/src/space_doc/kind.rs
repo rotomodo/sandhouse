@@ -24,6 +24,11 @@ pub trait Kind: Sync {
     fn extension(&self) -> &'static str;
     /// The kinds of space it can be made in.
     fn spaces(&self) -> &'static [SpaceKind];
+    /// The kind of document it belongs to, if it's made in one (a quiz, in
+    /// its deck): it goes to the trash, and is deleted, with it.
+    fn parent(&self) -> Option<&'static str> {
+        None
+    }
     /// How its JSON maps onto Loro.
     fn shape(&self) -> &'static Shape;
     /// A whole document as written (by an assistant, or imported), checked
@@ -41,6 +46,15 @@ pub trait Kind: Sync {
     fn title(&self, value: &Value) -> String;
     /// Its words, for search and embeddings.
     fn plain_text(&self, value: &Value) -> String;
+    /// The ids of what's in it that people's own records point at (a
+    /// deck's cards, for each person's progress), for SQL to join on.
+    fn item_ids(&self, _value: &Value) -> Vec<String> {
+        Vec::new()
+    }
+    /// How many things it holds (cards, questions), for lists to show.
+    fn size(&self, _value: &Value) -> i32 {
+        0
+    }
 }
 
 /// `Kind::parse` for a kind whose file is `T`: read as `T` (which should

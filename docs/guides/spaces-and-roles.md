@@ -14,7 +14,7 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 | pages | Pages      | `board_pages`, a tree of Markdown notes | `board/pages_space.rs`      |
 | todo  | Todo board | `work_items`, as a list or a kanban     | `board/work_items/`         |
 | wiki  | Wiki       | `board_pages`, read like a docs site, opening on `spaces.home_page_id` (`wiki::home`) | `board/wiki.rs`, `pages/public_wiki.rs` |
-| study | Study      | `study_decks` and their cards, plus notes in `board_pages` | `board/study/`, `pages/public_items.rs` |
+| study | Study      | decks and their quizzes, as space documents (`space_docs`; [Flash cards](#flash-cards)), plus notes in `board_pages` | `board/study/`, `pages/public_items.rs` |
 | diagram | Diagrams | `diagrams`, each a canvas of shapes and arrows (JSON) | `board/diagram/`, `pages/public_items.rs` |
 | slides | Slides | `presentations`, each a deck of slides (JSON), presented live | `board/slides/`, `pages/public_items.rs` |
 | app   | Custom app | `space_apps` (one HTML file) and `space_app_data` (what it keeps) | `board/app.rs` |
@@ -26,11 +26,13 @@ any space; `board/space.rs` picks the component by kind.
 Things to keep true:
 
 - **Contents point at their space and their board.** `work_items`,
-  `board_pages`, `study_decks`, `diagrams`, `presentations` and `space_apps` have `space_id NOT NULL` with a composite
+  `board_pages`, `diagrams`, `presentations` and `space_apps` have `space_id NOT NULL` with a composite
   foreign key `(space_id, board_id) REFERENCES spaces (id, board_id)`, so a
-  row can't sit in another board's space. Writes still check the space's
+  row can't sit in another board's space. `space_docs` has both keys but
+  not the composite one: `actions::space_docs::create` finds the space on
+  the board first. Writes still check the space's
   kind and that it isn't in the trash (see `db::pages::create`,
-  `db::work_items::create`).
+  `db::work_items::create`, `actions::space_docs::create`).
 - **A space in the trash takes its contents along** without touching their
   own `trashed_at`. Lists and the trash's own sections leave out rows whose
   space is trashed (join `spaces` and filter `s.trashed_at IS NULL`);
@@ -146,17 +148,33 @@ Things to keep true:
 
 ## Flash cards
 
-A study space's cards (`models::study`, `db::study`, `board/study/`) are
-Markdown on each side, written in the same live editor as pages
+A study space's decks and their saved quizzes are space documents
+(`models::space_doc`, `db::space_docs`; see
+[the plan](../plans/document-store.md)): Loro documents in `space_docs`,
+with their edits in `space_doc_edits`. A deck (`models::study::DECK`,
+`DeckFile`, a `.sdc` file to MCP) holds its title, description and cards
+in order; a quiz (`QUIZ`, `QuizInput`, `.squiz`) its title and questions,
+and its row's `parent_id` is its deck, so it goes to the trash and is
+deleted with it. The app's server functions (`api::study`; a card's under
+its deck, `/api/boards/{board}/decks/{deck}/cards/{card}`) change them
+through `db::study::change_deck` and `change_quiz`, which edit the JSON
+and keep the difference as an edit; MCP writes whole files
+([MCP](mcp.md#files)).
+
+Each side of a card is
+Markdown, written in the same live editor as pages
 (`components::editor::LiveEditor`) and rendered by `components::Markdown`, and
 each side may also have a drawing (`front_diagram`, `back_diagram`, a
 `DiagramDoc` as JSON, drawn with the same canvas as diagram spaces,
 `diagram::DiagramCanvas`). Things to keep true:
 
-- **A side needs text or a drawing** (`CardInput::validate`, and a `CHECK`
-  in the table). Pasted lists and MCP only write text: MCP's
-  `update_card` goes through `db::study::update_card_text`, which leaves a
-  card's drawings be.
+- **A card's id is its own**: 8 characters, kept in its deck's document,
+  not a uuid. Each person's progress (`deck_progress`, by deck and card
+  id) and finished quizzes (`quiz_attempts`) are rows of their own. Deleting a
+  card leaves its progress, unread (reads go through the deck's
+  `space_docs.item_ids`), so it comes back if the card does.
+- **A side needs text or a drawing** (`CardInput::validate`), checked by
+  the deck's kind on every write (`DeckKind::parse`), whoever makes it.
 - **Pictures on cards** are uploaded (`api::study::upload_card_image`),
   redrawn by `backend::images` like every other upload, recorded in
   `card_images` (the bytes in R2 under the board's prefix; see

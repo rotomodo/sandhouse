@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id FROM study_decks d\n         LEFT JOIN space_docs s ON s.id = d.id AND s.kind = 'deck'\n         WHERE s.id IS NULL OR s.title <> d.title OR s.space_id <> d.space_id\n            OR s.size <> (SELECT count(*) FROM study_cards c WHERE c.deck_id = d.id)\n            OR cardinality(s.item_ids) <> s.size",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "a74c181e077ee2058e20d04aaefeb745832ed7ddc46532267cf0e77449acc44b"
+}

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO quiz_attempts (deck_id, user_id, quiz_id, correct, total)\n         SELECT d.id, $3, $6, $4, $5 FROM space_docs d JOIN spaces s ON s.id = d.space_id\n         WHERE d.board_id = $1 AND d.id = $2 AND d.kind = 'deck' AND d.trashed_at IS NULL AND s.trashed_at IS NULL\n           AND ($6::uuid IS NULL\n                OR EXISTS (SELECT 1 FROM space_docs q\n                           WHERE q.id = $6 AND q.kind = 'quiz' AND q.parent_id = d.id AND q.trashed_at IS NULL\n                             AND q.size >= $5::smallint))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int2",
+        "Int2",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9a42d8f3e2f9c6bd041978b9391a4d1481bd80403f811bd4fa4d57039f35ae5d"
+}

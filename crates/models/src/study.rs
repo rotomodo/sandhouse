@@ -65,7 +65,8 @@ pub struct DeckSummary {
 /// `card_image_url`s), and may have a drawing as well.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Card {
-    pub id: Uuid,
+    /// Its id in its deck's document (`CardFile::id`).
+    pub id: String,
     pub front: String,
     pub back: String,
     #[serde(default)]
@@ -123,7 +124,7 @@ impl CardInput {
         Ok(())
     }
 
-    pub fn into_card(self, id: Uuid, progress: Option<CardProgress>) -> Card {
+    pub fn into_card(self, id: String, progress: Option<CardProgress>) -> Card {
         Card {
             id,
             front: self.front,
@@ -390,6 +391,15 @@ impl Kind for DeckKind {
         }
         text.into_iter().flatten().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
     }
+
+    fn item_ids(&self, value: &Value) -> Vec<String> {
+        let cards = value["cards"].as_array().into_iter().flatten();
+        cards.filter_map(|card| card["id"].as_str().map(str::to_owned)).collect()
+    }
+
+    fn size(&self, value: &Value) -> i32 {
+        value["cards"].as_array().map_or(0, |cards| i32::try_from(cards.len()).unwrap_or(i32::MAX))
+    }
 }
 
 pub fn validate_deck(title: &str, description: &str) -> Result<(), String> {
@@ -633,8 +643,10 @@ impl QuizQuestion {
     }
 }
 
-/// A quiz as it's written, imported or changed.
+/// A quiz as it's written, imported or changed; and as a space document
+/// (`QUIZ`), its `.squiz` file.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct QuizInput {
     pub title: String,
     pub questions: Vec<QuizQuestion>,
@@ -662,6 +674,64 @@ impl QuizInput {
             question.validate().map_err(|err| format!("question {}: {err}", n + 1))?;
         }
         Ok(())
+    }
+}
+
+static QUIZ_SHAPE: Shape = Shape { fields: &[("title", Field::Text { max: MAX_QUIZ_TITLE })] };
+
+/// A deck's saved quizzes, as a kind of space document. Each belongs to
+/// its deck (`space_docs.parent_id`). Its questions change as a whole, as
+/// the quiz editor saves them: the last save wins.
+pub struct QuizKind;
+
+pub static QUIZ: QuizKind = QuizKind;
+
+impl Kind for QuizKind {
+    fn name(&self) -> &'static str {
+        "quiz"
+    }
+
+    fn extension(&self) -> &'static str {
+        "squiz"
+    }
+
+    fn spaces(&self) -> &'static [crate::space::SpaceKind] {
+        &[crate::space::SpaceKind::Study]
+    }
+
+    fn parent(&self) -> Option<&'static str> {
+        Some("deck")
+    }
+
+    fn shape(&self) -> &'static Shape {
+        &QUIZ_SHAPE
+    }
+
+    fn parse(&self, value: Value) -> Result<Value, DocError> {
+        parse_as(value, |quiz: &QuizInput| quiz.clone().trimmed().validate())
+    }
+
+    fn render(&self, value: &Value) -> String {
+        render_as::<QuizInput>(value)
+    }
+
+    fn title(&self, value: &Value) -> String {
+        value["title"].as_str().unwrap_or_default().to_owned()
+    }
+
+    fn plain_text(&self, value: &Value) -> String {
+        let mut text = vec![value["title"].as_str().unwrap_or_default().to_owned()];
+        for question in value["questions"].as_array().into_iter().flatten() {
+            text.push(question["prompt"].as_str().unwrap_or_default().to_owned());
+            let choices = question["choices"].as_array().into_iter().flatten().filter_map(Value::as_str);
+            text.extend(choices.map(str::to_owned));
+        }
+        text.retain(|text| !text.is_empty());
+        text.join("\n\n")
+    }
+
+    fn size(&self, value: &Value) -> i32 {
+        value["questions"].as_array().map_or(0, |questions| i32::try_from(questions.len()).unwrap_or(i32::MAX))
     }
 }
 
@@ -1059,7 +1129,7 @@ mod tests {
 
     fn card(n: u128, front: &str, back: &str, box_: Option<i16>) -> Card {
         Card {
-            id: Uuid::from_u128(n),
+            id: format!("c{n}"),
             front: front.into(),
             back: back.into(),
             front_diagram: None,

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO data_migrations (version, description) VALUES ($1, $2)\n             ON CONFLICT (version) DO UPDATE SET ran_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "170908b459513d5a8954395f009f387b7dca91d0884528683d3305fc9b0cf563"
+}

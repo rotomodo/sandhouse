@@ -24,7 +24,7 @@ fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "ant=debug,tower_http=debug,info".into()),
+                .unwrap_or_else(|_| "ant=debug,tower_http=debug,info,loro_internal=warn".into()),
         )
         .init();
 

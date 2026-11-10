@@ -204,6 +204,28 @@ runs it after every passing push to main, through `deploy-from-ci.sh`
 ([below](#deploying-from-ci)); to deploy or roll back by hand, run that on
 the droplet with the tag: `./deploy-from-ci.sh sha-1a2b3c4`.
 
+### A release with a data migration
+
+Most migrations run themselves when a copy starts. A data migration
+(`backend::migrate`, for data only Rust can write; see
+[Model changes](model-changes.md#data-sql-cant-move)) doesn't: until it's
+run, what it moves is missing from the app, which logs an error at
+startup saying so, and board history takes no snapshots. For a release
+that adds one:
+
+1. Back up the database.
+2. Run the release's `/app/ant-worker migrate`, with the worker's database
+   settings (`DATABASE_URL`, `DATABASE_DIRECT_URL`). It applies the SQL
+   migrations, then each data migration with something left to move,
+   and exits; running it again moves only what's new.
+3. Deploy that tag.
+
+CI's `deploy` job neither runs it nor waits for it, so cancel that job
+and deploy by hand after step 2. Safest is with the app and worker
+stopped: old copies still running write to the old tables, and while a
+deck they add is picked up by running it again, a change to one already
+moved is lost.
+
 ### Is it all up?
 
 `/isalive` (`backend::routes::isalive`) checks everything at once from the
@@ -257,6 +279,7 @@ Environment (`build/dev/env/.env.example` explains each one):
 | `COOKIE_KEY` | Yes | At least 32 random bytes (`openssl rand -base64 48`), the same on every copy and kept across deploys: it encrypts the cookie that carries a Google sign-in across the round trip. Without it each process makes its own and logs a warning, which only works with a single copy and interrupts sign-ins in flight on a restart |
 | `EMBED_SESSIONS` | No | Copies of the embedding model a process loads, each embedding one batch at a time (default 1; each a few hundred MB). Keep it times `EMBED_THREADS` (default 2) within the cores |
 | `JOBS` | No | `off` keeps this process from running the background jobs (another copy, or `ant-worker`, must). On by default; prod turns it off on the apps |
+| `DATA_MIGRATIONS` | No | `auto` has `ant-worker` run pending data migrations when it starts, as dev does. Prod leaves it out and runs them by hand ([above](#a-release-with-a-data-migration)) |
 | `PDF_URL` | For PDF export | Where the apps reach the PDF service, e.g. `http://pdf:8090`. Without it, exporting answers that it isn't set up. The service itself takes `PDF_ADDR` (default `0.0.0.0:8090`) and `PDF_JOBS` (pages laid out at a time, default 2) |
 | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | For uploaded files | Where every upload's bytes are kept (avatars, pictures, channel files, LaTeX files and PDFs), on every app copy and the worker; see [Uploaded files, and R2](file-storage.md#setting-up-r2). Without them, they're kept in Postgres (fine for dev) and the app logs a warning; some but not all of them is an error. With them, the worker moves what's in Postgres to R2. `R2_ENDPOINT` replaces `R2_ACCOUNT_ID` for the bucket's S3 API address or another S3-compatible store |
 | `PUBLIC_URL` | Yes | Where browsers reach the site, `https://…`. It sets `Secure` cookies, the links in emails, and the OAuth issuer and MCP address clients are told (no trailing path; a trailing `/` is dropped) |

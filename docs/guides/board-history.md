@@ -12,16 +12,20 @@ Schema: `migrations/20261129000001_board_history.sql`.
 The rows of every table in `history::scope::TABLES`: the spaces themselves
 and everything in them (pages and who may see private ones, work items,
 checklists and their sub-items, labels and which items carry them,
-cycles, decks and cards, diagrams, presentations, LaTeX
+cycles, space documents (decks and their quizzes), diagrams, presentations, LaTeX
 documents, files and libraries, apps and their data). Not members, roles,
 settings, channels, meetings, posts or work items' comments, and nothing worked out from the
-rows (search vectors, links, activity, study progress, LaTeX builds, page
-revisions, shared documents' edit logs): a restore rebuilds those through
+rows (search vectors, links, activity, study progress and quiz scores, LaTeX builds, page
+revisions, shared documents' and space documents' edit logs): a restore rebuilds those through
 the tables' triggers like any other write.
 
 Each row is kept as Postgres writes it (`to_jsonb(row)`), column names and
 all, and the snapshot notes the schema it was taken under (the latest
-migration). That's what lets a snapshot outlive schema changes:
+migration). Space documents (`space_docs`, `scope::DOCS`) are the
+exception: each is kept as what it reads as, its JSON (`value`), beside
+its row's own columns, without Loro's bytes or what's taken from the
+content (`title`, `plain_text`, `item_ids`, `size`; `scope::export_docs`).
+That's what lets a snapshot outlive schema changes:
 
 - **A column added**: restoring an older snapshot leaves it out, so new
   rows get its default and existing ones keep theirs.
@@ -34,6 +38,25 @@ migration). That's what lets a snapshot outlive schema changes:
   one): add it to `TABLES` (after those it points at) and to the trigger
   list in a migration (the `note_board_content_changed` trigger). Older
   snapshots don't have it, and restoring them leaves it alone.
+- **Rows moved into space documents** (by a data migration, `backend::migrate`): `upgrade`
+  turns a snapshot's old rows into the documents the move made of them,
+  ids and all, whenever the snapshot was taken (`into_documents`, for
+  `study_decks`, `study_cards` and `study_quizzes`). Use the same code as
+  the move (`migrate::card_id`), so the two agree.
+- **A document kind that reads its JSON differently**: a restore runs the
+  kept JSON through the kind's checks; a document they refuse is left as
+  it is now, or not made again if it's gone (logged), though where it is
+  and whether it's in the trash still go back. Make old JSON read, or
+  convert it in `upgrade`.
+
+### While data waits to move
+
+No snapshot is taken (`history::take`) and no restore runs while a data
+migration is pending (`backend::migrate::pending`; see
+[Model changes](model-changes.md#data-sql-cant-move)): the old tables are
+out of the scope and the documents not written yet, so a snapshot would
+keep that data in neither. The board stays marked changed and is
+snapshotted once the move has run; a restore is refused until then.
 
 ## The format
 
@@ -93,6 +116,11 @@ order):
    Each row written gets a higher `version`, never an old one, so shared
    documents turn the new text into an edit that merges with anyone
    typing, and diagrams' and slides' versioned saves can't overwrite it.
+4. **Bring back space documents** (`db::space_docs::bring_back`), parents
+   first: the kept JSON is written as a new edit by whoever restores, so
+   apps holding a later version merge it in rather than undo it; one
+   that's gone is made again, and its space, parent and trash go back to
+   the kept row's. Those not in the snapshot were deleted in step 3.
 
 If someone changes a row the restore also changes, the commit fails
 rather than lose their edit, and the restore starts over (saving again),

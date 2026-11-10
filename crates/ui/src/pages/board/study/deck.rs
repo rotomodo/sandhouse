@@ -312,7 +312,8 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
                                     can_edit,
                                     can_delete: can_delete && !trashed,
                                     on_edit: move |card: Card| dialog.set(Some(Some(card))),
-                                    on_delete: move |gone: Uuid| cards.write().retain(|card| card.id != gone),
+                                    deck: id,
+                                    on_delete: move |gone: String| cards.write().retain(|card| card.id != gone),
                                 }
                             }
                         }
@@ -322,7 +323,7 @@ fn DeckView(deck: Deck, on_reload: EventHandler<()>) -> Element {
         }
         if let Some(editing) = dialog() {
             CardDialog {
-                key: "{editing.as_ref().map_or(Uuid::nil(), |card| card.id)}",
+                key: "{editing.as_ref().map_or(&String::new(), |card| &card.id)}",
                 deck: id,
                 card: editing.clone(),
                 on_saved: move |saved: Card| {
@@ -346,12 +347,13 @@ fn CardRow(
     card: Card,
     can_edit: bool,
     can_delete: bool,
+    deck: Uuid,
     on_edit: EventHandler<Card>,
-    on_delete: EventHandler<Uuid>,
+    on_delete: EventHandler<String>,
 ) -> Element {
     let ctx = use_board();
     let board = ctx.id();
-    let id = card.id;
+    let id = card.id.clone();
     let delete = use_mutation();
     let progress = card.progress;
     let editable = card.clone();
@@ -387,7 +389,8 @@ fn CardRow(
                         title: "Delete",
                         aria_label: "Delete this card",
                         on_confirm: move |_| {
-                            delete.run_with(api::study::delete_card(board, id), move |()| on_delete.call(id), |err| {
+                            let id = id.clone();
+                            delete.run_with(api::study::delete_card(board, deck, id.clone()), move |()| on_delete.call(id), |err| {
                                 Some(capitalized(&error_text(&err)))
                             });
                         },
@@ -492,7 +495,7 @@ mod tests {
     #[test]
     fn search_looks_at_both_sides_case_aside() {
         let card = Card {
-            id: Uuid::nil(),
+            id: "c1".into(),
             front: "Mitosis".into(),
             back: "Cell **division**".into(),
             front_diagram: None,

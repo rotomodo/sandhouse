@@ -1,6 +1,9 @@
 //! `db::users`: profiles, usernames and account deletion.
 
-use backend::db::{self, link_sites};
+use backend::{
+    actions::Actor,
+    db::{self, link_sites},
+};
 use sqlx::PgPool;
 
 use crate::{post, space_of, user, without_username};
@@ -9,6 +12,7 @@ use models::{
     post::PostKind,
     slides::SlideDoc,
     space::SpaceKind,
+    study::{CardInput, QuizInput, QuizQuestion},
     work_item::{WorkItemInput, WorkItemState},
 };
 
@@ -47,9 +51,7 @@ async fn saving_a_profile_stores_it_and_lists_its_sites(pool: PgPool) {
     let links = vec!["https://github.com/maya".to_owned(), "https://maya.itch.io".to_owned()];
     let domains = vec!["github.com".to_owned(), "maya.itch.io".to_owned()];
 
-    let saved = db::users::set_profile(&pool, maya.id, Some("Makes games."), &links, &domains)
-        .await
-        .unwrap();
+    let saved = db::users::set_profile(&pool, maya.id, Some("Makes games."), &links, &domains).await.unwrap();
     assert_eq!(saved.bio.as_deref(), Some("Makes games."));
     assert_eq!(saved.social_links, links);
 
@@ -100,7 +102,27 @@ async fn deleting_an_account_deletes_its_boards_with_everything_in_them(pool: Pg
     let app = space_of(&pool, board, SpaceKind::App).await;
     let pages = space_of(&pool, board, SpaceKind::Pages).await;
     let todo = space_of(&pool, board, SpaceKind::Todo).await;
-    db::study::create_deck(&pool, board, study, maya.id, "Cells", "").await.unwrap().unwrap();
+    // A deck with a quiz (documents, one belonging to the other), and
+    // progress and a score on them.
+    let deck = crate::study::new_deck(&pool, board, study, maya.id, "Cells", &[CardInput::text("ATP", "energy")]).await;
+    let (state, as_maya) = crate::study::app_user(&pool, maya.id).await;
+    let questions = vec![QuizQuestion {
+        prompt: "ATP?".into(),
+        choices: vec!["energy".into(), "water".into()],
+        answer: 0,
+        ..QuizQuestion::default()
+    }];
+    let quiz = backend::actions::study::create_quiz(
+        &Actor::app(&state, &as_maya),
+        board,
+        deck,
+        QuizInput { title: "Quiz".into(), questions },
+    )
+    .await
+    .unwrap();
+    let card = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().cards[0].id.clone();
+    db::study::record_answer(&pool, board, deck, &card, maya.id, true).await.unwrap().unwrap();
+    assert!(db::study::record_quiz(&pool, board, deck, maya.id, Some(quiz), 1, 1).await.unwrap());
     db::diagrams::create(&pool, board, diagram, maya.id, "Map", &DiagramDoc::default()).await.unwrap().unwrap();
     db::presentations::create(&pool, board, slides, maya.id, "Pitch", &SlideDoc::starter()).await.unwrap().unwrap();
     db::apps::save(&pool, board, app, maya.id, "<p>hi</p>").await.unwrap().unwrap();
@@ -111,8 +133,18 @@ async fn deleting_an_account_deletes_its_boards_with_everything_in_them(pool: Pg
         .unwrap();
 
     assert!(db::users::delete(&pool, maya.id).await.unwrap());
-    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM spaces WHERE board_id = $1").bind(board).fetch_one(&pool).await.unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM spaces WHERE board_id = $1")
+        .bind(board)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(left, 0);
+    let docs: i64 = sqlx::query_scalar("SELECT count(*) FROM space_docs WHERE board_id = $1")
+        .bind(board)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(docs, 0);
 }
 
 #[sqlx::test]

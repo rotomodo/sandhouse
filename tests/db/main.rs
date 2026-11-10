@@ -43,6 +43,7 @@ mod link_sites;
 mod match_profiles;
 mod match_settings;
 mod meetings;
+mod migrate;
 mod oauth;
 mod page_visibility;
 mod pages;

@@ -102,7 +102,6 @@ mod meetings;
 mod pages;
 mod slides;
 mod spaces;
-mod study;
 mod subitems;
 mod work_items;
 
@@ -112,7 +111,6 @@ const GROUPS: &[&[Tool]] = &[
     pages::TOOLS,
     work_items::TOOLS,
     subitems::TOOLS,
-    study::TOOLS,
     meetings::TOOLS,
     apps::TOOLS,
     diagrams::TOOLS,

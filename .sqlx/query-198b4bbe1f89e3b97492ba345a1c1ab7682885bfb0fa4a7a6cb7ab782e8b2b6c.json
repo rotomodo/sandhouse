@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT space_id FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = 'deck'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "space_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "198b4bbe1f89e3b97492ba345a1c1ab7682885bfb0fa4a7a6cb7ab782e8b2b6c"
+}

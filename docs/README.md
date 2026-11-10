@@ -23,7 +23,8 @@ second doc of a new kind shows up.
     makes `dx serve` run out of memory, how to tell (a misleading "Failed
     to write executable"), and the build settings that keep it down.
   - [Model changes](guides/model-changes.md): adding or changing a table,
-    column, enum or wire type, end to end.
+    column, enum or wire type, end to end, and moving data SQL can't
+    write (data migrations in Rust, `ant-worker migrate`).
   - [Testing](guides/testing.md): unit tests, and database tests against
     throwaway Postgres databases.
   - [Board spaces and roles](guides/spaces-and-roles.md): what a board
@@ -75,7 +76,8 @@ second doc of a new kind shows up.
     reviewing reports, suspending accounts, what blocking covers, and the
     content filter.
   - [CI and deploying](guides/ci-and-deploy.md): what CI checks, the
-    production image it pushes to GHCR, and running that image.
+    production image it pushes to GHCR, running that image, and releasing
+    a data migration.
   - [Search engines](guides/search-engines.md): page titles,
     descriptions and canonical addresses, 404s, robots.txt and the
     sitemap, and what a new public page needs.

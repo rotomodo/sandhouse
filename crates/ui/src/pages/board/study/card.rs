@@ -181,9 +181,9 @@ pub(super) fn CardDialog(
         let editing = editing_for_save.peek().clone();
         let call = async move {
             match &editing {
-                Some(old) => api::study::update_card(board, old.id, card)
+                Some(old) => api::study::update_card(board, deck, old.id.clone(), card)
                     .await
-                    .map(|saved| saved.into_card(old.id, old.progress)),
+                    .map(|saved| saved.into_card(old.id.clone(), old.progress)),
                 None => api::study::add_card(board, deck, card).await,
             }
         };

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM deck_progress WHERE user_id = $1 AND deck_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "083e095807f40e83c0772c299b8dd8399d960cbfadfe68d8b986cb4309e6ef23"
+}

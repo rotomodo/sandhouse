@@ -6,14 +6,14 @@
 
 use backend::db::{
     boards,
-    space_docs::{self, FOLD_AFTER, Saved},
+    space_docs::{self, FOLD_AFTER, Place, Saved},
     spaces,
 };
 use loro::{ExportMode, LoroDoc};
 use models::{
     space::SpaceKind,
     space_doc::{self, DocState, Kind},
-    study::DECK,
+    study::{DECK, QUIZ},
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
@@ -45,7 +45,7 @@ async fn fixture(pool: &PgPool) -> Fixture {
     let deck = Uuid::new_v4();
     let mut tx = pool.begin().await.unwrap();
     let value = DECK.parse(cells()).unwrap();
-    space_docs::create(&mut tx, board, space, deck, &DECK, &value, fred.id).await.unwrap();
+    space_docs::create(&mut tx, Place { board, space, parent: None }, deck, &DECK, &value, fred.id).await.unwrap();
     tx.commit().await.unwrap();
     Fixture { board, space, deck, by: fred.id }
 }
@@ -243,7 +243,7 @@ mod actions {
         let space = new_space(&pool, board, SpaceKind::Study, maya.id, false).await;
         let (owner, viewer) = (Actor::app(&state, &signed_in(maya)), Actor::app(&state, &signed_in(vic)));
 
-        let deck = actions::space_docs::create(&owner, board, space, &DECK, cells()).await.unwrap();
+        let deck = actions::space_docs::create(&owner, board, space, None, &DECK, cells()).await.unwrap();
         let read = actions::space_docs::read(&viewer, board, deck).await.unwrap();
         assert_eq!(read.value["title"], "Cells");
 
@@ -267,15 +267,16 @@ mod actions {
         let owner = Actor::app(&state, &signed_in(maya.clone()));
         let pages = new_space(&pool, board, SpaceKind::Pages, maya.id, false).await;
         let study = new_space(&pool, board, SpaceKind::Study, maya.id, false).await;
-        let wrong_space = actions::space_docs::create(&owner, board, pages, &DECK, cells()).await;
+        let wrong_space = actions::space_docs::create(&owner, board, pages, None, &DECK, cells()).await;
         assert!(matches!(wrong_space, Err(ActionError::BadRequest(_))), "{wrong_space:?}");
-        let untitled = actions::space_docs::create(&owner, board, study, &DECK, json!({ "title": " " })).await;
+        let untitled = actions::space_docs::create(&owner, board, study, None, &DECK, json!({ "title": " " })).await;
         assert!(matches!(untitled, Err(ActionError::BadRequest(_))), "{untitled:?}");
         // Cards without ids get them.
         let deck = actions::space_docs::create(
             &owner,
             board,
             study,
+            None,
             &DECK,
             json!({ "title": "Cells", "cards": [{ "front": "q", "back": "a" }] }),
         )
@@ -283,5 +284,62 @@ mod actions {
         .unwrap();
         let read = actions::space_docs::read(&owner, board, deck).await.unwrap();
         assert_eq!(read.value["cards"][0]["id"].as_str().unwrap().len(), 8);
+    }
+
+    #[sqlx::test]
+    async fn a_quiz_goes_in_a_deck_of_its_space_and_follows_it_to_the_trash(pool: PgPool) {
+        let state = state(&pool);
+        let maya = user(&pool, "maya").await;
+        let board = board_with(&pool, maya.id, &[]).await;
+        let owner = Actor::app(&state, &signed_in(maya.clone()));
+        let study = new_space(&pool, board, SpaceKind::Study, maya.id, false).await;
+        let other = new_space(&pool, board, SpaceKind::Study, maya.id, false).await;
+        let deck = actions::space_docs::create(&owner, board, study, None, &DECK, cells()).await.unwrap();
+        let quiz = || json!({ "title": "Check", "questions": [{ "prompt": "ATP?", "choices": ["Energy", "DNA"] }] });
+
+        let loose = actions::space_docs::create(&owner, board, study, None, &QUIZ, quiz()).await;
+        assert!(matches!(loose, Err(ActionError::BadRequest(_))), "{loose:?}");
+        let elsewhere = actions::space_docs::create(&owner, board, other, Some(deck), &QUIZ, quiz()).await;
+        assert!(matches!(elsewhere, Err(ActionError::NotFound(_))), "{elsewhere:?}");
+        let in_quiz = actions::space_docs::create(&owner, board, study, Some(deck), &DECK, cells()).await;
+        assert!(matches!(in_quiz, Err(ActionError::BadRequest(_))), "{in_quiz:?}");
+
+        let made = actions::space_docs::create(&owner, board, study, Some(deck), &QUIZ, quiz()).await.unwrap();
+        actions::space_docs::trash(&owner, board, deck).await.unwrap();
+        let read = actions::space_docs::read(&owner, board, made).await.unwrap();
+        assert!(!read.live, "in the trash with its deck");
+        actions::space_docs::restore(&owner, board, deck).await.unwrap();
+        assert!(actions::space_docs::read(&owner, board, made).await.unwrap().live);
+    }
+
+    /// Taking cards out needs Delete, as deleting one in the app does;
+    /// changing them needs only Edit.
+    #[sqlx::test]
+    async fn a_collaborator_edits_cards_but_cant_take_them_out(pool: PgPool) {
+        let state = state(&pool);
+        let maya = user(&pool, "maya").await;
+        let cole = user(&pool, "cole").await;
+        let board = board_with(&pool, maya.id, &[cole.id]).await;
+        assert!(boards::set_role(&pool, board, cole.id, RoleRef::Builtin(Role::Collaborator)).await.unwrap());
+        let space = new_space(&pool, board, SpaceKind::Study, maya.id, false).await;
+        let (owner, collaborator) = (Actor::app(&state, &signed_in(maya)), Actor::app(&state, &signed_in(cole)));
+        let deck = actions::space_docs::create(&owner, board, space, None, &DECK, cells()).await.unwrap();
+
+        let read = actions::space_docs::read(&collaborator, board, deck).await.unwrap();
+        let mut edited = read.value.clone();
+        edited["cards"][0]["back"] = json!("Energy currency");
+        actions::space_docs::write(&collaborator, board, deck, Some(&read.version), edited).await.unwrap();
+
+        let read = actions::space_docs::read(&collaborator, board, deck).await.unwrap();
+        let mut fewer = read.value.clone();
+        fewer["cards"].as_array_mut().unwrap().pop();
+        forbidden(actions::space_docs::write(&collaborator, board, deck, Some(&read.version), fewer.clone()).await);
+        assert_eq!(read_value(&pool, board, deck).await["cards"].as_array().unwrap().len(), 2);
+        actions::space_docs::write(&owner, board, deck, Some(&read.version), fewer).await.unwrap();
+        assert_eq!(read_value(&pool, board, deck).await["cards"].as_array().unwrap().len(), 1);
+    }
+
+    async fn read_value(pool: &PgPool, board: Uuid, deck: Uuid) -> Value {
+        space_docs::read(pool, board, deck).await.unwrap().unwrap().value
     }
 }

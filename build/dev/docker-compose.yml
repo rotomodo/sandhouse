@@ -227,6 +227,10 @@ services:
       EMBED_THREADS: ${EMBED_THREADS:-2}
       # Its own build dir, so it never waits on dx's.
       CARGO_TARGET_DIR: /worker-target
+      # Runs the data moves in Rust (backend::migrate) before the jobs, after
+      # the app's entrypoint has seeded what they move. Prod runs them by
+      # hand: `ant-worker migrate`.
+      DATA_MIGRATIONS: auto
     volumes:
       - ../../Cargo.toml:/app/Cargo.toml:ro
       - ../../Cargo.lock:/app/Cargo.lock:ro

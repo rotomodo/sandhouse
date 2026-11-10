@@ -21,7 +21,7 @@ use models::{
     },
     slides::SlideDoc,
     space::{Space, SpaceKind},
-    study::Card,
+    study::DeckFile,
     wiki,
     work_item::{Priority, WorkItemState},
 };
@@ -126,7 +126,9 @@ pub async fn resolve(db: &PgPool, source: &Found, refs: &[ItemRef], embeds: &[It
             item: *item,
             target: found
                 .iter()
-                .find(|found| found.target.item == *item && found.live && source.audience.can_reference(&found.audience))
+                .find(|found| {
+                    found.target.item == *item && found.live && source.audience.can_reference(&found.audience)
+                })
                 .map(|found| found.target.clone()),
             preview: None,
         })
@@ -149,7 +151,8 @@ pub async fn resolve(db: &PgPool, source: &Found, refs: &[ItemRef], embeds: &[It
 /// What each of `items` shows embedded, for those that are there. Callers
 /// have checked they may be shown.
 async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, Preview)>> {
-    let of = |kind: ItemKind| -> Vec<Uuid> { items.iter().filter(|item| item.kind == kind).map(|item| item.id).collect() };
+    let of =
+        |kind: ItemKind| -> Vec<Uuid> { items.iter().filter(|item| item.kind == kind).map(|item| item.id).collect() };
     let mut out = Vec::new();
 
     let pages = of(ItemKind::Page);
@@ -199,21 +202,18 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
         .await?;
         for row in rows {
             let doc = row.doc.0;
-            let preview = Preview::Slides { theme: doc.theme, slides: doc.slides.len(), first: doc.slides.into_iter().next() };
+            let preview =
+                Preview::Slides { theme: doc.theme, slides: doc.slides.len(), first: doc.slides.into_iter().next() };
             out.push((ItemRef::new(ItemKind::Slides, row.id), preview));
         }
     }
-    let decks = of(ItemKind::Deck);
-    if !decks.is_empty() {
-        let rows = sqlx::query!(
-            r#"SELECT d.id, d.description, (SELECT count(*) FROM study_cards c WHERE c.deck_id = d.id) AS "cards!"
-               FROM study_decks d WHERE d.id = ANY($1)"#,
-            &decks,
-        )
-        .fetch_all(db)
-        .await?;
-        for row in rows {
-            out.push((ItemRef::new(ItemKind::Deck, row.id), Preview::Deck { description: row.description, cards: row.cards }));
+    for deck in of(ItemKind::Deck) {
+        let file = super::space_docs::value_of(db, deck)
+            .await?
+            .and_then(|value| serde_json::from_value::<DeckFile>(value).ok());
+        if let Some(file) = file {
+            let cards = i64::try_from(file.cards.len()).unwrap_or(i64::MAX);
+            out.push((ItemRef::new(ItemKind::Deck, deck), Preview::Deck { description: file.description, cards }));
         }
     }
     let latex = of(ItemKind::Latex);
@@ -243,7 +243,13 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
 /// other boards `user` is on, which come with their board's name. Its own
 /// board's first, then titles starting with `text`, then the most recently
 /// changed. Not `source` itself.
-pub async fn search(db: &PgPool, source: &Found, user: Uuid, text: &str, limit: usize) -> sqlx::Result<Vec<LinkTarget>> {
+pub async fn search(
+    db: &PgPool,
+    source: &Found,
+    user: Uuid,
+    text: &str,
+    limit: usize,
+) -> sqlx::Result<Vec<LinkTarget>> {
     let pattern = format!("%{}%", like_escape(text));
     let prefix = format!("{}%", like_escape(text));
     let rows = sqlx::query!(
@@ -374,7 +380,9 @@ pub async fn in_space(db: &PgPool, space: &Space) -> sqlx::Result<Vec<LinkTarget
         SpaceKind::Diagram => ItemKind::Diagram,
         SpaceKind::Slides => ItemKind::Slides,
         SpaceKind::Study => ItemKind::Deck,
-        SpaceKind::Wiki | SpaceKind::Pages | SpaceKind::Todo | SpaceKind::App | SpaceKind::Latex => return Ok(Vec::new()),
+        SpaceKind::Wiki | SpaceKind::Pages | SpaceKind::Todo | SpaceKind::App | SpaceKind::Latex => {
+            return Ok(Vec::new());
+        }
     };
     let rows = sqlx::query!(
         r#"SELECT id AS "id!", title AS "title!" FROM (
@@ -382,7 +390,8 @@ pub async fn in_space(db: &PgPool, space: &Space) -> sqlx::Result<Vec<LinkTarget
                UNION ALL
                SELECT id, title, position, created_at FROM presentations WHERE space_id = $1 AND trashed_at IS NULL
                UNION ALL
-               SELECT id, title, position, created_at FROM study_decks WHERE space_id = $1 AND trashed_at IS NULL
+               SELECT id, title, 0, created_at FROM space_docs
+               WHERE space_id = $1 AND kind = 'deck' AND trashed_at IS NULL
            ) t
            ORDER BY position, created_at, id"#,
         space.id,
@@ -406,7 +415,10 @@ pub async fn in_space(db: &PgPool, space: &Space) -> sqlx::Result<Vec<LinkTarget
 /// Where `item` is, if it's in a public space and neither it, its space nor
 /// its board is gone: what its public page needs to say, and when it last
 /// changed.
-async fn public_place(db: &PgPool, item: ItemRef) -> sqlx::Result<Option<(PublicPlace, String, chrono::DateTime<chrono::Utc>)>> {
+async fn public_place(
+    db: &PgPool,
+    item: ItemRef,
+) -> sqlx::Result<Option<(PublicPlace, String, chrono::DateTime<chrono::Utc>)>> {
     let row = sqlx::query!(
         r#"SELECT i.board_id AS "board_id!", b.name AS board_name, i.space_id AS "space_id!",
                   s.kind AS "space_kind: SpaceKind", s.title AS space_title, s.emoji AS space_emoji,
@@ -460,25 +472,12 @@ pub async fn public_deck(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicDec
     let Some((place, title, updated_at)) = public_place(db, ItemRef::new(ItemKind::Deck, id)).await? else {
         return Ok(None);
     };
-    let description = sqlx::query_scalar!("SELECT description FROM study_decks WHERE id = $1", id).fetch_one(db).await?;
-    let cards = sqlx::query!(
-        r#"SELECT id, front, back,
-                  front_diagram AS "front_diagram: Json<DiagramDoc>", back_diagram AS "back_diagram: Json<DiagramDoc>"
-           FROM study_cards WHERE deck_id = $1
-           ORDER BY position, created_at, id"#,
-        id,
-    )
-    .fetch_all(db)
-    .await?
-    .into_iter()
-    .map(|card| Card {
-        id: card.id,
-        front: card.front,
-        back: card.back,
-        front_diagram: card.front_diagram.map(|doc| doc.0),
-        back_diagram: card.back_diagram.map(|doc| doc.0),
-        progress: None,
-    })
-    .collect();
+    let Some(file) =
+        super::space_docs::value_of(db, id).await?.and_then(|value| serde_json::from_value::<DeckFile>(value).ok())
+    else {
+        return Ok(None);
+    };
+    let cards = file.cards.iter().map(|card| card.input().into_card(card.id.clone(), None)).collect();
+    let description = file.description;
     Ok(Some(PublicItem { id, place, title, updated_at, content: DeckContent { description, cards } }))
 }

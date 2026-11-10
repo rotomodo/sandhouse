@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM space_docs\n         WHERE board_id = $1 AND parent_id = $2 AND kind = 'quiz' AND trashed_at IS NULL AND size = $3\n         ORDER BY created_at, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7fbc3d24937ee6631e213b7c9ed504e3a5ef286ac663f3a813264546961d0649"
+}

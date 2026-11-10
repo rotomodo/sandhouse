@@ -10,7 +10,11 @@ use backend::{
     db::{self, latex::Contents, stored_objects},
     history::{self, HistoryError, format::Rows, scope},
 };
-use models::{history::SnapshotKind, space::SpaceKind};
+use models::{history::SnapshotKind, space::SpaceKind, study::CardInput};
+use models::{
+    space_doc::{self, Kind},
+    study::DECK,
+};
 use serde_json::Value;
 use sqlx::{PgPool, types::Uuid};
 
@@ -89,21 +93,9 @@ async fn restoring_brings_the_spaces_back_and_can_be_undone(pool: PgPool) {
     .await
     .unwrap();
     let study = space_of(&pool, board, SpaceKind::Study).await;
-    let deck: Uuid =
-        sqlx::query_scalar("INSERT INTO study_decks (board_id, space_id, title) VALUES ($1, $2, 'Words') RETURNING id")
-            .bind(board)
-            .bind(study)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    for front in ["hund", "katt"] {
-        sqlx::query("INSERT INTO study_cards (deck_id, front, back) VALUES ($1, $2, 'x')")
-            .bind(deck)
-            .bind(front)
-            .execute(&pool)
-            .await
-            .unwrap();
-    }
+    let owner = Actor::app(&state, &signed_in(maya.clone()));
+    let cards = [CardInput::text("hund", "x"), CardInput::text("katt", "x")];
+    actions::study::create_deck(&owner, board, study, "Words", "", &cards).await.unwrap();
     let snapshot = take(&pool, board, SnapshotKind::Daily).await.expect("a first snapshot");
     let then = now(&pool, board).await;
 
@@ -129,6 +121,47 @@ async fn restoring_brings_the_spaces_back_and_can_be_undone(pool: PgPool) {
     // Restoring that undoes the restore.
     history::restore(&state.files, &pool, board, before, maya.id).await.unwrap();
     assert_eq!(content(&now(&pool, board).await), content(&wrecked));
+}
+
+/// A deck's content comes back as a new edit, so an app still holding the
+/// version from before the restore merges with it rather than undoing it.
+#[sqlx::test]
+async fn a_restored_document_comes_back_as_an_edit(pool: PgPool) {
+    let state = state(&pool);
+    let maya = user(&pool, "maya").await;
+    let board = board_with(&pool, maya.id, &[]).await;
+    let study = space_of(&pool, board, SpaceKind::Study).await;
+    let owner = Actor::app(&state, &signed_in(maya.clone()));
+    let cards = [CardInput::text("hund", "dog"), CardInput::text("katt", "cat")];
+    let deck = actions::study::create_deck(&owner, board, study, "Words", "", &cards).await.unwrap();
+    let snapshot = take(&pool, board, SnapshotKind::Daily).await.unwrap();
+
+    actions::study::rename_deck(&owner, board, deck, "Wrecked").await.unwrap();
+    let card = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().cards[1].id.clone();
+    actions::study::delete_card(&owner, board, deck, &card).await.unwrap();
+    // An app's copy as it is now, before the restore.
+    let held = db::space_docs::state(&pool, board, deck, None).await.unwrap().unwrap();
+    let app = space_doc::new_doc();
+    for bytes in held.snapshot.iter().chain(&held.edits) {
+        app.import(&bytes.0).unwrap();
+    }
+
+    history::restore(&state.files, &pool, board, snapshot, maya.id).await.unwrap();
+    let back = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap();
+    assert_eq!(back.title, "Words");
+    assert_eq!(back.cards.iter().map(|card| card.front.as_str()).collect::<Vec<_>>(), ["hund", "katt"]);
+    assert_eq!(back.cards[1].id, card, "the same card, with its id");
+
+    // The app, not having seen the restore, changes the description.
+    let from = app.oplog_vv();
+    let mut value = space_doc::read(&app);
+    value["description"] = "Swedish".into();
+    space_doc::write(&app, DECK.shape(), &value).unwrap();
+    let edit = app.export(loro::ExportMode::updates(&from)).unwrap();
+    db::space_docs::push(&pool, board, deck, &edit, maya.id).await.unwrap();
+    let merged = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap();
+    assert_eq!((merged.title.as_str(), merged.description.as_str()), ("Words", "Swedish"));
+    assert_eq!(merged.cards.len(), 2, "the restore holds");
 }
 
 #[sqlx::test]

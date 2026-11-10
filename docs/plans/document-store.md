@@ -90,29 +90,40 @@ per kind and action.
 Only the maintainer and test accounts use it, so no compatibility layer
 for older apps: convert in one go, raise `MIN_APP_VERSION`.
 
-- **Order**: study (decks, quizzes) first, building the core with it;
-  then diagrams and slides; then pages, wikis and LaTeX (the editor's
-  glue moves off yrs, and yrs goes); then work items' bodies.
-- **Conversions are Rust** (only Loro writes its format): numbered steps
-  like SQL migrations, in `crates/backend/src/migrate/`, recorded in a
-  table of their own, each space in one transaction, safe to run again.
-  Run by hand (`ant-worker migrate`) during downtime; the server refuses
-  to start while one is pending and says so. The dev stack's entrypoint
-  runs it before the server (a container change, for the maintainer).
-- **Dev seed**: kinds that have moved are seeded from readable files
-  (`build/dev/seed/…`) through the same path agents write files, not
-  `seed.sql`. Ids carry over (a card's UUID becomes its
-  `id`, so `study_progress` keeps pointing at it). Each conversion checks
-  itself: the new file read back must match the old rows, or the space's
-  transaction rolls back.
-- **Board history**: snapshots are old rows, upgraded on restore
-  (`history::restore::upgrade`), so a snapshot from before a conversion
-  goes through the same conversion code.
+- **Order**: study (decks, quizzes) first, building the core with it
+  (done: `DECK` `.sdc`, `QUIZ` `.squiz`, a quiz's deck its `parent_id`;
+  progress and scores in `deck_progress` and `quiz_attempts`); then
+  diagrams and slides; then pages, wikis and LaTeX (the editor's glue
+  moves off yrs, and yrs goes); then work items' bodies.
+- **Conversions are Rust** (only Loro writes its format): steps numbered
+  by the SQL migration that made room for them, in
+  `crates/backend/src/migrate/`, logged in `data_migrations`, each in one
+  transaction, safe to run again. A step is pending while its old tables
+  hold something it hasn't moved, so a new database never waits. Run by
+  hand (`ant-worker migrate`, which applies the SQL migrations first)
+  during downtime; the app logs an error at startup while one is pending
+  (refusing to start would hold up the dev worker, which waits on the
+  app), and no board snapshot is taken or restored meanwhile. The dev
+  worker runs them before its jobs (`DATA_MIGRATIONS=auto`).
+- **Dev seed**: still inserts into the old tables, which the dev worker
+  then moves. When the old tables are dropped, kinds that have moved are
+  seeded from readable files (`build/dev/seed/…`) through the same path
+  agents write files. A card's id comes from its old UUID
+  (`migrate::card_id`, a hash, the same every time), so progress and old
+  snapshots land on the same card. Each conversion checks itself: every
+  document read back must match what was written, and every old row must
+  have its new one, or the transaction rolls back.
+- **Board history**: a snapshot keeps each document as what it reads as
+  (`value`) beside its row's columns, not Loro's bytes; a restore writes
+  that back as a new edit (`db::space_docs::bring_back`), so apps holding
+  a later version merge it in rather than undo it. Old snapshots' study
+  rows go through the same conversion on restore
+  (`history::restore::into_documents`).
 - **Before running on prod**: stop the server and worker; take a backup
   in PlanetScale and a `pg_dump -Fc` locally; restore the dump into a
   local database and run the conversion there first. Old tables stay,
   unused, until the new form has been used for a while, then a later
-  migration drops them.
+  migration drops them (and removes their step from `migrate::ALL`).
 
 ## Open
 
@@ -120,14 +131,13 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
   that nests; decks and quizzes list oldest first until then.
 - Making a document offline needs `push` to take new documents (with
   their space and kind) beside edits, in one transaction.
-
-- Migrating each existing kind, and the yrs documents, over.
+- Migrating the remaining kinds, and the yrs documents, over.
 
 ## Later
 
 - **Cleaning up orphaned records**: a background job (`backend::jobs`)
   that deletes rows pointing at objects gone from their document for some
-  time (`study_progress` for a deleted card, ...).
+  time (`deck_progress` for a card deleted from its deck, ...).
 - **Versions from Loro's history**: page revisions (`page_revisions`),
   some of board history, undo of only your own edits, and live cursors
   (Loro's `EphemeralStore`, in place of `diagram_cursors`).

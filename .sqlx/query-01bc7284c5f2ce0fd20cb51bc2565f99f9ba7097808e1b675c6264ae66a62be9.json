@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, front, back,\n                      front_diagram AS \"front_diagram: Json<DiagramDoc>\", back_diagram AS \"back_diagram: Json<DiagramDoc>\"\n               FROM study_cards WHERE deck_id = $1\n               ORDER BY position, created_at, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "front",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "back",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "front_diagram: Json<DiagramDoc>",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 4,
+        "name": "back_diagram: Json<DiagramDoc>",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "01bc7284c5f2ce0fd20cb51bc2565f99f9ba7097808e1b675c6264ae66a62be9"
+}

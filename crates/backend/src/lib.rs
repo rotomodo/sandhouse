@@ -21,6 +21,7 @@ pub mod history;
 pub mod link_icons;
 pub mod mail;
 pub mod mcp;
+pub mod migrate;
 pub mod oauth;
 pub mod pdf;
 pub mod presenting;
@@ -99,6 +100,8 @@ pub async fn state(site: Site) -> anyhow::Result<AppState> {
     // which is why it runs on the direct connection.
     sqlx::migrate!("../../migrations").run(&direct).await?;
     tracing::info!("migrations applied");
+    // Those in Rust run by hand (`ant-worker migrate`), after a backup.
+    migrate::warn_pending(&db).await;
 
     let public_url = public_url();
 

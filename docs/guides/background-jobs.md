@@ -11,6 +11,10 @@ Any process with jobs on takes part: every app copy unless it's started
 with `JOBS=off`, and `ant-worker` (`crates/worker`), which runs nothing
 else. Prod runs the apps with `JOBS=off` and one or more workers; dev runs
 both the app (jobs on) and a `worker` container, so either alone works.
+`ant-worker migrate` runs no jobs: it applies the migrations, SQL and
+data ([Model changes](model-changes.md#data-sql-cant-move)), and exits.
+With `DATA_MIGRATIONS=auto` (dev's) the worker does that first, then
+runs the jobs.
 
 | Job | How often | Runs in |
 |---|---|---|

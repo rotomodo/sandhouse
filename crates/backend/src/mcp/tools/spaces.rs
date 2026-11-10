@@ -452,7 +452,7 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
                 "cards": deck.cards,
                 "trashed_at": deck.trashed_at,
                 "trashed_by": by(&deck.trashed_by),
-                "restore_with": "restore_deck",
+                "restore_with": "restore_file",
             }),
         ));
     }
@@ -469,7 +469,7 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
                 "questions": quiz.questions,
                 "trashed_at": quiz.trashed_at,
                 "trashed_by": by(&quiz.trashed_by),
-                "restore_with": "restore_quiz",
+                "restore_with": "restore_file",
             }),
         ));
     }

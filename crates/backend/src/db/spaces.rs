@@ -60,8 +60,8 @@ pub async fn list(db: &PgPool, board: Uuid, viewer: Uuid) -> sqlx::Result<Vec<Sp
                       WHEN 'todo' THEN (SELECT count(*) FROM work_items w
                                         WHERE w.space_id = s.id AND w.trashed_at IS NULL
                                           AND w.state NOT IN ('done', 'cancelled'))
-                      WHEN 'study' THEN (SELECT count(*) FROM study_decks d
-                                         WHERE d.space_id = s.id AND d.trashed_at IS NULL)
+                      WHEN 'study' THEN (SELECT count(*) FROM space_docs d
+                                         WHERE d.space_id = s.id AND d.kind = 'deck' AND d.trashed_at IS NULL)
                       WHEN 'diagram' THEN (SELECT count(*) FROM diagrams g
                                            WHERE g.space_id = s.id AND g.trashed_at IS NULL)
                       WHEN 'slides' THEN (SELECT count(*) FROM presentations p
@@ -296,7 +296,6 @@ pub enum Holder {
     /// By its number on the board.
     WorkItem(i32),
     Deck(Uuid),
-    Card(Uuid),
     /// A deck's saved quiz.
     Quiz(Uuid),
     Diagram(Uuid),
@@ -397,20 +396,16 @@ async fn space_of(db: &PgPool, board: Uuid, thing: Holder) -> sqlx::Result<Optio
         }
         Holder::Deck(id) => {
             sqlx::query_scalar!(
-                "SELECT s.id FROM study_decks d JOIN spaces s ON s.id = d.space_id
-                 WHERE d.board_id = $1 AND d.id = $2",
+                "SELECT space_id FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = 'deck'",
                 board,
                 id,
             )
             .fetch_optional(db)
             .await?
         }
-        Holder::Card(id) => {
+        Holder::Quiz(id) => {
             sqlx::query_scalar!(
-                "SELECT s.id FROM study_cards c
-                 JOIN study_decks d ON d.id = c.deck_id
-                 JOIN spaces s ON s.id = d.space_id
-                 WHERE d.board_id = $1 AND c.id = $2",
+                "SELECT space_id FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = 'quiz'",
                 board,
                 id,
             )
@@ -431,18 +426,6 @@ async fn space_of(db: &PgPool, board: Uuid, thing: Holder) -> sqlx::Result<Optio
             sqlx::query_scalar!(
                 "SELECT s.id FROM presentations p JOIN spaces s ON s.id = p.space_id
                  WHERE p.board_id = $1 AND p.id = $2",
-                board,
-                id,
-            )
-            .fetch_optional(db)
-            .await?
-        }
-        Holder::Quiz(id) => {
-            sqlx::query_scalar!(
-                "SELECT s.id FROM study_quizzes q
-                 JOIN study_decks d ON d.id = q.deck_id
-                 JOIN spaces s ON s.id = d.space_id
-                 WHERE d.board_id = $1 AND q.id = $2",
                 board,
                 id,
             )

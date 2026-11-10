@@ -1,7 +1,10 @@
 //! `db::items`: what links point at, who sees them from where, finding
 //! things to link to, and `item_links` kept by its triggers.
 
-use backend::db::{boards, diagrams, items, pages, presentations, spaces, study, work_items};
+use backend::{
+    actions::{self, Actor},
+    db::{boards, diagrams, items, pages, presentations, spaces, study, work_items},
+};
 use models::{
     diagram::{DiagramDoc, Shape, ShapeKind},
     item::{Audience, HiddenLinks, ItemKind, ItemRef, Preview},
@@ -12,7 +15,12 @@ use models::{
 };
 use sqlx::{PgPool, types::Uuid};
 
-use crate::{trash::new_space, user};
+use crate::{
+    actions::{signed_in, state as actions_state},
+    study::new_deck,
+    trash::new_space,
+    user,
+};
 
 fn page(id: Uuid) -> ItemRef {
     ItemRef::new(ItemKind::Page, id)
@@ -52,10 +60,17 @@ async fn links_show_only_what_everyone_reading_can_see(pool: PgPool) {
     let secret = page(new_page(&pool, board, rays, ray.id, "Ray's note").await);
     let guide = page(new_page(&pool, board, wiki, fred.id, "Guide").await);
     let zine = page(new_page(&pool, other, elsewhere, fred.id, "Zine plan").await);
-    let doodle = diagrams::create(&pool, board, new_space(&pool, board, SpaceKind::Diagram, fred.id, false).await, fred.id, "Map", &DiagramDoc::default())
-        .await
-        .unwrap()
-        .unwrap();
+    let doodle = diagrams::create(
+        &pool,
+        board,
+        new_space(&pool, board, SpaceKind::Diagram, fred.id, false).await,
+        fred.id,
+        "Map",
+        &DiagramDoc::default(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     let map = ItemRef::new(ItemKind::Diagram, doodle);
     let all = [plan, note, secret, guide, zine, map];
     let titles = |names: [Option<&str>; 6]| names.map(|name| name.map(str::to_owned)).to_vec();
@@ -63,12 +78,20 @@ async fn links_show_only_what_everyone_reading_can_see(pool: PgPool) {
     // A team page: the board's and anything public.
     assert_eq!(shown(&pool, plan, &all).await, titles([Some("Plan"), None, None, Some("Guide"), None, Some("Map")]));
     // Fred's private note: his own private things too, never Ray's.
-    assert_eq!(shown(&pool, note, &all).await, titles([Some("Plan"), Some("Fred's note"), None, Some("Guide"), None, Some("Map")]));
+    assert_eq!(
+        shown(&pool, note, &all).await,
+        titles([Some("Plan"), Some("Fred's note"), None, Some("Guide"), None, Some("Map")])
+    );
     // A public wiki page: only what's public.
     assert_eq!(shown(&pool, guide, &all).await, titles([None, None, None, Some("Guide"), None, None]));
 
     // Made private later, the team page stops showing from the team.
-    sqlx::query("UPDATE spaces SET private_to = $2 WHERE id = $1").bind(team).bind(fred.id).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE spaces SET private_to = $2 WHERE id = $1")
+        .bind(team)
+        .bind(fred.id)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(shown(&pool, map, &[plan]).await, [None]);
     // A wrong kind finds nothing, nor does something that isn't there.
     assert_eq!(shown(&pool, note, &[ItemRef::new(ItemKind::Deck, plan.id), page(Uuid::new_v4())]).await, [None, None]);
@@ -105,7 +128,8 @@ async fn the_picker_finds_only_what_the_source_may_link_to(pool: PgPool) {
     assert!(pages::trash(&pool, board, trashed, fred.id).await.unwrap());
     let note = page(new_page(&pool, board, freds, fred.id, "Scratch").await);
 
-    let titles = |found: Vec<models::item::LinkTarget>| found.into_iter().map(|target| target.title).collect::<Vec<_>>();
+    let titles =
+        |found: Vec<models::item::LinkTarget>| found.into_iter().map(|target| target.title).collect::<Vec<_>>();
     let from = |item| {
         let pool = pool.clone();
         async move { items::find(&pool, item).await.unwrap().unwrap() }
@@ -131,7 +155,10 @@ async fn item_links_follow_the_text_and_go_with_what_they_link(pool: PgPool) {
     let board = boards::create(&pool, fred.id, "SandHouse").await.unwrap();
     let team = new_space(&pool, board, SpaceKind::Pages, fred.id, false).await;
     let plan = new_page(&pool, board, team, fred.id, "Plan").await;
-    let (a, b) = (page(new_page(&pool, board, team, fred.id, "A").await), page(new_page(&pool, board, team, fred.id, "B").await));
+    let (a, b) = (
+        page(new_page(&pool, board, team, fred.id, "A").await),
+        page(new_page(&pool, board, team, fred.id, "B").await),
+    );
 
     let mut body = format!("See {} and ![the map]({}) and {} again.", a.markdown(), b.href(), a.markdown());
     body.push_str("\n\n[bad](item:page/not-an-id) [web](https://example.com)");
@@ -168,14 +195,32 @@ async fn embeds_come_with_what_they_show(pool: PgPool) {
     let plan = new_page(&pool, board, team, fred.id, "Plan").await;
     let intro = new_page(&pool, board, team, fred.id, "Intro").await;
     assert!(pages::save(&pool, board, intro, fred.id, "Intro", "# Hello\n\nThe **first** words.").await.unwrap());
-    let map = new_diagram(&pool, board, new_space(&pool, board, SpaceKind::Diagram, fred.id, false).await, fred.id, "Map").await;
+    let map =
+        new_diagram(&pool, board, new_space(&pool, board, SpaceKind::Diagram, fred.id, false).await, fred.id, "Map")
+            .await;
     let study_space = new_space(&pool, board, SpaceKind::Study, fred.id, false).await;
-    let deck = study::create_deck(&pool, board, study_space, fred.id, "Words", "Spanish").await.unwrap().unwrap();
-    study::add_cards(&pool, board, deck, fred.id, &[card("hola", "hello"), card("adiós", "bye")]).await.unwrap().unwrap();
+    let state = actions_state(&pool);
+    let app = Actor::app(&state, &signed_in(fred.clone()));
+    let deck = actions::study::create_deck(
+        &app,
+        board,
+        study_space,
+        "Words",
+        "Spanish",
+        &[card("hola", "hello"), card("adiós", "bye")],
+    )
+    .await
+    .unwrap();
     let deck = ItemRef::new(ItemKind::Deck, deck);
     let talk_space = new_space(&pool, board, SpaceKind::Slides, fred.id, false).await;
-    let doc = SlideDoc { slides: vec![Slide::new(SlideLayout::Title), Slide::new(SlideLayout::Content)], ..SlideDoc::default() };
-    let talk = ItemRef::new(ItemKind::Slides, presentations::create(&pool, board, talk_space, fred.id, "Talk", &doc).await.unwrap().unwrap());
+    let doc = SlideDoc {
+        slides: vec![Slide::new(SlideLayout::Title), Slide::new(SlideLayout::Content)],
+        ..SlideDoc::default()
+    };
+    let talk = ItemRef::new(
+        ItemKind::Slides,
+        presentations::create(&pool, board, talk_space, fred.id, "Talk", &doc).await.unwrap().unwrap(),
+    );
     let secret = page(new_page(&pool, board, freds, fred.id, "Secret").await);
 
     let source = items::find(&pool, page(plan)).await.unwrap().unwrap();
@@ -202,7 +247,8 @@ async fn new_work_item(pool: &PgPool, board: Uuid, space: Uuid, by: Uuid, input:
 async fn work_items_embed_with_their_state_and_whos_on_them(pool: PgPool) {
     let fred = user(&pool, "fred").await;
     let board = boards::create(&pool, fred.id, "SandHouse").await.unwrap();
-    let plan = new_page(&pool, board, new_space(&pool, board, SpaceKind::Pages, fred.id, false).await, fred.id, "Plan").await;
+    let plan =
+        new_page(&pool, board, new_space(&pool, board, SpaceKind::Pages, fred.id, false).await, fred.id, "Plan").await;
     let todo = new_space(&pool, board, SpaceKind::Todo, fred.id, false).await;
     let taken = WorkItemInput {
         priority: Priority::High,
@@ -210,7 +256,8 @@ async fn work_items_embed_with_their_state_and_whos_on_them(pool: PgPool) {
         ..WorkItemInput::new("Title screen".into(), WorkItemState::InProgress)
     };
     let taken = new_work_item(&pool, board, todo, fred.id, &taken).await;
-    let open = new_work_item(&pool, board, todo, fred.id, &WorkItemInput::new("Level 1".into(), WorkItemState::Todo)).await;
+    let open =
+        new_work_item(&pool, board, todo, fred.id, &WorkItemInput::new("Level 1".into(), WorkItemState::Todo)).await;
 
     let source = items::find(&pool, page(plan)).await.unwrap().unwrap();
     let all = [taken, open];
@@ -219,7 +266,11 @@ async fn work_items_embed_with_their_state_and_whos_on_them(pool: PgPool) {
     assert_eq!(
         previews,
         [
-            Some(Preview::WorkItem { state: WorkItemState::InProgress, priority: Priority::High, assignee: Some("fred".into()) }),
+            Some(Preview::WorkItem {
+                state: WorkItemState::InProgress,
+                priority: Priority::High,
+                assignee: Some("fred".into())
+            }),
             Some(Preview::WorkItem { state: WorkItemState::Todo, priority: Priority::None, assignee: None }),
         ]
     );
@@ -238,7 +289,14 @@ async fn public_things_on_your_other_boards_can_be_found(pool: PgPool) {
     let public_maps = new_space(&pool, other, SpaceKind::Diagram, fred.id, false).await;
     assert!(spaces::set_public(&pool, other, public_maps, true).await.unwrap());
     new_diagram(&pool, other, public_maps, fred.id, "Map of the zine").await;
-    new_diagram(&pool, other, new_space(&pool, other, SpaceKind::Diagram, fred.id, false).await, fred.id, "Map, members only").await;
+    new_diagram(
+        &pool,
+        other,
+        new_space(&pool, other, SpaceKind::Diagram, fred.id, false).await,
+        fred.id,
+        "Map, members only",
+    )
+    .await;
     let ray_maps = new_space(&pool, rays, SpaceKind::Diagram, ray.id, false).await;
     assert!(spaces::set_public(&pool, rays, ray_maps, true).await.unwrap());
     new_diagram(&pool, rays, ray_maps, ray.id, "Map Ray made").await;
@@ -271,7 +329,10 @@ async fn changing_who_sees_a_space_says_what_it_hides(pool: PgPool) {
 
     // Unpublished: the public pages lose it, here and elsewhere; the team's
     // page doesn't.
-    assert_eq!(items::hidden_by(&pool, board, maps, &Audience::Board(board)).await.unwrap(), HiddenLinks { here: 1, elsewhere: 1 });
+    assert_eq!(
+        items::hidden_by(&pool, board, maps, &Audience::Board(board)).await.unwrap(),
+        HiddenLinks { here: 1, elsewhere: 1 }
+    );
     // Made private: the team's page too.
     let private = Audience::Private { board, owner: fred.id };
     assert_eq!(items::hidden_by(&pool, board, maps, &private).await.unwrap(), HiddenLinks { here: 2, elsewhere: 1 });
@@ -287,10 +348,10 @@ async fn diagrams_slides_and_study_spaces_can_be_public(pool: PgPool) {
     let maps = new_space(&pool, board, SpaceKind::Diagram, fred.id, false).await;
     let map = new_diagram(&pool, board, maps, fred.id, "Map").await;
     let talks = new_space(&pool, board, SpaceKind::Slides, fred.id, false).await;
-    let talk = presentations::create(&pool, board, talks, fred.id, "Talk", &SlideDoc::starter()).await.unwrap().unwrap();
+    let talk =
+        presentations::create(&pool, board, talks, fred.id, "Talk", &SlideDoc::starter()).await.unwrap().unwrap();
     let words = new_space(&pool, board, SpaceKind::Study, fred.id, false).await;
-    let deck = study::create_deck(&pool, board, words, fred.id, "Words", "").await.unwrap().unwrap();
-    study::add_cards(&pool, board, deck, fred.id, &[card("hola", "hello")]).await.unwrap().unwrap();
+    let deck = new_deck(&pool, board, words, fred.id, "Words", &[card("hola", "hello")]).await;
     let note = new_page(&pool, board, words, fred.id, "Grammar").await;
 
     // Members only: nothing for anyone.
@@ -329,19 +390,29 @@ async fn cards_and_slides_link_as_their_deck_and_presentation(pool: PgPool) {
     let fred = user(&pool, "fred").await;
     let board = boards::create(&pool, fred.id, "SandHouse").await.unwrap();
     let team = new_space(&pool, board, SpaceKind::Pages, fred.id, false).await;
-    let (a, b) = (page(new_page(&pool, board, team, fred.id, "A").await), page(new_page(&pool, board, team, fred.id, "B").await));
+    let (a, b) = (
+        page(new_page(&pool, board, team, fred.id, "A").await),
+        page(new_page(&pool, board, team, fred.id, "B").await),
+    );
     let words = new_space(&pool, board, SpaceKind::Study, fred.id, false).await;
-    let deck = study::create_deck(&pool, board, words, fred.id, "Words", "").await.unwrap().unwrap();
-    let cards = study::add_cards(&pool, board, deck, fred.id, &[card(&a.markdown(), "back"), card("front", &b.embed_markdown())])
-        .await
-        .unwrap()
-        .unwrap();
+    let state = actions_state(&pool);
+    let app = Actor::app(&state, &signed_in(fred.clone()));
+    let deck = new_deck(
+        &pool,
+        board,
+        words,
+        fred.id,
+        "Words",
+        &[card(&a.markdown(), "back"), card("front", &b.embed_markdown())],
+    )
+    .await;
+    let cards = study::deck(&pool, board, deck, fred.id).await.unwrap().unwrap().cards;
     let mut links = items::links_from(&pool, deck).await.unwrap();
     links.sort_by_key(|(item, _)| item.id == b.id);
     assert_eq!(links, [(a, false), (b, true)]);
     // A card changed or gone: the deck's links follow.
-    assert!(study::update_card_text(&pool, board, cards[0].id, "plain", "back").await.unwrap());
-    assert!(study::delete_card(&pool, board, cards[1].id).await.unwrap());
+    actions::study::update_card(&app, board, deck, &cards[0].id, CardInput::text("plain", "back")).await.unwrap();
+    actions::study::delete_card(&app, board, deck, &cards[1].id).await.unwrap();
     assert!(items::links_from(&pool, deck).await.unwrap().is_empty());
 
     let talks = new_space(&pool, board, SpaceKind::Slides, fred.id, false).await;
@@ -358,14 +429,13 @@ async fn pictures_in_public_things_show_to_anyone(pool: PgPool) {
     let ray = user(&pool, "ray").await;
     let board = boards::create(&pool, fred.id, "SandHouse").await.unwrap();
     let words = new_space(&pool, board, SpaceKind::Study, fred.id, false).await;
-    let deck = study::create_deck(&pool, board, words, fred.id, "Words", "").await.unwrap().unwrap();
     let (shown, unused) = (Uuid::new_v4(), Uuid::new_v4());
     for id in [shown, unused] {
         let key = backend::files::keys::picture(board, id);
         study::save_card_image(&pool, id, board, fred.id, "image/png", &key).await.unwrap();
     }
     let markdown = format!("![a cat]({})", models::study::card_image_url(shown));
-    study::add_cards(&pool, board, deck, fred.id, &[card(&markdown, "cat")]).await.unwrap().unwrap();
+    new_deck(&pool, board, words, fred.id, "Words", &[card(&markdown, "cat")]).await;
 
     // Members only: for members.
     assert!(study::card_image(&pool, shown, Some(fred.id)).await.unwrap().is_some());

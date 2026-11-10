@@ -112,6 +112,14 @@ def join(bid, uid, role="collaborator", custom=None):
     sql(f"INSERT INTO board_members (board_id, user_id, role, custom_role_id, joined_at) VALUES ('{bid}', '{uid}', '{role}', {custom_sql}, now());")
 
 
+def content(reply):
+    """A file's text from read_file or create_file, as JSON (decks and quizzes are)."""
+    try:
+        return json.loads(reply.get("content") or "{}")
+    except (AttributeError, ValueError):
+        return {}
+
+
 if CLEANUP_ONLY:
     cleanup()
     print("cleaned up")
@@ -151,8 +159,11 @@ try:
     all_tools = O.tool_names()
     read_tools = O_read.tool_names()
     check("write token sees write tools", {"create_page", "update_diagram", "set_app"} <= all_tools)
-    check("read-only token sees no write tools", not ({"create_page", "update_page", "create_diagram", "trash_page"} & read_tools), read_tools)
-    check("read-only token still sees reading tools", {"get_diagram", "read_page", "list_boards"} <= read_tools)
+    check("read-only token sees no write tools", not ({"create_page", "update_page", "create_diagram", "trash_page", "write_file"} & read_tools), read_tools)
+    check("read-only token still sees reading tools", {"get_diagram", "read_page", "list_boards", "list_files", "read_file"} <= read_tools)
+    file_tools = {"list_files", "read_file", "write_file", "edit_file", "create_file", "trash_file", "restore_file"}
+    check("decks and quizzes are files: the file tools, not the deck tools", file_tools <= all_tools
+          and not ({"list_decks", "get_deck", "create_deck", "add_cards", "update_card", "create_quiz", "trash_deck"} & all_tools), all_tools)
 
     # --- MCP off on the board ----------------------------------------------
     ok, data = O.call("list_boards")
@@ -212,15 +223,39 @@ try:
     check("done item shown when asked", any(i["number"] == item.get("number") for i in closed.get("work_items", [])))
     O.ok("get a work item", "get_work_item", board_id=b1, number=item.get("number"))
 
-    # Study
-    deck = O.ok("create a deck with cards", "create_deck", board_id=b1, space_id=spaces["study"], title="Water cycle",
-                cards=[{"front": "Evaporation?", "back": "Water to vapour"}, {"front": "Condensation?", "back": "Vapour to droplets"}])
-    check("deck has two cards", len(deck.get("cards", [])) == 2, deck)
-    added = O.ok("add cards", "add_cards", board_id=b1, deck_id=deck.get("id"), cards=[{"front": "Precipitation?", "back": "Rain, snow, hail"}])
-    card_id = (added.get("added") or [{}])[0].get("id")
-    O.ok("change a card", "update_card", board_id=b1, card_id=card_id, front="Precipitation is?", back="Water falling")
-    O.refused("empty card refused", "update_card", "", board_id=b1, card_id=card_id, front="", back="")
-    O.ok("list decks", "list_decks", board_id=b1)
+    # Study: decks (.sdc) and quizzes (.squiz) are files of JSON, made and changed with the file tools.
+    cards = [{"front": "Evaporation?", "back": "Water to vapour"}, {"front": "Condensation?", "back": "Vapour to droplets"}]
+    deck = O.ok("create a deck with cards", "create_file", board_id=b1, space_id=spaces["study"], kind="sdc",
+                content=json.dumps({"title": "Water cycle", "cards": cards}))
+    deck_id = deck.get("id")
+    deck_v1 = content(deck)
+    check("deck has two cards, each given an id", len(deck_v1.get("cards", [])) == 2
+          and all(len(c.get("id", "")) == 8 for c in deck_v1["cards"]), deck)
+    O.refused("unknown kind of file refused", "create_file", "no kind of file", board_id=b1, space_id=spaces["study"], kind="xlsx", content="{}")
+    O.refused("a deck outside a study space refused", "create_file", "this needs", board_id=b1, space_id=spaces["pages"], kind="sdc",
+              content=json.dumps({"title": "x"}))
+    O.refused("a file that isn't JSON refused", "create_file", "isn't JSON", board_id=b1, space_id=spaces["study"], kind="sdc", content="cards: lots")
+    grown = dict(deck_v1, cards=deck_v1.get("cards", []) + [{"front": "Precipitation?", "back": "Rain, snow, hail"}])
+    O.ok("add a card by writing the file", "write_file", board_id=b1, file_id=deck_id, version=deck.get("version"), content=json.dumps(grown))
+    cards = content(O.ok("read the deck", "read_file", board_id=b1, file_id=deck_id)).get("cards", [])
+    check("deck has three cards, the first two keeping their ids", len(cards) == 3
+          and [c.get("id") for c in cards[:2]] == [c.get("id") for c in deck_v1.get("cards", [])], cards)
+    card_id = cards[-1].get("id") if cards else None
+    O.ok("change a card", "edit_file", board_id=b1, file_id=deck_id, old_string='"front": "Precipitation?"', new_string='"front": "Precipitation is?"')
+    O.refused("edit of text that isn't there refused", "edit_file", "isn't in the file", board_id=b1, file_id=deck_id,
+              old_string="Photosynthesis", new_string="x")
+    O.refused("empty card refused", "edit_file", "", board_id=b1, file_id=deck_id, old_string='"back": "Rain, snow, hail"', new_string='"back": ""')
+    quiz_text = json.dumps({"title": "Water cycle check", "questions": [
+        {"prompt": "Rain, snow and hail are?", "choices": ["Precipitation", "Evaporation", "Condensation"], "answer": 0},
+        {"prompt": "Water turning to vapour is called?", "choices": ["Evaporation"]},
+    ]})
+    O.refused("a quiz needs its deck", "create_file", "goes in a deck", board_id=b1, space_id=spaces["study"], kind="squiz", content=quiz_text)
+    quiz = O.ok("write a quiz on the deck", "create_file", board_id=b1, space_id=spaces["study"], kind="squiz", parent_id=deck_id, content=quiz_text)
+    quiz_id = quiz.get("id")
+    check("quiz saved with its questions", len(content(quiz).get("questions", [])) == 2, quiz)
+    files = O.ok("list files", "list_files", board_id=b1, space_id=spaces["study"]).get("files", [])
+    paths = {f.get("id"): f.get("path", "") for f in files}
+    check("files listed by path", paths.get(deck_id, "").endswith("/Water cycle.sdc") and paths.get(quiz_id, "").endswith("/Water cycle check.squiz"), files)
 
     # Diagrams
     shapes = [
@@ -298,19 +333,33 @@ try:
     O.ok("rename a presentation", "rename_presentation", board_id=b1, presentation_id=deck.get("id"), title="Launch day")
     pcopy = O.ok("duplicate a presentation", "duplicate_presentation", board_id=b1, presentation_id=deck.get("id"))
     O.ok("trash the presentation copy", "trash_presentation", board_id=b1, presentation_id=pcopy.get("id"))
-    decks = O.ok("list decks again", "list_decks", board_id=b1).get("decks", [])
-    study_deck = next((d["id"] for d in decks if d.get("title") == "Water cycle"), None)
-    O.ok("describe a deck", "update_deck", board_id=b1, deck_id=study_deck, description="Year 7 science")
-    C.refused("collaborator can't trash a deck", "trash_deck", "", board_id=b1, deck_id=study_deck)
-    O.ok("trash a deck", "trash_deck", board_id=b1, deck_id=study_deck)
+    # Written from the version first read: the cards added and changed since stay.
+    O.ok("describe a deck, from an older version", "write_file", board_id=b1, file_id=deck_id, version=deck.get("version"),
+         content=json.dumps(dict(deck_v1, description="Year 7 science")))
+    merged = content(O.ok("read the deck again", "read_file", board_id=b1, file_id=deck_id))
+    check("a write from an older version keeps what changed since", merged.get("description") == "Year 7 science"
+          and len(merged.get("cards", [])) == 3 and any(c.get("front") == "Precipitation is?" for c in merged.get("cards", [])), merged)
+    C.refused("collaborator can't trash a deck", "trash_file", "", board_id=b1, file_id=deck_id)
+    O.ok("trash a deck", "trash_file", board_id=b1, file_id=deck_id)
+    check("a trashed deck still reads, as in the trash", O.ok("read a trashed deck", "read_file", board_id=b1, file_id=deck_id).get("in_trash") is True)
+    O.refused("can't change a trashed deck", "edit_file", "trash", board_id=b1, file_id=deck_id, old_string='"Water cycle"', new_string='"Rain cycle"')
+    files = O.ok("list files with the deck in the trash", "list_files", board_id=b1, space_id=spaces["study"]).get("files", [])
+    check("the deck and its quiz are out of the list", not ({deck_id, quiz_id} & {f.get("id") for f in files}), files)
     O.ok("trash a page", "trash_page", board_id=b1, page_id=copy.get("id"))
     C.refused("collaborator can't restore from the trash", "restore_page", "", board_id=b1, page_id=copy.get("id"))
     trash = O.ok("list the trash", "list_trash", board_id=b1).get("trash", [])
     kinds = {t.get("kind") for t in trash}
     check("trash lists every kind trashed", {"page", "deck", "diagram", "presentation"} <= kinds, kinds)
     check("each says how to restore it", all(t.get("restore_with", "").startswith("restore_") for t in trash), trash)
+    check("a deck comes back with restore_file", all(t.get("restore_with") == "restore_file" for t in trash if t.get("kind") in ("deck", "quiz")), trash)
     O.ok("restore the page", "restore_page", board_id=b1, page_id=copy.get("id"))
-    O.ok("restore the deck", "restore_deck", board_id=b1, deck_id=study_deck)
+    O.ok("restore the deck", "restore_file", board_id=b1, file_id=deck_id)
+    files = O.ok("list files with the deck back", "list_files", board_id=b1, space_id=spaces["study"]).get("files", [])
+    check("the deck brings its quiz back", {deck_id, quiz_id} <= {f.get("id") for f in files}, files)
+    O.ok("trash a quiz", "trash_file", board_id=b1, file_id=quiz_id)
+    trash = O.ok("list the trash again", "list_trash", board_id=b1).get("trash", [])
+    check("the trash lists the quiz", any(t.get("kind") == "quiz" and t.get("id") == quiz_id for t in trash), trash)
+    O.ok("restore the quiz", "restore_file", board_id=b1, file_id=quiz_id)
     O.ok("restore the diagram", "restore_diagram", board_id=b1, diagram_id=dcopy.get("id"))
     O.ok("restore the presentation", "restore_presentation", board_id=b1, presentation_id=pcopy.get("id"))
 
@@ -369,8 +418,15 @@ try:
     C.ok("collaborator edits a page", "update_page", board_id=b1, page_id=page.get("id"), body="Rewritten.", mode="append")
     C.ok("collaborator adds a space", "create_space", board_id=b1, kind="pages", title="Collab notes")
     C.refused("collaborator can't trash a page", "trash_page", "", board_id=b1, page_id=child.get("id"))
-    C.refused("collaborator can't delete a card", "delete_card", "", board_id=b1, card_id=card_id)
-    O.ok("owner can delete that card", "delete_card", board_id=b1, card_id=card_id)
+    C.ok("collaborator changes a card", "edit_file", board_id=b1, file_id=deck_id, old_string='"back": "Rain, snow, hail"',
+         new_string='"back": "Rain, snow or hail"')
+    # A card goes by writing its deck without it.
+    now = O.ok("read the deck to drop a card", "read_file", board_id=b1, file_id=deck_id)
+    kept = content(now)
+    kept["cards"] = [c for c in kept.get("cards", []) if c.get("id") != card_id]
+    O.ok("owner drops that card", "write_file", board_id=b1, file_id=deck_id, version=now.get("version"), content=json.dumps(kept))
+    left = content(O.ok("read the deck without it", "read_file", board_id=b1, file_id=deck_id)).get("cards", [])
+    check("the card is gone and the others stay", len(left) == 2 and all(c.get("id") != card_id for c in left), left)
     O.ok("owner can trash that page", "trash_page", board_id=b1, page_id=child.get("id"))
 
     # The board takes mcp.write away from collaborators.
@@ -425,10 +481,17 @@ try:
     wl = C.ok("collaborator lists work items", "list_work_items", board_id=b1, include_closed=True)
     check("work item list leaves it out", all(i["number"] != pitem.get("number") for i in wl.get("work_items", [])))
     ps = O.ok("owner adds a private study space", "create_space", board_id=b1, kind="study", title="Mine", private=True)
-    pdeck = O.ok("owner makes a deck there", "create_deck", board_id=b1, space_id=ps.get("id"), title="Secret deck", cards=[{"front": "a", "back": "b"}])
-    C.refused("collaborator can't open that deck", "get_deck", "", board_id=b1, deck_id=pdeck.get("id"))
-    C.refused("collaborator can't add cards to it", "add_cards", "", board_id=b1, deck_id=pdeck.get("id"), cards=[{"front": "c", "back": "d"}])
-    C.refused("collaborator can't change its cards", "update_card", "", board_id=b1, card_id=pdeck.get("cards", [{}])[0].get("id"), front="x", back="y")
+    pdeck = O.ok("owner makes a deck there", "create_file", board_id=b1, space_id=ps.get("id"), kind="sdc",
+                 content=json.dumps({"title": "Secret deck", "cards": [{"front": "a", "back": "b"}]}))
+    C.refused("collaborator can't open that deck", "read_file", "", board_id=b1, file_id=pdeck.get("id"))
+    C.refused("collaborator can't write it", "write_file", "", board_id=b1, file_id=pdeck.get("id"), version=pdeck.get("version") or "",
+              content=json.dumps({"title": "Mine now"}))
+    C.refused("collaborator can't edit its cards", "edit_file", "", board_id=b1, file_id=pdeck.get("id"), old_string='"front": "a"', new_string='"front": "x"')
+    C.refused("collaborator can't add a quiz to it", "create_file", "", board_id=b1, space_id=ps.get("id"), kind="squiz",
+              parent_id=pdeck.get("id"), content=quiz_text)
+    C.refused("collaborator can't trash it", "trash_file", "", board_id=b1, file_id=pdeck.get("id"))
+    fl = C.ok("collaborator lists files", "list_files", board_id=b1)
+    check("file list leaves it out", all(f.get("id") != pdeck.get("id") for f in fl.get("files", [])), fl)
     pa = O.ok("owner adds a private app space", "create_space", board_id=b1, kind="app", title="Mine", private=True)
     C.refused("collaborator can't read that app", "get_app", "", board_id=b1, space_id=pa.get("id"))
     C.refused("collaborator can't write that app", "set_app", "", board_id=b1, space_id=pa.get("id"), source="<p>x</p>")

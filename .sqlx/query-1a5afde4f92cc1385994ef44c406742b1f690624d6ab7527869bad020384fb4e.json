@@ -1,0 +1,78 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.space_id, d.title, d.size, d.trashed_at AS \"trashed_at!\",\n                  p.id AS \"parent_id?\", p.title AS \"parent_title?\",\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM space_docs d\n           JOIN spaces s ON s.id = d.space_id\n           LEFT JOIN space_docs p ON p.id = d.parent_id\n           LEFT JOIN users u ON u.id = d.trashed_by\n           WHERE d.board_id = $1 AND d.kind = $2 AND d.trashed_at IS NOT NULL AND s.trashed_at IS NULL\n             AND p.trashed_at IS NULL AND space_visible(s.id, s.private_to, s.members_only, $3)\n           ORDER BY d.trashed_at DESC, d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "space_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "size",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "trashed_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "parent_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "parent_title?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "u_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "u_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "u_avatar_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "1a5afde4f92cc1385994ef44c406742b1f690624d6ab7527869bad020384fb4e"
+}

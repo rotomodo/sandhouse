@@ -89,8 +89,8 @@ escaped, so nothing else can write the mark.
 Embeds go one deep: what's inside one (a slide's text) renders its links
 as words (`InEmbed`), so an embed can't loop back on itself. They're
 fetched when the page opens and don't follow later changes to what they
-show yet (diagrams have a gateway topic, `Topic::Diagram`, but embeds
-don't listen on it; slides and decks have none). PDFs print an embed as a link.
+show yet (diagrams and decks have gateway topics, `Topic::Diagram` and
+`Topic::SpaceDoc`, but embeds don't listen on them; slides have none). PDFs print an embed as a link.
 
 ## Where things are
 
@@ -114,8 +114,9 @@ don't listen on it; slides and decks have none). PDFs print an embed as a link.
   and slides pages. Elsewhere (a page's history) links show as their
   words, and `/link` and `/embed` aren't offered.
 - **`item_links`** is rebuilt by triggers on every write to a page's
-  body, a work item's description, a card (as its deck's: all its cards
-  together) or a presentation's slides, however it's made, and emptied
+  body, a work item's description, a deck (its document's text,
+  `space_docs.plain_text`: title, description and every card's sides, by
+  `space_docs_relink`) or a presentation's slides, however it's made, and emptied
   when either end is deleted for good. It's what backlinks and the
   warnings above read. Its pattern takes a label without brackets; a
   link typed inside a code block counts too, which only makes a backlink
@@ -135,7 +136,9 @@ don't listen on it; slides and decks have none). PDFs print an embed as a link.
 1. Add it to the `items` view (a migration that replaces the view, with
    one more `UNION ALL` branch) and to the pattern in `relink_item`, and a
    `forget_item_links` trigger on its table. If its text can hold links,
-   add a relink trigger like `board_pages_relink`.
+   add a relink trigger like `board_pages_relink`. A kind of space
+   document has the table's triggers already: add its kind to
+   `relink_space_doc` and a `space_docs WHERE kind = …` branch to the view.
 2. Add the variant to `ItemKind`, with its slug.
 3. The compiler then points at the rest: `api::items::source_on` (the
    `Holder` that checks a reader may see it), `ui::item_route` (where it

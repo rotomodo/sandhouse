@@ -17,11 +17,16 @@
 //! it, everything but those). The match emails need the app's email
 //! settings (`SMTP_*`) and `PUBLIC_URL` too; without them, they're skipped. It doesn't apply migrations: the app does,
 //! and until it has, the jobs log errors and retry.
+//!
+//! `ant-worker migrate` instead applies the migrations, then the data moves
+//! done in Rust (`backend::migrate`) that haven't run, and exits. Back up
+//! first. `DATA_MIGRATIONS=auto` (dev) runs them before the jobs too.
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "ant=debug,info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "ant=debug,info,loro_internal=warn".into()),
         )
         .init();
 
@@ -30,6 +35,12 @@ fn main() -> anyhow::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(async {
         let pools = backend::connect()?;
+        if std::env::args().nth(1).as_deref() == Some("migrate") {
+            return backend::migrate::run(&pools).await;
+        }
+        if std::env::var("DATA_MIGRATIONS").is_ok_and(|value| value == "auto") {
+            backend::migrate::run(&pools).await?;
+        }
         let embedder = backend::embed::Embedder::from_env().await;
         backend::jobs::run(pools, embedder).await;
         Ok(())

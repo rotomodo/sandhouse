@@ -5,10 +5,12 @@
 
 use std::collections::HashMap;
 
+use serde_json::{Map, Value};
 use sqlx::{PgConnection, Row as _};
 use uuid::Uuid;
 
 use super::format::{Row, Rows};
+use crate::db;
 
 /// A table whose rows belong to a board's spaces, and how to find a
 /// board's (`t` is the table, `$1` the board).
@@ -19,7 +21,7 @@ pub struct Table {
 
 /// Every table in a snapshot, each after those it points at. A new kind
 /// of space (or a new table under one) goes here, with a trigger calling
-/// `note_board_content_changed` (see `migrations/*_study_quizzes.sql`). Members, roles,
+/// `note_board_content_changed` (see `migrations/*_study_documents.sql`). Members, roles,
 /// settings, channels, meetings and everything worked out from the
 /// content (search vectors, links, activity) aren't snapshots' to keep.
 pub const TABLES: &[Table] = &[
@@ -35,15 +37,23 @@ pub const TABLES: &[Table] = &[
     Table { name: "work_item_label_links", scope: "t.board_id = $1" },
     Table { name: "work_item_checklists", scope: "t.board_id = $1" },
     Table { name: "work_item_subitems", scope: "t.work_item_id IN (SELECT id FROM work_items WHERE board_id = $1)" },
-    Table { name: "study_decks", scope: "t.board_id = $1" },
-    Table { name: "study_cards", scope: "t.deck_id IN (SELECT id FROM study_decks WHERE board_id = $1)" },
-    Table { name: "study_quizzes", scope: "t.board_id = $1" },
+    Table { name: DOCS, scope: "t.board_id = $1" },
     Table { name: "diagrams", scope: "t.board_id = $1" },
     Table { name: "presentations", scope: "t.board_id = $1" },
     Table { name: "latex_docs", scope: "t.board_id = $1" },
     Table { name: "latex_files", scope: "t.doc_id IN (SELECT id FROM latex_docs WHERE board_id = $1)" },
     Table { name: "latex_refs", scope: "t.board_id = $1" },
 ];
+
+/// Space documents (`db::space_docs`), which a snapshot keeps as what they
+/// read as (`value`) beside their row's own columns, not as Loro's bytes:
+/// a restore writes that back as a new edit (`restore`), which apps
+/// holding a later version take in rather than undo.
+pub const DOCS: &str = "space_docs";
+
+/// What `export` leaves out of a document's row: Loro's bytes, and what's
+/// taken from the content.
+const DOC_DERIVED: &[&str] = &["snapshot", "folded", "head", "title", "plain_text", "item_ids", "size"];
 
 pub fn table(name: &str) -> Option<&'static Table> {
     TABLES.iter().find(|table| table.name == name)
@@ -155,6 +165,10 @@ pub async fn export(conn: &mut PgConnection, shapes: &HashMap<String, Shape>, bo
     let mut rows = Rows::new();
     for table in TABLES {
         let Some(shape) = shapes.get(table.name) else { continue };
+        if table.name == DOCS {
+            rows.insert(DOCS.to_owned(), export_docs(conn, shape, board).await?);
+            continue;
+        }
         let sql = format!(
             "SELECT {key} AS key, to_jsonb(t)::text AS json FROM {name} t WHERE {scope} ORDER BY 1",
             key = key_expr(shape, "t"),
@@ -166,6 +180,30 @@ pub async fn export(conn: &mut PgConnection, shapes: &HashMap<String, Shape>, bo
             table.name.to_owned(),
             found.into_iter().map(|row| Row { key: row.get("key"), json: row.get("json") }).collect(),
         );
+    }
+    Ok(rows)
+}
+
+/// The board's documents (`DOCS`), each its row but what's derived, with
+/// what it reads as (`value`).
+async fn export_docs(conn: &mut PgConnection, shape: &Shape, board: Uuid) -> sqlx::Result<Vec<Row>> {
+    let derived = DOC_DERIVED.iter().map(|column| format!(" - '{column}'")).collect::<String>();
+    let sql = format!(
+        "SELECT {key} AS key, (to_jsonb(t){derived})::text AS json, t.id, t.snapshot, t.folded
+         FROM space_docs t WHERE t.board_id = $1 ORDER BY 1",
+        key = key_expr(shape, "t"),
+    );
+    let found = sqlx::query(&sql).bind(board).fetch_all(&mut *conn).await?;
+    let mut rows = Vec::with_capacity(found.len());
+    for row in found {
+        let snapshot: Vec<u8> = row.get("snapshot");
+        let doc = db::space_docs::load(conn, row.get("id"), &snapshot, row.get("folded")).await?;
+        let json: String = row.get("json");
+        let mut columns: Map<String, Value> =
+            serde_json::from_str(&json).map_err(|err| sqlx::Error::Decode(err.into()))?;
+        columns.insert("value".into(), models::space_doc::read(&doc));
+        let json = serde_json::to_string(&columns).map_err(|err| sqlx::Error::Decode(err.into()))?;
+        rows.push(Row { key: row.get("key"), json });
     }
     Ok(rows)
 }

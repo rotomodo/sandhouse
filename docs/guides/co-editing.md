@@ -15,9 +15,10 @@ Nobody's change replaces changes it never saw.
 | Work items' other fields | each field saved on its own (`WorkItemChange`), so changing one never touches the rest | `db::work_items::change`, `api::work_items::change_work_item` |
 | Diagrams | saves over a version, merged by shape and arrow id (`DiagramDoc::merge`) | `board/diagram/editor/save.rs` |
 | Presentations | saves over a version, merged by slide id (`SlideDoc::merge`) | `board/slides/editor.rs` |
+| Decks and their saved quizzes | a space document each (Loro): the app's changes and assistants' whole files become edits, merged by field and by card id; a quiz's questions change as a whole, so the last save of them wins | `models::space_doc`, `db::space_docs`, `actions::space_docs` |
 
-Flash cards don't check anything yet: the last save wins there. Diagrams
-and slides are next to move onto the shared documents.
+Diagrams and slides are next to move onto space documents
+([the plan](../plans/document-store.md)).
 
 ## Shared documents
 

@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::{ActionError, ActionResult, Actor, Found, Need, invalid};
 use crate::db::{
     self,
-    space_docs::{Read, Saved},
+    space_docs::{Place, Read, Saved},
     spaces::Holder,
 };
 use models::{
@@ -29,7 +29,14 @@ fn saved(actor: &Actor<'_>, saved: Saved) -> ActionResult<(i64, String)> {
         Saved::Kept { head, version } => Ok((head, version)),
         Saved::Gone => Err(gone(actor)),
         Saved::Refused(why) => Err(invalid(why)),
+        Saved::Removes => Err(ActionError::Forbidden(Permission::Delete.refusal().into())),
     }
+}
+
+/// Whether the actor may take things out of `doc` (cards out of a deck):
+/// what deleting them in the app needs.
+async fn may_remove(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> bool {
+    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Delete)).await.is_ok()
 }
 
 /// Document `doc` as JSON, with the version to write it back from.
@@ -49,7 +56,8 @@ pub async fn state(actor: &Actor<'_>, board: Uuid, doc: Uuid, since: Option<i64>
 /// Takes an app's raw edit in; returns the edit the document is at.
 pub async fn push(actor: &Actor<'_>, board: Uuid, doc: Uuid, edit: &[u8]) -> ActionResult<i64> {
     actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Edit)).await?;
-    let saved = db::space_docs::push(&actor.state.db, board, doc, edit, actor.user).await?;
+    let may_remove = may_remove(actor, board, doc).await;
+    let saved = db::space_docs::push_as(&actor.state.db, board, doc, edit, actor.user, may_remove).await?;
     Ok(self::saved(actor, saved)?.0)
 }
 
@@ -63,16 +71,19 @@ pub async fn write(
     value: Value,
 ) -> ActionResult<String> {
     actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Edit)).await?;
-    let saved = db::space_docs::write(&actor.state.db, board, doc, base, value, actor.user).await?;
+    let may_remove = may_remove(actor, board, doc).await;
+    let saved = db::space_docs::write_as(&actor.state.db, board, doc, base, value, actor.user, may_remove).await?;
     Ok(self::saved(actor, saved)?.1)
 }
 
 /// Makes a new document of `kind` in `space`, holding `value`, and returns
-/// its id.
+/// its id. One that belongs to another (a quiz, to its deck: `Kind::parent`)
+/// is made in `parent`, which must be in `space`.
 pub async fn create(
     actor: &Actor<'_>,
     board: Uuid,
     space: Uuid,
+    parent: Option<Uuid>,
     kind: &dyn Kind,
     mut value: Value,
 ) -> ActionResult<Uuid> {
@@ -87,12 +98,46 @@ pub async fn create(
     if !kind.spaces().contains(&found.kind) {
         return Err(invalid(format!("a {} can't go in this kind of space", kind.name())));
     }
+    match (kind.parent(), parent) {
+        (None, None) => {}
+        (Some(needed), Some(parent)) => {
+            let read = db::space_docs::read(db, board, parent).await?;
+            let fits = read.is_some_and(|read| read.live && read.kind.name() == needed && read.space == space);
+            if !fits {
+                return Err(ActionError::NotFound(
+                    format!("no such {needed} in that space, or it's in the trash").into(),
+                ));
+            }
+        }
+        (Some(needed), None) => return Err(invalid(format!("a {} goes in a {needed}: say which", kind.name()))),
+        (None, Some(_)) => return Err(invalid(format!("a {} doesn't go in anything", kind.name()))),
+    }
     space_doc::fill_ids(kind.shape(), &mut value);
     let value = kind.parse(value).map_err(|err| invalid(err.0))?;
     space_doc::check_value(kind.shape(), &value).map_err(|err| invalid(err.0))?;
     let id = Uuid::new_v4();
     let mut tx = db.begin().await?;
-    db::space_docs::create(&mut tx, board, space, id, kind, &value, actor.user).await?;
+    db::space_docs::create(&mut tx, Place { board, space, parent }, id, kind, &value, actor.user).await?;
     tx.commit().await?;
     Ok(id)
+}
+
+/// Moves document `doc`, and what belongs to it, to the trash.
+pub async fn trash(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Delete)).await?;
+    let db = &actor.state.db;
+    let read = db::space_docs::read(db, board, doc).await?.found(actor.say("no such document", "no such file"))?;
+    db::space_docs::trash(db, board, doc, read.kind, actor.user)
+        .await?
+        .found(actor.say("that's in the trash already", "that file is in the trash already"))
+}
+
+/// Takes document `doc` out of the trash.
+pub async fn restore(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Delete)).await?;
+    let db = &actor.state.db;
+    let read = db::space_docs::read(db, board, doc).await?.found(actor.say("no such document", "no such file"))?;
+    db::space_docs::restore(db, board, doc, read.kind)
+        .await?
+        .found(actor.say("that isn't in the trash", "that file isn't in the trash"))
 }

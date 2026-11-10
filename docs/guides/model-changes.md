@@ -25,6 +25,8 @@ or a type the browser sees.
    repurposes a column of a table in a board's spaces
    (`history::scope::TABLES`), old snapshots need an upgrade step to
    restore right; see [Board history](board-history.md#whats-in-a-snapshot).
+   Data only Rust can write (Loro documents) moves in a data migration
+   beside it: see [Data SQL can't move](#data-sql-cant-move).
 2. **Apply it to the dev database:**
    `docker exec ant_dev_app sqlx migrate run`. `dx` doesn't do this on a
    change, and the next build checks queries against the live schema, so do
@@ -163,6 +165,38 @@ for them. Match them by what makes them unique instead: insert only where
 find their parent (see the board channels and their messages in the seed,
 and spaces and what's in them, which find theirs with `pg_temp.space_of`).
 
+### Data SQL can't move
+
+Space documents (`space_docs`) are Loro's format, which only Rust writes,
+so moving rows into them (study decks, cards and quizzes, so far) can't be
+an SQL migration. It's a data migration, in `backend::migrate`
+(`crates/backend/src/migrate/`):
+
+1. An SQL migration makes room for it (tables, columns) and leaves the old
+   tables in place, unread; a later one drops them, once the move has run
+   everywhere.
+2. The move goes in `migrate::ALL`, under that SQL migration's version,
+   with a module of its own (`migrate/study.rs`). It reads the old tables,
+   skips what it has moved already (so running it again is safe), and
+   checks what it wrote before it returns.
+3. `ant-worker migrate` applies the SQL migrations, then each move with
+   something left to move (`needed`: never, on a new database), each in
+   one transaction (under an advisory lock, so two at once take turns),
+   and logs it in `data_migrations`. In dev the worker does the
+   same when it starts (`DATA_MIGRATIONS=auto`), after the app's
+   entrypoint has run the seed, so the seed can keep filling the old
+   tables and the move carries them over. To run one now:
+   `docker exec ant_dev_worker cargo run --locked -p ant-worker -- migrate`.
+4. Until a move has run, what it moves isn't in the app: the app logs an
+   error at startup (`migrate::warn_pending`), and board history neither
+   takes snapshots nor restores
+   ([Board history](board-history.md#while-data-waits-to-move)). On prod,
+   back up and run it before starting the release
+   ([CI and deploying](ci-and-deploy.md#a-release-with-a-data-migration)).
+5. If the old tables were in board history's scope, convert their rows in
+   `history::restore::upgrade` too, with the same code as the move, so
+   older snapshots restore as documents.
+
 ### Lists of plain values
 
 A `TEXT[]` column maps to `Vec<String>` with no wrapper, so it works on
@@ -172,7 +206,9 @@ Cap its length with `CHECK (cardinality(col) <= n)`.
 ### A new kind of thing in a space, and its trash
 
 Things in a space (pages, work items, decks, diagrams, presentations) and spaces
-themselves share one trash. To give a new kind of thing one:
+themselves share one trash. To give a new kind of thing one (a new kind of
+space document, `models::space_doc::Kind`, has steps 1 and 2 already:
+`db::space_docs::trash` and `restore` work for every kind):
 
 1. Its table gets `board_id`, `space_id`, `trashed_at TIMESTAMPTZ` and
    `trashed_by UUID REFERENCES users (id) ON DELETE SET NULL`.
