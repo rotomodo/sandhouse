@@ -9,6 +9,11 @@ many files, like the steps of a change.
 One folder per kind of doc, one file per topic. Add a folder only when a
 second doc of a new kind shows up.
 
+- `plans/`: designs not built yet.
+  - [Spaces as documents](plans/document-store.md): spaces' content as
+    Loro documents in Postgres, each a file the app, the apps and agents
+    edit alike; what's decided, what's open, what's for later.
+
 - `guides/`: step-by-step checklists for recurring changes.
   - [The workspace](guides/workspace.md): the crates (`models`,
     `backend`, `api`, `ui` and the root `ant`), which one new code goes
