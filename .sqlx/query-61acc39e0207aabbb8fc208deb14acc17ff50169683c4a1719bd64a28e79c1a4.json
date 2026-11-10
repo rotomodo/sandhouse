@@ -1,23 +1,24 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id FROM diagrams g JOIN spaces s ON s.id = g.space_id\n                 WHERE g.board_id = $1 AND g.id = $2",
+  "query": "SELECT space_id FROM space_docs WHERE board_id = $1 AND id = $2 AND kind = $3",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
+        "name": "space_id",
         "type_info": "Uuid"
       }
     ],
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Uuid",
+        "Text"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "f4c64e297fe75c186d08d3a8d5e2078067a47c8feeff2d2dc4ffaba7105f9142"
+  "hash": "61acc39e0207aabbb8fc208deb14acc17ff50169683c4a1719bd64a28e79c1a4"
 }

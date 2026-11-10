@@ -26,7 +26,7 @@ fn gone(actor: &Actor<'_>) -> ActionError {
 /// What a write came to: the document's new `version`, to write from next.
 fn saved(actor: &Actor<'_>, saved: Saved) -> ActionResult<(i64, String)> {
     match saved {
-        Saved::Kept { head, version } => Ok((head, version)),
+        Saved::Kept { head, version, .. } => Ok((head, version)),
         Saved::Gone => Err(gone(actor)),
         Saved::Refused(why) => Err(invalid(why)),
         Saved::Removes => Err(ActionError::Forbidden(Permission::Delete.refusal().into())),
@@ -129,7 +129,10 @@ pub async fn trash(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<()
     let read = db::space_docs::read(db, board, doc).await?.found(actor.say("no such document", "no such file"))?;
     db::space_docs::trash(db, board, doc, read.kind, actor.user)
         .await?
-        .found(actor.say("that's in the trash already", "that file is in the trash already"))
+        .found(actor.say("that's in the trash already", "that file is in the trash already"))?;
+    // Nobody presents a presentation in the trash.
+    actor.state.presenting.end(doc);
+    Ok(())
 }
 
 /// Takes document `doc` out of the trash.
@@ -140,4 +143,40 @@ pub async fn restore(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<
     db::space_docs::restore(db, board, doc, read.kind)
         .await?
         .found(actor.say("that isn't in the trash", "that file isn't in the trash"))
+}
+
+/// Copies document `doc` (which the actor may read) into its space, as
+/// "Copy of …", by the actor (who may add there), and returns the copy's
+/// id. What it belongs to (a quiz's deck), it belongs to as well.
+pub async fn duplicate(actor: &Actor<'_>, board: Uuid, doc: Uuid) -> ActionResult<Uuid> {
+    actor.within(board, Holder::SpaceDoc(doc), Need::Read).await?;
+    let db = &actor.state.db;
+    let read = db::space_docs::read(db, board, doc).await?;
+    let read = read
+        .filter(|read| read.live)
+        .found(actor.say("no such document, or it's in the trash", "no such file, or it's in the trash"))?;
+    let mut value = read.value;
+    let most = match read.kind.shape().fields.iter().find(|(key, _)| *key == "title") {
+        Some((_, space_doc::Field::Text { max })) => *max,
+        _ => usize::MAX,
+    };
+    let title = format!("Copy of {}", read.kind.title(&value)).chars().take(most).collect::<String>();
+    value["title"] = Value::String(title);
+    create(actor, board, read.space, read.parent, read.kind, value).await
+}
+
+/// Gives document `doc`, of `kind`, a new title (already checked), its
+/// content left be.
+pub async fn retitle(actor: &Actor<'_>, board: Uuid, doc: Uuid, kind: &dyn Kind, title: &str) -> ActionResult<()> {
+    actor.within(board, Holder::SpaceDoc(doc), Need::Write(Permission::Edit)).await?;
+    let changed = db::space_docs::change(&actor.state.db, board, doc, kind, actor.user, |value| {
+        value["title"] = Value::String(title.to_owned());
+        Ok(())
+    })
+    .await?;
+    match changed {
+        db::space_docs::Changed::Done(()) => Ok(()),
+        db::space_docs::Changed::Gone => Err(gone(actor)),
+        db::space_docs::Changed::Refused(why) => Err(invalid(why)),
+    }
 }

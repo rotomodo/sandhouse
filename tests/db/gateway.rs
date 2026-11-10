@@ -18,7 +18,7 @@ use models::{
 };
 use sqlx::{PgPool, postgres::PgListener, types::Uuid};
 
-use crate::{actions::state, notes, space_of, todo, user};
+use crate::{actions::state, diagrams::new_diagram, notes, space_of, todo, user};
 
 /// Listens on the notices' channel, as each server's bus does.
 async fn listen(pool: &PgPool) -> PgListener {
@@ -110,7 +110,8 @@ async fn the_nav_hears_of_renames_but_not_of_page_bodies_or_heartbeats(pool: PgP
     let board = boards::create(&pool, maya.id, "Co-op puzzle game").await.unwrap();
     let space = notes(&pool, board).await;
     let page = pages::create(&pool, board, space, None, maya.id, "Ideas").await.unwrap().unwrap();
-    let lounge = channels::list(&pool, board).await.unwrap().into_iter().find(|c| c.kind == ChannelKind::Voice).unwrap().id;
+    let lounge =
+        channels::list(&pool, board).await.unwrap().into_iter().find(|c| c.kind == ChannelKind::Voice).unwrap().id;
     assert!(channels::join_voice(&pool, lounge, maya.id).await.unwrap());
     let mut listener = listen(&pool).await;
 
@@ -145,12 +146,14 @@ async fn a_diagram_save_and_a_pointer_reach_their_own_topics(pool: PgPool) {
     let maya = user(&pool, "maya").await;
     let board = boards::create(&pool, maya.id, "Platform team").await.unwrap();
     let space = space_of(&pool, board, SpaceKind::Diagram).await;
-    let id = diagrams::create(&pool, board, space, maya.id, "Architecture", &DiagramDoc::default()).await.unwrap().unwrap();
+    let id = new_diagram(&pool, board, space, maya.id, "Architecture", &DiagramDoc::default()).await;
+    let at = diagrams::version(&pool, board, id).await.unwrap().unwrap();
     let mut listener = listen(&pool).await;
 
+    // A diagram is a space document: a save is announced as one.
     let doc = DiagramDoc { shapes: vec![Shape::new(ShapeKind::Rect, 0.0, 0.0, 100.0, 60.0)], edges: Vec::new() };
-    diagrams::save(&pool, board, id, 0, &doc, maya.id).await.unwrap().unwrap();
-    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::Diagram(id)]));
+    diagrams::save(&pool, board, id, &at, &doc, maya.id).await.unwrap().unwrap().unwrap();
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::SpaceDoc(id)]));
 
     // A pointer moving isn't a change to the drawing.
     diagrams::point(&pool, id, maya.id, 10.0, 20.0).await.unwrap();
@@ -207,7 +210,14 @@ async fn you_only_hear_about_what_you_could_read(pool: PgPool) {
     let mayas = gateway::allowed(&state, maya.id, all.clone()).await;
     assert_eq!(
         mayas,
-        [Topic::BoardNav(board), Topic::Channel(general), Topic::Space(shared), Topic::Space(private), Topic::Conversation(chat), Topic::Inbox(maya.id)],
+        [
+            Topic::BoardNav(board),
+            Topic::Channel(general),
+            Topic::Space(shared),
+            Topic::Space(private),
+            Topic::Conversation(chat),
+            Topic::Inbox(maya.id)
+        ],
         "her board, her own private space, her conversation, her badges; nothing that isn't there"
     );
     // Jonah isn't on the board.

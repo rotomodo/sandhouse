@@ -89,8 +89,8 @@ escaped, so nothing else can write the mark.
 Embeds go one deep: what's inside one (a slide's text) renders its links
 as words (`InEmbed`), so an embed can't loop back on itself. They're
 fetched when the page opens and don't follow later changes to what they
-show yet (diagrams and decks have gateway topics, `Topic::Diagram` and
-`Topic::SpaceDoc`, but embeds don't listen on them; slides have none). PDFs print an embed as a link.
+show yet (decks, diagrams and presentations have a gateway topic,
+`Topic::SpaceDoc`, but embeds don't listen on it). PDFs print an embed as a link.
 
 ## Where things are
 
@@ -114,9 +114,10 @@ show yet (diagrams and decks have gateway topics, `Topic::Diagram` and
   and slides pages. Elsewhere (a page's history) links show as their
   words, and `/link` and `/embed` aren't offered.
 - **`item_links`** is rebuilt by triggers on every write to a page's
-  body, a work item's description, a deck (its document's text,
-  `space_docs.plain_text`: title, description and every card's sides, by
-  `space_docs_relink`) or a presentation's slides, however it's made, and emptied
+  body, a work item's description, or a deck, diagram or presentation
+  (its document's text, `space_docs.plain_text`, by `space_docs_relink`:
+  a deck's title, description and every card's sides; a presentation's
+  slides; a diagram's shapes' links, below), however it's made, and emptied
   when either end is deleted for good. It's what backlinks and the
   warnings above read. Its pattern takes a label without brackets; a
   link typed inside a code block counts too, which only makes a backlink
@@ -125,8 +126,9 @@ show yet (diagrams and decks have gateway topics, `Topic::Diagram` and
   in them come from assistants for now.
 - **A diagram's shapes** can each have a link (`Shape::link`): an
   `item:` address or a web address, checked by `models::diagram::check_link`.
-  The `diagrams_relink` trigger writes the `item:` ones as `[](…)` lines
-  for `relink_item`, so diagrams show in backlinks; the editor looks
+  The diagram's kind writes the `item:` ones into its plain text as
+  `[](…)` lines (`DiagramKind::plain_text`), which `relink_space_doc`
+  hands to `relink_item`, so diagrams show in backlinks; the editor looks
   them up with `resolve_links` to show and follow them
   (`diagram/editor/overlays.rs`), and chooses them with
   `find_link_targets`, as `/link` does.

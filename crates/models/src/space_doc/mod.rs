@@ -33,10 +33,11 @@ use serde_json::{Map, Value};
 mod tests;
 
 mod kind;
-pub use kind::{Kind, MAX_EDIT, accept, file_name, fill_ids, new_id, parse_as, render_as};
+pub use kind::{Kind, MAX_EDIT, accept, file_name, fill_ids, new_id, object_uuid, parse_as, render_as};
 
 /// Every kind of space document.
-static KINDS: &[&dyn Kind] = &[&crate::study::DECK, &crate::study::QUIZ];
+static KINDS: &[&dyn Kind] =
+    &[&crate::study::DECK, &crate::study::QUIZ, &crate::diagram::DIAGRAM, &crate::slides::PRESENTATION];
 
 /// Every kind of space document.
 pub fn kinds() -> &'static [&'static dyn Kind] {
@@ -106,7 +107,7 @@ impl From<LoroError> for DocError {
     }
 }
 
-fn err(message: impl Into<String>) -> DocError {
+pub fn err(message: impl Into<String>) -> DocError {
     DocError(message.into())
 }
 

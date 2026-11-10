@@ -20,7 +20,7 @@ pub const MAX_EDIT: usize = 1024 * 1024;
 pub trait Kind: Sync {
     /// Its name, as `space_docs.kind` and `item:` links have it.
     fn name(&self) -> &'static str;
-    /// Its files' extension, without the dot (`sdc`).
+    /// Its files' extension, without the dot (`sdek`).
     fn extension(&self) -> &'static str;
     /// The kinds of space it can be made in.
     fn spaces(&self) -> &'static [SpaceKind];
@@ -31,6 +31,10 @@ pub trait Kind: Sync {
     }
     /// How its JSON maps onto Loro.
     fn shape(&self) -> &'static Shape;
+    /// How to write one, for assistants (MCP's `create_file`).
+    fn guide(&self) -> &'static str {
+        ""
+    }
     /// A whole document as written (by an assistant, or imported), checked
     /// by the kind's own rules and put the way `read` gives it back:
     /// refused if anything is out of place, unknown or too long.
@@ -106,6 +110,16 @@ pub fn new_id() -> String {
     const LETTERS: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
     let bytes = Uuid::new_v4().into_bytes();
     bytes[..8].iter().map(|byte| LETTERS[usize::from(byte % 32)] as char).collect()
+}
+
+/// The uuid an object written with id `id` gets, in kinds whose objects
+/// have uuids (diagrams' shapes, slides): the id itself if it is one, or
+/// else the same one for the same name every time, so an assistant can
+/// name shapes `"api"` and write the file again.
+pub fn object_uuid(id: &str) -> Uuid {
+    /// Names' namespace (any fixed uuid).
+    const NAMES: Uuid = Uuid::from_u128(0x5348_4f55_5345_4f42_4a45_4354_4e41_4d45);
+    Uuid::parse_str(id).unwrap_or_else(|_| Uuid::new_v5(&NAMES, id.as_bytes()))
 }
 
 /// Gives every list item that has no id one (`new_id`): an assistant

@@ -787,6 +787,8 @@ ON CONFLICT DO NOTHING;
 
 
 -- A diagram space on the puzzle game's board, with its scene flow.
+-- Diagrams and presentations are documents now (space_docs): these go in
+-- the old tables, and the dev worker moves them over, as with decks.
 INSERT INTO spaces (id, board_id, kind, title, emoji, position, created_by, created_at) VALUES
     ('5eed0020-0000-4000-8000-000000000001', '5eed0006-0000-4000-8000-000000000001', 'diagram',
      'Game design', NULL, 11, '5eed0000-0000-4000-8000-000000000001', now() - interval '20 hours')

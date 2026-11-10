@@ -123,8 +123,8 @@ async fn deleting_an_account_deletes_its_boards_with_everything_in_them(pool: Pg
     let card = db::study::deck(&pool, board, deck, maya.id).await.unwrap().unwrap().cards[0].id.clone();
     db::study::record_answer(&pool, board, deck, &card, maya.id, true).await.unwrap().unwrap();
     assert!(db::study::record_quiz(&pool, board, deck, maya.id, Some(quiz), 1, 1).await.unwrap());
-    db::diagrams::create(&pool, board, diagram, maya.id, "Map", &DiagramDoc::default()).await.unwrap().unwrap();
-    db::presentations::create(&pool, board, slides, maya.id, "Pitch", &SlideDoc::starter()).await.unwrap().unwrap();
+    crate::diagrams::new_diagram(&pool, board, diagram, maya.id, "Map", &DiagramDoc::default()).await;
+    crate::presentations::new_presentation(&pool, board, slides, maya.id, "Pitch", &SlideDoc::starter()).await;
     db::apps::save(&pool, board, app, maya.id, "<p>hi</p>").await.unwrap().unwrap();
     db::pages::create(&pool, board, pages, None, maya.id, "Notes").await.unwrap().unwrap();
     db::work_items::create(&pool, board, todo, maya.id, &WorkItemInput::new("Read".into(), WorkItemState::Todo))

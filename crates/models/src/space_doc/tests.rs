@@ -425,7 +425,7 @@ fn a_real_deck_with_a_drawing_reads_back_as_written() {
     assert_eq!(doc.len_ops(), ops);
     assert_eq!(DECK.title(&back), "Cells");
     assert!(DECK.plain_text(&back).contains("Nucleus"));
-    assert_eq!(kind("deck").map(|kind| kind.extension()), Some("sdc"));
+    assert_eq!(kind("deck").map(|kind| kind.extension()), Some("sdek"));
 }
 
 #[test]
@@ -450,8 +450,8 @@ fn a_deck_file_reads_title_first_and_parses_back() {
 #[test]
 fn file_names_are_titles_made_unique() {
     let mut taken = std::collections::HashSet::new();
-    assert_eq!(file_name("Cells", "sdc", &mut taken), "Cells.sdc");
-    assert_eq!(file_name("cells", "sdc", &mut taken), "cells (2).sdc");
-    assert_eq!(file_name("A/B", "sdc", &mut taken), "A-B.sdc");
-    assert_eq!(file_name("  ", "sdc", &mut taken), "Untitled.sdc");
+    assert_eq!(file_name("Cells", "sdek", &mut taken), "Cells.sdek");
+    assert_eq!(file_name("cells", "sdek", &mut taken), "cells (2).sdek");
+    assert_eq!(file_name("A/B", "sdek", &mut taken), "A-B.sdek");
+    assert_eq!(file_name("  ", "sdek", &mut taken), "Untitled.sdek");
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT g.id, g.space_id, g.title, g.doc AS \"doc: Json<DiagramDoc>\", g.version, g.updated_at, g.trashed_at,\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM diagrams g\n           LEFT JOIN users u ON u.id = g.updated_by\n           WHERE g.board_id = $1 AND g.id = $2",
+  "query": "SELECT d.id, d.space_id, d.snapshot, d.folded, d.updated_at,\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM space_docs d\n           LEFT JOIN users u ON u.id = d.updated_by\n           WHERE d.board_id = $1 AND d.space_id = $2 AND d.kind = $3 AND d.trashed_at IS NULL\n           ORDER BY d.created_at, d.id",
   "describe": {
     "columns": [
       {
@@ -15,41 +15,31 @@
       },
       {
         "ordinal": 2,
-        "name": "title",
-        "type_info": "Text"
+        "name": "snapshot",
+        "type_info": "Bytea"
       },
       {
         "ordinal": 3,
-        "name": "doc: Json<DiagramDoc>",
-        "type_info": "Jsonb"
+        "name": "folded",
+        "type_info": "Int8"
       },
       {
         "ordinal": 4,
-        "name": "version",
-        "type_info": "Int4"
-      },
-      {
-        "ordinal": 5,
         "name": "updated_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 6,
-        "name": "trashed_at",
-        "type_info": "Timestamptz"
-      },
-      {
-        "ordinal": 7,
+        "ordinal": 5,
         "name": "u_id?",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 8,
+        "ordinal": 6,
         "name": "u_username",
         "type_info": "Text"
       },
       {
-        "ordinal": 9,
+        "ordinal": 7,
         "name": "u_avatar_url",
         "type_info": "Text"
       }
@@ -57,7 +47,8 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Uuid",
+        "Text"
       ]
     },
     "nullable": [
@@ -68,10 +59,8 @@
       false,
       false,
       true,
-      false,
-      true,
       true
     ]
   },
-  "hash": "a9a5c249a80065b834569109cbfc5475f7283cdf41f0296a9e4c0de26dfe5821"
+  "hash": "188ef201992947ff3d5e97647ea3194f4d0a5ff331219346b599065867cfc58f"
 }

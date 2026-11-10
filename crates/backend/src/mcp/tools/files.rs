@@ -1,8 +1,9 @@
 //! Space documents as files (`models::space_doc`): list them, read one,
 //! write one whole or change part of it, make one. A write merges with
 //! what others changed since the version read, as two people editing at
-//! once do, so nobody's work is lost. Decks are the first kind; the others
-//! follow (docs/plans/document-store.md).
+//! once do, so nobody's work is lost. Decks, quizzes, diagrams and
+//! presentations so far; the other kinds follow
+//! (docs/plans/document-store.md).
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,6 +19,14 @@ use crate::{
 use models::space_doc::{self, Kind, file_name};
 
 /// What each kind's files are, for the tools' descriptions.
+/// How to write each kind, for `create_file`'s content.
+fn guides() -> String {
+    let guides = space_doc::kinds().iter().map(|kind| kind.guide()).filter(|guide| !guide.is_empty());
+    let mut text = "The file's text, as read_file gives one. ".to_owned();
+    text.push_str(&guides.collect::<Vec<_>>().join(" "));
+    text
+}
+
 fn kinds_help() -> String {
     space_doc::kinds()
         .iter()
@@ -31,7 +40,7 @@ pub(super) const TOOLS: &[Tool] = &[
         name: "list_files",
         run: handler!(list_files),
         title: "List files",
-        description: "The files in a board's spaces (or one space), as paths `<space>/<title>.<extension>`, with their ids. Decks are `.sdc`, quizzes `.squiz` (JSON).",
+        description: "The files in a board's spaces (or one space), as paths `<space>/<title>.<extension>`, with their ids. Decks are `.sdek`, quizzes `.squiz`, diagrams `.sdiag`, presentations `.sslides` (JSON).",
         writes: false,
         destructive: false,
         schema: || object(json!({ "board_id": board_id(), "space_id": space_id("Only this space.") }), &["board_id"]),
@@ -99,10 +108,21 @@ pub(super) const TOOLS: &[Tool] = &[
                     "space_id": space_id("The space."),
                     "kind": { "type": "string", "description": kinds_help() },
                     "parent_id": uuid("For a quiz: its deck."),
-                    "content": { "type": "string" },
+                    "content": { "type": "string", "description": guides() },
                 }),
                 &["board_id", "space_id", "kind", "content"],
             )
+        },
+    },
+    Tool {
+        name: "duplicate_file",
+        run: handler!(duplicate_file),
+        title: "Copy a file",
+        description: "Copies a file into its space, as \"Copy of …\", and returns the copy's id.",
+        writes: true,
+        destructive: false,
+        schema: || {
+            object(json!({ "board_id": board_id(), "file_id": uuid("The file's id.") }), &["board_id", "file_id"])
         },
     },
     Tool {
@@ -262,4 +282,9 @@ async fn trash_file(ctx: &Ctx<'_>, args: FileArgs) -> ToolResult {
 async fn restore_file(ctx: &Ctx<'_>, args: FileArgs) -> ToolResult {
     actions::space_docs::restore(&ctx.actor, args.board_id, args.file_id).await?;
     Ok(json!({ "restored": args.file_id }))
+}
+
+async fn duplicate_file(ctx: &Ctx<'_>, args: FileArgs) -> ToolResult {
+    let id = actions::space_docs::duplicate(&ctx.actor, args.board_id, args.file_id).await?;
+    Ok(json!({ "id": id }))
 }

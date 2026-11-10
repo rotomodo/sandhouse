@@ -484,7 +484,7 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
                 "title": diagram.title,
                 "trashed_at": diagram.trashed_at,
                 "trashed_by": by(&diagram.trashed_by),
-                "restore_with": "restore_diagram",
+                "restore_with": "restore_file",
             }),
         ));
     }
@@ -499,7 +499,7 @@ async fn list_trash(ctx: &Ctx<'_>, args: BoardArgs) -> ToolResult {
                 "title": presentation.title,
                 "trashed_at": presentation.trashed_at,
                 "trashed_by": by(&presentation.trashed_by),
-                "restore_with": "restore_presentation",
+                "restore_with": "restore_file",
             }),
         ));
     }

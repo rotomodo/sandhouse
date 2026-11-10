@@ -28,7 +28,7 @@ per kind and action.
   links use.
 - **Readable formats**: text-first kinds are their own text with a header
   (`.smd` pages, `.stex` LaTeX); structured kinds are JSON with an `id` on
-  every object (`.sdc` decks, quizzes, diagrams, slides). Import and export
+  every object (`.sdek` decks, quizzes, diagrams, slides). Import and export
   of plain `.md` / `.tex` is one way.
 - **One mapping for every kind**: a Rust type per kind in `models`, with a
   derive that maps it to Loro: object to map (nested ones made with
@@ -91,10 +91,14 @@ Only the maintainer and test accounts use it, so no compatibility layer
 for older apps: convert in one go, raise `MIN_APP_VERSION`.
 
 - **Order**: study (decks, quizzes) first, building the core with it
-  (done: `DECK` `.sdc`, `QUIZ` `.squiz`, a quiz's deck its `parent_id`;
+  (done: `DECK` `.sdek`, `QUIZ` `.squiz`, a quiz's deck its `parent_id`;
   progress and scores in `deck_progress` and `quiz_attempts`); then
-  diagrams and slides; then pages, wikis and LaTeX (the editor's glue
-  moves off yrs, and yrs goes); then work items' bodies.
+  diagrams and slides (done: `DIAGRAM` `.sdiag`, `PRESENTATION`
+  `.sslides`; their editors still save whole docs from a version, which
+  the server merges through Loro and answers with `Saved::Merged`, until
+  the client runs Loro, which comes with pages); then pages, wikis and
+  LaTeX (the editor's glue moves off yrs, and yrs goes); then work items'
+  bodies.
 - **Conversions are Rust** (only Loro writes its format): steps numbered
   by the SQL migration that made room for them, in
   `crates/backend/src/migrate/`, logged in `data_migrations`, each in one
@@ -116,9 +120,9 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
 - **Board history**: a snapshot keeps each document as what it reads as
   (`value`) beside its row's columns, not Loro's bytes; a restore writes
   that back as a new edit (`db::space_docs::bring_back`), so apps holding
-  a later version merge it in rather than undo it. Old snapshots' study
-  rows go through the same conversion on restore
-  (`history::restore::into_documents`).
+  a later version merge it in rather than undo it. Old snapshots' study,
+  diagram and presentation rows go through the same conversion on
+  restore (`history::restore::into_documents`).
 - **Before running on prod**: stop the server and worker; take a backup
   in PlanetScale and a `pg_dump -Fc` locally; restore the dump into a
   local database and run the conversion there first. Old tables stay,
@@ -128,7 +132,7 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
 ## Open
 
 - The manifest (a space's file tree) comes with pages, the first kind
-  that nests; decks and quizzes list oldest first until then.
+  that nests; documents list oldest first until then.
 - Making a document offline needs `push` to take new documents (with
   their space and kind) beside edits, in one transaction.
 - Migrating the remaining kinds, and the yrs documents, over.

@@ -14,7 +14,7 @@ use models::diagram::{Cursor, Diagram, DiagramDoc, DiagramSummary, Saved, Trashe
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
 #[cfg(feature = "server")]
-use models::{board::Permission, space::SpaceKind};
+use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor},
@@ -24,7 +24,7 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
+use models::space::SpaceKind;
 
 /// A diagram space's diagrams, each with its drawing for a thumbnail.
 #[get("/api/boards/{board}/spaces/{space}/diagrams", user: BoardUser, state: Extension<AppState>)]
@@ -56,16 +56,16 @@ pub async fn get_diagram(board: Uuid, diagram: Uuid) -> Result<Diagram, HttpErro
 
 /// A diagram's version, so the editor can tell when someone else saved.
 #[get("/api/boards/{board}/diagrams/{diagram}/version", user: BoardUser, state: Extension<AppState>)]
-pub async fn diagram_version(board: Uuid, diagram: Uuid) -> Result<i32, HttpError> {
+pub async fn diagram_version(board: Uuid, diagram: Uuid) -> Result<String, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), None).await?;
     db::diagrams::version(&state.db, board, diagram).await.found_or("no such diagram")
 }
 
-/// Saves the drawing over version `base`: `Saved::Saved` with the new
-/// version, or `Saved::Behind` with someone else's newer one.
+/// Saves the drawing, made from version `base`: `Saved::Saved` with the
+/// new version, or `Saved::Merged` with others' changes since in too.
 #[post("/api/boards/{board}/diagrams/{diagram}", user: BoardUser, state: Extension<AppState>)]
-pub async fn save_diagram(board: Uuid, diagram: Uuid, base: i32, doc: DiagramDoc) -> Result<Saved, HttpError> {
-    Ok(actions::diagrams::save(&Actor::app(&state, &user), board, diagram, base, &doc).await?)
+pub async fn save_diagram(board: Uuid, diagram: Uuid, base: String, doc: DiagramDoc) -> Result<Saved, HttpError> {
+    Ok(actions::diagrams::save(&Actor::app(&state, &user), board, diagram, &base, &doc).await?)
 }
 
 #[post("/api/boards/{board}/diagrams/{diagram}/rename", user: BoardUser, state: Extension<AppState>)]
@@ -98,8 +98,7 @@ pub async fn restore_diagram(board: Uuid, diagram: Uuid) -> Result<(), HttpError
 
 #[post("/api/boards/{board}/diagrams/{diagram}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_diagram(board: Uuid, diagram: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Diagram(diagram), Some(Permission::Delete)).await?;
-    db::diagrams::delete(&state.db, board, diagram).await.found_or("no such diagram in the trash")
+    Ok(actions::diagrams::delete(&Actor::app(&state, &user), board, diagram).await?)
 }
 
 /// Says where your pointer is on the diagram, for the others drawing on

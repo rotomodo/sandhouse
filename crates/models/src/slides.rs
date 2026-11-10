@@ -1,9 +1,9 @@
 //! Slide spaces' presentations: decks of slides, each a layout filled in
-//! with Markdown, to make together and present. A presentation is saved
-//! whole (`SlideDoc`, a JSON column) with a version that goes up on every
-//! save, as diagrams are: a save says which version it started from, and if
-//! someone saved in between it's refused with theirs, which the browser
-//! merges with its own (`SlideDoc::merge`, slide by slide) and saves again.
+//! with Markdown, to make together and present. A presentation is a space
+//! document (`PRESENTATION`, `.sslides`). The editor saves it whole, saying
+//! which version it started from; the server merges that with what others
+//! changed since (`Saved::Merged`), which the editor takes in over its own
+//! unsaved changes (`SlideDoc::merge`, slide by slide).
 //!
 //! Presenting live (`LiveToServer`, `LiveToBrowser`) lets the board follow
 //! along: whoever presents sends which slide they're on, and everyone
@@ -15,7 +15,14 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{merge, slug::slug_enum, user::PublicUser};
+use serde_json::Value;
+
+use super::{
+    merge,
+    slug::slug_enum,
+    space_doc::{DocError, Field, Kind, Shape as DocShape, err, object_uuid, render_as},
+    user::PublicUser,
+};
 
 pub const MAX_TITLE: usize = 120;
 pub const MAX_SLIDES: usize = 300;
@@ -131,7 +138,14 @@ pub struct Slide {
 impl Slide {
     /// An empty slide, with an id of its own.
     pub fn new(layout: SlideLayout) -> Slide {
-        Slide { id: Uuid::new_v4(), layout, title: String::new(), body: String::new(), aside: String::new(), notes: String::new() }
+        Slide {
+            id: Uuid::new_v4(),
+            layout,
+            title: String::new(),
+            body: String::new(),
+            aside: String::new(),
+            notes: String::new(),
+        }
     }
 
     /// A copy, with an id of its own.
@@ -235,7 +249,14 @@ pub struct PresentationSummary {
 }
 
 impl PresentationSummary {
-    pub fn of(id: Uuid, space_id: Uuid, title: String, doc: SlideDoc, updated_at: DateTime<Utc>, updated_by: Option<PublicUser>) -> Self {
+    pub fn of(
+        id: Uuid,
+        space_id: Uuid,
+        title: String,
+        doc: SlideDoc,
+        updated_at: DateTime<Utc>,
+        updated_by: Option<PublicUser>,
+    ) -> Self {
         let slide_count = doc.slides.len();
         let first = doc.slides.into_iter().next();
         PresentationSummary { id, space_id, title, theme: doc.theme, first, slide_count, updated_at, updated_by }
@@ -249,7 +270,9 @@ pub struct Presentation {
     pub space_id: Uuid,
     pub title: String,
     pub doc: SlideDoc,
-    pub version: i32,
+    /// The document's version (`space_doc::version`), which a save says
+    /// it started from.
+    pub version: String,
     pub updated_at: DateTime<Utc>,
     pub updated_by: Option<PublicUser>,
     pub trashed_at: Option<DateTime<Utc>>,
@@ -258,10 +281,11 @@ pub struct Presentation {
 /// What came of a save.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Saved {
-    /// It's saved, as this version.
-    Saved { version: i32 },
-    /// Someone saved first: here's theirs, to merge with and try again.
-    Behind { latest: Presentation },
+    /// It's saved, as this version, as sent.
+    Saved { version: String },
+    /// Others had changed it since the version the save started from: it's
+    /// saved merged with theirs, as `doc`.
+    Merged { version: String, doc: SlideDoc },
 }
 
 /// A presentation in the board's trash.
@@ -303,7 +327,9 @@ pub struct LiveSession {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum LiveToServer {
     /// The presenter moved to this slide. Ignored from followers.
-    Go { slide: Uuid },
+    Go {
+        slide: Uuid,
+    },
     Ping,
 }
 
@@ -311,13 +337,22 @@ pub enum LiveToServer {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum LiveToBrowser {
     /// You're presenting, or (following) who is and where they are.
-    Live { presenter: PublicUser, slide: Uuid },
+    Live {
+        presenter: PublicUser,
+        slide: Uuid,
+    },
     /// The presenter moved on.
-    Slide { slide: Uuid },
+    Slide {
+        slide: Uuid,
+    },
     /// To the presenter: how many are following now.
-    Following { count: u32 },
+    Following {
+        count: u32,
+    },
     /// Someone else is presenting it already; yours didn't start.
-    Taken { presenter: PublicUser },
+    Taken {
+        presenter: PublicUser,
+    },
     /// Following: nobody's presenting it.
     NotLive,
     /// The presenter stopped.
@@ -342,7 +377,8 @@ mod tests {
 
     #[test]
     fn missing_parts_read_as_empty() {
-        let doc: SlideDoc = serde_json::from_str(r#"{"slides": [{"id": "5eed0000-0000-4000-8000-000000000001"}]}"#).unwrap();
+        let doc: SlideDoc =
+            serde_json::from_str(r#"{"slides": [{"id": "5eed0000-0000-4000-8000-000000000001"}]}"#).unwrap();
         assert_eq!(doc.theme, SlideTheme::Paper);
         assert_eq!(doc.slides[0].layout, SlideLayout::Content);
         assert_eq!(doc.slides[0].body, "");
@@ -373,7 +409,10 @@ mod tests {
 
     #[test]
     fn merge_keeps_both_peoples_slides_and_my_theme() {
-        let base = SlideDoc { theme: SlideTheme::Paper, slides: vec![Slide::new(SlideLayout::Title), Slide::new(SlideLayout::Content)] };
+        let base = SlideDoc {
+            theme: SlideTheme::Paper,
+            slides: vec![Slide::new(SlideLayout::Title), Slide::new(SlideLayout::Content)],
+        };
         let mut mine = base.clone();
         mine.theme = SlideTheme::Ocean;
         mine.slides[0].title = "Mine".into();
@@ -400,5 +439,182 @@ mod tests {
         assert_eq!(slide.name(), "Why now");
         slide.title = "Roadmap".into();
         assert_eq!(slide.name(), "Roadmap");
+    }
+}
+
+// --- As a space document ----------------------------------------------------------
+
+/// A presentation's document, as the app reads it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PresentationFile {
+    pub title: String,
+    #[serde(flatten)]
+    pub doc: SlideDoc,
+}
+
+static SLIDE_FIELDS: DocShape = DocShape {
+    fields: &[
+        ("title", Field::Text { max: MAX_SLIDE_TITLE }),
+        ("body", Field::Text { max: MAX_TEXT }),
+        ("aside", Field::Text { max: MAX_TEXT }),
+        ("notes", Field::Text { max: MAX_TEXT }),
+    ],
+};
+
+static PRESENTATION_SHAPE: DocShape = DocShape {
+    fields: &[
+        ("title", Field::Text { max: MAX_TITLE }),
+        ("slides", Field::List { id: "id", max: MAX_SLIDES, item: &SLIDE_FIELDS }),
+    ],
+};
+
+/// How to write one, for assistants.
+pub const PRESENTATION_GUIDE: &str = "A presentation (.sslides): {title, theme, slides}, slides each a layout filled in with Markdown, \
+which the board can present and follow along. \
+Slides: {id, layout, title, body, aside, notes}; id is optional (one is given). layout is title (a big title, with a subtitle in body), content (the default: title over Markdown in body: \
+lists, code, equations, pictures as ![](https://...)), columns (title over two columns: body on the left, aside on the right), section (a big heading \
+between parts, optional subtitle in body) or picture (body is the picture, title its caption). notes are the speaker's notes, shown only in the presenter view. \
+Keep a slide to a heading and three to six short points; split more over several slides, and start with a title slide. \
+theme is paper (the default: dark on white), night, sand, ocean or mint.";
+
+/// A presentation as written: slides' ids optional, any name.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PresentationIn {
+    title: String,
+    #[serde(default)]
+    theme: SlideTheme,
+    #[serde(default)]
+    slides: Vec<SlideIn>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SlideIn {
+    id: Option<String>,
+    #[serde(default)]
+    layout: SlideLayout,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    aside: String,
+    #[serde(default)]
+    notes: String,
+}
+
+pub struct PresentationKind;
+
+/// Presentations, `.sslides`.
+pub static PRESENTATION: PresentationKind = PresentationKind;
+
+impl Kind for PresentationKind {
+    fn name(&self) -> &'static str {
+        "slides"
+    }
+
+    fn extension(&self) -> &'static str {
+        "sslides"
+    }
+
+    fn spaces(&self) -> &'static [crate::space::SpaceKind] {
+        &[crate::space::SpaceKind::Slides]
+    }
+
+    fn shape(&self) -> &'static DocShape {
+        &PRESENTATION_SHAPE
+    }
+
+    fn guide(&self) -> &'static str {
+        PRESENTATION_GUIDE
+    }
+
+    fn parse(&self, value: Value) -> Result<Value, DocError> {
+        let written: PresentationIn = serde_json::from_value(value).map_err(|e| err(e.to_string()))?;
+        let title = written.title.trim().to_owned();
+        validate_title(&title).map_err(DocError)?;
+        let mut seen = HashSet::new();
+        let mut doc = SlideDoc { theme: written.theme, slides: Vec::with_capacity(written.slides.len()) };
+        for (i, slide) in written.slides.into_iter().enumerate() {
+            let id = match slide.id.as_deref() {
+                Some(id) => object_uuid(id),
+                // From where it is, so writing the same file again gives the
+                // same slide.
+                None => object_uuid(&format!("slide {i}")),
+            };
+            if !seen.insert(id) {
+                return Err(err(format!("slide {} has the same id as another", i + 1)));
+            }
+            doc.slides.push(Slide {
+                id,
+                layout: slide.layout,
+                // As written: the editor saves while someone types.
+                title: slide.title,
+                body: slide.body,
+                aside: slide.aside,
+                notes: slide.notes,
+            });
+        }
+        doc.validate().map_err(DocError)?;
+        serde_json::to_value(PresentationFile { title, doc }).map_err(|e| err(e.to_string()))
+    }
+
+    fn render(&self, value: &Value) -> String {
+        render_as::<PresentationFile>(value)
+    }
+
+    fn title(&self, value: &Value) -> String {
+        value["title"].as_str().unwrap_or_default().to_owned()
+    }
+
+    fn plain_text(&self, value: &Value) -> String {
+        let mut text = vec![value["title"].as_str()];
+        for slide in value["slides"].as_array().into_iter().flatten() {
+            text.extend(["title", "body", "aside", "notes"].map(|part| slide[part].as_str()));
+        }
+        text.into_iter().flatten().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
+    }
+
+    fn size(&self, value: &Value) -> i32 {
+        value["slides"].as_array().map_or(0, |slides| i32::try_from(slides.len()).unwrap_or(i32::MAX))
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+    use crate::space_doc::{self, check_value};
+    use serde_json::json;
+
+    #[test]
+    fn presentations_are_written_with_or_without_ids_and_read_back_the_same() {
+        let kept = PRESENTATION
+            .parse(json!({
+                "title": " Launch ",
+                "theme": "night",
+                "slides": [{ "layout": "title", "title": "Launch" }, { "id": "plan", "title": "Plan", "body": "- one" }],
+            }))
+            .unwrap();
+        check_value(PRESENTATION.shape(), &kept).unwrap();
+        let file: PresentationFile = serde_json::from_value(kept.clone()).unwrap();
+        assert_eq!((file.title.as_str(), file.doc.theme), ("Launch", SlideTheme::Night));
+        assert_eq!(file.doc.slides[1].id, object_uuid("plan"));
+        assert_eq!(PRESENTATION.parse(PRESENTATION.unrender(&PRESENTATION.render(&kept)).unwrap()).unwrap(), kept);
+        let doc = space_doc::new_doc();
+        space_doc::write(&doc, PRESENTATION.shape(), &kept).unwrap();
+        assert_eq!(space_doc::read(&doc), kept);
+        assert_eq!(PRESENTATION.size(&kept), 2);
+        // What the editor sends mid-word stays as it is.
+        let typing = json!({ "title": "T", "slides": [{ "id": "a", "title": "Plan " }] });
+        let file: PresentationFile = serde_json::from_value(PRESENTATION.parse(typing).unwrap()).unwrap();
+        assert_eq!(file.doc.slides[0].title, "Plan ");
+    }
+
+    #[test]
+    fn bad_presentations_are_refused() {
+        assert!(PRESENTATION.parse(json!({ "title": "T", "slides": [{ "layout": "nope" }] })).is_err());
+        assert!(PRESENTATION.parse(json!({ "title": "T", "slides": [{ "id": "a" }, { "id": "a" }] })).is_err());
+        assert!(PRESENTATION.parse(json!({ "title": "", "slides": [] })).is_err());
     }
 }

@@ -20,9 +20,12 @@ use crate::{
         icon::{self, Icon},
         take_picked_files,
     },
-    error_text, sleep,
+    error_text,
+    gateway::use_topic,
+    sleep,
 };
 use models::{
+    gateway::Topic,
     post::POST_IMAGE_MAX_BYTES,
     slides::{MAX_SLIDE_TITLE, MAX_TEXT, Presentation, Saved, Slide, SlideDoc, SlideLayout, SlideTheme},
 };
@@ -30,8 +33,9 @@ use models::{
 /// How long after a change it's saved, and how often the editor looks
 /// for one to save, in milliseconds.
 const TICK_MS: u32 = 600;
-/// How many ticks between checks for someone else's changes.
-const POLL_TICKS: u32 = 6;
+/// How often to look for others' changes when the gateway isn't telling
+/// us about them, in milliseconds.
+const POLL_MS: u32 = 3600;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Status {
@@ -147,12 +151,20 @@ pub(super) fn SlidesEditor(
         });
     });
 
+    // Someone saved (`Topic::SpaceDoc`): look for their changes on the
+    // next tick.
+    let mut check = use_signal(move || stale);
+    let saves = use_topic(Topic::SpaceDoc(id));
     use_future(move || async move {
-        let mut ticks = 0u32;
-        let mut check_now = stale;
+        loop {
+            saves.changed(POLL_MS).await;
+            check.set(true);
+        }
+    });
+
+    use_future(move || async move {
         loop {
             sleep(TICK_MS).await;
-            ticks += 1;
             let (version, base) = saved.peek().clone();
             let mine = doc.peek().clone();
             if can_edit && mine != base {
@@ -167,7 +179,7 @@ pub(super) fn SlidesEditor(
                         saved.set((version, mine));
                         set_status(status, Status::Saved);
                     }
-                    Ok(Saved::Behind { latest }) => take_in(doc, saved, status, latest.version, latest.doc),
+                    Ok(Saved::Merged { version, doc: merged }) => take_in(doc, saved, status, version, merged),
                     Err(err) => {
                         set_status(status, Status::Failed(error_text(&err)));
                         // Not straight away again.
@@ -176,9 +188,10 @@ pub(super) fn SlidesEditor(
                 }
                 continue;
             }
-            if !std::mem::take(&mut check_now) && !ticks.is_multiple_of(POLL_TICKS) {
+            if !*check.peek() {
                 continue;
             }
+            check.set(false);
             let Ok(latest) = api::slides::presentation_version(board, id).await else {
                 continue;
             };
@@ -305,13 +318,13 @@ fn set_status(mut status: Signal<Status>, next: Status) {
     }
 }
 
-/// Takes in a newer version someone else saved, keeping what's not yet
-/// saved here on top.
+/// Takes in a newer version (someone else's, or a save merged with
+/// theirs), keeping what's not yet saved here on top.
 fn take_in(
     mut doc: Signal<SlideDoc>,
-    mut saved: Signal<(i32, SlideDoc)>,
+    mut saved: Signal<(String, SlideDoc)>,
     status: Signal<Status>,
-    version: i32,
+    version: String,
     theirs: SlideDoc,
 ) {
     let (_, base) = saved.peek().clone();

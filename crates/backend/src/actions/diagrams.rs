@@ -1,37 +1,34 @@
-//! Diagram spaces' diagrams (`api::diagrams`, and MCP's diagram tools:
-//! `create_diagram`, `update_diagram`, and the ones in `mcp::tools::docs`).
+//! Diagram spaces' diagrams (`api::diagrams`), which are space documents
+//! (`actions::space_docs`, which MCP's file tools use), and the pointers
+//! on them.
 
 use uuid::Uuid;
 
-use super::{Actor, ActionResult, Found, Need, invalid};
+use super::{ActionError, ActionResult, Actor, Found, Need, invalid};
+use crate::db::{self, spaces::Holder};
 use models::{
     board::Permission,
-    diagram::{Cursor, DiagramDoc, Saved, validate_title},
+    diagram::{Cursor, DIAGRAM, DiagramDoc, DiagramFile, Saved, validate_title},
 };
-use crate::db::{self, spaces::Holder};
 
-/// Adds a diagram with `doc` (empty, from the app) to a diagram space,
-/// after the others, and returns its id.
+const GONE: (&str, &str) =
+    ("this diagram has been moved to the trash or deleted", "no such diagram, or it (or its space) is in the trash");
+
+/// Adds a diagram with `doc` (empty, from the app) to a diagram space, and
+/// returns its id.
 pub async fn create(actor: &Actor<'_>, board: Uuid, space: Uuid, title: &str, doc: &DiagramDoc) -> ActionResult<Uuid> {
-    actor.require_verified()?;
-    actor.within(board, Holder::Space(space), Need::Write(Permission::Edit)).await?;
-    let title = title.trim();
-    validate_title(title).map_err(invalid)?;
-    doc.validate().map_err(invalid)?;
-    db::diagrams::create(&actor.state.db, board, space, actor.user, title, doc)
-        .await?
-        .found(actor.say("no such diagram space, or it's in the trash", "that diagram space is gone or in the trash"))
+    let file = DiagramFile { title: title.trim().to_owned(), doc: doc.clone() };
+    let value = serde_json::to_value(file).map_err(|err| ActionError::Internal(sqlx::Error::Decode(err.into())))?;
+    super::space_docs::create(actor, board, space, None, &DIAGRAM, value).await
 }
 
-/// Saves the drawing over version `base`: `Saved::Saved` with the new
-/// version, or `Saved::Behind` with someone else's newer one.
-pub async fn save(actor: &Actor<'_>, board: Uuid, diagram: Uuid, base: i32, doc: &DiagramDoc) -> ActionResult<Saved> {
+/// Saves the drawing, made from version `base`: `Saved::Saved` with the
+/// new version, or `Saved::Merged` with what others changed since in too.
+pub async fn save(actor: &Actor<'_>, board: Uuid, diagram: Uuid, base: &str, doc: &DiagramDoc) -> ActionResult<Saved> {
     actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Edit)).await?;
     doc.validate().map_err(invalid)?;
-    db::diagrams::save(&actor.state.db, board, diagram, base, doc, actor.user).await?.found(actor.say(
-        "this diagram has been moved to the trash or deleted",
-        "no such diagram, or it (or its space) is in the trash",
-    ))
+    let saved = db::diagrams::save(&actor.state.db, board, diagram, base, doc, actor.user).await?;
+    saved.found(actor.say(GONE.0, GONE.1))?.map_err(invalid)
 }
 
 /// Gives the diagram a new title, leaving its drawing be.
@@ -39,27 +36,19 @@ pub async fn rename(actor: &Actor<'_>, board: Uuid, diagram: Uuid, title: &str) 
     actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Edit)).await?;
     let title = title.trim();
     validate_title(title).map_err(invalid)?;
-    db::diagrams::rename(&actor.state.db, board, diagram, title).await?.found(actor.say(
-        "this diagram has been moved to the trash or deleted",
-        "no such diagram, or it (or its space) is in the trash",
-    ))
+    super::space_docs::retitle(actor, board, diagram, &DIAGRAM, title).await
 }
 
-/// Copies a diagram, after the others in its space, and returns the copy's
-/// id.
+/// Copies a diagram into its space, and returns the copy's id.
 pub async fn duplicate(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<Uuid> {
-    actor.require_verified()?;
-    actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Edit)).await?;
-    db::diagrams::duplicate(&actor.state.db, board, diagram, actor.user).await?.found(actor.say(
-        "this diagram has been moved to the trash or deleted",
-        "no such diagram, or it (or its space) is in the trash",
-    ))
+    actor.within(board, Holder::Diagram(diagram), Need::Read).await?;
+    super::space_docs::duplicate(actor, board, diagram).await
 }
 
 /// Moves a diagram to the trash.
 pub async fn trash(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<()> {
     actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Delete)).await?;
-    db::diagrams::trash(&actor.state.db, board, diagram, actor.user)
+    db::space_docs::trash(&actor.state.db, board, diagram, &DIAGRAM, actor.user)
         .await?
         .found("no such diagram, or it's in the trash already".into())
 }
@@ -67,7 +56,17 @@ pub async fn trash(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResul
 /// Takes a diagram out of the trash.
 pub async fn restore(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<()> {
     actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Delete)).await?;
-    db::diagrams::restore(&actor.state.db, board, diagram).await?.found("no such diagram in the trash".into())
+    db::space_docs::restore(&actor.state.db, board, diagram, &DIAGRAM)
+        .await?
+        .found("no such diagram in the trash".into())
+}
+
+/// Deletes a diagram in the trash for good.
+pub async fn delete(actor: &Actor<'_>, board: Uuid, diagram: Uuid) -> ActionResult<()> {
+    actor.within(board, Holder::Diagram(diagram), Need::Write(Permission::Delete)).await?;
+    db::space_docs::delete(&actor.state.db, board, diagram, &DIAGRAM)
+        .await?
+        .found("no such diagram in the trash".into())
 }
 
 /// Says where their pointer is on a diagram they can see, for the others

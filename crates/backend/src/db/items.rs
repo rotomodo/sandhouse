@@ -11,15 +11,15 @@
 //! Also what anyone may read of a public space's diagrams, presentations
 //! and decks (`public_diagram` and the rest), for their public pages.
 
-use sqlx::{PgPool, types::Json, types::Uuid};
+use sqlx::{PgPool, types::Uuid};
 
 use models::{
-    diagram::DiagramDoc,
+    diagram::DiagramFile,
     item::{
         Audience, DeckContent, EXCERPT_CHARS, HiddenLinks, ItemKind, ItemRef, LinkTarget, Linked, MAX_EMBEDS, MAX_REFS,
         Preview, PublicDeck, PublicDiagram, PublicItem, PublicPlace, PublicPresentation,
     },
-    slides::SlideDoc,
+    slides::PresentationFile,
     space::{Space, SpaceKind},
     study::DeckFile,
     wiki,
@@ -182,36 +182,20 @@ async fn previews(db: &PgPool, items: &[ItemRef]) -> sqlx::Result<Vec<(ItemRef, 
             out.push((ItemRef::new(ItemKind::WorkItem, row.id), preview));
         }
     }
-    let diagrams = of(ItemKind::Diagram);
-    if !diagrams.is_empty() {
-        let rows =
-            sqlx::query!(r#"SELECT id, doc AS "doc: Json<DiagramDoc>" FROM diagrams WHERE id = ANY($1)"#, &diagrams)
-                .fetch_all(db)
-                .await?;
-        for row in rows {
-            out.push((ItemRef::new(ItemKind::Diagram, row.id), Preview::Diagram { doc: row.doc.0 }));
+    for diagram in of(ItemKind::Diagram) {
+        if let Some(file) = file_of::<DiagramFile>(db, diagram).await? {
+            out.push((ItemRef::new(ItemKind::Diagram, diagram), Preview::Diagram { doc: file.doc }));
         }
     }
-    let presentations = of(ItemKind::Slides);
-    if !presentations.is_empty() {
-        let rows = sqlx::query!(
-            r#"SELECT id, doc AS "doc: Json<SlideDoc>" FROM presentations WHERE id = ANY($1)"#,
-            &presentations,
-        )
-        .fetch_all(db)
-        .await?;
-        for row in rows {
-            let doc = row.doc.0;
+    for presentation in of(ItemKind::Slides) {
+        if let Some(PresentationFile { doc, .. }) = file_of(db, presentation).await? {
             let preview =
                 Preview::Slides { theme: doc.theme, slides: doc.slides.len(), first: doc.slides.into_iter().next() };
-            out.push((ItemRef::new(ItemKind::Slides, row.id), preview));
+            out.push((ItemRef::new(ItemKind::Slides, presentation), preview));
         }
     }
     for deck in of(ItemKind::Deck) {
-        let file = super::space_docs::value_of(db, deck)
-            .await?
-            .and_then(|value| serde_json::from_value::<DeckFile>(value).ok());
-        if let Some(file) = file {
+        if let Some(file) = file_of::<DeckFile>(db, deck).await? {
             let cards = i64::try_from(file.cards.len()).unwrap_or(i64::MAX);
             out.push((ItemRef::new(ItemKind::Deck, deck), Preview::Deck { description: file.description, cards }));
         }
@@ -385,16 +369,10 @@ pub async fn in_space(db: &PgPool, space: &Space) -> sqlx::Result<Vec<LinkTarget
         }
     };
     let rows = sqlx::query!(
-        r#"SELECT id AS "id!", title AS "title!" FROM (
-               SELECT id, title, position, created_at FROM diagrams WHERE space_id = $1 AND trashed_at IS NULL
-               UNION ALL
-               SELECT id, title, position, created_at FROM presentations WHERE space_id = $1 AND trashed_at IS NULL
-               UNION ALL
-               SELECT id, title, 0, created_at FROM space_docs
-               WHERE space_id = $1 AND kind = 'deck' AND trashed_at IS NULL
-           ) t
-           ORDER BY position, created_at, id"#,
+        "SELECT id, title FROM space_docs WHERE space_id = $1 AND kind = $2 AND trashed_at IS NULL
+         ORDER BY created_at, id",
         space.id,
+        kind.slug(),
     )
     .fetch_all(db)
     .await?;
@@ -449,10 +427,10 @@ pub async fn public_diagram(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Public
     let Some((place, title, updated_at)) = public_place(db, ItemRef::new(ItemKind::Diagram, id)).await? else {
         return Ok(None);
     };
-    let doc = sqlx::query_scalar!(r#"SELECT doc AS "doc: Json<DiagramDoc>" FROM diagrams WHERE id = $1"#, id)
-        .fetch_one(db)
-        .await?;
-    Ok(Some(PublicItem { id, place, title, updated_at, content: doc.0 }))
+    let Some(file) = file_of::<DiagramFile>(db, id).await? else {
+        return Ok(None);
+    };
+    Ok(Some(PublicItem { id, place, title, updated_at, content: file.doc }))
 }
 
 /// A presentation anyone may see, in a public space.
@@ -460,10 +438,10 @@ pub async fn public_presentation(db: &PgPool, id: Uuid) -> sqlx::Result<Option<P
     let Some((place, title, updated_at)) = public_place(db, ItemRef::new(ItemKind::Slides, id)).await? else {
         return Ok(None);
     };
-    let doc = sqlx::query_scalar!(r#"SELECT doc AS "doc: Json<SlideDoc>" FROM presentations WHERE id = $1"#, id)
-        .fetch_one(db)
-        .await?;
-    Ok(Some(PublicItem { id, place, title, updated_at, content: doc.0 }))
+    let Some(file) = file_of::<PresentationFile>(db, id).await? else {
+        return Ok(None);
+    };
+    Ok(Some(PublicItem { id, place, title, updated_at, content: file.doc }))
 }
 
 /// A deck anyone may see, in a public space: its cards, without anyone's
@@ -472,12 +450,17 @@ pub async fn public_deck(db: &PgPool, id: Uuid) -> sqlx::Result<Option<PublicDec
     let Some((place, title, updated_at)) = public_place(db, ItemRef::new(ItemKind::Deck, id)).await? else {
         return Ok(None);
     };
-    let Some(file) =
-        super::space_docs::value_of(db, id).await?.and_then(|value| serde_json::from_value::<DeckFile>(value).ok())
-    else {
+    let Some(file) = file_of::<DeckFile>(db, id).await? else {
         return Ok(None);
     };
     let cards = file.cards.iter().map(|card| card.input().into_card(card.id.clone(), None)).collect();
     let description = file.description;
     Ok(Some(PublicItem { id, place, title, updated_at, content: DeckContent { description, cards } }))
+}
+
+/// Document `id` as its kind's file type `T`, for who may see it
+/// (worked out already); `None` if there's none.
+async fn file_of<T: serde::de::DeserializeOwned>(db: &PgPool, id: Uuid) -> sqlx::Result<Option<T>> {
+    let value = super::space_docs::value_of(db, id).await?;
+    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
 }

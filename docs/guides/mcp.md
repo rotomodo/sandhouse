@@ -111,8 +111,8 @@ board's trash you can see, with the tool that restores each),
 `list_work_items` (with each item's sub-items done and total, labels and
 comment count), `get_work_item` (with its labels, its checklists and their
 sub-items' ids, and its comments), `list_labels`,
-`list_meetings`, `list_diagrams`, `get_diagram`, `list_presentations`,
-`get_presentation`, `get_app` (a custom app's HTML), `get_app_data`.
+`list_meetings`, `get_app` (a custom app's HTML), `get_app_data`, and
+`list_files` and `read_file` (below).
 
 Write: `create_space`, `create_page` (with `template`, a copy of that
 page and the pages under it, placeholders filled in at UTC, through
@@ -122,12 +122,7 @@ append never undoes someone's typing; with `version` it's refused if
 someone saved since; `emoji` sets the page's icon and `is_template`
 makes it a template, neither of which is a revision), `trash_page`, `create_work_item` (notifies the
 board, like the app), `update_work_item` (assign by username; labels by name, all of them),
-`trash_work_item`, `create_diagram` and `update_diagram`
-(shapes take any id the assistant picks; an update with `version` is
-refused if someone saved since), `create_presentation` and
-`update_presentation` (slides as layout, title and Markdown; keeping a
-slide's id keeps it the same slide, and `version` works as for diagrams),
-`set_app` (writes a custom app's HTML;
+`trash_work_item`, `set_app` (writes a custom app's HTML;
 needs `spaces.manage`, like the app's own editor).
 
 More writes, each the same action as the app's (one file per area in
@@ -141,11 +136,9 @@ More writes, each the same action as the app's (one file per area in
   by username, `board` to keep it off a public wiki, or `none`; see
   [Board spaces and roles](spaces-and-roles.md); `read_page` shows its
   `limit`).
-- Diagrams and slides (`tools/docs.rs`): `rename_diagram`,
-  `duplicate_diagram`, `rename_presentation`, `duplicate_presentation`,
-  and `trash_*` / `restore_*` for diagrams and presentations.
-- Files (`tools/files.rs`): space documents (`models::space_doc`; decks
-  and quizzes so far) read and written as files, below.
+- Files (`tools/files.rs`): space documents (`models::space_doc`; decks,
+  quizzes, diagrams and presentations so far) read and written as files,
+  below.
 - Work items (`tools/work_items.rs`): `move_work_item` (another state's
   column, or a place in one), `restore_work_item`, `create_label` (on a
   todo board; the next color round if none is given) and
@@ -183,14 +176,27 @@ in the app, as do settings, on purpose.
 
 ### Files
 
-A study space's decks and quizzes are space documents
+Decks and quizzes, diagrams and presentations are space documents
 ([the plan](../plans/document-store.md)), and assistants edit them as
 files, the way they edit code: one set of tools for every kind, each
-kind's file its JSON (`Kind::render`, `unrender`). A deck is `.sdc`
-(`models::study::DeckFile`: title, description, cards with their ids,
-fronts, backs and drawings); a quiz `.squiz` (`QuizInput`: title and
-questions, each with two to six choices, or one to type, and which is
-right).
+kind's file its JSON (`Kind::render`, `unrender`). How to write each
+kind (`Kind::guide`) is in `create_file`'s description of `content`.
+
+- A deck is `.sdek` (`models::study::DeckFile`: title, description,
+  cards with their ids, fronts, backs and drawings); a quiz `.squiz`
+  (`QuizInput`: title and questions, each with two to six choices, or one
+  to type, and which is right).
+- A diagram is `.sdiag` (`models::diagram::file`: title, shapes, edges).
+  A shape's id may be any short name (`"api"`), which
+  `space_doc::object_uuid` turns into the same uuid every time, so a file
+  written again by names finds the same shapes; sizes may be left out
+  (the kind's own); an arrow's ends are a shape's id or `{x, y}`.
+  `read_file` gives it in that form, with the real ids.
+- A presentation is `.sslides` (`models::slides::PresentationFile`:
+  title, theme, and slides each with an id, a layout, a title, Markdown
+  `body` and `aside`, and `notes`).
+
+The tools:
 
 - `list_files`: the board's files (or one space's), as paths
   `<space>/<title>.<extension>` (`file_name`, ` (2)` after a repeated
@@ -201,19 +207,26 @@ right).
   made into an edit from that version, so what others changed since is
   kept (the same merge as two people typing, `db::space_docs::write`).
   Items keep their `id`s; new ones may leave it out and get one
-  (`fill_ids`). A card's id is its own, 8 characters, kept in its deck:
-  everyone's progress on it (`deck_progress`) goes by it. A quiz's
+  (`fill_ids`; a slide or arrow, one made from where it is, so writing
+  the same file again gives the same one). A card's id is its own, 8
+  characters, kept in its deck: everyone's progress on it
+  (`deck_progress`) goes by it. A quiz's
   questions are one value, so the last write of them wins.
 - `edit_file`: one `old_string` → `new_string` in the text, refused unless
   it's there exactly once, written from the version just read.
 - `create_file`: `kind` (the extension or the name), `content`, and for a
   quiz `parent_id`, its deck in the same space.
-- `trash_file`, `restore_file`: a deck takes its quizzes along.
+- `duplicate_file`: a copy in the same space, as "Copy of …" (a quiz's
+  on the same deck). Lists are oldest first, so it's last.
+- `trash_file`, `restore_file`: a deck takes its quizzes along; a
+  presentation stops being presented.
+
+There's no tool to rename: writing a new `title` does it.
 
 Each goes through `actions::space_docs`: reading
 takes what reading the space does, writing `Edit`, the trash `Delete`.
-Pictures on cards are uploaded with `upload_image` (`deck_id`) and written
-into a side's Markdown.
+Pictures on cards and slides are uploaded with `upload_image` (`deck_id`,
+`presentation_id`) and written into a side's or slide's Markdown.
 
 ### Pictures
 
@@ -319,8 +332,8 @@ role, custom roles with and without `mcp.read` and `mcp.write`, a board
 that takes `mcp.write` away from collaborators, an unconfirmed email,
 someone not on the board, read-only, board-limited and revoked tokens,
 private spaces (their owner's and someone else's, of every kind), the
-trash, page and diagram version conflicts, and a deck file written from
-an older version keeping what changed since. It makes its own users and boards
+trash, page version conflicts, and deck, diagram and presentation files
+written from an older version keeping what changed since. It makes its own users and boards
 in the dev database and deletes them afterwards.
 
 ```sh

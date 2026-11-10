@@ -3,10 +3,10 @@
 
 use backend::{
     actions::{self, Actor},
-    db::{boards, diagrams, items, pages, presentations, spaces, study, work_items},
+    db::{boards, items, pages, space_docs, spaces, study, work_items},
 };
 use models::{
-    diagram::{DiagramDoc, Shape, ShapeKind},
+    diagram::{DIAGRAM, DiagramDoc, Shape, ShapeKind},
     item::{Audience, HiddenLinks, ItemKind, ItemRef, Preview},
     slides::{Slide, SlideDoc, SlideLayout},
     space::SpaceKind,
@@ -17,6 +17,7 @@ use sqlx::{PgPool, types::Uuid};
 
 use crate::{
     actions::{signed_in, state as actions_state},
+    presentations::new_presentation,
     study::new_deck,
     trash::new_space,
     user,
@@ -60,7 +61,7 @@ async fn links_show_only_what_everyone_reading_can_see(pool: PgPool) {
     let secret = page(new_page(&pool, board, rays, ray.id, "Ray's note").await);
     let guide = page(new_page(&pool, board, wiki, fred.id, "Guide").await);
     let zine = page(new_page(&pool, other, elsewhere, fred.id, "Zine plan").await);
-    let doodle = diagrams::create(
+    let doodle = crate::diagrams::new_diagram(
         &pool,
         board,
         new_space(&pool, board, SpaceKind::Diagram, fred.id, false).await,
@@ -68,9 +69,7 @@ async fn links_show_only_what_everyone_reading_can_see(pool: PgPool) {
         "Map",
         &DiagramDoc::default(),
     )
-    .await
-    .unwrap()
-    .unwrap();
+    .await;
     let map = ItemRef::new(ItemKind::Diagram, doodle);
     let all = [plan, note, secret, guide, zine, map];
     let titles = |names: [Option<&str>; 6]| names.map(|name| name.map(str::to_owned)).to_vec();
@@ -179,7 +178,7 @@ async fn item_links_follow_the_text_and_go_with_what_they_link(pool: PgPool) {
 
 async fn new_diagram(pool: &PgPool, board: Uuid, space: Uuid, by: Uuid, title: &str) -> ItemRef {
     let doc = DiagramDoc { shapes: vec![Shape::new(ShapeKind::Rect, 0.0, 0.0, 120.0, 60.0)], ..DiagramDoc::default() };
-    ItemRef::new(ItemKind::Diagram, diagrams::create(pool, board, space, by, title, &doc).await.unwrap().unwrap())
+    ItemRef::new(ItemKind::Diagram, crate::diagrams::new_diagram(pool, board, space, by, title, &doc).await)
 }
 
 fn card(front: &str, back: &str) -> CardInput {
@@ -217,10 +216,7 @@ async fn embeds_come_with_what_they_show(pool: PgPool) {
         slides: vec![Slide::new(SlideLayout::Title), Slide::new(SlideLayout::Content)],
         ..SlideDoc::default()
     };
-    let talk = ItemRef::new(
-        ItemKind::Slides,
-        presentations::create(&pool, board, talk_space, fred.id, "Talk", &doc).await.unwrap().unwrap(),
-    );
+    let talk = ItemRef::new(ItemKind::Slides, new_presentation(&pool, board, talk_space, fred.id, "Talk", &doc).await);
     let secret = page(new_page(&pool, board, freds, fred.id, "Secret").await);
 
     let source = items::find(&pool, page(plan)).await.unwrap().unwrap();
@@ -348,8 +344,7 @@ async fn diagrams_slides_and_study_spaces_can_be_public(pool: PgPool) {
     let maps = new_space(&pool, board, SpaceKind::Diagram, fred.id, false).await;
     let map = new_diagram(&pool, board, maps, fred.id, "Map").await;
     let talks = new_space(&pool, board, SpaceKind::Slides, fred.id, false).await;
-    let talk =
-        presentations::create(&pool, board, talks, fred.id, "Talk", &SlideDoc::starter()).await.unwrap().unwrap();
+    let talk = new_presentation(&pool, board, talks, fred.id, "Talk", &SlideDoc::starter()).await;
     let words = new_space(&pool, board, SpaceKind::Study, fred.id, false).await;
     let deck = new_deck(&pool, board, words, fred.id, "Words", &[card("hola", "hello")]).await;
     let note = new_page(&pool, board, words, fred.id, "Grammar").await;
@@ -376,7 +371,7 @@ async fn diagrams_slides_and_study_spaces_can_be_public(pool: PgPool) {
     assert_eq!((listed.items.len(), listed.pages.iter().map(|page| page.id).collect::<Vec<_>>()), (1, vec![note]));
 
     // Trashed, it's gone for everyone.
-    assert!(diagrams::trash(&pool, board, map.id, fred.id).await.unwrap());
+    assert!(space_docs::trash(&pool, board, map.id, &DIAGRAM, fred.id).await.unwrap());
     assert!(items::public_diagram(&pool, map.id).await.unwrap().is_none());
     // Plain pages and todo boards never are public.
     let notes = new_space(&pool, board, SpaceKind::Pages, fred.id, false).await;
@@ -419,7 +414,7 @@ async fn cards_and_slides_link_as_their_deck_and_presentation(pool: PgPool) {
     let mut slide = Slide::new(SlideLayout::Content);
     slide.body = format!("See {}", a.markdown());
     let doc = SlideDoc { slides: vec![slide], ..SlideDoc::default() };
-    let talk = presentations::create(&pool, board, talks, fred.id, "Talk", &doc).await.unwrap().unwrap();
+    let talk = new_presentation(&pool, board, talks, fred.id, "Talk", &doc).await;
     assert_eq!(items::links_from(&pool, talk).await.unwrap(), [(a, false)]);
 }
 

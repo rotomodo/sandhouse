@@ -168,15 +168,15 @@ and spaces and what's in them, which find theirs with `pg_temp.space_of`).
 ### Data SQL can't move
 
 Space documents (`space_docs`) are Loro's format, which only Rust writes,
-so moving rows into them (study decks, cards and quizzes, so far) can't be
-an SQL migration. It's a data migration, in `backend::migrate`
+so moving rows into them (study decks, cards and quizzes; diagrams and
+presentations) can't be an SQL migration. It's a data migration, in `backend::migrate`
 (`crates/backend/src/migrate/`):
 
 1. An SQL migration makes room for it (tables, columns) and leaves the old
    tables in place, unread; a later one drops them, once the move has run
    everywhere.
 2. The move goes in `migrate::ALL`, under that SQL migration's version,
-   with a module of its own (`migrate/study.rs`). It reads the old tables,
+   with a module of its own (`migrate/study.rs`, `migrate/drawings.rs`). It reads the old tables,
    skips what it has moved already (so running it again is safe), and
    checks what it wrote before it returns.
 3. `ant-worker migrate` applies the SQL migrations, then each move with
@@ -259,7 +259,7 @@ To use one:
 
 1. sqlx's `json` feature is on (`[workspace.dependencies]` in the root
    `Cargo.toml`), and `serde_json` is a backend dependency (see `db::apps`,
-   `db::diagrams`).
+   `db::latex`).
 2. Column: `ALTER TABLE t ADD COLUMN things JSONB NOT NULL DEFAULT '[]';`
 3. Keep the wire type plain, e.g. `pub things: Vec<Thing>` with
    `Thing: Serialize + Deserialize`. sqlx's `Json<T>` wrapper is server only,

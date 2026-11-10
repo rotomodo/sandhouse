@@ -1,6 +1,6 @@
 //! `DiagramEditor`: the diagram page's editor, saving the drawing as it
 //! goes, taking in others' changes as the gateway says they're made
-//! (`Topic::Diagram`), and showing where others' pointers are
+//! (`Topic::SpaceDoc`), and showing where others' pointers are
 //! (`Topic::DiagramCursors`).
 
 use dioxus::{core::spawn_forever, prelude::*};
@@ -76,7 +76,7 @@ pub fn DiagramEditor(
 
     // Someone saved: look for their changes on the next tick.
     let mut check = use_signal(move || stale);
-    let saves = use_topic(Topic::Diagram(id));
+    let saves = use_topic(Topic::SpaceDoc(id));
     use_future(move || async move {
         loop {
             saves.changed(POLL_MS).await;
@@ -105,7 +105,7 @@ pub fn DiagramEditor(
                         saved.set((version, mine));
                         sync.set_status(Status::Saved);
                     }
-                    Ok(Saved::Behind { latest }) => sync.take_in(latest.version, latest.doc),
+                    Ok(Saved::Merged { version, doc: merged }) => sync.take_in(version, merged),
                     Err(err) => {
                         sync.set_status(Status::Failed(error_text(&err)));
                         // Not straight away again.
@@ -212,7 +212,7 @@ pub fn DiagramEditor(
 #[derive(Clone, Copy)]
 struct Sync {
     state: DiagramState,
-    saved: Signal<(i32, DiagramDoc)>,
+    saved: Signal<(String, DiagramDoc)>,
     status: Signal<Status>,
 }
 
@@ -224,9 +224,10 @@ impl Sync {
         }
     }
 
-    /// Takes in a newer version someone else saved, keeping what's not yet
-    /// saved here on top, and the undo steps working on top of theirs.
-    fn take_in(self, version: i32, theirs: DiagramDoc) {
+    /// Takes in a newer version (someone else's, or a save merged with
+    /// theirs), keeping what's not yet saved here on top, and the undo
+    /// steps working on top of theirs.
+    fn take_in(self, version: String, theirs: DiagramDoc) {
         let (_, base) = self.saved.peek().clone();
         let mine = self.state.doc.peek().clone();
         let merged = DiagramDoc::merge(&base, &mine, &theirs);

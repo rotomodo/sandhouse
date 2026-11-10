@@ -15,6 +15,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::Pools;
 
+mod drawings;
 mod study;
 
 pub use study::card_id;
@@ -26,13 +27,16 @@ pub struct DataMigration {
 }
 
 /// Every data move, oldest first.
-pub const ALL: &[DataMigration] =
-    &[DataMigration { version: 20261206000001, description: "study decks and quizzes to documents" }];
+pub const ALL: &[DataMigration] = &[
+    DataMigration { version: 20261206000001, description: "study decks and quizzes to documents" },
+    DataMigration { version: 20261207000001, description: "diagrams and presentations to documents" },
+];
 
 /// Whether a move has anything to do.
 async fn needed(migration: &DataMigration, db: &mut sqlx::PgConnection) -> sqlx::Result<bool> {
     match migration.version {
         20261206000001 => study::needed(db).await,
+        20261207000001 => drawings::needed(db).await,
         _ => Ok(false),
     }
 }
@@ -41,6 +45,7 @@ async fn needed(migration: &DataMigration, db: &mut sqlx::PgConnection) -> sqlx:
 async fn apply(migration: &DataMigration, tx: &mut Transaction<'_, Postgres>) -> anyhow::Result<String> {
     match migration.version {
         20261206000001 => study::run(tx).await,
+        20261207000001 => drawings::run(tx).await,
         version => anyhow::bail!("no data migration {version}"),
     }
 }

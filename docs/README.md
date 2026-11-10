@@ -47,8 +47,8 @@ second doc of a new kind shows up.
   - [Editing together](guides/co-editing.md): pages, LaTeX files and work
     items' descriptions as shared documents (yrs) edited live, on one set
     of code (`db::docs`, `SharedText`), their edit log, what writes the
-    text some other way, adding a new kind, and how diagrams and slides
-    merge versioned saves until they move over.
+    text some other way, adding a new kind, and how the diagram and
+    slide editors' whole saves merge on the server.
   - [Links between things](guides/links.md): how pages, work items,
     diagrams, decks and slides link to and embed each other (`item:`
     links, `/link`, `/embed`), who sees what a link points at, across

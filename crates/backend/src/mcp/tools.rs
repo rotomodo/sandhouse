@@ -93,14 +93,11 @@ macro_rules! handler {
 
 // The tools, a file per area.
 mod apps;
-mod diagrams;
-mod docs;
 mod files;
 mod images;
 mod latex;
 mod meetings;
 mod pages;
-mod slides;
 mod spaces;
 mod subitems;
 mod work_items;
@@ -113,9 +110,6 @@ const GROUPS: &[&[Tool]] = &[
     subitems::TOOLS,
     meetings::TOOLS,
     apps::TOOLS,
-    diagrams::TOOLS,
-    slides::TOOLS,
-    docs::TOOLS,
     files::TOOLS,
     images::TOOLS,
     latex::TOOLS,

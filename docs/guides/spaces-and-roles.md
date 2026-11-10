@@ -15,8 +15,8 @@ panel (`spaces` table, `models::space`). Each space has a kind:
 | todo  | Todo board | `work_items`, as a list or a kanban     | `board/work_items/`         |
 | wiki  | Wiki       | `board_pages`, read like a docs site, opening on `spaces.home_page_id` (`wiki::home`) | `board/wiki.rs`, `pages/public_wiki.rs` |
 | study | Study      | decks and their quizzes, as space documents (`space_docs`; [Flash cards](#flash-cards)), plus notes in `board_pages` | `board/study/`, `pages/public_items.rs` |
-| diagram | Diagrams | `diagrams`, each a canvas of shapes and arrows (JSON) | `board/diagram/`, `pages/public_items.rs` |
-| slides | Slides | `presentations`, each a deck of slides (JSON), presented live | `board/slides/`, `pages/public_items.rs` |
+| diagram | Diagrams | diagrams, each a canvas of shapes and arrows, as space documents (`space_docs`; [Diagram spaces](#diagram-spaces)) | `board/diagram/`, `pages/public_items.rs` |
+| slides | Slides | presentations, each a deck of slides presented live, as space documents (`space_docs`; [Slide spaces](#slide-spaces)) | `board/slides/`, `pages/public_items.rs` |
 | app   | Custom app | `space_apps` (one HTML file) and `space_app_data` (what it keeps) | `board/app.rs` |
 | latex | LaTeX | `latex_docs` and their files, compiled to PDF, and a library of references (`latex_refs`); see [LaTeX spaces](latex.md) | `board/latex/` |
 
@@ -26,7 +26,7 @@ any space; `board/space.rs` picks the component by kind.
 Things to keep true:
 
 - **Contents point at their space and their board.** `work_items`,
-  `board_pages`, `diagrams`, `presentations` and `space_apps` have `space_id NOT NULL` with a composite
+  `board_pages` and `space_apps` have `space_id NOT NULL` with a composite
   foreign key `(space_id, board_id) REFERENCES spaces (id, board_id)`, so a
   row can't sit in another board's space. `space_docs` has both keys but
   not the composite one: `actions::space_docs::create` finds the space on
@@ -152,7 +152,7 @@ A study space's decks and their saved quizzes are space documents
 (`models::space_doc`, `db::space_docs`; see
 [the plan](../plans/document-store.md)): Loro documents in `space_docs`,
 with their edits in `space_doc_edits`. A deck (`models::study::DECK`,
-`DeckFile`, a `.sdc` file to MCP) holds its title, description and cards
+`DeckFile`, a `.sdek` file to MCP) holds its title, description and cards
 in order; a quiz (`QUIZ`, `QuizInput`, `.squiz`) its title and questions,
 and its row's `parent_id` is its deck, so it goes to the trash and is
 deleted with it. The app's server functions (`api::study`; a card's under
@@ -193,18 +193,19 @@ each side may also have a drawing (`front_diagram`, `back_diagram`, a
 
 A diagram space holds diagrams (`models::diagram`, `db::diagrams`), each
 one canvas: shapes (boxes, ellipses, decisions, databases, sticky notes,
-text) and arrows between them, stored whole in `diagrams.doc` (JSONB).
+text) and arrows between them. Each is a space document
+(`models::diagram::DIAGRAM`, `DiagramFile`: its title and `DiagramDoc`; a
+`.sdiag` file to MCP), as decks are ([Flash cards](#flash-cards)).
 The editor is `board/diagram/editor/`; drawing, shared with the
 thumbnails, is `canvas.rs`. Things to keep true:
 
-- **Saves are over a version.** `diagrams.version` goes up on every save,
-  and `db::diagrams::save` only writes over the version the browser
-  started from. Otherwise it answers `Saved::Behind` with the latest, the
-  browser merges (`DiagramDoc::merge`: shape by shape and arrow by arrow,
-  what I touched mine, the rest theirs) and saves again. While nothing's
-  waiting to save, the editor checks `diagram_version` every few seconds
-  and merges in what others saved the same way. Anything else that writes
-  a diagram (the MCP tools) goes through `save` too.
+- **Saves merge.** The editor saves the whole drawing with the version it
+  started from, and `db::diagrams::save` writes it as an edit from that
+  version, merged with what others changed since; it answers
+  `Saved::Merged` with the result when that isn't what was sent, and the
+  editor takes it in over its unsaved changes (`DiagramDoc::merge`). See
+  [Editing together](co-editing.md#diagram-and-slide-editors). MCP writes
+  the same document as a file ([MCP](mcp.md#files)).
 - **Arrows stick to shapes by id.** An end with `shape` set follows the
   shape; `DiagramDoc::remove` and `merge` drop arrows whose shape is
   gone, and `validate` refuses one that points nowhere.
@@ -217,22 +218,23 @@ thumbnails, is `canvas.rs`. Things to keep true:
 - **Who may:** any member looks; `Permission::Edit` draws, renames and
   copies; `Permission::Delete` trashes, restores and deletes.
 
-MCP clients get `list_diagrams`, `get_diagram`, `create_diagram` and
-`update_diagram`, where shapes take any id the assistant likes
-(`"api"`, `"db"`) and arrows point at those (`tools::diagram_doc`).
+MCP clients write `.sdiag` files, where shapes take any id the assistant
+likes (`"api"`, `"db"`) and arrows point at those
+(`models::diagram::file`).
 
 ## Slide spaces
 
 A slide space holds presentations (`models::slides`, `db::presentations`),
-each a deck of slides stored whole in `presentations.doc` (JSONB): a
-theme, and slides that each pick a layout (title, content, two columns,
-section, picture) and fill it with a title, Markdown and speaker notes.
-The editor and the present modes are `board/slides/`. Things to keep true:
+each a space document (`PRESENTATION`, `PresentationFile`, a `.sslides`
+file to MCP): a title, a theme, and slides that each pick a layout
+(title, content, two columns, section, picture) and fill it with a title,
+Markdown and speaker notes. The editor and the present modes are
+`board/slides/`. Things to keep true:
 
-- **Saves are over a version**, exactly as for diagrams: `db::presentations::save`
-  answers `Saved::Behind` with the latest when someone saved first, and the
-  browser merges slide by slide (`SlideDoc::merge`, via `models::merge`)
-  and saves again. Anything else that writes one (MCP) goes through `save`.
+- **Saves merge**, exactly as for diagrams: `db::presentations::save`
+  merges a save from an older version with what others changed since, and
+  the editor takes in `Saved::Merged` slide by slide (`SlideDoc::merge`,
+  via `models::merge`).
 - **Slides keep their ids.** The browser makes them (`Slide::new`), MCP
   keeps the ones it's sent back, and merging and following a live
   presentation both find slides by id, so a slide moved or edited mid-talk
@@ -246,15 +248,15 @@ The editor and the present modes are `board/slides/`. Things to keep true:
   voice calls: one presenter per presentation (their other tab takes over),
   a websocket each for them and every follower (`api::slides::present_live`,
   `follow_live`), each re-checking access on every ping. Trashing or
-  deleting a presentation ends it (`PresentHub::end`). It's per process; a
+  deleting a presentation ends it (`PresentHub::end`, also from
+  `actions::space_docs::trash`). It's per process; a
   restart ends every live presentation, and more than one server would
   need the moves to go through something shared.
 - **Who may:** any member looks, presents and follows; `Permission::Edit`
   edits, renames and copies; `Permission::Delete` trashes, restores and
   deletes.
 
-MCP clients get `list_presentations`, `get_presentation`,
-`create_presentation` and `update_presentation`.
+MCP clients write `.sslides` files.
 
 ## App spaces
 

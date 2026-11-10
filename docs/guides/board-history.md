@@ -12,7 +12,7 @@ Schema: `migrations/20261129000001_board_history.sql`.
 The rows of every table in `history::scope::TABLES`: the spaces themselves
 and everything in them (pages and who may see private ones, work items,
 checklists and their sub-items, labels and which items carry them,
-cycles, space documents (decks and their quizzes), diagrams, presentations, LaTeX
+cycles, space documents (decks and their quizzes, diagrams, presentations), LaTeX
 documents, files and libraries, apps and their data). Not members, roles,
 settings, channels, meetings, posts or work items' comments, and nothing worked out from the
 rows (search vectors, links, activity, study progress and quiz scores, LaTeX builds, page
@@ -41,8 +41,9 @@ That's what lets a snapshot outlive schema changes:
 - **Rows moved into space documents** (by a data migration, `backend::migrate`): `upgrade`
   turns a snapshot's old rows into the documents the move made of them,
   ids and all, whenever the snapshot was taken (`into_documents`, for
-  `study_decks`, `study_cards` and `study_quizzes`). Use the same code as
-  the move (`migrate::card_id`), so the two agree.
+  `study_decks`, `study_cards` and `study_quizzes`, and `diagrams` and
+  `presentations`, whose `doc` and `title` become the document). Use the
+  same code as the move (`migrate::card_id`), so the two agree.
 - **A document kind that reads its JSON differently**: a restore runs the
   kept JSON through the kind's checks; a document they refuse is left as
   it is now, or not made again if it's gone (logged), though where it is
@@ -115,7 +116,7 @@ order):
    isn't touched (and keeps its study progress, comments, notifications).
    Each row written gets a higher `version`, never an old one, so shared
    documents turn the new text into an edit that merges with anyone
-   typing, and diagrams' and slides' versioned saves can't overwrite it.
+   typing.
 4. **Bring back space documents** (`db::space_docs::bring_back`), parents
    first: the kept JSON is written as a new edit by whoever restores, so
    apps holding a later version merge it in rather than undo it; one

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.kind, d.space_id, d.parent_id, d.snapshot, d.folded, d.trashed_at, d.updated_at,\n                  (d.trashed_at IS NULL AND s.trashed_at IS NULL\n                   AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL))\n                  AS \"live!\",\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url\n           FROM space_docs d JOIN spaces s ON s.id = d.space_id\n           LEFT JOIN users u ON u.id = d.created_by\n           WHERE d.board_id = $1 AND d.id = $2",
+  "query": "SELECT d.kind, d.space_id, d.parent_id, d.snapshot, d.folded, d.trashed_at, d.updated_at,\n                  (d.trashed_at IS NULL AND s.trashed_at IS NULL\n                   AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL))\n                  AS \"live!\",\n                  u.id AS \"u_id?\", u.username AS u_username, u.avatar_url AS u_avatar_url,\n                  e.id AS \"e_id?\", e.username AS e_username, e.avatar_url AS e_avatar_url\n           FROM space_docs d JOIN spaces s ON s.id = d.space_id\n           LEFT JOIN users u ON u.id = d.created_by\n           LEFT JOIN users e ON e.id = d.updated_by\n           WHERE d.board_id = $1 AND d.id = $2",
   "describe": {
     "columns": [
       {
@@ -57,6 +57,21 @@
         "ordinal": 10,
         "name": "u_avatar_url",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "e_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 12,
+        "name": "e_username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "e_avatar_url",
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -76,8 +91,11 @@
       null,
       false,
       true,
+      true,
+      false,
+      true,
       true
     ]
   },
-  "hash": "7cf47e7fdda54760f0aff9ce7b534cd166438e07ea486288ba313c50a9fa21a9"
+  "hash": "ea9fb07588e099765fcf3380d718c6e4e436371611c250074fcb19fd765cc3fe"
 }

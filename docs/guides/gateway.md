@@ -22,8 +22,9 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
   conversation (`Conversation`, a direct chat as apps from before direct
   chats were channels listen for it), a board's side panel (`BoardNav`), a space's
   contents (work items, app data, a LaTeX space's documents), a user's
-  badges (`Inbox`), a page's edits (`Page`), and a LaTeX document's edits,
-  files and compiles (`Latex`).
+  badges (`Inbox`), a page's edits (`Page`), a LaTeX document's edits,
+  files and compiles (`Latex`), and a space document's edits (`SpaceDoc`:
+  decks, quizzes, diagrams, presentations).
 - **Events are hints, not data.** `Changed { topic }` means "fetch this
   again", through the server functions the page already uses. A missed
   event costs a delay, never wrong data. That's also why nothing is
@@ -97,9 +98,10 @@ trigger's `WHEN` lists the column.
 - **Voice presence over the gateway**: being in a voice channel is still a
   heartbeat (`voice_heartbeat`), and being active still a nav fetch. Both
   could ride the gateway's connection instead.
-- **Diagrams** announce each save (`Topic::Diagram`, the
-  `diagrams_changed` trigger, only when the version moves) and where
-  people's pointers are (`Topic::DiagramCursors`, from `diagram_cursors`).
+- **Diagrams** announce each save as every space document does
+  (`Topic::SpaceDoc`) and where people's pointers are
+  (`Topic::DiagramCursors`, from `diagram_cursors`, kept by the diagram's
+  `space_docs` id).
   A pointer is a row written at most every `CURSOR_EVERY_MS` by each
   person with the diagram open, so a busy diagram sends a notice per
   person five times a second; if that's ever too much for postgres, it's

@@ -56,7 +56,7 @@ pub(super) async fn run(tx: &mut Transaction<'_, Postgres>) -> anyhow::Result<St
 }
 
 /// Writes document `id` as `kind`, then the row's own dates and people.
-async fn create(
+pub(super) async fn create(
     tx: &mut Transaction<'_, Postgres>,
     place: Place,
     id: Uuid,
@@ -71,7 +71,7 @@ async fn create(
         sqlx::query_scalar!("SELECT owner_id FROM boards WHERE id = $1", place.board).fetch_one(&mut **tx).await?;
     space_docs::create(tx, place, id, kind, &value, owner).await?;
     sqlx::query!(
-        "UPDATE space_docs SET created_by = $2, updated_by = $2, created_at = $3, updated_at = $4,
+        "UPDATE space_docs SET created_by = $2, updated_by = $7, created_at = $3, updated_at = $4,
                                trashed_at = $5, trashed_by = $6
          WHERE id = $1",
         id,
@@ -80,6 +80,7 @@ async fn create(
         row.updated_at,
         row.trashed_at,
         row.trashed_by,
+        row.updated_by,
     )
     .execute(&mut **tx)
     .await?;
@@ -92,12 +93,13 @@ async fn create(
 }
 
 /// A row's dates and people, kept on its document.
-struct Row {
-    created_by: Option<Uuid>,
-    created_at: chrono::DateTime<chrono::Utc>,
-    updated_at: chrono::DateTime<chrono::Utc>,
-    trashed_at: Option<chrono::DateTime<chrono::Utc>>,
-    trashed_by: Option<Uuid>,
+pub(super) struct Row {
+    pub(super) created_by: Option<Uuid>,
+    pub(super) updated_by: Option<Uuid>,
+    pub(super) created_at: chrono::DateTime<chrono::Utc>,
+    pub(super) updated_at: chrono::DateTime<chrono::Utc>,
+    pub(super) trashed_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub(super) trashed_by: Option<Uuid>,
 }
 
 /// Decks not moved yet, with their cards: how many of each.
@@ -137,6 +139,7 @@ async fn decks(tx: &mut Transaction<'_, Postgres>) -> anyhow::Result<(usize, usi
         let file = DeckFile { title: deck.title.clone(), description: deck.description.clone(), cards };
         let row = Row {
             created_by: deck.created_by,
+            updated_by: deck.created_by,
             created_at: deck.created_at,
             updated_at: deck.updated_at,
             trashed_at: deck.trashed_at,
@@ -163,6 +166,7 @@ async fn quizzes(tx: &mut Transaction<'_, Postgres>) -> anyhow::Result<usize> {
         let file = QuizInput { title: quiz.title.clone(), questions: quiz.questions.0.clone() };
         let row = Row {
             created_by: quiz.created_by,
+            updated_by: quiz.created_by,
             created_at: quiz.created_at,
             updated_at: quiz.updated_at,
             trashed_at: quiz.trashed_at,

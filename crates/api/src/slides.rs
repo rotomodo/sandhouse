@@ -15,12 +15,14 @@ use dioxus::{
 };
 use uuid::Uuid;
 
-use models::slides::{LiveSession, LiveToBrowser, LiveToServer, Presentation, PresentationSummary, Saved, SlideDoc, TrashedPresentation};
+use models::slides::{
+    LiveSession, LiveToBrowser, LiveToServer, Presentation, PresentationSummary, Saved, SlideDoc, TrashedPresentation,
+};
 
 #[cfg(feature = "server")]
 use crate::boards::{ensure_in, ensure_member};
 #[cfg(feature = "server")]
-use models::{board::Permission, space::SpaceKind};
+use axum::Extension;
 #[cfg(feature = "server")]
 use backend::{
     actions::{self, Actor},
@@ -30,7 +32,7 @@ use backend::{
     state::AppState,
 };
 #[cfg(feature = "server")]
-use axum::Extension;
+use models::space::SpaceKind;
 
 /// A slide space's presentations, each with its first slide for a
 /// thumbnail.
@@ -65,16 +67,21 @@ pub async fn get_presentation(board: Uuid, presentation: Uuid) -> Result<Present
 /// A presentation's version, so the editor can tell when someone else
 /// saved.
 #[get("/api/boards/{board}/presentations/{presentation}/version", user: BoardUser, state: Extension<AppState>)]
-pub async fn presentation_version(board: Uuid, presentation: Uuid) -> Result<i32, HttpError> {
+pub async fn presentation_version(board: Uuid, presentation: Uuid) -> Result<String, HttpError> {
     ensure_in(&state, board, user.0.id, Holder::Presentation(presentation), None).await?;
     db::presentations::version(&state.db, board, presentation).await.found_or("no such presentation")
 }
 
-/// Saves the slides over version `base`: `Saved::Saved` with the new
-/// version, or `Saved::Behind` with someone else's newer one.
+/// Saves the slides, made from version `base`: `Saved::Saved` with the
+/// new version, or `Saved::Merged` with others' changes since in too.
 #[post("/api/boards/{board}/presentations/{presentation}", user: BoardUser, state: Extension<AppState>)]
-pub async fn save_presentation(board: Uuid, presentation: Uuid, base: i32, doc: SlideDoc) -> Result<Saved, HttpError> {
-    Ok(actions::slides::save(&Actor::app(&state, &user), board, presentation, base, &doc).await?)
+pub async fn save_presentation(
+    board: Uuid,
+    presentation: Uuid,
+    base: String,
+    doc: SlideDoc,
+) -> Result<Saved, HttpError> {
+    Ok(actions::slides::save(&Actor::app(&state, &user), board, presentation, &base, &doc).await?)
 }
 
 #[post("/api/boards/{board}/presentations/{presentation}/rename", user: BoardUser, state: Extension<AppState>)]
@@ -108,8 +115,7 @@ pub async fn restore_presentation(board: Uuid, presentation: Uuid) -> Result<(),
 
 #[post("/api/boards/{board}/presentations/{presentation}/delete", user: BoardUser, state: Extension<AppState>)]
 pub async fn delete_presentation(board: Uuid, presentation: Uuid) -> Result<(), HttpError> {
-    ensure_in(&state, board, user.0.id, Holder::Presentation(presentation), Some(Permission::Delete)).await?;
-    db::presentations::delete(&state.db, board, presentation).await.found_or("no such presentation in the trash")?;
+    actions::slides::delete(&Actor::app(&state, &user), board, presentation).await?;
     state.presenting.end(presentation);
     Ok(())
 }

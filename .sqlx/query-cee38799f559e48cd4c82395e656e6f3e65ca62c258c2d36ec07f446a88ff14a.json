@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, doc AS \"doc: Json<SlideDoc>\" FROM presentations WHERE id = ANY($1)",
+  "query": "SELECT id, title FROM space_docs WHERE space_id = $1 AND kind = $2 AND trashed_at IS NULL\n         ORDER BY created_at, id",
   "describe": {
     "columns": [
       {
@@ -10,13 +10,14 @@
       },
       {
         "ordinal": 1,
-        "name": "doc: Json<SlideDoc>",
-        "type_info": "Jsonb"
+        "name": "title",
+        "type_info": "Text"
       }
     ],
     "parameters": {
       "Left": [
-        "UuidArray"
+        "Uuid",
+        "Text"
       ]
     },
     "nullable": [
@@ -24,5 +25,5 @@
       false
     ]
   },
-  "hash": "01d0b7fc562c4e5df0c0bfe2d6f8563694231c7d3c150a0e9919967c8d4ed2ad"
+  "hash": "cee38799f559e48cd4c82395e656e6f3e65ca62c258c2d36ec07f446a88ff14a"
 }

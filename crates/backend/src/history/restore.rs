@@ -150,9 +150,30 @@ fn upgrade(rows: &mut Parsed, from: i64) {
     into_documents(rows);
 }
 
-/// Decks, their cards and saved quizzes from their old tables, as the
-/// documents `migrate::study` made of them, card ids and all.
+/// Rows of kinds that became documents, from their old tables, as the
+/// documents `migrate` made of them: decks (their cards' ids and all) and
+/// quizzes, diagrams and presentations.
 fn into_documents(rows: &mut Parsed) {
+    let mut docs = Vec::new();
+    // A diagram's or presentation's row holds its title, and its content
+    // whole in `doc`.
+    for (table, kind) in [("diagrams", "diagram"), ("presentations", "slides")] {
+        for (_, row) in rows.remove(table).unwrap_or_default() {
+            let mut value = match row.get("doc") {
+                Some(Value::Object(doc)) => doc.clone(),
+                _ => Map::new(),
+            };
+            value.insert("title".into(), row.get("title").cloned().unwrap_or(Value::Null));
+            let space = row.get("space_id").cloned().unwrap_or(Value::Null);
+            docs.push(doc_row(&row, kind, space, Value::Null, Value::Object(value)));
+        }
+    }
+    rows.entry(scope::DOCS.to_owned()).or_default().extend(docs);
+    study_into_documents(rows);
+}
+
+/// Decks, their cards and saved quizzes, as `into_documents`.
+fn study_into_documents(rows: &mut Parsed) {
     let decks = rows.remove("study_decks").unwrap_or_default();
     let mut cards = rows.remove("study_cards").unwrap_or_default();
     let quizzes = rows.remove("study_quizzes").unwrap_or_default();
@@ -218,7 +239,8 @@ fn doc_row(old: &Map<String, Value>, kind: &str, space: Value, parent: Value, va
     for column in ["id", "board_id", "created_by", "created_at", "updated_at", "trashed_at", "trashed_by"] {
         row.insert(column.into(), old.get(column).cloned().unwrap_or(Value::Null));
     }
-    row.insert("updated_by".into(), old.get("created_by").cloned().unwrap_or(Value::Null));
+    let updated_by = old.get("updated_by").filter(|by| !by.is_null()).or_else(|| old.get("created_by"));
+    row.insert("updated_by".into(), updated_by.cloned().unwrap_or(Value::Null));
     row.insert("space_id".into(), space);
     row.insert("parent_id".into(), parent);
     row.insert("kind".into(), Value::String(kind.into()));
@@ -534,5 +556,35 @@ mod tests {
         assert_eq!(docs[1].1["kind"], "quiz");
         assert_eq!(docs[1].1["parent_id"], deck);
         assert_eq!(docs[1].1["space_id"], space);
+    }
+
+    #[test]
+    fn diagrams_and_presentations_from_before_documents_become_documents() {
+        let board = "00000000-0000-0000-0000-0000000000b0";
+        let mut rows: Parsed = HashMap::new();
+        rows.insert(
+            "diagrams".into(),
+            vec![row(serde_json::json!({
+                "id": "00000000-0000-0000-0000-0000000000d1", "board_id": board, "space_id": board, "title": "Flow",
+                "doc": { "shapes": [], "edges": [] }, "updated_by": board,
+            }))],
+        );
+        rows.insert(
+            "presentations".into(),
+            vec![row(serde_json::json!({
+                "id": "00000000-0000-0000-0000-0000000000d2", "board_id": board, "space_id": board, "title": "Talk",
+                "doc": { "theme": "night", "slides": [] },
+            }))],
+        );
+        upgrade(&mut rows, 20261206000001);
+        assert!(!rows.contains_key("diagrams") && !rows.contains_key("presentations"));
+        let docs = &rows[scope::DOCS];
+        assert_eq!((docs[0].1["kind"].as_str(), docs[0].1["value"]["title"].as_str()), (Some("diagram"), Some("Flow")));
+        assert_eq!(docs[0].1["updated_by"], board);
+        assert_eq!((docs[1].1["kind"].as_str(), docs[1].1["value"]["theme"].as_str()), (Some("slides"), Some("night")));
+        // And they read as their kinds have them.
+        use models::space_doc::Kind;
+        models::diagram::DIAGRAM.parse(docs[0].1["value"].clone()).unwrap();
+        models::slides::PRESENTATION.parse(docs[1].1["value"].clone()).unwrap();
     }
 }

@@ -196,7 +196,7 @@ pub async fn save(tx: &mut Transaction<'_, Postgres>, open: &mut Open, by: Uuid)
 pub enum Saved {
     /// Kept (or already had): the document is at edit `head`, at `version`
     /// (`space_doc::version`).
-    Kept { head: i64, version: String },
+    Kept { head: i64, version: String, value: Value },
     /// No such document there, or it (or its space or parent) is in the
     /// trash.
     Gone,
@@ -238,7 +238,7 @@ pub async fn push_as(
     }
     save(&mut tx, &mut open, by).await?;
     tx.commit().await?;
-    Ok(Saved::Kept { head: open.head, version: space_doc::version(&open.doc) })
+    Ok(Saved::Kept { head: open.head, version: space_doc::version(&open.doc), value: space_doc::read(&open.doc) })
 }
 
 /// Makes document `id` on `board` hold `value`, a whole document written
@@ -293,7 +293,7 @@ pub async fn write_as(
     }
     save(&mut tx, &mut open, by).await?;
     tx.commit().await?;
-    Ok(Saved::Kept { head: open.head, version: space_doc::version(&open.doc) })
+    Ok(Saved::Kept { head: open.head, version: space_doc::version(&open.doc), value: space_doc::read(&open.doc) })
 }
 
 /// Whether `open`'s document, changed, has lost any of the things (`Kind::item_ids`) it had.
@@ -368,6 +368,8 @@ pub struct Read {
     pub trashed_at: Option<DateTime<Utc>>,
     pub created_by: Option<PublicUser>,
     pub updated_at: DateTime<Utc>,
+    /// Who changed it last; `None` if they've since deleted their account.
+    pub updated_by: Option<PublicUser>,
 }
 
 /// Document `id` on `board` as JSON, without locking it. `None` if there's
@@ -380,9 +382,11 @@ pub async fn read(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Rea
                   (d.trashed_at IS NULL AND s.trashed_at IS NULL
                    AND NOT EXISTS (SELECT 1 FROM space_docs p WHERE p.id = d.parent_id AND p.trashed_at IS NOT NULL))
                   AS "live!",
-                  u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
+                  u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url,
+                  e.id AS "e_id?", e.username AS e_username, e.avatar_url AS e_avatar_url
            FROM space_docs d JOIN spaces s ON s.id = d.space_id
            LEFT JOIN users u ON u.id = d.created_by
+           LEFT JOIN users e ON e.id = d.updated_by
            WHERE d.board_id = $1 AND d.id = $2"#,
         board,
         id,
@@ -404,6 +408,7 @@ pub async fn read(db: &PgPool, board: Uuid, id: Uuid) -> sqlx::Result<Option<Rea
         trashed_at: row.trashed_at,
         created_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
         updated_at: row.updated_at,
+        updated_by: PublicUser::maybe(row.e_id, row.e_username, row.e_avatar_url),
     }))
 }
 
@@ -552,6 +557,7 @@ pub async fn delete(db: &PgPool, board: Uuid, id: Uuid, kind: &dyn Kind) -> sqlx
 pub struct Trashed {
     pub id: Uuid,
     pub space: Uuid,
+    pub space_title: String,
     /// What it belongs to, with that's title.
     pub parent: Option<(Uuid, String)>,
     pub title: String,
@@ -565,7 +571,7 @@ pub struct Trashed {
 /// with them. Nor those in a space `viewer` can't see.
 pub async fn trashed(db: &PgPool, board: Uuid, kind: &dyn Kind, viewer: Uuid) -> sqlx::Result<Vec<Trashed>> {
     let rows = sqlx::query!(
-        r#"SELECT d.id, d.space_id, d.title, d.size, d.trashed_at AS "trashed_at!",
+        r#"SELECT d.id, d.space_id, s.title AS space_title, d.title, d.size, d.trashed_at AS "trashed_at!",
                   p.id AS "parent_id?", p.title AS "parent_title?",
                   u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
            FROM space_docs d
@@ -586,6 +592,7 @@ pub async fn trashed(db: &PgPool, board: Uuid, kind: &dyn Kind, viewer: Uuid) ->
         .map(|row| Trashed {
             id: row.id,
             space: row.space_id,
+            space_title: row.space_title,
             parent: row.parent_id.zip(row.parent_title),
             title: row.title,
             size: row.size,
@@ -679,4 +686,46 @@ pub async fn bring_back(tx: &mut Transaction<'_, Postgres>, kept: &Kept, by: Uui
         }
     }
     Ok(())
+}
+
+/// A document as its space lists it, with its JSON.
+#[derive(Debug)]
+pub struct Listing {
+    pub id: Uuid,
+    pub space: Uuid,
+    pub value: Value,
+    pub updated_at: DateTime<Utc>,
+    pub updated_by: Option<PublicUser>,
+}
+
+/// The documents of `kind` in `space`, but those in the trash, oldest
+/// first, each with its JSON (for thumbnails). Empty if the space isn't
+/// one of the board's.
+pub async fn of_kind(db: &PgPool, board: Uuid, space: Uuid, kind: &dyn Kind) -> sqlx::Result<Vec<Listing>> {
+    let rows = sqlx::query!(
+        r#"SELECT d.id, d.space_id, d.snapshot, d.folded, d.updated_at,
+                  u.id AS "u_id?", u.username AS u_username, u.avatar_url AS u_avatar_url
+           FROM space_docs d
+           LEFT JOIN users u ON u.id = d.updated_by
+           WHERE d.board_id = $1 AND d.space_id = $2 AND d.kind = $3 AND d.trashed_at IS NULL
+           ORDER BY d.created_at, d.id"#,
+        board,
+        space,
+        kind.name(),
+    )
+    .fetch_all(db)
+    .await?;
+    let mut conn = db.acquire().await?;
+    let mut listed = Vec::with_capacity(rows.len());
+    for row in rows {
+        let doc = load(&mut conn, row.id, &row.snapshot, row.folded).await?;
+        listed.push(Listing {
+            id: row.id,
+            space: row.space_id,
+            value: space_doc::read(&doc),
+            updated_at: row.updated_at,
+            updated_by: PublicUser::maybe(row.u_id, row.u_username, row.u_avatar_url),
+        });
+    }
+    Ok(listed)
 }

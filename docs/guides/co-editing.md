@@ -13,12 +13,29 @@ Nobody's change replaces changes it never saw.
 |---|---|---|
 | Pages (pages spaces, wikis, study notes), LaTeX text files, work items' descriptions | a shared document each: edits merge as they're made | `models::collab`, `backend::db::docs`, `api::docs`, `ui::pages::board::{shared_text, page_sync}` |
 | Work items' other fields | each field saved on its own (`WorkItemChange`), so changing one never touches the rest | `db::work_items::change`, `api::work_items::change_work_item` |
-| Diagrams | saves over a version, merged by shape and arrow id (`DiagramDoc::merge`) | `board/diagram/editor/save.rs` |
-| Presentations | saves over a version, merged by slide id (`SlideDoc::merge`) | `board/slides/editor.rs` |
 | Decks and their saved quizzes | a space document each (Loro): the app's changes and assistants' whole files become edits, merged by field and by card id; a quiz's questions change as a whole, so the last save of them wins | `models::space_doc`, `db::space_docs`, `actions::space_docs` |
+| Diagrams, presentations | a space document each, as decks: merged by shape and arrow id, or slide id. The editors save the whole drawing or deck of slides from the version they started from, and the server merges it (below) | `db::diagrams::save`, `db::presentations::save`, `board/diagram/editor/save.rs`, `board/slides/editor.rs` |
 
-Diagrams and slides are next to move onto space documents
-([the plan](../plans/document-store.md)).
+Pages, LaTeX and work items' bodies are next to move onto space
+documents ([the plan](../plans/document-store.md)).
+
+### Diagram and slide editors
+
+The editors don't run Loro yet (that comes with pages). Each keeps the
+version it last saved or loaded (a Loro version, a string) and the doc as
+it was then, and a moment after each change sends the whole
+`DiagramDoc` or `SlideDoc` with that version (`save_diagram`,
+`save_presentation`). The server writes it as an edit from that version
+(`db::space_docs::write`), so what others changed since stays, and
+answers `Saved::Saved` or, when the result isn't what was sent,
+`Saved::Merged` with the merged doc. The editor takes that in over what
+it has changed since sending (`DiagramDoc::merge`, `SlideDoc::merge`:
+shape by shape and arrow by arrow, or slide by slide, what I touched
+mine, the rest theirs), as it does others' saves when `diagram_version`
+or `presentation_version` has moved (both editors check when
+`Topic::SpaceDoc` says so, or every few seconds without the gateway).
+The diagram editor's undo steps carry over onto the merged drawing the
+same way.
 
 ## Shared documents
 

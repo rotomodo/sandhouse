@@ -281,7 +281,7 @@ pub const QUIZ_LENGTH: usize = 10;
 
 /// Checks a trimmed deck title and description. Both sides run it.
 /// A deck as a space document (`models::space_doc`), as it's read and
-/// written whole: a `.sdc` file. Cards keep their ids (a card's progress
+/// written whole: a `.sdek` file. Cards keep their ids (a card's progress
 /// is kept by its id), so an edit is matched to the card it changes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -355,7 +355,7 @@ impl Kind for DeckKind {
     }
 
     fn extension(&self) -> &'static str {
-        "sdc"
+        "sdek"
     }
 
     fn spaces(&self) -> &'static [crate::space::SpaceKind] {

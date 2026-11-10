@@ -1,12 +1,12 @@
 //! Diagram spaces' diagrams: shapes on a canvas and the arrows between
-//! them, draw.io style but simpler. A diagram is saved whole
-//! (`DiagramDoc`, a JSON column), with a version that goes up on every
-//! save.
+//! them, draw.io style but simpler. A diagram is a space document
+//! (`DIAGRAM`, `.sdiag`; `file.rs`).
 //!
-//! Two people can draw at once: a save says which version it started from,
-//! and if someone saved in between it's refused with theirs, which the
-//! browser merges with its own (`DiagramDoc::merge`, shape by shape and
-//! arrow by arrow) and saves again.
+//! Two people can draw at once: the editor saves the drawing whole, saying
+//! which version it started from, and the server merges it with what
+//! others changed since (`Saved::Merged`), which the editor takes in over
+//! its own unsaved changes (`DiagramDoc::merge`, shape by shape and arrow
+//! by arrow).
 //!
 //! Coordinates are canvas units (pixels at 100%), y down. Shapes are drawn
 //! in the order they're listed, so the last is on top.
@@ -32,11 +32,13 @@ use super::space_doc::{Field, Shape as DocShape};
 use super::{item::ItemRef, merge, slug::slug_enum, user::PublicUser};
 
 mod drawio;
+mod file;
 mod geometry;
 mod layout;
 mod mermaid;
 
 pub use drawio::{DrawioCell, from_drawio, to_drawio};
+pub use file::{DIAGRAM, DIAGRAM_GUIDE, DiagramFile, DiagramKind};
 pub use geometry::{Pt, distance_to_route, head_scale, head_trim, outline};
 pub use layout::{Flow, arrange};
 pub use mermaid::from_mermaid;
@@ -945,7 +947,9 @@ pub struct Diagram {
     pub space_id: Uuid,
     pub title: String,
     pub doc: DiagramDoc,
-    pub version: i32,
+    /// The document's version (`space_doc::version`), which a save says
+    /// it started from.
+    pub version: String,
     pub updated_at: DateTime<Utc>,
     pub updated_by: Option<PublicUser>,
     pub trashed_at: Option<DateTime<Utc>>,
@@ -954,10 +958,11 @@ pub struct Diagram {
 /// What came of a save.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Saved {
-    /// It's saved, as this version.
-    Saved { version: i32 },
-    /// Someone saved first: here's theirs, to merge with and try again.
-    Behind { latest: Diagram },
+    /// It's saved, as this version, as sent.
+    Saved { version: String },
+    /// Others had changed it since the version the save started from: it's
+    /// saved merged with theirs, as `doc`.
+    Merged { version: String, doc: DiagramDoc },
 }
 
 /// A diagram in the board's trash.
