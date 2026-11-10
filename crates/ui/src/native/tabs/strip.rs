@@ -96,6 +96,55 @@ if (!window.__sandhouseTabs) {
     if (event.button === 1 && pathOf(event) !== null) event.preventDefault();
   }, true);
 
+  // A tab dragged up or down the strip moves there as it goes. By pointer,
+  // which every web view delivers alike, not the web view's drag and drop,
+  // which WebKit won't start without data. Not from the close button; a
+  // few pixels before it counts as a drag, so a click is still a click.
+  let held = null;
+  const tabOf = (target) => element(target)?.closest(".tab-strip .tab[data-tab]") ?? null;
+  window.addEventListener("dragstart", (event) => {
+    if (element(event.target)?.closest(".tab-strip")) event.preventDefault();
+  }, true);
+  window.addEventListener("pointerdown", (event) => {
+    const tab = tabOf(event.target);
+    if (event.button !== 0 || !tab || element(event.target).closest(".tab-close")) return;
+    held = { id: Number(tab.dataset.tab), y: event.clientY, moving: false, index: null };
+  }, true);
+  window.addEventListener("pointermove", (event) => {
+    if (!held) return;
+    if (!held.moving) {
+      if (Math.abs(event.clientY - held.y) < 5) return;
+      held.moving = true;
+      send({ do: "drag", id: held.id });
+    }
+    // Where it would go among the others: before the first whose middle
+    // is below the pointer.
+    const others = Array.from(document.querySelectorAll(".tab-strip .tab[data-tab]"))
+      .filter((tab) => Number(tab.dataset.tab) !== held.id);
+    let index = others.findIndex((tab) => {
+      const box = tab.getBoundingClientRect();
+      return event.clientY < box.top + box.height / 2;
+    });
+    if (index === -1) index = others.length;
+    if (index !== held.index) {
+      held.index = index;
+      send({ do: "move", id: held.id, index });
+    }
+  });
+  const letGo = () => {
+    if (!held) return;
+    const moved = held.moving;
+    held = null;
+    if (!moved) return;
+    send({ do: "drop" });
+    // The click that ends a drag doesn't open the tab.
+    const swallow = (event) => { event.preventDefault(); event.stopImmediatePropagation(); };
+    window.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
+  };
+  window.addEventListener("pointerup", letGo);
+  window.addEventListener("pointercancel", letGo);
+
   // The page's title, as it changes: the open tab's name.
   let title = null;
   const sendTitle = () => {
@@ -185,6 +234,17 @@ enum Ask {
     Title {
         title: String,
     },
+    /// A tab picked up, to drag along the strip.
+    Drag {
+        id: u64,
+    },
+    /// The dragged tab, to `index` in the strip.
+    Move {
+        id: u64,
+        index: usize,
+    },
+    /// The dragged tab let go.
+    Drop,
 }
 
 /// Ctrl+Tab held down: the tabs in the order it steps through them, and
@@ -301,6 +361,20 @@ fn Strip(me: Uuid) -> Element {
                                 continue;
                             }
                         }
+                        Ask::Drag { id } => {
+                            tip.set(None);
+                            dragging.set(Some(id));
+                            continue;
+                        }
+                        Ask::Move { id, index } => {
+                            if !history.change(false, |tabs| tabs.move_to(id, index)) {
+                                continue;
+                            }
+                        }
+                        Ask::Drop => {
+                            dragging.set(None);
+                            continue;
+                        }
                     }
                     version += 1;
                 }
@@ -318,13 +392,14 @@ fn Strip(me: Uuid) -> Element {
     rsx! {
         aside { class: if wide { "tab-strip tab-strip-wide" } else { "tab-strip" }, "aria-label": "Tabs",
             ol { class: "tab-list", role: "tablist",
-                for (index, tab) in now.tabs.iter().cloned().enumerate() {
+                for tab in now.tabs.iter().cloned() {
                     li {
                         key: "{tab.id}",
                         class: tab_class(tab.id == now.active, Some(tab.id) == arriving(), Some(tab.id) == dragging()),
                         role: "tab",
                         "aria-selected": tab.id == now.active,
-                        draggable: "true",
+                        // For dragging it along the strip (`PAGE_JS`).
+                        "data-tab": "{tab.id}",
                         onclick: {
                             let history = history.clone();
                             move |_| {
@@ -344,28 +419,12 @@ fn Strip(me: Uuid) -> Element {
                             }
                         },
                         onmouseenter: move |event: MouseEvent| {
-                            let top = event.client_coordinates().y - event.element_coordinates().y;
-                            tip.set(Some((tab.id, top)));
-                        },
-                        onmouseleave: move |_| tip.set(None),
-                        ondragstart: move |_| {
-                            tip.set(None);
-                            dragging.set(Some(tab.id));
-                        },
-                        ondragover: {
-                            let history = history.clone();
-                            move |event: DragEvent| {
-                                event.prevent_default();
-                                if let Some(held) = dragging()
-                                    && held != tab.id
-                                    && history.change(false, |tabs| tabs.move_to(held, index))
-                                {
-                                    version += 1;
-                                }
+                            if dragging.peek().is_none() {
+                                let top = event.client_coordinates().y - event.element_coordinates().y;
+                                tip.set(Some((tab.id, top)));
                             }
                         },
-                        ondrop: move |event: DragEvent| event.prevent_default(),
-                        ondragend: move |_| dragging.set(None),
+                        onmouseleave: move |_| tip.set(None),
                         TabFace { path: tab.path.clone(), title: tab.title.clone() }
                         if many {
                             button {
@@ -483,9 +542,9 @@ fn name_tab(history: &TabbedHistory, title: &str) -> bool {
 
 /// A tab's name from its page's title: the first part, as pages are titled
 /// "Page · Board · SandHouse". None for the app's own title, which pages
-/// without one of their own leave showing.
+/// without one of their own leave showing, and Dioxus's, from before any.
 fn name(title: &str) -> Option<String> {
-    if title == crate::components::TITLE {
+    if title == crate::components::TITLE || title == super::DEFAULT_TITLE {
         return None;
     }
     title.split(" · ").map(str::trim).find(|part| !part.is_empty() && *part != "SandHouse").map(str::to_owned)
@@ -643,6 +702,7 @@ mod tests {
         assert_eq!(name("Discover").as_deref(), Some("Discover"));
         // The app's own title, and nothing at all, aren't names.
         assert_eq!(name(crate::components::TITLE), None);
+        assert_eq!(name(super::super::DEFAULT_TITLE), None);
         assert_eq!(name("SandHouse"), None);
         assert_eq!(name(""), None);
     }
@@ -657,5 +717,9 @@ mod tests {
         assert_eq!(ask, Ask::Cycle { back: true });
         let ask: Ask = serde_json::from_str(r#"{"do":"open","path":"/discover"}"#).unwrap();
         assert_eq!(ask, Ask::Open { path: "/discover".into() });
+        let ask: Ask = serde_json::from_str(r#"{"do":"move","id":4,"index":0}"#).unwrap();
+        assert_eq!(ask, Ask::Move { id: 4, index: 0 });
+        let ask: Ask = serde_json::from_str(r#"{"do":"drop"}"#).unwrap();
+        assert_eq!(ask, Ask::Drop);
     }
 }
