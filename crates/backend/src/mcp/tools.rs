@@ -95,6 +95,7 @@ macro_rules! handler {
 mod apps;
 mod diagrams;
 mod docs;
+mod files;
 mod images;
 mod latex;
 mod meetings;
@@ -117,6 +118,7 @@ const GROUPS: &[&[Tool]] = &[
     diagrams::TOOLS,
     slides::TOOLS,
     docs::TOOLS,
+    files::TOOLS,
     images::TOOLS,
     latex::TOOLS,
 ];

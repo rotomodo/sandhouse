@@ -40,6 +40,7 @@ pub mod safety;
 pub mod slides;
 pub mod slug;
 pub mod space;
+pub mod space_doc;
 pub mod study;
 pub mod theme;
 pub mod token;

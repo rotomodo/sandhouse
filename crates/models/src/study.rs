@@ -10,7 +10,11 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{diagram::DiagramDoc, page::PageSummary, user::PublicUser};
+use serde_json::Value;
+
+use super::diagram::{self, DiagramDoc};
+use super::space_doc::{DocError, Field, Kind, Shape, parse_as, render_as};
+use super::{page::PageSummary, user::PublicUser};
 
 /// The highest box; a card there counts as learned.
 pub const TOP_BOX: i16 = 5;
@@ -234,6 +238,8 @@ pub const MAX_FRONT: usize = 5000;
 pub const MAX_BACK: usize = 10000;
 /// Shapes in one side's drawing, at most: a card is small.
 pub const MAX_CARD_SHAPES: usize = 300;
+/// The most cards a deck holds.
+pub const MAX_CARDS: usize = 2000;
 /// Pictures one person can put on cards in an hour.
 pub const CARD_IMAGE_HOURLY_LIMIT: i64 = 60;
 /// How big a card's picture is kept, on its longer side.
@@ -273,6 +279,119 @@ pub const MAX_BULK: usize = 200;
 pub const QUIZ_LENGTH: usize = 10;
 
 /// Checks a trimmed deck title and description. Both sides run it.
+/// A deck as a space document (`models::space_doc`), as it's read and
+/// written whole: a `.sdc` file. Cards keep their ids (a card's progress
+/// is kept by its id), so an edit is matched to the card it changes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeckFile {
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub cards: Vec<CardFile>,
+}
+
+/// A card in a `DeckFile`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CardFile {
+    /// Given one if it hasn't (`space_doc::fill_ids`).
+    pub id: String,
+    #[serde(default)]
+    pub front: String,
+    #[serde(default)]
+    pub back: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front_diagram: Option<DiagramDoc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_diagram: Option<DiagramDoc>,
+}
+
+impl CardFile {
+    pub fn input(&self) -> CardInput {
+        CardInput {
+            front: self.front.clone(),
+            back: self.back.clone(),
+            front_diagram: self.front_diagram.clone(),
+            back_diagram: self.back_diagram.clone(),
+        }
+    }
+}
+
+static CARD_DRAWING: Shape = Shape {
+    fields: &[
+        ("shapes", Field::List { id: "id", max: MAX_CARD_SHAPES, item: &diagram::SHAPE_FIELDS }),
+        ("edges", Field::List { id: "id", max: diagram::MAX_EDGES, item: &diagram::EDGE_FIELDS }),
+    ],
+};
+
+static CARD_SHAPE: Shape = Shape {
+    fields: &[
+        ("front", Field::Text { max: MAX_FRONT }),
+        ("back", Field::Text { max: MAX_BACK }),
+        ("front_diagram", Field::Object(&CARD_DRAWING)),
+        ("back_diagram", Field::Object(&CARD_DRAWING)),
+    ],
+};
+
+static DECK_SHAPE: Shape = Shape {
+    fields: &[
+        ("title", Field::Text { max: MAX_DECK_TITLE }),
+        ("description", Field::Text { max: MAX_DECK_DESCRIPTION }),
+        ("cards", Field::List { id: "id", max: MAX_CARDS, item: &CARD_SHAPE }),
+    ],
+};
+
+/// Decks, as a kind of space document.
+pub struct DeckKind;
+
+pub static DECK: DeckKind = DeckKind;
+
+impl Kind for DeckKind {
+    fn name(&self) -> &'static str {
+        "deck"
+    }
+
+    fn extension(&self) -> &'static str {
+        "sdc"
+    }
+
+    fn spaces(&self) -> &'static [crate::space::SpaceKind] {
+        &[crate::space::SpaceKind::Study]
+    }
+
+    fn shape(&self) -> &'static Shape {
+        &DECK_SHAPE
+    }
+
+    fn parse(&self, value: Value) -> Result<Value, DocError> {
+        parse_as(value, |deck: &DeckFile| {
+            validate_deck(deck.title.trim(), &deck.description)?;
+            if deck.cards.len() > MAX_CARDS {
+                return Err(format!("a deck holds at most {MAX_CARDS} cards"));
+            }
+            deck.cards.iter().try_for_each(|card| card.input().validate())
+        })
+    }
+
+    fn render(&self, value: &Value) -> String {
+        render_as::<DeckFile>(value)
+    }
+
+    fn title(&self, value: &Value) -> String {
+        value["title"].as_str().unwrap_or_default().to_owned()
+    }
+
+    fn plain_text(&self, value: &Value) -> String {
+        let mut text = vec![value["title"].as_str(), value["description"].as_str()];
+        for card in value["cards"].as_array().into_iter().flatten() {
+            text.extend([card["front"].as_str(), card["back"].as_str()]);
+        }
+        text.into_iter().flatten().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
+    }
+}
+
 pub fn validate_deck(title: &str, description: &str) -> Result<(), String> {
     if title.is_empty() {
         return Err("give the deck a title".into());

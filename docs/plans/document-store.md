@@ -116,6 +116,11 @@ for older apps: convert in one go, raise `MIN_APP_VERSION`.
 
 ## Open
 
+- The manifest (a space's file tree) comes with pages, the first kind
+  that nests; decks and quizzes list oldest first until then.
+- Making a document offline needs `push` to take new documents (with
+  their space and kind) beside edits, in one transaction.
+
 - Migrating each existing kind, and the yrs documents, over.
 
 ## Later

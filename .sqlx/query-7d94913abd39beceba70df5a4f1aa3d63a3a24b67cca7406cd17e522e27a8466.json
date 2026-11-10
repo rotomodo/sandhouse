@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT folded, head FROM space_docs WHERE board_id = $1 AND id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folded",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "head",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "7d94913abd39beceba70df5a4f1aa3d63a3a24b67cca7406cd17e522e27a8466"
+}

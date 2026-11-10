@@ -52,6 +52,7 @@ pub mod responses;
 pub mod sessions;
 pub mod sitemap;
 pub mod space_order;
+pub mod space_docs;
 pub mod spaces;
 pub mod stored_objects;
 pub mod study;

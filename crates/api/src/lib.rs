@@ -48,6 +48,7 @@ pub mod push;
 pub mod responses;
 pub mod safety;
 pub mod slides;
+pub mod space_docs;
 pub mod spaces;
 pub mod study;
 pub mod tokens;

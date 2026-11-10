@@ -10,7 +10,6 @@ use std::{borrow::Cow, collections::HashMap, sync::Mutex};
 use uuid::Uuid;
 
 use super::{ActionError, ActionResult};
-use models::board::{Access, Permission};
 use crate::{
     auth::session::SignedIn,
     db::{
@@ -20,6 +19,7 @@ use crate::{
     },
     state::AppState,
 };
+use models::board::{Access, Permission};
 
 /// What an action needs on its board.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -59,7 +59,7 @@ pub struct Actor<'a> {
     reached: Mutex<Option<(Uuid, Access)>>,
     /// How they see the spaces things are in (`db::spaces::sight`), by
     /// board and thing, as looked up.
-    sights: Mutex<HashMap<(Uuid, HolderKey), Sight>>,
+    sights: Mutex<HashMap<(Uuid, Holder), Sight>>,
 }
 
 impl<'a> Actor<'a> {
@@ -172,10 +172,15 @@ impl<'a> Actor<'a> {
             return Err(ActionError::NotFound("no such board, or you aren't on it".into()));
         };
         if db::boards::mcp_enabled(db, board).await? != Some(true) {
-            return refused("MCP is off for this board; its owner or an admin can turn it on in the board's Settings, under MCP".into());
+            return refused(
+                "MCP is off for this board; its owner or an admin can turn it on in the board's Settings, under MCP"
+                    .into(),
+            );
         }
         if !access.can(Permission::McpRead) {
-            return refused(format!("your role on this board ({}) doesn't include MCP access", access.role_name).into());
+            return refused(
+                format!("your role on this board ({}) doesn't include MCP access", access.role_name).into(),
+            );
         }
         Ok(access)
     }
@@ -190,11 +195,14 @@ impl<'a> Actor<'a> {
         if let Via::Mcp(_) = self.via {
             if !access.can(Permission::McpWrite) {
                 return Err(ActionError::Forbidden(
-                    format!("your role on this board ({}) can read through MCP but not make changes", access.role_name).into(),
+                    format!("your role on this board ({}) can read through MCP but not make changes", access.role_name)
+                        .into(),
                 ));
             }
             if !self.verified {
-                return Err(ActionError::Forbidden("verify your email address on SandHouse before making changes".into()));
+                return Err(ActionError::Forbidden(
+                    "verify your email address on SandHouse before making changes".into(),
+                ));
             }
         }
         if !own && !access.can(permission) {
@@ -205,42 +213,12 @@ impl<'a> Actor<'a> {
 
     /// `db::spaces::sight`, looked up once per thing.
     pub async fn sight(&self, board: Uuid, thing: Holder) -> ActionResult<Sight> {
-        let key = (board, HolderKey::of(thing));
+        let key = (board, thing);
         if let Some(sight) = self.sights.lock().expect("not poisoned").get(&key) {
             return Ok(*sight);
         }
         let sight = db::spaces::sight(&self.state.db, board, thing, self.user).await?;
         self.sights.lock().expect("not poisoned").insert(key, sight);
         Ok(sight)
-    }
-}
-
-/// A `Holder` to compare, for remembering lookups.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum HolderKey {
-    Space(Uuid),
-    Page(Uuid),
-    WorkItem(i32),
-    Deck(Uuid),
-    Card(Uuid),
-    Quiz(Uuid),
-    Diagram(Uuid),
-    Presentation(Uuid),
-    LatexDoc(Uuid),
-}
-
-impl HolderKey {
-    fn of(thing: Holder) -> Self {
-        match thing {
-            Holder::Space(id) => HolderKey::Space(id),
-            Holder::Page(id) => HolderKey::Page(id),
-            Holder::WorkItem(number) => HolderKey::WorkItem(number),
-            Holder::Deck(id) => HolderKey::Deck(id),
-            Holder::Card(id) => HolderKey::Card(id),
-            Holder::Quiz(id) => HolderKey::Quiz(id),
-            Holder::Diagram(id) => HolderKey::Diagram(id),
-            Holder::Presentation(id) => HolderKey::Presentation(id),
-            Holder::LatexDoc(id) => HolderKey::LatexDoc(id),
-        }
     }
 }
