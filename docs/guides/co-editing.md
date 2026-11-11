@@ -31,7 +31,8 @@ that in over what it has changed since the base (`DiagramDoc::merge`,
 `SlideDoc::merge`: shape by shape and arrow by arrow, or slide by slide,
 what I touched mine, the rest theirs), and only then writes again. The
 diagram editor waits until no gesture is under way, and its undo steps
-carry over onto the merged drawing the same way.
+carry over onto the merged drawing the same way. `use_synced` also
+keeps the editor's status line (`SaveStatus::line`).
 
 ## Shared documents
 
@@ -84,7 +85,7 @@ the item's body (`WORK_ITEM`):
 - Whole writes (MCP's `write_file` and `edit_file`, with or without a
   LaTeX `path`; restoring a version; a work item's `change_work_item`
   and sub-item moves) are server changes to the document
-  (`space_docs::change`, `write`), made into edits from the document as
+  (`space_docs::change_open`, `write`), made into edits from the document as
   it is (or the version the writer read), so they merge with everyone's
   typing instead of replacing it.
 - What SQL reads is only ever taken from the document: a page's or LaTeX
@@ -131,13 +132,15 @@ are then merged in.
   may or may not have landed just goes again, harmlessly. In the apps
   it's kept on disk and goes once there's a connection; on the website
   it's in memory, and while it's unsent in the browser's storage too
-  (`device_docs::browser`), so a tab closed before the push sends it
-  when the board is next opened there.
+  (`device_docs::browser`), under a key of the tab's own that it holds
+  a Web Lock on: a tab closed before the push leaves its key unlocked,
+  and the next tab on that board (opening it, or with its next pull)
+  takes it in and sends it.
 - A push the server refuses starts that document over from the server's
   copy; the editor holds back a text over its kind's limit instead
   (`DocKind::fits`), so a big paste isn't lost.
 - A page's PDF export and a LaTeX compile wait for the document to be
-  sent (`DeviceDocs::unsent`).
+  sent (`DeviceDocs::until_sent`).
 - The tests in `text_sync.rs` and `device_docs/tests.rs` (and
   `models::collab`, `tests/db/space_docs.rs`, `tests/db/latex.rs`, a work
   item's in `tests/db/actions_files.rs`) walk through these cases; add

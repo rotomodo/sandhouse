@@ -143,10 +143,7 @@ impl Show {
 fn Stage(board: Uuid, presentation: Uuid, title: String, mode: Mode, first: usize) -> Element {
     let id = presentation;
     let docs = use_device_docs();
-    let doc = use_memo(move || {
-        let file = docs.value(board, id).and_then(|value| serde_json::from_value::<PresentationFile>(value).ok());
-        file.map(|file| file.doc).unwrap_or_default()
-    });
+    let doc = use_memo(move || docs.value::<PresentationFile>(board, id).map(|file| file.doc).unwrap_or_default());
     let index = use_signal(|| first);
     let current = use_memo(move || doc.read().slides.get(index()).map(|slide| slide.id));
     let waiting = use_signal(|| None);

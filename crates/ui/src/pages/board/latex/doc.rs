@@ -51,7 +51,6 @@ use models::{
         Build, CompileStatus, Diagnostic, LATEX, LatexDoc, LatexFile, LatexProject, LatexRef, MAX_TITLE, MAX_UPLOAD,
         ProjectText, Severity, check_path, clean_path, is_text_path,
     },
-    space_doc::DocAction,
     sync::DocMeta,
 };
 
@@ -220,7 +219,7 @@ struct Work {
 impl Work {
     /// The document as it is on this device.
     fn project(self) -> Option<LatexProject> {
-        serde_json::from_value(self.docs.peek_value(self.board, self.doc)?).ok()
+        self.docs.peek_value(self.board, self.doc)
     }
 
     /// Its files: the text files on this device, and the uploads the
@@ -443,12 +442,7 @@ impl Work {
         }
         compiling.set(true);
         spawn(async move {
-            for _ in 0..60 {
-                if !self.docs.unsent(self.board, self.doc) {
-                    break;
-                }
-                sleep(100).await;
-            }
+            self.docs.until_sent(self.board, self.doc, 6_000).await;
             let result = api::latex::compile_latex_doc(self.board, self.doc).await;
             compiling.set(false);
             let mut compile_error = self.compile_error;
@@ -842,7 +836,7 @@ fn DocTrashed(work: Work, at: DateTime<Utc>, can_delete: bool) -> Element {
             mutation: action,
             on_restore: move |()| work.docs.trash(board, doc, false),
             on_delete: move |()| {
-                action.run_as("delete it", api::space_docs::doc_action(board, doc, DocAction::Delete), move |_| {
+                action.run_as("delete it", work.docs.delete(board, doc), move |()| {
                     navigator().replace(Route::Trash { id: board });
                 });
             },

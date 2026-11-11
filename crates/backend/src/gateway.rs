@@ -73,10 +73,5 @@ async fn may_hear(state: &AppState, me: Uuid, topic: Topic) -> bool {
                 _ => false,
             }
         }
-        // A space document you may read.
-        Topic::SpaceDoc(id) => match db::space_docs::board_of(&state.db, id).await {
-            Ok(Some(board)) => actor.within(board, Holder::SpaceDoc(id), Need::Read).await.is_ok(),
-            _ => false,
-        },
     }
 }

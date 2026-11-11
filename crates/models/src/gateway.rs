@@ -42,9 +42,6 @@ pub enum Topic {
     /// (`api::diagrams::diagram_cursors`), kept apart so pointers moving
     /// don't make editors fetch the drawing.
     DiagramCursors(Uuid),
-    /// A space document (`models::space_doc`) changed. The apps follow
-    /// `BoardDocs` instead; nothing listens for this one now.
-    SpaceDoc(Uuid),
     /// Any of a board's space documents, for apps keeping them all
     /// (`models::sync`): one added, removed, edited or moved.
     BoardDocs(Uuid),

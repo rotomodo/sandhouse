@@ -33,11 +33,9 @@ const POINTER_COLORS: [&str; 8] =
 pub fn DiagramEditor(board: Uuid, diagram: Uuid, can_edit: bool, status_out: Signal<String>) -> Element {
     let id = diagram;
     let docs = use_device_docs();
-    let state = use_diagram_state(|| {
-        let file = docs.peek_value(board, id).and_then(|value| serde_json::from_value::<DiagramFile>(value).ok());
-        file.map(|file| file.doc).unwrap_or_default()
-    });
-    let error = use_synced(
+    let state =
+        use_diagram_state(|| docs.peek_value::<DiagramFile>(board, id).map(|file| file.doc).unwrap_or_default());
+    use_synced(
         board,
         id,
         state.doc,
@@ -46,6 +44,7 @@ pub fn DiagramEditor(board: Uuid, diagram: Uuid, can_edit: bool, status_out: Sig
         |file, doc| file.doc = doc,
         move || *state.busy.peek(),
         move |base, theirs| take_in(state, base, theirs),
+        status_out,
     );
 
     // Where this pointer is, for others, when it's moved.
@@ -95,14 +94,6 @@ pub fn DiagramEditor(board: Uuid, diagram: Uuid, can_edit: bool, status_out: Sig
         spawn_forever(async move {
             let _ = api::diagrams::leave_diagram(board, id).await;
         });
-    });
-
-    // The header shows how saving's going.
-    use_effect(move || {
-        let text = docs.status(board, id).line(error.read().as_deref(), can_edit);
-        if *status_out.peek() != text {
-            status_out.set(text);
-        }
     });
 
     rsx! { DiagramCanvas { uid: id, state, can_edit, home: Home { board, diagram: id } } }

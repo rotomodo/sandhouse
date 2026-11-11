@@ -262,12 +262,7 @@ fn PageEditor(meta: DocMeta, file: PageFile) -> Element {
             sleep(150).await;
             save_title();
             // Sends take well under a second; don't hold the export forever.
-            for _ in 0..100 {
-                if !docs.unsent(board, page_id) {
-                    break;
-                }
-                sleep(100).await;
-            }
+            docs.until_sent(board, page_id, 10_000).await;
         }) as Pin<Box<dyn Future<Output = ()>>>
     });
 

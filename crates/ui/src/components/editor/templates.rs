@@ -49,8 +49,7 @@ impl TemplateSource {
 
     /// Template `id`'s text, its placeholders filled in for now and here.
     pub async fn text(self, id: Uuid) -> Result<String, String> {
-        let value = self.docs.peek_value(self.board, id).ok_or("that template isn't here yet")?;
-        let page: PageFile = serde_json::from_value(value).map_err(|err| err.to_string())?;
+        let page: PageFile = self.docs.peek_value(self.board, id).ok_or("that template isn't here yet")?;
         let fill = TemplateFill::at(local_now().await, &self.me.peek());
         Ok(fill.fill(&page.body))
     }

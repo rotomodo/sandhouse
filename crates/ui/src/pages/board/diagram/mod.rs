@@ -149,7 +149,7 @@ fn DiagramCard(diagram: DocMeta, errors: Mutation, on_change: EventHandler<()>) 
     let id = diagram.id;
     let mut renaming = use_signal(|| false);
     // Its drawing, for the thumbnail.
-    let file = use_device_doc(board, id).and_then(|value| serde_json::from_value::<DiagramFile>(value).ok());
+    let file = use_device_doc::<DiagramFile>(board, id);
     let title = diagram.title.clone();
     let edited = when_edited(&ago(diagram.updated_at));
     let by = diagram.updated_by.and_then(|user| ctx.member_name(user));
@@ -309,7 +309,7 @@ fn DiagramMenu(
 /// what's drawn on the editor's canvas; a draw.io file is what's saved.
 fn export(docs: DeviceDocs, board: Uuid, diagram: Uuid, title: &str, format: Export, menu: Mutation) {
     let name = file_name(title, format.extension());
-    let saved = docs.peek_value(board, diagram).and_then(|value| serde_json::from_value::<DiagramFile>(value).ok());
+    let saved = docs.peek_value::<DiagramFile>(board, diagram);
     spawn(async move {
         let done = match format {
             Export::Drawio => match saved {

@@ -2,7 +2,7 @@ use loro::ExportMode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Bin, Board, Held};
+use super::{Bin, Board, Held, index::Entry};
 use models::{
     collab::Bytes,
     space_doc::{self, DocState, Kind},
@@ -223,12 +223,15 @@ fn edits_merged_in_from_a_fork_are_unsent_too() {
     assert_eq!(space_doc::read(&server)["body"], "One\nTwo\n");
 }
 
+/// Bytes as the website keeps them: in the entry.
+fn inline(entry: &Entry) -> Option<Vec<u8>> {
+    entry.doc.as_ref().map(|doc| doc.0.clone())
+}
+
 /// The website keeps what's unsent in the browser's storage, and a tab
 /// opened later sends it.
-#[cfg(not(feature = "native"))]
 #[test]
 fn whats_unsent_is_kept_and_sent_from_a_tab_opened_later() {
-    use super::browser;
     let mut board = Board::default();
     let (space, pulled, clean, made) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     let (server, state) = on_server("Verbs", &["a"], 1);
@@ -238,15 +241,14 @@ fn whats_unsent_is_kept_and_sent_from_a_tab_opened_later() {
     board.write(pulled, &with_card(board.held[&pulled].value.clone(), "b")).unwrap();
     board.create(made, new_deck(space), &DECK, &deck("Mine", &["x"])).unwrap();
 
-    let (kept, _) = browser::merge(&mut board, Uuid::new_v4(), browser::Kept::default());
+    let json = serde_json::to_string(&board.index(false)).unwrap();
     let mut ids: Vec<Uuid> = board.held.keys().copied().filter(|id| *id != clean).collect();
     ids.sort();
-    let json = serde_json::to_string(&kept).unwrap();
     assert!(!json.contains(&clean.to_string()), "only what's unsent");
 
     // The tab closed; another opens the board.
     let mut later = Board::default();
-    browser::restore(&mut later, serde_json::from_str(&json).unwrap());
+    later.restore(serde_json::from_str(&json).unwrap(), inline);
     assert_eq!(later.held[&pulled].value, board.held[&pulled].value);
     assert_eq!(later.held[&pulled].head, Some(1));
     assert!(later.metas.iter().any(|meta| meta.id == made), "made here, so listed here");
@@ -259,9 +261,44 @@ fn whats_unsent_is_kept_and_sent_from_a_tab_opened_later() {
 
     // Taken in again where it's here already: nothing changes.
     let before = later.held[&pulled].value.clone();
-    browser::restore(&mut later, serde_json::from_str(&json).unwrap());
+    later.restore(serde_json::from_str(&json).unwrap(), inline);
     assert_eq!(later.held[&pulled].value, before);
     assert_eq!(later.metas.iter().filter(|meta| meta.id == made).count(), 1);
+
+    // Once it's all sent, nothing's left to keep.
+    let out = later.outgoing();
+    later.pushed(&out, vec![Pushed::Kept { head: 2 }; out.len()]);
+    let left = later.index(false);
+    assert!(left.held.is_empty() && left.pending.is_empty());
+}
+
+/// The apps keep everything, each document's bytes apart, and read it
+/// back as it was.
+#[test]
+fn the_apps_keep_every_document_and_read_it_back() {
+    use models::folder::FOLDER;
+    let mut board = Board::default();
+    let (space, pulled, folder, made) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let (_, state) = on_server("Verbs", &["a"], 1);
+    let mut shelf = meta(folder, space, 0);
+    shelf.kind = FOLDER.name().to_owned();
+    board.apply(BoardDocs { docs: vec![meta(pulled, space, 1), shelf], states: vec![(pulled, state)], more: false });
+    board.create(made, new_deck(space), &DECK, &deck("Mine", &["x"])).unwrap();
+    board.pend(pulled, |pending| pending.place = Some(DocPlace { parent: Some(folder), before: None }));
+
+    let index = board.index(true);
+    assert!(index.held.iter().all(|entry| entry.doc.is_none()), "bytes kept apart");
+    let files: std::collections::HashMap<Uuid, Vec<u8>> =
+        board.held.iter().map(|(id, held)| (*id, held.doc.export(ExportMode::Snapshot).unwrap())).collect();
+    let json = serde_json::to_string(&index).unwrap();
+    let mut back = Board::default();
+    back.restore(serde_json::from_str(&json).unwrap(), |entry| files.get(&entry.id).cloned());
+    assert_eq!(back.metas, board.metas, "every list entry, the move shown");
+    assert_eq!(back.pending, board.pending);
+    for (id, held) in &board.held {
+        let kept = &back.held[id];
+        assert_eq!((&kept.value, kept.head, kept.unsent()), (&held.value, held.head, held.unsent()));
+    }
 }
 
 #[test]
@@ -357,64 +394,40 @@ fn deck_value() -> Value {
     deck("Verbs", &["a"])
 }
 
-/// Two tabs on one board share what's kept: one writing it keeps what the
-/// other kept, until it knows the server has it.
-#[cfg(not(feature = "native"))]
+/// A tab takes in what a closed tab kept on the same board: its edits to
+/// a document open here too, its new ones, and its moves, but not over
+/// one made here.
 #[test]
-fn a_tab_keeps_what_another_tab_kept_until_its_sent() {
-    use super::browser;
-    let (space, both, made) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+fn a_tab_takes_in_what_a_closed_tab_kept() {
+    let (space, both, made, mine) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     let (_, state) = on_server("Verbs", &["a"], 1);
+    let (_, mine_state) = on_server("Nouns", &["a"], 1);
     let tab = || {
         let mut board = Board::default();
-        let states = vec![(both, state.clone())];
-        board.apply(BoardDocs { docs: vec![meta(both, space, 1)], states, more: false });
+        let states = vec![(both, state.clone()), (mine, mine_state.clone())];
+        board.apply(BoardDocs { docs: vec![meta(both, space, 1), meta(mine, space, 1)], states, more: false });
         board
     };
-    let (mut one, mut other) = (tab(), tab());
-    // The first tab changes the shared deck and makes one; it keeps both.
-    one.write(both, &with_card(one.held[&both].value.clone(), "b")).unwrap();
-    one.create(made, new_deck(space), &DECK, &deck("Mine", &["x"])).unwrap();
-    // And puts the deck in the trash.
-    one.pend(both, |pending| pending.bin = Some(Bin::Trashed(chrono::Utc::now())));
-    let (one_tab, other_tab) = (Uuid::new_v4(), Uuid::new_v4());
-    let (kept, _) = browser::merge(&mut one, one_tab, browser::Kept::default());
-    let json = serde_json::to_string(&kept).unwrap();
+    let (mut closed, mut open) = (tab(), tab());
+    // The closed tab changed the shared deck, made one, and put both in the
+    // trash; this one put one back out of it meanwhile.
+    closed.write(both, &with_card(closed.held[&both].value.clone(), "b")).unwrap();
+    closed.create(made, new_deck(space), &DECK, &deck("Mine", &["x"])).unwrap();
+    closed.pend(both, |pending| pending.bin = Some(Bin::Trashed(chrono::Utc::now())));
+    closed.pend(mine, |pending| pending.bin = Some(Bin::Trashed(chrono::Utc::now())));
+    open.pend(mine, |pending| pending.bin = Some(Bin::Restored));
+    let json = serde_json::to_string(&closed.index(false)).unwrap();
 
-    // The other tab, with nothing unsent, writes the key: all of it stays.
-    let (kept, taken_in) = browser::merge(&mut other, other_tab, serde_json::from_str(&json).unwrap());
-    assert!(taken_in, "the shared deck's edit is taken in here");
-    assert_eq!(other.held[&both].value, one.held[&both].value);
-    let ids = |kept: &browser::Kept, what: &str| {
-        let kept = serde_json::to_value(kept).unwrap();
-        let mut ids: Vec<String> = kept[what].as_array().unwrap().iter().map(|e| e["id"].to_string()).collect();
-        ids.sort();
-        ids
-    };
-    let mut want = vec![json!(both).to_string(), json!(made).to_string()];
-    want.sort();
-    assert_eq!(ids(&kept, "docs"), want, "nothing of the first tab's is dropped");
-    assert_eq!(ids(&kept, "moves"), [json!(both).to_string()], "nor its move to the trash");
-    assert!(other.pending.is_empty(), "another tab's move isn't sent from here");
+    open.restore(serde_json::from_str(&json).unwrap(), inline);
+    assert_eq!(open.held[&both].value, closed.held[&both].value, "its edit taken in");
+    assert_eq!(open.metas.iter().find(|meta| meta.id == both).unwrap().size, 2, "and listed");
+    assert!(open.held.contains_key(&made));
+    assert!(open.metas.iter().find(|meta| meta.id == both).unwrap().trashed_at.is_some(), "its trash shown");
+    assert_eq!(open.pending[&mine].bin, Some(Bin::Restored), "not over this tab's own");
 
-    // Once this tab has sent the deck, its entry goes; the one made in the
-    // other tab (not here) stays, and so does the move.
-    let out = other.outgoing();
-    other.pushed(&out, vec![Pushed::Kept { head: 2 }; out.len()]);
-    let json = serde_json::to_string(&kept).unwrap();
-    let (kept, _) = browser::merge(&mut other, other_tab, serde_json::from_str(&json).unwrap());
-    assert_eq!(ids(&kept, "docs"), [json!(made).to_string()]);
-    assert_eq!(ids(&kept, "moves"), [json!(both).to_string()]);
-
-    // The first tab closed; a tab opening the board takes the move on, and
-    // once the server's answered it, it goes.
-    let mut later = tab();
-    let json = serde_json::to_string(&kept).unwrap();
-    browser::restore(&mut later, serde_json::from_str(&json).unwrap());
-    assert!(later.metas[0].trashed_at.is_some(), "shown in the trash at once");
-    let out = later.outgoing();
-    assert!(out.iter().any(|(doc, _, _)| doc.id == both && doc.trash == Some(true)));
-    later.pushed(&out, vec![Pushed::Kept { head: 3 }; out.len()]);
-    let (kept, _) = browser::merge(&mut later, Uuid::new_v4(), serde_json::from_str(&json).unwrap());
-    assert!(ids(&kept, "moves").is_empty());
+    // All of it goes from here.
+    let out = open.outgoing();
+    assert!(out.iter().any(|(doc, _, _)| doc.id == both && doc.trash == Some(true) && !doc.edit.0.is_empty()));
+    assert!(out.iter().any(|(doc, _, _)| doc.id == made && doc.new.is_some()));
+    assert!(out.iter().any(|(doc, _, _)| doc.id == mine && doc.trash == Some(false)));
 }

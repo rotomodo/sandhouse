@@ -108,10 +108,11 @@ of file tools for MCP in place of a tool per kind and action.
   (`head`) and the version vector of what the server is known to have
   (`server`): whatever the document has past that is unsent (the
   device's own edits, a text editor's merged forks), so nothing else is
-  kept for it. Editors read a document's JSON (`use_device_doc`,
-  `use_doc`) and write a whole new value (`DeviceDocs::write`, `change`;
-  Loro makes the smallest edits, and the kind's checks run first) or
-  edit its live text in place (`edit`); lists read every document's
+  kept for it. Editors read a document as its kind's file type
+  (`use_device_doc`, `use_doc`, `DeviceDocs::value`) and write a whole
+  new value (`DeviceDocs::write`, `change`; Loro makes the smallest
+  edits, and the kind's checks run first) or edit its live text in
+  place (`edit`); lists read every document's
   place, title and size (`DocMeta`, `DeviceDocs::metas`). A document
   made on the device gets its id there (`DeviceDocs::create`) and goes
   up with its first push, after its parent if that's new too (the server
@@ -126,7 +127,13 @@ of file tools for MCP in place of a tool per kind and action.
   the shell (`BoardSyncs`); the website keeps the open board's, all of
   them, in memory, and what's unsent in the browser's storage too
   (`device_docs::browser`, only until it's sent, and gone on sign-out),
-  so a tab closed before its push sends it the next time. Every kind is
+  so a tab closed before its push sends it the next time. Both keep a
+  board in one format (`device_docs::index`). On the website each tab
+  keeps its own key and holds a Web Lock of that name while it's open,
+  so no two tabs write one key; a key with no lock held was left by a
+  closed tab, and the next tab on that board takes it in (when it opens
+  the board, and after each pull), keeps it under its own key, sends
+  it, and only then removes the closed tab's. Every kind is
   read and written there: decks, quizzes, diagrams, slides, pages,
   folders, LaTeX documents and work items' bodies. A page's, LaTeX
   file's or work item's text is edited in place (`shared_text`, see
@@ -136,9 +143,10 @@ of file tools for MCP in place of a tool per kind and action.
   is the board's trash (`trashed_at`, `trashed_by`). Moving a document
   (`DeviceDocs::place`) and the trash (`DeviceDocs::trash`, both ways)
   are the device's too: kept beside the unsent edits until the server
-  takes them (`device_docs::pending`; on disk in the apps, in memory on
-  the website), shown in `metas` at once and again over every pull, and
-  sent with the next push. One made here moves in the push after its
+  takes them (`device_docs::pending`; on disk in the apps, in the
+  browser's storage with the unsent edits on the website), shown in
+  `metas` at once and again over every pull, and sent with the next
+  push. One made here moves in the push after its
   first, and a move into a folder made here waits for it.
 
 - **Push**: several documents in one transaction; each one's outcome

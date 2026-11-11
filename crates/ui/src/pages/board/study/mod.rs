@@ -287,9 +287,7 @@ fn DeckCard(deck: DeckEntry, menu: Mutation, copying: Signal<Option<Copying>>, o
     let thing = Thing::Deck(id);
     let mut renaming = use_signal(|| false);
     // Its description is in its document.
-    let description = use_device_doc(board, id)
-        .and_then(|value| value["description"].as_str().map(str::to_owned))
-        .unwrap_or_default();
+    let description = use_device_doc::<DeckFile>(board, id).map(|file| file.description).unwrap_or_default();
     let title = deck.meta.title.clone();
     let (cards, learned, due) = (deck.cards(), deck.learned(), deck.due());
     let percent = learned_percent(learned, cards);

@@ -6,44 +6,15 @@
 //! device by hand are listed in `docs/<server>/dropped.json`.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
 };
 
-use loro::{ExportMode, VersionVector};
-use serde::{Deserialize, Serialize};
+use loro::ExportMode;
 use uuid::Uuid;
 
-use models::{
-    collab::Bytes,
-    space_doc,
-    sync::{DocMeta, NewDoc},
-};
-
-use super::{Board, Held, Pending};
-
-#[derive(Serialize, Deserialize)]
-struct Index {
-    metas: Vec<DocMeta>,
-    held: Vec<HeldEntry>,
-    /// Moves and the trash not sent yet (`Board::pending`).
-    #[serde(default)]
-    pending: HashMap<Uuid, Pending>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct HeldEntry {
-    id: Uuid,
-    kind: String,
-    head: Option<i64>,
-    /// What the server has of it (`Held::server`), encoded. Missing from
-    /// copies kept before it: then everything goes again, which changes
-    /// nothing the server has.
-    #[serde(default)]
-    server: Bytes,
-    new: Option<NewDoc>,
-}
+use super::{Board, index::Index};
 
 fn root() -> Option<PathBuf> {
     Some(dirs::data_local_dir()?.join("sandhouse").join("docs"))
@@ -70,32 +41,19 @@ pub(super) fn load(board: Uuid, into: &mut Board) {
     else {
         return;
     };
-    into.metas = index.metas;
-    into.pending = index.pending;
+    into.restore(index, |entry| fs::read(dir.join(format!("{}.loro", entry.id))).ok());
     into.listed = true;
-    for entry in index.held {
-        let Some(kind) = space_doc::kind(&entry.kind) else { continue };
-        let Ok(bytes) = fs::read(dir.join(format!("{}.loro", entry.id))) else { continue };
-        let Ok(doc) = space_doc::load(&bytes) else { continue };
-        let server = VersionVector::decode(&entry.server.0).unwrap_or_default();
-        let mut held = Held { doc, kind, head: entry.head, server, new: entry.new, value: Default::default() };
-        held.reread();
-        into.held.insert(entry.id, held);
-    }
 }
 
-/// Writes `board`'s index, and the documents changed since last time.
-pub(super) fn save(board: &mut Board) {
-    if !std::mem::take(&mut board.index_stale) {
-        return;
-    }
-    let Some(dir) = dir(board.id) else { return };
+/// Writes `into`'s index, and the documents changed since last time.
+pub(super) fn save(board: Uuid, into: &mut Board) {
+    let Some(dir) = dir(board) else { return };
     if fs::create_dir_all(&dir).is_err() {
         return;
     }
-    for id in std::mem::take(&mut board.on_disk_stale) {
+    for id in std::mem::take(&mut into.on_disk_stale) {
         let path = dir.join(format!("{id}.loro"));
-        match board.held.get(&id).and_then(|held| held.doc.export(ExportMode::Snapshot).ok()) {
+        match into.held.get(&id).and_then(|held| held.doc.export(ExportMode::Snapshot).ok()) {
             Some(bytes) => {
                 let _ = fs::write(path, bytes);
             }
@@ -104,22 +62,7 @@ pub(super) fn save(board: &mut Board) {
             }
         }
     }
-    let index = Index {
-        metas: board.metas.clone(),
-        pending: board.pending.clone(),
-        held: board
-            .held
-            .iter()
-            .map(|(id, held)| HeldEntry {
-                id: *id,
-                kind: held.kind.name().to_owned(),
-                head: held.head,
-                server: Bytes(held.server.encode()),
-                new: held.new.clone(),
-            })
-            .collect(),
-    };
-    if let Ok(json) = serde_json::to_vec(&index) {
+    if let Ok(json) = serde_json::to_vec(&into.index(true)) {
         let _ = fs::write(dir.join("index.json"), json);
     }
 }
@@ -220,12 +163,9 @@ pub(super) fn save_dropped(dropped: &HashSet<Uuid>) {
     }
 }
 
-/// Takes `board`'s folder off this device, noting it as dropped.
-pub(super) fn remove(board: Uuid, dropped: Option<&HashSet<Uuid>>) {
+/// Takes `board`'s folder off this device.
+pub(super) fn remove(board: Uuid) {
     if let Some(dir) = dir(board) {
         let _ = fs::remove_dir_all(dir);
-    }
-    if let Some(dropped) = dropped {
-        save_dropped(dropped);
     }
 }

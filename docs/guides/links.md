@@ -89,8 +89,9 @@ escaped, so nothing else can write the mark.
 Embeds go one deep: what's inside one (a slide's text) renders its links
 as words (`InEmbed`), so an embed can't loop back on itself. They're
 fetched when the page opens and don't follow later changes to what they
-show yet (space documents have a gateway topic, `Topic::SpaceDoc`, but
-embeds don't listen on it). PDFs print an embed as a link.
+show yet (they could read them from the device's documents,
+`ui::device_docs`, which follow `Topic::BoardDocs`).
+PDFs print an embed as a link.
 
 ## Where things are
 

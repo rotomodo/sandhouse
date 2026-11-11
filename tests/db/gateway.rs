@@ -117,20 +117,12 @@ async fn the_nav_hears_of_renames_but_not_of_page_bodies_or_heartbeats(pool: PgP
 
     assert!(crate::save_page(&pool, board, page, maya.id, "Ideas", "Ice world, lava world.").await.unwrap());
     assert!(channels::voice_heartbeat(&pool, lounge, maya.id, false).await.unwrap());
-    // Only the page's own editors hear of its body (to pull its edits),
-    // and apps keeping the board's documents.
-    assert_eq!(
-        heard(&mut listener).await,
-        HashSet::from([Topic::SpaceDoc(page), Topic::BoardDocs(board)]),
-        "nothing the nav shows changed"
-    );
+    // Only apps keeping the board's documents hear of its body.
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardDocs(board)]), "nothing the nav shows changed");
 
     let renamed = crate::edit_page(&pool, board, page, maya.id, Some("Level ideas"), crate::Body::Keep).await.unwrap();
     assert_eq!(renamed, backend::db::space_docs::Changed::Done(()));
-    assert_eq!(
-        heard(&mut listener).await,
-        HashSet::from([Topic::BoardNav(board), Topic::SpaceDoc(page), Topic::BoardDocs(board)])
-    );
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board), Topic::BoardDocs(board)]));
     // Muting shows next to your name.
     assert!(channels::voice_heartbeat(&pool, lounge, maya.id, true).await.unwrap());
     assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardNav(board)]));
@@ -163,7 +155,7 @@ async fn a_diagram_save_and_a_pointer_reach_their_own_topics(pool: PgPool) {
     let doc = DiagramDoc { shapes: vec![Shape::new(ShapeKind::Rect, 0.0, 0.0, 100.0, 60.0)], edges: Vec::new() };
     let file = serde_json::json!({ "title": "Architecture", "shapes": doc.shapes, "edges": doc.edges });
     backend::db::space_docs::write(&pool, board, id, None, file, maya.id).await.unwrap();
-    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::SpaceDoc(id), Topic::BoardDocs(board)]));
+    assert_eq!(heard(&mut listener).await, HashSet::from([Topic::BoardDocs(board)]));
 
     // A pointer moving isn't a change to the drawing.
     diagrams::point(&pool, id, maya.id, 10.0, 20.0).await.unwrap();

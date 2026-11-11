@@ -68,10 +68,7 @@ pub(super) fn use_subitems(board: Uuid, number: i32, item: Uuid) -> SubItemsStat
         item,
         docs,
         scope: current_scope_id(),
-        lists: use_memo(move || {
-            let body = docs.value(board, item)?;
-            serde_json::from_value::<WorkItemBody>(body).ok().map(|body| body.checklists())
-        }),
+        lists: use_memo(move || docs.value::<WorkItemBody>(board, item).map(|body| body.checklists())),
         error: use_signal(|| None),
         promoted: use_signal(|| None),
     }

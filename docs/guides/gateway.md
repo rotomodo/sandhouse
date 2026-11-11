@@ -23,8 +23,9 @@ write commits ─▶ postgres trigger ─▶ NOTIFY ant_changes {"kind":"channel
   chats were channels listen for it), a board's side panel (`BoardNav`), a space's
   contents (work items, app data, a LaTeX space's documents), a user's
   badges (`Inbox`), a LaTeX document's uploads and compiles (`Latex`),
-  and a space document's edits (`SpaceDoc`: pages, decks, quizzes,
-  diagrams, presentations, LaTeX documents' text files).
+  and any change to a board's space documents (`BoardDocs`: pages, decks,
+  quizzes, diagrams, presentations, LaTeX documents, folders; apps
+  keeping the board's documents pull on it).
 - **Events are hints, not data.** `Changed { topic }` means "fetch this
   again", through the server functions the page already uses. A missed
   event costs a delay, never wrong data. That's also why nothing is
@@ -98,7 +99,7 @@ trigger's `WHEN` lists the column.
   heartbeat (`voice_heartbeat`), and being active still a nav fetch. Both
   could ride the gateway's connection instead.
 - **Diagrams** announce each save as every space document does
-  (`Topic::SpaceDoc`) and where people's pointers are
+  (`Topic::BoardDocs`) and where people's pointers are
   (`Topic::DiagramCursors`, from `diagram_cursors`, kept by the diagram's
   `space_docs` id).
   A pointer is a row written at most every `CURSOR_EVERY_MS` by each

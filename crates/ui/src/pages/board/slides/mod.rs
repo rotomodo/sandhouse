@@ -195,7 +195,7 @@ fn PresentationCard(
     let id = presentation.id;
     let mut renaming = use_signal(|| false);
     // Its first slide, for the thumbnail.
-    let file = use_device_doc(board, id).and_then(|value| serde_json::from_value::<PresentationFile>(value).ok());
+    let file = use_device_doc::<PresentationFile>(board, id);
     let title = presentation.title.clone();
     let edited = when_edited(&ago(presentation.updated_at));
     let by = presentation.updated_by.and_then(|user| ctx.member_name(user));
@@ -370,10 +370,7 @@ pub fn PresentationPage(id: Uuid, presentation: Uuid) -> Element {
     let live = use_live(id);
     let me = use_me().map(|user| user.id);
     // Links in its slides, as the board sees them.
-    let doc = docs
-        .value(id, presentation)
-        .and_then(|value| serde_json::from_value::<PresentationFile>(value).ok())
-        .map(|file| file.doc);
+    let doc = docs.value::<PresentationFile>(id, presentation).map(|file| file.doc);
     use_slides_links(id, presentation, false, doc.as_ref());
 
     let found = match here {

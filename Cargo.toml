@@ -130,8 +130,6 @@ rustrict = { version = "0.7.39", default-features = false, features = ["censor"]
 # New ids for shapes and arrows made in the browser (models::diagram), from
 # the browser's random numbers ("js").
 uuid = { version = "1.26.1", features = ["serde", "v4", "v5", "js"] }
-# Editing a page together (models::collab): the Yjs CRDT, the same code in
-# the browser, the apps and the server.
 # Space documents (`models::space_doc`): every kind of space content as a
 # CRDT document. See docs/plans/document-store.md.
 loro = "1.17"

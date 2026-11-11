@@ -105,13 +105,10 @@ impl Ed {
 pub(super) fn SlidesEditor(board: Uuid, presentation: Uuid, can_edit: bool, status_out: Signal<String>) -> Element {
     let id = presentation;
     let docs = use_device_docs();
-    let doc = use_signal(|| {
-        let file = docs.peek_value(board, id).and_then(|value| serde_json::from_value::<PresentationFile>(value).ok());
-        file.map(|file| file.doc).unwrap_or_default()
-    });
+    let doc = use_signal(|| docs.peek_value::<PresentationFile>(board, id).map(|file| file.doc).unwrap_or_default());
     let selected = use_signal(|| doc.peek().slides.first().map(|slide| slide.id));
     let ed = Ed { doc, selected, can_edit };
-    let error = use_synced(
+    use_synced(
         board,
         id,
         doc,
@@ -120,15 +117,8 @@ pub(super) fn SlidesEditor(board: Uuid, presentation: Uuid, can_edit: bool, stat
         |file, slides| file.doc = slides,
         || false,
         move |base, theirs| take_in(doc, base, theirs),
+        status_out,
     );
-
-    // The header shows how saving's going.
-    use_effect(move || {
-        let text = docs.status(board, id).line(error.read().as_deref(), can_edit);
-        if *status_out.peek() != text {
-            status_out.set(text);
-        }
-    });
 
     let theme = doc.read().theme;
     let current = ed.current();

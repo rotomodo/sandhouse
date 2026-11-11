@@ -11,7 +11,7 @@
 //! snapshot and what's kept for SQL move together. Apps send raw Loro
 //! edits (`push`), checked by `space_doc::accept`; assistants and imports
 //! write whole documents (`write`), made into edits from the version they
-//! read; the server's own changes (`change`) edit the JSON and keep the
+//! read; the server's own changes (`change_open`) edit the JSON and keep the
 //! difference. See docs/plans/document-store.md.
 //!
 //! A document in the trash, or whose space or parent (a quiz's deck) is,
@@ -352,8 +352,8 @@ pub async fn write_as(
     write_with(db, board, id, base, value, by, may_remove, false).await
 }
 
-/// `write_as` from the document as it is now, kept as a version of its own
-/// (`change_apart`): putting an old version back (`at_version`).
+/// `write_as` from the document as it is now, kept as a version of its
+/// own: putting an old version back (`at_version`).
 pub async fn write_apart(
     db: &PgPool,
     board: Uuid,
@@ -410,7 +410,7 @@ pub(crate) fn removes(open: &Open, before: &[String]) -> bool {
     before.iter().any(|id| !after.contains(id))
 }
 
-/// What became of a `change`.
+/// What became of a `change_open`.
 #[derive(Debug, PartialEq)]
 pub enum Changed<T> {
     Done(T),
@@ -422,77 +422,17 @@ pub enum Changed<T> {
     Refused(String),
 }
 
-/// The server's own change to document `id` on `board`, of `kind`, by `by`:
-/// `edit` changes its JSON (as `read` gives it), and the difference is
-/// kept as edits, so it merges with everyone else's like theirs do.
-/// `edit` may refuse (`Err`), and what it leaves must pass the kind's
-/// rules. Its answer comes back with `Done`.
-pub async fn change<T>(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    kind: &dyn Kind,
-    by: Uuid,
-    edit: impl FnOnce(&mut Value) -> Result<T, String>,
-) -> sqlx::Result<Changed<T>> {
-    change_as(db, board, id, kind, by, false, edit).await
-}
-
-/// `change`, kept as a version of its own rather than as part of `by`'s
-/// stretch of editing (putting an old version back, which mustn't hide
-/// what they wrote just before it from the history).
-pub async fn change_apart<T>(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    kind: &dyn Kind,
-    by: Uuid,
-    edit: impl FnOnce(&mut Value) -> Result<T, String>,
-) -> sqlx::Result<Changed<T>> {
-    change_as(db, board, id, kind, by, true, edit).await
-}
-
-async fn change_as<T>(
-    db: &PgPool,
-    board: Uuid,
-    id: Uuid,
-    kind: &dyn Kind,
-    by: Uuid,
-    apart: bool,
-    edit: impl FnOnce(&mut Value) -> Result<T, String>,
-) -> sqlx::Result<Changed<T>> {
-    let mut tx = db.begin().await?;
-    let Some(mut open) = open(&mut tx, board, id).await? else {
-        return Ok(Changed::Gone);
-    };
-    if !open.live || open.kind.name() != kind.name() {
-        return Ok(Changed::Gone);
-    }
-    let changed = change_open_as(&mut tx, &mut open, by, apart, edit).await?;
-    if matches!(changed, Changed::Done(_)) {
-        tx.commit().await?;
-    }
-    Ok(changed)
-}
-
-/// `change`, on a document already `open` in `tx` (the caller has checked
-/// it's live and of its kind), for callers with more to write in the same
-/// transaction. Saved in `tx`, not committed; on anything but `Done` the
+/// The server's own change to a document already `open` in `tx` (the
+/// caller has checked it's live and of its kind), by `by`: `edit` changes
+/// its JSON (as `read` gives it), and the difference is kept as edits, so
+/// it merges with everyone else's like theirs do. `edit` may refuse
+/// (`Err`), and what it leaves must pass the kind's rules. Its answer
+/// comes back with `Done`. Saved in `tx`, not committed; on anything but `Done` the
 /// caller drops `tx`, as `open`'s document may be half changed.
 pub async fn change_open<T>(
     tx: &mut Transaction<'_, Postgres>,
     open: &mut Open,
     by: Uuid,
-    edit: impl FnOnce(&mut Value) -> Result<T, String>,
-) -> sqlx::Result<Changed<T>> {
-    change_open_as(tx, open, by, false, edit).await
-}
-
-async fn change_open_as<T>(
-    tx: &mut Transaction<'_, Postgres>,
-    open: &mut Open,
-    by: Uuid,
-    apart: bool,
     edit: impl FnOnce(&mut Value) -> Result<T, String>,
 ) -> sqlx::Result<Changed<T>> {
     let mut value = space_doc::read(&open.doc);
@@ -510,7 +450,7 @@ async fn change_open_as<T>(
     if let Err(err) = written {
         return Ok(Changed::Refused(err.0));
     }
-    save_as(tx, open, by, apart).await?;
+    save(tx, open, by).await?;
     Ok(Changed::Done(answer))
 }
 

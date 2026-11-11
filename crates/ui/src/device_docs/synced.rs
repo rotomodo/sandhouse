@@ -43,8 +43,9 @@ impl SaveStatus {
 /// last had in step (`base`, `theirs`), to merge into `doc` (and its undo
 /// steps). Never writes over what came in: that's taken in first.
 ///
-/// Returns why the last change couldn't be written (it broke the kind's
-/// rules), if it couldn't.
+/// How it's getting on goes to `status_out` (`SaveStatus::line`), with
+/// why the last change couldn't be written (it broke the kind's rules),
+/// if it couldn't.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn use_synced<F, T>(
     board: Uuid,
@@ -55,8 +56,8 @@ pub(crate) fn use_synced<F, T>(
     put: fn(&mut F, T),
     held: impl Fn() -> bool + Copy + 'static,
     take_in: impl Fn(&T, &T) + Copy + 'static,
-) -> Signal<Option<String>>
-where
+    mut status_out: Signal<String>,
+) where
     F: Serialize + DeserializeOwned + 'static,
     T: Clone + PartialEq + 'static,
 {
@@ -64,7 +65,7 @@ where
     // What the device's copy held when the two were last in step.
     let mut base = use_signal(|| doc.peek().clone());
     let mut error = use_signal(|| None::<String>);
-    let read = move || docs.peek_value(board, id).and_then(|value| serde_json::from_value::<F>(value).ok());
+    let read = move || docs.peek_value::<F>(board, id);
 
     let mut catch_up = move || {
         let Some(file) = read() else { return };
@@ -115,5 +116,10 @@ where
         catch_up();
         save();
     });
-    error
+    use_effect(move || {
+        let text = docs.status(board, id).line(error.read().as_deref(), can_edit);
+        if *status_out.peek() != text {
+            status_out.set(text);
+        }
+    });
 }

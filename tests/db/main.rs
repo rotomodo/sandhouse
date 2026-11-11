@@ -75,7 +75,7 @@ use backend::{
     db::{
         self,
         latex::{Contents, Stored},
-        space_docs::Changed,
+        space_docs::{Changed, Saved},
         sync::Incoming,
     },
 };
@@ -85,7 +85,7 @@ use models::{
     page::{PAGE, PageSummary, PageVersion},
     post::{PostInput, PostKind},
     space::SpaceKind,
-    space_doc::{DocState, VersionView},
+    space_doc::{DocState, Kind, VersionView},
     sync::{Known, PushDoc, Pushed},
     user::User,
 };
@@ -173,8 +173,8 @@ pub enum Body<'a> {
     Append(&'a str),
 }
 
-/// Changes page `id`'s title (if given) and body by `by`, as the device's
-/// edits would: on the page as it is now.
+/// Changes page `id`'s title (if given) and body by `by`, written whole
+/// from the version read (as MCP's `write_file` does).
 pub async fn edit_page(
     db: &PgPool,
     board: Uuid,
@@ -183,19 +183,18 @@ pub async fn edit_page(
     title: Option<&str>,
     body: Body<'_>,
 ) -> sqlx::Result<Changed<()>> {
-    db::space_docs::change(db, board, id, &PAGE, by, |page| {
+    change_page(db, board, id, by, |page| {
         if let Some(title) = title {
             page["title"] = Value::String(title.to_owned());
         }
         let now = page["body"].as_str().unwrap_or_default();
         let body = match body {
-            Body::Keep => return Ok(()),
+            Body::Keep => return,
             Body::Replace(body) => body.to_owned(),
             Body::Append(more) if now.trim().is_empty() => more.to_owned(),
             Body::Append(more) => format!("{}\n\n{more}", now.trim_end()),
         };
         page["body"] = Value::String(body);
-        Ok(())
     })
     .await
 }
@@ -215,18 +214,38 @@ pub async fn set_page_field(
     field: &str,
     value: Option<Value>,
 ) -> sqlx::Result<Changed<()>> {
-    db::space_docs::change(db, board, id, &PAGE, by, |page| {
-        match value {
-            Some(value) => page[field] = value,
-            None => {
-                if let Value::Object(page) = page {
-                    page.remove(field);
-                }
+    change_page(db, board, id, by, |page| match value {
+        Some(value) => page[field] = value,
+        None => {
+            if let Value::Object(page) = page {
+                page.remove(field);
             }
         }
-        Ok(())
     })
     .await
+}
+
+/// Reads page `id`, lets `edit` change it, and writes it back whole.
+async fn change_page(
+    db: &PgPool,
+    board: Uuid,
+    id: Uuid,
+    by: Uuid,
+    edit: impl FnOnce(&mut Value),
+) -> sqlx::Result<Changed<()>> {
+    let Some(read) =
+        db::space_docs::read(db, board, id).await?.filter(|read| read.live && read.kind.name() == PAGE.name())
+    else {
+        return Ok(Changed::Gone);
+    };
+    let mut page = read.value;
+    edit(&mut page);
+    Ok(match db::space_docs::write(db, board, id, Some(&read.version), page, by).await? {
+        Saved::Kept { .. } => Changed::Done(()),
+        Saved::Gone => Changed::Gone,
+        Saved::Refused(why) => Changed::Refused(why),
+        Saved::Removes => Changed::Refused("takes things out".into()),
+    })
 }
 
 /// The board's pages and folders `viewer` sees, out of the trash, as an

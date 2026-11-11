@@ -206,8 +206,7 @@ pub(super) fn CopyDialog(copying: Signal<Option<Copying>>, on_copied: EventHandl
         match thing {
             // On this device, like any change to the deck.
             Thing::Deck(from) => {
-                let source =
-                    docs.peek_value(board, from).and_then(|value| serde_json::from_value::<DeckFile>(value).ok());
+                let source = docs.peek_value::<DeckFile>(board, from);
                 let copied = source
                     .ok_or_else(|| "that deck isn't on this device yet".to_owned())
                     .and_then(|source| docs.change::<DeckFile, _>(board, to.id, |deck| deck.copy_cards(&source)));
