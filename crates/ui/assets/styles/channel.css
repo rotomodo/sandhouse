@@ -8,7 +8,7 @@
 
 /* ---- The header (ChannelHead, and its ⋯ menu: channel_menu) ---- */
 .ch-crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
-.ch-delete-error { font-size: 0.75rem; color: var(--down); }
+.ch-delete-error { font-size: var(--fs-xs); color: var(--down); }
 
 /* ---- A text channel ---- */
 /* The chat, and a thread open beside it (chat::thread). */
@@ -43,9 +43,9 @@
   color: var(--text-2);
 }
 .ch-start h2 { font-size: 1.375rem; margin: 0 0 4px; }
-.ch-start p { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.ch-start p { margin: 0; font-size: var(--fs-md); color: var(--muted); }
 
-.ch-day { display: flex; align-items: center; gap: 8px; margin: 14px 20px 6px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+.ch-day { display: flex; align-items: center; gap: 8px; margin: 14px 20px 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .ch-day::before, .ch-day::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 
 /* One message. The gutter (56px) holds the photo on the first of a run,
@@ -58,7 +58,7 @@
   flex: none;
   width: 56px;
   padding-top: 1px;
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
   line-height: 1.375rem;
   text-align: center;
   color: var(--placeholder);
@@ -68,26 +68,26 @@
 .ch-msg:hover .ch-msg-gutter, .ch-msg:focus-within .ch-msg-gutter { visibility: visible; }
 .ch-msg-main { flex: 1; min-width: 0; }
 .ch-msg-meta { display: flex; align-items: baseline; gap: 8px; line-height: 1.375rem; }
-.ch-msg-name { font-size: 0.9375rem; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-msg-name { font-size: var(--fs-base); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-msg-name:hover { text-decoration: underline; }
-.ch-msg-time { flex: none; font-size: 0.6875rem; color: var(--placeholder); font-variant-numeric: tabular-nums; }
+.ch-msg-time { flex: none; font-size: var(--fs-2xs); color: var(--placeholder); font-variant-numeric: tabular-nums; }
 /* Its text: Markdown (ui::components::markdown::to_chat_html), sized for
    chat rather than for a page. */
 .ch-msg-body {
   margin: 0;
-  font-size: 0.9375rem;
+  font-size: var(--fs-base);
   line-height: 1.375rem;
   color: var(--text);
   overflow-wrap: anywhere;
 }
 .ch-msg-body > * { margin: 0 0 4px; }
 .ch-msg-body > :last-child { margin-bottom: 0; }
-.ch-msg-body h1, .ch-msg-body h2, .ch-msg-body h3, .ch-msg-body h4 { margin: 6px 0 2px; font-size: 1rem; }
+.ch-msg-body h1, .ch-msg-body h2, .ch-msg-body h3, .ch-msg-body h4 { margin: 6px 0 2px; font-size: var(--fs-lg); }
 .ch-msg-body h1 { font-size: 1.125rem; }
 .ch-msg-body ul, .ch-msg-body ol { padding-left: 22px; }
-.ch-msg-body pre { padding: 8px 10px; font-size: 0.875rem; }
+.ch-msg-body pre { padding: 8px 10px; font-size: var(--fs-md); }
 .ch-msg-body blockquote { padding: 0 0 0 10px; }
-.ch-msg-body table { margin: 4px 0; font-size: 0.875rem; }
+.ch-msg-body table { margin: 4px 0; font-size: var(--fs-md); }
 /* @mentions of people on the board; yours brighter, and the message with
    it marked along its edge, as in Discord. */
 .mention { padding: 0 2px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
@@ -98,7 +98,7 @@
 .chat-link { text-decoration: none; }
 .chat-link:hover { text-decoration: underline; }
 .chat-link .link-icon { display: inline-block; width: 14px; height: 14px; margin: 0 3px 0 1px; vertical-align: -2px; border-radius: 3px; }
-.ch-msg-edited { font-size: 0.6875rem; color: var(--placeholder); white-space: nowrap; }
+.ch-msg-edited { font-size: var(--fs-2xs); color: var(--placeholder); white-space: nowrap; }
 /* Editing one of yours in place. */
 .ch-edit { margin: 2px 0 4px; }
 .ch-edit-input {
@@ -108,9 +108,9 @@
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
   background: var(--surface);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--focus-ring);
 }
-.ch-edit-hint { margin: 4px 0 0; font-size: 0.75rem; color: var(--muted); }
+.ch-edit-hint { margin: 4px 0 0; font-size: var(--fs-xs); color: var(--muted); }
 .ch-edit-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .ch-edit-link:hover { text-decoration: underline; }
 
@@ -142,13 +142,13 @@
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
 }
 .ch-tool:hover:not(:disabled) { background: var(--layer-hover); color: var(--text); }
-.ch-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ch-tool:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
 .ch-tool:disabled { opacity: 0.5; cursor: default; }
 .ch-tool-emoji { font-size: 1.0625rem; line-height: 1; }
 .ch-tool-emoji[aria-pressed="true"] { background: var(--accent-soft); }
@@ -163,18 +163,18 @@
   height: 26px;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 13px;
+  border-radius: var(--radius-pill);
   background: var(--layer-hover);
   color: var(--text-2);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 .ch-reaction:hover { border-color: var(--border-strong); }
-.ch-reaction:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ch-reaction:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
 .ch-reaction-mine { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .ch-reaction-mine:hover { border-color: var(--accent); }
-.ch-reaction-emoji { font-size: 0.9375rem; line-height: 1; }
+.ch-reaction-emoji { font-size: var(--fs-base); line-height: 1; }
 .ch-reaction-count { font-weight: 600; font-variant-numeric: tabular-nums; }
 /* "Add a reaction" at the end of the row, once the message is hovered. */
 .ch-reaction-add { padding: 0 6px; color: var(--muted); opacity: 0; }
@@ -198,10 +198,10 @@
   background: var(--surface);
   box-shadow: var(--shadow-raised);
 }
-.ch-suggest-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); font-size: 0.875rem; cursor: pointer; }
+.ch-suggest-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); font-size: var(--fs-md); cursor: pointer; }
 .ch-suggest-item:hover, .ch-suggest-on { background: var(--layer-hover); }
 .ch-suggest-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-error { margin: 0 0 8px; font-size: 0.8125rem; }
+.ch-error { margin: 0 0 8px; font-size: var(--fs-sm); }
 .ch-box {
   display: flex;
   align-items: flex-end;
@@ -211,7 +211,7 @@
   border-radius: var(--radius);
   background: var(--surface);
 }
-.ch-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ch-box:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring); }
 .ch-input {
   flex: 1;
   min-width: 0;
@@ -222,7 +222,7 @@
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 0.9375rem;
+  font-size: var(--fs-base);
   line-height: 1.375rem;
   resize: none;
   field-sizing: content;
@@ -244,7 +244,7 @@
   cursor: pointer;
 }
 .ch-send:hover:not(:disabled) { background: var(--accent-soft); }
-.ch-send:focus-visible { outline: 2px solid var(--accent); }
+.ch-send:focus-visible { outline: var(--focus-outline); }
 .ch-send:disabled { color: var(--placeholder); cursor: default; }
 .ch-attach {
   position: relative;
@@ -263,7 +263,7 @@
 /* A label around the (hidden) file input, which keeps the focus and the
    disabled state. */
 .ch-attach:hover:not(:has(:disabled)) { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
-.ch-attach:has(:focus-visible) { outline: 2px solid var(--accent); }
+.ch-attach:has(:focus-visible) { outline: var(--focus-outline); }
 .ch-attach:has(:disabled) { color: var(--placeholder); cursor: default; }
 
 /* Files attached to the message being written, above the box. */
@@ -280,11 +280,11 @@
 }
 .ch-chip-busy { opacity: 0.7; }
 .ch-chip-failed { border-color: var(--down); }
-.ch-chip-thumb { flex: none; width: 32px; height: 32px; border-radius: 4px; object-fit: cover; }
+.ch-chip-thumb { flex: none; width: 32px; height: 32px; border-radius: var(--radius-xs); object-fit: cover; }
 .ch-chip-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; color: var(--muted); }
 .ch-chip-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
-.ch-chip-name { font-size: 0.8125rem; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-chip-state { font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-chip-name { font-size: var(--fs-sm); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-chip-state { font-size: var(--fs-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-chip-failed .ch-chip-state { color: var(--down); white-space: normal; }
 .ch-chip-remove {
   flex: none;
@@ -300,13 +300,13 @@
   cursor: pointer;
 }
 .ch-chip-remove:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
-.ch-chip-remove:focus-visible { outline: 2px solid var(--accent); }
+.ch-chip-remove:focus-visible { outline: var(--focus-outline); }
 
 /* Files sent with a message: pictures shown, the rest to download. */
 .ch-files { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin: 4px 0 2px; }
 .ch-image { display: block; max-width: 100%; border-radius: var(--radius-sm); overflow: hidden; background: color-mix(in srgb, var(--text) 5%, transparent); }
 .ch-image img { display: block; max-width: min(100%, 360px); max-height: 280px; height: auto; object-fit: contain; }
-.ch-image:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ch-image:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 .ch-file {
   display: flex;
   align-items: center;
@@ -321,18 +321,18 @@
   text-decoration: none;
 }
 .ch-file:hover { border-color: var(--accent); }
-.ch-file:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ch-file:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
 .ch-file-icon { flex: none; color: var(--accent); display: grid; }
 .ch-file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
-.ch-file-name { font-size: 0.875rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-file-size { font-size: 0.75rem; color: var(--muted); }
+.ch-file-name { font-size: var(--fs-md); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-file-size { font-size: var(--fs-xs); color: var(--muted); }
 .ch-file-get { flex: none; color: var(--muted); display: grid; }
 .ch-file:hover .ch-file-get { color: var(--accent); }
 
 /* No such channel. */
 .ch-missing { max-width: 420px; margin: 64px auto; padding: 0 20px; text-align: center; }
 .ch-missing h2 { font-size: 1.125rem; margin: 0 0 6px; }
-.ch-missing p { margin: 0 0 14px; font-size: 0.875rem; color: var(--muted); }
+.ch-missing p { margin: 0 0 14px; font-size: var(--fs-md); color: var(--muted); }
 
 /* ---- A voice channel ---- */
 .vc { display: flex; }
@@ -359,7 +359,7 @@
 .vc-tile { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .vc-tile:hover { border-color: var(--border-strong); box-shadow: var(--shadow-raised); }
 .vc-who { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px 12px 16px; border-radius: var(--radius); color: var(--text); }
-.vc-who:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vc-who:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 .vc-avatar { position: relative; display: block; }
 .vc-muted {
   position: absolute;
@@ -374,32 +374,32 @@
   background: var(--down);
   color: var(--on-accent);
 }
-.vc-name { max-width: 100%; font-size: 0.8125rem; font-weight: 500; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-name { max-width: 100%; font-size: var(--fs-sm); font-weight: 500; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vc-you { color: var(--muted); font-weight: 400; }
 
 .vc-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
 .vc-empty-icon { display: grid; place-items: center; width: 64px; height: 64px; margin-bottom: 4px; border-radius: 50%; background: var(--layer-hover); color: var(--muted); }
 .vc-empty h2 { font-size: 1.0625rem; margin: 0; }
-.vc-empty p { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.vc-empty p { margin: 0; font-size: var(--fs-md); color: var(--muted); }
 
 .vc-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
-.vc-controls .button { height: 32px; font-size: 0.8125rem; }
+.vc-controls .button { height: 32px; font-size: var(--fs-sm); }
 .vc-mute-on, .vc-mute-on:hover { color: var(--down); border-color: var(--down); }
-.vc-hint { margin: 0; font-size: 0.8125rem; color: var(--muted); text-align: center; }
-.vc-error { font-size: 0.8125rem; }
+.vc-hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); text-align: center; }
+.vc-error { font-size: var(--fs-sm); }
 .vc-note {
   margin: 8px 0 0;
   max-width: 420px;
   padding: 8px 12px;
   border-radius: var(--radius-sm);
   background: var(--layer);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
   text-align: center;
 }
 
 .vc-share-on, .vc-share-on:hover { color: var(--ok); border-color: var(--ok); }
-.vc-status { margin: 0; font-size: 0.8125rem; color: var(--muted); text-align: center; }
+.vc-status { margin: 0; font-size: var(--fs-sm); color: var(--muted); text-align: center; }
 
 /* Speaking: a ring round the avatar. */
 .vc-avatar::after {
@@ -409,13 +409,13 @@
   border: 3px solid var(--ok);
   border-radius: 50%;
   opacity: 0;
-  transition: opacity 120ms ease-out;
+  transition: opacity var(--dur-fast) ease-out;
   pointer-events: none;
 }
 .vc-tile-speaking .vc-avatar::after { opacity: 1; }
 .vc-tile-speaking { border-color: var(--ok); }
 @media (prefers-reduced-motion: reduce) { .vc-avatar::after { transition: none; } }
-.vc-link { margin-top: -6px; font-size: 0.75rem; color: var(--muted); }
+.vc-link { margin-top: -6px; font-size: var(--fs-xs); color: var(--muted); }
 .vc-link-failed { color: var(--down); }
 
 /* Screens being shared, above the tiles; the stage widens to fit them. */
@@ -428,7 +428,7 @@
 }
 .vc-screen { margin: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .vc-screen video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; }
-.vc-screen-caption { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; font-size: 0.8125rem; font-weight: 500; }
+.vc-screen-caption { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; font-size: var(--fs-sm); font-weight: 500; }
 .vc-screen-caption span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vc-screen-full {
   flex: none;
@@ -444,7 +444,7 @@
   cursor: pointer;
 }
 .vc-screen-full:hover { background: var(--layer-hover); color: var(--text); }
-.vc-screen-full:focus-visible { outline: 2px solid var(--accent); }
+.vc-screen-full:focus-visible { outline: var(--focus-outline); }
 
 /* ---- Threads ---- */
 /* Under a message with replies: who, how many, and when the last came. */
@@ -455,20 +455,20 @@
   margin-top: 4px;
   padding: 3px 8px 3px 4px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: none;
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
   cursor: pointer;
 }
 .ch-thread-link:hover, .ch-thread-link-on { border-color: var(--border); background: var(--surface); }
-.ch-thread-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ch-thread-link:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
 .ch-thread-faces { display: inline-flex; }
 .ch-thread-faces > * + * { margin-left: -4px; }
 .ch-thread-faces > * { border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); }
 .ch-thread-count { color: var(--accent); font-weight: 600; }
-.ch-msg-deleted { margin: 0; font-size: 0.875rem; font-style: italic; color: var(--placeholder); }
+.ch-msg-deleted { margin: 0; font-size: var(--fs-md); font-style: italic; color: var(--placeholder); }
 
 /* The pane beside the channel. */
 .ch-thread {
@@ -481,28 +481,28 @@
   background: var(--bg);
 }
 .ch-thread-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--border); }
-.ch-thread-title { margin: 0; font-size: 0.9375rem; }
-.ch-thread-place { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; color: var(--muted); }
+.ch-thread-title { margin: 0; font-size: var(--fs-base); }
+.ch-thread-place { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
 .ch-thread-close {
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--muted);
   cursor: pointer;
 }
 .ch-thread-close:hover { background: var(--layer-hover); color: var(--text); }
-.ch-thread-close:focus-visible { outline: 2px solid var(--accent); }
+.ch-thread-close:focus-visible { outline: var(--focus-outline); }
 .ch-thread-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 4px 0 28px; }
-.ch-thread-count-line { display: flex; align-items: center; gap: 8px; margin: 8px 20px; font-size: 0.75rem; color: var(--muted); }
+.ch-thread-count-line { display: flex; align-items: center; gap: 8px; margin: 8px 20px; font-size: var(--fs-xs); color: var(--muted); }
 .ch-thread-count-line::after { content: ""; flex: 1; height: 1px; background: var(--border); }
-.ch-thread-gone { margin: 16px 20px; font-size: 0.875rem; color: var(--muted); }
+.ch-thread-gone { margin: 16px 20px; font-size: var(--fs-md); color: var(--muted); }
 
 /* Above the first message since you last read the channel. */
-.ch-new { display: flex; align-items: center; gap: 8px; margin: 10px 20px 4px; font-size: 0.6875rem; font-weight: 700; color: var(--down); text-transform: uppercase; letter-spacing: 0.04em; }
+.ch-new { display: flex; align-items: center; gap: 8px; margin: 10px 20px 4px; font-size: var(--fs-2xs); font-weight: 700; color: var(--down); text-transform: uppercase; letter-spacing: 0.04em; }
 .ch-new::before { content: ""; flex: 1; height: 1px; background: var(--down); }
 .ch-new + .ch-msg .ch-msg-tools { top: 2px; }
 
@@ -520,7 +520,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 .ch-typing-dots { display: inline-flex; gap: 2px; }
@@ -533,30 +533,30 @@
 /* Pinned messages (chat::pins): marked in the channel, listed from the
    header's pin. */
 .ch-msg-pinned { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
-.ch-msg-pin { display: flex; align-items: center; gap: 4px; margin: 0 0 2px; font-size: 0.6875rem; font-weight: 600; color: var(--muted); }
+.ch-msg-pin { display: flex; align-items: center; gap: 4px; margin: 0 0 2px; font-size: var(--fs-2xs); font-weight: 600; color: var(--muted); }
 .ch-pins-button {
   display: grid;
   place-items: center;
   width: 30px;
   height: 30px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--muted);
   cursor: pointer;
 }
 .ch-pins-button:hover { background: var(--layer-hover); color: var(--text); }
-.ch-pins-button:focus-visible { outline: 2px solid var(--accent); }
+.ch-pins-button:focus-visible { outline: var(--focus-outline); }
 .ch-pins-dialog { width: min(520px, calc(100vw - 32px)); }
 .ch-pins { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: min(60vh, 560px); overflow-y: auto; }
-.ch-pin { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.ch-pin { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
 .ch-pin-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .ch-pin-foot { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
-.ch-pin-by { flex: 1; font-size: 0.75rem; color: var(--muted); }
-.ch-pins-empty { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.ch-pin-by { flex: 1; font-size: var(--fs-xs); color: var(--muted); }
+.ch-pins-empty { margin: 0; font-size: var(--fs-md); color: var(--muted); }
 
 /* Making a work item of a message (channel_to_item). */
-.ch-item-made { margin: 0 0 12px; font-size: 0.875rem; }
+.ch-item-made { margin: 0 0 12px; font-size: var(--fs-md); }
 
 /* No hover on touch screens: tapping a message shows its bar, and "Add a
    reaction" stays in its row. */
@@ -593,4 +593,4 @@
 }
 
 /* A private channel's member count, for those who can't change it. */
-.ch-members { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 0.8125rem; }
+.ch-members { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: var(--fs-sm); }

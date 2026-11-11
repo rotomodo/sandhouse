@@ -210,6 +210,12 @@ palette! {
     icon_tile,
     /// Shadows' color (`--shadow-raised` in base.css is made of it).
     shadow_tint,
+    /// Glass (glass.css), the look of Discover and the other ways in, and
+    /// of the iOS app's bars and buttons: its see-through fill, a rim of
+    /// light along its top edge, and its outline.
+    glass,
+    glass_edge,
+    glass_border,
 }
 
 impl Palette {
@@ -272,6 +278,9 @@ pub const SANDHOUSE: Palette = Palette {
     code_deleted: shade("oklch(0.387 0.1507 20.77)", "oklch(0.8014 0.1134 25.81)"),
     icon_tile: shade("oklch(1 0 0)", "oklch(0.9235 0.0017 230.69)"),
     shadow_tint: shade("rgb(41 47 61 / 0.07)", "rgb(0 0 0 / 0.35)"),
+    glass: shade("oklch(1 0 0 / 0.6)", "oklch(0.2378 0.0029 230.83 / 0.55)"),
+    glass_edge: shade("oklch(1 0 0 / 0.8)", "oklch(1 0 0 / 0.12)"),
+    glass_border: shade("oklch(0.3 0.01 250 / 0.1)", "oklch(1 0 0 / 0.1)"),
 };
 
 /// Warm: sandy neutrals and a terracotta accent.
@@ -294,6 +303,8 @@ pub const DUNE: Palette = Palette {
     accent_fill_hover: shade("oklch(0.45 0.12 42)", "oklch(0.46 0.11 42)"),
     input_border: shade("oklch(0.62 0.014 75)", "oklch(0.55 0.012 70)"),
     shadow_tint: shade("rgb(66 48 30 / 0.08)", "rgb(0 0 0 / 0.38)"),
+    glass: shade("oklch(0.995 0.003 85 / 0.6)", "oklch(0.245 0.008 70 / 0.55)"),
+    glass_border: shade("oklch(0.35 0.03 60 / 0.12)", "oklch(1 0 0 / 0.1)"),
     ..SANDHOUSE
 };
 
@@ -322,6 +333,11 @@ pub const CONTRAST: Palette = Palette {
     down: shade("oklch(0.45 0.18 28)", "oklch(0.83 0.1 24)"),
     icon_tile: same("oklch(1 0 0)"),
     shadow_tint: shade("rgb(0 0 0 / 0.14)", "rgb(0 0 0 / 0.5)"),
+    // Barely see-through, with edges that show: glass that keeps its text
+    // and outlines as strong as the rest of this theme's.
+    glass: shade("oklch(1 0 0 / 0.95)", "oklch(0.17 0 0 / 0.95)"),
+    glass_edge: same("oklch(1 0 0 / 0)"),
+    glass_border: shade("oklch(0.5 0 0)", "oklch(0.68 0 0)"),
     ..SANDHOUSE
 };
 

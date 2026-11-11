@@ -11,8 +11,8 @@
   background: var(--layer);
   color: var(--text);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
 }
 .search input::placeholder { color: var(--placeholder); }
 .search input:hover { border-color: var(--border-strong); }
-.search input:focus { outline: none; background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.search input:focus { outline: none; background: var(--surface); border-color: var(--accent); box-shadow: var(--focus-ring); }

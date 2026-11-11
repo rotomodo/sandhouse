@@ -28,7 +28,7 @@
     top: var(--topbar-h);
     bottom: 0;
     left: 0;
-    z-index: 15;
+    z-index: var(--z-rail);
     width: var(--rail-w);
     display: flex;
     flex-direction: column;
@@ -62,7 +62,7 @@
   background: var(--text);
 }
 .rail-board-open::before { top: 17%; bottom: 17%; }
-.rail-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rail-board:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 /* Who's asking to join it. */
 .rail-badge {
   position: absolute;
@@ -71,7 +71,7 @@
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   border: 2px solid var(--layer);
   background: var(--down);
   color: var(--on-accent);
@@ -95,7 +95,7 @@
 }
 .rail-new svg { width: var(--rail-new-icon); height: var(--rail-new-icon); }
 .rail-new:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
-.rail-new:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rail-new:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 button.rail-new { background: none; cursor: pointer; }
 
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {

@@ -23,14 +23,16 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--popover-border);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--popover-bg);
+  -webkit-backdrop-filter: var(--popover-filter);
+  backdrop-filter: var(--popover-filter);
   color: var(--text);
-  box-shadow: 0 4px 6px -2px var(--shadow-tint), 0 12px 24px -4px var(--shadow-tint);
+  box-shadow: var(--sheen), var(--popover-shadow);
   opacity: 1;
   transform: none;
-  transition: opacity 0.12s ease, transform 0.12s ease;
+  transition: opacity var(--dur-fast) ease, transform var(--dur-fast) ease;
 }
 /* Open but not yet placed: out of sight rather than in the browser's
    default spot, mid-window. */
@@ -45,7 +47,7 @@
 
 .dropdown-label {
   margin: 4px 8px;
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -65,7 +67,7 @@
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   line-height: 1.3;
   text-align: left;
   white-space: nowrap;
@@ -85,7 +87,7 @@ a.dropdown-item { text-decoration: none; }
 .dropdown-item .dropdown-item-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dropdown-item-check { flex: none; display: grid; place-items: center; width: 14px; margin-left: auto; color: var(--accent); }
 /* What an item that opens more items under it is set to now. */
-.dropdown-item .dropdown-item-hint { flex: none; color: var(--muted); font-size: 0.75rem; }
+.dropdown-item .dropdown-item-hint { flex: none; color: var(--muted); font-size: var(--fs-xs); }
 /* The items under it. */
 .dropdown-sub { padding-left: 32px; }
 .dropdown-sub-icon { display: flex; margin-left: 24px; }
@@ -93,7 +95,7 @@ a.dropdown-item { text-decoration: none; }
 .dropdown-item .avatar-img { border-radius: 50%; }
 
 /* A line of explanation in a menu, under its choices. */
-.dropdown-hint { max-width: 260px; margin: 4px 0 2px; padding: 4px 10px; font-size: 0.75rem; line-height: 1.4; color: var(--muted); }
+.dropdown-hint { max-width: 260px; margin: 4px 0 2px; padding: 4px 10px; font-size: var(--fs-xs); line-height: 1.4; color: var(--muted); }
 .dropdown-error { color: var(--down); }
 
 /* "Open in new tab" (ui::components::DropdownNewTab), first in its menu:
@@ -117,11 +119,11 @@ a.dropdown-item { text-decoration: none; }
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
 }
 .dropdown-field:hover { border-color: var(--border-strong); }
 .dropdown-field:focus-visible,
-.dropdown-field[aria-expanded="true"] { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.dropdown-field[aria-expanded="true"] { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 .dropdown-field-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .dropdown-field-empty { color: var(--placeholder); }
 .dropdown-field .icon { flex: none; color: var(--muted); }

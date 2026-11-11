@@ -1,8 +1,8 @@
 /* The welcome page new accounts land on. Laid out like the new-post page
    (compose.css); the kind picker reuses the feed's chips, as buttons. */
 .welcome-kinds { margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
-.welcome-kinds legend { margin-bottom: 8px; padding: 0; font-size: 0.8125rem; font-weight: 500; color: var(--text-2); }
-.welcome-kinds .chip { font: inherit; font-size: 0.8125rem; cursor: pointer; }
+.welcome-kinds legend { margin-bottom: 8px; padding: 0; font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
+.welcome-kinds .chip { font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .welcome-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .form .welcome-actions .button { margin-top: 4px; }
 /* The welcome screens wrap their chips instead of scrolling sideways. */
@@ -15,7 +15,7 @@
 .welcome-skip { margin-left: auto; }
 /* "How will you use SandHouse?": one big button per answer. */
 .welcome-intents { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
-.welcome-intents legend { margin-bottom: 8px; padding: 0; font-size: 0.8125rem; font-weight: 500; color: var(--text-2); }
+.welcome-intents legend { margin-bottom: 8px; padding: 0; font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
 .welcome-intent {
   display: flex;
   flex-direction: column;
@@ -30,10 +30,10 @@
   color: var(--text);
   cursor: pointer;
 }
-.welcome-intent span { font-size: 0.8125rem; color: var(--muted); }
+.welcome-intent span { font-size: var(--fs-sm); color: var(--muted); }
 .welcome-intent:hover { border-color: var(--border-strong); }
 .welcome-intent-on { border-color: var(--accent); background: var(--accent-soft); }
-.welcome-intent:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.welcome-intent:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
 .form .welcome-skip-hint { margin: 10px 0 0; }
 @media (max-width: 480px) {
   .welcome-pair { grid-template-columns: minmax(0, 1fr); }
@@ -42,7 +42,7 @@
 
 /* "Your email is confirmed", over the card when the confirm link lands
    here. */
-.welcome-notice { margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--ok); border-radius: var(--radius-sm); color: var(--ok); font-size: 0.875rem; }
+.welcome-notice { margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--ok); border-radius: var(--radius-sm); color: var(--ok); font-size: var(--fs-md); }
 /* After Finish: you're in. */
 .welcome-done { display: flex; flex-direction: column; gap: 12px; }
 .welcome-done .compose-intro { margin: 0; }

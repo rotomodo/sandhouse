@@ -4,7 +4,7 @@
   display: block;
   flex: none;
   padding: 3px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--icon-tile);
   box-shadow: 0 0 0 1px var(--border);
   object-fit: contain;

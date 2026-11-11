@@ -23,7 +23,7 @@ use crate::{
 pub fn Profile(handle: String) -> Element {
     rsx! {
         TopBar {}
-        main { class: "profile-page", LoadingBoundary { ProfileLoader { handle } } }
+        main { class: "profile-page look-glass", LoadingBoundary { ProfileLoader { handle } } }
         Footer {}
     }
 }

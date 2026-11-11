@@ -71,8 +71,8 @@ pub fn Feed(query: FeedQuery) -> Element {
         DiscoverBar { query: query.clone() }
         main {
             class: match query.view {
-                FeedView::Posts => "feed",
-                FeedView::People | FeedView::Boards => "feed feed-wide",
+                FeedView::Posts => "feed look-glass",
+                FeedView::People | FeedView::Boards => "feed feed-wide look-glass",
             },
             if newcomer {
                 header { class: "discover-head",

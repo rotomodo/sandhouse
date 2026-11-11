@@ -38,16 +38,18 @@
   /* Clear of the desktop app's tabs (tabs.css). */
   right: calc(var(--tabs-w, 0px) + max(16px, var(--safe-right)));
   bottom: calc(var(--safe-bottom) + 16px);
-  z-index: 1000;
+  z-index: var(--z-top);
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 8px 8px 8px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--popover-border);
   border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-raised);
-  font-size: 0.875rem;
+  background: var(--popover-bg);
+  -webkit-backdrop-filter: var(--popover-filter);
+  backdrop-filter: var(--popover-filter);
+  box-shadow: var(--sheen), var(--popover-shadow);
+  font-size: var(--fs-md);
 }
 .native-update-close {
   border: 0;
@@ -78,7 +80,7 @@
   position: fixed;
   top: 0;
   right: 12px;
-  z-index: 50;
+  z-index: var(--z-float);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -98,7 +100,7 @@
 }
 .window-button:hover { background: var(--border-strong); color: var(--text); }
 .window-button:active { background: var(--muted); color: var(--bg); }
-.window-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.window-button:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
 
 :root:has(.window-controls) :is(.topbar, .topbar-board) {
   padding-right: max(var(--gutter), var(--window-controls-w));

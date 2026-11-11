@@ -1,28 +1,30 @@
-/* Plane-style controls: compact, 6px corners, a darker fill on hover. */
+/* Plane-style controls: compact, 6px corners, a darker fill on hover.
+   Under glass (glass.css) they're pills: ghost ones frosted, primary ones
+   with a gloss. */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   padding: 8px 14px;
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
+  border-radius: var(--button-radius);
+  font-size: var(--fs-md);
   font-weight: 500;
   line-height: 1.3;
   border: 1px solid transparent;
-  transition: background 0.12s ease, border-color 0.12s ease;
+  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
 }
-.button-primary { background: var(--accent-fill); color: var(--on-accent); }
-.button-primary:hover { background: var(--accent-fill-hover); }
-.button-ghost { border-color: var(--border-strong); color: var(--text-2); background: var(--surface); }
+.button-primary { background-color: var(--accent-fill); color: var(--on-accent); }
+.button-primary:hover { background-color: var(--accent-fill-hover); }
+.button-ghost { border-color: var(--button-ghost-border); color: var(--text-2); background: var(--button-ghost-bg); box-shadow: var(--button-ghost-shadow); }
 .button-ghost:hover { background: var(--layer-hover); color: var(--text); }
 button.button { font-family: inherit; cursor: pointer; }
 .button:disabled { opacity: 0.5; cursor: default; }
-.button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.button:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 /* Irreversible actions: account deletion. */
 .button-danger { border-color: var(--down); color: var(--down); background: var(--surface); }
 .button-danger:hover:not(:disabled) { background: var(--down); color: var(--on-accent); }
-.button-small { padding: 5px 10px; font-size: 0.8125rem; }
+.button-small { padding: 5px 10px; font-size: var(--fs-sm); }
 /* Touch screens: every button takes taps at least 44px across, the size a
    finger can hit (WCAG 2.5.5, Apple's minimum), without being drawn that
    big: an invisible layer, centred on the button, takes the taps. :where()
@@ -44,8 +46,8 @@ button.button { font-family: inherit; cursor: pointer; }
 .soon {
   margin-left: 2px;
   padding: 0 5px;
-  border-radius: 4px;
-  font-size: 0.6875rem;
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-2xs);
   font-weight: 500;
   background: var(--layer-hover);
   color: var(--muted);

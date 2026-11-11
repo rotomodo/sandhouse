@@ -12,7 +12,7 @@ use crate::{Route, components::{Brand, PostForm}};
 pub fn ForgotPassword(sent: String) -> Element {
     rsx! {
         document::Title { "Forgot password · SandHouse" }
-        main { class: "auth",
+        main { class: "auth look-glass",
             Brand {}
             h1 { class: "auth-title", "Reset your password" }
             if sent.is_empty() {

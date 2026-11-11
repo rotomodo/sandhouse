@@ -14,18 +14,18 @@
 }
 .st-deck { display: flex; flex-direction: column; gap: 8px; padding: 16px; min-width: 0; }
 .st-deck:hover { border-color: var(--border-strong); }
-.st-deck-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.9375rem; font-weight: 600; color: var(--text); }
+.st-deck-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-base); font-weight: 600; color: var(--text); }
 .st-deck-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-deck-title .icon { flex: none; color: var(--muted); }
 .st-deck-main:hover .st-deck-title span { text-decoration: underline; }
 /* The title, description and counts: one link to the deck, a big target.
    Room on the right for the ⋯ (item-card-actions). */
 .st-deck-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-right: 32px; color: inherit; text-decoration: none; }
-.st-deck-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--radius-sm); }
+.st-deck-main:focus-visible { outline: var(--focus-outline); outline-offset: 4px; border-radius: var(--radius-sm); }
 .st-rename { width: 100%; }
 .st-deck-desc {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   color: var(--text-2);
   display: -webkit-box;
@@ -33,7 +33,7 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.st-deck-meta { margin: 0; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-deck-meta { margin: 0; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .st-due { color: var(--accent); font-weight: 500; }
 .st-deck-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }
 
@@ -61,26 +61,26 @@
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 0.9375rem;
+  font-size: var(--fs-base);
   line-height: 1.5;
   resize: none;
   overflow: hidden;
   field-sizing: content;
 }
-.st-description:focus { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.st-description:focus { outline: none; box-shadow: var(--focus-ring); }
 .st-description::placeholder { color: var(--placeholder); }
 /* The deck's count, maker and last change, in the header by the study
    buttons. The maker and date go first when it's tight. */
-.st-head-meta { font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+.st-head-meta { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 @media (max-width: 1100px) { .st-head-more { display: none; } }
 
 .st-section { margin-top: 28px; }
-.st-section h2 { margin-bottom: 10px; font-size: 0.875rem; font-weight: 600; }
-.st-hint { margin: 0; font-size: 0.8125rem; color: var(--muted); line-height: 1.45; }
+.st-section h2 { margin-bottom: 10px; font-size: var(--fs-md); font-weight: 600; }
+.st-hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); line-height: 1.45; }
 
 .st-you { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--layer); }
 .st-you h2 { margin-bottom: 6px; }
-.st-you-line { margin: 0 0 10px; font-size: 0.8125rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.st-you-line { margin: 0 0 10px; font-size: var(--fs-sm); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .st-you-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .st-you .form-error { margin-top: 10px; }
 
@@ -95,10 +95,10 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   border: 1px solid var(--border);
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
   color: var(--muted);
 }
-.st-box strong { font-size: 0.9375rem; color: var(--text); font-variant-numeric: tabular-nums; }
+.st-box strong { font-size: var(--fs-base); color: var(--text); font-variant-numeric: tabular-nums; }
 .st-box-5 { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
 .st-box-5 strong { color: var(--ok); }
 
@@ -106,9 +106,9 @@
 .st-member { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
 .st-member + .st-member { border-top: 1px solid var(--border); }
 .st-member-who { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
-.st-member-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; font-weight: 500; }
+.st-member-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: 500; }
 .st-member-who:hover .st-member-name { text-decoration: underline; }
-.st-member-stats { flex: none; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-member-stats { flex: none; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* The deck page runs wider than the others, so the cards get as many
    columns as the screen has room for; its title and description stay a
@@ -138,14 +138,14 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   line-height: 1.45;
 }
 .st-card-front { font-weight: 500; color: var(--text); }
 .st-card-back { flex: 1; padding-top: 8px; border-top: 1px solid var(--border); color: var(--text-2); }
 /* Tiles are small: their Markdown too, and pictures and drawings kept
    short. */
-.st-card-row .markdown { font-size: 0.875rem; line-height: 1.45; color: inherit; }
+.st-card-row .markdown { font-size: var(--fs-md); line-height: 1.45; color: inherit; }
 .st-card-row .markdown img { max-height: 140px; }
 .st-card-row .st-side-drawing { height: 120px; }
 .st-card-tail { display: flex; align-items: center; gap: 4px; min-height: 28px; }
@@ -154,12 +154,12 @@
 .st-card-row:hover .st-card-tail .wk-icon-button,
 .st-card-tail .wk-icon-button:focus-visible { opacity: 1; }
 .st-card-edit { display: flex; flex-direction: column; gap: 8px; }
-.st-card-error { margin: 0; font-size: 0.8125rem; }
+.st-card-error { margin: 0; font-size: var(--fs-sm); }
 
 .st-pill {
   padding: 1px 7px;
   border-radius: 10px;
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
   font-weight: 500;
   white-space: nowrap;
   background: var(--layer-hover);
@@ -176,20 +176,20 @@
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   line-height: 1.45;
   resize: vertical;
 }
-.st-field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.st-field:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 .st-field::placeholder { color: var(--placeholder); }
 
 .st-add { min-width: 0; padding: 12px 14px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
 /* Pasting a list wants the room: the whole row. */
 .st-add-wide { grid-column: 1 / -1; }
 .st-add-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-.st-add-head h3 { font-size: 0.8125rem; font-weight: 600; }
+.st-add-head h3 { font-size: var(--fs-sm); font-weight: 600; }
 .st-add-form { display: flex; flex-direction: column; gap: 8px; }
-.st-add .form-error { margin-top: 8px; font-size: 0.8125rem; }
+.st-add .form-error { margin-top: 8px; font-size: var(--fs-sm); }
 /* Adding one card opens the card popup. */
 .st-add-big {
   display: flex;
@@ -208,10 +208,10 @@
   cursor: pointer;
 }
 .st-add-big:hover { background: var(--layer-hover); }
-.st-add-big:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-add-big:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 .st-add-big .icon { color: var(--accent); }
-.st-add-big .st-hint { font-weight: 400; font-size: 0.75rem; text-align: center; }
-.st-paste { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8125rem; }
+.st-add-big .st-hint { font-weight: 400; font-size: var(--fs-xs); text-align: center; }
+.st-paste { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-sm); }
 
 .st-link-button {
   padding: 0;
@@ -219,7 +219,7 @@
   background: none;
   color: var(--accent);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 .st-link-button:hover { text-decoration: underline; }
@@ -246,11 +246,11 @@
 .st-session-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* The quiz takes the focus for its number keys; there's nothing to ring. */
 .st-quiz:focus { outline: none; }
-.st-keys-hint { margin: -4px 0 0; font-size: 0.75rem; color: var(--muted); text-align: center; }
+.st-keys-hint { margin: -4px 0 0; font-size: var(--fs-xs); color: var(--muted); text-align: center; }
 @media (hover: none) and (pointer: coarse) {
   .st-keys-hint { display: none; }
 }
-.st-count { font-size: 0.8125rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-count { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .st-toggle-on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
 /* The card itself: a big button, front up until flipped. */
@@ -263,17 +263,17 @@
   min-height: var(--st-card-h);
   padding: 32px 28px;
   border: 1px solid var(--border);
-  border-radius: calc(var(--radius) * 1.5);
+  border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-raised);
   color: var(--text);
   font: inherit;
   text-align: center;
   cursor: pointer;
-  transition: border-color 0.12s ease;
+  transition: border-color var(--dur-fast) ease;
 }
 div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
-.st-flash:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.st-flash:focus-visible { outline: var(--focus-outline); outline-offset: 3px; }
 .st-flash .st-side { align-items: center; width: 100%; }
 .st-flash .markdown { max-width: 100%; text-align: center; }
 /* Lists and code read better from the left, even on a centred card. */
@@ -281,11 +281,11 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 .st-flash .markdown img { max-height: calc(var(--st-card-h) * 0.6); }
 .st-flash .st-side-drawing { width: 100%; height: calc(var(--st-card-h) * 0.55); }
 .st-flash-front .markdown { font-size: 1.5rem; font-weight: 600; line-height: 1.35; }
-.st-flash-flipped .st-flash-front .markdown { font-size: 1rem; color: var(--muted); font-weight: 500; }
+.st-flash-flipped .st-flash-front .markdown { font-size: var(--fs-lg); color: var(--muted); font-weight: 500; }
 .st-flash-flipped .st-flash-front .st-side-drawing { height: calc(var(--st-card-h) * 0.3); opacity: 0.7; }
 .st-flash-rule { width: 48px; height: 2px; border-radius: 1px; background: var(--border-strong); }
 .st-flash-back .markdown { font-size: 1.25rem; line-height: 1.45; }
-.st-flash-hint { display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--placeholder); }
+.st-flash-hint { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--placeholder); }
 .st-question { cursor: default; min-height: 160px; }
 
 .st-answers { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
@@ -293,9 +293,9 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 .st-answers kbd {
   margin-left: 4px;
   padding: 0 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   font: inherit;
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
   background: color-mix(in srgb, currentColor 14%, transparent);
 }
 /* Previous and next card, either side of the answers. */
@@ -314,14 +314,14 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   line-height: 1.4;
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
 .st-choice:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
-.st-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-choice:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 .st-choice:disabled { cursor: default; }
 .st-choice-key {
   flex: none;
@@ -329,10 +329,10 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
   place-items: center;
   width: 20px;
   height: 20px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--layer-hover);
   color: var(--muted);
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
   font-weight: 600;
 }
 .st-choice-right { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, var(--surface)); }
@@ -341,13 +341,13 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 .st-choice-wrong .st-choice-key { background: var(--down); color: var(--on-accent); }
 .st-choice-dim { opacity: 0.55; }
 .st-choice-text { flex: 1; }
-.st-choice-text .markdown { font-size: 0.875rem; line-height: 1.4; }
+.st-choice-text .markdown { font-size: var(--fs-md); line-height: 1.4; }
 .st-choice-text .markdown img { max-height: 120px; }
-.st-feedback-answer .markdown { font-size: 0.875rem; font-weight: 600; }
+.st-feedback-answer .markdown { font-size: var(--fs-md); font-weight: 600; }
 
 .st-typed { display: flex; gap: 8px; }
 .st-typed .st-field { flex: 1; }
-.st-feedback { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; margin: 0; font-size: 0.875rem; }
+.st-feedback { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; margin: 0; font-size: var(--fs-md); }
 .st-feedback-right { color: var(--ok); font-weight: 500; }
 .st-feedback-wrong { color: var(--down); }
 .st-feedback-wrong strong { color: var(--text); }
@@ -357,7 +357,7 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
 .st-score { font-size: 2.5rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
 /* Why the answer's right, once answered. */
 .st-explanation { padding: 10px 14px; border-left: 3px solid var(--accent); border-radius: var(--radius-sm); background: var(--layer); }
-.st-explanation .markdown { font-size: 0.875rem; line-height: 1.5; }
+.st-explanation .markdown { font-size: var(--fs-md); line-height: 1.5; }
 
 /* ---- A deck's quizzes ---- */
 
@@ -380,13 +380,13 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   text-align: left;
 }
 .st-way-click { cursor: pointer; }
 .st-way-click:hover { border-color: var(--accent); }
 .st-way-click[aria-disabled="true"] { cursor: progress; }
-.st-way:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-way:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 .st-way .icon { color: var(--accent); }
 .st-way-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .st-way-row .st-field { cursor: auto; }
@@ -406,7 +406,7 @@ div.st-flash[role="button"]:hover { border-color: var(--border-strong); }
   border-radius: 50%;
   background: var(--surface);
   color: var(--text-2);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   text-decoration: none;
 }
@@ -445,25 +445,25 @@ a.st-quiz-main:hover .st-quiz-title { text-decoration: underline; }
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   text-align: left;
   cursor: pointer;
 }
 .st-copy-choice:hover, .st-copy-choice:focus-visible { background: var(--layer-hover); }
 .st-copy-choice .icon { flex: none; color: var(--muted); }
 .st-copy-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-copy-space { flex: none; font-size: 0.75rem; color: var(--muted); }
-.st-copy-quiet { padding: 8px; font-size: 0.8125rem; color: var(--muted); }
+.st-copy-space { flex: none; font-size: var(--fs-xs); color: var(--muted); }
+.st-copy-quiet { padding: 8px; font-size: var(--fs-sm); color: var(--muted); }
 
 /* Writing one, on its own page (quiz_edit.rs). */
 .st-quiz-editor-page { padding-bottom: 32px; }
 .st-quiz-editor { --st-editor-bg: var(--surface); }
 .st-quiz-editor .st-field, .st-quiz-editor .st-choice-row input { margin: 0; }
-.st-quiz-editor .st-quiz-title-field { font-size: 1rem; font-weight: 600; }
+.st-quiz-editor .st-quiz-title-field { font-size: var(--fs-lg); font-weight: 600; }
 .st-questions { display: flex; flex-direction: column; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
 .st-question-edit { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--layer); }
 .st-question-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
-.st-question-head h3 { font-size: 0.8125rem; font-weight: 600; }
+.st-question-head h3 { font-size: var(--fs-sm); font-weight: 600; }
 .st-question-tools { display: flex; align-items: center; gap: 2px; }
 .st-question-tools .wk-icon-button:disabled { opacity: 0.35; cursor: default; background: none; }
 .st-move-up .icon { transform: rotate(180deg); }
@@ -497,12 +497,12 @@ a.st-quiz-main:hover .st-quiz-title { text-decoration: underline; }
   background: none;
   color: var(--accent);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   font-weight: 600;
   cursor: pointer;
 }
 .st-add-question:hover { background: var(--accent-soft); }
-.st-add-question:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-add-question:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 
 /* Save, in view however long the quiz: stuck to the bottom of the form. */
 .st-editor-bar {
@@ -515,7 +515,7 @@ a.st-quiz-main:hover .st-quiz-title { text-decoration: underline; }
   border-radius: 0 0 var(--radius) var(--radius);
   background: var(--st-editor-bg);
 }
-.st-editor-bar .form-error { margin: 0 0 8px; font-size: 0.8125rem; }
+.st-editor-bar .form-error { margin: 0 0 8px; font-size: var(--fs-sm); }
 .st-editor-bar-row { display: flex; align-items: center; gap: 8px; }
 .st-editor-count { margin-right: auto; }
 .form .st-editor-bar .button { margin-top: 0; }
@@ -570,7 +570,7 @@ a.st-quiz-main:hover .st-quiz-title { text-decoration: underline; }
 .st-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: var(--z-float);
   display: grid;
   place-items: center;
   padding: 24px;
@@ -589,15 +589,15 @@ html:has(.st-modal-backdrop) { overflow: hidden; }
   max-width: 100%;
   padding: 18px 24px 20px;
   border: 1px solid var(--border);
-  border-radius: calc(var(--radius) * 1.5);
+  border-radius: var(--radius-lg);
   background: var(--bg);
-  box-shadow: 0 24px 64px -12px rgb(0 0 0 / 0.35);
+  box-shadow: var(--shadow-overlay);
 }
 .st-modal-head { display: flex; align-items: center; gap: 16px; }
-.st-modal-head h2 { font-size: 1rem; font-weight: 600; }
+.st-modal-head h2 { font-size: var(--fs-lg); font-weight: 600; }
 .st-modal-close { margin-left: auto; }
 .st-faces { display: flex; padding: 2px; border-radius: var(--radius-sm); background: var(--layer-hover); }
-.st-face { min-width: 72px; padding: 4px 12px; border: none; border-radius: 4px; background: none; color: var(--text-2); font: inherit; font-size: 0.8125rem; font-weight: 500; cursor: pointer; }
+.st-face { min-width: 72px; padding: 4px 12px; border: none; border-radius: var(--radius-xs); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
 .st-face-on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-raised); }
 
 /* The card being written: the same size as when studying. */
@@ -607,7 +607,7 @@ html:has(.st-modal-backdrop) { overflow: hidden; }
   height: var(--st-card-h);
   min-height: 300px;
   border: 1px solid var(--border);
-  border-radius: calc(var(--radius) * 1.5);
+  border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-raised);
   overflow: hidden;
@@ -620,21 +620,21 @@ html:has(.st-modal-backdrop) { overflow: hidden; }
 .st-tool-busy { opacity: 0.7; cursor: progress; }
 /* The file box sits under its label, out of sight. */
 .st-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.st-side-hint { margin-left: auto; font-size: 0.75rem; color: var(--placeholder); }
+.st-side-hint { margin-left: auto; font-size: var(--fs-xs); color: var(--placeholder); }
 /* The side's text: the live editor, as on pages (editor.css), a size up. */
 .st-side-text { position: relative; flex: 1; min-height: 90px; padding: 20px 28px 28px; overflow: auto; overscroll-behavior: contain; cursor: text; }
 .st-side-text .le { --le-size: 18px; }
 .st-side-text .le .markdown { font-size: var(--le-size); }
 .st-side-text .markdown img { max-height: calc(var(--st-card-h) * 0.6); }
-.st-side-count { position: absolute; right: 12px; bottom: 8px; font-size: 0.6875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-side-count { position: absolute; right: 12px; bottom: 8px; font-size: var(--fs-2xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .st-side-canvas { position: relative; flex: 0 0 62%; display: flex; border-top: 1px solid var(--border); }
 .st-side-canvas .dg-editor { flex: 1; }
 .st-modal-card-drawn .st-side-text { padding: 14px 24px 18px; }
 .st-modal-card-drawn .st-side-text .le { --le-size: 16px; }
 
 .st-modal-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-.st-modal-error { margin: 0 auto 0 0; font-size: 0.8125rem; }
-.st-modal-keys { margin-right: auto; font-size: 0.75rem; color: var(--placeholder); }
+.st-modal-error { margin: 0 auto 0 0; font-size: var(--fs-sm); }
+.st-modal-keys { margin-right: auto; font-size: var(--fs-xs); color: var(--placeholder); }
 .st-modal-error + .st-modal-keys { margin-right: 0; }
 
 /* Phones: the whole of what's in view, above the keyboard when it's up

@@ -10,7 +10,7 @@
 }
 .dg-card { display: flex; flex-direction: column; padding: 0; overflow: hidden; color: inherit; text-decoration: none; transition: border-color 0.15s, box-shadow 0.15s; }
 .dg-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-raised); }
-.dg-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dg-card:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 .dg-card-thumb {
   height: 150px;
   border-bottom: 1px solid var(--border);
@@ -19,10 +19,10 @@
   background-size: 16px 16px;
 }
 .dg-thumb { display: block; width: 100%; height: 100%; padding: 12px; box-sizing: border-box; pointer-events: none; }
-.dg-thumb-empty { display: grid; place-items: center; font-size: 0.8125rem; color: var(--muted); }
+.dg-thumb-empty { display: grid; place-items: center; font-size: var(--fs-sm); color: var(--muted); }
 .dg-card-text { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; min-width: 0; }
-.dg-card-title { font-weight: 600; font-size: 0.875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dg-card-meta { font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg-card-title { font-weight: 600; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg-card-meta { font-size: var(--fs-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dg-card-text .dg-title-input { width: 100%; box-sizing: border-box; }
 
 /* The header: the title (click to rename) and how saving's going. */
@@ -40,9 +40,9 @@
 }
 button.dg-title:hover { background: var(--layer-hover); }
 .dg-title-input { min-width: 0; width: 240px; padding: 3px 6px; font: inherit; font-weight: 600; border: 1px solid var(--accent); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
-.dg-status { font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+.dg-status { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 .dg-status-error { color: var(--down); }
-.dg-banner { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px; font-size: 0.8125rem; background: var(--accent-soft); border-bottom: 1px solid var(--border); }
+.dg-banner { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px; font-size: var(--fs-sm); background: var(--accent-soft); border-bottom: 1px solid var(--border); }
 .dg-banner-error { background: color-mix(in srgb, var(--down) 12%, var(--bg)); color: var(--down); }
 
 /* The editor. */
@@ -116,7 +116,7 @@ button.dg-title:hover { background: var(--layer-hover); }
   min-height: 28px;
   padding: 6px;
   border: 2px solid var(--accent);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   color: var(--text);
   font-family: inherit;
@@ -136,7 +136,7 @@ button.dg-title:hover { background: var(--layer-hover); }
   max-width: 360px;
   padding: 0 16px;
   text-align: center;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   color: var(--muted);
   pointer-events: none;
 }
@@ -170,7 +170,7 @@ button.dg-title:hover { background: var(--layer-hover); }
   cursor: pointer;
 }
 .dg-tool:hover { background: var(--layer-hover); color: var(--text); }
-.dg-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dg-tool:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
 .dg-tool-on, .dg-tool-on:hover { background: var(--accent-soft); color: var(--accent); }
 .dg-tool[draggable="true"] { cursor: grab; }
 .dg-tool-shape { overflow: visible; }
@@ -181,7 +181,7 @@ button.dg-title:hover { background: var(--layer-hover); }
 /* When it's taller than its room, it scrolls rather than squeezing its
    rows (a flash card's drawing). */
 .dg-panel > * { flex-shrink: 0; }
-.dg-panel-label { margin: 4px 0 0; font-size: 0.6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.dg-panel-label { margin: 4px 0 0; font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 /* Up to a set size, not the panel's width: on phones the panel spans the
    screen. */
 .dg-swatches { display: grid; grid-template-columns: repeat(9, minmax(0, 24px)); gap: 4px; }
@@ -190,14 +190,14 @@ button.dg-title:hover { background: var(--layer-hover); }
   width: 100%;
   padding: 0;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   cursor: pointer;
 }
 .dg-swatch:hover { transform: scale(1.1); }
-.dg-swatch-on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dg-swatch-on { outline: var(--focus-outline); outline-offset: 1px; }
 .dg-swatch-none { background: linear-gradient(135deg, var(--surface) 45%, var(--down) 45%, var(--down) 55%, var(--surface) 55%); }
 .dg-segmented { display: flex; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; }
-.dg-seg { flex: 1; padding: 4px 6px; border: none; border-right: 1px solid var(--border-strong); background: none; color: var(--text-2); font: inherit; font-size: 0.75rem; cursor: pointer; }
+.dg-seg { flex: 1; padding: 4px 6px; border: none; border-right: 1px solid var(--border-strong); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .dg-seg:last-child { border-right: none; }
 .dg-seg:hover { background: var(--layer-hover); }
 .dg-seg-on, .dg-seg-on:hover { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
@@ -215,7 +215,7 @@ button.dg-title:hover { background: var(--layer-hover); }
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 1rem;
+  font-size: var(--fs-lg);
   cursor: pointer;
 }
 .dg-icon-button:hover:not(:disabled) { background: var(--layer-hover); color: var(--text); }
@@ -224,7 +224,7 @@ button.dg-title:hover { background: var(--layer-hover); }
 
 .dg-zoombar { right: 12px; bottom: 12px; display: flex; align-items: center; gap: 2px; padding: 3px; }
 .dg-zoombar-gap { width: 1px; height: 18px; margin: 0 3px; background: var(--border); }
-.dg-zoom-label { min-width: 52px; height: 30px; border: none; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: 0.75rem; font-variant-numeric: tabular-nums; cursor: pointer; }
+.dg-zoom-label { min-width: 52px; height: 30px; border: none; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; cursor: pointer; }
 .dg-zoom-label:hover { background: var(--layer-hover); color: var(--text); }
 
 /* The whole drawing small, above the zoom bar (editor/minimap.rs): the
@@ -262,17 +262,17 @@ button.dg-title:hover { background: var(--layer-hover); }
   transform: translate(-50%, -50%);
   padding: 8px 16px;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   box-shadow: var(--shadow-raised);
   color: var(--text);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   font-weight: 500;
   cursor: pointer;
 }
 .dg-back:hover { border-color: var(--accent); color: var(--accent); }
-.dg-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dg-back:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 
 /* Over the canvas, in screen pixels (editor/overlays.rs). */
 .dg-menu, .dg-flyout, .dg-sheet, .dg-notice {
@@ -295,27 +295,27 @@ button.dg-title:hover { background: var(--layer-hover); }
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
 }
 .dg-menu-item:hover, .dg-menu-item:focus-visible { background: var(--layer-hover); outline: none; }
 .dg-menu-item span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dg-menu-item kbd, .dg-sheet kbd { font: inherit; font-size: 0.6875rem; color: var(--muted); }
+.dg-menu-item kbd, .dg-sheet kbd { font: inherit; font-size: var(--fs-2xs); color: var(--muted); }
 /* No keyboard to press them on. */
 @media (hover: none) and (pointer: coarse) { .dg-menu-item kbd { display: none; } }
 .dg-menu-sep { height: 1px; margin: 4px 2px; background: var(--border); }
 
 .dg-sheet { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(640px, calc(100% - 32px)); max-height: calc(100% - 48px); display: flex; flex-direction: column; }
 .dg-sheet-head { display: flex; align-items: center; gap: 12px; padding: 12px 12px 8px 16px; border-bottom: 1px solid var(--border); }
-.dg-sheet-head h2 { margin: 0; font-size: 0.9375rem; }
+.dg-sheet-head h2 { margin: 0; font-size: var(--fs-base); }
 .dg-sheet-head .dg-sheet-note { flex: 1; margin: 0; }
-.dg-sheet-note { font-size: 0.75rem; color: var(--muted); margin: 4px 0 0; }
+.dg-sheet-note { font-size: var(--fs-xs); color: var(--muted); margin: 4px 0 0; }
 .dg-sheet-body { overflow: auto; padding: 8px 16px 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 24px; }
-.dg-sheet-body h3 { margin: 10px 0 4px; font-size: 0.6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.dg-sheet-body h3 { margin: 10px 0 4px; font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .dg-sheet-body dl { margin: 0; }
-.dg-sheet-body dl div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: 0.8125rem; }
-.dg-sheet-body dt kbd { padding: 1px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--layer); color: var(--text-2); white-space: nowrap; }
+.dg-sheet-body dl div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: var(--fs-sm); }
+.dg-sheet-body dt kbd { padding: 1px 6px; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--layer); color: var(--text-2); white-space: nowrap; }
 .dg-sheet-body dd { margin: 0; color: var(--text-2); text-align: right; }
 
 /* Beside the toolbar: more shapes, bringing a drawing in, a link. */
@@ -333,14 +333,14 @@ button.dg-title:hover { background: var(--layer-hover); }
   background: var(--bg);
   color: var(--text);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
 }
-.dg-import-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.75rem; resize: vertical; }
+.dg-import-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-xs); resize: vertical; }
 .dg-import .button-primary { align-self: flex-start; }
-.dg-import-error { margin: 0; font-size: 0.8125rem; color: var(--down); }
+.dg-import-error { margin: 0; font-size: var(--fs-sm); color: var(--down); }
 .dg-link-editor { left: auto; right: 236px; width: 300px; }
 .dg-link-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 260px; overflow: auto; }
-.dg-link-kind { font-size: 0.6875rem; color: var(--muted); }
+.dg-link-kind { font-size: var(--fs-2xs); color: var(--muted); }
 .dg-link-row { display: flex; flex-wrap: wrap; gap: 4px; }
 
 /* The selected shape's link, under it. */
@@ -354,11 +354,11 @@ button.dg-title:hover { background: var(--layer-hover); }
   max-width: 260px;
   padding: 3px 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   box-shadow: var(--shadow-raised);
   color: var(--accent);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -367,16 +367,16 @@ button.dg-title:hover { background: var(--layer-hover); }
 .dg-link-gone { color: var(--muted); }
 
 /* Others' pointers, with their names. */
-.dg-pointer { position: absolute; z-index: 2; pointer-events: none; transition: left 0.2s linear, top 0.2s linear; }
+.dg-pointer { position: absolute; z-index: 2; pointer-events: none; transition: left var(--dur) linear, top var(--dur) linear; }
 .dg-pointer svg { display: block; }
-.dg-pointer span { position: absolute; left: 14px; top: 14px; padding: 1px 6px; border-radius: 4px; background: var(--who); color: white; font-size: 0.6875rem; font-weight: 600; white-space: nowrap; }
+.dg-pointer span { position: absolute; left: 14px; top: 14px; padding: 1px 6px; border-radius: var(--radius-xs); background: var(--who); color: white; font-size: var(--fs-2xs); font-weight: 600; white-space: nowrap; }
 
-.dg-notice { left: 50%; bottom: 60px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; font-size: 0.8125rem; }
+.dg-notice { left: 50%; bottom: 60px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; font-size: var(--fs-sm); }
 
 /* The style panel's arrow heads and arranging. */
-.dg-heads { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 8px; font-size: 0.75rem; color: var(--text-2); }
+.dg-heads { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 8px; font-size: var(--fs-xs); color: var(--text-2); }
 .dg-heads-swap { grid-row: span 2; }
-.dg-head-select { flex: 1; min-width: 0; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: 0.75rem; }
+.dg-head-select { flex: 1; min-width: 0; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: var(--fs-xs); }
 .dg-arrange { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
 .dg-arrange .dg-icon-button { width: 100%; min-width: 0; padding: 0; }
 .dg-icon-on { background: var(--layer-hover); color: var(--accent); }
@@ -428,7 +428,7 @@ button.dg-title:hover { background: var(--layer-hover); }
   background: var(--accent);
   color: var(--on-accent);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   font-weight: 600;
   cursor: pointer;
 }
@@ -441,5 +441,5 @@ button.dg-title:hover { background: var(--layer-hover); }
 .dg-compact .dg-tool-gap { width: 1px; height: auto; margin: 4px 2px; }
 .dg-compact .dg-panel { top: 56px; right: 8px; width: 196px; max-height: calc(100% - 110px); }
 .dg-compact .dg-zoombar { right: 8px; bottom: 8px; }
-.dg-compact .dg-hint { top: 58%; font-size: 0.8125rem; }
+.dg-compact .dg-hint { top: 58%; font-size: var(--fs-sm); }
 .dg-compact .dg-flyout { top: 56px; left: 8px; }

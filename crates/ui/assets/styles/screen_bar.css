@@ -13,19 +13,21 @@
   .screenbar {
     position: sticky;
     top: var(--safe-top);
-    z-index: 10;
+    z-index: var(--z-bar);
     display: flex;
     align-items: center;
     gap: 6px;
     height: 44px;
     margin: 0 calc(-1 * var(--gutter));
     padding: 0 max(12px, var(--safe-right)) 0 max(4px, var(--safe-left));
-    background: var(--bg);
-    border-bottom: 1px solid var(--border);
+    background: var(--chrome-bg);
+    -webkit-backdrop-filter: var(--chrome-filter);
+    backdrop-filter: var(--chrome-filter);
+    border-bottom: 1px solid var(--chrome-border);
   }
   .screenbar-back { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-sm); color: var(--muted); }
   .screenbar-back:hover { background: var(--layer-hover); color: var(--text); }
   .screenbar-back-icon { display: flex; transform: rotate(180deg); }
-  .screenbar-title { flex: 1; min-width: 0; margin: 0; font-size: 0.9375rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .screenbar-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-base); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .screenbar-icons { flex: none; display: flex; align-items: center; gap: 2px; }
 }

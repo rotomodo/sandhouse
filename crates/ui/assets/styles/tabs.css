@@ -21,7 +21,7 @@ body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(
   top: var(--topbar-h);
   right: 0;
   bottom: 0;
-  z-index: 15;
+  z-index: var(--z-rail);
   width: var(--tabs-w);
   display: flex;
   flex-direction: column;
@@ -82,7 +82,7 @@ body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(
 
 /* The board's tile, with a badge for what's open in its corner. */
 .tab-icon { position: relative; flex: none; width: 32px; height: 32px; }
-.tab-icon .board-tile { border-radius: 8px; }
+.tab-icon .board-tile { border-radius: var(--radius); }
 .tab-kind {
   position: absolute;
   right: -4px;
@@ -103,7 +103,7 @@ body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--layer-hover);
   color: var(--text-2);
 }
@@ -112,8 +112,8 @@ body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(
 .tab-text { display: none; flex: 1; min-width: 0; line-height: 1.25; }
 .tab-name,
 .tab-place { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tab-name { font-size: 0.8125rem; font-weight: 500; }
-.tab-place { font-size: 0.6875rem; color: var(--muted); }
+.tab-name { font-size: var(--fs-sm); font-weight: 500; }
+.tab-place { font-size: var(--fs-2xs); color: var(--muted); }
 
 .tab-close {
   display: none;
@@ -129,7 +129,7 @@ body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(
   cursor: pointer;
 }
 .tab-close:hover { background: var(--layer-hover); color: var(--text); }
-.tab-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tab-close:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
 /* Icons only: a round × on the hovered tab's top corner, over its tile. */
 .tab:hover .tab-close {
   display: grid;
@@ -160,11 +160,11 @@ body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 .tab-button:hover { background: var(--layer-hover); color: var(--text); }
-.tab-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tab-button:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
 .tab-button span { display: none; }
 .tab-new { border: 1.5px dashed var(--border-strong); }
 /* Names only fit on wide windows. */
@@ -194,7 +194,7 @@ body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(
 .tab-tip {
   position: fixed;
   right: calc(var(--tabs-w) + 8px);
-  z-index: 40;
+  z-index: var(--z-tip);
   max-width: 280px;
   padding: 6px 10px;
   border-radius: var(--radius-sm);
@@ -213,7 +213,7 @@ body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(
 .tab-switcher {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-switcher);
   display: grid;
   place-items: center;
   background: color-mix(in srgb, var(--bg) 40%, transparent);
@@ -223,19 +223,19 @@ body:has(.tab-strip) :is(.topbar, .topbar-board) { margin-right: calc(-1 * (var(
   max-width: min(480px, 90vw);
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: 0 18px 40px -10px var(--shadow-tint), var(--shadow-raised);
 }
 .tab-switcher-label {
   margin: 4px 8px 8px;
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--placeholder);
 }
-.tab-switcher-item { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 8px; }
+.tab-switcher-item { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: var(--radius); }
 .tab-switcher-item .tab-text { display: block; }
 .tab-switcher-item-on { background: var(--accent-soft); }
 

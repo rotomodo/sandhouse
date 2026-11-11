@@ -31,6 +31,55 @@ board tile colors (`base.css`). A board's own accent (`BoardTheme`,
 `board_themes.css`) overrides `--accent*` inside that board, whatever the
 theme.
 
+## Tokens that aren't colors
+
+`base.css` names the other values the sheets share. Use these rather than
+the number:
+
+- corners: `--radius-xs` (4px), `--radius-sm` (6px, controls),
+  `--radius` (8px, cards and menus), `--radius-lg` (12px),
+  `--radius-pill`;
+- text: `--fs-2xs` … `--fs-lg` (11-16px). A page's own headings keep
+  their sizes. Phones' 16px inputs say `1rem`, not `--fs-lg`: that one
+  stops iOS zooming and mustn't move with the scale;
+- shadows: `--shadow-raised`, `--shadow-pop` (menus, dialogs),
+  `--shadow-overlay` (modals), and `--scrim` behind them;
+- focus: `--focus-ring` (a field's box-shadow), `--focus-outline` (a
+  control's outline). They're made of the accent, so they're declared
+  again on `[data-board-theme]`: a token's `var()`s are worked out where
+  it's declared, not where it's used;
+- motion: `--dur-fast`, `--dur`, `--ease-out`;
+- layers: `--z-bar` … `--z-top`, the order of what sits over the page.
+  Small numbers inside one component stay numbers.
+
+**Materials.** What a surface is made of goes through a token too:
+`--chrome-*` for bars stuck to the window's edges, `--popover-*` for
+menus and dialogs, `--card-*` for cards, `--button-*` for buttons, and
+`--sheen` (a rim of light) at the front of their box-shadows. A new bar,
+menu or card should read these instead of `--bg` / `--surface`, so it
+follows the look it's in.
+
+## Glass
+
+`glass.css` is a look, not a theme: frosted, see-through surfaces after
+Apple's Liquid Glass. It only resets the material tokens, so the other
+sheets know nothing of it.
+
+- The iOS app gets it for its bars, menus, dialogs and buttons everywhere
+  (`.app[data-platform="ios"]`, set in `ui::Themed`).
+- On the web, a page opts in with the `look-glass` class on its `main`:
+  Discover, your boards, signing in, welcome, a post, a profile,
+  download. These get glass cards and a wash of color behind as well.
+- Anywhere people work (inside a board: pages, LaTeX, diagrams, ...)
+  stays solid. Don't add `look-glass` there.
+
+Its colors are the theme's (`glass`, `glass_edge`, `glass_border` in the
+palette); the high contrast theme's glass is all but solid. It falls back
+to solid where blur isn't drawn and for `prefers-reduced-transparency`.
+Blur costs: only bars and menus blur (`--chrome-filter`,
+`--popover-filter`); cards are just see-through, which over a smooth wash
+looks the same.
+
 ## Light or dark
 
 `ColorScheme` (System, Light, Dark). The app sets `data-color-scheme` on

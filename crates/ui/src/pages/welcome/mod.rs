@@ -35,7 +35,7 @@ pub fn Welcome(notice: String) -> Element {
 
     rsx! {
         document::Title { "Welcome · SandHouse" }
-        main { class: "compose-page",
+        main { class: "compose-page look-glass",
             Brand {}
             if let Some(notice) = notice {
                 p { class: "welcome-notice", role: "status", "{notice.message()}" }

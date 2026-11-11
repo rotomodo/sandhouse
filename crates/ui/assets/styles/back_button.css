@@ -8,7 +8,7 @@
   padding: 0 10px 0 4px;
   border-radius: var(--radius-sm);
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   font-weight: 500;
 }
 .back-button:hover { background: var(--layer-hover); color: var(--text); }

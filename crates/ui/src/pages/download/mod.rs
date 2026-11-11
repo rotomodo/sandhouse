@@ -251,7 +251,7 @@ pub fn Download() -> Element {
             path: address(&Route::Download {}),
         }
         TopBar {}
-        main { class: "download-page",
+        main { class: "download-page look-glass",
             section { class: "download-hero",
                 // A fresh copy, and its fade-in, when the system is known.
                 {keyed(rsx! { Hero { key: "{system:?}", system } })}

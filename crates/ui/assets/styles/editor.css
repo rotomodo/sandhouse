@@ -14,7 +14,7 @@
 .le-code .cm-md-h2 { font-size: 1.5rem; padding-top: 14px; padding-bottom: 4px; }
 .le-code .cm-md-h3 { font-size: 1.375rem; padding-top: 12px; padding-bottom: 2px; }
 .le-code .cm-md-h4 { font-size: 1.1rem; padding-top: 10px; }
-.le-code .cm-md-h5, .le-code .cm-md-h6 { font-size: 1rem; padding-top: 8px; }
+.le-code .cm-md-h5, .le-code .cm-md-h6 { font-size: var(--fs-lg); padding-top: 8px; }
 .le-code .cm-line:first-child.cm-md-h { padding-top: 0; }
 /* The selection, over the text instead of under it: CodeMirror draws it
    behind the lines (z-index -1, inline), where code blocks' and inline
@@ -29,7 +29,7 @@
 .le-code .cm-md-strike { text-decoration: line-through; }
 .le-code .cm-md-code {
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--layer);
   font: 0.9em "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -73,7 +73,7 @@
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: var(--shadow-raised);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
 }
 .le-code .cm-md-card-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
 .le-code .cm-md-card-open {
@@ -139,13 +139,13 @@
   border-radius: var(--radius-sm);
   background: var(--layer);
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   cursor: pointer;
   opacity: 0;
 }
 .le-code .cm-md-grid th:hover .cm-md-grid-menu-button, .le-code .cm-md-grid th:focus-within .cm-md-grid-menu-button { opacity: 1; }
 .le-code .cm-md-grid-menu-button:hover { background: var(--layer-hover); color: var(--text); }
-.le-code .cm-md-grid .cm-md-grid-handle { width: 24px; min-width: 24px; padding: 0; border: none; background: none; vertical-align: middle; color: var(--placeholder); font-size: 0.6875rem; letter-spacing: -2px; text-align: center; cursor: grab; opacity: 0; user-select: none; touch-action: none; }
+.le-code .cm-md-grid .cm-md-grid-handle { width: 24px; min-width: 24px; padding: 0; border: none; background: none; vertical-align: middle; color: var(--placeholder); font-size: var(--fs-2xs); letter-spacing: -2px; text-align: center; cursor: grab; opacity: 0; user-select: none; touch-action: none; }
 .le-code .cm-md-grid-dragging, .le-code .cm-md-grid-dragging .cm-md-grid-handle { cursor: grabbing; }
 .le-code .cm-md-grid tr:hover .cm-md-grid-handle { opacity: 1; }
 .le-code .cm-md-grid-drop-above > td.cm-md-grid-cell { box-shadow: inset 0 2px 0 var(--accent); }
@@ -177,13 +177,15 @@
 /* The table menu: on the page itself, above everything. */
 .cm-md-grid-menu {
   position: fixed;
-  z-index: 50;
+  z-index: var(--z-float);
   min-width: 180px;
   padding: 4px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--popover-border);
   border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: 0 4px 6px -2px var(--shadow-tint), 0 12px 24px -4px var(--shadow-tint);
+  background: var(--popover-bg);
+  -webkit-backdrop-filter: var(--popover-filter);
+  backdrop-filter: var(--popover-filter);
+  box-shadow: var(--sheen), var(--popover-shadow);
 }
 .cm-md-grid-menu hr { height: 1px; margin: 4px -4px; border: none; background: var(--border); }
 .cm-md-grid-menu-item {
@@ -195,7 +197,7 @@
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -203,13 +205,13 @@
 .cm-md-grid-menu-danger:hover { color: var(--down); }
 
 /* `/image`: the upload under way, or why it didn't work. */
-.le-status { margin: 6px 0 0; font-size: 0.8125rem; color: var(--muted); }
+.le-status { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--muted); }
 
 /* Its menus (js/src/markdown/menu.js: `/` commands, emoji, the link
    picker, formatting): on the page itself, by the text they're for. */
 .le-menu {
   position: fixed;
-  z-index: 50;
+  z-index: var(--z-float);
   width: 250px;
   max-width: 100%;
   max-height: 320px;
@@ -220,9 +222,9 @@
   background: var(--surface);
   box-shadow: var(--shadow-raised);
 }
-.le-menu-title { margin: 4px 8px 6px; font-size: 0.6875rem; font-weight: 600; color: var(--muted); }
+.le-menu-title { margin: 4px 8px 6px; font-size: var(--fs-2xs); font-weight: 600; color: var(--muted); }
 /* The link picker finding nothing. */
-.le-menu-empty { margin: 2px 8px 6px; font-size: 0.8125rem; color: var(--placeholder); }
+.le-menu-empty { margin: 2px 8px 6px; font-size: var(--fs-sm); color: var(--placeholder); }
 .le-menu-item {
   display: flex;
   align-items: center;
@@ -235,7 +237,7 @@
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
 }

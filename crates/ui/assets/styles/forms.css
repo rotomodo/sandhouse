@@ -1,11 +1,11 @@
 /* Stacked label / input forms: sign-in, sign-up, account, new post. */
 .form { display: flex; flex-direction: column; gap: 6px; }
-.form label { font-size: 0.8125rem; font-weight: 500; color: var(--text-2); }
+.form label { font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
 .form input,
 .form textarea,
 .form select {
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   padding: 8px 12px;
   border: 1px solid var(--input-border);
   border-radius: var(--radius-sm);
@@ -21,12 +21,12 @@
 .form textarea { resize: vertical; line-height: 1.5; }
 .form input:focus,
 .form textarea:focus,
-.form select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.form select:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 .form ::placeholder { color: var(--placeholder); }
 .form .button { margin-top: 4px; }
 
-.form-hint { margin: -6px 0 8px; color: var(--muted); font-size: 0.8125rem; }
-.form-saved { margin: 0; color: var(--ok); font-size: 0.875rem; }
+.form-hint { margin: -6px 0 8px; color: var(--muted); font-size: var(--fs-sm); }
+.form-saved { margin: 0; color: var(--ok); font-size: var(--fs-md); }
 /* Also used on its own, above a page's forms. */
 .form-error {
   margin: 0;
@@ -35,7 +35,7 @@
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--down) 7%, transparent);
   color: var(--down);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   line-height: 1.4;
 }
 .form .form-error { margin-bottom: 4px; }

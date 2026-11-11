@@ -82,7 +82,7 @@ fn AuthPage(title: &'static str, error: String, children: Element) -> Element {
     let error = AuthError::from_slug(&error);
 
     rsx! {
-        main { class: "auth",
+        main { class: "auth look-glass",
             Brand {}
             h1 { class: "auth-title", "{title}" }
             if let Some(error) = error {

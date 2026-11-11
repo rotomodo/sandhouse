@@ -9,7 +9,7 @@
   flex-wrap: wrap;
   align-items: center;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
 }
 /* Never on screen as a page opens: what holds the footer (the top bar,
    any bars under it, the page's main) is at least a screen tall, and the
@@ -21,7 +21,7 @@
 .footer-links { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .footer-link { color: var(--muted); }
 .footer-link:hover, .footer-link:focus-visible { color: var(--text); text-decoration: underline; }
-.footer-status { display: inline-flex; border-radius: 999px; }
+.footer-status { display: inline-flex; border-radius: var(--radius-pill); }
 /* Phones: the tagline and Help (pages::support), which has the rest. */
 .footer-phone { display: none; }
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
@@ -37,9 +37,9 @@
   gap: 8px;
   padding: 4px 10px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -58,13 +58,15 @@
   overflow-y: auto;
   margin: auto;
   padding: 20px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--popover-border);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--popover-bg);
+  -webkit-backdrop-filter: var(--popover-filter);
+  backdrop-filter: var(--popover-filter);
   color: var(--text);
-  box-shadow: 0 4px 6px -2px var(--shadow-tint), 0 12px 24px -4px var(--shadow-tint);
+  box-shadow: var(--sheen), var(--popover-shadow);
 }
-.contact::backdrop { background: rgb(0 0 0 / 0.35); }
+.contact::backdrop { background: var(--scrim); }
 /* Phones: a sheet up from the bottom, as iOS has them, so a tall one
    (the space dialog) stays clear of the camera cutout at the top, and its
    content clear of the home indicator. [popover] outranks the dialogs'
@@ -97,14 +99,14 @@
   cursor: pointer;
 }
 .contact-close:hover { background: var(--layer-hover); color: var(--text); }
-.contact-close:focus-visible { outline: 2px solid var(--accent); }
-.contact-intro { margin: 0 0 8px; font-size: 0.875rem; line-height: 1.5; color: var(--text-2); }
+.contact-close:focus-visible { outline: var(--focus-outline); }
+.contact-intro { margin: 0 0 8px; font-size: var(--fs-md); line-height: 1.5; color: var(--text-2); }
 .contact-intro a { color: var(--accent); }
 .contact-hint { margin: 0 0 4px; }
 .contact-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .contact-actions .button { margin-top: 0; }
 .contact-sent { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
-.contact-sent p { margin: 0; font-size: 0.875rem; line-height: 1.5; color: var(--text-2); }
+.contact-sent p { margin: 0; font-size: var(--fs-md); line-height: 1.5; color: var(--text-2); }
 /* The bots-only field: off screen rather than display: none, which some
    bots know to skip. */
 .contact-website { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }

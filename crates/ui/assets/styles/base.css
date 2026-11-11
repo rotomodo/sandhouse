@@ -37,11 +37,96 @@
   --tile-5:       oklch(0.58 0.15 340);
   --on-tile:      oklch(1 0 0);
 
-  /* Plane's shadow-raised-200, for hovered cards. */
+  /* Shadows, by how high a thing floats. Made of the theme's
+     --shadow-tint, so declared here, where the theme's tokens are. */
+  /* Plane's shadow-raised-200: hovered cards, the raised segment of a
+     toggle. */
   --shadow-raised: 0 1px 2px -1px var(--shadow-tint), 0 1px 3px 0 var(--shadow-tint);
-  /* Cards; controls (buttons, inputs, chips) use --radius-sm. */
-  --radius: 8px;
+  /* Over the page: menus, popovers, dialogs. */
+  --shadow-pop: 0 4px 6px -2px var(--shadow-tint), 0 12px 24px -4px var(--shadow-tint);
+  /* Over everything, with the page dimmed: a modal card. */
+  --shadow-overlay: 0 24px 64px -12px var(--shadow-tint), 0 4px 12px -4px var(--shadow-tint);
+  /* Behind a modal or a dialog popover (::backdrop). */
+  --scrim: rgb(0 0 0 / 0.35);
+
+  /* Materials: what the page's surfaces are made of. Every sheet reads
+     these rather than --bg / --surface for the parts named here, so a look
+     (glass, below) restyles them all at once.
+     - chrome: the bars stuck to the window's edges (top bar, Discover's
+       bar, the phone's screen bar, the iOS status strip, the rail).
+     - popover: what floats over the page (menus, dialogs, the update
+       card).
+     - card: a box sitting on the page (posts, people, boards, .card).
+     - button: the ghost button's fill and edge (buttons.css). */
+  --chrome-bg: var(--bg);
+  --chrome-border: var(--border);
+  --chrome-filter: none;
+  --popover-bg: var(--surface);
+  --popover-border: var(--border-strong);
+  --popover-shadow: var(--shadow-pop);
+  --popover-filter: none;
+  --card-bg: var(--surface);
+  --card-border: var(--border);
+  --card-shadow: 0 0 transparent;
+  --card-shadow-hover: var(--shadow-raised);
+  --button-ghost-bg: var(--surface);
+  --button-ghost-border: var(--border-strong);
+  --button-ghost-shadow: 0 0 transparent;
+  /* A rim of light along a surface's top edge: none until glass. */
+  --sheen: 0 0 transparent;
+}
+
+/* The focus ring and the outline, made of the accent: declared again in a
+   board's frame, whose theme swaps the accent (board_themes.css), since a
+   token's var()s are worked out where it's declared. */
+:root,
+[data-scheme],
+[data-board-theme] {
+  /* Around a focused field (inputs, the search box, a field-like button). */
+  --focus-ring: 0 0 0 3px var(--accent-soft);
+  /* On a control reached by keyboard (:focus-visible). */
+  --focus-outline: var(--focus-outline);
+}
+
+/* Sizes, corners, motion and layers: the same everywhere, whatever the
+   theme. */
+:root {
+  /* Corners: badges and small chips; controls (buttons, inputs, chips);
+     cards and menus; big cards and sheets; pills. */
+  --radius-xs: 4px;
   --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  /* Buttons' corners (buttons.css): --radius-sm, a pill under glass. */
+  --button-radius: var(--radius-sm);
+
+  /* Text sizes, in rem so the account's text size scales them. The few
+     that are one page's own (headings, the hero) stay where they're used. */
+  --fs-2xs: 0.6875rem;  /* 11px: labels in caps, counts */
+  --fs-xs: 0.75rem;     /* 12px: meta lines, hints */
+  --fs-sm: 0.8125rem;   /* 13px: menus, small buttons, most UI text */
+  --fs-md: 0.875rem;    /* 14px: buttons, inputs, card text */
+  --fs-base: 0.9375rem; /* 15px: the body */
+  --fs-lg: 1rem;        /* 16px: card titles, phones' inputs */
+
+  /* Motion: hovers and menus; things that move further. */
+  --dur-fast: 0.12s;
+  --dur: 0.2s;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Layers, lowest first, for what's placed over the page. Each sheet's own
+     small numbers (1-6) only order things inside one component. */
+  --z-bar: 10;       /* sticky bars: the top bar, the screen bar, a board's head */
+  --z-rail: 15;      /* the rail, the desktop app's tab strip */
+  --z-menu: 20;      /* menus placed in the page (absolute) */
+  --z-panel: 30;     /* the side panel, a board pane in full screen, the status strip */
+  --z-tip: 40;       /* tooltips beside the tab strip */
+  --z-float: 50;     /* editor menus, card popups, window buttons */
+  --z-switcher: 60;  /* Ctrl+Tab */
+  --z-cover: 100;    /* whole-window overlays: modals, drag catchers */
+  --z-top: 1000;     /* above all: presenting, the update card */
+
   /* The strips the phone keeps for itself: the status bar (clock, notch)
      above, the home indicator below, and sideways the notch's side and
      the one opposite (iOS makes the two the same). Only the iOS app lets
@@ -140,7 +225,7 @@ body {
   background: var(--bg);
   color: var(--text);
   /* Plane's stack; Inter only where it's installed, for now. */
-  font: 0.9375rem/1.55 "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: var(--fs-base)/1.55 "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -148,8 +233,8 @@ a { color: inherit; text-decoration: none; }
 h1, h2, h3 { line-height: 1.2; letter-spacing: -0.015em; font-weight: 600; margin: 0; }
 
 /* Plain surface for grouping a section. */
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
-.card h2 { font-size: 1rem; margin-bottom: 12px; }
+.card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 20px; box-shadow: var(--sheen), var(--card-shadow); }
+.card h2 { font-size: var(--fs-lg); margin-bottom: 12px; }
 
 /* Read by screen readers and search engines, not shown: a page's heading
    where the page around it already says what it is. */
@@ -163,7 +248,7 @@ h1, h2, h3 { line-height: 1.2; letter-spacing: -0.015em; font-weight: 600; margi
   .for-touch { display: revert; }
 }
 
-/* The iOS app's status bar strip: solid, like the top bar, so a page
+/* The iOS app's status bar strip: the top bar's material, so a page
    scrolled under it doesn't show through behind the clock. Nothing on the
    web, where --safe-top is 0. */
 body::before {
@@ -172,8 +257,10 @@ body::before {
   top: 0;
   left: 0;
   right: 0;
-  z-index: 30;
+  z-index: var(--z-panel);
   height: var(--safe-top);
-  background: var(--bg);
+  background: var(--chrome-bg);
+  -webkit-backdrop-filter: var(--chrome-filter);
+  backdrop-filter: var(--chrome-filter);
   pointer-events: none;
 }

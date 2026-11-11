@@ -1,7 +1,7 @@
 /* App spaces (board/app.rs): the board's own app in a frame filling the
    pane, a bar above it saying whose it is, and the HTML editor. */
 
-.ap-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 20px; font-size: 0.75rem; color: var(--muted); border-bottom: 1px solid var(--border); background: var(--surface); }
+.ap-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 20px; font-size: var(--fs-xs); color: var(--muted); border-bottom: 1px solid var(--border); background: var(--surface); }
 .ap-bar .icon { flex: none; }
 .ap-bar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -20,16 +20,16 @@
   color: var(--text); background: var(--bg); white-space: pre; overflow: auto;
 }
 .ap-textarea::placeholder { color: var(--placeholder); }
-.ap-source-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px 6px 20px; border-top: 1px solid var(--border); font-size: 0.75rem; color: var(--muted); }
+.ap-source-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px 6px 20px; border-top: 1px solid var(--border); font-size: var(--fs-xs); color: var(--muted); }
 
-.ap-help { min-height: 0; overflow: auto; padding: 16px 18px 24px; font-size: 0.8125rem; line-height: 1.5; color: var(--text-2); background: var(--surface); }
-.ap-help h2 { margin: 0 0 8px; font-size: 0.875rem; color: var(--text); }
+.ap-help { min-height: 0; overflow: auto; padding: 16px 18px 24px; font-size: var(--fs-sm); line-height: 1.5; color: var(--text-2); background: var(--surface); }
+.ap-help h2 { margin: 0 0 8px; font-size: var(--fs-md); color: var(--text); }
 .ap-help p { margin: 0 0 10px; }
 .ap-help code { font: 0.75rem/1.4 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); }
 .ap-help dl { margin: 0 0 12px; }
 .ap-help dt { margin-top: 8px; }
 .ap-help dd { margin: 2px 0 0; color: var(--muted); }
-.ap-help-limits { color: var(--muted); font-size: 0.75rem; }
+.ap-help-limits { color: var(--muted); font-size: var(--fs-xs); }
 
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .ap-bar { padding: 6px var(--gutter); }

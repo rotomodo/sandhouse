@@ -12,7 +12,7 @@
   background: var(--surface);
   margin-bottom: 8px;
 }
-.tag-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tag-field:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring); }
 .tag-field .tags { display: contents; }
 .tag-field .tag { display: inline-flex; align-items: center; gap: 4px; padding-right: 4px; color: var(--text); background: var(--layer); }
 .form .tag-field input {
@@ -35,7 +35,7 @@
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   line-height: 1;
   cursor: pointer;
 }

@@ -45,7 +45,7 @@ struct Loaded {
 pub fn PostPage(id: Uuid) -> Element {
     rsx! {
         TopBar {}
-        main { class: "post-page",
+        main { class: "post-page look-glass",
             BackButton { fallback: Route::discover() }
             LoadingBoundary { PostLoader { id } }
         }

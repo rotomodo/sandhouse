@@ -37,9 +37,10 @@ pub use components::BLOG_DESCRIPTION;
 
 /// Every stylesheet, loaded once for the whole app rather than by the page
 /// that uses it, so client-side navigation never shows a page unstyled.
-/// Order matters only for `base.css`, which defines the color tokens.
+/// Order matters only for `base.css`, which defines the tokens the rest read.
 const STYLESHEETS: &[Asset] = &[
     asset!("/assets/styles/base.css"),
+    asset!("/assets/styles/glass.css"),
     asset!("/assets/styles/buttons.css"),
     asset!("/assets/styles/forms.css"),
     asset!("/assets/styles/avatar.css"),
@@ -674,8 +675,11 @@ fn Themed(children: Element) -> Element {
     let appearance = use_context_provider(|| Signal::new(initial));
     let current = appearance();
 
+    // The iOS app's bars, menus and buttons are glass (glass.css).
+    let platform = if cfg!(all(feature = "native", target_os = "ios")) { Some("ios") } else { None };
+
     rsx! {
-        div { class: "app", "data-color-scheme": current.scheme.slug(),
+        div { class: "app", "data-color-scheme": current.scheme.slug(), "data-platform": platform,
             // Our own constants (`theme::tests::colors_are_plain_values`),
             // and a style element's text mustn't be escaped.
             style { dangerous_inner_html: current.css() }

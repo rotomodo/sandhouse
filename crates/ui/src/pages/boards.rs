@@ -65,7 +65,7 @@ pub fn Boards() -> Element {
     rsx! {
         document::Title { "Your boards · SandHouse" }
         TopBar {}
-        main { class: "boards-page",
+        main { class: "boards-page look-glass",
             div { class: "boards-head",
                 h1 { "Your boards" }
                 if has_boards {

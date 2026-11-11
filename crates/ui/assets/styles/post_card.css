@@ -6,12 +6,13 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
   border-radius: var(--radius);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: var(--sheen), var(--card-shadow);
+  transition: border-color var(--dur) ease, box-shadow var(--dur) ease;
 }
-.post:hover { border-color: var(--border-strong); box-shadow: var(--shadow-raised); }
+.post:hover { border-color: var(--border-strong); box-shadow: var(--sheen), var(--card-shadow-hover); }
 
 .post-image {
   display: block;
@@ -27,8 +28,8 @@
 .post-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1; line-height: 1.3; }
 .post-author-photo { display: flex; flex: none; border-radius: 50%; }
 .post-author:hover { text-decoration: underline; }
-.post-author { font-weight: 500; font-size: 0.875rem; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.post-sub { flex: none; color: var(--placeholder); font-size: 0.75rem; }
+.post-author { font-weight: 500; font-size: var(--fs-md); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-sub { flex: none; color: var(--placeholder); font-size: var(--fs-xs); }
 /* The kind, in the theme's accent so it stands out from the time. */
 .post-kind { color: var(--accent); font-weight: 500; }
 .post-kind::before { content: "·"; margin-right: 6px; color: var(--placeholder); font-weight: 400; }
@@ -37,12 +38,12 @@
    post; the card's other links and buttons are lifted above it. */
 .post-link::after { content: ""; position: absolute; inset: 0; z-index: 0; }
 .post-link:focus-visible { outline: none; }
-.post:has(.post-link:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.post:has(.post-link:focus-visible) { outline: var(--focus-outline); outline-offset: 2px; }
 .post a:not(.post-link), .post button, .post input, .post select, .post textarea { position: relative; z-index: 1; }
 .post-body {
   margin: 0;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -57,7 +58,7 @@
   box-sizing: border-box;
   padding: 8px 16px;
   border-top: 1px solid var(--border);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
 }
 .post-board {
   display: flex;
@@ -70,10 +71,10 @@
 .post-board .icon { flex: none; color: var(--muted); }
 .post-board-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .post-join { display: flex; flex-direction: column; align-items: flex-end; flex: none; margin-left: auto; }
-.join-error { font-size: 0.75rem; }
+.join-error { font-size: var(--fs-xs); }
 /* The post page's "Looking for" (post_page.css). */
-.post-wants-label { font-size: 0.75rem; color: var(--placeholder); margin-left: 4px; }
-.join-invite-only { font-size: 0.75rem; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.post-wants-label { font-size: var(--fs-xs); color: var(--placeholder); margin-left: 4px; }
+.join-invite-only { font-size: var(--fs-xs); font-weight: 500; color: var(--muted); white-space: nowrap; }
 
 /* Plane's property buttons: small, bordered, square-ish. */
 .prop {
@@ -83,8 +84,8 @@
   height: 22px;
   padding: 0 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  font-size: 0.75rem;
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-xs);
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -94,5 +95,5 @@
 
 /* Also the tag field's chips (see tag_field.css). */
 .tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
-.tag { font-size: 0.75rem; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); background: var(--layer); }
+.tag { font-size: var(--fs-xs); padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--muted); background: var(--layer); }
 .tag-more { background: none; }
