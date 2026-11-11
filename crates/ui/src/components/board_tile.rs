@@ -5,7 +5,8 @@ use models::board::tile_color;
 
 /// A board's square: its picture if it has one, else its initials on the
 /// color its settings picked, or one picked by its id, so a board looks
-/// the same everywhere it shows up.
+/// the same everywhere it shows up. A `--tile-size` set around it in CSS
+/// wins over `size` (the rail's, `shell.css`).
 #[component]
 pub fn BoardTile(
     id: Uuid,
@@ -15,7 +16,7 @@ pub fn BoardTile(
     #[props(default)] color: Option<i16>,
 ) -> Element {
     let color = tile_color(id, color);
-    let font = size * 2 / 5;
+    let side = format!("var(--tile-size, {size}px)");
     if let Some(url) = image {
         return rsx! {
             img {
@@ -24,7 +25,7 @@ pub fn BoardTile(
                 alt: "",
                 width: "{size}",
                 height: "{size}",
-                style: "width: {size}px; height: {size}px;",
+                style: "width: {side}; height: {side};",
                 "aria-hidden": "true",
             }
         };
@@ -32,7 +33,7 @@ pub fn BoardTile(
     rsx! {
         span {
             class: "board-tile board-tile-{color}",
-            style: "width: {size}px; height: {size}px; font-size: {font}px;",
+            style: "width: {side}; height: {side}; font-size: calc({side} * 0.4);",
             "aria-hidden": "true",
             "{initials(&name)}"
         }

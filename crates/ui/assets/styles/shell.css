@@ -9,11 +9,22 @@
    and the top bar runs on over it. Narrower windows have none: the top
    bar's icons get you about. */
 
-:root { --rail-w: 0px; }
+/* The rail's sizes, to try others here or in devtools. */
+:root {
+  --rail-width: 58px;
+  --rail-tile: 34px;       /* a board's tile */
+  --rail-button: 38px;     /* Posts, Find people, Find boards */
+  --rail-icon: 24px;       /* their icons */
+  --rail-new: 34px;        /* New post, Start a board */
+  --rail-new-icon: 20px;   /* their plus */
+  --rail-gap: 8px;
+  /* The room it takes: none until it shows. */
+  --rail-w: 0px;
+}
 .rail { display: none; }
 
 @media (min-width: 960px) and (min-height: 501px), (min-width: 960px) and (not (pointer: coarse)) {
-  :root:has(.rail) { --rail-w: 48px; }
+  :root:has(.rail) { --rail-w: var(--rail-width); }
   .rail {
     position: fixed;
     top: var(--topbar-h);
@@ -24,7 +35,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
+    gap: var(--rail-gap);
     padding: 10px 0 14px;
     overflow-y: auto;
     scrollbar-width: none;
@@ -35,25 +46,25 @@
   body:has(.rail) :is(.topbar, .topbar-board) { margin-left: calc(-1 * (var(--gutter) + var(--rail-w))); }
 }
 
-.rail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.rail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: var(--rail-gap); }
 .rail-divider { width: 22px; margin: 2px 0; border: none; border-top: 1px solid var(--border-strong); }
 
-/* A board's tile; a bar against the rail's edge by the open one (and a
-   short one on hover), as Discord has. */
-.rail-board { position: relative; display: flex; border-radius: var(--radius); }
+/* A board's tile (BoardTile reads --tile-size); a bar against the rail's
+   edge by the open one (and a short one on hover), as Discord has. */
+.rail-board { --tile-size: var(--rail-tile); position: relative; display: flex; border-radius: var(--radius); }
 .rail-board .board-tile { border-radius: var(--radius); }
 .rail-board-open::before,
 .rail-board:hover::before {
   content: "";
   position: absolute;
-  left: -9px;
-  top: 11px;
-  bottom: 11px;
+  left: calc((var(--rail-tile) - var(--rail-width)) / 2);
+  top: 37%;
+  bottom: 37%;
   width: 3px;
   border-radius: 0 3px 3px 0;
   background: var(--text);
 }
-.rail-board-open::before { top: 5px; bottom: 5px; }
+.rail-board-open::before { top: 17%; bottom: 17%; }
 .rail-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Who's asking to join it. */
 .rail-badge {
@@ -78,18 +89,20 @@
 .rail-item {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: var(--rail-button);
+  height: var(--rail-button);
   padding: 0;
   border-radius: var(--radius-sm);
   color: var(--muted);
 }
+.rail-item svg { width: var(--rail-icon); height: var(--rail-icon); }
 .rail-item:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
 .rail-item-on, .rail-item-on:hover { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
 .rail-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* A new post, or a new board: the size of a tile, dashed. A button rather
    than a link until your email is confirmed (NewBoardLink). */
-.rail-new { width: 30px; height: 30px; border: 1.5px dashed var(--border-strong); }
+.rail-new { width: var(--rail-new); height: var(--rail-new); border: 1.5px dashed var(--border-strong); }
+.rail-new svg { width: var(--rail-new-icon); height: var(--rail-new-icon); }
 button.rail-new { background: none; cursor: pointer; }
 
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {

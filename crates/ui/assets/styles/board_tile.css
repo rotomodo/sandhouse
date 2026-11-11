@@ -1,4 +1,5 @@
-/* A board's square of initials (BoardTile). Size comes inline. */
+/* A board's square of initials (BoardTile). Size comes inline, or from
+   --tile-size. */
 .board-tile {
   display: inline-grid;
   place-items: center;
