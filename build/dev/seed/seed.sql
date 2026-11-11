@@ -3,9 +3,9 @@
 -- request), friendships and boards, with what's inside two of them:
 -- channels and their messages, project spaces (a todo board, pages and a
 -- public wiki) and what's in them, with some page history, and meetings.
--- Last, a showcase board for screenshots (a marine biology study group)
+-- Then a showcase board for screenshots (a marine biology study group)
 -- with every kind of space filled and meetings on, which every real
--- account joins.
+-- account joins. Last, more people and boards for Discover's search.
 --
 -- What spaces hold (pages, decks, quizzes, diagrams, slides, work items'
 -- bodies) are documents, which SQL can't write: they're files in files/,
@@ -60,7 +60,7 @@ INSERT INTO link_sites (domain) VALUES
 ON CONFLICT DO NOTHING;
 
 -- Find people profiles (models::matching), so Find people has people in
--- it. Sam has none, so isn't listed.
+-- it. Sam's is partial, further down.
 INSERT INTO user_match_profiles
     (user_id, member, school, major, grad_year, works_on, good_at, utc_offset) VALUES
     ('5eed0000-0000-4000-8000-000000000001', 'builder', '', 'Game design', NULL,
@@ -736,4 +736,136 @@ FROM board_meetings m,
      (VALUES ('5eed0000-0000-4000-8000-000000000003'::uuid, 'going'),
              ('5eed0000-0000-4000-8000-000000000005'::uuid, 'going')) AS who (user_id, answer)
 WHERE m.id = '5eed0013-0000-4000-8000-000000000012'
+ON CONFLICT DO NOTHING;
+
+-- For Discover's search (People and Boards): more people, some with
+-- partial profiles (listed all the same), one hidden from Find people and
+-- one with no profile at all (neither listed); and public boards with
+-- descriptions to search, one invite only, one anyone can join, and a
+-- private one that must never show. tests/db/discover_seed.rs searches
+-- them. Fixed ids: users 5eed0000-…07 to …0c, boards 5eed0006-…05 to
+-- …0a, their channels 5eed0007-…0b on, a post 5eed0001-…0a.
+INSERT INTO users (id, username, email, bio, social_links, created_at) VALUES
+    ('5eed0000-0000-4000-8000-000000000007', 'ines', 'ines@ant.test',
+     'Rail nerd. I plan trips around night trains and keep spreadsheets of timetables.', '{}', now() - interval '18 days'),
+    ('5eed0000-0000-4000-8000-000000000008', 'tomas', 'tomas@ant.test',
+     'Former chemistry teacher, now building ed-tech. Happy to talk pedagogy any time.', '{}', now() - interval '16 days'),
+    ('5eed0000-0000-4000-8000-000000000009', 'aiko', 'aiko@ant.test', NULL, '{}', now() - interval '14 days'),
+    ('5eed0000-0000-4000-8000-00000000000a', 'ravi', 'ravi@ant.test',
+     'Data engineer. Weekends go to open-source climate tooling.', '{}', now() - interval '12 days'),
+    ('5eed0000-0000-4000-8000-00000000000b', 'nora', 'nora@ant.test',
+     'Just looking around for now. I like knitting and board games.', '{}', now() - interval '9 days'),
+    ('5eed0000-0000-4000-8000-00000000000c', 'kwame', 'kwame@ant.test',
+     'Keeps to himself. Writes Rust compilers for fun.', '{}', now() - interval '7 days')
+ON CONFLICT DO NOTHING;
+
+-- Partial: sam says only what he's good at, ines only who she is and what
+-- she wants to work on, aiko only what she's good at. Finished: tomas,
+-- ravi, and kwame (who's hidden). Nora has none.
+INSERT INTO user_match_profiles
+    (user_id, member, school, major, grad_year, works_on, good_at, utc_offset, open_to_partner) VALUES
+    ('5eed0000-0000-4000-8000-000000000005', NULL, '', '', NULL,
+     '', 'Drawing, interviewing strangers and print layout', 60, true),
+    ('5eed0000-0000-4000-8000-000000000007', 'student', 'TU Delft', 'Transport engineering', 2027,
+     'A map of every night train in Europe', '', 60, true),
+    ('5eed0000-0000-4000-8000-000000000008', 'founder', '', '', NULL,
+     'An AI tutor that helps high school students with chemistry homework',
+     'Teaching, product and pitching to schools', -300, true),
+    ('5eed0000-0000-4000-8000-000000000009', NULL, '', '', NULL,
+     '', 'Illustration, character design and 2D animation', 540, true),
+    ('5eed0000-0000-4000-8000-00000000000a', 'professional', '', '', NULL,
+     'Open-source tools for cleaning public climate datasets',
+     'Python, PostGIS and cloud infrastructure', 330, true),
+    ('5eed0000-0000-4000-8000-00000000000c', 'builder', '', '', NULL,
+     'A tiny Rust compiler for teaching', 'Compilers and type systems', 0, false)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO user_interests (user_id, intent) VALUES
+    ('5eed0000-0000-4000-8000-000000000007', 'find_people'),
+    ('5eed0000-0000-4000-8000-000000000008', 'find_people'),
+    ('5eed0000-0000-4000-8000-000000000009', 'find_people'),
+    ('5eed0000-0000-4000-8000-00000000000a', 'find_people'),
+    ('5eed0000-0000-4000-8000-00000000000b', 'looking'),
+    ('5eed0000-0000-4000-8000-00000000000c', 'find_people')
+ON CONFLICT (user_id) DO UPDATE SET intent = EXCLUDED.intent WHERE user_interests.intent IS NULL;
+
+-- The first three boards were made from posts, with no description; give
+-- them one (only while they still have none).
+UPDATE boards b SET description = v.description
+FROM (VALUES
+    ('5eed0006-0000-4000-8000-000000000001'::uuid,
+     'An asymmetric co-op puzzle game in Godot: one player sees the room, the other the rules. Playtests every Tuesday.'),
+    ('5eed0006-0000-4000-8000-000000000002'::uuid,
+     'Senior capstone predicting bus bunching from GTFS-realtime feeds, with charts the city can read.'),
+    ('5eed0006-0000-4000-8000-000000000003'::uuid,
+     'An offline-first invoicing app for freelancers, plus its Flutter companion.')
+) AS v (id, description)
+WHERE b.id = v.id AND b.description = '';
+
+INSERT INTO boards (id, owner_id, name, description, join_policy, visibility, created_at, updated_at) VALUES
+    ('5eed0006-0000-4000-8000-000000000005', '5eed0000-0000-4000-8000-000000000008', 'ChemTutor',
+     'An AI tutor that walks high school students through chemistry problems step by step. Looking for teachers to write problem sets and someone for the front end.',
+     'request', 'public', now() - interval '15 days', now() - interval '1 day'),
+    ('5eed0006-0000-4000-8000-000000000006', '5eed0000-0000-4000-8000-00000000000a', 'Open Climate Data Tools',
+     'Command-line tools and notebooks for cleaning public weather and emissions datasets. Anyone can join and pick up an issue.',
+     'open', 'public', now() - interval '11 days', now() - interval '3 days'),
+    ('5eed0006-0000-4000-8000-000000000007', '5eed0000-0000-4000-8000-000000000009', 'The Lighthouse Keeper',
+     'A weekly webcomic about a lighthouse keeper and her clockwork robot. Writing, inking and colouring together.',
+     'request', 'public', now() - interval '13 days', now() - interval '5 days'),
+    ('5eed0006-0000-4000-8000-000000000008', '5eed0000-0000-4000-8000-000000000007', 'Night trains of Europe',
+     'Mapping every night train route in Europe from open timetable data, with a trip planner on top.',
+     'invite', 'public', now() - interval '17 days', now() - interval '8 days'),
+    ('5eed0006-0000-4000-8000-000000000009', '5eed0000-0000-4000-8000-00000000000c', 'Compiler scratchpad',
+     'Private notes on a toy Rust compiler. Never on Discover.',
+     'invite', 'private', now() - interval '6 days', now() - interval '6 days'),
+    ('5eed0006-0000-4000-8000-00000000000a', '5eed0000-0000-4000-8000-000000000002', 'Transit data reading group',
+     'We read one transport planning or open data paper a week and talk it through on Thursdays.',
+     'open', 'public', now() - interval '20 days', now() - interval '4 days')
+ON CONFLICT DO NOTHING;
+
+-- Owners as owners; a few members so the counts differ, and sam asking to
+-- join ChemTutor.
+INSERT INTO board_members (board_id, user_id, role, requested_at, joined_at) VALUES
+    ('5eed0006-0000-4000-8000-000000000005', '5eed0000-0000-4000-8000-000000000008', 'owner', now() - interval '15 days', now() - interval '15 days'),
+    ('5eed0006-0000-4000-8000-000000000005', '5eed0000-0000-4000-8000-000000000005', 'collaborator', now() - interval '1 day', NULL),
+    ('5eed0006-0000-4000-8000-000000000006', '5eed0000-0000-4000-8000-00000000000a', 'owner', now() - interval '11 days', now() - interval '11 days'),
+    ('5eed0006-0000-4000-8000-000000000006', '5eed0000-0000-4000-8000-000000000002', 'collaborator', now() - interval '9 days', now() - interval '9 days'),
+    ('5eed0006-0000-4000-8000-000000000006', '5eed0000-0000-4000-8000-000000000003', 'collaborator', now() - interval '8 days', now() - interval '8 days'),
+    ('5eed0006-0000-4000-8000-000000000007', '5eed0000-0000-4000-8000-000000000009', 'owner', now() - interval '13 days', now() - interval '13 days'),
+    ('5eed0006-0000-4000-8000-000000000007', '5eed0000-0000-4000-8000-000000000005', 'editor', now() - interval '12 days', now() - interval '12 days'),
+    ('5eed0006-0000-4000-8000-000000000008', '5eed0000-0000-4000-8000-000000000007', 'owner', now() - interval '17 days', now() - interval '17 days'),
+    ('5eed0006-0000-4000-8000-000000000009', '5eed0000-0000-4000-8000-00000000000c', 'owner', now() - interval '6 days', now() - interval '6 days'),
+    ('5eed0006-0000-4000-8000-00000000000a', '5eed0000-0000-4000-8000-000000000002', 'owner', now() - interval '20 days', now() - interval '20 days'),
+    ('5eed0006-0000-4000-8000-00000000000a', '5eed0000-0000-4000-8000-000000000007', 'collaborator', now() - interval '15 days', now() - interval '15 days')
+ON CONFLICT DO NOTHING;
+
+-- Every board's #general and voice channel, as making one adds them.
+INSERT INTO board_channels (id, board_id, kind, name, created_at)
+SELECT v.id, v.board_id, v.kind::channel_kind, v.name, b.created_at + v.after
+FROM (VALUES
+    ('5eed0007-0000-4000-8000-00000000000b'::uuid, '5eed0006-0000-4000-8000-000000000005'::uuid, 'text', 'general', interval '0'),
+    ('5eed0007-0000-4000-8000-00000000000c'::uuid, '5eed0006-0000-4000-8000-000000000005'::uuid, 'voice', 'Lounge', interval '1 second'),
+    ('5eed0007-0000-4000-8000-00000000000d'::uuid, '5eed0006-0000-4000-8000-000000000006'::uuid, 'text', 'general', interval '0'),
+    ('5eed0007-0000-4000-8000-00000000000e'::uuid, '5eed0006-0000-4000-8000-000000000006'::uuid, 'voice', 'Lounge', interval '1 second'),
+    ('5eed0007-0000-4000-8000-00000000000f'::uuid, '5eed0006-0000-4000-8000-000000000007'::uuid, 'text', 'general', interval '0'),
+    ('5eed0007-0000-4000-8000-000000000010'::uuid, '5eed0006-0000-4000-8000-000000000007'::uuid, 'voice', 'Lounge', interval '1 second'),
+    ('5eed0007-0000-4000-8000-000000000011'::uuid, '5eed0006-0000-4000-8000-000000000008'::uuid, 'text', 'general', interval '0'),
+    ('5eed0007-0000-4000-8000-000000000012'::uuid, '5eed0006-0000-4000-8000-000000000008'::uuid, 'voice', 'Lounge', interval '1 second'),
+    ('5eed0007-0000-4000-8000-000000000013'::uuid, '5eed0006-0000-4000-8000-000000000009'::uuid, 'text', 'general', interval '0'),
+    ('5eed0007-0000-4000-8000-000000000014'::uuid, '5eed0006-0000-4000-8000-000000000009'::uuid, 'voice', 'Lounge', interval '1 second'),
+    ('5eed0007-0000-4000-8000-000000000015'::uuid, '5eed0006-0000-4000-8000-00000000000a'::uuid, 'text', 'general', interval '0'),
+    ('5eed0007-0000-4000-8000-000000000016'::uuid, '5eed0006-0000-4000-8000-00000000000a'::uuid, 'voice', 'Lounge', interval '1 second')
+) AS v (id, board_id, kind, name, after)
+JOIN boards b ON b.id = v.board_id
+WHERE NOT EXISTS (SELECT 1 FROM board_channels c WHERE c.board_id = v.board_id AND c.name = v.name)
+ON CONFLICT DO NOTHING;
+
+-- A post about ChemTutor, so its card has one open post.
+INSERT INTO posts (id, author_id, kind, status, title, body, looking_for, board_id, created_at, updated_at) VALUES
+    ('5eed0001-0000-4000-8000-00000000000a', '5eed0000-0000-4000-8000-000000000008', 'education', 'open',
+     'Chemistry teachers wanted for an AI tutor',
+     'ChemTutor explains stoichiometry and balancing equations one step at a time. I need teachers to write '
+     'and check problem sets, and someone who enjoys front-end work to make the step view feel friendly.',
+     '{"Teaching","Chemistry","Frontend"}', '5eed0006-0000-4000-8000-000000000005',
+     now() - interval '20 hours', now() - interval '20 hours')
 ON CONFLICT DO NOTHING;

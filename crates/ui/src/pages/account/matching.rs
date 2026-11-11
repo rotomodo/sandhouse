@@ -96,7 +96,7 @@ fn MatchForm(mine: MyProfile, filters: MatchFilters, verified: bool) -> Element 
                 input { r#type: "checkbox", checked: open(), onchange: move |evt| open.set(evt.checked()) }
                 span {
                     strong { "Show me in Find people" }
-                    if !card.is_ready() {
+                    if !card.is_listed() {
                         " (once your profile is set up)"
                     }
                 }

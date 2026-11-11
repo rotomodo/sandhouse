@@ -309,7 +309,7 @@ impl Route {
     /// presentation. Not settings, the trash, history, a study session or
     /// presenting.
     /// Opening one records it (`MyBoardsState::placed`), and `/` and the
-    /// Boards switch go back to it.
+    /// boards icon go back to it.
     fn is_place(&self) -> bool {
         match self {
             Route::BoardPage { .. }
@@ -370,9 +370,9 @@ impl Route {
 
     /// Pages for reading, which visitors often land on from outside (a
     /// search, a shared link): About, the policies, the downloads, the help
-    /// centre, the blog and public spaces. They get the simple top bar (just the brand
-    /// and your account, `components::TopBar`), and visitors who aren't
-    /// signed in don't get the Discover / Boards switch (`ui::shell`).
+    /// centre, the blog and public spaces. They get the simple top bar (the brand,
+    /// then Discover, your boards and your account, `components::TopBar`),
+    /// and visitors who aren't signed in get only the brand and Sign in.
     fn is_simple(&self) -> bool {
         matches!(
             self,

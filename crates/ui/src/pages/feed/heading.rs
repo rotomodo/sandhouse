@@ -118,6 +118,15 @@ pub(super) fn heading(query: &FeedQuery) -> Heading {
                 .to_owned(),
             share: None,
         },
+        // Boards have no kind (see `FeedView::has_kinds`).
+        (FeedView::Boards, _) => Heading {
+            title: "Find a board to join · SandHouse".to_owned(),
+            h1: "Find a board to join".to_owned(),
+            intro: "Public boards on SandHouse: projects, study groups and teams you can ask to join.".to_owned(),
+            description: "Public boards on SandHouse: projects, study groups and teams working together. Ask to join one, or start your own."
+                .to_owned(),
+            share: None,
+        },
         (FeedView::People, Some(words)) => Heading {
             title: format!("People into {} · SandHouse", words.noun),
             h1: format!("People into {}", words.noun),
@@ -137,6 +146,7 @@ mod tests {
         let kinds = std::iter::once(None).chain(PostKind::OFFERED.into_iter().map(Some));
         kinds
             .flat_map(|kind| [FeedView::Posts, FeedView::People].map(|view| FeedQuery { view, kind, text: String::new() }))
+            .chain(std::iter::once(FeedQuery { view: FeedView::Boards, ..Default::default() }))
             .collect()
     }
 

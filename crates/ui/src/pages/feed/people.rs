@@ -1,6 +1,6 @@
 //! Discover's Find people view (`?view=people`): everyone who's here to
-//! find people to build with and has said what they want to work on,
-//! nearest you first (`api::people::find_people`). Each card has a ⋯ menu
+//! find people to build with and has put anything on their profile (it
+//! needn't be finished), nearest you first (`api::people::find_people`). Each card has a ⋯ menu
 //! to message them, ask them to be friends, or invite them onto a board of
 //! yours, and Ask to team up.
 
@@ -118,8 +118,8 @@ fn YouNote(you: You) -> Element {
 }
 
 /// Someone to meet: who they are, what they want to work on and what
-/// they're good at, opening their profile, with the ⋯ menu and Ask to team
-/// up.
+/// they're good at (whichever they've said), opening their profile, with
+/// the ⋯ menu and Ask to team up.
 #[component]
 fn PersonCard(listed: Listed, signed_in: bool) -> Element {
     let Listed { person, card, verified_student } = listed;
@@ -257,11 +257,17 @@ fn PersonCard(listed: Listed, signed_in: bool) -> Element {
             if !who.is_empty() {
                 p { class: "person-who-line", "{who}" }
             }
-            dl { class: "person-answers",
-                dt { "Wants to work on" }
-                dd { "{card.works_on}" }
-                dt { "Good at" }
-                dd { "{card.good_at}" }
+            if !card.works_on.is_empty() || !card.good_at.is_empty() {
+                dl { class: "person-answers",
+                    if !card.works_on.is_empty() {
+                        dt { "Wants to work on" }
+                        dd { "{card.works_on}" }
+                    }
+                    if !card.good_at.is_empty() {
+                        dt { "Good at" }
+                        dd { "{card.good_at}" }
+                    }
+                }
             }
             if let Some(bio) = &person.bio {
                 p { class: "person-bio", "{bio}" }

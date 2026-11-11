@@ -2,7 +2,7 @@
    the top bar, over the page. Wide screens only; the same breakpoint is in
    top_bar.css, where narrower screens' buttons go to the pages instead. */
 .side-panel { display: none; }
-@media (min-width: 1100px) {
+@media (min-width: 960px) {
   .side-panel {
     position: fixed;
     top: var(--topbar-h);

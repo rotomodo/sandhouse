@@ -1,5 +1,5 @@
 //! What Discover shows lives in the URL (`/discover?view=people&kind=…&q=…`):
-//! posts or Find people, the kind, and the search text. So results are rendered
+//! posts, people or boards, the kind, and the search text. So results are rendered
 //! on the server, links to a search work, and the search form and kind
 //! menu work before the wasm has loaded.
 
@@ -7,12 +7,21 @@ use std::fmt;
 
 use models::post::PostKind;
 
-/// Posts, or Find people (`api::people`).
+/// Posts, people (`api::people::find_people`) or boards
+/// (`api::people::find_boards`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum FeedView {
     #[default]
     Posts,
     People,
+    Boards,
+}
+
+impl FeedView {
+    /// Boards have no kind, so their view has no kind menu and ignores one.
+    pub fn has_kinds(self) -> bool {
+        self != FeedView::Boards
+    }
 }
 
 /// What the feed shows, as read from and written to the query string.
@@ -28,9 +37,9 @@ impl FeedQuery {
         Self { kind, ..self.clone() }
     }
 
-    /// The other view, keeping the kind and search.
+    /// Another view, keeping the search, and the kind where it has kinds.
     pub(super) fn with_view(&self, view: FeedView) -> Self {
-        Self { view, ..self.clone() }
+        Self { view, kind: self.kind.filter(|_| view.has_kinds()), ..self.clone() }
     }
 
     /// Searched for something, or narrowed to a kind.
@@ -54,6 +63,7 @@ impl From<&str> for FeedQuery {
                 Some(("kind", kind)) => feed.kind = PostKind::from_slug(kind),
                 // `matches` was the view Find people replaced.
                 Some(("view", "people" | "matches")) => feed.view = FeedView::People,
+                Some(("view", "boards")) => feed.view = FeedView::Boards,
                 // The router percent-decodes the whole query before we see
                 // it, so an `&` typed into the search box splits the text;
                 // glue the pieces back on.
@@ -66,6 +76,9 @@ impl From<&str> for FeedQuery {
             }
             after_text = false;
         }
+        if !feed.view.has_kinds() {
+            feed.kind = None;
+        }
         feed
     }
 }
@@ -76,6 +89,7 @@ impl fmt::Display for FeedQuery {
         match self.view {
             FeedView::Posts => {}
             FeedView::People => pairs.push("view=people".to_owned()),
+            FeedView::Boards => pairs.push("view=boards".to_owned()),
         }
         if let Some(kind) = self.kind {
             pairs.push(format!("kind={}", kind.slug()));
@@ -108,6 +122,12 @@ mod tests {
         assert_eq!(people.to_string(), "view=people&kind=game&q=rust audio");
         assert_eq!(FeedQuery::from(people.to_string().as_str()), people);
         assert!(!FeedQuery::default().with_view(FeedView::People).is_filtered());
+
+        // Boards have no kind: switching drops it, and a link's is ignored.
+        let boards = people.with_view(FeedView::Boards);
+        assert_eq!(boards.to_string(), "view=boards&q=rust audio");
+        assert_eq!(FeedQuery::from(boards.to_string().as_str()), boards);
+        assert_eq!(FeedQuery::from("view=boards&kind=game").kind, None);
 
         // Old links to Your matches land on Find people.
         assert_eq!(FeedQuery::from("view=matches"), FeedQuery::default().with_view(FeedView::People));

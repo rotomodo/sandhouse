@@ -1,6 +1,7 @@
-//! `/discover`: open posts, or Find people (`?view=people`, `people.rs`), with
-//! search and a menu of kinds in a bar under the top bar; the Discover half of
-//! the app (see `ui::shell`). No landing page: someone new arrives here, in
+//! `/discover`: open posts, Find people (`?view=people`, `people.rs`) or
+//! public boards (`?view=boards`, `boards.rs`), with search and a menu of
+//! kinds in a bar under the top bar; the Discover half of the app (see
+//! `ui::shell`). No landing page: someone new arrives here, in
 //! the middle of what people want to do. Signed in and unfiltered, posts
 //! open on what's picked for you (see `PostList`), which what you told
 //! `/welcome` feeds; people, on who's nearest you. It's the home page for
@@ -14,6 +15,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 mod banner;
+mod boards;
 mod heading;
 mod memory;
 mod people;
@@ -21,6 +23,7 @@ mod query;
 
 pub(crate) use memory::{SavedFeed, provide_feed_memory, use_feed_memory};
 use banner::ProfileBanner;
+use boards::BoardsList;
 use people::PeopleList;
 pub use query::{FeedQuery, FeedView};
 
@@ -41,7 +44,6 @@ use crate::{
 
 #[component]
 pub fn Feed(query: FeedQuery) -> Element {
-    let people = query.view == FeedView::People;
     // A kind or the people view is a page worth finding; a search isn't,
     // so it's left out of results and points at Discover without it.
     let searched = !query.text.trim().is_empty();
@@ -66,7 +68,11 @@ pub fn Feed(query: FeedQuery) -> Element {
         }
         TopBar {}
         DiscoverBar { query: query.clone() }
-        main { class: if people { "feed feed-people" } else { "feed" },
+        main {
+            class: match query.view {
+                FeedView::Posts => "feed",
+                FeedView::People | FeedView::Boards => "feed feed-wide",
+            },
             if newcomer {
                 header { class: "discover-head",
                     h1 { "{heading.h1}" }
@@ -81,13 +87,14 @@ pub fn Feed(query: FeedQuery) -> Element {
                 h1 { class: "visually-hidden", "{heading.h1}" }
             }
             // Find people says it itself, above the list.
-            if !people {
+            if query.view == FeedView::Posts {
                 ProfileBanner {}
             }
             // Keyed on the query (see `keyed`), so a new search starts from
             // a fresh first page instead of appending to the old one.
             match query.view {
                 FeedView::People => keyed(rsx! { PeopleList { key: "{query}", query: query.clone() } }),
+                FeedView::Boards => keyed(rsx! { BoardsList { key: "{query}", query: query.clone() } }),
                 FeedView::Posts => keyed(rsx! { PostList { key: "{query}", query: query.clone() } }),
             }
         }
@@ -95,8 +102,9 @@ pub fn Feed(query: FeedQuery) -> Element {
     }
 }
 
-/// Under the top bar, in one row: Posts or Find people, search, and the kind to
-/// narrow to. On phones the search drops to a row of its own.
+/// Under the top bar, in one row: Posts, Find people or Boards, search, and
+/// the kind to narrow to (not for boards, which have none). On phones the
+/// search drops to a row of its own.
 #[component]
 fn DiscoverBar(query: FeedQuery) -> Element {
     rsx! {
@@ -105,19 +113,23 @@ fn DiscoverBar(query: FeedQuery) -> Element {
                 div { class: "discover-row",
                     nav { class: "view-toggle", "aria-label": "Show",
                         ViewButton { query: query.clone(), view: FeedView::Posts, icon: icon::POSTS, label: "Posts" }
-                        ViewButton { query: query.clone(), view: FeedView::People, icon: icon::PEOPLE, label: "Find people" }
+                        ViewButton { query: query.clone(), view: FeedView::People, icon: icon::PEOPLE, label: "People" }
+                        ViewButton { query: query.clone(), view: FeedView::Boards, icon: icon::BOARDS, label: "Boards" }
                     }
                     // Keyed (see `keyed`) so it shows the new text after
                     // navigating, say on "Clear".
                     {keyed(rsx! { SearchBox { key: "{query.view:?}-{query.text}", query: query.clone() } })}
-                    KindFilter { query }
+                    if query.view.has_kinds() {
+                        KindFilter { query }
+                    }
                 }
             }
         }
     }
 }
 
-/// One half of the Posts | Find people switch: an icon, named on hover.
+/// One part of the Posts | People | Boards switch: an icon and its name
+/// (the name only on hover on phones).
 #[component]
 fn ViewButton(query: FeedQuery, view: FeedView, icon: &'static [&'static str], label: &'static str) -> Element {
     let on = query.view == view;
@@ -127,8 +139,8 @@ fn ViewButton(query: FeedQuery, view: FeedView, icon: &'static [&'static str], l
             // Link marks the current one with aria-current="page" itself.
             to: Route::Feed { query: query.with_view(view) },
             title: label,
-            "aria-label": label,
             Icon { paths: icon, size: 18 }
+            span { class: "view-button-label", "{label}" }
         }
     }
 }

@@ -1,6 +1,6 @@
 //! Find people: the profile `/welcome` asks for when someone is here to
-//! find people to build with (`MatchProfile`), and Discover's Find people
-//! view, which lists everyone who's filled one in, nearest to you first.
+//! find people to build with (`MatchProfile`), and Discover's People view,
+//! which lists everyone who's filled any of it in, nearest to you first.
 //!
 //! Two questions in people's own words ("What do you want to work on?",
 //! "What are you good at?") rather than lists to pick from, so it fits any
@@ -101,12 +101,19 @@ impl MatchProfile {
         Ok(())
     }
 
-    /// Both profile screens answered: listed in Find people (while
-    /// `open_to_partner`). The database's `match_card_ready` (migration
-    /// 20261124000002) is the same rule; a database test keeps the two in
-    /// step.
+    /// Both profile screens answered: a finished profile, so nobody's
+    /// nudged to finish it.
     pub fn is_ready(&self) -> bool {
         Step::ALL.iter().all(|step| step.answered_by(self))
+    }
+
+    /// Anything answered (who they are, what they want to work on, or what
+    /// they're good at): listed in Find people, while `open_to_partner`,
+    /// however much is left to fill in. The database's `match_card_listed`
+    /// (migration 20261215000001) is the same rule; a database test keeps
+    /// the two in step.
+    pub fn is_listed(&self) -> bool {
+        self.member.is_some() || !self.works_on.trim().is_empty() || !self.good_at.trim().is_empty()
     }
 
     /// The first profile screen not answered yet, where "Finish your
@@ -171,10 +178,10 @@ pub struct MyProfile {
 }
 
 impl MyProfile {
-    /// Here to find people, but not listed yet: the banner and the profile
-    /// panel say so. Nobody else is nudged.
-    pub fn unfinished(&self) -> bool {
-        self.intent == Some(Intent::FindPeople) && !self.card.is_ready()
+    /// Here to find people, but with nothing on their profile yet, so not in
+    /// Find people: the banner over posts says so. Nobody else is nudged.
+    pub fn unlisted(&self) -> bool {
+        self.intent == Some(Intent::FindPeople) && !self.card.is_listed()
     }
 }
 
@@ -192,10 +199,11 @@ pub struct Listed {
 pub enum You {
     #[default]
     SignedOut,
-    /// No profile yet, or not finished.
+    /// Nothing on their profile yet (`MatchProfile::is_listed`).
     NotListed,
-    /// A finished profile, with "Show me in Find people" off.
+    /// Something on their profile, with "Show me in Find people" off.
     Hidden,
+    /// In the list. Their profile may not be finished (`MatchProfile::is_ready`).
     Listed,
 }
 
@@ -274,11 +282,23 @@ mod tests {
     }
 
     #[test]
-    fn only_people_here_to_find_people_are_nudged() {
+    fn listed_needs_any_one_answer() {
+        assert!(!MatchProfile::default().is_listed());
+        assert!(!MatchProfile { works_on: "  ".into(), ..Default::default() }.is_listed());
+        assert!(MatchProfile { member: Some(Member::Founder), ..Default::default() }.is_listed());
+        assert!(MatchProfile { works_on: "A game".into(), ..Default::default() }.is_listed());
+        assert!(MatchProfile { good_at: "Design".into(), ..Default::default() }.is_listed());
+        assert!(ready().is_listed());
+    }
+
+    #[test]
+    fn only_people_here_to_find_people_with_nothing_listed_are_nudged() {
         let mine = |intent| MyProfile { card: MatchProfile::default(), intent };
-        assert!(mine(Some(Intent::FindPeople)).unfinished());
-        assert!(!mine(Some(Intent::Personal)).unfinished());
-        assert!(!mine(None).unfinished());
-        assert!(!MyProfile { card: ready(), intent: Some(Intent::FindPeople) }.unfinished());
+        assert!(mine(Some(Intent::FindPeople)).unlisted());
+        assert!(!mine(Some(Intent::Personal)).unlisted());
+        assert!(!mine(None).unlisted());
+        let partial = MatchProfile { works_on: "A game".into(), ..Default::default() };
+        assert!(!MyProfile { card: partial, intent: Some(Intent::FindPeople) }.unlisted());
+        assert!(!MyProfile { card: ready(), intent: Some(Intent::FindPeople) }.unlisted());
     }
 }

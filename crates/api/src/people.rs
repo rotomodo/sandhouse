@@ -1,19 +1,20 @@
-//! Discover's Find people view: everyone with a finished profile, nearest
-//! to you first (`models::matching`), to message, friend, invite onto a
-//! board or ask to team up.
+//! Discover's People view: everyone with anything on their profile,
+//! nearest to you first (`models::matching`), to message, friend, invite
+//! onto a board or ask to team up; and its Boards view: public boards to
+//! join.
 
 use dioxus::prelude::*;
 
-use models::{matching::FindPeople, post::PostKind};
+use models::{discovery::FindBoards, matching::FindPeople, post::PostKind};
 
 #[cfg(feature = "server")]
 use models::matching::{You, filters::MatchFilters};
 #[cfg(feature = "server")]
-use models::person::PEOPLE_PAGE;
+use models::{discovery::BOARDS_PAGE, person::PEOPLE_PAGE};
 #[cfg(feature = "server")]
 use backend::{
     auth::session::MaybeUser,
-    db::{self, match_profiles::FindFilter},
+    db::{self, boards::BoardSearch, match_profiles::FindFilter},
     embed::{self, MODEL_ID},
     error::OrInternal,
     state::AppState,
@@ -31,15 +32,9 @@ pub async fn find_people(kind: Option<PostKind>, text: Option<String>) -> Result
     let viewer = user.0.map(|user| user.id);
     let text = text.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty());
 
-    let text_vector = match (&text, &state.embedder) {
-        (Some(text), Some(embedder)) => match embedder.embed_one(embed::text::query(text)).await {
-            Ok(vector) => Some(vector),
-            Err(err) => {
-                tracing::warn!("couldn't embed a people search, using words only: {err:#}");
-                None
-            }
-        },
-        _ => None,
+    let text_vector = match &text {
+        Some(text) => embed::search_vector(state.embedder.as_ref(), text).await,
+        None => None,
     };
     let profile = match (viewer, &text) {
         (Some(me), None) => db::embeddings::user_vector(&state.db, MODEL_ID, me).await.or_internal()?,
@@ -51,7 +46,7 @@ pub async fn find_people(kind: Option<PostKind>, text: Option<String>) -> Result
         Some(me) => {
             let card = db::match_profiles::get(&state.db, me).await.or_internal()?;
             let filters = db::match_profiles::filters(&state.db, me).await.or_internal()?;
-            let you = match (card.is_ready(), card.open_to_partner) {
+            let you = match (card.is_listed(), card.open_to_partner) {
                 (false, _) => You::NotListed,
                 (true, false) => You::Hidden,
                 (true, true) => You::Listed,
@@ -70,4 +65,27 @@ pub async fn find_people(kind: Option<PostKind>, text: Option<String>) -> Result
         .await
         .or_internal()?;
     Ok(FindPeople { people, ranked: rank_by.is_some(), filtered: filters.any(), you })
+}
+
+/// Discover's Boards view: public boards you're not on, nearest to what
+/// your profile says first, like Find people. With `text`, boards it names
+/// or describes (or whose owner it names), nearest to what it means first.
+/// With nothing to rank by, the most recently changed.
+#[get("/api/boards/discover?text", user: MaybeUser, state: Extension<AppState>)]
+pub async fn find_boards(text: Option<String>) -> Result<FindBoards, HttpError> {
+    let viewer = user.0.map(|user| user.id);
+    let text = text.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty());
+
+    let text_vector = match &text {
+        Some(text) => embed::search_vector(state.embedder.as_ref(), text).await,
+        None => None,
+    };
+    let profile = match (viewer, &text) {
+        (Some(me), None) => db::embeddings::user_vector(&state.db, MODEL_ID, me).await.or_internal()?,
+        _ => None,
+    };
+    let rank_by = text_vector.as_ref().or(profile.as_ref());
+    let search = BoardSearch { text: text.as_deref(), text_vector: text_vector.as_ref() };
+    let boards = db::boards::discover(&state.db, MODEL_ID, viewer, rank_by, &search, BOARDS_PAGE).await.or_internal()?;
+    Ok(FindBoards { boards, ranked: rank_by.is_some() })
 }

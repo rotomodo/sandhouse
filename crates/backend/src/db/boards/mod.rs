@@ -21,11 +21,13 @@ use models::{
 use super::Affects;
 
 mod activity;
+mod discover;
 mod members;
 mod roles;
 mod settings;
 
 pub use activity::*;
+pub use discover::*;
 pub use members::*;
 pub use roles::*;
 pub use settings::*;

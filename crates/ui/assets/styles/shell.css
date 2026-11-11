@@ -1,41 +1,101 @@
-/* The frame around every page (ui::shell): the Discover / Boards switch
-   in the top bar, just before Messages. On phones the logo gives up its
-   name to make room for it. */
+/* The frame around every page (ui::shell).
 
-.side-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--layer);
-  color: var(--text);
-  font-size: 0.8125rem;
-  font-weight: 600;
+   The top bar's ways to Discover and your boards (SideLinks) are its
+   icons (.nav-icon, top_bar.css), just before Messages. On phones the
+   logo gives up its name to make room for them.
+
+   Wide screens, signed in: a rail down the left under the top bar, inside
+   your boards and on Discover (Rail). The page moves over to make room,
+   and the top bar runs on over it. Narrower windows have none: the top
+   bar's icons get you about. */
+
+:root { --rail-w: 0px; }
+.rail { display: none; }
+
+@media (min-width: 960px) and (min-height: 501px), (min-width: 960px) and (not (pointer: coarse)) {
+  :root:has(.rail) { --rail-w: 48px; }
+  .rail {
+    position: fixed;
+    top: var(--topbar-h);
+    bottom: 0;
+    left: 0;
+    z-index: 15;
+    width: var(--rail-w);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0 14px;
+    overflow-y: auto;
+    scrollbar-width: none;
+    background: var(--layer);
+    border-right: 1px solid var(--border);
+  }
+  body:has(.rail) { padding-left: calc(var(--rail-w) + var(--gutter)); }
+  body:has(.rail) :is(.topbar, .topbar-board) { margin-left: calc(-1 * (var(--gutter) + var(--rail-w))); }
 }
-.side-switch:hover { background: var(--layer-hover); }
-.side-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* Join requests waiting, on any of your boards. */
-.side-switch-badge {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
+
+.rail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.rail-divider { width: 22px; margin: 2px 0; border: none; border-top: 1px solid var(--border-strong); }
+
+/* A board's tile; a bar against the rail's edge by the open one (and a
+   short one on hover), as Discord has. */
+.rail-board { position: relative; display: flex; border-radius: var(--radius); }
+.rail-board .board-tile { border-radius: var(--radius); }
+.rail-board-open::before,
+.rail-board:hover::before {
+  content: "";
+  position: absolute;
+  left: -9px;
+  top: 11px;
+  bottom: 11px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--text);
+}
+.rail-board-open::before { top: 5px; bottom: 5px; }
+.rail-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Who's asking to join it. */
+.rail-badge {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  border: 2px solid var(--layer);
   background: var(--down);
   color: var(--on-accent);
-  font-size: 0.625rem;
+  font-size: 0.5625rem;
   font-weight: 700;
-  line-height: 18px;
+  line-height: 12px;
   text-align: center;
 }
+
+/* Discover's: what to look for, lit up like the board's side panel
+   (.bw-link, board.css). */
+.rail-item {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+}
+.rail-item:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
+.rail-item-on, .rail-item-on:hover { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+.rail-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A new post, or a new board: the size of a tile, dashed. A button rather
+   than a link until your email is confirmed (NewBoardLink). */
+.rail-new { width: 30px; height: 30px; border: 1.5px dashed var(--border-strong); }
+button.rail-new { background: none; cursor: pointer; }
 
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   /* The home indicator's strip on iPhones; 0 elsewhere. */
   :root { --bottom-h: var(--safe-bottom); }
   body { padding-bottom: var(--bottom-h); }
 
-  .topbar:has(.side-switch) .brand-name { display: none; }
+  .topbar:has(.side-link) .brand-name { display: none; }
 }

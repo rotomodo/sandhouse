@@ -1,15 +1,15 @@
 //! The sticky bar on top of every page: the brand, Post, Messages, the
 //! inbox, and who's signed in, whose avatar opens a menu of their settings
 //! pages and Log out. Signed out, Sign in and Join free instead. Search is Discover's own (`pages::feed`); friends are
-//! in Messages. Just before Messages, the Discover / Boards switch
-//! (`ui::shell::SideSwitch`); on phones the logo loses its name to make
-//! room for it.
+//! in Messages. Just before Messages, the ways to Discover and your boards
+//! (`ui::shell::SideLinks`); on phones the logo loses its name to make
+//! room for them.
 //!
 //! Inside a board (for its members) it's `BoardBar` instead: no
 //! Post, and the board's own things (who's active, an invite link) in their
 //! place. On pages for reading (`Route::is_simple`: About, the policies,
-//! the help centre, public wikis) it's just the brand and your avatar, or
-//! Sign in.
+//! the help centre, public wikis) it's just the brand, then Discover, your
+//! boards and your avatar, or Sign in.
 
 use dioxus::prelude::*;
 
@@ -21,7 +21,7 @@ use crate::{
     },
     pages::try_use_inbox,
     panels::{Panel, use_panels},
-    shell::{SideSwitch, use_me},
+    shell::{SideLinks, use_me},
 };
 use models::{
     conversation::Folder,
@@ -44,13 +44,17 @@ pub fn TopBar() -> Element {
     }
 }
 
-/// The simple bar's right end: your avatar and its menu, or Sign in.
+/// The simple bar's right end: Discover, your boards, and your avatar and
+/// its menu; or Sign in.
 #[component]
 fn SimpleAccount() -> Element {
     rsx! {
         nav { class: "nav-account",
             match use_me() {
-                Some(user) => rsx! { UserMenu { user } },
+                Some(user) => rsx! {
+                    SideLinks {}
+                    UserMenu { user }
+                },
                 None => rsx! { Link { class: "button button-ghost", to: Route::sign_in(), "Sign in" } },
             }
         }
@@ -102,14 +106,14 @@ fn AccountMenu() -> Element {
     }
 }
 
-/// The Discover / Boards switch, then Messages and your avatar, or Sign in
-/// and Join free.
+/// Discover and your boards, then Messages and your avatar, or Sign in and
+/// Join free.
 #[component]
 fn AccountLinks() -> Element {
     // The shell's, loaded during server rendering (the session cookie comes
     // along), so the page arrives already showing the right account state.
     rsx! {
-        SideSwitch {}
+        SideLinks {}
         match use_me() {
             Some(user) => rsx! {
                 InboxLinks {}

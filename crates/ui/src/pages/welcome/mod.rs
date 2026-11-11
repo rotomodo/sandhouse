@@ -281,7 +281,7 @@ fn Wizard(status: OnboardingStatus) -> Element {
             }
             if at != Screen::Start {
                 p { class: "form-hint welcome-skip-hint",
-                    "Skipping keeps what you've answered, this screen included. You'll be in Find people once you've said who you are and answered both questions."
+                    "Skipping keeps what you've answered, this screen included."
                 }
             }
         }

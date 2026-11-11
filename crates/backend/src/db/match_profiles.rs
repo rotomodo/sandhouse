@@ -136,12 +136,15 @@ pub struct FindFilter<'a> {
 }
 
 /// How near a person's vector has to be to the searched text's to count as
-/// a match without the words in it. The same bar as post search's
-/// (`api::posts::search`).
-const TEXT_WITHIN: f64 = 0.72;
+/// a match without the words in it. Measured on the seed people: people
+/// about what was searched for sat 0.55-0.74 from the query ("public
+/// transport" to jonah, the transport planner, the farthest), unrelated
+/// ones 0.741 and up, and gibberish's best hit at 0.78. Worth re-checking
+/// once there are real profiles.
+const TEXT_WITHIN: f64 = 0.74;
 
-/// Find people for `viewer` (`None` signed out): everyone listed (a
-/// finished profile, "Show me in Find people" on), nearest to `rank_by`
+/// Find people for `viewer` (`None` signed out): everyone listed (anything
+/// on their profile, "Show me in Find people" on), nearest to `rank_by`
 /// first when it's given (the viewer's profile vector, or the search's),
 /// the newest otherwise. Leaves out the viewer, people either side has
 /// blocked, suspended accounts and anyone without a username, then
@@ -172,7 +175,7 @@ pub async fn find_people(
            LEFT JOIN user_embeddings e ON e.user_id = u.id AND e.model = $1
            LEFT JOIN friendships f ON f.user_low = LEAST(u.id, $2) AND f.user_high = GREATEST(u.id, $2)
            WHERE m.open_to_partner
-             AND match_card_ready(m)
+             AND match_card_listed(m)
              AND u.username IS NOT NULL AND u.suspended_at IS NULL
              AND ($2::uuid IS NULL OR u.id <> $2)
              AND NOT EXISTS (
@@ -240,13 +243,13 @@ pub async fn find_people(
         .collect())
 }
 
-/// Whether they're listed: a finished profile with "Show me in Find
-/// people" on. The database's half of `MatchProfile::is_ready`, which a
-/// test keeps in step.
+/// Whether they're listed: anything on their profile, with "Show me in
+/// Find people" on. The database's half of `MatchProfile::is_listed`,
+/// which a test keeps in step.
 pub async fn listed(db: &PgPool, user: Uuid) -> sqlx::Result<bool> {
     sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM user_match_profiles m
-                          WHERE m.user_id = $1 AND m.open_to_partner AND match_card_ready(m)) AS "listed!""#,
+                          WHERE m.user_id = $1 AND m.open_to_partner AND match_card_listed(m)) AS "listed!""#,
         user,
     )
     .fetch_one(db)

@@ -56,12 +56,13 @@ async fn a_profile_round_trips_and_starts_empty(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn the_list_is_finished_profiles_only_with_where_you_stand(pool: PgPool) {
+async fn the_list_is_profiles_with_anything_on_them_with_where_you_stand(pool: PgPool) {
     let me = user(&pool, "me").await;
     let jonah = user(&pool, "jonah").await;
     let ines = user(&pool, "ines").await;
     let hidden = user(&pool, "hidden").await;
-    let unfinished = user(&pool, "unfinished").await;
+    let partial = user(&pool, "partial").await;
+    let empty = user(&pool, "empty").await;
     let blocked = user(&pool, "blocked").await;
     user(&pool, "no_profile").await;
     let nameless = without_username(&pool, "nameless@test.invalid").await;
@@ -70,19 +71,27 @@ async fn the_list_is_finished_profiles_only_with_where_you_stand(pool: PgPool) {
     }
     match_profiles::save(&pool, nameless.id, &ready("A game", "Pixel art")).await.unwrap();
     match_profiles::save(&pool, hidden.id, &MatchProfile { open_to_partner: false, ..ready("A game", "Art") }).await.unwrap();
-    match_profiles::save(&pool, unfinished.id, &ready("A game", "")).await.unwrap();
+    let only_good_at = MatchProfile { good_at: "Pixel art".into(), ..Default::default() };
+    match_profiles::save(&pool, partial.id, &only_good_at).await.unwrap();
+    // Saving filters makes a profile row with nothing on it.
+    match_profiles::save_filters(&pool, empty.id, &Default::default(), true).await.unwrap();
     blocks::block(&pool, blocked.id, me.id).await.unwrap();
     friends::request(&pool, me.id, jonah.id).await.unwrap();
     friends::request(&pool, ines.id, me.id).await.unwrap();
 
     let shown = listed_as(&pool, Some(me.id), &FindFilter::default()).await;
     let who: Vec<_> = shown.iter().map(|l| (l.person.user.display_name(), l.person.friendship)).collect();
-    assert_eq!(who, [("ines", Friendship::Incoming), ("jonah", Friendship::Requested)], "newest first");
-    assert_eq!(shown[0].card, ready("A game", "Pixel art"));
+    assert_eq!(
+        who,
+        [("partial", Friendship::None), ("ines", Friendship::Incoming), ("jonah", Friendship::Requested)],
+        "newest first"
+    );
+    assert_eq!(shown[0].card, only_good_at, "a partial profile, as it is");
+    assert_eq!(shown[1].card, ready("A game", "Pixel art"));
 
     // Signed out: everyone listed, no standing.
     let shown = listed_as(&pool, None, &FindFilter::default()).await;
-    assert_eq!(names(&shown), ["blocked", "ines", "jonah", "me"]);
+    assert_eq!(names(&shown), ["blocked", "partial", "ines", "jonah", "me"]);
     assert!(shown.iter().all(|l| l.person.friendship == Friendship::None));
 }
 
@@ -157,24 +166,29 @@ async fn the_viewers_filters_leave_people_out(pool: PgPool) {
     assert!(listed_as(&pool, Some(me.id), &verified).await.is_empty());
 }
 
-/// The database's `match_card_ready` and Rust's `is_ready` are the same
-/// rule: listed are exactly the profiles Rust calls ready.
+/// The database's `match_card_listed` and Rust's `is_listed` are the same
+/// rule: listed are exactly the profiles Rust calls listed.
 #[sqlx::test]
-async fn the_database_and_rust_agree_on_ready(pool: PgPool) {
+async fn the_database_and_rust_agree_on_listed(pool: PgPool) {
     let base = ready("A game", "Art");
+    let empty = MatchProfile::default();
     let cards = [
         base.clone(),
         MatchProfile { member: Some(Member::Founder), school: String::new(), grad_year: None, ..base.clone() },
         MatchProfile { member: None, ..base.clone() },
         MatchProfile { works_on: String::new(), ..base.clone() },
-        MatchProfile { good_at: String::new(), ..base.clone() },
+        MatchProfile { member: Some(Member::Builder), ..empty.clone() },
+        MatchProfile { works_on: "A game".into(), ..empty.clone() },
+        MatchProfile { good_at: "Art".into(), ..empty.clone() },
+        MatchProfile { school: "UMich".into(), major: "Art".into(), grad_year: Some(2027), ..empty.clone() },
+        empty,
     ];
     for (i, card) in cards.iter().enumerate() {
         let who = user(&pool, &format!("p{i}")).await;
         match_profiles::save(&pool, who.id, card).await.unwrap();
-        assert_eq!(match_profiles::listed(&pool, who.id).await.unwrap(), card.is_ready(), "{card:?}");
+        assert_eq!(match_profiles::listed(&pool, who.id).await.unwrap(), card.is_listed(), "{card:?}");
     }
-    assert_eq!(cards.iter().filter(|card| card.is_ready()).count(), 2);
+    assert_eq!(cards.iter().filter(|card| card.is_listed()).count(), 7);
 }
 
 #[sqlx::test]

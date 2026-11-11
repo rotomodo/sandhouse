@@ -324,11 +324,11 @@ pub struct MyBoards {
     /// In the order you joined them (yours from when you made them), so
     /// they stay put in the board switcher as you move between them.
     pub boards: Vec<BoardSummary>,
-    /// The one you were in last, where the Boards switch takes you; the
+    /// The one you were in last, where the boards icon takes you; the
     /// newest joined if you haven't opened any.
     pub last_visited: Option<Uuid>,
     /// Where in each board you were last (a channel, a space, a page), for
-    /// the boards you've opened something in. The Boards switch and `/`
+    /// the boards you've opened something in. The boards icon and `/`
     /// open the last board there (see `ui::shell`).
     #[serde(default)]
     pub places: Vec<LastPlace>,

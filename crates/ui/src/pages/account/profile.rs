@@ -45,8 +45,9 @@ pub fn Account(notice: String) -> Element {
 }
 
 /// Your Find people profile: what it says, the way back to `/welcome` to
-/// change it, and whether you're shown. Only for people who said they're
-/// here to find others, or who have filled one in; nobody else is asked.
+/// change or finish it, and whether you're shown. Only for people who said
+/// they're here to find others, or who have filled any of it in; nobody
+/// else is asked.
 #[component]
 fn MatchCardPanel() -> Element {
     let mut mine = use_resource(|| async { api::matching::my_match_card().await.ok().flatten() });
@@ -54,8 +55,8 @@ fn MatchCardPanel() -> Element {
     let Some(Some(MyProfile { card, intent })) = mine.read().clone() else {
         return rsx! {};
     };
-    let ready = card.is_ready();
-    if !ready && intent != Some(Intent::FindPeople) {
+    let (ready, listed) = (card.is_ready(), card.is_listed());
+    if !listed && intent != Some(Intent::FindPeople) {
         return rsx! {};
     }
     let open = card.open_to_partner;
@@ -69,19 +70,24 @@ fn MatchCardPanel() -> Element {
     rsx! {
         section { class: if ready { "match-panel card" } else { "match-panel card match-panel-incomplete" },
             div { class: "match-panel-head",
-                h2 { if ready { "Your Find people profile" } else { "You're not in Find people yet" } }
+                h2 { if listed { "Your Find people profile" } else { "You're not in Find people yet" } }
                 Link { class: if ready { "button button-ghost" } else { "button button-primary" }, to: Route::Welcome { notice: String::new() },
                     if ready { "Edit" } else { "Finish your profile" }
                 }
             }
-            if ready {
+            if !works_on.is_empty() || !good_at.is_empty() {
                 dl { class: "person-answers",
-                    dt { "Wants to work on" }
-                    dd { "{works_on}" }
-                    dt { "Good at" }
-                    dd { "{good_at}" }
+                    if !works_on.is_empty() {
+                        dt { "Wants to work on" }
+                        dd { "{works_on}" }
+                    }
+                    if !good_at.is_empty() {
+                        dt { "Good at" }
+                        dd { "{good_at}" }
+                    }
                 }
-            } else {
+            }
+            if !ready {
                 p { class: "match-panel-next", "Say who you are, what you want to work on and what you're good at, so the right people find you." }
             }
             label { class: "match-panel-open",

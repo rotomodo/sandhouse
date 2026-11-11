@@ -1,6 +1,6 @@
 //! Over Discover's posts, for someone who said they're here to find people
-//! to build with but hasn't finished their profile: they're not in Find
-//! people yet, and the way to finish. Nobody else gets it.
+//! to build with but has nothing on their profile: they're not in Find
+//! people yet, and the way in. Nobody else gets it.
 
 use dioxus::prelude::*;
 
@@ -25,7 +25,7 @@ pub(super) fn ProfileBanner() -> Element {
     let Some(Some(mine)) = mine.read().clone() else {
         return rsx! {};
     };
-    if snoozed() || !mine.unfinished() {
+    if snoozed() || !mine.unlisted() {
         return rsx! {};
     }
     let snooze = move |_| {

@@ -6,12 +6,16 @@ use crate::{
     pages::{FeedQuery, FeedView},
 };
 
-/// Discover's search field, in the bar under the top bar: searches posts or
-/// people, whichever is showing, keeping the kind.
+/// Discover's search field, in the bar under the top bar: searches posts,
+/// people or boards, whichever is showing, keeping the kind.
 #[component]
 pub fn SearchBox(query: FeedQuery) -> Element {
     let mut text = use_signal(|| query.text.clone());
-    let people = query.view == FeedView::People;
+    let (placeholder, label, view) = match query.view {
+        FeedView::Posts => ("Search ambitions, skills, places…", "Search posts", None),
+        FeedView::People => ("Search people by name, skills, interests…", "Search people", Some("people")),
+        FeedView::Boards => ("Search boards by name, topic, owner…", "Search boards", Some("boards")),
+    };
 
     rsx! {
         // A plain GET form: works before the wasm loads. Once it has, submit
@@ -31,13 +35,13 @@ pub fn SearchBox(query: FeedQuery) -> Element {
             input {
                 r#type: "search",
                 name: "q",
-                placeholder: if people { "Search people by name, skills, interests…" } else { "Search ambitions, skills, places…" },
-                "aria-label": if people { "Search people" } else { "Search posts" },
+                placeholder,
+                "aria-label": label,
                 value: "{text}",
                 oninput: move |evt| text.set(evt.value()),
             }
-            if people {
-                input { r#type: "hidden", name: "view", value: "people" }
+            if let Some(view) = view {
+                input { r#type: "hidden", name: "view", value: view }
             }
             if let Some(kind) = query.kind {
                 input { r#type: "hidden", name: "kind", value: kind.slug() }

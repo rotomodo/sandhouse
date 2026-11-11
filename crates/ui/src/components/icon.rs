@@ -37,6 +37,19 @@ pub const BOARDS: &[&str] = &[
     "M12.3 3v8",
 ];
 
+/// A compass: Discover, from anywhere else (`ui::shell::SideLinks`).
+pub const COMPASS: &[&str] = &["M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15Z", "m13 7-1.8 4.2L7 13l1.8-4.2Z"];
+
+/// `BOARDS` with a magnifier in its corner: looking for boards to join, as
+/// against your own.
+pub const FIND_BOARDS: &[&str] = &[
+    "M9 17H4.5A1.5 1.5 0 0 1 3 15.5v-11A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5V9",
+    "M7.7 3v14",
+    "M12.3 3v5",
+    "M14 16.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
+    "m15.8 15.8 2.2 2.2",
+];
+
 /// Four squares: all of something.
 pub const GRID: &[&str] = &["M3.5 3.5h5v5h-5Z", "M11.5 3.5h5v5h-5Z", "M3.5 11.5h5v5h-5Z", "M11.5 11.5h5v5h-5Z"];
 

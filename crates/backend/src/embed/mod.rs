@@ -186,6 +186,18 @@ fn normalized(v: &[f32]) -> Vec<f32> {
     if norm == 0.0 { v.to_vec() } else { v.iter().map(|x| x / norm).collect() }
 }
 
+/// What a search means, as a vector to rank by: `None` without the model,
+/// or if embedding fails (logged), so the search goes on with words alone.
+pub async fn search_vector(embedder: Option<&Arc<Embedder>>, text: &str) -> Option<HalfVector> {
+    match embedder?.embed_one(text::query(text)).await {
+        Ok(vector) => Some(vector),
+        Err(err) => {
+            tracing::warn!("couldn't embed a search, using words only: {err:#}");
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
