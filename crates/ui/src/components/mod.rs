@@ -83,7 +83,10 @@ pub use search_box::SearchBox;
 #[cfg(not(feature = "native"))]
 pub use seo::{BlogData, BlogPostData};
 pub use shortcuts::use_shortcuts;
-pub use state::{EmptyState, LoadError, Loading, LoadingBoundary, LoadingInline, NotHere, WalkingOnSand, not_found};
+pub use state::{EmptyState, LoadError, Loading, LoadingBoundary, LoadingInline, NotHere, not_found};
+/// The apps' sign-in gate shows it on its own (`native::gate`).
+#[cfg(feature = "native")]
+pub use state::WalkingOnSand;
 pub use tag_field::{TagField, finish_tag_draft};
 pub use title_field::TitleField;
 pub(crate) use top_bar::use_waiting;

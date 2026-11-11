@@ -1,0 +1,105 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.id, b.name, b.description, b.color, b.join_policy,\n                  b.owner_id, u.username, u.avatar_url,\n                  (SELECT (extract(epoch FROM i.updated_at) * 1000)::bigint FROM board_images i\n                   WHERE i.board_id = b.id AND i.kind = 'icon') AS icon_version,\n                  (SELECT count(*) FROM board_members m\n                   WHERE m.board_id = b.id AND m.joined_at IS NOT NULL) AS \"member_count!\",\n                  (SELECT count(*) FROM posts p\n                   WHERE p.board_id = b.id AND p.status = 'open') AS \"open_posts!\",\n                  EXISTS (SELECT 1 FROM board_members m\n                          WHERE m.board_id = b.id AND m.user_id = $2 AND m.joined_at IS NULL) AS \"requested!\"\n           FROM boards b\n           JOIN users u ON u.id = b.owner_id\n           LEFT JOIN board_embeddings e ON e.board_id = b.id AND e.model = $1\n           WHERE b.visibility = 'public'\n             AND u.suspended_at IS NULL\n             AND NOT EXISTS (SELECT 1 FROM board_members m\n                             WHERE m.board_id = b.id AND m.user_id = $2 AND m.joined_at IS NOT NULL)\n             AND NOT EXISTS (\n                 SELECT 1 FROM user_blocks ub\n                 WHERE (ub.blocker_id = $2 AND ub.blocked_id = b.owner_id)\n                    OR (ub.blocker_id = b.owner_id AND ub.blocked_id = $2))\n             AND ($4 = ''\n                  OR b.name ILIKE $5 OR b.description ILIKE $5 OR u.username ILIKE $5\n                  OR ($6::halfvec IS NOT NULL AND e.embedding <=> $6 < $7))\n           ORDER BY (e.embedding <=> $3) ASC NULLS LAST, b.updated_at DESC, b.id\n           LIMIT $8",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "color",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 4,
+        "name": "join_policy",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "owner_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "username",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "icon_version",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 9,
+        "name": "member_count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 10,
+        "name": "open_posts!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 11,
+        "name": "requested!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        {
+          "Custom": {
+            "name": "halfvec",
+            "kind": "Simple"
+          }
+        },
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "halfvec",
+            "kind": "Simple"
+          }
+        },
+        "Float8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "315c993e92b597b1f29168edf041f6ab36b8ef014667a85237b51e98b6b01445"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT EXISTS (SELECT 1 FROM user_match_profiles m\n                          WHERE m.user_id = $1 AND m.open_to_partner AND match_card_ready(m)) AS \"listed!\"",
+  "query": "SELECT EXISTS (SELECT 1 FROM user_match_profiles m\n                          WHERE m.user_id = $1 AND m.open_to_partner AND match_card_listed(m)) AS \"listed!\"",
   "describe": {
     "columns": [
       {
@@ -18,5 +18,5 @@
       null
     ]
   },
-  "hash": "e8d128a2d2f59b5e39d3240cae1a7c4b7db95bfd845de32306c312a1977d4d0f"
+  "hash": "1e3a6720024fa3544bc4f8b7851b99281a79e21f87d0b14fc0706ea948d579c4"
 }
