@@ -25,7 +25,7 @@ use models::{
     theme::Appearance,
 };
 use pages::{
-    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, DirectThread, Docs, EditQuiz, NewQuiz,
+    About, AccessTokens, Account, AccountInfo, AccountLayout, Admin, Blog, BlogArticle, BoardLayout, BoardMembers, BoardPage, BoardSettingsPage, Boards, ChannelThread, DeckPage, DeckProgress, DeckQuiz, DeckQuizzes, DeckStudy, DiagramPage, DirectThread, Docs, EditQuiz, NewQuiz,
     DocsArticle, Download, Feed, FeedQuery, ForgotPassword, Friends, History, Inbox, InboxPage, LatexDocPage, LegacyItems, LegacyPages, MatchSettings, MeetingsPage, MessagesLayout, NewBoard, NewMessage, NewPost, NotFound, OAuthConsent, PageView, PostPage, Preferences, PresentationPage, PresentPage, Privacy, Profile, PublicDeckPage, PublicDiagramPage, PublicSlidesPage, PublicWiki, PublicWikiPage, Requests,
     QuizPage, ResetPassword, SignIn, SignUp, SpacePage, Support, Terms, TextChannel, Thread, Trash, VoiceChannel, Welcome, WikiReader, WorkItemPage,
 };
@@ -158,6 +158,10 @@ enum Route {
                 // (`settings::Tab`), the first when empty.
                 #[route("/settings?:tab")]
                 BoardSettingsPage { id: Uuid, tab: String },
+                // Everyone on it with their role: on phones and narrow
+                // windows, where the overview has no room for the list.
+                #[route("/members")]
+                BoardMembers { id: Uuid },
                 #[route("/c/:channel")]
                 TextChannel { id: Uuid, channel: Uuid },
                 // A text channel with a thread open beside it: where the
@@ -328,6 +332,7 @@ impl Route {
             | Route::PresentationPage { .. }
             | Route::LatexDocPage { .. } => true,
             Route::BoardSettingsPage { .. }
+            | Route::BoardMembers { .. }
             | Route::LegacyItems { .. }
             | Route::LegacyPages { .. }
             | Route::Trash { .. }
@@ -398,6 +403,7 @@ impl Route {
         match *self {
             Route::BoardPage { id }
             | Route::BoardSettingsPage { id, .. }
+            | Route::BoardMembers { id }
             | Route::TextChannel { id, .. }
             | Route::ChannelThread { id, .. }
             | Route::VoiceChannel { id, .. }

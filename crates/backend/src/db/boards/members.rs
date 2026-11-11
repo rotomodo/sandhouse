@@ -4,8 +4,9 @@
 use sqlx::{PgPool, types::Uuid};
 
 use models::{
-    board::{Access, Membership, Role},
+    board::{Access, BoardMember, MEMBERS_PAGE, MemberOrder, Membership, Role},
     inbox::Invited,
+    user::PublicUser,
 };
 use super::{access_from, membership_from};
 use crate::db::Affects;
@@ -59,6 +60,80 @@ pub async fn access(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Option
 /// What a member on the board may do; `None` unless they've joined.
 pub async fn member_access(db: &PgPool, board: Uuid, user: Uuid) -> sqlx::Result<Option<Access>> {
     Ok(access(db, board, user).await?.and_then(|(_, access)| access))
+}
+
+/// A page of who's on the board in what role, for its overview: `None` if
+/// there's no such board, or `viewer` may not see who's on it (a private
+/// board they haven't joined). In `MemberOrder::Role`, the owner first,
+/// then whoever's role allows most, then by name; in `Recent`, whoever
+/// joined last first. `MEMBERS_PAGE` at a time, from `offset`.
+///
+/// Each member's permissions are worked out in the one query (as
+/// `board_member_permissions` does for one), joined rather than a call per
+/// row, so sorting a whole board by them is one pass over its members
+/// (`board_members`' primary key starts with `board_id`).
+pub async fn members_page(
+    db: &PgPool,
+    board: Uuid,
+    viewer: Option<Uuid>,
+    order: MemberOrder,
+    offset: i64,
+) -> sqlx::Result<Option<Vec<BoardMember>>> {
+    let allowed = sqlx::query_scalar!(
+        r#"SELECT b.visibility = 'public' OR EXISTS (
+                      SELECT 1 FROM board_members m
+                      WHERE m.board_id = b.id AND m.user_id = $2 AND m.joined_at IS NOT NULL
+                  ) AS "allowed!"
+           FROM boards b WHERE b.id = $1"#,
+        board,
+        viewer,
+    )
+    .fetch_optional(db)
+    .await?;
+    if allowed != Some(true) {
+        return Ok(None);
+    }
+
+    let rows = sqlx::query!(
+        r#"WITH listed AS (
+               SELECT u.id, u.username, u.avatar_url, m.joined_at,
+                      CASE WHEN m.user_id = b.owner_id THEN 'owner'::board_role ELSE m.role END AS role,
+                      c.id AS custom_id, c.name AS custom_name,
+                      CASE WHEN m.user_id = b.owner_id OR m.role = 'owner' THEN builtin_role_permissions('owner')
+                           WHEN c.id IS NOT NULL THEN c.permissions
+                           ELSE coalesce(o.permissions, builtin_role_permissions(m.role)) END AS permissions
+               FROM board_members m
+               JOIN boards b ON b.id = m.board_id
+               JOIN users u ON u.id = m.user_id
+               LEFT JOIN board_custom_roles c ON c.id = m.custom_role_id
+               LEFT JOIN board_role_permissions o ON o.board_id = m.board_id AND o.role = m.role
+               WHERE m.board_id = $1 AND m.joined_at IS NOT NULL
+           )
+           SELECT id AS "id!", username, avatar_url, joined_at AS "joined_at!", role AS "role!: Role",
+                  custom_id AS "custom_id?", custom_name AS "custom_name?", permissions AS "permissions!"
+           FROM listed
+           ORDER BY CASE WHEN $2 THEN joined_at END DESC NULLS LAST,
+                    role = 'owner' DESC, cardinality(permissions) DESC, lower(username) NULLS LAST, id
+           LIMIT $3 OFFSET $4"#,
+        board,
+        order == MemberOrder::Recent,
+        MEMBERS_PAGE,
+        offset,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(Some(
+        rows.into_iter()
+            .filter_map(|row| {
+                let access = access_from(Some(row.role), row.custom_id.zip(row.custom_name), &row.permissions)?;
+                Some(BoardMember {
+                    user: PublicUser::new(row.id, row.username, row.avatar_url),
+                    access,
+                    joined_at: row.joined_at,
+                })
+            })
+            .collect(),
+    ))
 }
 
 /// Asks to join, and says whether that's new. Does nothing if `user` is

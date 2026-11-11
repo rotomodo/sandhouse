@@ -221,6 +221,20 @@ pub struct BoardMember {
     pub joined_at: DateTime<Utc>,
 }
 
+/// How the overview's members list is sorted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberOrder {
+    /// The owner, then whoever's role allows most, then by name.
+    #[default]
+    Role,
+    /// Whoever joined last first.
+    Recent,
+}
+
+/// Members per page of the overview's list.
+pub const MEMBERS_PAGE: i64 = 50;
+
 /// What the board's settings page shows: who's on it in what role, the
 /// roles and what each allows, and what people who join start as.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

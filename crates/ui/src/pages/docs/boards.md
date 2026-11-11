@@ -27,7 +27,7 @@ Under **Settings → Members**, **People who join** sets the role newcomers **St
 
 ## The overview
 
-The board's front page shows who started it, its members, a **Chat** card, and a card for each project space, plus **New project space**. Turn on **Show upcoming meetings** in **Settings → General** to list meetings there too.
+The board's front page shows who started it, a **Chat** card, and a card for each project space, plus **New project space**. Its members are listed with their roles on the right, by role or by **Recent**; on a phone or a narrow window, the owner and admins show under the cards, and **Manage members** (or **All members**) opens the full list. Turn on **Show upcoming meetings** in **Settings → General** to list meetings there too.
 
 ## Channels
 

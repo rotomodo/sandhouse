@@ -636,6 +636,7 @@ fn kind_icon(route: &Route) -> &'static [&'static str] {
     match route {
         Route::BoardPage { .. } => icon::HOME,
         Route::BoardSettingsPage { .. } => icon::GEAR,
+        Route::BoardMembers { .. } => icon::PEOPLE,
         Route::TextChannel { .. } | Route::ChannelThread { .. } => icon::HASH,
         Route::VoiceChannel { .. } => icon::SPEAKER,
         Route::MeetingsPage { .. } => icon::CALENDAR,

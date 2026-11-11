@@ -2,7 +2,10 @@
 //! Discover and Share (public boards only; see `share_hint`; in the header
 //! bar for members, on the card for everyone else), Ask to join for
 //! everyone else, and for the owner and admins, the requests
-//! waiting on them; members also get the next few meetings
+//! waiting on them. Who's on it with their roles (`members::MembersList`)
+//! sits in a column on the right where there's room; where there isn't,
+//! members get the owner and admins as faces and a link to the list's own
+//! page, and outsiders the list under the rest. Members also get the next few meetings
 //! (`meetings::ComingUp`, if the board's settings turn meetings on) and
 //! cards for the board's chat and each of its project spaces, ending with a + to add one (`space_dialog.rs`). A guest
 //! (on a board they started without signing in) also gets
@@ -14,13 +17,13 @@ use uuid::Uuid;
 use super::{
     BoardCtx, PaneHeader,
     meetings::ComingUp,
+    members::{MembersList, MembersSummary, use_members},
     space::{SpaceIcon, space_route},
     space_dialog, use_board,
 };
 use models::{
     board::{Board, JoinPolicy, JoinRequest, Permission, Visibility},
     channel::ChannelKind,
-    user::PublicUser,
     wiki,
 };
 use crate::{
@@ -79,6 +82,10 @@ pub(super) fn BoardView(board: Board, #[props(default)] in_head: bool) -> Elemen
     // started.
     let trail = use_trail();
     let came_in = matches!(&*trail.prev.read(), Some(prev) if prev.board_id() != Some(board.id) && *prev != Route::Home {});
+    let roster = use_members(board.id);
+    // A guest's board has only them on it.
+    let show_members = !board.hidden() && !guest;
+    let manage = board.can(Permission::Members);
 
     let answered = move |(request, accepted): (JoinRequest, bool)| {
         requests.write().retain(|r| r.user.id != request.user.id);
@@ -94,6 +101,7 @@ pub(super) fn BoardView(board: Board, #[props(default)] in_head: bool) -> Elemen
         }
         if accepted {
             members.write().push(request.user);
+            roster.reload();
         }
         // The switchers' counts of who's waiting.
         my_boards.refresh();
@@ -121,88 +129,90 @@ pub(super) fn BoardView(board: Board, #[props(default)] in_head: bool) -> Elemen
         if came_in {
             BackButton { fallback: Route::discover() }
         }
-        section { class: "card board-head",
-            BoardTile { id: board.id, name: board.name.clone(), size: 52, image: board.look.image_url.clone(), color: board.look.color }
-            div { class: "board-title",
-                h1 { "{board.name}" }
-                p { class: "board-sub",
-                    if guest {
-                        "Started by you"
-                    } else {
-                        "Started by "
-                        Link { to: Route::Profile { handle: board.owner.handle() }, "{owner}" }
-                        " · "
-                        if count == 1 { "1 member" } else { "{count} members" }
+        div { class: "board-overview",
+            div { class: "board-overview-main",
+                section { class: "card board-head",
+                    BoardTile { id: board.id, name: board.name.clone(), size: 52, image: board.look.image_url.clone(), color: board.look.color }
+                    div { class: "board-title",
+                        h1 { "{board.name}" }
+                        p { class: "board-sub",
+                            if guest {
+                                "Started by you"
+                            } else {
+                                "Started by "
+                                Link { to: Route::Profile { handle: board.owner.handle() }, "{owner}" }
+                                " · "
+                                if count == 1 { "1 member" } else { "{count} members" }
+                            }
+                        }
+                        if !board.description.is_empty() {
+                            p { class: "board-description", "{board.description}" }
+                        }
                     }
-                }
-                if !board.description.is_empty() {
-                    p { class: "board-description", "{board.description}" }
-                }
-            }
-            if acting || joining {
-                div { class: "board-head-actions",
-                    if acting {
-                        BoardActions { board: board.clone(), guest }
-                    }
-                    // Members are already here; the button is for everyone else.
-                    if joining {
-                        JoinButton {
-                            board_id: board.id,
-                            membership: board.membership,
-                            pending_count: 0,
-                            join_policy: board.join_policy.effective(board.visibility),
+                    if acting || joining {
+                        div { class: "board-head-actions",
+                            if acting {
+                                BoardActions { board: board.clone(), guest }
+                            }
+                            // Members are already here; the button is for everyone else.
+                            if joining {
+                                JoinButton {
+                                    board_id: board.id,
+                                    membership: board.membership,
+                                    pending_count: 0,
+                                    join_policy: board.join_policy.effective(board.visibility),
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        if guest {
-            GuestNote {}
-        }
-
-        if board.hidden() {
-            section { class: "card board-section board-private",
-                span { class: "board-private-icon", Icon { paths: icon::LOCK, size: 20 } }
-                div {
-                    h2 { "This board is private" }
-                    p { "Only its members can see who's on it and what's inside. If someone invites you, you'll find it in your inbox." }
+                if guest {
+                    GuestNote {}
                 }
-            }
-        }
 
-        if !requests.read().is_empty() {
-            section { class: "card board-section",
-                h2 { "Asking to join" }
-                ul { class: "board-people",
-                    for request in requests() {
-                        li { key: "{request.user.id}",
-                            RequestRow { board_id: board.id, request, onanswer: answered }
+                if board.hidden() {
+                    section { class: "card board-section board-private",
+                        span { class: "board-private-icon", Icon { paths: icon::LOCK, size: 20 } }
+                        div {
+                            h2 { "This board is private" }
+                            p { "Only its members can see who's on it and what's inside. If someone invites you, you'll find it in your inbox." }
                         }
                     }
                 }
-            }
-        }
 
-        // A guest's board has only them on it.
-        if !board.hidden() && !guest {
-        section { class: "card board-section",
-            h2 { "Members" }
-            ul { class: "board-people",
-                for member in members() {
-                    li { key: "{member.id}",
-                        MemberRow { is_owner: member.id == board.owner.id, user: member }
+                if !requests.read().is_empty() {
+                    section { class: "card board-section",
+                        h2 { "Asking to join" }
+                        ul { class: "board-people",
+                            for request in requests() {
+                                li { key: "{request.user.id}",
+                                    RequestRow { board_id: board.id, request, onanswer: answered }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if board.membership.is_member() {
+                    if board.show_meetings {
+                        ComingUp { id: board.id }
+                    }
+                    QuickLinks { id: board.id }
+                    // Where the list beside this doesn't fit (board.css).
+                    if show_members {
+                        MembersSummary { state: roster, count, manage, owner: board.owner.clone() }
                     }
                 }
             }
-        }
-        }
-
-        if board.membership.is_member() {
-            if board.show_meetings {
-                ComingUp { id: board.id }
+            if show_members {
+                // Members follow the summary to the list's page on narrow
+                // screens; outsiders have no way in there, so get it here.
+                aside {
+                    class: if board.membership.is_member() { "board-overview-side" } else { "board-overview-side board-overview-side-always" },
+                    MembersList { state: roster, count, manage }
+                }
             }
-            QuickLinks { id: board.id }
         }
     }
 }
@@ -252,20 +262,6 @@ fn share_hint(board: &Board, guest: bool) -> Option<String> {
         }
         .to_owned(),
     )
-}
-
-#[component]
-fn MemberRow(user: PublicUser, is_owner: bool) -> Element {
-    let name = user.display_name().to_owned();
-    rsx! {
-        Link { class: "board-person", to: Route::Profile { handle: user.handle() },
-            Avatar { user_id: user.id, url: user.avatar_url.clone(), size: 32 }
-            span { class: "board-person-name", "{name}" }
-            if is_owner {
-                span { class: "board-role", "Owner" }
-            }
-        }
-    }
 }
 
 #[component]

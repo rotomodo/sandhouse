@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use models::{
     board::{
-        Board, BoardBackground, BoardNav, BoardPost, BoardSettings, BoardTheme, CustomRoleInput, JoinPolicy,
-        Membership, MyBoards, Permissions, Role, RoleRef, Visibility,
+        Board, BoardBackground, BoardMember, BoardNav, BoardPost, BoardSettings, BoardTheme, CustomRoleInput,
+        JoinPolicy, MemberOrder, Membership, MyBoards, Permissions, Role, RoleRef, Visibility,
     },
     inbox::Invited,
 };
@@ -86,6 +86,15 @@ pub async fn record_place(id: Uuid, path: String) -> Result<(), HttpError> {
 pub async fn board_preview(id: Uuid) -> Result<Board, HttpError> {
     let viewer = user.0.map(|u| u.id);
     db::boards::find(&state.db, viewer, id).await.found_or("no such board")
+}
+
+/// A page of who's on the board in what role, for its overview's members
+/// list (`MEMBERS_PAGE` from `offset`): for anyone who may see its members,
+/// so anyone on a public board and members of a private one.
+#[get("/api/boards/{id}/members?order&offset", user: MaybeBoardUser, state: Extension<AppState>)]
+pub async fn board_members(id: Uuid, order: MemberOrder, offset: i64) -> Result<Vec<BoardMember>, HttpError> {
+    let viewer = user.0.map(|u| u.id);
+    db::boards::members_page(&state.db, id, viewer, order, offset.max(0)).await.found_or("no such board")
 }
 
 /// Asks to be let in, and returns where you stand now; whoever lets people

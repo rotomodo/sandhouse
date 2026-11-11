@@ -183,3 +183,43 @@ async fn letting_people_in_follows_the_invite_permission(pool: PgPool) {
     assert_eq!(mine.boards[0].pending_count, 1);
     assert!(boards::accept(&pool, board, priya.id, sam.id).await.unwrap());
 }
+
+#[sqlx::test]
+async fn the_overviews_members_list_sorts_by_role_or_by_who_joined_last(pool: PgPool) {
+    use models::board::{JoinPolicy, MemberOrder, Visibility};
+
+    let maya = user(&pool, "maya").await;
+    let ana = user(&pool, "ana").await;
+    let zed = user(&pool, "zed").await;
+    let bo = user(&pool, "bo").await;
+    let sam = user(&pool, "sam").await;
+    let board = board_with(&pool, maya.id, zed.id).await;
+    for member in [ana.id, bo.id] {
+        assert!(boards::request(&pool, board, member).await.unwrap());
+        assert!(boards::accept(&pool, board, maya.id, member).await.unwrap());
+    }
+    assert!(boards::set_role(&pool, board, bo.id, RoleRef::Builtin(Role::Admin)).await.unwrap());
+    assert!(boards::set_role(&pool, board, ana.id, RoleRef::Builtin(Role::Viewer)).await.unwrap());
+
+    let names = |page: Vec<models::board::BoardMember>| {
+        page.into_iter().map(|member| member.user.display_name().to_owned()).collect::<Vec<_>>()
+    };
+    let by_role = boards::members_page(&pool, board, Some(maya.id), MemberOrder::Role, 0).await.unwrap().unwrap();
+    assert_eq!(by_role[0].access.role_name, "Owner");
+    assert_eq!(by_role[1].access.role, Role::Admin);
+    assert_eq!(names(by_role), ["maya", "bo", "zed", "ana"], "owner, admin, collaborator, viewer");
+
+    let recent = boards::members_page(&pool, board, Some(maya.id), MemberOrder::Recent, 0).await.unwrap().unwrap();
+    assert_eq!(recent.len(), 4);
+    assert_eq!(recent.last().unwrap().user.id, maya.id, "the owner joined first");
+    let paged = boards::members_page(&pool, board, Some(maya.id), MemberOrder::Role, 3).await.unwrap().unwrap();
+    assert_eq!(names(paged), ["ana"]);
+
+    // Anyone sees a public board's members; only members a private one's.
+    assert!(boards::members_page(&pool, board, Some(sam.id), MemberOrder::Role, 0).await.unwrap().is_some());
+    assert!(boards::members_page(&pool, board, None, MemberOrder::Role, 0).await.unwrap().is_some());
+    assert!(boards::set_access(&pool, board, Visibility::Private, JoinPolicy::Invite).await.unwrap());
+    assert!(boards::members_page(&pool, board, Some(sam.id), MemberOrder::Role, 0).await.unwrap().is_none());
+    assert!(boards::members_page(&pool, board, Some(zed.id), MemberOrder::Role, 0).await.unwrap().is_some());
+    assert!(boards::members_page(&pool, Uuid::nil(), Some(maya.id), MemberOrder::Role, 0).await.unwrap().is_none());
+}
