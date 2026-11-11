@@ -1,7 +1,9 @@
 /* A post's page (pages/post.rs): the post in full, its board, then the
-   comments, in one column like the feed. Borrows the card's header, pills
-   and tags from post_card.css. */
+   comments, in one column like the feed; on laptops and up the comments
+   move to a column on the right. Borrows the card's header, pills and tags
+   from post_card.css. */
 .post-page { max-width: 680px; margin: 0 auto; padding: 16px 0 48px; display: flex; flex-direction: column; gap: 16px; }
+.post-layout, .post-layout-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
 .post-full { padding: 0; overflow: hidden; }
 .post-full-image { display: block; width: 100%; max-height: 520px; object-fit: cover; background: var(--layer); border-bottom: 1px solid var(--border); }
@@ -45,6 +47,22 @@
 .comment-delete:hover { background: var(--layer-hover); color: var(--down); }
 .comment-form { align-items: flex-end; }
 .comment-form textarea { width: 100%; }
+
+/* Laptops and up: the comments beside the post, held in view while the
+   post scrolls; the list scrolls inside, the box to add one stays at the
+   bottom. */
+@media (min-width: 1100px) {
+  .post-page { max-width: 1120px; }
+  .post-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; gap: 20px; }
+  .post-full-comments {
+    position: sticky;
+    top: calc(var(--topbar-h) + 16px);
+    max-height: calc(100dvh - var(--topbar-h) - 32px);
+    box-sizing: border-box;
+  }
+  .post-full-comments .comments { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .post-full-comments .comment-form, .post-full-comments .post-full-quiet:last-child { flex: none; }
+}
 
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .post-page { padding: 12px 0 32px; }

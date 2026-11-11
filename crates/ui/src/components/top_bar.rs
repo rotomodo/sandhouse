@@ -16,7 +16,7 @@ use dioxus::prelude::*;
 use crate::{
     Route,
     components::{
-        Avatar, Brand, Dropdown, DropdownLink, DropdownSeparator, NewBoardLink, PostForm,
+        Avatar, Brand, Dropdown, DropdownLink, DropdownSeparator, PostForm,
         icon::{self, Icon},
     },
     pages::try_use_inbox,
@@ -98,9 +98,6 @@ pub fn BoardBar(children: Element) -> Element {
 fn AccountMenu() -> Element {
     rsx! {
         nav { class: "nav-account",
-            if use_me().is_some() {
-                NewBoardLink { class: "button button-primary nav-new-board", "Create board" }
-            }
             AccountLinks {}
         }
     }

@@ -8,7 +8,7 @@
 .discover-head p { margin: 6px 0 0; color: var(--muted); font-size: 0.9375rem; line-height: 1.5; max-width: 60ch; }
 .discover-head a { color: var(--accent); font-weight: 500; white-space: nowrap; }
 
-/* ---- The bar under the top bar: Posts | People | Boards, search, kind ----
+/* ---- The bar under the top bar: Posts | People | Boards, search, kind, new post ----
    Full-bleed like the top bar, sticking under it. Its content is the same
    width for posts and people, so the search box doesn't jump when
    switching. */
@@ -48,6 +48,10 @@
 .kind-filter-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kind-filter .icon { flex: none; color: var(--muted); }
 
+/* A new post: a plus and its name; on narrow screens just the plus. */
+.discover-new { flex: none; height: 36px; white-space: nowrap; }
+.discover-new .icon { flex: none; }
+
 /* Phones: the toggle and the kind on top, the search under them. */
 @media (max-width: 560px) {
   .discover-row { flex-wrap: wrap; }
@@ -84,7 +88,8 @@
 .view-button .icon { flex: none; }
 @media (max-width: 720px) {
   .view-button { padding: 0; width: 34px; }
-  .view-button-label {
+  .discover-new { padding: 0; width: 36px; }
+  .view-button-label, .discover-new-label {
     position: absolute;
     width: 1px;
     height: 1px;

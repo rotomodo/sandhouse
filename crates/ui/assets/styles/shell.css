@@ -13,10 +13,8 @@
 :root {
   --rail-width: 58px;
   --rail-tile: 34px;       /* a board's tile */
-  --rail-button: 38px;     /* Posts, Find people, Find boards */
-  --rail-icon: 24px;       /* their icons */
-  --rail-new: 34px;        /* New post, Start a board */
-  --rail-new-icon: 20px;   /* their plus */
+  --rail-new: 34px;        /* Start a board */
+  --rail-new-icon: 20px;   /* its plus */
   --rail-gap: 8px;
   /* The room it takes: none until it shows. */
   --rail-w: 0px;
@@ -47,7 +45,6 @@
 }
 
 .rail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: var(--rail-gap); }
-.rail-divider { width: 22px; margin: 2px 0; border: none; border-top: 1px solid var(--border-strong); }
 
 /* A board's tile (BoardTile reads --tile-size); a bar against the rail's
    edge by the open one (and a short one on hover), as Discord has. */
@@ -84,25 +81,21 @@
   text-align: center;
 }
 
-/* Discover's: what to look for, lit up like the board's side panel
-   (.bw-link, board.css). */
-.rail-item {
+/* Start a board: the size of a tile, dashed. A button rather than a link
+   until your email is confirmed (NewBoardLink). */
+.rail-new {
   display: grid;
   place-items: center;
-  width: var(--rail-button);
-  height: var(--rail-button);
+  width: var(--rail-new);
+  height: var(--rail-new);
   padding: 0;
+  border: 1.5px dashed var(--border-strong);
   border-radius: var(--radius-sm);
   color: var(--muted);
 }
-.rail-item svg { width: var(--rail-icon); height: var(--rail-icon); }
-.rail-item:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
-.rail-item-on, .rail-item-on:hover { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
-.rail-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* A new post, or a new board: the size of a tile, dashed. A button rather
-   than a link until your email is confirmed (NewBoardLink). */
-.rail-new { width: var(--rail-new); height: var(--rail-new); border: 1.5px dashed var(--border-strong); }
 .rail-new svg { width: var(--rail-new-icon); height: var(--rail-new-icon); }
+.rail-new:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
+.rail-new:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.rail-new { background: none; cursor: pointer; }
 
 @media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {

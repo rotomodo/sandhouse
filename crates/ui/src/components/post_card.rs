@@ -17,8 +17,8 @@ use crate::{
 /// has them all.
 const CARD_TAGS: usize = 3;
 
-/// A post in a list: who, what, and the way in. The rest (messaging the
-/// author, reporting, the board's members, every tag) is on the post's
+/// A post in a list: who, what, and the way in. The rest (comments,
+/// messaging the author, reporting, the board's members, every tag) is on the post's
 /// page. The title links there and, stretched over the card (see
 /// post_card.css), makes the whole card a link; the links and buttons
 /// inside sit above it. With a `surface`, opening it is reported for
@@ -44,10 +44,6 @@ pub fn PostCard(post: Post, surface: Option<Surface>, position: Option<usize>) -
         });
     };
     let more_tags = post.looking_for.len().saturating_sub(CARD_TAGS);
-    let comments = match post.comment_count {
-        1 => "1 comment".to_owned(),
-        n => format!("{n} comments"),
-    };
 
     rsx! {
         article { class: "post",
@@ -84,19 +80,13 @@ pub fn PostCard(post: Post, surface: Option<Surface>, position: Option<usize>) -
                     }
                 }
             }
-            // The board, the comments, and the way in.
-            footer { class: "post-foot",
-                if let Some(board) = &post.board {
+            // The board and the way in; comments are on the post's page.
+            if let Some(board) = &post.board {
+                footer { class: "post-foot",
                     Link { class: "post-board", to: Route::BoardPage { id: board.id },
                         Icon { paths: icon::BOARDS, size: 14 }
                         span { class: "post-board-name", "{board.name}" }
                     }
-                }
-                span { class: "post-count", title: "{comments}", "aria-label": "{comments}",
-                    Icon { paths: icon::CHAT, size: 14 }
-                    "{post.comment_count}"
-                }
-                if let Some(board) = &post.board {
                     div { class: "post-join",
                         JoinButton { board_id: board.id, membership: board.membership, pending_count: board.pending_count, join_policy: board.join_policy }
                     }

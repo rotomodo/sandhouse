@@ -5,7 +5,6 @@
 
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
-use uuid::Uuid;
 
 use super::FeedQuery;
 use models::post::Post;
@@ -20,12 +19,6 @@ pub(crate) struct SavedFeed {
     pub more: Vec<Post>,
     pub cursor: Option<DateTime<Utc>>,
     pub exhausted: bool,
-}
-
-impl SavedFeed {
-    fn posts_mut(&mut self) -> impl Iterator<Item = &mut Post> {
-        self.first.iter_mut().chain(self.more.iter_mut())
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -45,14 +38,6 @@ impl FeedMemory {
     pub fn keep(self, feed: SavedFeed) {
         let mut saved = self.saved;
         saved.set(Some(feed));
-    }
-
-    /// A post changed elsewhere (liked, commented on): the kept copy follows.
-    pub fn update_post(self, id: Uuid, change: impl Fn(&mut Post)) {
-        let mut saved = self.saved;
-        if let Some(feed) = saved.write().as_mut() {
-            feed.posts_mut().filter(|post| post.id == id).for_each(change);
-        }
     }
 
     /// After posting: forget the old feed and put the new post on top of

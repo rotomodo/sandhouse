@@ -1,6 +1,7 @@
 //! `/p/<id>`: one post, where a card in the feed (or on a profile) goes.
 //! All of it: the picture, the whole description, what they're looking
-//! for, the comments, and its board with who's on it. A back arrow
+//! for, the comments, and its board with who's on it. On laptops and up the
+//! comments sit in a column to the right of the post. A back arrow
 //! returns to where you came from, the feed as you left it.
 //!
 //! Closed posts still open here, marked as such; deleted ones, or ones by
@@ -25,7 +26,6 @@ use crate::{
         icon::{self, Icon},
     },
     address, error_text,
-    pages::use_feed_memory,
     shell::use_me,
 };
 
@@ -101,70 +101,74 @@ fn PostDetail(loaded: Loaded) -> Element {
             image,
             kind: "article",
         }
-        article { class: "card post-full",
-            if let Some(url) = &post.image_url {
-                img { class: "post-full-image", src: "{url}", alt: "" }
-            }
-            div { class: "post-full-main",
-                header { class: "post-head",
-                    Link { class: "post-author-photo", to: profile.clone(), tabindex: "-1", "aria-hidden": "true",
-                        Avatar { user_id: post.author.id, url: post.author.avatar_url.clone(), size: 36 }
+        div { class: "post-layout",
+            div { class: "post-layout-main",
+                article { class: "card post-full",
+                    if let Some(url) = &post.image_url {
+                        img { class: "post-full-image", src: "{url}", alt: "" }
                     }
-                    div { class: "post-meta",
-                        Link { class: "post-author", to: profile, "{author}" }
-                        time { class: "post-sub", datetime: "{post.created_at.to_rfc3339()}",
-                            "{ago(post.created_at)}"
+                    div { class: "post-full-main",
+                        header { class: "post-head",
+                            Link { class: "post-author-photo", to: profile.clone(), tabindex: "-1", "aria-hidden": "true",
+                                Avatar { user_id: post.author.id, url: post.author.avatar_url.clone(), size: 36 }
+                            }
+                            div { class: "post-meta",
+                                Link { class: "post-author", to: profile, "{author}" }
+                                time { class: "post-sub", datetime: "{post.created_at.to_rfc3339()}",
+                                    "{ago(post.created_at)}"
+                                }
+                            }
+                            span { class: "prop prop-kind",
+                                span { class: "prop-dot", "aria-hidden": "true" }
+                                "{post.kind.label()}"
+                            }
+                        }
+                        if post.status == PostStatus::Closed {
+                            p { class: "post-full-closed", "No longer looking for people." }
+                        }
+                        h1 { class: "post-full-title", "{post.title}" }
+                        p { class: "post-full-body", "{post.body}" }
+                        if !post.looking_for.is_empty() {
+                            div { class: "post-full-wants",
+                                span { class: "post-wants-label", "Looking for" }
+                                ul { class: "tags",
+                                    for tag in &post.looking_for {
+                                        li { class: "tag", key: "{tag}", "{tag}" }
+                                    }
+                                }
+                            }
                         }
                     }
-                    span { class: "prop",
-                        span { class: "prop-dot", "aria-hidden": "true" }
-                        "{post.kind.label()}"
-                    }
-                }
-                if post.status == PostStatus::Closed {
-                    p { class: "post-full-closed", "No longer looking for people." }
-                }
-                h1 { class: "post-full-title", "{post.title}" }
-                p { class: "post-full-body", "{post.body}" }
-                if !post.looking_for.is_empty() {
-                    div { class: "post-full-wants",
-                        span { class: "post-wants-label", "Looking for" }
-                        ul { class: "tags",
-                            for tag in &post.looking_for {
-                                li { class: "tag", key: "{tag}", "{tag}" }
+                    footer { class: "post-full-foot",
+                        if !post.mine {
+                            Link {
+                                class: "button button-ghost button-small",
+                                to: Route::NewMessage { handle: post.author.handle(), about: String::new() },
+                                Icon { paths: icon::CHAT, size: 16 }
+                                "Message {author}"
+                            }
+                            div { class: "post-full-report",
+                                ReportButton { kind: ReportTarget::Post, target: post.id }
                             }
                         }
                     }
                 }
-            }
-            footer { class: "post-full-foot",
-                if !post.mine {
-                    Link {
-                        class: "button button-ghost button-small",
-                        to: Route::NewMessage { handle: post.author.handle(), about: String::new() },
-                        Icon { paths: icon::CHAT, size: 16 }
-                        "Message {author}"
-                    }
-                    div { class: "post-full-report",
-                        ReportButton { kind: ReportTarget::Post, target: post.id }
+
+                if let Some(summary) = &post.board {
+                    BoardSection {
+                        id: summary.id,
+                        name: summary.name.clone(),
+                        member_count: summary.member_count,
+                        membership: summary.membership,
+                        pending_count: summary.pending_count,
+                        join_policy: summary.join_policy,
+                        board,
                     }
                 }
             }
-        }
 
-        if let Some(summary) = &post.board {
-            BoardSection {
-                id: summary.id,
-                name: summary.name.clone(),
-                member_count: summary.member_count,
-                membership: summary.membership,
-                pending_count: summary.pending_count,
-                join_policy: summary.join_policy,
-                board,
-            }
+            Comments { post_id: post.id, initial: comments, me, moderate: post.mine }
         }
-
-        Comments { post_id: post.id, initial: comments, me, moderate: post.mine }
     }
 }
 
@@ -234,17 +238,11 @@ fn BoardSection(
 /// own; `moderate` (it's your post) lets you delete anyone's.
 #[component]
 fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bool) -> Element {
-    let memory = use_feed_memory();
     let mut comments = use_signal(|| initial);
     let mut draft = use_signal(String::new);
     let send = use_mutation();
     let mut hydrated = use_signal(|| false);
     use_effect(move || hydrated.set(true));
-
-    let count_changed = move || {
-        let count = comments.read().len() as i64;
-        memory.update_post(post_id, |post| post.comment_count = count);
-    };
 
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
@@ -258,7 +256,6 @@ fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bo
         }
         send.run(api::posts::add_comment(post_id, body), move |comment| {
             comments.write().push(comment);
-            count_changed();
             draft.set(String::new());
         });
     };
@@ -268,7 +265,6 @@ fn Comments(post_id: Uuid, initial: Vec<Comment>, me: Option<Uuid>, moderate: bo
             match api::posts::delete_comment(id).await {
                 Ok(()) => {
                     comments.write().retain(|comment| comment.id != id);
-                    count_changed();
                     send.clear();
                 }
                 Err(err) => send.fail(error_text(&err)),

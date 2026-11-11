@@ -41,12 +41,6 @@
 .verify-note .contact-intro { margin: 0; }
 .verify-note strong { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
 
-/* Phones: no room for "Create board" beside the switch, Messages and the
-   avatar; the Boards side offers it ("Start a board"). */
-@media (max-width: 720px) {
-  .nav-new-board { display: none; }
-}
-
 /* Narrow phones: keep the brand and buttons on one row. */
 @media (max-width: 480px) {
   .nav-account { gap: 4px; }

@@ -21,25 +21,26 @@ mod memory;
 mod people;
 mod query;
 
-pub(crate) use memory::{SavedFeed, provide_feed_memory, use_feed_memory};
 use banner::ProfileBanner;
 use boards::BoardsList;
+pub(crate) use memory::{SavedFeed, provide_feed_memory, use_feed_memory};
 use people::PeopleList;
 pub use query::{FeedQuery, FeedView};
 
+use crate::{
+    Route, address,
+    components::{
+        Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, Loading, LoadingBoundary, PageMeta, PostCard,
+        SearchBox, StructuredData, TopBar, WebsiteLink,
+        icon::{self, Icon},
+    },
+    history, keyed,
+    shell::use_me,
+};
 use api::{self, posts::PAGE_SIZE};
 use models::{
     event::{EventInput, EventKind, Surface},
     post::{Post, PostKind},
-};
-use crate::{
-    Route,
-    components::{
-        Dropdown, DropdownLink, DropdownSeparator, Footer, LoadError, Loading, LoadingBoundary, PageMeta, PostCard, SearchBox, StructuredData, TopBar, WebsiteLink,
-        icon::{self, Icon},
-    },
-    address, history, keyed,
-    shell::use_me,
 };
 
 #[component]
@@ -102,9 +103,9 @@ pub fn Feed(query: FeedQuery) -> Element {
     }
 }
 
-/// Under the top bar, in one row: Posts, Find people or Boards, search, and
-/// the kind to narrow to (not for boards, which have none). On phones the
-/// search drops to a row of its own.
+/// Under the top bar, in one row: Posts, Find people or Boards, search, the
+/// kind to narrow to (not for boards, which have none), and on Posts a new
+/// post. On phones the search drops to a row of its own.
 #[component]
 fn DiscoverBar(query: FeedQuery) -> Element {
     rsx! {
@@ -114,13 +115,22 @@ fn DiscoverBar(query: FeedQuery) -> Element {
                     nav { class: "view-toggle", "aria-label": "Show",
                         ViewButton { query: query.clone(), view: FeedView::Posts, icon: icon::POSTS, label: "Posts" }
                         ViewButton { query: query.clone(), view: FeedView::People, icon: icon::PEOPLE, label: "People" }
-                        ViewButton { query: query.clone(), view: FeedView::Boards, icon: icon::BOARDS, label: "Boards" }
+                        ViewButton { query: query.clone(), view: FeedView::Boards, icon: icon::FIND_BOARDS, label: "Boards" }
                     }
                     // Keyed (see `keyed`) so it shows the new text after
                     // navigating, say on "Clear".
                     {keyed(rsx! { SearchBox { key: "{query.view:?}-{query.text}", query: query.clone() } })}
                     if query.view.has_kinds() {
-                        KindFilter { query }
+                        KindFilter { query: query.clone() }
+                    }
+                    if query.view == FeedView::Posts {
+                        Link {
+                            class: "button button-primary discover-new",
+                            to: Route::NewPost { board: String::new(), looking: String::new() },
+                            title: "New post",
+                            Icon { paths: icon::PLUS, size: 16 }
+                            span { class: "discover-new-label", "New post" }
+                        }
                     }
                 }
             }
@@ -392,9 +402,7 @@ async fn fetch_first(query: FeedQuery) -> Result<(Vec<Post>, bool), String> {
 
 async fn fetch_page(query: FeedQuery, before: Option<DateTime<Utc>>) -> Result<Vec<Post>, String> {
     let text = Some(query.text.trim().to_owned()).filter(|t| !t.is_empty());
-    api::posts::list_posts(query.kind, text, None, before)
-        .await
-        .map_err(|err| err.to_string())
+    api::posts::list_posts(query.kind, text, None, before).await.map_err(|err| err.to_string())
 }
 
 /// Reports the first page as shown. Effects only run in the browser, once

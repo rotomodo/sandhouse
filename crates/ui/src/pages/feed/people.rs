@@ -93,7 +93,7 @@ fn YouNote(you: You) -> Element {
         You::Listed => rsx! {},
         You::SignedOut => rsx! {
             section { class: "people-you card",
-                p { "Looking for people to build with? Say what you want to work on and what you're good at, and they'll find you here too." }
+                p { "Looking for people to build with? Set up your profile to show up on people discovery." }
                 div { class: "people-you-actions",
                     Link { class: "button button-primary", to: Route::sign_up(), "Join free" }
                     Link { class: "button button-ghost", to: Route::sign_in(), "Sign in" }
@@ -102,7 +102,7 @@ fn YouNote(you: You) -> Element {
         },
         You::NotListed => rsx! {
             section { class: "people-you card",
-                p { "You're not listed here. Say what you want to work on and what you're good at, and the people who fit will find you too. It takes a minute." }
+                p { "You're not listed here. Finish setting up your profile, it takes a minute." }
                 div { class: "people-you-actions",
                     Link { class: "button button-primary", to: welcome, "Set up your profile" }
                 }
@@ -286,7 +286,6 @@ fn PersonCard(listed: Listed, signed_in: bool) -> Element {
                         to: Route::NewMessage { handle: user.handle(), about: "partner".to_owned() },
                         "Ask to team up"
                     }
-                    span { class: "person-partner-hint", "Starts a message with what you want to work on." }
                 }
             }
             if let Some(said) = status() {

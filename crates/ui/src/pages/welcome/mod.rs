@@ -281,7 +281,7 @@ fn Wizard(status: OnboardingStatus) -> Element {
             }
             if at != Screen::Start {
                 p { class: "form-hint welcome-skip-hint",
-                    "Skipping keeps what you've answered, this screen included."
+                    "Skipping keeps what you've answered."
                 }
             }
         }
@@ -327,7 +327,7 @@ fn heading(screen: Screen) -> &'static str {
 fn intro(screen: Screen) -> &'static str {
     match screen {
         Screen::Start => "How will you use SandHouse? You can change this later.",
-        Screen::Profile(Step::Who) => "So people know who they're talking to.",
+        Screen::Profile(Step::Who) => "Let people know who they're talking to.",
         Screen::Profile(Step::Work) => {
             "In your own words. This is how the right people find you: anyone into the same thing, or who needs what you're good at."
         }

@@ -12,11 +12,11 @@
 //! simple top bar.
 //!
 //! Wide screens add a narrow `Rail` down the left, for the signed in, in
-//! either half and nowhere else: inside your boards a tile per board, on
-//! Discover what to look for and then your boards. Inside a board, the
-//! board's name in its side panel also opens the switcher to your other
-//! boards (`pages::board::sidebar`), which is the way between boards on
-//! phones.
+//! either half and nowhere else: a tile per board, the same in both (what
+//! to look for on Discover is in its own bar, `pages::feed`). Inside a
+//! board, the board's name in its side panel also opens the switcher to
+//! your other boards (`pages::board::sidebar`), which is the way between
+//! boards on phones.
 //!
 //! `/` picks between them (see the app's `site::home`): where you were last
 //! in your last board if you're on any, Discover if not. The boards icon
@@ -46,7 +46,7 @@ use crate::{
     },
     gateway::provide_gateway,
     history::{RouteTrail, Trail},
-    pages::{FeedQuery, FeedView, provide_feed_memory},
+    pages::provide_feed_memory,
     panels::{PanelHost, provide_panels},
     swipes::use_swipes,
     voice::use_voice_provider,
@@ -384,69 +384,27 @@ pub(crate) fn SideLinks() -> Element {
     }
 }
 
-/// What Discover's rail looks for, and what each is called on hover.
-const LOOK_FOR: [(FeedView, &[&str], &str); 3] = [
-    (FeedView::Posts, icon::POSTS, "Posts"),
-    (FeedView::People, icon::PEOPLE, "Find people"),
-    (FeedView::Boards, icon::FIND_BOARDS, "Find boards"),
-];
-
 /// Wide screens (shell.css): a narrow rail down the left, under the top
-/// bar. Inside your boards, a tile per board and one to start a board; on
-/// Discover, what to look for and a new post, then your boards' tiles.
-/// Nothing anywhere else.
+/// bar, on Discover and inside your boards: a tile per board (the open one
+/// marked) and one to start a board. Nothing anywhere else.
 #[component]
 fn Rail() -> Element {
     let route = use_route::<Route>();
-    match side(&route) {
-        Side::Boards => rsx! {
-            nav { class: "rail", "aria-label": "Your boards",
-                RailBoards { open: route.board_id(), new_board: true }
-            }
-        },
-        Side::Discover => {
-            let looking = match &route {
-                Route::Feed { query } => Some(query.view),
-                _ => None,
-            };
-            rsx! {
-                nav { class: "rail", "aria-label": "Discover and your boards",
-                    ul { class: "rail-list",
-                        for (view, paths, label) in LOOK_FOR {
-                            li { key: "{label}",
-                                Link {
-                                    class: if looking == Some(view) { "rail-item rail-item-on" } else { "rail-item" },
-                                    to: Route::Feed { query: FeedQuery { view, ..FeedQuery::default() } },
-                                    title: label,
-                                    "aria-label": label,
-                                    Icon { paths }
-                                }
-                            }
-                        }
-                        li {
-                            Link {
-                                class: "rail-item rail-new",
-                                to: Route::NewPost { board: String::new(), looking: String::new() },
-                                title: "New post",
-                                "aria-label": "New post",
-                                Icon { paths: icon::PLUS, size: 16 }
-                            }
-                        }
-                    }
-                    hr { class: "rail-divider" }
-                    RailBoards { open: None, new_board: false }
-                }
-            }
+    if side(&route) == Side::Neither {
+        return rsx! {};
+    }
+    rsx! {
+        nav { class: "rail", "aria-label": "Your boards",
+            RailBoards { open: route.board_id() }
         }
-        Side::Neither => rsx! {},
     }
 }
 
 /// A tile per board you're on, each opening where you were last in it, with
-/// the count of who's asking to join; `open` marked. Then, with
-/// `new_board`, one to start a board.
+/// the count of who's asking to join; `open` marked. Then one to start a
+/// board.
 #[component]
-fn RailBoards(open: Option<Uuid>, new_board: bool) -> Element {
+fn RailBoards(open: Option<Uuid>) -> Element {
     let state = use_my_boards();
     let boards = state.boards.read().as_ref().map(|mine| mine.boards.clone()).unwrap_or_default();
     rsx! {
@@ -465,11 +423,9 @@ fn RailBoards(open: Option<Uuid>, new_board: bool) -> Element {
                     }
                 }
             }
-            if new_board {
-                li {
-                    NewBoardLink { class: "rail-item rail-new", title: "Start a board",
-                        Icon { paths: icon::PLUS, size: 16 }
-                    }
+            li {
+                NewBoardLink { class: "rail-new", title: "Start a board",
+                    Icon { paths: icon::PLUS, size: 16 }
                 }
             }
         }

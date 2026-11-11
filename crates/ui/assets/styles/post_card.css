@@ -1,6 +1,6 @@
 /* A post in the feed, after Plane's project card: cover image bleeding to
-   the edges, the text below it, and a footer row with the board, the
-   comments and the way in. The rest is on the post's page. */
+   the edges, the text below it, and a footer row with the board and the
+   way in. The rest, comments included, is on the post's page. */
 .post {
   position: relative;
   display: flex;
@@ -29,7 +29,9 @@
 .post-author:hover { text-decoration: underline; }
 .post-author { font-weight: 500; font-size: 0.875rem; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .post-sub { flex: none; color: var(--placeholder); font-size: 0.75rem; }
-.post-kind::before { content: "·"; margin-right: 6px; }
+/* The kind, in the theme's accent so it stands out from the time. */
+.post-kind { color: var(--accent); font-weight: 500; }
+.post-kind::before { content: "·"; margin-right: 6px; color: var(--placeholder); font-weight: 400; }
 .post-title { font-size: 1.0625rem; margin-top: 2px; }
 /* The title's link covers the whole card, so a click anywhere opens the
    post; the card's other links and buttons are lifted above it. */
@@ -67,7 +69,6 @@
 .post-board:hover { color: var(--text); text-decoration: underline; }
 .post-board .icon { flex: none; color: var(--muted); }
 .post-board-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.post-count { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--placeholder); font-variant-numeric: tabular-nums; }
 .post-join { display: flex; flex-direction: column; align-items: flex-end; flex: none; margin-left: auto; }
 .join-error { font-size: 0.75rem; }
 /* The post page's "Looking for" (post_page.css). */
@@ -87,6 +88,8 @@
   color: var(--text-2);
   white-space: nowrap;
 }
+/* The post page's kind: accent text on an accent tint. */
+.prop-kind { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-soft); font-weight: 500; }
 .prop-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
 /* Also the tag field's chips (see tag_field.css). */
