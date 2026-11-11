@@ -124,11 +124,11 @@ pub(super) fn MembersList(state: MembersState, count: usize, manage: bool) -> El
                     "Members"
                     span { class: "board-members-count", "{count}" }
                 }
-                div { class: "board-members-sort", role: "group", "aria-label": "Sort members",
+                div { class: "segmented", role: "group", "aria-label": "Sort members",
                     for (choice, label) in [(MemberOrder::Role, "Role"), (MemberOrder::Recent, "Recent")] {
                         button {
                             key: "{label}",
-                            class: if order == choice { "board-members-sort-on" },
+                            class: if order == choice { "segmented-on" },
                             r#type: "button",
                             "aria-pressed": order == choice,
                             onclick: move |_| state.sort(choice),

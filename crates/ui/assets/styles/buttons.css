@@ -42,6 +42,25 @@ button.button { font-family: inherit; cursor: pointer; }
     transform: translate(-50%, -50%);
   }
 }
+/* A few choices in one pill, the current one raised: buttons, the current
+   one .segmented-on (the members' order, a study card's sides, how a quiz
+   question is answered). A sheet sizes its own (study.css): :where()
+   keeps these at a class's weight, so its rules win. */
+.segmented { display: inline-flex; padding: 2px; border-radius: var(--radius-sm); background: var(--layer-hover); }
+.segmented > :where(button) {
+  padding: 2px 10px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+.segmented > :where(button):hover { color: var(--text); }
+.segmented > :where(.segmented-on) { background: var(--surface); color: var(--text); box-shadow: var(--shadow-raised); }
+.segmented > :where(button):focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
 /* "Soon" on a control for something not built yet. */
 .soon {
   margin-left: 2px;

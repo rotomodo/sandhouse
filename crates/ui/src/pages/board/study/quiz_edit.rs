@@ -299,11 +299,11 @@ fn QuestionFields(questions: Signal<Vec<QuizQuestion>>, n: usize, focus: Signal<
                     span { class: "st-hint",
                         if typed { "The answer, to be typed" } else { "Choices: tap the circle by the right one" }
                     }
-                    div { class: "st-faces", role: "radiogroup", "aria-label": "How question {number} is answered",
+                    div { class: "segmented", role: "radiogroup", "aria-label": "How question {number} is answered",
                         for (as_typed, label) in [(false, "Choices"), (true, "Typed")] {
                             button {
                                 key: "{label}",
-                                class: if typed == as_typed { "st-face st-face-on" } else { "st-face" },
+                                class: if typed == as_typed { "st-face segmented-on" } else { "st-face" },
                                 r#type: "button",
                                 role: "radio",
                                 "aria-checked": typed == as_typed,

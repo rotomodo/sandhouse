@@ -256,11 +256,11 @@ pub(super) fn CardDialog(
                 },
                 header { class: "st-modal-head",
                     h2 { "{title}" }
-                    div { class: "st-faces", role: "tablist", "aria-label": "Side",
+                    div { class: "segmented", role: "tablist", "aria-label": "Side",
                         for (which, label) in [(Face::Front, "Front"), (Face::Back, "Back")] {
                             button {
                                 key: "{label}",
-                                class: if face() == which { "st-face st-face-on" } else { "st-face" },
+                                class: if face() == which { "st-face segmented-on" } else { "st-face" },
                                 r#type: "button",
                                 role: "tab",
                                 "aria-selected": face() == which,

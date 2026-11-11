@@ -45,32 +45,23 @@ a.board-person:hover .board-person-name,
    own scroll beside the overview, the whole page on its own page. */
 .card.board-members { display: flex; flex-direction: column; gap: 8px; padding: 16px 0 12px; }
 .board-members-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 16px; }
-.board-members-head h2 { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 0.9375rem; }
-.board-members-count { font-size: 0.8125rem; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
-.board-members-sort { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--layer); }
-.board-members-sort button {
-  padding: 2px 8px; border: 0; border-radius: 4px; background: none;
-  font: inherit; font-size: 0.75rem; color: var(--muted); cursor: pointer;
-}
-.board-members-sort button:hover { color: var(--text); }
-.board-members-sort .board-members-sort-on { background: var(--surface); color: var(--text); font-weight: 500; box-shadow: 0 1px 2px var(--shadow-tint); }
-.board-members-sort button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.board-members-head h2 { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: var(--fs-base); }
+.board-members-count { font-size: var(--fs-sm); font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 .board-members-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; }
 .board-members-list .board-person { flex-wrap: nowrap; padding: 6px 16px; }
-.board-members-list .board-person:hover { background: var(--layer); }
+.board-members-list .board-person:hover { background: var(--layer-hover); }
 .board-members-list .avatar-img { flex: none; }
 .board-role { white-space: nowrap; }
 .board-role-owner { color: var(--accent); font-weight: 600; }
 .board-role-admin { color: var(--text-2); font-weight: 500; }
 .board-members-more { align-self: center; }
-.board-members-manage { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin: 0 16px; font-size: 0.8125rem; color: var(--accent); font-weight: 500; }
+.board-members-manage { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin: 0 16px; font-size: var(--fs-sm); color: var(--accent); font-weight: 500; }
 .board-members-manage:hover { text-decoration: underline; }
 
 /* Narrow: the owner and admins, and the way to everyone. */
 .card.board-members-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 16px; }
 .board-members-faces { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .board-members-faces a { display: flex; border-radius: 50%; }
-.board-members-summary .button { display: inline-flex; align-items: center; gap: 6px; }
 
 /* The overview's way on: chat, work items, pages. */
 .board-quick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
