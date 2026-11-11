@@ -23,6 +23,45 @@
 .auth-forgot { align-self: flex-end; font-size: var(--fs-sm); color: var(--accent); }
 .auth-lead { margin: 0; text-align: center; font-size: var(--fs-md); color: var(--muted); }
 
+/* Wider than a tablet (AuthLayout): the column on the left half, and the
+   right half Dune's brown, darkening down the panel, with grain over it.
+   Narrower, the panel is gone and the column is as above. */
+.auth-art { display: none; }
+@media (min-width: 1100px) {
+  .auth-split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    min-height: 100dvh;
+    /* Edge to edge, past the body's side padding. */
+    margin: 0 calc(-1 * var(--gutter));
+  }
+  .auth-split > .auth { width: 100%; align-self: center; padding-inline: 24px; }
+  .auth-art {
+    /* Dune's terracotta (models::theme::DUNE's accent) and the browns
+       either side of it: the same in light and dark, like a picture. */
+    --dune-light: oklch(0.6 0.115 52);
+    --dune: oklch(0.5 0.13 42);
+    --dune-deep: oklch(0.34 0.08 38);
+    position: relative;
+    display: block;
+    overflow: hidden;
+    background:
+      radial-gradient(90% 60% at 85% 0%, color-mix(in oklch, var(--dune-light) 70%, transparent), transparent 70%),
+      linear-gradient(170deg, var(--dune) 0%, var(--dune) 35%, var(--dune-deep) 100%);
+  }
+  /* The grain: SVG noise, grey, tiled, blended into the color. */
+  .auth-art::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 220px;
+    mix-blend-mode: overlay;
+    opacity: 0.55;
+    pointer-events: none;
+  }
+}
+
 /* The OAuth consent page (`ui::pages::oauth`): a little wider than sign-in,
    the app and where it redirects first, then what it may do. */
 .oauth-consent { max-width: 440px; padding-inline: 16px; }

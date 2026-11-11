@@ -82,7 +82,7 @@ fn AuthPage(title: &'static str, error: String, children: Element) -> Element {
     let error = AuthError::from_slug(&error);
 
     rsx! {
-        main { class: "auth look-glass",
+        AuthLayout {
             Brand {}
             h1 { class: "auth-title", "{title}" }
             if let Some(error) = error {
@@ -112,6 +112,19 @@ fn AuthPage(title: &'static str, error: String, children: Element) -> Element {
                 Link { to: Route::Privacy {}, "Privacy policy" }
                 "."
             }
+        }
+    }
+}
+
+/// The frame of the pages for getting in (signing in and up, a forgotten
+/// password): the page's column, and on wide screens a panel of Dune's
+/// brown beside it, only for looks (auth.css).
+#[component]
+pub(crate) fn AuthLayout(children: Element) -> Element {
+    rsx! {
+        div { class: "auth-split",
+            main { class: "auth look-glass", {children} }
+            div { class: "auth-art", "aria-hidden": "true" }
         }
     }
 }

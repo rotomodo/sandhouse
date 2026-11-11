@@ -6,13 +6,14 @@
 use dioxus::prelude::*;
 
 use models::auth::{EMAIL_MAX_CHARS, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS, ResetError};
+use super::signin::AuthLayout;
 use crate::{Route, components::{Brand, PostForm}};
 
 #[component]
 pub fn ForgotPassword(sent: String) -> Element {
     rsx! {
         document::Title { "Forgot password · SandHouse" }
-        main { class: "auth look-glass",
+        AuthLayout {
             Brand {}
             h1 { class: "auth-title", "Reset your password" }
             if sent.is_empty() {
@@ -49,7 +50,7 @@ pub fn ResetPassword(token: String, error: String) -> Element {
 
     rsx! {
         document::Title { "Choose a new password · SandHouse" }
-        main { class: "auth",
+        AuthLayout {
             Brand {}
             h1 { class: "auth-title", "Choose a new password" }
             if let Some(error) = error {
